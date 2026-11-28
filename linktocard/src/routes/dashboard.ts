@@ -25,7 +25,7 @@ import { getPdfUsage, getUsage, listRecentRenders } from '../lib/quota';
 import { clientIp, enforceRateLimit } from '../lib/rate-limit';
 import { SIG_PARAM, SIZE_PARAM, buildSignedUrl, canonicalString, deriveSiteSecret, type OgExtension } from '../lib/signed-url';
 import { aiConfig } from '../ai/service';
-import { aiAssetUrl } from '../ai/storage';
+import { aiAssetUrl, hasAiImages } from '../ai/storage';
 import { pdfEnabled } from '../pdf/render';
 import type { AppEnv, Env, SiteRow, TopupRow, UserRow } from '../types';
 
@@ -159,6 +159,8 @@ dashboardRouter.get('/me', requireSessionAllowSuspended, async (c) => {
       sites: LIMITS.maxSitesPerUser,
       api_keys: LIMITS.maxApiKeysPerUser,
     },
+    // Only while AI_ENABLED is off: true when the account has AI images, which the AI images tab then shows read-only.
+    ...(featureEnabled(c.env, 'ai') ? {} : { ai_read_only: await hasAiImages(c.env.DB, user.id, now) }),
   });
 });
 

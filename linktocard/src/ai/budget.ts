@@ -16,7 +16,11 @@
  * Cloudflare's analytics.
  *
  * Per account: at most AI.maxImagesPerAccountPerDay generated images per UTC day (retries count),
- * counted the same way before each generation (reserveAccountImage).
+ * counted the same way before each generation (reserveAccountImage), and at most
+ * AI.maxUploadsPerAccountPerDay uploads, counted before each upload's image check (reserveAccountUpload).
+ *
+ * The output check's log (countCheckEvent): per UTC day and kind, how many images were generated,
+ * how many first images the check refused, and how their retries ended. Kept AI.retryLogDays.
  */
 import { AI, DAY_MS } from '../config';
 import { first, run } from '../db/client';
@@ -31,6 +35,7 @@ type Counter = 'all' | 'free';
 const utcDay = (now: number): number => Math.floor(now / DAY_MS);
 const neuronBucket = (counter: Counter, day: number): string => `ai-neurons:${counter}:${day}`;
 const imagesBucket = (userId: string, day: number): string => `ai-images:${userId}:${day}`;
+const uploadsBucket = (userId: string, day: number): string => `ai-uploads:${userId}:${day}`;
 const alarmBucket = (counter: Counter, percent: number, day: number): string => `ai-budget-alarm:${counter}:${percent}:${day}`;
 /** Counter rows outlive their day by one, so a request just after midnight never reads a missing row as a reset by mistake. */
 const expiry = (day: number): number => (day + 2) * DAY_MS;
@@ -198,4 +203,51 @@ export async function reserveAccountImage(db: D1Database, userId: string, now: n
 
 export async function releaseAccountImage(db: D1Database, userId: string, now: number): Promise<void> {
   await giveBack(db, imagesBucket(userId, utcDay(now)), 1);
+}
+
+/**
+ * Counts one upload the account is about to have checked today (UTC), at once, or 429 rate_limited
+ * (nothing counted) once it made AI.maxUploadsPerAccountPerDay. A refused upload stays counted;
+ * releaseAccountUpload gives one back when the check never answered (busy, unavailable, timed out).
+ */
+export async function reserveAccountUpload(db: D1Database, userId: string, now: number): Promise<void> {
+  const day = utcDay(now);
+  if ((await reserve(db, uploadsBucket(userId, day), 1, AI.maxUploadsPerAccountPerDay, expiry(day))) === null) {
+    throw new ApiError('rate_limited', `This account has uploaded ${AI.maxUploadsPerAccountPerDay} images today, the daily limit for logos and reference images. Try again after 00:00 UTC.`, {
+      headers: { 'retry-after': String(secondsToMidnight(now)) },
+      details: { limit: AI.maxUploadsPerAccountPerDay, period_seconds: DAY_MS / 1000 },
+    });
+  }
+}
+
+export async function releaseAccountUpload(db: D1Database, userId: string, now: number): Promise<void> {
+  await giveBack(db, uploadsBucket(userId, utcDay(now)), 1);
+}
+
+/* ------------------------------------------------------------------ */
+/* The output check's log                                              */
+/* ------------------------------------------------------------------ */
+
+/** What countCheckEvent counts. The kind: a cover (previews included), a newsletter header, or a QR background. */
+export type CheckKind = 'cover' | 'header' | 'qr';
+export type CheckEvent =
+  /** An image the model returned (first images and retries). */
+  | 'generated'
+  /** A first image the output check refused: the one retry follows, unless the daily neuron budget or the account's daily cap stops it. */
+  | 'first_refused'
+  /** A retry the check passed. */
+  | 'retry_passed'
+  /** A retry the check refused too: the request answered 422 unclean_output. */
+  | 'retry_refused';
+
+/** tool_usage bucket of one counter: ai-check:{YYYY-MM-DD}:{kind}:{event}, the day in UTC. */
+export const checkLogBucket = (now: number, kind: CheckKind, event: CheckEvent): string => `ai-check:${new Date(utcDay(now) * DAY_MS).toISOString().slice(0, 10)}:${kind}:${event}`;
+
+/** Adds one to today's counter of `event` for `kind`. A failed write is logged and never fails the request. */
+export async function countCheckEvent(db: D1Database, kind: CheckKind, event: CheckEvent, now: number): Promise<void> {
+  try {
+    await add(db, checkLogBucket(now, kind, event), 1, (utcDay(now) + AI.retryLogDays) * DAY_MS);
+  } catch (error) {
+    console.error('AI check log write failed:', error);
+  }
 }

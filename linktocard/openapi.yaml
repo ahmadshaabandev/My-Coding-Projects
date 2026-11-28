@@ -1929,8 +1929,6 @@ paths:
                 $ref: "#/components/schemas/AiPresetList"
         "401":
           $ref: "#/components/responses/InvalidApiKey"
-        "503":
-          $ref: "#/components/responses/AiNotAvailable"
     post:
       tags: [AI images]
       operationId: createAiPreset
@@ -1989,8 +1987,6 @@ paths:
           $ref: "#/components/responses/InvalidApiKey"
         "404":
           $ref: "#/components/responses/NotFound"
-        "503":
-          $ref: "#/components/responses/AiNotAvailable"
     patch:
       tags: [AI images]
       operationId: updateAiPreset
@@ -2036,8 +2032,6 @@ paths:
           $ref: "#/components/responses/InvalidApiKey"
         "404":
           $ref: "#/components/responses/NotFound"
-        "503":
-          $ref: "#/components/responses/AiNotAvailable"
   /v1/ai/batches:
     post:
       tags: [AI images]
@@ -2103,8 +2097,6 @@ paths:
                 $ref: "#/components/schemas/AiBatchList"
         "401":
           $ref: "#/components/responses/InvalidApiKey"
-        "503":
-          $ref: "#/components/responses/AiNotAvailable"
   /v1/ai/batches/{batch_id}:
     get:
       tags: [AI images]
@@ -2129,8 +2121,6 @@ paths:
           $ref: "#/components/responses/InvalidApiKey"
         "404":
           $ref: "#/components/responses/NotFound"
-        "503":
-          $ref: "#/components/responses/AiNotAvailable"
   /v1/ai/batches/{batch_id}/zip:
     get:
       tags: [AI images]
@@ -2156,8 +2146,6 @@ paths:
           $ref: "#/components/responses/InvalidApiKey"
         "404":
           $ref: "#/components/responses/NotFound"
-        "503":
-          $ref: "#/components/responses/AiNotAvailable"
   /v1/ai/batches/{batch_id}/resume:
     post:
       tags: [AI images]
@@ -2210,8 +2198,6 @@ paths:
           $ref: "#/components/responses/InvalidApiKey"
         "404":
           $ref: "#/components/responses/NotFound"
-        "503":
-          $ref: "#/components/responses/AiNotAvailable"
   /v1/ai/cover/{site_id}.png:
     get:
       tags: [AI images]
@@ -2222,7 +2208,9 @@ paths:
         a card URL (/docs/signed-urls#the-signed-message): the path, the sorted parameter names joined
         with ",", then one "name=value" line per parameter, joined with "\n". The first request makes
         the cover from the preset and charges 1 credit once; later requests are served from storage
-        and are not charged. HEAD answers the headers and never makes or charges a cover.
+        and are not charged. HEAD answers the headers and never makes or charges a cover. While the
+        AI image tools are switched off, a cover already made and paid for is still served (GET and
+        HEAD); any other answers 503 not_configured, and nothing is made or charged.
       security: []
       parameters:
         - name: site_id

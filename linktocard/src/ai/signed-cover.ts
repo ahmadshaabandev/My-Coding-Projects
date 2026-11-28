@@ -26,18 +26,27 @@
  *   - editing the preset later does not change covers already made; deleting it does not remove them
  * The daily neuron budget and the account's daily cap apply to every cover made (src/ai/checks.ts).
  * HEAD never generates and never charges.
+ *
+ * While AI_ENABLED is off (owner's decision of 2026-11-28: only new generations stop), the URL is
+ * verified as when on, and a cover already stored and paid for (its charge record exists, it is marked
+ * charged, or its ledger row holds the charge) is served from R2 exactly as when on, to GET and HEAD.
+ * When a change of plan changed the mark since, the stored copy in the other mark is served: drawing
+ * it again in the new mark is a new generation, which waits until AI is back on. Anything else
+ * answers 503 not_configured: nothing is generated or charged while off.
  */
 import { AI, DAY_MS } from '../config';
 import { first, getUserById } from '../db/client';
 import { hmacSha256Hex, sha256Hex, timingSafeEqual } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
+import { featureEnabled, featureNotConfigured } from '../lib/features';
 import { etagFor, imageHeaders, matchesEtag, notModified, type Background } from '../lib/http';
 import { chargeRecordBucket, hasChargeRecord } from '../lib/quota';
 import { enforceRateLimit } from '../lib/rate-limit';
 import { SIG_PARAM, canonicalString, deriveSiteSecret, signCanonical } from '../lib/signed-url';
 import type { Env, SiteRow } from '../types';
+import type { CoverMark } from './compose';
 import { coverSettings, getPreset, isPresetId } from './presets';
-import { assertCanPay, makePresetCover, planMark, storedPresetCover, textField } from './service';
+import { assertCanPay, chargedInLedger, makePresetCover, planMark, storedPresetCover, textField } from './service';
 import { assetHeaders, liveAsset, type AiAssetRow } from './storage';
 
 export const COVER_PARAMS = ['preset', 'title', 'description'] as const;
@@ -146,7 +155,23 @@ async function serve(env: Env, request: Request, row: AiAssetRow, cache: 'hit' |
   return new Response(head ? null : (object as R2ObjectBody).body, { headers });
 }
 
-/** GET and HEAD /v1/ai/cover/{siteId}.png (src/routes/ai.ts); the kill switch and RL_IP come before. */
+/**
+ * AI switched off: the stored cover of this URL, served as when on (GET and HEAD, never a charge) when it
+ * is paid for: its charge record exists, it is marked charged, or the ledger holds its charge. The copy in
+ * the plan's current mark first, then the one in the other mark (made before a change of plan). Otherwise
+ * 503 not_configured. Nothing is generated, charged or written.
+ */
+async function servePaidWhileOff(env: Env, request: Request, ownerId: string, ids: readonly string[], paidBefore: boolean, now: number): Promise<Response> {
+  for (const id of ids) {
+    const stored = await liveAsset(env.DB, id, now);
+    if (stored && stored.owner_id === ownerId && stored.kind === 'cover' && (paidBefore || stored.charged_to !== null || (await chargedInLedger(env.DB, stored)))) {
+      return serve(env, request, stored, 'hit', 0, now);
+    }
+  }
+  throw featureNotConfigured('ai');
+}
+
+/** GET and HEAD /v1/ai/cover/{siteId}.png (src/routes/ai.ts); RL_IP comes before. While AI is off, only paid covers (servePaidWhileOff). */
 export async function serveSignedCover(env: Env, background: Background, request: Request, now: number): Promise<Response> {
   const url = new URL(request.url);
   const path = parseCoverPath(url.pathname);
@@ -166,9 +191,15 @@ export async function serveSignedCover(env: Env, background: Background, request
   const title = textField(params.title, 'title', AI.maxChars.title);
   if (!title) throw new ApiError('invalid_request', '"title" is required: the text drawn on the cover.', { details: { field: 'title' } });
   const description = textField(params.description, 'description', AI.maxChars.description);
-  const keys = await coverKeys(env, { userId: owner.id, siteId: site.id, presetId: params.preset, title, description, mark: planMark(owner) });
+  const parts = { userId: owner.id, siteId: site.id, presetId: params.preset, title, description };
+  const mark = planMark(owner);
+  const keys = await coverKeys(env, { ...parts, mark });
 
   const paidBefore = await hasChargeRecord(env.DB, owner.id, keys.chargeKey, now);
+  if (!featureEnabled(env, 'ai')) {
+    const otherMark: CoverMark = mark === 'none' ? 'free' : 'none';
+    return servePaidWhileOff(env, request, owner.id, [keys.id, (await coverKeys(env, { ...parts, mark: otherMark })).id], paidBefore, now);
+  }
   const chargeRecord = { bucket: chargeRecordBucket(owner.id, keys.chargeKey), ttlMs: AI.signedCover.chargeMemoryDays * DAY_MS };
   if (request.method === 'HEAD') {
     // HEAD never generates or charges: it serves the stored cover's headers, or says what a GET would most likely say.

@@ -5,17 +5,24 @@
  * AI.timeoutMs, the estimated neurons recorded after it, then the output check (Mistral Small 3.1
  * on Workers AI, or the mock checker). A background with readable text, a document or form, a face,
  * a person or body, a brand logo or nudity is refused; one retry with a new seed, then 422
- * unclean_output. Workers AI's own refusal (3030) is 422 content_flagged. None of these is ever
- * charged: credits are taken only for a finished image (src/ai/service.ts).
+ * unclean_output. The retry happens ONLY after that refusal: Workers AI's own refusal (3030, 422
+ * content_flagged), an error (502 ai_unavailable) or a timeout (504 ai_timeout) of either model call
+ * ends the request with no second generation. None of these is ever charged: credits are taken only
+ * for a finished image (src/ai/service.ts).
+ *
+ * The log of the check: every generated image, refused first image, passed retry and refused retry
+ * is counted per UTC day and kind in D1 (src/ai/budget.ts countCheckEvent, GO-LIVE-AI.md has the
+ * query), and each refusal writes one structured console line ({ event: "ai_check_refused", kind,
+ * attempt, flags }; `wrangler tail` shows it, Workers Logs only where they are switched on).
  *
  * Uploads (logos and reference images): PNG or JPEG by their bytes, size and pixel limits read from
  * the file header, then the same checker with the purpose's own refusal list.
  */
-import { AI, AI_MODELS } from '../config';
+import { AI, AI_COVER_SIZES, AI_MODELS } from '../config';
 import { ApiError } from '../lib/errors';
 import type { Background } from '../lib/http';
 import type { Env } from '../types';
-import { releaseAccountImage, reserveAccountImage, reserveBudget, settleSpend, type SpendScope } from './budget';
+import { countCheckEvent, releaseAccountImage, reserveAccountImage, reserveBudget, settleSpend, type CheckKind, type SpendScope } from './budget';
 import { buildPrompt, type PromptSpec } from './prompt';
 import { checkerFor, estimateNeurons, providerFor, withModelTimeout, type AiImageMime, type CheckVerdict, type GeneratedImage } from './provider';
 
@@ -46,6 +53,13 @@ function rejected(verdict: CheckVerdict, flags: readonly string[]): boolean {
   return !verdict.readable || flags.some((flag) => verdict.flags[flag] !== false);
 }
 
+/** The kind a background is logged under: a QR background, a newsletter header (its size), or a cover. */
+export function checkKindOf(job: Pick<BackgroundJob, 'spec' | 'width' | 'height'>): CheckKind {
+  if (job.spec.kind === 'qr') return 'qr';
+  const header = AI_COVER_SIZES.header.generate;
+  return job.width === header.width && job.height === header.height ? 'header' : 'cover';
+}
+
 function randomSeed(): number {
   return crypto.getRandomValues(new Uint32Array(1))[0]! & 0x7fffffff;
 }
@@ -58,8 +72,11 @@ export async function generateCheckedBackground(env: Env, background: Background
   const prompt = buildPrompt(job.spec);
   // Whole neurons, as they are counted: the generation and, after it, its check.
   const callEstimate = Math.ceil(estimateNeurons(model, job.width, job.height, refs)) + (checker ? Math.ceil(AI.outputCheck.estimatedNeurons) : 0);
+  const kind = checkKindOf(job);
+  const attempts = 1 + AI.outputCheck.retries;
   let neurons = 0;
-  for (let attempt = 1; attempt <= 1 + AI.outputCheck.retries; attempt++) {
+  // The only way round this loop again is the check refusing the image: every error leaves it by throwing.
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     // Reserved before the call (both model calls of the attempt), so parallel requests cannot overrun the budget.
     const reserved = await reserveBudget(env, background, job.scope, callEstimate, now);
     let spent = 0;
@@ -78,13 +95,20 @@ export async function generateCheckedBackground(env: Env, background: Background
       }
       neurons += image.estimatedNeurons;
       spent += Math.ceil(image.estimatedNeurons);
+      await countCheckEvent(env.DB, kind, 'generated', now);
 
       if (!checker) return { image, attempts: attempt, neurons };
       const verdict = await withModelTimeout((signal) => checker.inspect({ bytes: image.bytes, mime: image.mime }, signal));
       neurons += verdict.estimatedNeurons;
       spent += Math.ceil(verdict.estimatedNeurons);
-      if (!rejected(verdict, AI.outputCheck.rejectWhen)) return { image, attempts: attempt, neurons };
-      console.log(`[ai] background refused by the check (attempt ${attempt}): ${JSON.stringify(verdict.flags)}`);
+      if (!rejected(verdict, AI.outputCheck.rejectWhen)) {
+        if (attempt > 1) await countCheckEvent(env.DB, kind, 'retry_passed', now);
+        return { image, attempts: attempt, neurons };
+      }
+      // The flags that were not ruled out (every one, when the answer did not parse).
+      const flags = AI.outputCheck.rejectWhen.filter((flag) => !verdict.readable || verdict.flags[flag] !== false);
+      console.log({ event: 'ai_check_refused', kind, attempt, flags });
+      await countCheckEvent(env.DB, kind, attempt < attempts ? 'first_refused' : 'retry_refused', now);
     } finally {
       await settleSpend(env, background, job.scope, reserved, spent, now);
     }

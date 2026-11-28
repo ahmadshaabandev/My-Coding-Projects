@@ -20,6 +20,9 @@ const bulk = { mount: (...args) => import('./dashboard/bulk.js').then((module) =
 const ai = { mount: (...args) => import('./dashboard/ai.js').then((module) => module.mount(...args)) };
 
 const VIEWS = { overview, sites, templates, bulk, ai, keys, fonts, renders };
+
+/** The feature tabs whose module this build publishes: the dashboard page marks each with data-dashboard-tab. */
+const publishedTabs = () => [...document.querySelectorAll('[data-dashboard-tab]')].map((node) => node.dataset.dashboardTab);
 const baseTitle = document.title;
 
 async function signOut(control) {
@@ -45,7 +48,7 @@ function start(app, me, config) {
   if (checkoutReturn) history.replaceState(null, '', `${location.pathname}#overview`);
 
   const panel = h('div', { class: 'dash-panel', id: 'panel' });
-  const shownTabs = dashboardTabs(config);
+  const shownTabs = dashboardTabs(config, me, publishedTabs());
   const hashRoute = () => routeFromHash(location.hash, shownTabs);
   const tabs = h(
     'nav',

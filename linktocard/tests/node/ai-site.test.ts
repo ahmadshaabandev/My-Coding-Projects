@@ -126,9 +126,9 @@ describe('the site feature "ai" and its two build settings', () => {
 });
 
 describe('indexing (SITE_AI_INDEX)', () => {
-  it('keeps the three tool pages noindex and out of sitemap.xml while it is off', () => {
+  it('keeps the three tool pages and /docs/ai-images noindex and out of sitemap.xml while it is off', () => {
     for (const site of [staging, aiOnly, webRisk]) {
-      for (const outPath of TOOL_PATHS) {
+      for (const outPath of AI_PAGES) {
         const entry = site.pages.find((candidate) => candidate.outPath === outPath)!;
         expect(entry.indexed, outPath).toBe(false);
         expect(entry.html, outPath).toContain('<meta name="robots" content="noindex">');
@@ -138,24 +138,27 @@ describe('indexing (SITE_AI_INDEX)', () => {
   });
 
   it('lets them be indexed and lists them in sitemap.xml when it is "on"', () => {
-    for (const outPath of TOOL_PATHS) {
+    for (const outPath of AI_PAGES) {
       const entry = indexed.pages.find((candidate) => candidate.outPath === outPath)!;
       expect(entry.indexed, outPath).toBe(true);
       expect(entry.html, outPath).not.toContain('name="robots"');
       expect(sitemapUrls(indexed), outPath).toContain(`${indexed.config.url}${urlOf(outPath)}`);
     }
     // Nothing else changes with it.
-    const others = (site: RenderedSite): Array<[string, string]> => site.pages.filter((entry) => !TOOL_PATHS.includes(entry.outPath as ToolPage)).map((entry) => [entry.outPath, entry.html]);
+    const others = (site: RenderedSite): Array<[string, string]> => site.pages.filter((entry) => !AI_PAGES.includes(entry.outPath)).map((entry) => [entry.outPath, entry.html]);
     expect(others(indexed)).toEqual(others(staging));
-    expect(sitemapUrls(indexed).filter((url) => !TOOL_PATHS.some((outPath) => url.endsWith(urlOf(outPath))))).toEqual(sitemapUrls(staging));
+    expect(sitemapUrls(indexed).filter((url) => !AI_PAGES.some((outPath) => url.endsWith(urlOf(outPath))))).toEqual(sitemapUrls(staging));
   });
 
-  it('does not hold back /docs/ai-images, which documents an API and is indexed and in the docs navigation', () => {
+  it('holds back /docs/ai-images like the tool pages (owner decision of 2026-11-28), while it stays in the docs navigation', () => {
+    expect(read('site/content/docs/ai-images.md').split('\n---\n')[0]!.split('\n')).toContain('noindex: no-ai-index');
     const docs = staging.pages.find((entry) => entry.outPath === 'docs/ai-images.html')!;
-    expect(docs.indexed).toBe(true);
-    expect(sitemapUrls(staging)).toContain(`${staging.config.url}/docs/ai-images`);
+    expect(docs.indexed).toBe(false);
+    expect(sitemapUrls(staging)).not.toContain(`${staging.config.url}/docs/ai-images`);
+    expect(sitemapUrls(indexed)).toContain(`${indexed.config.url}/docs/ai-images`);
     expect(page(staging, 'docs.html')).toMatch(/<nav class="docs-nav"[\s\S]*?href="\/docs\/ai-images"[\s\S]*?<\/nav>/);
     expect(page(production, 'docs.html')).not.toContain('/docs/ai-images');
+    expect(production.pages.some((entry) => entry.outPath === 'docs/ai-images.html')).toBe(false);
   });
 
   it('reads `noindex: <switch>` like a feature block, and refuses an unknown switch', () => {
@@ -400,20 +403,38 @@ describe('/docs/ai-images', () => {
 
   it('documents the API, credits, the free preview, limits, errors, content rules and retention', () => {
     const headings = [...docs.matchAll(/<h2 id="([^"]+)">/g)].map((match) => match[1]);
-    expect(headings).toEqual(['what-the-ai-does-and-what-it-does-not', 'styles-motifs-and-colours', 'covers', 'the-free-preview', 'brand-presets', 'batches', 'signed-cover-urls', 'qr-codes', 'what-counts', 'limits', 'errors', 'content-rules', 'what-is-kept']);
+    expect(headings).toEqual(['what-the-ai-does-and-what-it-does-not', 'styles-motifs-and-colours', 'covers', 'the-free-preview', 'brand-presets', 'batches', 'signed-cover-urls', 'qr-codes', 'what-counts', 'limits', 'errors', 'when-new-ai-images-are-paused', 'content-rules', 'what-is-kept']);
     for (const path of ['POST /v1/ai/covers', 'POST /v1/ai/qr', 'POST /v1/ai/batches', 'GET /v1/ai/batches', 'GET /v1/ai/batches/{id}', 'GET /v1/ai/batches/{id}/zip', 'GET /v1/ai/presets', 'POST /api/ai/covers', 'POST /api/ai/qr']) expect(visible, path).toContain(path);
     expect(visible).toContain('/v1/ai/cover/YOUR_SITE_ID.png?preset=YOUR_PRESET_ID&title=');
     expect(visible).toContain('A signed cover is made and charged once; later views are served from storage and cost nothing.');
     expect(visible).toContain(`\`credits_used\``.replace(/`/g, '') + ' (always ' + AI.creditsPerImage + ')');
     expect(visible).toContain('Previews are free. A refused, flagged or failed request, a timeout, and a QR code that does not read back are never charged.');
     expect(visible).toContain(PLAN_PAID_BY);
-    expect(visible).toContain(`${AI.maxImagesPerAccountPerDay.toLocaleString('en-US')} per UTC day`);
+    expect(visible).toContain(`${AI.maxImagesPerAccountPerDay.toLocaleString('en-US')} per UTC day, every background drawn counted, redrawn ones included`);
+    expect(visible).toContain(`Logo uploads per account ${AI.maxUploadsPerAccountPerDay.toLocaleString('en-US')} per UTC day, refused ones included`);
+    expect(visible).toContain(aiSiteTokens()['ai.uploadNeedsText']!);
+    expect(visible).toContain('Uploading a logo needs a Starter or Pro plan, or top-up images. An upload costs no credit.');
     expect(visible).toContain(`${AI.timeoutMs / 1000} seconds; then 504, not charged`);
     expect(visible).toContain('The model never sees your text.');
     expect(visible).toContain('Reference images, which a model may follow for the look of a background, are experimental.');
     // Every style and motif of src/config.ts, in its order.
     expect(docs).toContain(AI_STYLES.map((style) => `<code>${style}</code>`).join(', '));
     expect(docs).toContain(AI_MOTIFS.map((motif) => `<code>${motif}</code>`).join(', '));
+  });
+
+  it('says what stops and what keeps working while new AI images are paused (src/routes/ai.ts WHILE_OFF)', () => {
+    const paused = text(docs.slice(docs.indexOf('<h2 id="when-new-ai-images-are-paused">'), docs.indexOf('<h2 id="content-rules">'))).replace(/ ([,.:;])/g, '$1');
+    expect(paused).toContain('Then only new AI images stop');
+    expect(paused).toContain('A signed cover URL whose cover was already made and paid for keeps showing that cover, to GET and HEAD, at no charge. Any other signed cover URL answers 503 not_configured');
+    for (const path of ['GET /v1/ai/presets', 'DELETE /v1/ai/presets/{id}', 'GET /v1/ai/batches', 'GET /v1/ai/batches/{id}', 'GET /v1/ai/batches/{id}/zip', 'POST /v1/ai/batches/{id}/cancel', 'GET /api/ai/assets', 'DELETE /api/ai/assets/{id}']) expect(paused, path).toContain(path);
+    expect(paused).toContain('New AI images are paused.');
+    expect(paused).toContain('After a change of plan, the cover keeps the mark it was made with until new AI images are back.');
+    expect(paused).toContain('The form that reports a QR code keeps working too.');
+    expect(paused.replace(/\( /g, '(').replace(/ \)/g, ')')).toContain('These answer 503 not_configured: everything that would make, check or upload an image (the free previews, covers, QR codes, logo uploads, new batches and resume), and creating or changing a preset (POST and PATCH).');
+    // The routes' own list says the same (one entry per kept method and path), and the report form's path.
+    const routes = read('src/routes/ai.ts');
+    expect(routes.match(/^  \['(GET|DELETE|POST)', \/\^/gm)).toHaveLength(7);
+    expect(routes).toContain("export const REPORT_WHILE_OFF = ['POST', '/api/tools/ai/report'] as const;");
   });
 
   it('lists each AI error code with the status the Worker answers', () => {
@@ -636,7 +657,7 @@ const checker = (await import(join(JS, 'og-checker.js'))) as {
   coverHref(base: string, result: unknown): string | null;
   coverText(result: unknown): Record<string, string>;
 };
-const dashHelpers = (await import(join(JS, 'dashboard/helpers.js'))) as { dashboardTabs(config: unknown): Array<{ id: string; label: string }> };
+const dashHelpers = (await import(join(JS, 'dashboard/helpers.js'))) as { dashboardTabs(config: unknown, me?: unknown, published?: string[]): Array<{ id: string; label: string }> };
 const AI_SCRIPTS = ['ai-tools.js', 'ai-cover.js', 'ai-qr.js', 'ai-bulk.js', 'dashboard/ai.js'];
 /** The error codes the contract (AI-SPEC section 9) asks the pages to explain. */
 const CONTRACT_CODES = ['content_flagged', 'unclean_output', 'url_refused', 'ai_busy', 'rate_limited', 'turnstile_failed', 'ai_credits_required', 'quota_exceeded'];
@@ -772,6 +793,39 @@ describe('the page scripts', () => {
     expect(dashboard(staging)).toContain('<link rel="stylesheet" href="/assets/css/dashboard-ai.css">');
     expect(dashboard(production)).not.toContain('dashboard-ai.css');
   });
+
+  it('give the dashboard a read-only AI images tab while AI is off, for an account with AI images, in a build with "ai"', () => {
+    const ids = (config: unknown, me: unknown, published: string[]): string[] => dashHelpers.dashboardTabs(config, me, published).map((tab) => tab.id);
+    const off = { ai: { enabled: false } };
+    expect(ids(off, { ai_read_only: true }, ['ai'])).toEqual(['overview', 'sites', 'templates', 'ai', 'keys', 'fonts', 'renders']);
+    // No AI images, no module in this build, or a value that is not exactly true: no tab.
+    expect(ids(off, { ai_read_only: false }, ['ai'])).not.toContain('ai');
+    expect(ids(off, { ai_read_only: true }, [])).not.toContain('ai');
+    expect(ids(off, { ai_read_only: 'true' }, ['ai'])).not.toContain('ai');
+    expect(ids(off, null, ['ai'])).not.toContain('ai');
+    // Bulk documents has no read-only mode.
+    expect(ids({ batch: { enabled: false } }, { ai_read_only: true, batch_read_only: true }, ['ai', 'bulk'])).toEqual(['overview', 'sites', 'templates', 'ai', 'keys', 'fonts', 'renders']);
+    // Only a build with "ai" marks the tab as published.
+    const dashboard = (site: RenderedSite): string => page(site, 'dashboard.html');
+    expect(dashboard(staging)).toContain('<template data-dashboard-tab="ai"></template>');
+    expect(dashboard(production)).not.toContain('data-dashboard-tab');
+    expect(read('site/public/assets/js/dashboard.js')).toContain('dashboardTabs(config, me, publishedTabs())');
+
+    // The read-only mode: the sentence, the images with Copy link and Delete, the finished batches with their ZIP; no other control.
+    const source = read('site/public/assets/js/dashboard/ai.js');
+    expect(source).toContain("if (ctx.config.ai?.enabled !== true) return mountReadOnly();");
+    const readOnly = source.slice(source.indexOf('async function mountReadOnly()'), source.indexOf('export async function mount(ctx)'));
+    expect(readOnly).toContain("h('p', {}, 'New AI images are paused.')");
+    expect(readOnly).toContain("loadImagesInto(imagesBox, { readOnly: true, alive: () => alive })");
+    expect(readOnly).toContain("BATCH_ENDED.includes(batch.status) && batchCounts(batch).done > 0");
+    expect(readOnly).toContain("'Download the ZIP'");
+    expect([...readOnly.matchAll(/button\(/g)]).toHaveLength(0);
+    for (const control of ['New preset', 'Resume', 'Cancel', 'openEditor', 'credits']) expect(readOnly, control).not.toContain(control);
+    const card = source.slice(source.indexOf('function imageCard('), source.indexOf('async function loadImagesInto('));
+    expect(card).toContain("copyButton('Copy link'");
+    expect(card).toContain("!readOnly && svg?.url");
+    expect([...card.matchAll(/button\('/g)].map((match) => card.slice(match.index! + 8, card.indexOf("'", match.index! + 8)))).toEqual(['Delete']);
+  });
 });
 
 describe('"Generate a cover" in the six link preview checkers', () => {
@@ -846,6 +900,28 @@ describe('GO-LIVE-AI.md', () => {
     }
     for (const table of ['ai_url_blocklist', 'ai_abuse_log']) if (golive.includes(table)) expect(read('src/db/migrations/0009_ai.sql'), table).toContain(`CREATE TABLE ${table} (`);
   });
+
+  it('has the owner decisions of 2026-11-28: the real-phone scans, "Fast off", and how to read the check log', () => {
+    const before = golive.slice(golive.indexOf('## Before you start'), golive.indexOf('## Switch on'));
+    const phones = before.split('\n').find((line) => line.startsWith('| Real phones |'))!;
+    for (const words of ['two real phones, an iPhone and an Android phone', 'printed on paper and shown on a screen', 'the three example codes on `/tools/ai-qr-code-art`', 'one fresh paid QR code of a long URL', 'Pass: every code opens exactly its URL, on both phones, printed and on screen']) expect(phones, words).toContain(words);
+    const examples = [...page(staging, 'tools/ai-qr-code-art.html').matchAll(/<figcaption>Opens linktocard\.com(\/[a-z]+)\./g)].map((match) => match[1]);
+    expect(examples).toEqual(['/tools', '/pricing', '/docs']);
+    expect(phones).toContain('(they open linktocard.com/tools, /pricing and /docs)');
+
+    const fastOff = golive.split('\n').find((line) => line.startsWith('- Fast off:'))!;
+    for (const words of ['Only new generations stop', 'stored and paid for', 'served from R2 as when on, to GET and HEAD', 'any other signed cover URL answers 503 `not_configured`', '"New AI images are paused."', '`tests/ai-switch-off.test.ts`', 'the "Report this QR code" form (`POST /api/tools/ai/report`, it makes no image)', 'after a change of plan in the mark it was made with']) expect(fastOff, words).toContain(words);
+    expect(fastOff).not.toContain('the free previews and the report form');
+    expect(fastOff).not.toContain('customers cannot delete');
+
+    const log = golive.slice(golive.indexOf('## How often the safety check refuses'), golive.indexOf('## Not part of this'));
+    expect(log).toContain('bucket `ai-check:{YYYY-MM-DD}:{kind}:{event}`');
+    for (const name of ['`cover`', '`header`', '`qr`', '`generated`', '`first_refused`', '`retry_passed`', '`retry_refused`', '`AI.retryLogDays`', '"ai_check_refused"']) expect(log, name).toContain(name);
+    const sql = /```sh\n(npx wrangler d1 execute DB --env staging --remote --command "(SELECT [^"]+)")\n```/.exec(log);
+    expect(sql, 'a read-only query in a code block').not.toBeNull();
+    expect(sql![2]).toBe("SELECT bucket, count FROM tool_usage WHERE bucket LIKE 'ai-check:%' ORDER BY bucket");
+    expect(read('src/ai/budget.ts')).toContain('`ai-check:${new Date(utcDay(now) * DAY_MS).toISOString().slice(0, 10)}:${kind}:${event}`');
+  });
 });
 
 describe('README.md', () => {
@@ -859,5 +935,10 @@ describe('README.md', () => {
     expect(entry).toContain('not deployed to production');
     expect(entry).toContain('**Where AI was used:**');
     expect(readme).toContain('| `AI_ENABLED` |');
+  });
+
+  it('says plainly where the decisions of 2026-11-28 stand', () => {
+    const status = readme.slice(readme.indexOf('## Status, stated plainly'), readme.indexOf('\n## ', readme.indexOf('## Status, stated plainly') + 1));
+    for (const words of ['three tool pages and `/docs/ai-images` carry `noindex` until `SITE_AI_INDEX=on`', '`AI.maxUploadsPerAccountPerDay`', 'only after the output check refuses an image', 'no staging counts read yet', 'only new generations stop']) expect(status, words).toContain(words);
   });
 });

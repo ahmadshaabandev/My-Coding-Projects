@@ -5,7 +5,8 @@
  * code drawn on it is tested against more than a flat colour), and the checker passes every image.
  *
  * Tests steer it through mockAi: queue a failure for the next generation ('flagged' = Workers
- * AI's 3030, 'error', 'timeout') or the next check's answer (flags, or 'unreadable'), and read
+ * AI's 3030, 'error', 'timeout') or the next check's answer (flags, 'unreadable', or the check
+ * itself failing: 'error', 'timeout'), and read
  * how many calls were made and which prompts were sent.
  */
 import { AI, AI_MODELS } from '../config';
@@ -20,7 +21,7 @@ interface MockState {
   checkCalls: number;
   prompts: string[];
   failNextGenerate: MockFailure[];
-  nextCheckAnswers: (Record<string, boolean> | 'unreadable')[];
+  nextCheckAnswers: (Record<string, boolean> | 'unreadable' | MockFailure)[];
   reset(): void;
 }
 
@@ -114,6 +115,8 @@ export class MockOutputChecker implements OutputChecker {
   async inspect(_image: { bytes: Uint8Array }, _signal: AbortSignal): Promise<CheckVerdict> {
     mockAi.checkCalls++;
     const answer = mockAi.nextCheckAnswers.shift();
+    if (answer === 'timeout') throw new ApiError('ai_timeout', `The image model did not answer within ${AI.timeoutMs / 1000} seconds. Nothing was charged; try again.`);
+    if (answer === 'error' || answer === 'flagged') throw new Error('mock checker error');
     const base = { model: 'mock', estimatedNeurons: AI.outputCheck.estimatedNeurons };
     if (answer === 'unreadable') return { ...base, readable: false, flags: {} };
     const clean = Object.fromEntries(AI.outputCheck.rejectWhen.map((flag) => [flag, false]));

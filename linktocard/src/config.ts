@@ -672,8 +672,20 @@ export const AI = {
   freeDailyNeuronBudget: 20_000,
   /** SUPPORT_EMAIL is told when a budget reaches these percentages, once per budget, percentage and UTC day. */
   budgetAlertPercents: [80, 100],
-  /** Images generated per account per UTC day (covers, QR backgrounds, retries included). */
-  maxImagesPerAccountPerDay: 500,
+  /** Images generated per account per UTC day (covers, QR backgrounds, retries included). Owner's decision of 2026-11-28: 100. */
+  maxImagesPerAccountPerDay: 100,
+  /**
+   * Logo and reference uploads per account per UTC day (POST /api/ai/uploads). Counted before the upload's
+   * image check, so a refused upload counts too (a loop cannot drain the daily budget). Uploading needs a
+   * Starter or Pro plan or credits for an AI image, and costs no credit (owner's decision of 2026-11-28).
+   */
+  maxUploadsPerAccountPerDay: 20,
+  /**
+   * How long the daily counters of the output check are kept (tool_usage buckets "ai-check:{YYYY-MM-DD}:{kind}:{event}",
+   * src/ai/checks.ts): generations, first images refused (each followed by the one retry), retries that passed and
+   * retries refused (422 unclean_output), per kind (cover, header, qr). GO-LIVE-AI.md has the query.
+   */
+  retryLogDays: 400,
 
   /* Prompt words. Nothing else reaches the model: no title, description, URL or file name. */
   styles: {
@@ -754,7 +766,11 @@ export const AI = {
     /** Every generated background is checked before it is used; off only for an operator's experiment. */
     enabled: true,
     model: '@cf/mistralai/mistral-small-3.1-24b-instruct',
-    /** Model calls per image: the first generation and this many retries with a new seed. */
+    /**
+     * Model calls per image: the first generation and this many retries with a new seed. A retry happens only when
+     * this check refuses the image; Workers AI's own refusal (3030, content_flagged), an error or a timeout of
+     * either model ends the request at once (owner's decision of 2026-11-28: keep the single retry).
+     */
     retries: 1,
     maxTokens: 200,
     question:
@@ -831,8 +847,11 @@ export const AI = {
   maxPresetsPerAccount: 20,
   /** A preset's name, in characters (code points). */
   maxPresetNameChars: 60,
-  /** Covers one bulk job may hold: CSV rows or JSON items. */
-  maxBulkItems: 500,
+  /**
+   * Covers one bulk job may hold: CSV rows or JSON items. Equal to maxImagesPerAccountPerDay since the owner's cap of
+   * 100 a day (28 Nov 2026): a larger job would run for days against the cap and outlive the queue's retention.
+   */
+  maxBulkItems: 100,
   /** Items read from an RSS or Atom feed: the first ones in the feed. */
   maxFeedItems: 100,
   /** Unfinished bulk jobs (queued, running or paused) per account at once. */

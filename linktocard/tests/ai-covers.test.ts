@@ -60,7 +60,8 @@ const ledgerRows = (userId: string) => all<{ template: string; charged_to: strin
 describe('the kill switch', () => {
   const off: Env = { ...env, AI_ENABLED: 'false' };
 
-  it('answers 503 not_configured on every AI route before the account, the limits or the body', async () => {
+  // What keeps working while off (reading, deleting, downloading, paid signed covers, the report form): tests/ai-switch-off.test.ts.
+  it('answers 503 not_configured on every generating AI route before the account, the limits or the body', async () => {
     let pulled = false;
     const body = () =>
       new ReadableStream(
@@ -75,16 +76,18 @@ describe('the kill switch', () => {
     const routes: [string, string][] = [
       ['POST', COVER_PREVIEW],
       ['POST', QR_PREVIEW],
-      ['POST', '/api/tools/ai/report'],
+      // POST /api/tools/ai/report (it makes no image) keeps working while off: tests/ai-switch-off.test.ts.
       ['POST', '/api/tools/ai/anything'],
+      ['GET', '/api/tools/ai/report'],
       ['POST', '/api/ai/covers'],
       ['POST', '/api/ai/qr'],
       ['POST', '/api/ai/uploads'],
-      ['GET', '/api/ai/assets'],
-      ['DELETE', `/api/ai/assets/${'a'.repeat(64)}`],
+      ['POST', '/api/ai/presets'],
+      ['POST', '/api/ai/batches'],
       ['POST', '/v1/ai/covers'],
       ['POST', '/v1/ai/qr'],
-      ['GET', '/v1/ai/presets'],
+      ['POST', '/v1/ai/batches/aib_x/resume'],
+      ['POST', '/api/ai/anything'],
     ];
     for (const [method, path] of routes) {
       const response = await call(path, { method, headers: { 'content-type': 'application/json', origin: 'https://evil.example' }, body: method === 'POST' ? body() : undefined }, off);

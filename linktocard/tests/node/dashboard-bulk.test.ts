@@ -91,7 +91,7 @@ describe('feature tabs', () => {
     expect(source).not.toMatch(/from '\.\/dashboard\/bulk\.js'/);
     expect(source).not.toMatch(/import \* as bulk/);
     expect(source).toContain("import('./dashboard/bulk.js').then((module) => module.mount(...args))");
-    expect(source).toContain('dashboardTabs(config)');
+    expect(source).toContain('dashboardTabs(config, me, publishedTabs())');
     expect(source).toContain('routeFromHash(location.hash, shownTabs)');
     // The nav and the window title follow the same list as the router.
     expect(source).toContain('shownTabs.map((tab) =>');

@@ -7,7 +7,9 @@
  *   createCover          final cover (session or API key): 1 credit
  *   createQrPreview      free QR preview, 600 x 600, verified, preview mark
  *   createQr             paid QR code (session or API key): 2048 x 2048 PNG plus the QR layer as SVG, 1 credit
- *   createUpload         a logo or reference image (session)
+ *   createUpload         a logo or reference image (session): needs a Starter or Pro plan or credits
+ *                        for an AI image (402 ai_credits_required), costs no credit, and at most
+ *                        AI.maxUploadsPerAccountPerDay per UTC day reach the image check
  *   reportAbuse          the public "Report this QR code" form
  *
  * Credits: an image is charged only once it exists and is stored, through the ledger of every image
@@ -33,6 +35,7 @@ import { chargeRender, getUsage } from '../lib/quota';
 import { bumpCounter, limitsDisabled } from '../inspect/limits';
 import { createEmojiLoader } from '../render/emoji';
 import type { Env, UsageSummary, UserRow } from '../types';
+import { releaseAccountUpload, reserveAccountUpload } from './budget';
 import { generateCheckedBackground, assertUploadShape, checkUpload, type UploadPurpose } from './checks';
 import { composeCover, type CoverMark, type PixelImage } from './compose';
 import { parseLayout, parseMotif, parsePalette, parseStyle, resolveMotif } from './prompt';
@@ -53,6 +56,9 @@ const REPORT_FIELDS = ['url_or_id', 'reason', 'email'] as const;
  * drawn (unclean_output, render_failed, url_refused): a loop of those would empty the free budget.
  */
 const RELEASING: readonly string[] = ['ai_busy', 'ai_unavailable', 'ai_timeout', 'content_flagged', 'not_configured'];
+
+/** An upload's check that gave no verdict (the budget refused it, the model failed or timed out): its daily count is given back. */
+const UNANSWERED: readonly string[] = ['ai_busy', 'ai_unavailable', 'ai_timeout', 'not_configured'];
 
 export interface ClientInfo {
   /** The limit key: IPv4 address or IPv6 /64 (src/lib/rate-limit.ts clientIp). */
@@ -185,6 +191,31 @@ export async function assertCanPay(env: Env, user: UserRow, now: number): Promis
   const available = (allowance ? usage.remaining : 0) + usage.topup_remaining;
   if (available >= AI.creditsPerImage) return;
   throw allowance ? quotaExceededError(env, usage) : aiCreditsRequiredError(env, usage);
+}
+
+/**
+ * Before an upload's image check: 402 ai_credits_required unless the plan in force is Starter or Pro,
+ * or the account has credits that pay for an AI image now (top-ups; on the Free plan its monthly images
+ * only if AI.freePlanAllowance). The same parts as assertCanPay. Nothing is charged for an upload.
+ */
+export async function assertMayUpload(env: Env, user: UserRow, now: number): Promise<void> {
+  if (effectivePlanId(user, now) !== 'free') return;
+  const usage = await getUsage(env.DB, user, now);
+  const available = (allowancePaysAi(user, now) ? usage.remaining : 0) + usage.topup_remaining;
+  if (available >= AI.creditsPerImage) return;
+  const remedy = quotaRemedy(env, getPlan(usage.plan));
+  throw new ApiError(
+    'ai_credits_required',
+    `Uploading a logo needs a Starter or Pro plan, or ${AI.freePlanAllowance ? 'images left' : 'top-up images'} to pay for AI images. The upload itself costs nothing${remedy ? `; to upload one, ${remedy}` : ''}.`,
+    { details: { usage: usageJson(usage) } },
+  );
+}
+
+/** Whether the ledger holds the charge of an AI asset (a 'plan' or 'topup' row whose cache key is its id). */
+export async function chargedInLedger(db: D1Database, row: Pick<AiAssetRow, 'id' | 'owner_id'>): Promise<boolean> {
+  if (row.owner_id === null) return false;
+  const ledger = await first<{ charged_to: string }>(db, LEDGER_OF_ASSET_SQL, row.id, row.owner_id);
+  return ledger?.charged_to === 'plan' || ledger?.charged_to === 'topup';
 }
 
 type AiCharge = { status: 'charged'; usage: UsageSummary } | { status: 'held_elsewhere' };
@@ -735,9 +766,18 @@ export async function createUpload(env: Env, background: Background, user: UserR
   }
   const file = form.get('file');
   if (typeof file === 'string' || file === null) throw invalid('"file" must be the image file (PNG or JPEG).', 'file');
+  // Before anything is checked or counted: an account that cannot pay for AI images has no use for an upload.
+  await assertMayUpload(env, user, now);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const header = assertUploadShape(bytes, purpose as UploadPurpose);
-  await checkUpload(env, background, { bytes, mime: header.mime }, purpose as UploadPurpose, now);
+  // Counted before the check; a refused upload stays counted, an unanswered check is given back.
+  await reserveAccountUpload(env.DB, user.id, now);
+  try {
+    await checkUpload(env, background, { bytes, mime: header.mime }, purpose as UploadPurpose, now);
+  } catch (error) {
+    if (error instanceof ApiError && UNANSWERED.includes(error.code)) await releaseAccountUpload(env.DB, user.id, now).catch(() => undefined);
+    throw error;
+  }
   // The file name is never stored: it is user text and has no use here.
   const row = await storeAsset(
     env,

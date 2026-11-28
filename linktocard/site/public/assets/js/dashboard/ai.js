@@ -2,6 +2,10 @@
 // brand presets (list, editor, delete), batches of covers with their progress and ZIP, and the
 // account's recent AI images with a delete button. Imported only when the tab is opened.
 //
+// Read-only mode (mountReadOnly): while AI is switched off (ai.enabled is not true) and GET /api/me
+// says ai_read_only, the tab shows "New AI images are paused.", the recent AI images with Copy link
+// and Delete, and the finished batches with their ZIP. No other controls.
+//
 //   GET/POST /api/ai/presets, PATCH/DELETE /api/ai/presets/{id}
 //   GET /api/ai/batches, GET /api/ai/batches/{id}, GET /api/ai/batches/{id}/zip
 //   GET /api/ai/assets, DELETE /api/ai/assets/{id}
@@ -50,7 +54,103 @@ function problemBox(problem) {
   return alertBox('danger', h('strong', {}, `${problem.title} `), problem.message ?? '', problem.action ? [' ', h('a', { href: problem.action.href }, problem.action.text)] : null);
 }
 
+/** One AI image: its thumbnail, Copy link, the SVG of a QR code (not in read-only mode) and Delete; `onDeleted` reloads the list. */
+function imageCard(asset, svg, { readOnly = false, onDeleted }) {
+  const kind = KIND_LABELS[asset.kind] ?? label(asset.kind);
+  return h(
+    'li',
+    { class: 'ai-dash-image' },
+    asset.url ? h('a', { href: asset.url, class: 'ai-dash-thumb' }, h('img', { src: asset.url, alt: `${kind}, ${asset.width} × ${asset.height}`, width: String(asset.width), height: String(asset.height), loading: 'lazy' })) : h('div', { class: 'ai-dash-thumb ai-dash-nothumb' }, kind),
+    h('p', {}, h('strong', {}, kind), ` ${asset.width} × ${asset.height}`),
+    h('p', { class: 'muted' }, when(asset.created_at), asset.expires_at ? `. Kept until ${when(asset.expires_at)}` : ''),
+    h(
+      'div',
+      { class: 'cluster' },
+      asset.url ? copyButton('Copy link', () => asset.url) : null,
+      !readOnly && svg?.url ? h('a', { class: 'btn btn-secondary btn-sm', href: svg.url, download: true }, 'SVG') : null,
+      button('Delete', {
+        small: true,
+        variant: 'danger',
+        onclick: async () => {
+          const sure = await confirmDialog({
+            title: `Delete this ${kind.toLowerCase()}?`,
+            body: asset.kind === 'cover' ? 'Pages whose meta tags name it will show no image. This cannot be undone.' : 'This cannot be undone.',
+            confirmLabel: 'Delete',
+          });
+          if (!sure) return;
+          const answer = await request(`${API.assets}/${encodeURIComponent(asset.id)}`, { method: 'DELETE' });
+          if (!answer.ok) return toast(problemOf(answer).message, 'error');
+          toast('Deleted.');
+          onDeleted();
+        },
+      }),
+    ),
+  );
+}
+
+/** The recent AI images into `box`; uploads only outside read-only mode. */
+async function loadImagesInto(box, { readOnly = false, alive }) {
+  const { list, problem } = await load(API.assets, 'assets');
+  if (!alive()) return;
+  if (problem) return box.replaceChildren(problemBox(problem));
+  const svgs = new Map(list.filter((asset) => asset.kind === 'qr_svg').map((asset) => [asset.parent_id, asset]));
+  const shown = list.filter((asset) => (readOnly ? asset.kind === 'cover' || asset.kind === 'qr' : asset.kind !== 'qr_svg'));
+  const reload = () => loadImagesInto(box, { readOnly, alive });
+  box.replaceChildren(
+    shown.length === 0
+      ? h('p', { class: 'muted' }, 'No AI images yet.')
+      : h('ul', { class: 'ai-dash-images' }, shown.map((asset) => imageCard(asset, svgs.get(asset.id), { readOnly, onDeleted: reload }))),
+  );
+}
+
+/** While AI is switched off: the account's AI images and finished batches, to look at, copy, delete and download. */
+async function mountReadOnly() {
+  let alive = true;
+  const batchesBox = h('div', { class: 'ai-dash-block' });
+  const imagesBox = h('div', { class: 'ai-dash-block' });
+  const node = h(
+    'section',
+    { class: 'dash-section ai-dash' },
+    h('h2', {}, 'AI images'),
+    h('p', {}, 'New AI images are paused.'),
+    h('h3', {}, 'Recent AI images'),
+    imagesBox,
+    h('h3', {}, 'Batches'),
+    batchesBox,
+  );
+
+  async function loadFinishedBatches() {
+    const { list, problem } = await load(API.batches, 'batches');
+    if (!alive) return;
+    if (problem) return batchesBox.replaceChildren(problemBox(problem));
+    const finished = list.map(batchOf).filter((batch) => BATCH_ENDED.includes(batch.status) && batchCounts(batch).done > 0);
+    batchesBox.replaceChildren(
+      finished.length === 0
+        ? h('p', { class: 'muted' }, 'No finished batches.')
+        : dataTable(
+            [{ label: 'Started' }, { label: 'Posts' }, { label: 'Covers' }, { label: '' }],
+            finished.map((batch) => [
+              when(batch.created_at),
+              `${batch.preset?.name ? `${batch.preset.name}: ` : ''}${batchSource(batch)}`,
+              batchStatusText(batch),
+              h('a', { class: 'btn btn-secondary btn-sm', href: `${API.batches}/${encodeURIComponent(batch.id)}/zip` }, 'Download the ZIP'),
+            ]),
+          ),
+    );
+  }
+
+  await Promise.all([loadImagesInto(imagesBox, { readOnly: true, alive: () => alive }), loadFinishedBatches()]);
+  return {
+    node,
+    focus: 'h2',
+    destroy() {
+      alive = false;
+    },
+  };
+}
+
 export async function mount(ctx) {
+  if (ctx.config.ai?.enabled !== true) return mountReadOnly();
   const ai = ctx.config.ai ?? {};
   let timer = null;
   let alive = true;
@@ -277,51 +377,7 @@ export async function mount(ctx) {
 
   /* ---------------------------------------------------------------- images */
 
-  function imageCard(asset, svg) {
-    const kind = KIND_LABELS[asset.kind] ?? label(asset.kind);
-    return h(
-      'li',
-      { class: 'ai-dash-image' },
-      asset.url ? h('a', { href: asset.url, class: 'ai-dash-thumb' }, h('img', { src: asset.url, alt: `${kind}, ${asset.width} × ${asset.height}`, width: String(asset.width), height: String(asset.height), loading: 'lazy' })) : h('div', { class: 'ai-dash-thumb ai-dash-nothumb' }, kind),
-      h('p', {}, h('strong', {}, kind), ` ${asset.width} × ${asset.height}`),
-      h('p', { class: 'muted' }, when(asset.created_at), asset.expires_at ? `. Kept until ${when(asset.expires_at)}` : ''),
-      h(
-        'div',
-        { class: 'cluster' },
-        asset.url ? copyButton('Copy link', () => asset.url) : null,
-        svg?.url ? h('a', { class: 'btn btn-secondary btn-sm', href: svg.url, download: true }, 'SVG') : null,
-        button('Delete', {
-          small: true,
-          variant: 'danger',
-          onclick: async () => {
-            const sure = await confirmDialog({
-              title: `Delete this ${kind.toLowerCase()}?`,
-              body: asset.kind === 'cover' ? 'Pages whose meta tags name it will show no image. This cannot be undone.' : 'This cannot be undone.',
-              confirmLabel: 'Delete',
-            });
-            if (!sure) return;
-            const answer = await request(`${API.assets}/${encodeURIComponent(asset.id)}`, { method: 'DELETE' });
-            if (!answer.ok) return toast(problemOf(answer).message, 'error');
-            toast('Deleted.');
-            loadImages();
-          },
-        }),
-      ),
-    );
-  }
-
-  async function loadImages() {
-    const { list, problem } = await load(API.assets, 'assets');
-    if (!alive) return;
-    if (problem) return imagesBox.replaceChildren(problemBox(problem));
-    const svgs = new Map(list.filter((asset) => asset.kind === 'qr_svg').map((asset) => [asset.parent_id, asset]));
-    const shown = list.filter((asset) => asset.kind !== 'qr_svg');
-    imagesBox.replaceChildren(
-      shown.length === 0
-        ? h('p', { class: 'muted' }, 'No AI images yet.')
-        : h('ul', { class: 'ai-dash-images' }, shown.map((asset) => imageCard(asset, svgs.get(asset.id)))),
-    );
-  }
+  const loadImages = () => loadImagesInto(imagesBox, { alive: () => alive });
 
   await Promise.all([loadPresets(), loadBatches(), loadImages()]);
   return {

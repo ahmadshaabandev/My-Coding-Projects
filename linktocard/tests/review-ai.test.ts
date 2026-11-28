@@ -27,7 +27,7 @@ import { encodeRasterJpeg } from '../src/render/engine';
 import type { AiBinding, Env, SiteRow } from '../src/types';
 import { COVER_PREVIEW, PREVIEW_BODY, REPORT, limited, mockOutbound, postAccount, postTool, resetAi } from './ai-helpers';
 import { dash, makePreset, tool2Account, type Json, type Tool2Account } from './ai-bulk-helpers';
-import { ORIGIN, call, createSite, createUser, errorOf, sessionCookieFor, setUsed, siteSecret, usageOf } from './app-helpers';
+import { call, createSite, createUser, errorOf, sessionCookieFor, setUsed, siteSecret, usageOf } from './app-helpers';
 import { toBase64 } from './helpers';
 
 beforeEach(() => {
@@ -269,22 +269,4 @@ describe('R-AI-5: a signed cover is not served while another view is still charg
   });
 });
 
-describe('GO-LIVE-AI "Fast off": what the kill switch leaves online', () => {
-  it('stored AI images stay served under /i/ai/; signed cover URLs answer 503 even for a cover already made', async () => {
-    const account = await tool2Account('starter');
-    const site = await createSite(account.user.id);
-    const preset = await makePreset(account, { name: 'Off', style: 'geometric' });
-    const signed = (await buildAiCoverUrl({ baseUrl: 'http://localhost', siteId: site.id, preset: preset.id as string, title: 'Made while on', secret: await siteSecret(site) })).slice('http://localhost'.length);
-    expect((await call(signed, {}, account.bindings)).status).toBe(200);
-    const cover = await postAccount({ cookie: account.cookie }, 'covers', { title: 'Made while on', style: 'geometric' }, account.bindings);
-    const url = new URL(((await cover.json()) as { url: string }).url).pathname;
-
-    const off: Env = { ...account.bindings, AI_ENABLED: 'false' };
-    expect((await call(url, {}, off)).status).toBe(200);
-    const signedOff = await call(signed, {}, off);
-    expect(signedOff.status).toBe(503);
-    expect((await errorOf(signedOff)).code).toBe('not_configured');
-    const deleteOff = await call(`/api/ai/assets/${url.slice('/i/ai/'.length, -'.png'.length)}`, { method: 'DELETE', headers: { origin: ORIGIN, cookie: account.cookie } }, off);
-    expect(deleteOff.status).toBe(503);
-  });
-});
+// GO-LIVE-AI "Fast off" (what the kill switch leaves online): tests/ai-switch-off.test.ts.
