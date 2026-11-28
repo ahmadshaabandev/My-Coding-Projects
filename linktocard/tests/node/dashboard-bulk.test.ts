@@ -256,12 +256,13 @@ describe('what each build ships', () => {
     expect(dashboard(off)).not.toContain('feature:');
     // The always-on dashboard still ships, with its own stylesheet.
     expect(existsSync(join(off.outDir, 'assets/js/dashboard.js'))).toBe(true);
-    expect(dashboard(off)).toContain('href="/assets/css/dashboard.css"');
+    // Written pages version their stylesheets (?v=<content hash>, versionAssetLinks in scripts/build-site.ts).
+    expect(dashboard(off)).toMatch(/href="\/assets\/css\/dashboard\.css\?v=[0-9a-f]{10}"/);
   });
 
   it('a build with it ships the tab and links its stylesheet with the page', () => {
     for (const file of BULK_FILES) expect(existsSync(join(on.outDir, file)), file).toBe(true);
-    expect(dashboard(on)).toContain('<link rel="stylesheet" href="/assets/css/dashboard-bulk.css">');
+    expect(dashboard(on)).toMatch(/<link rel="stylesheet" href="\/assets\/css\/dashboard-bulk\.css\?v=[0-9a-f]{10}">/);
     expect(dashboard(on)).not.toContain('feature:');
   });
 });

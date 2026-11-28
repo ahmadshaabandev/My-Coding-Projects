@@ -2,7 +2,7 @@
 // Markdown pipeline, the go-live placeholder check and the pure parts of the
 // browser scripts. Builds go to temp directories so site/dist is left alone.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -367,7 +367,14 @@ describe('built site', () => {
     expect(csp).toContain('frame-src https://*.paddle.com https://challenges.cloudflare.com;');
     expect(csp).toContain("img-src 'self' data: blob: https://*.paddle.com;");
     expect(csp).toContain("frame-ancestors 'none'");
-    expect(headers).toMatch(/\/assets\/\*\n\s+Cache-Control: public, max-age=3600\n/);
+    // Fonts and images: an hour. CSS and JS: revalidated on every load, and linked with ?v=<content hash>
+    // (2026-11-28: an iPhone that cached site.css before a deploy showed the new home page unstyled).
+    expect(headers).toMatch(/^\/assets\/fonts\/\*\n\s+Cache-Control: public, max-age=3600$/m);
+    expect(headers).toMatch(/^\/assets\/img\/\*\n\s+Cache-Control: public, max-age=3600$/m);
+    expect(headers).toMatch(/^\/assets\/css\/\*\n\s+Cache-Control: public, max-age=0, must-revalidate$/m);
+    expect(headers).toMatch(/^\/assets\/js\/\*\n\s+Cache-Control: public, max-age=0, must-revalidate$/m);
+    // No path matches two rules that set Cache-Control (Cloudflare would join both values).
+    expect(headers).not.toMatch(/^\/assets\/\*$/m);
     expect(headers).not.toContain('immutable\n');
     expect(headers.split('\n').every((line) => line.length < 2000)).toBe(true);
   });
@@ -829,5 +836,44 @@ describe('browser scripts (pure parts)', () => {
     await expect(errorMessage(new Response('<h1>Bad gateway</h1>', { status: 502 }))).resolves.toBe(
       'The server had a problem (HTTP 502). Wait a minute, then try again.',
     );
+  });
+});
+
+describe('asset links carry a content version (versionAssetLinks)', () => {
+  it('every stylesheet and module script of every built page points at /assets with ?v=<the file\'s hash>', async () => {
+    const { createHash } = await import('node:crypto');
+    const { buildSite } = await import('../../scripts/build-site');
+    const outDir = join(mkdtempSync(join(tmpdir(), 'ltc-versions-')), 'dist');
+    buildSite({ outDir, env: {} });
+    let checked = 0;
+    const pages: Array<{ outPath: string; html: string }> = [];
+    const walkHtml = (dir: string, prefix = ''): void => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (name === 'assets' && prefix === '') continue;
+        if (statSync(full).isDirectory()) walkHtml(full, `${prefix}${name}/`);
+        else if (name.endsWith('.html')) pages.push({ outPath: `${prefix}${name}`, html: readFileSync(full, 'utf8') });
+      }
+    };
+    walkHtml(outDir);
+    for (const page of pages) {
+      for (const tag of page.html.match(/<(?:link rel="stylesheet"|script type="module")[^>]*>/g) ?? []) {
+        const url = /(?:href|src)="([^"]+)"/.exec(tag)?.[1] ?? '';
+        if (!url.startsWith('/assets/')) continue;
+        const match = /^(\/assets\/[^?]+)\?v=([0-9a-f]{10})$/.exec(url);
+        expect(match, `${page.outPath}: ${tag}`).not.toBeNull();
+        const hash = createHash('sha256').update(readFileSync(join(ROOT, 'site/public', match![1]))).digest('hex').slice(0, 10);
+        expect(match![2], `${page.outPath}: ${url}`).toBe(hash);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(20);
+    rmSync(dirname(outDir), { recursive: true, force: true });
+  });
+
+  it('leaves plain links, other tags and missing files alone', async () => {
+    const { versionAssetLinks } = await import('../../scripts/build-site');
+    const html = '<a href="/assets/css/site.css">the stylesheet</a><link rel="icon" href="/assets/img/favicon.svg"><link rel="stylesheet" href="/assets/css/nope.css"><script type="module" src="https://cdn.example/x.js"></script>';
+    expect(versionAssetLinks(html, join(ROOT, 'site/public'))).toBe(html);
   });
 });

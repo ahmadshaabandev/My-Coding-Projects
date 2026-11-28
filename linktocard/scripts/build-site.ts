@@ -58,6 +58,7 @@
  * on its own and needs no change here. Each date must be a real day and each feature a known one,
  * on a `layout: legal` page only; anything else stops the build.
  */
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -1395,6 +1396,33 @@ function renderWith(paths: Paths, config: SiteConfig, ctx: TokenContext): Render
 }
 
 /** Renders every page in memory. Throws (naming the file) on an unknown token, partial or layout. */
+/**
+ * Adds ?v=<first 10 hex digits of the file's SHA-256> to every stylesheet <link> and module <script> of a page that
+ * points at a file of site/public/assets. Pages are revalidated on every load and assets are not (site/public/_headers),
+ * so without it a browser that cached /assets/css/site.css before a deploy paired the new page with the old
+ * stylesheet for up to an hour (seen on iOS Safari on 2026-11-28: the new tool grid unstyled). Plain <a> links to an
+ * asset are left as they are. A file that does not exist (a test fixture site) keeps its plain URL. Applied by
+ * buildSite to the files it writes; renderSite returns the pages without it.
+ */
+export function versionAssetLinks(html: string, publicDir: string): string {
+  const version = new Map<string, string | null>();
+  const of = (path: string): string | null => {
+    if (!version.has(path)) {
+      const file = join(publicDir, path);
+      version.set(path, existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 10) : null);
+    }
+    return version.get(path) ?? null;
+  };
+  return html.replace(/<(link|script)\b[^>]*>/g, (tag, name: string) => {
+    const attr = name === 'link' ? 'href' : 'src';
+    if (name === 'link' && !/\brel="stylesheet"/.test(tag)) return tag;
+    return tag.replace(new RegExp(`\\b${attr}="(/assets/[^"?#]+\\.(?:css|js))"`), (whole, path: string) => {
+      const v = of(path.slice(1));
+      return v === null ? whole : `${attr}="${path}?v=${v}"`;
+    });
+  });
+}
+
 export function renderSite(options: BuildOptions = {}): RenderedSite {
   const paths = resolvePaths(options);
   const { config, ctx } = tokenContext(paths, options);
@@ -1447,7 +1475,8 @@ export function buildSite(options: BuildOptions = {}): RenderedSite & { outDir: 
     written.add(rel);
   };
 
-  for (const page of site.pages) emit(page.outPath, page.html);
+  // The written pages link their stylesheets and scripts with ?v=<content hash>; renderSite's pages do not.
+  for (const page of site.pages) emit(page.outPath, versionAssetLinks(page.html, publicDir));
   emit('sitemap.xml', site.sitemap);
   if (site.footer !== null) emit(FOOTER_ASSET, site.footer);
 
