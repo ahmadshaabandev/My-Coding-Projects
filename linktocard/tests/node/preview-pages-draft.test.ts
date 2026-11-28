@@ -1079,9 +1079,10 @@ describe('the drafts, built', () => {
     const tools = readdirSync(join(ROOT, 'site/pages/tools'))
       .filter((name) => /\.html(?:\.draft)?$/.test(name))
       .map((name) => `/tools/${name.replace(/\.html(?:\.draft)?$/, '')}`)
-      // The chart pages belong to "charts", which this draft build leaves out; tests/node/charts-site.test.ts
-      // checks that the staging hub lists all four.
-      .filter((tool) => !/(?:chart|graph)-maker$/.test(tool));
+      // The chart pages belong to "charts" and the three AI image pages to "ai", which this draft build leaves
+      // out; tests/node/charts-site.test.ts and tests/node/ai-site.test.ts check the staging hub lists them.
+      .filter((tool) => !/(?:chart|graph)-maker$/.test(tool))
+      .filter((tool) => !['/tools/og-image-generator', '/tools/bulk-blog-covers', '/tools/ai-qr-code-art'].includes(tool));
     expect(tools.length).toBeGreaterThanOrEqual(11);
     for (const tool of tools) expect(hub, tool).toContain(`href="${tool}"`);
     expect(hub).toContain('href="/#playground"');

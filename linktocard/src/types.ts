@@ -91,7 +91,7 @@ export interface Env extends Partial<Record<RateLimitName, RateLimitBinding>> {
   /** Google Web Risk API key (secret). Unset: QR targets are checked by the Cloudflare resolver and the blocklist only. */
   WEB_RISK_API_KEY?: string;
   /** Producer binding of the bulk-documents queue; the consumer is this Worker's queue() handler. */
-  BATCH_QUEUE?: Queue<BatchQueueMessage>;
+  BATCH_QUEUE?: Queue<BatchQueueMessage | AiBatchQueueMessage>;
 
   /** Test-only switch, honoured only when ENVIRONMENT === 'test'. */
   RATE_LIMITS_DISABLED?: string;
@@ -364,4 +364,14 @@ export interface BatchQueueMessage {
    * batch_rows.attempts counts renders (src/batch/consumer.ts).
    */
   attempt: number;
+}
+
+/**
+ * One message of the same queue for bulk AI covers (src/ai/batches.ts): one item of one job. The
+ * consumer tells the two kinds apart by `kind`, which a BatchQueueMessage never has.
+ */
+export interface AiBatchQueueMessage {
+  kind: 'ai-cover';
+  batchId: string;
+  item: number;
 }

@@ -823,4 +823,31 @@ export const AI = {
     /** Refusal and report rows are kept this long. */
     retentionDays: 365,
   },
+
+  /* Tool 2: brand presets, bulk covers and signed cover URLs */
+  /** Brand presets per account. */
+  maxPresetsPerAccount: 20,
+  /** A preset's name, in characters (code points). */
+  maxPresetNameChars: 60,
+  /** Covers one bulk job may hold: CSV rows or JSON items. */
+  maxBulkItems: 500,
+  /** Items read from an RSS or Atom feed: the first ones in the feed. */
+  maxFeedItems: 100,
+  /** Unfinished bulk jobs (queued, running or paused) per account at once. */
+  maxActiveBatchesPerAccount: 2,
+  /** Largest JSON body of POST /api/ai/batches and /v1/ai/batches (a CSV of AI.maxBulkItems rows fits). */
+  maxBatchRequestBytes: 2 * 1024 * 1024,
+  /** A link of a bulk item (not fetched; shown with its cover), in characters. */
+  maxItemUrlChars: 2048,
+  /** The feed fetch (src/inspect's guarded fetcher): one time budget for DNS, redirects and body, and the bytes read. */
+  feed: { timeoutMs: 5000, maxBytes: 2 * 1024 * 1024 },
+  /** Bulk jobs per page of GET .../ai/batches, when the request does not say, and at most. */
+  batchListDefaultLimit: 20,
+  batchListMaxLimit: 100,
+  /**
+   * GET /v1/ai/cover/{siteId}.png?preset=&title=&description=&sig=: the longest path and query, and
+   * how long the charge of a signed cover is remembered (a cover whose plan mark changes is made
+   * again without a new charge for that long; the same days as CHARTS.chargeMemoryDays).
+   */
+  signedCover: { maxUrlChars: 4096, chargeMemoryDays: 400 },
 } as const;

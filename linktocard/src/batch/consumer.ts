@@ -28,7 +28,13 @@
  *     second at most.
  *   - The kill switches stop spending: with BATCH_ENABLED or PDFs off, a message's rows fail with
  *     not_configured, uncharged, instead of rendering (a row being rendered right then finishes).
+ *
+ * The same queue carries bulk AI covers: a message with kind 'ai-cover' (AiBatchQueueMessage, one
+ * item of one job) goes to src/ai/batches.ts handleAiBatchMessage, with the same settings, the same
+ * ack-or-retry rule and the same "never throw" handling; nothing above changes for PDF rows. AI
+ * covers do not use Browser Run, so they are not paced, and only AI_ENABLED switches them off.
  */
+import { handleAiBatchMessage, isAiBatchMessage } from '../ai/batches';
 import { getUserById } from '../db/client';
 import { ApiError, isApiError } from '../lib/errors';
 import { featureEnabled } from '../lib/features';
@@ -269,6 +275,9 @@ export async function consumeBatchMessages(batch: MessageBatch<unknown>, env: En
 }
 
 async function handleMessage(body: unknown, ctx: RowContext): Promise<Outcome> {
+  if (isAiBatchMessage(body)) {
+    return handleAiBatchMessage(body, { env: ctx.env, background: ctx.background, messageAttempts: ctx.messageAttempts, settings: ctx.deps.settings, now: ctx.deps.now });
+  }
   if (!isBatchQueueMessage(body)) {
     console.error('batch queue: dropping a message that is not a BatchQueueMessage:', JSON.stringify(body)?.slice(0, 200));
     return { kind: 'ack' };

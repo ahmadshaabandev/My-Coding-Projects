@@ -54,11 +54,11 @@ curl [[site.url]]/v1/ai/covers \
 | `style` | Yes, unless `preset_id` gives it | One of the styles above. |
 | `palette`, `motif`, `layout` | | As above. |
 | `preset_id` | | A brand preset: its style, colours, motif rule, layout, size and logo are used, and the fields of the request override them. |
-| `logo_id` | | A logo uploaded in the dashboard, drawn on top by our renderer. It is never sent to the model. |
+| `logo_id` | | A logo you uploaded while signed in to the website (you confirm that it is yours or that you may use it), drawn on top by our renderer. It is never sent to the model that draws the background; the checking model looks at it once, when it is uploaded. An upload is kept for [[ai.uploadHours]] hours unless a brand preset keeps it. |
 | `background_id` | | The background of a free preview made in the last [[ai.previewHours]] hours, or one drawn for your account in the last [[ai.backgroundHours]] hours, so the cover shows exactly that background. Without it a new background is drawn. |
 | `size` | | `cover` ([[ai.coverWidth]] x [[ai.coverHeight]], the default) or `header` ([[ai.headerWidth]] x [[ai.headerHeight]], for newsletters). |
 
-The answer has `id`, `url` (the PNG), `width`, `height`, `credits_used` (always 1), `meta_tags` and `usage`. `meta_tags` holds `og:image`, `og:image:width`, `og:image:height`, `og:image:alt`, `twitter:card` and `twitter:image`, ready to paste into the page&rsquo;s `<head>`.
+The answer has `id`, `url` (the PNG), `width`, `height`, `size`, `background_id` (the background it shows, reusable for [[ai.backgroundHours]] hours), `credits_used` (always [[ai.creditsPerImage]]), `meta_tags`, `created_at` and `usage`. `meta_tags` holds `og:image`, `og:image:width`, `og:image:height`, `og:image:alt`, `twitter:card` and `twitter:image`, ready to paste into the page&rsquo;s `<head>`.
 
 A new background for the same text is a new request: it costs [[ai.creditsPerImageText]] again.
 
@@ -73,7 +73,12 @@ The free pages make a preview without an account, after a Cloudflare Turnstile c
 
 ## Brand presets
 
-A brand preset holds a name, a style, colours, a motif rule (`auto` or one motif), a layout, a size (`cover` or `header`), and optionally a logo and reference images. They are made and changed in the dashboard; `GET /v1/ai/presets` lists them, with their ids, for the API.
+A brand preset holds a name, a style, colours, a motif rule (`auto` or one motif), a layout, a size (`cover` or `header`), and optionally a logo and reference images. You make and change presets in the dashboard&rsquo;s AI images tab or on the [bulk blog covers](/tools/bulk-blog-covers) page, or with an API key:
+
+- `GET /v1/ai/presets` lists them, with their ids; `POST /v1/ai/presets` saves one (`name` and `style`, then optionally `palette`, `motif`, `layout`, `size` and `logo_id`);
+- `GET`, `PATCH` and `DELETE /v1/ai/presets/{id}` read, change and delete one. A change sends only the fields that change; `"logo_id": null` removes the logo.
+
+A logo saved in a preset is kept until no preset of your account uses it. Changing or deleting a preset does not change the covers already made from it.
 
 ## Batches
 
@@ -89,9 +94,16 @@ A brand preset holds a name, a style, colours, a motif rule (`auto` or one motif
 - `{ "csv": "..." }`: CSV text with the columns `title`, then optionally `description` and `url`;
 - `{ "items": [ { "title": "...", "description": "...", "url": "..." } ] }`.
 
-`GET /v1/ai/batches` lists your batches, `GET /v1/ai/batches/{id}` answers the progress of one, and `GET /v1/ai/batches/{id}/zip` downloads its finished covers in one ZIP file. The dashboard shows the same, and we email you when a batch has finished. The feed is fetched by our server in the same way as the Open Graph checker fetches a page.
+`site_name`, optional, is shown on every cover; for a feed, the feed&rsquo;s own title is used when you leave it out. The request answers 202 with the batch and its items.
 
-Each finished cover costs [[ai.creditsPerImageText]], taken when it is stored. When the credits run out, the batch pauses and its status says so; no cover is made or charged without a credit.
+- `GET /v1/ai/batches` lists your batches, newest first (`?limit=` for fewer), without their items.
+- `GET /v1/ai/batches/{id}` answers one with every item: its `status` (`queued`, `running`, `paused_no_credits`, `done`, `partial`, `failed` or `cancelled`), `total`, `counts` of items per state, `credits_used`, `zip_url` once a cover is finished, and per item its state, its cover&rsquo;s URL or its error.
+- `GET /v1/ai/batches/{id}/zip` downloads the finished covers in one ZIP file.
+- `POST /v1/ai/batches/{id}/resume` runs a paused batch again; `POST /v1/ai/batches/{id}/cancel` cancels the items that have not started.
+
+The dashboard&rsquo;s AI images tab shows the same, and we email you when a batch has finished. The feed is fetched by our server in the same way as the Open Graph checker fetches a page.
+
+Each finished cover costs [[ai.creditsPerImageText]], taken when it is stored. When the credits run out, the batch pauses with the status `paused_no_credits` and a `paused` object that says why; no cover is made or charged without a credit. Add credits, then resume it. A cover that fails is not charged.
 
 ## Signed cover URLs
 
@@ -101,7 +113,7 @@ A signed cover URL makes a cover from a preset the first time someone opens it, 
 [[site.url]]/v1/ai/cover/YOUR_SITE_ID.png?preset=YOUR_PRESET_ID&title=Hello+world&description=A+first+post&sig=...
 ```
 
-It is signed with your site secret exactly like a card URL: see [the signed message](/docs/signed-urls#the-signed-message). The URL takes `preset`, `title`, `description` and `sig`. A signed cover is made and charged once; later views are served from storage and cost nothing.
+It is signed with your site secret exactly like a card URL: see [the signed message](/docs/signed-urls#the-signed-message). The URL takes `preset`, `title`, `description` (optional) and `sig`, and nothing else. A signed cover is made and charged once; later views are served from storage and cost nothing. A `HEAD` request never makes or charges a cover.
 
 ## QR codes
 
@@ -111,7 +123,7 @@ It is signed with your site secret exactly like a card URL: see [the signed mess
 { "url": "https://example.com/menu", "style": "watercolor", "palette": ["#2a9d8f"] }
 ```
 
-`background_id` may name the background of a free QR preview. The answer has `id`, `png_url` (a [[ai.qrFullPx]] x [[ai.qrFullPx]] PNG), `svg_url` (the QR code alone, as SVG), `verified` (always `true`) and `credits_used` (always 1).
+`motif` (optional, `auto` by default) chooses what is drawn around the plate. `background_id` may name the background of a free QR preview. The answer has `id`, `png_url` (a [[ai.qrFullPx]] x [[ai.qrFullPx]] PNG), `svg_url` (the QR code and its plate alone, as SVG), `width`, `height`, `verified` (always `true`), `attempt` (which drawing passed the read-back check), `encoded_url` (the text the code holds), `credits_used` (always [[ai.creditsPerImage]]), `created_at` and `usage`.
 
 - **The code is real and plain.** It is made by an ordinary QR library with error correction level [[ai.qrErrorCorrection]], and drawn on a solid light plate with a quiet border of [[ai.qrQuietZoneModules]] modules, its dark squares at a contrast of at least [[ai.qrMinContrast]]:1 against the plate, at least [[ai.qrMinWidthPercent]]% of the image width. The AI model draws only the picture around the plate, and never sees the link.
 - **It is read back before you get it.** Our server draws the image and decodes it, at full size and at one third of the size; the decoded text must equal your link exactly. If it does not, the code is made larger, then plain black on white. A code that still does not read back is never returned or charged. No check covers every phone camera, printer and screen, so scan it with your own phones before you print.
@@ -153,6 +165,7 @@ Every error has the usual body, `{ "error": { "code", "message", "docs", "detail
 | 402 | `quota_exceeded` | No credits are left for this image. |
 | 402 | `ai_credits_required` | Only the monthly images of the [[plan.free.name]] plan are left, and they do not pay for AI images. A top-up does. |
 | 403 | `turnstile_failed` | The free page&rsquo;s check that you are a person did not pass. Website only. |
+| 404 | `not_found` | A `background_id`, `logo_id`, `preset_id` or batch that is not on your account, or no longer kept. |
 | 422 | `content_flagged` | Cloudflare Workers AI refused to make the picture. Not charged. |
 | 422 | `unclean_output` | The background failed the check twice. Not charged; try another style or motif. |
 | 422 | `upload_refused` | A logo or reference image is too large, not PNG or JPEG, or failed the check. |
@@ -170,7 +183,7 @@ The [terms](/terms#4b-ai-images) apply to every AI image. In short, it may not b
 ## What is kept
 
 - **Previews,** and the full-size background behind each: [[ai.previewHours]] hours, then deleted.
-- **Full-size covers, headers and QR codes:** until you delete them or your account is deleted. A cover named in meta tags must not disappear.
+- **Full-size covers, headers and QR codes:** until you delete them (in the dashboard&rsquo;s AI images tab) or your account is deleted. A cover named in meta tags must not disappear.
 - **Logos and reference images:** [[ai.uploadHours]] hours, for the images you make with them, unless saved in a brand preset; then until you delete the preset or your account.
 - **Batches:** the titles and descriptions of a batch are kept with the batch.
 - **Refused QR links and abuse reports:** [[ai.abuseRetentionDays]] days, so that we can look into abuse.

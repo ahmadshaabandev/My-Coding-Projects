@@ -24,6 +24,8 @@ import { OPEN_RESERVED_PARAMS, buildOpenFieldsUrl, templateFields } from '../lib
 import { getPdfUsage, getUsage, listRecentRenders } from '../lib/quota';
 import { clientIp, enforceRateLimit } from '../lib/rate-limit';
 import { SIG_PARAM, SIZE_PARAM, buildSignedUrl, canonicalString, deriveSiteSecret, type OgExtension } from '../lib/signed-url';
+import { aiConfig } from '../ai/service';
+import { aiAssetUrl } from '../ai/storage';
 import { pdfEnabled } from '../pdf/render';
 import type { AppEnv, Env, SiteRow, TopupRow, UserRow } from '../types';
 
@@ -73,6 +75,8 @@ dashboardRouter.get('/config', (c) => {
     // PDF_ENABLED is "true" and the Browser Run binding exists (src/pdf/render.ts).
     pdf_enabled: pdfEnabled(c.env),
     batch: batchConfig(c.env),
+    // AI images (src/ai/service.ts aiConfig): only { enabled: false } while AI_ENABLED is off.
+    ai: aiConfig(c.env, featureEnabled(c.env, 'ai')),
   });
 });
 
@@ -164,7 +168,8 @@ dashboardRouter.get('/renders', requireSession, async (c) => {
   return c.json({
     renders: renders.map((render) => ({
       id: render.cache_key,
-      url: imageUrl(c.env, user.id, render.cache_key, render.format),
+      // An AI image's ledger row names its asset (src/ai/service.ts): it is served from /i/ai/.
+      url: render.r2_key.startsWith('ai/') ? aiAssetUrl(c.env, render.cache_key, 'image/png') : imageUrl(c.env, user.id, render.cache_key, render.format),
       template: render.template,
       source: render.source,
       width: render.width,

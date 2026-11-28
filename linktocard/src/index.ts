@@ -17,15 +17,19 @@
  *   /v1/certificates/...    revoking certificate records (API key)
  *   /v1/batches/...         bulk documents (API key; BATCH_ENABLED and PDFs, routes/batches.ts)
  *   /v1/pdf-tools/{op}      the PDF toolkit, no browser (API key; PDF_TOOLKIT_ENABLED, routes/pdf-toolkit.ts)
+ *   /v1/ai/...              AI covers and QR codes (API key; AI_ENABLED, routes/ai.ts)
  *   /v1/*                   API-key endpoints
- *   /i/...                  stored images and PDFs
- *   /api/tools/*            free tools (public, no session): the OG checker, the PDF tools, the chart maker (/api/tools/chart; CHARTS_ENABLED)
+ *   /i/...                  stored images and PDFs (/i/ai/{id}.{ext}: AI images, src/ai/storage.ts)
+ *   /api/tools/*            free tools (public, no session): the OG checker, the PDF tools, the chart maker (/api/tools/chart; CHARTS_ENABLED),
+ *                           the free AI previews and abuse reports (/api/tools/ai/...; AI_ENABLED)
+ *   /api/ai/...             the website's AI covers, QR codes and uploads (session cookie; AI_ENABLED)
  *   /api/certificates/...   the dashboard's certificate records (session cookie)
  *   /api/batches/...        the dashboard's bulk documents (session cookie)
  *   /api/*                  dashboard API (session cookie)
  *
  * queue() consumes the bulk-documents queue (BATCH_QUEUE): one PDF per batch row, rendered and
- * charged like POST /v1/pdf (src/batch/consumer.ts).
+ * charged like POST /v1/pdf, and one AI cover per bulk cover item (src/batch/consumer.ts,
+ * src/ai/batches.ts).
  */
 import { Hono } from 'hono';
 import { consumeBatchMessages } from './batch/consumer';
@@ -36,6 +40,7 @@ import { runCleanup } from './lib/cleanup';
 import { ApiError, errorResponse } from './lib/errors';
 import { runPdfBudgetAlarm } from './pdf/alarm';
 import { getPdf } from './pdf/service';
+import { aiApiRouter, aiDashboardRouter, aiToolRouter } from './routes/ai';
 import { apiRouter } from './routes/api';
 import { authRouter } from './routes/auth';
 import { batchesApiRouter, batchesDashboardRouter } from './routes/batches';
@@ -52,7 +57,7 @@ import { toolsRouter } from './routes/tools';
 import { toolsPdfRouter } from './routes/tools-pdf';
 import { certificatesApiRouter, certificatesDashboardRouter, verifyRouter } from './routes/verify';
 import { paddleWebhookRouter } from './routes/webhooks/paddle';
-import type { AppEnv, BatchQueueMessage, Env } from './types';
+import type { AiBatchQueueMessage, AppEnv, BatchQueueMessage, Env } from './types';
 
 /** The router. Requests enter through the default export below, which the tests call too. */
 export const app = new Hono<AppEnv>();
@@ -94,11 +99,14 @@ app.route('/v1/certificates', certificatesApiRouter);
 app.route('/v1/batches', batchesApiRouter);
 app.route('/v1/pdf-tools', pdfToolkitRouter);
 app.route('/v1/charts', chartsApiRouter);
+app.route('/v1/ai', aiApiRouter);
 app.route('/v1', apiRouter);
 app.route('/i', imagesRouter);
 app.route('/api/tools', toolsRouter);
 app.route('/api/tools', toolsPdfRouter);
 app.route('/api/tools', chartToolRouter);
+app.route('/api/tools', aiToolRouter);
+app.route('/api/ai', aiDashboardRouter);
 app.route('/api/certificates', certificatesDashboardRouter);
 app.route('/api/batches', batchesDashboardRouter);
 app.route('/api', dashboardRouter);
@@ -138,7 +146,7 @@ const renderBatchRow: BatchRender = async (env, request) => {
 
 export default {
   fetch: (request: Request, env: Env, ctx: ExecutionContext): Response | Promise<Response> => app.fetch(withoutEmptyBody(request), env, ctx),
-  async queue(batch: MessageBatch<BatchQueueMessage>, env: Env, ctx: ExecutionContext): Promise<void> {
+  async queue(batch: MessageBatch<BatchQueueMessage | AiBatchQueueMessage>, env: Env, ctx: ExecutionContext): Promise<void> {
     await consumeBatchMessages(batch, env, ctx, { render: renderBatchRow, settings: BATCH });
   },
   async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {

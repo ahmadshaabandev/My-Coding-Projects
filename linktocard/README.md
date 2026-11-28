@@ -51,8 +51,10 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
   model (Black Forest Labs' FLUX.2 [klein] on Cloudflare Workers AI) draws only the background, from
   a prompt made of our own words and enums; the text, logo and QR code are drawn by our renderer.
   `AI_ENABLED` is `"false"` in production; the site feature `ai` is in `deploy:staging` only, and the
-  three tool pages carry `noindex` until `SITE_AI_INDEX=on`. The pages' scripts are a skeleton: not
-  yet wired to the routes, nothing has run in a browser. Checklist: [GO-LIVE-AI.md](GO-LIVE-AI.md).
+  three tool pages carry `noindex` until `SITE_AI_INDEX=on`. The pages, the "Generate a cover" button
+  of the six link preview checkers and the dashboard's AI images tab are wired to the routes and were
+  driven in headless Chromium against a local `wrangler dev` with the mock model, not against
+  Workers AI or a real Turnstile widget. Checklist: [GO-LIVE-AI.md](GO-LIVE-AI.md).
   Changelog, 2026-11-28.
 - **The top-up without a subscription is in the code, not deployed** (owner decision of
   2026-11-28). A Free account can buy the $8 top-up; it stays on Free, with the corner mark.
@@ -203,7 +205,8 @@ npm run smoke       # the whole product over HTTP against a real `wrangler dev`
   the three connectors' copies of the service's choices (`tests/node/*-connector-sync.test.ts`).
 - AI images: in Node, `tests/node/ai-site.test.ts` (the three tool pages, `/docs/ai-images`, the legal
   blocks and `SITE_AI_INDEX`/`SITE_WEB_RISK` in each build, every number against `AI` in
-  `src/config.ts`, the OpenAPI paths, the page script's request builders against the contract).
+  `src/config.ts`, the OpenAPI paths, the page script's request builders against the contract, and
+  that `GO-LIVE-AI.md` names only commands, files and variables that exist).
 - Chart images: `tests/charts-*.test.ts` in `workerd`; in Node, `tests/node/charts-site.test.ts` (the
   chart pages in each build, the documented Node signer against `src/charts/url.ts`, the field tables
   against `src/charts/spec.ts`, the chart maker's helpers, the OpenAPI numbers against `CHARTS`). The
@@ -315,8 +318,8 @@ while that page's own feature is off: the notice opens the page under its headin
 `noindex`, left out of `sitemap.xml` and of the docs navigation and pager, and its links to pages
 the build does not publish are printed as text. Approving a tool later (its feature on) removes the
 notice and puts the page back in the navigation and the sitemap by itself. `deploy:staging` builds
-with all ten; `deploy:production` with `SITE_FEATURES=previews,localpdf,apidocs` (owner decision
-of 2026-11-27). `deploy:staging` also has `ai`. `charts` publishes the chart pages, the home page tile, the `/tools` block, the
+with all eleven; `deploy:production` with `SITE_FEATURES=previews,localpdf,apidocs` (owner decision
+of 2026-11-27). `charts` publishes the chart pages, the home page tile, the `/tools` block, the
 counting rule, the chart rows of the rate-limit table, the two OpenAPI paths and the privacy
 policy's chart maker line; it has no `unlaunched` page, so a build without it has no trace of charts.
 `ai` publishes the three AI image tool pages (`/tools/og-image-generator`, `/tools/bulk-blog-covers`,
@@ -748,6 +751,34 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-11-28: AI image tools on the site, wired to the routes** (staging build only, not deployed to production).
+  - **One script per page**, loaded by `scripts:`: `ai-cover.js` (free preview with Turnstile, then
+    signed in the full cover from the previewed background, an optional logo upload, a new background,
+    the meta tags with a copy button), `ai-qr.js` (free preview, refused links with their reason,
+    then the PNG and the SVG; the "Report this QR code" form) and `ai-bulk.js` (a saved or new brand
+    preset, a feed or a CSV file, a free preview of one title, the batch's progress, resume and ZIP).
+    They share `ai-tools.js`: request builders, the words for every error code, the colour picker,
+    Turnstile, uploads. Signed out, a preview survives the sign-in in `sessionStorage`.
+  - **"Generate a cover"** in the six link preview checkers, in a `feature:ai` block, shown only when
+    the check fails `og_image`, `og_image_reachable` or `og_image_dimensions`; it opens the cover
+    page with the `check_id`, and the check's text fills the form. `og-checker.js` and
+    `og-platform.js` carry the hook in every build; without the block it does nothing.
+  - **Dashboard tab "AI images"** (`dashboard/ai.js`, shown while `/api/config` says `ai.enabled`):
+    brand presets with an editor, batches with progress, ZIP, resume and cancel, recent AI images with
+    copy and delete.
+  - **`openapi.yaml` and `/docs/ai-images`** now match `src/routes/ai.ts`: preset create, read,
+    change and delete, batch resume and cancel, 202 for a new batch, `site_name`, the batch and item
+    fields, the QR `motif`, and the extra answer fields of covers and QR codes.
+  - **Checked** in headless Chromium against `wrangler dev` (mock model): a check of a page with a
+    broken `og:image`, "Generate a cover", a preview, 402 `ai_credits_required` on the Free plan
+    without top-up images, the full cover with a logo after a local top-up; a QR link refused by the
+    security resolver, a shortener and a link without a scheme, a QR preview, the paid PNG and SVG, a
+    report; a three-row CSV batch to its ZIP; the dashboard tab; at 1366 and 390 pixels wide. This
+    sandbox cannot reach Turnstile or Cloudflare's resolver, so the run answered those two hosts as
+    Cloudflare documents them (test keys, blocked test domains).
+  - **Where AI was used:** all of it: the scripts, the dashboard tab, the docs and tests and this
+    entry were written by Claude Code from the build request and AI-SPEC.md.
+
 - **2026-11-28: AI image tools on the site, static side** (owner's build request "AI image tools on
   Cloudflare": "Staging only until I approve."; staging build only, not deployed to production). The
   Worker side is in `src/ai/` behind `AI_ENABLED` (`"false"` in production). This entry is the site.
@@ -769,8 +800,13 @@ it if it is wrong.
     reports, the QR caveat, the model), the privacy policy's Workers AI, R2, resolver and retention
     text, the AI error rows of `/docs/api` and `openapi.yaml`, and true replacements for the "no AI"
     sentences of the home page, `/docs`, the terms and the Bannerbear comparison.
-  - **Not done yet:** the page scripts against the live routes, the "Generate a cover" button in the
-    six checkers, the bulk numbers (feed items, CSV rows, presets) until `AI` has them, and screenshots.
+  - **Checked:** the production build, the build with every feature off and the staging build without
+    `ai` are byte for byte the builds of the commit before the AI work (`d4dcd7b`), compared file by
+    file. `tests/node/ai-site.test.ts` covers the rest; `GO-LIVE-AI.md` is the production checklist.
+  - **Not done yet:** the page scripts against the live routes (until then the forms send nothing;
+    without `AI_ENABLED` the pages say the tools are not switched on), the "Generate a cover" button in the six checkers, the bulk
+    numbers (feed items, CSV rows, presets per account) until `AI` has them, real examples on the
+    three pages, and screenshots. Nothing has run in a browser.
   - **Where AI was used:** all of it, as in "Where AI was used" below: the pages, docs, legal drafts,
     tests and this entry were written by Claude Code from the build request and AI-SPEC.md.
 

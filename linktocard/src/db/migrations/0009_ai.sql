@@ -36,8 +36,10 @@ CREATE TABLE ai_assets (
 CREATE INDEX idx_ai_assets_owner ON ai_assets (owner_id, created_at);
 CREATE INDEX idx_ai_assets_expires ON ai_assets (expires_at) WHERE expires_at IS NOT NULL;
 
--- Brand presets (Tool 2), at most 20 per account. Filled in by the next build step; final covers
--- already read one by preset_id (its fields fill in what the request leaves out).
+-- Brand presets (Tool 2, src/ai/presets.ts), at most AI.maxPresetsPerAccount per account. Final
+-- covers read one by preset_id (its fields fill in what the request leaves out). A logo or reference
+-- image saved in a preset is kept (its ai_assets.expires_at set to NULL) and deleted with the last
+-- preset that uses it, or with the account.
 CREATE TABLE ai_presets (
   id            TEXT PRIMARY KEY,                                   -- 'aip_' + random
   user_id       TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
@@ -54,16 +56,18 @@ CREATE TABLE ai_presets (
 );
 CREATE INDEX idx_ai_presets_user ON ai_presets (user_id, created_at);
 
--- Bulk covers (Tool 2): one job per feed, CSV or JSON list, one cover per item through the existing
--- bulk-documents queue. Created now, filled in by the next build step.
+-- Bulk covers (Tool 2, src/ai/batches.ts): one job per feed, CSV or JSON list, one cover per item
+-- through the existing bulk-documents queue (message kind 'ai-cover', src/batch/consumer.ts). A job
+-- whose account runs out of credits is 'paused_no_credits' (paused_reason the 402 code) until the
+-- owner resumes it; its unfinished items wait as 'queued'.
 CREATE TABLE ai_batches (
   id            TEXT PRIMARY KEY,                                   -- 'aib_' + random
   user_id       TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
   preset_id     TEXT REFERENCES ai_presets (id) ON DELETE SET NULL,
-  preset        TEXT NOT NULL,                                      -- JSON copy of the preset when accepted
+  preset        TEXT NOT NULL,                                      -- JSON copy of the preset when accepted, plus site_name
   source        TEXT NOT NULL CHECK (source IN ('rss', 'csv', 'items')),
   source_url    TEXT,                                               -- the feed URL for 'rss'
-  status        TEXT NOT NULL CHECK (status IN ('queued', 'running', 'paused', 'done', 'partial', 'failed', 'cancelled')),
+  status        TEXT NOT NULL CHECK (status IN ('queued', 'running', 'paused_no_credits', 'done', 'partial', 'failed', 'cancelled')),
   paused_reason TEXT,                                               -- an error code, e.g. ai_credits_required
   total         INTEGER NOT NULL,
   done          INTEGER NOT NULL DEFAULT 0,
@@ -89,6 +93,7 @@ CREATE TABLE ai_batch_items (
   asset_id     TEXT REFERENCES ai_assets (id) ON DELETE SET NULL,  -- the finished cover
   credits_used INTEGER,
   error_code   TEXT,
+  error_message TEXT,
   updated_at   INTEGER,
   PRIMARY KEY (batch_id, idx)
 );

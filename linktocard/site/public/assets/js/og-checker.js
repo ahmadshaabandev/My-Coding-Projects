@@ -85,6 +85,60 @@ export function ctaTitle(result) {
   return cleanText(result?.preview?.title) || cleanText(result?.og?.title) || cleanText(result?.page?.title);
 }
 
+/**
+ * Checks whose failure means the page has no usable og:image: none set, it does not load, or it is
+ * too small (src/inspect/checks.ts). A build that publishes the cover generator has a
+ * [data-cover-cta] element (hidden) holding a [data-cover-link]; it is shown only after such a check.
+ */
+export const COVER_CHECKS = Object.freeze(['og_image', 'og_image_reachable', 'og_image_dimensions']);
+/** The check's text, left in this tab for the cover page it links to. */
+export const COVER_CHECK_KEY = 'ltc-cover-check';
+
+export function needsCover(checks) {
+  return Array.isArray(checks) && checks.some((check) => check?.status === 'fail' && COVER_CHECKS.includes(check.id));
+}
+
+/** The cover link for a result: the page in `base` with ?check_id=, or null when the result has no id. */
+export function coverHref(base, result) {
+  const id = typeof result?.id === 'string' && /^chk_[0-9a-z]{1,64}$/.test(result.id) ? result.id : null;
+  return id ? `${base.split('?')[0]}?${new URLSearchParams({ check_id: id })}` : null;
+}
+
+/** The title, description and site name the cover page fills in: what the previews show, else the page's tags. */
+export function coverText(result) {
+  const pick = (...values) => values.map(cleanText).find(Boolean) ?? '';
+  return {
+    id: result?.id,
+    url: cleanText(result?.final_url) || cleanText(result?.url),
+    title: pick(result?.preview?.title, result?.og?.title, result?.page?.title),
+    description: pick(result?.preview?.description, result?.og?.description, result?.page?.description),
+    site_name: pick(result?.preview?.site_name, result?.og?.site_name),
+  };
+}
+
+let coverResult = null;
+
+/** Shows or hides the cover link of a page for a result. Does nothing where the build has none. */
+export function showCoverCta(result, root = document) {
+  const box = root.querySelector('[data-cover-cta]');
+  const link = box?.querySelector('[data-cover-link]');
+  if (!box || !link) return;
+  link.dataset.base ??= link.getAttribute('href');
+  const href = needsCover(result?.checks) ? coverHref(link.dataset.base, result) : null;
+  box.hidden = href === null;
+  coverResult = href === null ? null : result;
+  if (href !== null) link.setAttribute('href', href);
+  if (link.dataset.bound) return;
+  link.dataset.bound = 'true';
+  link.addEventListener('click', () => {
+    try {
+      if (coverResult) sessionStorage.setItem(COVER_CHECK_KEY, JSON.stringify(coverText(coverResult)));
+    } catch {
+      // Blocked storage: the cover page then uses the check's text on the server.
+    }
+  });
+}
+
 /** What the visitor typed, as the URL to check: trimmed, with https:// added when no scheme was given. */
 export function normaliseInput(value) {
   const text = typeof value === 'string' ? value.trim() : '';
@@ -559,6 +613,7 @@ function init() {
     factsImage.hidden = factsImage.childElementCount === 0;
 
     $('tags').replaceChildren(...tagRows(result).map(([name, value]) => el('tr', {}, el('th', { scope: 'row' }, el('code', {}, name)), valueCell(value))));
+    showCoverCta(result);
 
     results.hidden = false;
   }

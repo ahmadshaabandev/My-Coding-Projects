@@ -107,7 +107,7 @@ To make a PDF, the service sends the document's HTML, with your data filled in a
 
 <!-- /feature:pdf -->
 <!-- feature:ai -->
-To make an AI image, the service sends Cloudflare Workers AI the image prompt that our server writes from your choices (our own words and the colours you picked) and, if you use them, your reference images. It never sends the text you set on the image, the page you make it for or the link of a QR code. The picture that comes back, and each reference image, also go to a second model on Cloudflare Workers AI that checks them for text, faces, people, logos, documents and nudity. Cloudflare is already our host, so no further company receives them. In its Workers AI model catalogue, on the page of the FLUX.2 [klein] 4B model that draws the pictures, Cloudflare lists that model as zero data retention.
+To make an AI image, the service sends Cloudflare Workers AI the image prompt that our server writes from your choices (our own words and the colours you picked) and, if you use them, your reference images. It never sends the text you set on the image, the page you make it for or the link of a QR code. The picture that comes back, and each logo and reference image you upload, also go to a second model on Cloudflare Workers AI that checks them for text, faces, people, logos, documents and nudity. Cloudflare is already our host, so no further company receives them. In its Workers AI model catalogue, on the page of the FLUX.2 [klein] 4B model that draws the pictures, Cloudflare lists that model as zero data retention.
 
 The uploads, previews, backgrounds and finished AI images are stored in Cloudflare R2, our object storage, for the times in section 5.
 

@@ -29,6 +29,13 @@ const staging = build(deployEnv('deploy:staging'));
 const production = build(deployEnv('deploy:production'));
 const plain = build({});
 
+/**
+ * Launched: indexed, or kept out of search engines only by the build setting SITE_AI_INDEX (the three
+ * AI tool pages carry noindex until Ahmad approves indexing, but they work and get their tiles).
+ */
+const AI_TOOL_PAGES = ['/tools/og-image-generator', '/tools/bulk-blog-covers', '/tools/ai-qr-code-art'];
+const launchedPage = (site: RenderedSite, entry: RenderedSite['pages'][number]): boolean => entry.indexed || (AI_TOOL_PAGES.includes(entry.url) && !site.settings['ai-index']);
+
 const page = (site: RenderedSite, outPath: string): string => {
   const found = site.pages.find((entry) => entry.outPath === outPath);
   if (!found) throw new Error(`${outPath} is not built`);
@@ -173,7 +180,7 @@ describe('every build', () => {
     ['staging', staging],
     ['production', production],
     ['no feature', plain],
-    ...['pdf', 'pdf,batch', 'pdf,toolkit', 'linkcards', 'email', 'previews', 'integrations', 'apidocs', 'localpdf,apidocs', 'localpdf,toolkit,pdf', 'charts'].map(
+    ...['pdf', 'pdf,batch', 'pdf,toolkit', 'linkcards', 'email', 'previews', 'integrations', 'apidocs', 'localpdf,apidocs', 'localpdf,toolkit,pdf', 'charts', 'ai'].map(
       (features): [string, RenderedSite] => [features, build({ SITE_FEATURES: features })],
     ),
   ];
@@ -186,7 +193,8 @@ describe('every build', () => {
         const target = site.pages.find((entry) => entry.url === path);
         expect(target, `${name}: ${tile.href}`).toBeDefined();
         // Indexed means launched: a docs page published only with its "not switched on yet" notice is noindex.
-        expect(target?.indexed, `${name}: ${tile.href}`).toBe(true);
+        // The AI tool pages are the exception: noindex while SITE_AI_INDEX is off, launched all the same.
+        expect(target !== undefined && launchedPage(site, target), `${name}: ${tile.href}`).toBe(true);
         expect(target?.html, `${name}: ${tile.href}`).not.toContain('Not switched on yet');
         if (anchor !== undefined) expect(target?.html, `${name}: ${tile.href}`).toContain(` id="${anchor}"`);
       }
@@ -264,7 +272,7 @@ describe('the home page of the production build', () => {
 
   it('has no tile for a tool whose feature is off, although "apidocs" publishes that tool\'s docs page with its notice', () => {
     const off = TOOLS.filter((tool) => !tool.features.every((feature) => production.features[feature]));
-    expect(off.map((tool) => tool.id).sort()).toEqual(['bulk-documents', 'certificate-generator', 'chart-images', 'email-images', 'html-to-pdf', 'invoice-generator', 'link-cards', 'pdf-toolkit', 'workflows']);
+    expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'bulk-documents', 'certificate-generator', 'chart-images', 'email-images', 'html-to-pdf', 'invoice-generator', 'link-cards', 'og-image-generator', 'pdf-toolkit', 'workflows']);
     for (const tool of off) {
       expect(html, tool.id).not.toContain(`data-tool="${tool.id}"`);
       expect(html.slice(html.indexOf('id="tool-grid"'), html.indexOf('id="tool-status"')), tool.id).not.toContain(`href="${tool.href}"`);
@@ -280,7 +288,7 @@ describe('the home page of the production build', () => {
 
   it('would drop a tile whose page is missing, even with its feature on', () => {
     const everything = Object.fromEntries(FEATURES.map((feature) => [feature, true]));
-    const launched = new Set(staging.pages.filter((entry) => entry.indexed).map((entry) => entry.url));
+    const launched = new Set(staging.pages.filter((entry) => launchedPage(staging, entry)).map((entry) => entry.url));
     expect(publishedTools(everything, launched).length).toBe(TOOLS.length);
     launched.delete('/docs/bulk');
     expect(publishedTools(everything, launched).map((tool) => tool.id)).not.toContain('bulk-documents');

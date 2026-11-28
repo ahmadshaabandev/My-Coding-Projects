@@ -322,7 +322,10 @@ describe('API reference', () => {
     expect(start).toBeGreaterThan(-1);
     const errors = html.slice(start, html.indexOf('<h2 ', start + 1));
     const rows = [...errors.matchAll(/<td>(\d{3})<\/td>\s*<td><code>([a-z_]+)<\/code><\/td>/g)].map((match) => [match[2], Number(match[1])]);
-    expect(rows).toEqual(Object.entries(ERROR_STATUS));
+    // The AI image codes are feature:ai rows, left out of this build; tests/node/ai-site.test.ts checks
+    // that the build with "ai" lists every code, these included.
+    const aiCodes = ['ai_credits_required', 'turnstile_failed', 'content_flagged', 'unclean_output', 'upload_refused', 'url_refused', 'ai_unavailable', 'ai_busy', 'ai_timeout'];
+    expect(rows).toEqual(Object.entries(ERROR_STATUS).filter(([code]) => !aiCodes.includes(code)));
   });
 
   it('documents the six public endpoints', () => {
@@ -424,8 +427,20 @@ describe('openapi.yaml', () => {
     ];
     expect(v3).toHaveLength(16);
     expect(pathsOf(site.openapi)).toEqual(published);
-    // feature:charts (2026-11-28) comes last.
-    expect(pathsOf(openapi)).toEqual([...published.slice(0, 5), '/v1/pdf', '/v1/pdf/{site_id}/{template}.pdf', published[5], '/i/{account_id}/{id}.pdf', ...v3, '/v1/charts', '/v1/chart/{site_id}.{ext}']);
+    // feature:charts (2026-11-28), then feature:ai (2026-11-28, tests/node/ai-site.test.ts) come last.
+    const ai = [
+      '/v1/ai/covers',
+      '/v1/ai/qr',
+      '/v1/ai/presets',
+      '/v1/ai/presets/{preset_id}',
+      '/v1/ai/batches',
+      '/v1/ai/batches/{batch_id}',
+      '/v1/ai/batches/{batch_id}/zip',
+      '/v1/ai/batches/{batch_id}/resume',
+      '/v1/ai/batches/{batch_id}/cancel',
+      '/v1/ai/cover/{site_id}.png',
+    ];
+    expect(pathsOf(openapi)).toEqual([...published.slice(0, 5), '/v1/pdf', '/v1/pdf/{site_id}/{template}.pdf', published[5], '/i/{account_id}/{id}.pdf', ...v3, '/v1/charts', '/v1/chart/{site_id}.{ext}', ...ai]);
   });
 
   it('names the real site and refers only to components it defines', () => {

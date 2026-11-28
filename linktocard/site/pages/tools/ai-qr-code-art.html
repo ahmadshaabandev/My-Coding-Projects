@@ -1,7 +1,7 @@
 ---
 title: AI QR code art - a QR code on an AI background that still scans
 description: Put a QR code for your link on a picture drawn by an AI model. The code sits on a solid light plate over the picture, and every code is read back by a decoder before you see it. Free preview without an account.
-scripts: ai-tools
+scripts: ai-qr
 styles: ai-tools
 feature: ai
 noindex: no-ai-index
@@ -9,7 +9,7 @@ noindex: no-ai-index
 <!--
   AI tool 3, the scan-safe QR code (contract section 6, site feature "ai"). The form sends
   POST /api/tools/ai/qr-preview (public, Turnstile) and, signed in, POST /api/ai/qr; the report form
-  sends POST /api/tools/ai/report. site/public/assets/js/ai-tools.js reads data-ai-tool. Numbers: AI in
+  sends POST /api/tools/ai/report. site/public/assets/js/ai-qr.js drives both. Numbers: AI in
   src/config.ts through the ai tokens (scripts/ai-site-tokens.ts). noindex until SITE_AI_INDEX=on.
 -->
 <main class="tool ai-tool" data-ai-tool="qr">
@@ -43,13 +43,26 @@ noindex: no-ai-index
 </form>
 
 <section class="card ai-result" id="ai-result" aria-labelledby="ai-result-title" hidden>
-<h2 class="label" id="ai-result-title">Preview</h2>
+<h2 class="label" id="ai-result-title" tabindex="-1">Preview</h2>
 <div class="ai-frame ai-frame-square"><img id="ai-image" alt="" hidden></div>
 <p class="hint" id="ai-verified"></p>
+<div class="ai-next" id="ai-next">
+<p id="ai-credits"></p>
 <div class="cluster ai-actions">
-<a class="btn btn-primary" id="ai-buy" href="/login">Make it full size</a>
+<a class="btn btn-primary" id="ai-signin" href="/login">Sign in to get the PNG and SVG</a>
+<button class="btn btn-primary" id="ai-buy" type="button" hidden>Get the PNG and SVG</button>
 <button class="btn btn-secondary" id="ai-again" type="button">Another picture</button>
 </div>
+</div>
+<div class="ai-final" id="ai-final" hidden>
+<div class="cluster ai-actions">
+<a class="btn btn-primary" id="ai-png" href="/" download>Download the PNG</a>
+<a class="btn btn-secondary" id="ai-svg" href="/" download>Download the SVG</a>
+</div>
+<p class="hint">The SVG holds the QR code and its plate only, for print. Scan the code with your own phones before you print it.</p>
+</div>
+<p class="alert alert-danger" id="ai-result-error" role="alert" hidden></p>
+<p class="hint"><a href="#report">Report a QR code</a></p>
 </section>
 <p class="visually-hidden" id="ai-status" role="status" aria-live="polite"></p>
 </div>
@@ -87,11 +100,12 @@ noindex: no-ai-index
 
 <section class="section section-alt ai-examples" id="examples" aria-labelledby="examples-title" hidden>
 <!--
-  EXAMPLES PLACEHOLDER (for the lead): put real QR images made on staging here, each pointing to a page
-  of this site, as
-  <figure class="ai-example"><img src="/assets/img/ai/..." alt="..." width="600" height="600" loading="lazy"><figcaption>style, which attempt passed</figcaption></figure>
-  inside .ai-example-list, then remove the hidden attribute of this section. Until then the section stays
-  hidden and shows nothing: no made-up example may appear here (tests/node/ai-site.test.ts).
+  EXAMPLES PLACEHOLDER (for the lead): real QR images made on staging go here, and nothing else, each
+  pointing to a page of this site. For each, one figure with class "ai-example" inside .ai-example-list:
+  an img of the file (saved under site/public/assets/img/ai/) with its width (600), height (600), alt text
+  and loading="lazy", and a figcaption with the style and the attempt that passed the scan check. Then
+  remove the hidden attribute of this section. Until then the section stays hidden and shows nothing: no
+  made-up example may appear here (tests/node/ai-site.test.ts).
 -->
 <div class="container">
 <div class="section-head">

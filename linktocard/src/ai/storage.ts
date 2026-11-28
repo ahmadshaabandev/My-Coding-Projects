@@ -57,6 +57,11 @@ export function aiR2Key(ownerId: string | null, id: string, mime: AiAssetMime): 
   return ownerId === null ? `ai/free/${id}.${EXTENSIONS[mime]}` : `ai/u/${ownerId}/${id}.${EXTENSIONS[mime]}`;
 }
 
+/** The R2 key of one attempt at an asset with a fixed id: under the owner's prefix, unique per attempt. */
+export function aiAttemptR2Key(ownerId: string, id: string, mime: AiAssetMime): string {
+  return `ai/u/${ownerId}/${id}-${toHex(crypto.getRandomValues(new Uint8Array(6)))}.${EXTENSIONS[mime]}`;
+}
+
 export function aiAssetUrl(env: Pick<Env, 'APP_URL'>, id: string, mime: AiAssetMime): string {
   return `${env.APP_URL.replace(/\/+$/, '')}/i/ai/${id}.${EXTENSIONS[mime]}`;
 }
@@ -68,7 +73,13 @@ export function parseAiFile(file: string): { id: string; ext: string } | null {
 }
 
 export interface NewAsset {
+  /** A fixed id (bulk covers, signed covers: derived, so a second attempt finds the first); random by default. */
   id?: string;
+  /**
+   * The R2 key, when it must not be the id's own (aiR2Key): a fixed id gets a key of its own per
+   * attempt (aiAttemptR2Key), so an attempt that loses the race for the row deletes only its own object.
+   */
+  r2Key?: string;
   ownerId: string | null;
   kind: AiAssetKind;
   mime: AiAssetMime;
@@ -88,7 +99,7 @@ export async function storeAsset(env: Pick<Env, 'DB' | 'BUCKET'>, asset: NewAsse
     id,
     owner_id: asset.ownerId,
     kind: asset.kind,
-    r2_key: aiR2Key(asset.ownerId, id, asset.mime),
+    r2_key: asset.r2Key ?? aiR2Key(asset.ownerId, id, asset.mime),
     mime: asset.mime,
     width: asset.width,
     height: asset.height,

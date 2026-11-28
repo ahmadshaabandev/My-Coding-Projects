@@ -1,0 +1,335 @@
+// The dashboard's AI images tab (site feature "ai"; shown while GET /api/config says ai.enabled):
+// brand presets (list, editor, delete), batches of covers with their progress and ZIP, and the
+// account's recent AI images with a delete button. Imported only when the tab is opened.
+//
+//   GET/POST /api/ai/presets, PATCH/DELETE /api/ai/presets/{id}
+//   GET /api/ai/batches, GET /api/ai/batches/{id}, GET /api/ai/batches/{id}/zip
+//   GET /api/ai/assets, DELETE /api/ai/assets/{id}
+//   POST /api/ai/uploads (a preset's logo)
+//
+// Everything from the server is set as text or as an attribute (dom.js h()).
+import { API, aiCreditsLeft, fitImage, paletteControl, presetRequest, problemOf, request, uploadImage } from '../ai-tools.js';
+import { BATCH_ENDED, batchCounts, batchOf, batchPaused, batchStatusText } from '../ai-bulk.js';
+import { alertBox, button, confirmDialog, copyButton, dataTable, errorSlot, field, h, toast } from './dom.js';
+
+const POLL_MS = 5000;
+
+/** "soft-gradient" -> "Soft gradient". */
+export const label = (id) => {
+  const words = String(id ?? '').replace(/-/g, ' ');
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
+const KIND_LABELS = { cover: 'Cover', qr: 'QR code', logo: 'Logo', reference: 'Reference image' };
+
+function when(iso) {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+/** Where a batch's posts came from, in words. */
+export function batchSource(batch) {
+  if (batch?.source === 'rss') {
+    try {
+      return `Feed ${new URL(batch.source_url).host}`;
+    } catch {
+      return 'Feed';
+    }
+  }
+  return batch?.source === 'csv' ? 'CSV file' : batch?.source === 'items' ? 'List (API)' : '';
+}
+
+async function load(path, key) {
+  const answer = await request(path);
+  if (!answer.ok) return { problem: problemOf(answer) };
+  const list = answer.body?.[key];
+  return { list: Array.isArray(list) ? list : [] };
+}
+
+function problemBox(problem) {
+  return alertBox('danger', h('strong', {}, `${problem.title} `), problem.message ?? '', problem.action ? [' ', h('a', { href: problem.action.href }, problem.action.text)] : null);
+}
+
+export async function mount(ctx) {
+  const ai = ctx.config.ai ?? {};
+  let timer = null;
+  let alive = true;
+
+  const presetsBox = h('div', { class: 'ai-dash-block' });
+  const batchesBox = h('div', { class: 'ai-dash-block' });
+  const imagesBox = h('div', { class: 'ai-dash-block' });
+  const editorSlot = h('div');
+  const left = aiCreditsLeft(ctx.me, ai);
+
+  const node = h(
+    'section',
+    { class: 'dash-section ai-dash' },
+    h('h2', {}, 'AI images'),
+    h(
+      'p',
+      { class: 'muted' },
+      'Covers, newsletter headers and QR codes on backgrounds drawn by an AI model. Make them on the ',
+      h('a', { href: '/tools/og-image-generator' }, 'OG image generator'),
+      ', ',
+      h('a', { href: '/tools/bulk-blog-covers' }, 'bulk blog covers'),
+      ' and ',
+      h('a', { href: '/tools/ai-qr-code-art' }, 'AI QR code art'),
+      ' pages, or with the ',
+      h('a', { href: '/docs/ai-images' }, 'API'),
+      '.',
+    ),
+    h('p', {}, `You have ${left.toLocaleString('en-US')} ${left === 1 ? 'credit' : 'credits'} for AI images. Each image costs ${ai.credits_per_image ?? 1} ${(ai.credits_per_image ?? 1) === 1 ? 'credit' : 'credits'}.`, ai.free_plan_allowance === false && ctx.me.user.plan === 'free' ? ' The Free plan’s monthly images do not pay for AI images; top-up images do.' : ''),
+    h('div', { class: 'ai-dash-head' }, h('h3', {}, 'Brand presets'), button('New preset', { variant: 'primary', small: true, onclick: () => openEditor(null) })),
+    editorSlot,
+    presetsBox,
+    h('h3', {}, 'Batches'),
+    batchesBox,
+    h('h3', {}, 'Recent AI images'),
+    imagesBox,
+  );
+
+  /* ---------------------------------------------------------------- presets */
+
+  let presets = [];
+
+  function presetRow(preset) {
+    const swatches = h('span', { class: 'ai-dash-swatches' }, preset.palette.map((hex) => h('span', { class: 'ai-dash-swatch', title: hex, 'data-hex': hex })));
+    for (const swatch of swatches.children) swatch.style.background = swatch.dataset.hex;
+    return [
+      preset.name,
+      `${preset.size === 'header' ? 'Newsletter header' : 'Cover'}, ${preset.width} × ${preset.height}`,
+      label(preset.style),
+      preset.motif === 'auto' ? 'Auto' : label(preset.motif),
+      preset.palette.length > 0 ? swatches : h('span', { class: 'muted' }, 'None'),
+      h(
+        'span',
+        { class: 'cluster' },
+        button('Edit', { small: true, onclick: () => openEditor(preset) }),
+        button('Delete', {
+          small: true,
+          variant: 'danger',
+          onclick: async () => {
+            const sure = await confirmDialog({ title: `Delete the preset “${preset.name}”?`, body: 'Its logo is deleted with it unless another preset uses it. Covers already made are kept.', confirmLabel: 'Delete preset' });
+            if (!sure) return;
+            const answer = await request(`${API.presets}/${encodeURIComponent(preset.id)}`, { method: 'DELETE' });
+            if (!answer.ok) return toast(problemOf(answer).message, 'error');
+            toast('Preset deleted.');
+            loadPresets();
+          },
+        }),
+      ),
+    ];
+  }
+
+  async function loadPresets() {
+    const { list, problem } = await load(API.presets, 'presets');
+    if (!alive) return;
+    if (problem) return presetsBox.replaceChildren(problemBox(problem));
+    presets = list;
+    presetsBox.replaceChildren(
+      list.length === 0
+        ? h('p', { class: 'muted' }, 'No presets yet. A preset keeps a style, colours, a motif, the text layout, a size and a logo for covers made in bulk.')
+        : dataTable([{ label: 'Name' }, { label: 'Size' }, { label: 'Style' }, { label: 'Motif' }, { label: 'Colours' }, { label: '' }], list.map(presetRow)),
+    );
+  }
+
+  function select(name, options, selected) {
+    return h('select', { class: 'select', name }, options.map(([value, text]) => h('option', { value, selected: value === selected }, text)));
+  }
+
+  function openEditor(preset) {
+    const error = errorSlot();
+    const paletteSlot = h('div', { class: 'ai-palette-list' });
+    const logoInput = h('input', { class: 'input', type: 'file', name: 'logo', accept: 'image/png,image/jpeg' });
+    const rights = h('input', { type: 'checkbox', name: 'rights', value: 'yes' });
+    const removeLogo = preset?.logo_id ? h('input', { type: 'checkbox', name: 'remove_logo', value: 'yes' }) : null;
+    const sizes = (ai.sizes ?? []).map((size) => [size.id, `${size.id === 'header' ? 'Newsletter header' : 'Cover'}, ${size.width} × ${size.height}`]);
+    const form = h(
+      'form',
+      { class: 'card ai-dash-editor', novalidate: true },
+      h('h3', { tabindex: '-1' }, preset ? `Edit “${preset.name}”` : 'New preset'),
+      h(
+        'div',
+        { class: 'ai-dash-fields' },
+        field('Name', h('input', { class: 'input', name: 'name', required: true, autocomplete: 'off', value: preset?.name ?? '' })),
+        field('Size', select('size', sizes, preset?.size ?? 'cover')),
+        field('Style', select('style', (ai.styles ?? []).map((id) => [id, label(id)]), preset?.style ?? ai.styles?.[0])),
+        field('Motif', select('motif', (ai.motifs ?? []).map((id) => [id, id === 'auto' ? 'Auto, from each title' : label(id)]), preset?.motif ?? 'auto')),
+        h(
+          'fieldset',
+          { class: 'field ai-layout' },
+          h('legend', { class: 'label' }, 'Empty area for the text'),
+          h('label', {}, h('input', { type: 'radio', name: 'layout', value: 'left', checked: (preset?.layout ?? 'left') === 'left' }), ' Left half'),
+          h('label', {}, h('input', { type: 'radio', name: 'layout', value: 'center', checked: preset?.layout === 'center' }), ' Centre'),
+        ),
+        h('fieldset', { class: 'field ai-palette' }, h('legend', { class: 'label' }, `Colours (up to ${ai.max_palette_colours ?? 3})`), paletteSlot),
+        field('Logo', logoInput, preset?.logo_id ? 'This preset has a logo. Choose a file to replace it.' : 'Optional. PNG or JPEG, drawn on top by our renderer, never sent to the model that draws the picture.'),
+        removeLogo ? h('label', { class: 'check' }, removeLogo, ' Remove the logo') : null,
+        h('label', { class: 'check ai-dash-wide' }, rights, ' The logo is mine, or I may use it.'),
+      ),
+      error,
+      h(
+        'div',
+        { class: 'cluster' },
+        button(preset ? 'Save the preset' : 'Create the preset', { variant: 'primary', type: 'submit' }),
+        button('Cancel', { onclick: () => editorSlot.replaceChildren() }),
+      ),
+    );
+    const palette = paletteControl(paletteSlot, ai.max_palette_colours ?? 3, preset?.palette ?? []);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      error.hidden = true;
+      const save = form.querySelector('button[type="submit"]');
+      save.disabled = true;
+      save.setAttribute('aria-busy', 'true');
+      try {
+        const values = Object.fromEntries(new FormData(form));
+        values.palette = palette.values();
+        if (String(values.name ?? '').trim() === '') throw { message: 'Give the preset a name.' };
+        let logoId;
+        const file = logoInput.files?.[0];
+        if (file) {
+          if (!rights.checked) throw { message: 'Confirm that the logo is yours, or remove the file.' };
+          let fitted;
+          try {
+            fitted = await fitImage(file, { maxSide: ai.uploads.logo.max_side, maxBytes: ai.uploads.logo.max_bytes });
+          } catch (failure) {
+            throw { message: failure.message };
+          }
+          const uploaded = await uploadImage(fitted, 'logo');
+          if (uploaded.problem) throw uploaded.problem;
+          logoId = uploaded.upload.id;
+        } else if (removeLogo?.checked) {
+          logoId = null;
+        }
+        const body = presetRequest({ ...values, logo_id: logoId }, ai.max_palette_colours ?? 3);
+        if (preset && logoId === undefined) delete body.logo_id;
+        const answer = preset
+          ? await request(`${API.presets}/${encodeURIComponent(preset.id)}`, { method: 'PATCH', json: body })
+          : await request(API.presets, { method: 'POST', json: body });
+        if (!answer.ok) throw problemOf(answer);
+        editorSlot.replaceChildren();
+        toast(preset ? 'Preset saved.' : 'Preset created.');
+        loadPresets();
+      } catch (problem) {
+        error.textContent = problem?.title ? `${problem.title} ${problem.message ?? ''}` : (problem?.message ?? 'The preset could not be saved.');
+        error.hidden = false;
+      } finally {
+        save.disabled = false;
+        save.removeAttribute('aria-busy');
+      }
+    });
+    editorSlot.replaceChildren(form);
+    form.querySelector('h3').focus();
+  }
+
+  /* ---------------------------------------------------------------- batches */
+
+  async function batchAction(batch, action, control) {
+    control.disabled = true;
+    control.setAttribute('aria-busy', 'true');
+    const answer = await request(`${API.batches}/${encodeURIComponent(batch.id)}/${action}`, { method: 'POST' });
+    control.disabled = false;
+    control.removeAttribute('aria-busy');
+    if (!answer.ok) return toast(problemOf(answer).message, 'error');
+    toast(action === 'resume' ? 'The batch runs again.' : 'The covers not started yet are cancelled.');
+    loadBatches();
+  }
+
+  function batchRow(batch) {
+    const { total, done, failed } = batchCounts(batch);
+    const ended = BATCH_ENDED.includes(batch.status);
+    const paused = batchPaused(batch);
+    const name = batch.preset?.name ? `${batch.preset.name}: ` : '';
+    return [
+      when(batch.created_at),
+      `${name}${batchSource(batch)}`,
+      h(
+        'span',
+        { class: 'ai-dash-progress' },
+        h('progress', { class: 'meter', max: String(Math.max(1, total)), value: String(done + failed), 'aria-label': `${done + failed} of ${total} covers settled` }),
+        h('span', {}, batchStatusText(batch)),
+      ),
+      h(
+        'span',
+        { class: 'cluster' },
+        (ended || paused) && done > 0 ? h('a', { class: 'btn btn-secondary btn-sm', href: `${API.batches}/${encodeURIComponent(batch.id)}/zip` }, 'Download the ZIP') : null,
+        paused ? button('Resume', { small: true, variant: 'primary', onclick: (event) => batchAction(batch, 'resume', event.currentTarget) }) : null,
+        !ended ? button('Cancel', { small: true, onclick: (event) => batchAction(batch, 'cancel', event.currentTarget) }) : null,
+        ended && done === 0 ? h('span', { class: 'muted' }, 'No covers') : null,
+      ),
+    ];
+  }
+
+  async function loadBatches() {
+    clearTimeout(timer);
+    const { list, problem } = await load(API.batches, 'batches');
+    if (!alive) return;
+    if (problem) return batchesBox.replaceChildren(problemBox(problem));
+    const batches = list.map(batchOf);
+    batchesBox.replaceChildren(
+      batches.length === 0
+        ? h('p', { class: 'muted' }, 'No batches yet. Start one on the ', h('a', { href: '/tools/bulk-blog-covers' }, 'bulk blog covers'), ' page or with POST /v1/ai/batches.')
+        : dataTable([{ label: 'Started' }, { label: 'Posts' }, { label: 'Progress' }, { label: '' }], batches.map(batchRow)),
+    );
+    if (batches.some((batch) => batch.status === 'queued' || batch.status === 'running')) timer = setTimeout(loadBatches, POLL_MS);
+  }
+
+  /* ---------------------------------------------------------------- images */
+
+  function imageCard(asset, svg) {
+    const kind = KIND_LABELS[asset.kind] ?? label(asset.kind);
+    return h(
+      'li',
+      { class: 'ai-dash-image' },
+      asset.url ? h('a', { href: asset.url, class: 'ai-dash-thumb' }, h('img', { src: asset.url, alt: `${kind}, ${asset.width} × ${asset.height}`, width: String(asset.width), height: String(asset.height), loading: 'lazy' })) : h('div', { class: 'ai-dash-thumb ai-dash-nothumb' }, kind),
+      h('p', {}, h('strong', {}, kind), ` ${asset.width} × ${asset.height}`),
+      h('p', { class: 'muted' }, when(asset.created_at), asset.expires_at ? `. Kept until ${when(asset.expires_at)}` : ''),
+      h(
+        'div',
+        { class: 'cluster' },
+        asset.url ? copyButton('Copy link', () => asset.url) : null,
+        svg?.url ? h('a', { class: 'btn btn-secondary btn-sm', href: svg.url, download: true }, 'SVG') : null,
+        button('Delete', {
+          small: true,
+          variant: 'danger',
+          onclick: async () => {
+            const sure = await confirmDialog({
+              title: `Delete this ${kind.toLowerCase()}?`,
+              body: asset.kind === 'cover' ? 'Pages whose meta tags name it will show no image. This cannot be undone.' : 'This cannot be undone.',
+              confirmLabel: 'Delete',
+            });
+            if (!sure) return;
+            const answer = await request(`${API.assets}/${encodeURIComponent(asset.id)}`, { method: 'DELETE' });
+            if (!answer.ok) return toast(problemOf(answer).message, 'error');
+            toast('Deleted.');
+            loadImages();
+          },
+        }),
+      ),
+    );
+  }
+
+  async function loadImages() {
+    const { list, problem } = await load(API.assets, 'assets');
+    if (!alive) return;
+    if (problem) return imagesBox.replaceChildren(problemBox(problem));
+    const svgs = new Map(list.filter((asset) => asset.kind === 'qr_svg').map((asset) => [asset.parent_id, asset]));
+    const shown = list.filter((asset) => asset.kind !== 'qr_svg');
+    imagesBox.replaceChildren(
+      shown.length === 0
+        ? h('p', { class: 'muted' }, 'No AI images yet.')
+        : h('ul', { class: 'ai-dash-images' }, shown.map((asset) => imageCard(asset, svgs.get(asset.id)))),
+    );
+  }
+
+  await Promise.all([loadPresets(), loadBatches(), loadImages()]);
+  return {
+    node,
+    focus: 'h2',
+    destroy() {
+      alive = false;
+      clearTimeout(timer);
+    },
+  };
+}

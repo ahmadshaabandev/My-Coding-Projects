@@ -121,10 +121,11 @@ describe('the Terms of Service', () => {
     // The production source differs from 89270a7 by its date (front matter, which a build does not
     // print), by the one line the owner published on 2026-11-27, right after the fraud rule, and by
     // the Free and Top-up lines of section 6, rewritten on 2026-11-28 for the top-up without a subscription.
+    // `updated.ai` dates the AI text (section 4b and the AI lines), which the production build leaves out.
     const source = productionSource('terms');
-    expect(featureDates(source)).toEqual([]);
+    expect(featureDates(source)).toEqual(['updated.ai: 2026-11-28']);
     expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-11-28$[\s\S]*?^---$/m);
-    const lines = source.replace(/^updated: \d{4}-\d{2}-\d{2}\n/m, '').split('\n');
+    const lines = source.replace(/^updated: \d{4}-\d{2}-\d{2}\n/m, '').replace(/^updated\.[a-z-]+: .*\n/gm, '').split('\n');
     for (const line of TOPUP_WITHOUT_SUBSCRIPTION) {
       const index = lines.indexOf(line.now);
       expect(index, `in the production terms: ${line.now.slice(0, 24)}`).toBeGreaterThan(0);
@@ -233,11 +234,13 @@ describe('"Last updated"', () => {
     for (const site of [production, staging]) {
       expect(lastUpdated(html(site, 'terms.html'))).toEqual(['28 November 2026']);
       // The chart maker's line (feature "charts", staging only) is dated 28 November 2026 with
-      // `updated.charts`, so only a build with that feature shows the later date.
-      expect(lastUpdated(html(site, 'privacy.html'))).toEqual([site.features.charts ? '28 November 2026' : '27 November 2026']);
+      // `updated.charts`, so only a build with that feature shows the later date. The AI text of both
+      // pages (feature "ai", staging only) is dated 28 November 2026 with `updated.ai`.
+      expect(lastUpdated(html(site, 'privacy.html'))).toEqual([site.features.charts || site.features.ai ? '28 November 2026' : '27 November 2026']);
       expect(lastUpdated(html(site, 'refund.html'))).toEqual(['25 November 2026']);
     }
     expect(staging.features.charts && !production.features.charts).toBe(true);
+    expect(staging.features.ai && !production.features.ai).toBe(true);
     // The site-wide date is unchanged; the terms and the privacy policy have a date of their own.
     // The top-up decision of 2026-11-28 changed the terms only: the privacy policy and the refund
     // policy say nothing that it made untrue.
@@ -245,8 +248,9 @@ describe('"Last updated"', () => {
     expect(read('site/content/terms.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-11-28$[\s\S]*?^---$/m);
     expect(read('site/content/privacy.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-11-27$[\s\S]*?^---$/m);
     expect(read('site/content/refund.md').split(/^---$/m)[1]).not.toMatch(/^updated:/m);
-    // The one feature date: the chart maker's line of the privacy policy (feature "charts", not in production).
-    const featureDatesOf: Record<string, string[]> = { terms: [], privacy: ['updated.charts: 2026-11-28'], refund: [] };
+    // The feature dates: the chart maker's line of the privacy policy (feature "charts") and the AI text of
+    // the terms and the privacy policy (feature "ai"), neither in production.
+    const featureDatesOf: Record<string, string[]> = { terms: ['updated.ai: 2026-11-28'], privacy: ['updated.charts: 2026-11-28', 'updated.ai: 2026-11-28'], refund: [] };
     for (const page of ['terms', 'privacy', 'refund']) expect(featureDates(read(`site/content/${page}.md`)), page).toEqual(featureDatesOf[page]);
   });
 

@@ -497,6 +497,9 @@ the audit fixes deployed the same day as `bb46082a`, then the analytics and Term
   publishing the Zapier, Make and n8n connectors (site feature `integrations` off).
 - **Built on 2026-11-28, staging only:** chart images (`CHARTS_ENABLED` is `"false"` under
   `[env.production.vars]`). They go to production only when you say so.
+- **Built on 2026-11-28, staging only:** the AI image tools (`AI_ENABLED` is `"false"` under
+  `[env.production.vars]`, site feature `ai` only in `deploy:staging`). They go to production only
+  when you say so, with Paddle's written answer first: follow [GO-LIVE-AI.md](GO-LIVE-AI.md).
 - **Unchanged:** Paddle, the webhook and `CHECKOUT_ENABLED`.
 
 ### 11a. Before the next deploy of each environment (whatever it is for)

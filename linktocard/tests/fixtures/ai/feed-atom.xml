@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title type="text">The Engineering Letter</title>
+  <link href="https://letter.example.com/"/>
+  <updated>2026-11-20T10:00:00Z</updated>
+  <id>urn:uuid:60a76c80-d399-11d9-b93C-0003939e0af6</id>
+  <entry>
+    <title type="html">Shipping &lt;em&gt;faster&lt;/em&gt; with small changes</title>
+    <link rel="self" href="https://letter.example.com/api/entries/1"/>
+    <link rel="alternate" type="text/html" href="https://letter.example.com/2026/small-changes"/>
+    <id>urn:uuid:1225c695-cfb8-4ebb-aaaa-80da344efa6a</id>
+    <updated>2026-11-20T10:00:00Z</updated>
+    <summary>Small pull requests are reviewed sooner.</summary>
+  </entry>
+  <entry>
+    <title>On-call without tears</title>
+    <link href="https://letter.example.com/2026/on-call"/>
+    <id>urn:uuid:2</id>
+    <updated>2026-11-13T10:00:00Z</updated>
+    <content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Write the runbook <b>first</b>.</p></div></content>
+  </entry>
+</feed>

@@ -1,29 +1,29 @@
-// The three AI image tools: /tools/og-image-generator, /tools/bulk-blog-covers and /tools/ai-qr-code-art
-// (site feature "ai"). Each page's <main data-ai-tool="cover|bulk|qr"> says which tool it is.
+// Shared code of the three AI image tools (site feature "ai"). Each page loads its own script, which
+// imports this module: ai-cover.js (/tools/og-image-generator), ai-qr.js (/tools/ai-qr-code-art) and
+// ai-bulk.js (/tools/bulk-blog-covers); the dashboard's AI images tab (dashboard/ai.js) uses it too.
 //
-// SKELETON (2026-11-28): the request builders below follow the interface contract (AI-SPEC section 9),
-// and the page asks GET /api/config whether the AI routes are on. Sending previews, showing results,
-// Turnstile, uploads, presets and batches are wired in the next step, against the live routes.
-//
-// API (every JSON error is { error: { code, message, details? } }; every route answers 503
-// not_configured while AI_ENABLED is off):
+// Routes (src/routes/ai.ts; every JSON error is { error: { code, message, details? } }, and every AI
+// route answers 503 not_configured while AI_ENABLED is off):
 //   POST /api/tools/ai/cover-preview  public  { check_id?, url?, title, description?, site_name?, style,
 //                                               palette?, motif?, layout?, turnstile_token }
-//                                     -> { preview_id, image_url, expires_at, background_id }
+//                                     -> { preview_id, image_url, width, height, expires_at, background_id, style, motif, layout }
 //   POST /api/ai/covers               session { background_id?, title, ..., preset_id?, logo_id?, size? }
-//                                     -> { id, url, width, height, credits_used, meta_tags, usage }
-//   POST /api/tools/ai/qr-preview     public  { url, style, palette?, turnstile_token }
-//                                     -> { preview_id, image_url, verified, attempt }
-//   POST /api/ai/qr                   session { url, style, palette?, background_id? }
-//                                     -> { id, png_url, svg_url, verified, credits_used }
-//   POST /api/ai/uploads              session multipart: file, purpose ('logo' | 'reference') -> { id, width, height }
+//                                     -> { id, url, width, height, size, background_id, credits_used, meta_tags, created_at, usage }
+//   POST /api/tools/ai/qr-preview     public  { url, style, palette?, motif?, turnstile_token }
+//                                     -> { preview_id, image_url, width, height, verified, attempt, encoded_url, expires_at, background_id }
+//   POST /api/ai/qr                   session { url, style, palette?, motif?, background_id? }
+//                                     -> { id, png_url, svg_url, width, height, verified, attempt, encoded_url, credits_used, usage }
+//   POST /api/ai/uploads              session multipart: file, purpose ('logo'), rights_confirmed=true -> { id, width, height, expires_at }
+//   GET /api/ai/assets, DELETE /api/ai/assets/{id}                session
 //   GET/POST /api/ai/presets, PATCH/DELETE /api/ai/presets/{id}   session
 //   POST /api/ai/batches              session { preset_id, source: { rss_url } | { csv } | { items } }
 //   GET /api/ai/batches, GET /api/ai/batches/{id}, GET /api/ai/batches/{id}/zip
 //   POST /api/tools/ai/report         public  { url_or_id, reason, email? } -> 202
-//   GET /api/config                   { ai: { enabled, turnstile_site_key, styles, motifs, free_previews_per_day } } when on
+//   GET /api/config                   { ai: { enabled, turnstile_site_key, styles, motifs, ... } }
+//   GET /api/me                       the signed-in account and its usage (401 when signed out)
 //
-// What the visitor types is only ever set as a form value or with textContent, never parsed as HTML.
+// What the visitor types, and everything the server sends back, is only ever set as a form value,
+// an attribute or textContent, never parsed as HTML.
 
 export const API = {
   coverPreview: '/api/tools/ai/cover-preview',
@@ -31,11 +31,15 @@ export const API = {
   qrPreview: '/api/tools/ai/qr-preview',
   qr: '/api/ai/qr',
   uploads: '/api/ai/uploads',
+  assets: '/api/ai/assets',
   presets: '/api/ai/presets',
   batches: '/api/ai/batches',
   report: '/api/tools/ai/report',
   config: '/api/config',
+  me: '/api/me',
 };
+
+export const TURNSTILE_SRC = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 
 const HEX = /^#[0-9a-f]{6}$/;
 
@@ -61,17 +65,21 @@ function compact(object) {
   return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
 }
 
+const paletteField = (values, max) => {
+  const palette = paletteOf(values.palette ?? [], max);
+  return palette.length > 0 ? palette : undefined;
+};
+
 /** The body of POST /api/tools/ai/cover-preview from the cover form's values. */
 export function coverPreviewRequest(values, turnstileToken, maxPalette) {
-  const palette = paletteOf(values.palette ?? [], maxPalette);
   return compact({
     check_id: optional(values.check_id),
     url: optional(values.url),
-    title: String(values.title ?? '').trim(),
+    title: optional(values.title),
     description: optional(values.description),
     site_name: optional(values.site_name),
     style: values.style,
-    palette: palette.length > 0 ? palette : undefined,
+    palette: paletteField(values, maxPalette),
     motif: optional(values.motif),
     layout: values.layout === 'center' ? 'center' : 'left',
     turnstile_token: turnstileToken,
@@ -80,13 +88,62 @@ export function coverPreviewRequest(values, turnstileToken, maxPalette) {
 
 /** The body of POST /api/tools/ai/qr-preview from the QR form's values. */
 export function qrPreviewRequest(values, turnstileToken, maxPalette) {
-  const palette = paletteOf(values.palette ?? [], maxPalette);
   return compact({
     url: String(values.url ?? '').trim(),
     style: values.style,
-    palette: palette.length > 0 ? palette : undefined,
+    palette: paletteField(values, maxPalette),
+    motif: optional(values.motif),
     turnstile_token: turnstileToken,
   });
+}
+
+/** The body of POST /api/ai/covers (signed in) from the cover form's values and, when it buys a preview, its background_id. */
+export function coverRequest(values, maxPalette) {
+  return compact({
+    background_id: optional(values.background_id),
+    title: String(values.title ?? '').trim(),
+    description: optional(values.description),
+    site_name: optional(values.site_name),
+    style: values.style,
+    palette: paletteField(values, maxPalette),
+    motif: optional(values.motif),
+    layout: values.layout === 'center' ? 'center' : 'left',
+    preset_id: optional(values.preset_id),
+    logo_id: optional(values.logo_id),
+    size: values.size === 'header' ? 'header' : undefined,
+  });
+}
+
+/** The body of POST /api/ai/qr (signed in). */
+export function qrRequest(values, maxPalette) {
+  return compact({
+    url: String(values.url ?? '').trim(),
+    style: values.style,
+    palette: paletteField(values, maxPalette),
+    motif: optional(values.motif),
+    background_id: optional(values.background_id),
+  });
+}
+
+/** The body of POST and PATCH /api/ai/presets from the preset form's values. */
+export function presetRequest(values, maxPalette) {
+  return compact({
+    name: String(values.name ?? '').trim(),
+    style: values.style,
+    palette: paletteOf(values.palette ?? [], maxPalette),
+    motif: optional(values.motif) ?? 'auto',
+    layout: values.layout === 'center' ? 'center' : 'left',
+    size: values.size === 'header' ? 'header' : 'cover',
+    logo_id: values.logo_id === null ? null : optional(values.logo_id),
+  });
+}
+
+/** The body of POST /api/ai/batches: exactly one source, the feed address first, then the CSV text. */
+export function batchRequest(presetId, values) {
+  const rssUrl = optional(values.rss_url);
+  const csv = optional(values.csv);
+  const source = rssUrl !== undefined ? { rss_url: rssUrl } : csv !== undefined ? { csv } : Array.isArray(values.items) ? { items: values.items } : undefined;
+  return compact({ preset_id: presetId, source });
 }
 
 /** The body of POST /api/tools/ai/report. */
@@ -94,25 +151,413 @@ export function reportRequest(values) {
   return compact({ url_or_id: String(values.url_or_id ?? '').trim(), reason: String(values.reason ?? '').trim(), email: optional(values.email) });
 }
 
-/* ------------------------------------------------------------------ page start (skeleton) */
-
-async function start(main) {
-  const off = document.getElementById('ai-off');
-  const form = document.getElementById('ai-form');
-  let ai = null;
-  try {
-    const response = await fetch(API.config, { credentials: 'same-origin' });
-    if (response.ok) ai = (await response.json())?.ai ?? null;
-  } catch {
-    ai = null;
-  }
-  if (!ai || ai.enabled !== true) {
-    if (off) off.hidden = false;
-    if (form) for (const control of form.elements) control.disabled = true;
-    return;
-  }
-  main.dataset.aiReady = 'true';
+/** Text from a stored check, cut like the server cuts it (src/ai/service.ts cut): at most `max` code points. */
+export function cutText(text, max) {
+  const clean = String(text ?? '').replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const points = Array.from(clean);
+  return points.length <= max ? clean : `${points.slice(0, max - 3).join('').trimEnd()}...`;
 }
 
-const aiMain = typeof document === 'undefined' ? null : document.querySelector('main[data-ai-tool]');
-if (aiMain) start(aiMain);
+/** The first title of a CSV text (header row "title,..."), for the free preview of a batch. */
+export function firstCsvTitle(text) {
+  const rows = [];
+  let row = [''];
+  let quoted = false;
+  const source = String(text ?? '').replace(/^﻿/, '');
+  for (let i = 0; i < source.length && rows.length < 2; i++) {
+    const char = source[i];
+    if (quoted) {
+      if (char === '"' && source[i + 1] === '"') {
+        row[row.length - 1] += '"';
+        i++;
+      } else if (char === '"') quoted = false;
+      else row[row.length - 1] += char;
+    } else if (char === '"') quoted = true;
+    else if (char === ',') row.push('');
+    else if (char === '\n' || char === '\r') {
+      if (char === '\r' && source[i + 1] === '\n') i++;
+      if (row.some((cell) => cell.trim() !== '')) rows.push(row);
+      row = [''];
+    } else row[row.length - 1] += char;
+  }
+  if (rows.length < 2 && row.some((cell) => cell.trim() !== '')) rows.push(row);
+  const header = (rows[0] ?? []).map((cell) => cell.trim().toLowerCase());
+  const column = header.indexOf('title');
+  if (column === -1 || rows.length < 2) return '';
+  return String(rows[1][column] ?? '').trim();
+}
+
+/* ------------------------------------------------------------------ errors */
+
+/** Why a QR link was refused (details.reason of 422 url_refused, src/ai/url-safety.ts), in our words. */
+export const URL_REASONS = {
+  not_http: 'A QR code here can only hold an http:// or https:// address.',
+  invalid_url: 'This is not a valid web address. Check it for typing mistakes.',
+  too_long: 'The address is too long for a QR code here. Use a shorter address for the same page.',
+  credentials: 'Addresses with a user name or password in them are not accepted.',
+  ip_address: 'Addresses with an IP address instead of a domain name are not accepted.',
+  not_public_host: 'The address must use a public domain name.',
+  shortener: 'Short links are not accepted. Use the address the short link leads to.',
+  blocked_domain: 'This domain is listed as unsafe, so no QR code is made for it.',
+  blocked_url: 'This address is listed as unsafe, so no QR code is made for it.',
+  no_such_domain: 'This domain does not exist. Check the address for typing mistakes.',
+};
+
+/** A title for each error code; the message under it is the server's own, or the fallback here. */
+const ERRORS = {
+  invalid_request: ['Check the form.', 'One of the fields is not accepted.'],
+  turnstile_failed: ['The check that you are a person did not pass.', 'Complete the check again, then press the button again.'],
+  content_flagged: ['The image service refused to draw this picture.', 'Nothing was charged. Try another style or motif.'],
+  unclean_output: ['The picture did not pass our image check twice.', 'Nothing was charged. Try another style or motif.'],
+  url_refused: ['This link cannot go in a QR code.', 'The address was refused.'],
+  ai_busy: ['AI images have reached their limit for today.', 'Try again after 00:00 UTC. Nothing was charged.'],
+  rate_limited: ['Limit reached.', 'Wait a while, then try again.'],
+  ai_credits_required: ['The Free plan’s monthly images do not pay for AI images.', 'Top-up images, or the images of a Starter or Pro plan, do.'],
+  quota_exceeded: ['No images are left on your account.', 'Buy a top-up or change your plan to make more.'],
+  upload_refused: ['This image cannot be used.', 'Use a PNG or JPEG file of your own.'],
+  payload_too_large: ['The file is too large.', 'Use a smaller file.'],
+  not_found: ['Not found.', 'It may have expired. Start again.'],
+  ai_unavailable: ['The image service did not answer.', 'Nothing was charged. Try again in a minute.'],
+  ai_timeout: ['The picture took too long to draw.', 'Nothing was charged. Try again.'],
+  render_failed: ['The image could not be made.', 'Nothing was charged. Try another style.'],
+  not_configured: ['The AI image tools are not switched on here yet.', ''],
+  forbidden: ['This request was refused.', 'Reload the page and try again.'],
+  unauthorized: ['You are signed out.', 'Sign in again, then try again.'],
+};
+
+/** Codes whose own words here say it all: the server's message would repeat the title (and name its own URLs). */
+const OWN_WORDS = new Set(['turnstile_failed', 'ai_credits_required', 'quota_exceeded']);
+
+/** Codes whose next step is a page of ours: [link text, href]. */
+const ACTIONS = {
+  ai_credits_required: ['See top-ups and plans', '/pricing'],
+  quota_exceeded: ['See top-ups and plans', '/pricing'],
+};
+
+/**
+ * What to show for a failed answer: { code, title, message, reason?, action?, siteKey?, retryAfter? }.
+ * `status` 0 means the server could not be reached.
+ */
+export function describeAiError(status, body, { retryAfter = null } = {}) {
+  if (status === 0) return { code: null, title: 'The server could not be reached.', message: 'Check your connection and try again.' };
+  const error = body && typeof body === 'object' && body.error && typeof body.error === 'object' ? body.error : null;
+  const code = typeof error?.code === 'string' ? error.code : null;
+  const server = typeof error?.message === 'string' && error.message.trim() !== '' ? error.message.trim() : null;
+  const details = error?.details && typeof error.details === 'object' ? error.details : {};
+  const known = code ? ERRORS[code] : null;
+  if (!known) {
+    if (server) return { code, title: 'That did not work.', message: server };
+    if (status === 429) return { code, title: 'Too many requests in a short time.', message: 'Wait a minute, then try again.' };
+    if (status >= 500) return { code, title: `The server had a problem (HTTP ${status}).`, message: 'Wait a minute, then try again.' };
+    return { code, title: `The request failed (HTTP ${status}).`, message: 'Reload the page and try again.' };
+  }
+  const problem = { code, title: known[0], message: OWN_WORDS.has(code) ? known[1] : (server ?? known[1]) };
+  if (code === 'url_refused') {
+    const reason = typeof details.reason === 'string' ? details.reason : null;
+    problem.reason = reason;
+    problem.message = (reason && URL_REASONS[reason]) || server || known[1];
+  }
+  if (code === 'upload_refused' && typeof details.reason === 'string') problem.reason = details.reason;
+  if (code === 'turnstile_failed') problem.siteKey = typeof details.site_key === 'string' ? details.site_key : null;
+  if (code === 'invalid_request' && typeof details.field === 'string') problem.field = details.field;
+  if (ACTIONS[code]) problem.action = { text: ACTIONS[code][0], href: ACTIONS[code][1] };
+  if (Number.isFinite(retryAfter)) problem.retryAfter = retryAfter;
+  return problem;
+}
+
+/* ------------------------------------------------------------------ requests */
+
+/**
+ * One JSON request to our own API. Resolves { ok, status, body, headers }; never throws for an HTTP
+ * error, and answers status 0 when the server could not be reached.
+ */
+export async function request(path, { method = 'GET', json, form, signal } = {}) {
+  const init = { method, credentials: 'same-origin', headers: { accept: 'application/json' }, signal };
+  if (json !== undefined) {
+    init.headers['content-type'] = 'application/json';
+    init.body = JSON.stringify(json);
+  } else if (form !== undefined) {
+    init.body = form;
+  }
+  let response;
+  try {
+    response = await fetch(path, init);
+  } catch (failure) {
+    if (failure?.name === 'AbortError') throw failure;
+    return { ok: false, status: 0, body: null, headers: new Headers() };
+  }
+  const body = response.status === 204 ? null : await response.json().catch(() => null);
+  return { ok: response.ok, status: response.status, body, headers: response.headers };
+}
+
+/** The problem of a failed `request` answer. */
+export function problemOf(answer) {
+  const retry = Number(answer.headers?.get?.('retry-after'));
+  return describeAiError(answer.status, answer.body, { retryAfter: Number.isFinite(retry) && retry > 0 ? retry : null });
+}
+
+/** GET /api/config's ai block, or null when the switch is off or the server cannot be reached. */
+export async function loadAiConfig() {
+  const answer = await request(API.config);
+  const ai = answer.ok ? answer.body?.ai : null;
+  return ai && ai.enabled === true ? { ...ai, support_email: answer.body?.support_email ?? null } : null;
+}
+
+/** GET /api/me: the account, or null when signed out (no redirect, unlike the dashboard's client). */
+export async function loadMe() {
+  const answer = await request(API.me);
+  return answer.ok && answer.body?.user ? answer.body : null;
+}
+
+/** Images this account can spend on AI images now: the monthly ones only where they pay (AI.freePlanAllowance). */
+export function aiCreditsLeft(me, ai) {
+  const usage = me?.usage ?? {};
+  const allowance = me?.user?.plan !== 'free' || ai?.free_plan_allowance === true;
+  return (allowance ? Number(usage.remaining) || 0 : 0) + (Number(usage.topup_remaining) || 0);
+}
+
+/** "3 images", "1 image". */
+export const images = (count) => `${count.toLocaleString('en-US')} ${count === 1 ? 'image' : 'images'}`;
+
+/** The sign-in link that brings the visitor back to `next` (a path of ours). */
+export function signInHref(next) {
+  return `/login?next=${encodeURIComponent(next)}`;
+}
+
+/* ------------------------------------------------------------------ uploads */
+
+const IMAGE_TYPES = ['image/png', 'image/jpeg'];
+
+async function imageSize(blob) {
+  const bitmap = await createImageBitmap(blob);
+  const size = { width: bitmap.width, height: bitmap.height, bitmap };
+  return size;
+}
+
+/**
+ * A logo file within the limits, made smaller in the browser when it is too large: the longest side
+ * at most `maxSide` pixels and the file at most `maxBytes`. PNG stays PNG (a logo may be transparent).
+ * Rejects with a message the page can show.
+ */
+export async function fitImage(file, { maxSide, maxBytes }) {
+  if (!file || !IMAGE_TYPES.includes(file.type)) throw new Error('Use a PNG or JPEG file.');
+  let size;
+  try {
+    size = await imageSize(file);
+  } catch {
+    throw new Error('This file could not be read as an image. Use a PNG or JPEG file.');
+  }
+  if (size.width <= maxSide && size.height <= maxSide && file.size <= maxBytes) {
+    size.bitmap.close?.();
+    return file;
+  }
+  for (const scale of [1, 0.75, 0.5, 0.35]) {
+    const factor = Math.min(1, maxSide / Math.max(size.width, size.height)) * scale;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(size.width * factor));
+    canvas.height = Math.max(1, Math.round(size.height * factor));
+    canvas.getContext('2d').drawImage(size.bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, file.type, 0.9));
+    if (blob && blob.size <= maxBytes) {
+      size.bitmap.close?.();
+      return new File([blob], file.type === 'image/png' ? 'logo.png' : 'logo.jpg', { type: file.type });
+    }
+  }
+  size.bitmap.close?.();
+  throw new Error(`The image is still larger than ${Math.round(maxBytes / 1024)} KB after making it smaller. Use a simpler or smaller file.`);
+}
+
+/** POST /api/ai/uploads: resolves the upload ({ id, width, height, ... }) or the problem. */
+export async function uploadImage(file, purpose) {
+  const form = new FormData();
+  form.append('purpose', purpose);
+  form.append('rights_confirmed', 'true');
+  form.append('file', file, file.name || `${purpose}.${file.type === 'image/png' ? 'png' : 'jpg'}`);
+  const answer = await request(API.uploads, { method: 'POST', form });
+  return answer.ok ? { upload: answer.body } : { problem: problemOf(answer) };
+}
+
+/* ------------------------------------------------------------------ the page */
+
+/** A small element builder: el('a', { href, class }, 'text', child). Text is always a text node. */
+export function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(attrs)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key.startsWith('on') && typeof value === 'function') node.addEventListener(key.slice(2), value);
+    else if (key === 'hidden' || key === 'disabled') node[key] = Boolean(value);
+    else node.setAttribute(key, value === true ? '' : String(value));
+  }
+  node.append(...children.flat().filter((child) => child !== undefined && child !== null && child !== false));
+  return node;
+}
+
+/** Shows a problem in an alert element: the title in bold, the message, and a link when there is a next step. */
+export function showProblem(box, problem) {
+  box.replaceChildren(el('strong', {}, `${problem.title} `), problem.message ?? '');
+  if (problem.action) box.append(' ', el('a', { href: problem.action.href }, problem.action.text));
+  box.hidden = false;
+}
+
+/** Values of a form, with every checked palette colour under `palette`. */
+export function formValues(form) {
+  const values = {};
+  for (const control of form.elements) {
+    if (!control.name || control.disabled) continue;
+    if (control.type === 'radio' || control.type === 'checkbox') {
+      if (control.checked) values[control.name] = control.value;
+    } else if (control.type !== 'file' && control.type !== 'submit' && control.type !== 'button') {
+      values[control.name] = control.value;
+    }
+  }
+  values.palette = [...form.querySelectorAll('input[data-palette]')].map((input) => input.value);
+  return values;
+}
+
+/**
+ * The colour picker of a form: up to `max` colours, each a colour input with a remove button, and
+ * an "Add a colour" button. All of it works with a keyboard.
+ */
+export function paletteControl(container, max, initial = []) {
+  const list = el('div', { class: 'ai-swatches' });
+  const add = el('button', { class: 'btn btn-secondary btn-sm', type: 'button' }, 'Add a colour');
+  const defaults = ['#1d3557', '#e9c46a', '#2a9d8f'];
+  function renumber() {
+    [...list.children].forEach((item, index) => {
+      item.querySelector('input').setAttribute('aria-label', `Colour ${index + 1}`);
+      item.querySelector('button').setAttribute('aria-label', `Remove colour ${index + 1}`);
+    });
+    add.hidden = list.children.length >= max;
+  }
+  function addColour(value, focus) {
+    if (list.children.length >= max) return;
+    const input = el('input', { type: 'color', value: HEX.test(value) ? value : defaults[list.children.length % defaults.length], 'data-palette': true });
+    const remove = el('button', { class: 'ai-swatch-remove', type: 'button' }, '×');
+    const item = el('span', { class: 'ai-swatch' }, input, remove);
+    remove.addEventListener('click', () => {
+      const index = [...list.children].indexOf(item);
+      item.remove();
+      renumber();
+      (list.children[Math.min(index, list.children.length - 1)]?.querySelector('input') ?? add).focus();
+    });
+    list.append(item);
+    renumber();
+    if (focus) input.focus();
+  }
+  add.addEventListener('click', () => addColour(null, true));
+  container.replaceChildren(list, add);
+  for (const value of initial) addColour(value, false);
+  renumber();
+  return {
+    set(values) {
+      list.replaceChildren();
+      for (const value of values ?? []) addColour(value, false);
+      renumber();
+    },
+    values: () => [...list.querySelectorAll('input')].map((input) => input.value),
+  };
+}
+
+let turnstileLoad = null;
+
+function loadTurnstile() {
+  if (window.turnstile) return Promise.resolve(window.turnstile);
+  turnstileLoad ??= new Promise((resolve, reject) => {
+    const script = el('script', { src: TURNSTILE_SRC, async: true });
+    script.addEventListener('load', () => (window.turnstile ? resolve(window.turnstile) : reject(new Error('no turnstile'))));
+    script.addEventListener('error', () => {
+      turnstileLoad = null;
+      script.remove();
+      reject(new Error('script failed'));
+    });
+    document.head.append(script);
+  });
+  return turnstileLoad;
+}
+
+/**
+ * The Cloudflare Turnstile widget in `slot`. Each free preview spends one token: take() hands the
+ * token over once and resets the widget. With no site key (a local server without Turnstile) there
+ * is no widget, and the server decides.
+ */
+export function turnstileWidget(slot, siteKey, { onerror } = {}) {
+  let token = null;
+  let widgetId = null;
+  if (!siteKey) {
+    slot.closest('.tool-verify')?.setAttribute('hidden', '');
+    return { take: () => 'not-configured', reset() {}, hasToken: () => true, focus() {} };
+  }
+  loadTurnstile().then(
+    (turnstile) => {
+      widgetId = turnstile.render(slot, {
+        sitekey: siteKey,
+        theme: 'auto',
+        size: slot.clientWidth < 300 ? 'compact' : 'flexible',
+        callback: (value) => {
+          token = value;
+        },
+        'expired-callback': () => {
+          token = null;
+        },
+        'error-callback': () => {
+          token = null;
+          onerror?.({ title: 'The check that you are a person did not work.', message: 'Reload the page and try again. Browser extensions that block scripts can stop it.' });
+        },
+      });
+    },
+    () => onerror?.({ title: 'The check that you are a person could not load.', message: 'A browser extension or network filter may be blocking challenges.cloudflare.com. Allow it, or try again later.' }),
+  );
+  const reset = () => {
+    token = null;
+    if (widgetId !== null && window.turnstile) window.turnstile.reset(widgetId);
+  };
+  return {
+    hasToken: () => token !== null,
+    take() {
+      const value = token;
+      reset();
+      return value;
+    },
+    reset,
+    focus: () => slot.scrollIntoView({ block: 'center' }),
+  };
+}
+
+/** Per-tab memory, so a visitor who signs in comes back to the preview they made. Storage can be blocked. */
+export const tabMemory = {
+  get(key) {
+    try {
+      return JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    } catch {
+      return null;
+    }
+  },
+  set(key, value) {
+    try {
+      sessionStorage.setItem(key, JSON.stringify(value));
+    } catch {
+      // Private mode or blocked storage: the page still works, the visitor just starts again.
+    }
+  },
+  remove(key) {
+    try {
+      sessionStorage.removeItem(key);
+    } catch {
+      // Nothing to remove.
+    }
+  },
+};
+
+/** "14:05 UTC tomorrow"-free wording: the local time and date an ISO timestamp names. */
+export function localTime(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+/** Turns the page off when the AI routes are off: the notice shows and every control is disabled. */
+export function switchedOff(form) {
+  const off = document.getElementById('ai-off');
+  if (off) off.hidden = false;
+  if (form) for (const control of form.elements) control.disabled = true;
+}

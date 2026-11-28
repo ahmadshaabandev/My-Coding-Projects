@@ -1917,18 +1917,125 @@ paths:
     get:
       tags: [AI images]
       operationId: listAiPresets
-      summary: The account's brand presets (made and changed in the dashboard).
+      summary: The account's brand presets.
       security:
         - apiKey: []
       responses:
         "200":
-          description: Every preset of the account.
+          description: Every preset of the account, oldest first.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/AiPresetList"
         "401":
           $ref: "#/components/responses/InvalidApiKey"
+        "503":
+          $ref: "#/components/responses/AiNotAvailable"
+    post:
+      tags: [AI images]
+      operationId: createAiPreset
+      summary: Save a brand preset.
+      description: |
+        A logo named by logo_id must be an upload of the account (made while signed in to the
+        website); saved in a preset, it is kept until no preset of the account uses it.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiPresetRequest"
+      responses:
+        "201":
+          description: The preset.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiPreset"
+        "400":
+          description: invalid_request (a missing name, an unknown style or motif, a colour that is not #rrggbb, too many presets).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AiNotAvailable"
+  /v1/ai/presets/{preset_id}:
+    parameters:
+      - name: preset_id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [AI images]
+      operationId: getAiPreset
+      summary: One brand preset.
+      security:
+        - apiKey: []
+      responses:
+        "200":
+          description: The preset.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiPreset"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AiNotAvailable"
+    patch:
+      tags: [AI images]
+      operationId: updateAiPreset
+      summary: Change a brand preset; the fields left out keep their values.
+      description: Covers already made from the preset do not change. logo_id null removes the logo.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiPresetRequest"
+      responses:
+        "200":
+          description: The preset.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiPreset"
+        "400":
+          description: invalid_request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AiNotAvailable"
+    delete:
+      tags: [AI images]
+      operationId: deleteAiPreset
+      summary: Delete a brand preset. Covers already made from it are kept.
+      security:
+        - apiKey: []
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "503":
           $ref: "#/components/responses/AiNotAvailable"
   /v1/ai/batches:
@@ -1938,7 +2045,8 @@ paths:
       summary: Make a cover for every item of a feed, a CSV text or a list, in the background.
       description: |
         One cover per item, made one by one through the queue. Each finished cover costs 1 credit,
-        taken when it is stored. When the credits run out the batch pauses with a status that says so.
+        taken when it is stored. When the credits run out the batch pauses (status
+        paused_no_credits, with paused.message and paused.resume_url); POST .../resume runs it again.
         A feed is fetched once by the server (first 100 items); a CSV text or a list takes up to 500
         items.
       security:
@@ -1950,8 +2058,8 @@ paths:
             schema:
               $ref: "#/components/schemas/AiBatchRequest"
       responses:
-        "200":
-          description: The batch, as GET /v1/ai/batches/{batch_id} describes it.
+        "202":
+          description: The batch, accepted, with its items, as GET /v1/ai/batches/{batch_id} describes it.
           content:
             application/json:
               schema:
@@ -1975,9 +2083,17 @@ paths:
     get:
       tags: [AI images]
       operationId: listAiBatches
-      summary: The account's AI batches.
+      summary: The account's AI batches, without their items.
       security:
         - apiKey: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: How many batches to list, newest first.
+          schema:
+            type: integer
+            minimum: 1
       responses:
         "200":
           description: The batches, newest first.
@@ -1993,7 +2109,7 @@ paths:
     get:
       tags: [AI images]
       operationId: getAiBatch
-      summary: The progress of one AI batch.
+      summary: The progress of one AI batch, with every item.
       security:
         - apiKey: []
       parameters:
@@ -2042,6 +2158,60 @@ paths:
           $ref: "#/components/responses/NotFound"
         "503":
           $ref: "#/components/responses/AiNotAvailable"
+  /v1/ai/batches/{batch_id}/resume:
+    post:
+      tags: [AI images]
+      operationId: resumeAiBatch
+      summary: Run a batch paused for credits again.
+      security:
+        - apiKey: []
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: The batch, queued again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiBatch"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/AiPaymentRequired"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AiNotAvailable"
+  /v1/ai/batches/{batch_id}/cancel:
+    post:
+      tags: [AI images]
+      operationId: cancelAiBatch
+      summary: Cancel the items of a batch that have not started. Finished covers are kept.
+      security:
+        - apiKey: []
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The batch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiBatch"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AiNotAvailable"
   /v1/ai/cover/{site_id}.png:
     get:
       tags: [AI images]
@@ -2052,7 +2222,7 @@ paths:
         a card URL (/docs/signed-urls#the-signed-message): the path, the sorted parameter names joined
         with ",", then one "name=value" line per parameter, joined with "\n". The first request makes
         the cover from the preset and charges 1 credit once; later requests are served from storage
-        and are not charged.
+        and are not charged. HEAD answers the headers and never makes or charges a cover.
       security: []
       parameters:
         - name: site_id
@@ -3621,9 +3791,18 @@ components:
         credits_used:
           type: integer
           enum: [1]
+        size:
+          type: string
+          enum: [cover, header]
+        background_id:
+          type: string
+          description: The background the cover shows; reusable for 24 hours.
         meta_tags:
           type: string
           description: og:image, og:image:width, og:image:height, og:image:alt, twitter:card and twitter:image, as HTML.
+        created_at:
+          type: string
+          format: date-time
         usage:
           $ref: "#/components/schemas/Usage"
     AiQrRequest:
@@ -3640,6 +3819,10 @@ components:
           $ref: "#/components/schemas/AiStyle"
         palette:
           $ref: "#/components/schemas/AiPalette"
+        motif:
+          type: string
+          description: auto (the default) or one motif of /docs/ai-images, drawn around the plate.
+          default: auto
         background_id:
           type: string
           description: The background of a free QR preview of the last 24 hours.
@@ -3656,13 +3839,30 @@ components:
         svg_url:
           type: string
           format: uri
-          description: The QR layer alone, as SVG.
+          description: The QR code and its plate alone, as SVG.
+        width:
+          type: integer
+        height:
+          type: integer
         verified:
           type: boolean
           enum: [true]
+        attempt:
+          type: integer
+          description: Which drawing passed the read-back check (1 is the first; later ones are larger, then plain black on white).
+        encoded_url:
+          type: string
+          description: The text the code holds and was read back as (the normalised URL).
+        background_id:
+          type: string
         credits_used:
           type: integer
           enum: [1]
+        created_at:
+          type: string
+          format: date-time
+        usage:
+          $ref: "#/components/schemas/Usage"
     AiPreset:
       type: object
       required: [id, name]
@@ -3683,6 +3883,54 @@ components:
         size:
           type: string
           enum: [cover, header]
+        width:
+          type: integer
+        height:
+          type: integer
+        logo_id:
+          type: string
+          nullable: true
+        reference_ids:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    AiPresetRequest:
+      type: object
+      additionalProperties: false
+      description: name and style are required to create a preset; a change sends only the fields that change.
+      properties:
+        name:
+          type: string
+        style:
+          $ref: "#/components/schemas/AiStyle"
+        palette:
+          $ref: "#/components/schemas/AiPalette"
+        motif:
+          type: string
+          default: auto
+        layout:
+          type: string
+          enum: [left, center]
+          default: left
+        size:
+          type: string
+          enum: [cover, header]
+          default: cover
+        logo_id:
+          type: string
+          nullable: true
+          description: An upload of the account, drawn on top. Never sent to the model.
+        reference_ids:
+          type: array
+          description: Reference images; refused while they are switched off for the service.
+          items:
+            type: string
     AiPresetList:
       type: object
       required: [presets]
@@ -3710,6 +3958,9 @@ components:
       properties:
         preset_id:
           type: string
+        site_name:
+          type: string
+          description: Shown on every cover; a feed's own title when left out.
         source:
           description: Exactly one of rss_url, csv or items.
           oneOf:
@@ -3739,12 +3990,120 @@ components:
                     $ref: "#/components/schemas/AiBatchItem"
     AiBatch:
       type: object
-      description: The batch and its progress. The fields are listed in /docs/ai-images#batches.
-      required: [id]
+      description: The batch and its progress. GET /v1/ai/batches/{batch_id} and POST /v1/ai/batches add items.
+      required: [id, status, total, counts]
       properties:
         id:
           type: string
-      additionalProperties: true
+        status:
+          type: string
+          enum: [queued, running, paused_no_credits, done, partial, failed, cancelled]
+        paused:
+          type: object
+          nullable: true
+          description: Set while the status is paused_no_credits.
+          properties:
+            reason:
+              type: string
+              description: The 402 code, quota_exceeded or ai_credits_required.
+            message:
+              type: string
+            resume_url:
+              type: string
+              format: uri
+        preset_id:
+          type: string
+          nullable: true
+          description: null once the preset is deleted; the batch keeps its own copy in preset.
+        preset:
+          type: object
+          description: The preset as it was when the batch was accepted (name, style, palette, motif, layout, size, width, height, logo).
+        site_name:
+          type: string
+          nullable: true
+        source:
+          type: string
+          enum: [rss, csv, items]
+        source_url:
+          type: string
+          nullable: true
+        total:
+          type: integer
+        counts:
+          type: object
+          description: Items per state.
+          properties:
+            queued:
+              type: integer
+            running:
+              type: integer
+            done:
+              type: integer
+            failed:
+              type: integer
+            cancelled:
+              type: integer
+        credits_used:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+        zip_url:
+          type: string
+          format: uri
+          nullable: true
+          description: Set once at least one cover is finished.
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              index:
+                type: integer
+              status:
+                type: string
+                enum: [queued, running, done, failed, cancelled]
+              title:
+                type: string
+              description:
+                type: string
+                nullable: true
+              url:
+                type: string
+                nullable: true
+              cover:
+                type: object
+                nullable: true
+                properties:
+                  id:
+                    type: string
+                  url:
+                    type: string
+                    format: uri
+                  width:
+                    type: integer
+                  height:
+                    type: integer
+              credits_used:
+                type: integer
+              attempts:
+                type: integer
+              error:
+                type: object
+                nullable: true
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
     AiBatchList:
       type: object
       required: [batches]

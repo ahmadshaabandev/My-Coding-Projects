@@ -1,0 +1,861 @@
+// AI image tools on the site (site feature "ai", owner's build request of 2026-11-28: "Staging only until
+// I approve."): the three tool pages, /docs/ai-images, their tiles and /tools block, the AI rows of the
+// API reference and of openapi.yaml, and the AI text of the terms and the privacy policy. All of it is
+// published only with the feature, which only `deploy:staging` has; tests/node/production-site.test.ts
+// checks page by page that production has no trace of it. This file checks what the pages say against
+// the code (AI in src/config.ts, ERROR_STATUS, the interface contract of AI-SPEC section 9), the build
+// settings SITE_AI_INDEX and SITE_WEB_RISK, the page script's request builders, and GO-LIVE-AI.md.
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it } from 'vitest';
+import { PLANS, formatCount } from '../../src/billing/plans';
+import { AI, AI_MOTIFS, AI_STYLES, FEATURE_FLAGS } from '../../src/config';
+import { ERROR_STATUS } from '../../src/lib/errors';
+import { aiSiteTokens } from '../../scripts/ai-site-tokens';
+import { FEATURES, SETTINGS, buildSite, renderSite, siteFeatures, siteSettings, type RenderedSite } from '../../scripts/build-site';
+import { TOOLS, TOOL_LABELS } from '../../site/tools.catalog';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const NOW = new Date('2026-11-28T12:00:00Z');
+const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
+const temp = mkdtempSync(join(tmpdir(), 'ltc-ai-site-'));
+afterAll(() => rmSync(temp, { recursive: true, force: true }));
+const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
+
+/** The variables a deploy script sets in front of `npm run build:site`. */
+function deployEnv(script: 'deploy:staging' | 'deploy:production'): Record<string, string> {
+  const step = (pkg.scripts[script] ?? '').split('&&').map((part) => part.trim()).find((part) => part.endsWith('npm run build:site'));
+  if (!step) throw new Error(`${script} does not run npm run build:site`);
+  return Object.fromEntries(step.slice(0, -'npm run build:site'.length).trim().split(/\s+/).filter(Boolean).map((assignment) => assignment.split('=') as [string, string]));
+}
+
+const build = (env: Record<string, string>): RenderedSite => renderSite({ env, now: NOW });
+const stagingEnv = deployEnv('deploy:staging');
+const productionEnv = deployEnv('deploy:production');
+const staging = build(stagingEnv);
+const indexed = build({ ...stagingEnv, SITE_AI_INDEX: 'on' });
+const webRisk = build({ ...stagingEnv, SITE_WEB_RISK: 'on' });
+const production = build(productionEnv);
+// A value left exported in the shell changes nothing in a build without "ai".
+const productionExported = build({ ...productionEnv, SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'on' });
+const aiOnly = build({ SITE_FEATURES: 'ai' });
+const plain = build({});
+
+const page = (site: RenderedSite, outPath: string): string => {
+  const found = site.pages.find((entry) => entry.outPath === outPath);
+  if (!found) throw new Error(`${outPath} is not built`);
+  return found.html;
+};
+const ENTITIES: Record<string, string> = { ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', ndash: '–', mdash: '—', times: '×', nbsp: ' ', hellip: '…' };
+const text = (html: string): string =>
+  html
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&(ldquo|rdquo|lsquo|rsquo|ndash|mdash|times|nbsp|hellip);/g, (_match, name: string) => ENTITIES[name] ?? '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ');
+const mainOf = (html: string): string => html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+const sitemapUrls = (site: RenderedSite): string[] => [...site.sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]!);
+
+const TOOL_PAGES = { 'tools/og-image-generator.html': 'cover', 'tools/bulk-blog-covers.html': 'bulk', 'tools/ai-qr-code-art.html': 'qr' } as const;
+/** Each tool page loads its own script, which imports the shared ai-tools.js. */
+const TOOL_SCRIPTS = { 'tools/og-image-generator.html': 'ai-cover', 'tools/bulk-blog-covers.html': 'ai-bulk', 'tools/ai-qr-code-art.html': 'ai-qr' } as const;
+/** site/public files published only with the feature (scripts/build-site.ts FEATURE_PUBLIC_FILES). */
+const AI_FILES = ['assets/js/ai-tools.js', 'assets/js/ai-cover.js', 'assets/js/ai-qr.js', 'assets/js/ai-bulk.js', 'assets/css/ai-tools.css', 'assets/js/dashboard/ai.js', 'assets/css/dashboard-ai.css'];
+type ToolPage = keyof typeof TOOL_PAGES;
+const TOOL_PATHS = Object.keys(TOOL_PAGES) as ToolPage[];
+const AI_PAGES = [...TOOL_PATHS, 'docs/ai-images.html'];
+const urlOf = (outPath: string): string => `/${outPath.replace(/\.html$/, '')}`;
+const AI_ERROR_CODES = ['ai_credits_required', 'turnstile_failed', 'content_flagged', 'unclean_output', 'upload_refused', 'url_refused', 'ai_unavailable', 'ai_busy', 'ai_timeout'] as const;
+const hours = (ms: number): number => ms / 3_600_000;
+const credits = `${AI.creditsPerImage} credit${AI.creditsPerImage === 1 ? '' : 's'}`;
+
+describe('the site feature "ai" and its two build settings', () => {
+  it('is published by deploy:staging only', () => {
+    expect(FEATURES).toContain('ai');
+    expect(stagingEnv.SITE_FEATURES?.split(',')).toContain('ai');
+    expect(productionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs', SITE_PDF: 'off' });
+    expect(staging.features.ai).toBe(true);
+    expect(production.features.ai).toBe(false);
+    // Neither deploy script sets SITE_AI_INDEX or SITE_WEB_RISK: both are off by default.
+    for (const script of ['deploy:staging', 'deploy:production'] as const) expect(pkg.scripts[script], script).not.toMatch(/SITE_AI_INDEX|SITE_WEB_RISK/);
+    expect(staging.settings).toEqual({ 'ai-index': false, webrisk: false });
+    // Its Worker switch is off in production (tests/node/forbidden-deps.test.ts checks wrangler.toml).
+    expect(FEATURE_FLAGS.ai).toBe('AI_ENABLED');
+  });
+
+  it('reads SITE_AI_INDEX and SITE_WEB_RISK as "on" or off, and only in a build with "ai"', () => {
+    expect(SETTINGS).toEqual({ 'ai-index': 'SITE_AI_INDEX', webrisk: 'SITE_WEB_RISK' });
+    const ai = siteFeatures({ SITE_FEATURES: 'ai' });
+    const off = siteFeatures({});
+    expect(siteSettings({}, ai)).toEqual({ 'ai-index': false, webrisk: false });
+    expect(siteSettings({ SITE_AI_INDEX: 'off', SITE_WEB_RISK: ' off ' }, ai)).toEqual({ 'ai-index': false, webrisk: false });
+    expect(siteSettings({ SITE_AI_INDEX: 'on' }, ai)).toEqual({ 'ai-index': true, webrisk: false });
+    expect(siteSettings({ SITE_WEB_RISK: 'on' }, ai)).toEqual({ 'ai-index': false, webrisk: true });
+    expect(siteSettings({ SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'on' }, off)).toEqual({ 'ai-index': false, webrisk: false });
+    for (const value of ['true', '1', 'yes', 'ON', 'of']) {
+      expect(() => siteSettings({ SITE_AI_INDEX: value }, ai), value).toThrow(/SITE_AI_INDEX must be "on" or "off"/);
+      expect(() => siteSettings({ SITE_WEB_RISK: value }, off), value).toThrow(/SITE_WEB_RISK must be "on" or "off"/);
+    }
+    expect(indexed.settings).toEqual({ 'ai-index': true, webrisk: false });
+    expect(webRisk.settings).toEqual({ 'ai-index': false, webrisk: true });
+    expect(productionExported.settings).toEqual({ 'ai-index': false, webrisk: false });
+  });
+
+  it('leaves the production build exactly as it is when the settings are exported in the shell', () => {
+    expect(productionExported.pages.map((entry) => [entry.outPath, entry.html])).toEqual(production.pages.map((entry) => [entry.outPath, entry.html]));
+    expect(productionExported.sitemap).toBe(production.sitemap);
+    expect(productionExported.openapi).toBe(production.openapi);
+  });
+
+  it('publishes the pages, the script and the stylesheet with the feature only', () => {
+    for (const outPath of AI_PAGES) {
+      for (const site of [staging, aiOnly]) expect(site.pages.some((entry) => entry.outPath === outPath), outPath).toBe(true);
+      for (const site of [production, plain]) expect(site.pages.some((entry) => entry.outPath === outPath), outPath).toBe(false);
+    }
+    const files = (env: Record<string, string>, name: string): string[] => {
+      const dir = join(temp, name);
+      buildSite({ outDir: dir, env, now: NOW });
+      return AI_FILES.filter((file) => existsSync(join(dir, file)));
+    };
+    expect(files({ SITE_FEATURES: 'ai' }, 'with-ai')).toEqual(AI_FILES);
+    expect(files({}, 'without-ai')).toEqual([]);
+  });
+});
+
+describe('indexing (SITE_AI_INDEX)', () => {
+  it('keeps the three tool pages noindex and out of sitemap.xml while it is off', () => {
+    for (const site of [staging, aiOnly, webRisk]) {
+      for (const outPath of TOOL_PATHS) {
+        const entry = site.pages.find((candidate) => candidate.outPath === outPath)!;
+        expect(entry.indexed, outPath).toBe(false);
+        expect(entry.html, outPath).toContain('<meta name="robots" content="noindex">');
+        expect(sitemapUrls(site), outPath).not.toContain(`${site.config.url}${urlOf(outPath)}`);
+      }
+    }
+  });
+
+  it('lets them be indexed and lists them in sitemap.xml when it is "on"', () => {
+    for (const outPath of TOOL_PATHS) {
+      const entry = indexed.pages.find((candidate) => candidate.outPath === outPath)!;
+      expect(entry.indexed, outPath).toBe(true);
+      expect(entry.html, outPath).not.toContain('name="robots"');
+      expect(sitemapUrls(indexed), outPath).toContain(`${indexed.config.url}${urlOf(outPath)}`);
+    }
+    // Nothing else changes with it.
+    const others = (site: RenderedSite): Array<[string, string]> => site.pages.filter((entry) => !TOOL_PATHS.includes(entry.outPath as ToolPage)).map((entry) => [entry.outPath, entry.html]);
+    expect(others(indexed)).toEqual(others(staging));
+    expect(sitemapUrls(indexed).filter((url) => !TOOL_PATHS.some((outPath) => url.endsWith(urlOf(outPath))))).toEqual(sitemapUrls(staging));
+  });
+
+  it('does not hold back /docs/ai-images, which documents an API and is indexed and in the docs navigation', () => {
+    const docs = staging.pages.find((entry) => entry.outPath === 'docs/ai-images.html')!;
+    expect(docs.indexed).toBe(true);
+    expect(sitemapUrls(staging)).toContain(`${staging.config.url}/docs/ai-images`);
+    expect(page(staging, 'docs.html')).toMatch(/<nav class="docs-nav"[\s\S]*?href="\/docs\/ai-images"[\s\S]*?<\/nav>/);
+    expect(page(production, 'docs.html')).not.toContain('/docs/ai-images');
+  });
+
+  it('reads `noindex: <switch>` like a feature block, and refuses an unknown switch', () => {
+    const siteDir = join(temp, 'noindex-site');
+    mkdirSync(siteDir, { recursive: true });
+    for (const part of ['layouts', 'partials', 'pages']) cpSync(join(ROOT, 'site', part), join(siteDir, part), { recursive: true });
+    symlinkSync(join(ROOT, 'site/public'), join(siteDir, 'public'));
+    cpSync(join(ROOT, 'site/site.config.json'), join(siteDir, 'site.config.json'));
+    const withPage = (noindex: string, env: Record<string, string>): boolean => {
+      writeFileSync(join(siteDir, 'pages', 'zz-noindex.html'), `---\ntitle: Test\ndescription: A test page.\nnoindex: ${noindex}\n---\n<main><p>Test.</p></main>\n`);
+      const site = renderSite({ siteDir, contentDir: join(ROOT, 'site/content'), env, now: NOW });
+      return site.pages.find((entry) => entry.outPath === 'zz-noindex.html')!.indexed;
+    };
+    expect(withPage('true', { SITE_FEATURES: 'ai', SITE_AI_INDEX: 'on' })).toBe(false);
+    expect(withPage('no-ai-index', { SITE_FEATURES: 'ai' })).toBe(false);
+    expect(withPage('no-ai-index', { SITE_FEATURES: 'ai', SITE_AI_INDEX: 'on' })).toBe(true);
+    // Without "ai" the setting is off, so `no-ai-index` holds.
+    expect(withPage('no-ai-index', { SITE_AI_INDEX: 'on' })).toBe(false);
+    expect(withPage('charts', { SITE_FEATURES: 'charts' })).toBe(false);
+    expect(withPage('charts', {})).toBe(true);
+    expect(() => withPage('no-ai-indx', {})).toThrow(/zz-noindex\.html: "noindex": unknown feature "no-ai-indx"/);
+    rmSync(join(siteDir, 'pages', 'zz-noindex.html'));
+  });
+});
+
+describe('the three tool pages', () => {
+  it('have their own title, description, Open Graph tags, one h1 and the tool marker', () => {
+    const titles = new Set<string>();
+    for (const outPath of TOOL_PATHS) {
+      const html = page(staging, outPath);
+      const title = /<title>([^<]+)<\/title>/.exec(html)?.[1] ?? '';
+      const description = /<meta name="description" content="([^"]+)">/.exec(html)?.[1] ?? '';
+      expect(title.length, outPath).toBeGreaterThan(20);
+      expect(title.length, outPath).toBeLessThan(110);
+      expect(description.length, outPath).toBeGreaterThan(80);
+      expect(description.length, outPath).toBeLessThan(260);
+      titles.add(title);
+      expect(html, outPath).toContain(`<meta property="og:title" content="${title}">`);
+      expect(html, outPath).toContain(`<meta property="og:description" content="${description}">`);
+      expect(html, outPath).toContain(`<meta property="og:url" content="${staging.config.url}${urlOf(outPath)}">`);
+      expect(html, outPath).toContain(`<link rel="canonical" href="${staging.config.url}${urlOf(outPath)}">`);
+      expect(html.match(/<h1[ >]/g), outPath).toHaveLength(1);
+      expect(html, outPath).toContain(`<main class="tool ai-tool" data-ai-tool="${TOOL_PAGES[outPath]}">`);
+      expect(html, outPath).toContain(`<script type="module" src="/assets/js/${TOOL_SCRIPTS[outPath]}.js"></script>`);
+      expect(html, outPath).toContain('href="/assets/css/ai-tools.css"');
+    }
+    expect(titles.size).toBe(3);
+  });
+
+  it('carry the form fields of the contract, a Turnstile container and a result area', () => {
+    const fields: Record<ToolPage, string[]> = {
+      'tools/og-image-generator.html': ['title', 'description', 'site_name', 'url', 'check_id', 'style', 'motif', 'layout', 'logo', 'rights'],
+      'tools/bulk-blog-covers.html': ['name', 'size', 'style', 'motif', 'layout', 'logo', 'references', 'rights', 'rss_url', 'csv', 'site_name', 'preview_title'],
+      'tools/ai-qr-code-art.html': ['url', 'style'],
+    };
+    for (const outPath of TOOL_PATHS) {
+      const html = page(staging, outPath);
+      const form = html.slice(html.indexOf('<form class="card card-pop ai-form" id="ai-form"'), html.indexOf('</form>'));
+      const names = [...new Set([...form.matchAll(/ name="([a-z_]+)"/g)].map((match) => match[1]))];
+      expect(names, outPath).toEqual(fields[outPath]);
+      expect(form, outPath).toContain('data-max-palette="' + AI.maxPaletteColours + '"');
+      expect(form, outPath).toContain('id="ai-palette"');
+      expect(form, outPath).toContain('<div class="tool-widget" id="ai-widget" data-ai-turnstile></div>');
+      expect(form, outPath).toContain('id="ai-submit"');
+      expect(html, outPath).toMatch(/<section class="card ai-result" id="ai-result"[^>]* hidden>/);
+      expect(html, outPath).toContain('<p class="alert alert-info" id="ai-off" hidden>');
+      // The style and motif choices are the enums of src/config.ts, nothing else.
+      const options = (name: string): string[] => [...(new RegExp(`<select class="select" name="${name}">([\\s\\S]*?)</select>`).exec(form)?.[1] ?? '').matchAll(/<option value="([^"]+)"/g)].map((match) => match[1]!);
+      expect(options('style'), outPath).toEqual([...AI_STYLES]);
+      if (fields[outPath].includes('motif')) expect(options('motif'), outPath).toEqual(['auto', ...AI_MOTIFS]);
+    }
+    const cover = page(staging, 'tools/og-image-generator.html');
+    expect(cover).toContain(`name="title" required maxlength="${AI.maxChars.title}"`);
+    expect(cover).toContain(`name="description" rows="2" maxlength="${AI.maxChars.description}"`);
+    expect(cover).toContain(`name="site_name" maxlength="${AI.maxChars.siteName}"`);
+    expect(cover).toContain(`maxlength="${AI.qr.maxUrlChars}"`);
+    // Reference images are experimental and off (AI.referencesEnabled); the field is hidden until the script shows it.
+    expect(page(staging, 'tools/bulk-blog-covers.html')).toContain('<label class="field" data-ai-references hidden>');
+    expect(AI.referencesEnabled).toBe(false);
+    // The QR page's report form sends POST /api/tools/ai/report.
+    const qr = page(staging, 'tools/ai-qr-code-art.html');
+    const report = qr.slice(qr.indexOf('<form class="card ai-report"'), qr.indexOf('</form>', qr.indexOf('<form class="card ai-report"')));
+    expect([...report.matchAll(/ name="([a-z_]+)"/g)].map((match) => match[1])).toEqual(['url_or_id', 'reason', 'email']);
+    expect(report).toContain(`maxlength="${AI.abuse.maxTargetChars}"`);
+    expect(report).toContain(`maxlength="${AI.abuse.maxReasonChars}"`);
+    expect(qr).toContain('<section class="section" id="report">');
+  });
+
+  it('show no example until the lead adds real ones: an empty examples section is hidden', () => {
+    for (const outPath of TOOL_PATHS) {
+      const html = page(staging, outPath);
+      const start = html.indexOf('<section class="section section-alt ai-examples" id="examples"');
+      expect(start, outPath).toBeGreaterThan(0);
+      const section = html.slice(start, html.indexOf('</section>', start));
+      const open = section.slice(0, section.indexOf('>') + 1);
+      expect(section, outPath).toContain('EXAMPLES PLACEHOLDER (for the lead)');
+      const figures = [...section.matchAll(/<figure class="ai-example">[\s\S]*?<\/figure>/g)].map((match) => match[0]);
+      if (figures.length === 0) {
+        expect(open, outPath).toMatch(/ hidden>$/);
+        expect(section, outPath).not.toMatch(/<img\b/);
+      } else {
+        // Filled: shown, and every image is a real file of the site with its size and alt text.
+        expect(open, outPath).not.toContain(' hidden');
+        for (const figure of figures) {
+          const src = /<img src="(\/assets\/img\/ai\/[^"]+)"/.exec(figure)?.[1];
+          expect(src, outPath).toBeDefined();
+          expect(existsSync(join(ROOT, 'site/public', src!)), `${outPath}: ${src}`).toBe(true);
+          expect(figure, outPath).toMatch(/ alt="[^"]{10,}"/);
+          expect(figure, outPath).toMatch(/ width="\d+" height="\d+"/);
+          expect(figure, outPath).toContain('<figcaption>');
+        }
+      }
+    }
+  });
+
+  it('answer in their FAQ what the tools do not do', () => {
+    const faq: Record<ToolPage, string[]> = {
+      'tools/og-image-generator.html': ['Does the AI see my text?', 'What exactly does the AI draw?', 'Can it draw people, faces or logos?', 'What is the free preview?', 'What costs a credit?', 'What is kept, and for how long?', 'Can I add my logo?'],
+      'tools/bulk-blog-covers.html': ['Does the AI see my text?', 'What exactly does the AI draw?', 'Can it draw people, faces or logos?', 'Is there a free preview?', 'What costs a credit?', 'What is kept, and for how long?', 'How many covers can I make?', 'Can I add my logo?'],
+      'tools/ai-qr-code-art.html': ['Is the QR code part of the picture?', 'Will every phone read it?', 'Can I change the link later?', 'Does the AI see my link?', 'Can it draw people, faces or logos?', 'Which links are refused?', 'What is the free preview?', 'What costs a credit?', 'What is kept, and for how long?'],
+    };
+    for (const outPath of TOOL_PATHS) {
+      const html = page(staging, outPath);
+      const faqHtml = html.slice(html.indexOf('<section class="section section-alt" id="faq">'), html.indexOf('</section>', html.indexOf('id="faq"')));
+      expect([...faqHtml.matchAll(/<summary>([^<]+)<\/summary>/g)].map((match) => text(match[1]!).trim()), outPath).toEqual(faq[outPath]);
+      const visible = text(faqHtml);
+      // No user text in the prompt, no people, nothing charged for a refusal, the model named as it is.
+      expect(visible, outPath).toMatch(/never part of it/);
+      expect(visible, outPath).toContain('There is no way to ask for a particular person, a face swap, an avatar or a likeness');
+      expect(visible, outPath).toContain('Nothing is charged for a refused picture.');
+      expect(visible, outPath).toContain(`Each full-size image costs ${credits}`);
+      expect(visible, outPath).toContain(PLAN_PAID_BY);
+      expect(visible, outPath).toMatch(/kept for \d+ hours/);
+    }
+    const cover = text(page(staging, 'tools/og-image-generator.html'));
+    expect(cover).toContain("Black Forest Labs’ FLUX.2 [klein] model, run by Cloudflare Workers AI");
+    expect(cover).toContain('The text, the shade behind it for contrast and your logo are drawn by our card renderer');
+  });
+
+  it('say on the QR page that the code sits on a solid plate, not blended into the picture, and is checked', () => {
+    const qr = text(mainOf(page(staging, 'tools/ai-qr-code-art.html')));
+    expect(qr).toContain('a real QR code for your link is placed on a solid light plate in the middle of it. The code is not blended into the picture: the plain plate around it is what lets phones read it.');
+    expect(qr).toContain('The code sits on a solid light plate over the picture');
+    expect(qr).toContain('Every code is decoded by our server before you see it');
+    expect(qr).toContain('no check covers every phone camera');
+    expect(qr).toContain('The codes are static');
+    expect(qr).toContain('A code that still does not read back is never shown or charged.');
+  });
+
+  it('print every number from AI in src/config.ts', () => {
+    const cover = text(mainOf(page(staging, 'tools/og-image-generator.html')));
+    expect(cover).toContain(`up to ${AI.maxPaletteColours} colours`);
+    expect(cover).toContain(`The full-size ${AI.coverSizes.cover.width} × ${AI.coverSizes.cover.height} image costs ${credits}.`);
+    expect(cover).toContain(`${AI.previewCover.width} × ${AI.previewCover.height} PNG with a small corner mark, kept for ${hours(AI.freePreviewTtlMs)} hours`);
+    expect(cover).toContain(`${AI.freePreviewsPerPagePerIpPerDay} preview${AI.freePreviewsPerPagePerIpPerDay === 1 ? '' : 's'} per page a day, and at most ${AI.freePreviewsPerIpPerDay} previews a day in all`);
+    expect(cover).toContain(`A logo you upload is kept for ${hours(AI.uploadTtlMs)} hours`);
+    expect(cover).toContain(`at most ${AI.uploads.maxLogoBytes / 1024} KB and ${formatCount(AI.uploads.maxLogoSide)} × ${formatCount(AI.uploads.maxLogoSide)} pixels`);
+    const bulk = text(mainOf(page(staging, 'tools/bulk-blog-covers.html')));
+    expect(bulk).toContain(`${AI.coverSizes.cover.width} × ${AI.coverSizes.cover.height} for link previews, or ${AI.coverSizes.header.width} × ${AI.coverSizes.header.height} for newsletter headers`);
+    expect(bulk).toContain(`At most ${formatCount(AI.maxImagesPerAccountPerDay)} AI images per account per UTC day`);
+    expect(bulk).toContain(`up to ${AI.uploads.maxReferences} pictures`);
+    const qr = text(mainOf(page(staging, 'tools/ai-qr-code-art.html')));
+    expect(qr).toContain(`error correction level ${AI.qr.ecc}`);
+    expect(qr).toContain(`a quiet border of ${AI.qr.quietZoneModules} modules`);
+    expect(qr).toContain(`a contrast of at least ${AI.qr.minContrast}:1`);
+    expect(qr).toContain(`at least ${Math.round(AI.qr.minWidthFraction * 100)}% of the image width`);
+    expect(qr).toContain(`${AI.qrPreviewSide} × ${AI.qrPreviewSide} PNG with a small corner mark`);
+    expect(qr).toContain(`${AI.qrPaidSide} × ${AI.qrPaidSide} PNG, plus the QR code alone as an SVG file, for ${credits}`);
+    expect(qr).toContain(`up to ${AI.qr.maxUrlChars} characters`);
+    expect(qr).toContain(`kept for ${AI.abuse.retentionDays} days`);
+    expect(AI.qr.verifyScale).toBe(1 / 3);
+    expect(qr).toContain('at full size and at one third of the size');
+  });
+});
+
+/** "AI images are paid from ...", built from AI.freePlanAllowance and the plans (scripts/ai-site-tokens.ts). */
+const PLAN_PAID_BY = aiSiteTokens()['ai.paidByText']!;
+
+describe('the words of the AI pages', () => {
+  const SOURCES = [
+    'site/pages/tools/og-image-generator.html',
+    'site/pages/tools/bulk-blog-covers.html',
+    'site/pages/tools/ai-qr-code-art.html',
+    ...readdirSync(join(ROOT, 'site/partials')).filter((name) => name.startsWith('ai-')).map((name) => `site/partials/${name}`),
+    'site/content/docs/ai-images.md',
+  ];
+
+  it('type no number themselves: every count, size and time is a [[token]]', () => {
+    // What is left after tokens, tags, comments, code and link targets: only these words with digits.
+    const allowed = ['FLUX.2', '00:00 UTC', 'IPv4', 'IPv6 /64', '1. Brand preset', '2. Posts'];
+    const statuses = new Set([...Object.values(ERROR_STATUS), 200, 202].map(String));
+    for (const file of SOURCES) {
+      let source = read(file)
+        .replace(/^---\n[\s\S]*?\n---\n/, '')
+        .replace(/<!--[\s\S]*?-->/g, ' ')
+        .replace(/<code>[\s\S]*?<\/code>/g, ' ')
+        .replace(/```[\s\S]*?```/g, ' ')
+        .replace(/`[^`\n]*`/g, ' ')
+        // A ratio after a token ("[[ai.qrMinContrast]]:1") is notation, not a number of its own.
+        .replace(/\]\]:1\b/g, ']]')
+        .replace(/\[\[[^\]]*\]\]/g, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\]\([^)]*\)/g, ']');
+      for (const words of allowed) source = source.split(words).join(' ');
+      // HTTP statuses of the error tables and the sentences that name one.
+      source = source.replace(/(^|[\s(|])(\d{3})(?=[\s,)|])/g, (match, before: string, status: string) => (statuses.has(status) ? before : match));
+      expect(source.match(/.{0,30}\d.{0,10}/g), file).toBeNull();
+    }
+  });
+
+  it('use plain words: no exclamation mark, no superlative, no testimonial', () => {
+    for (const outPath of AI_PAGES) {
+      const visible = text(mainOf(page(staging, outPath)));
+      expect(visible, outPath).not.toContain('!');
+      expect(visible, outPath).not.toMatch(/\b(best|fastest|cheapest|amazing|stunning|revolutionary|world-class|testimonial|loved by|trusted by)\b/i);
+    }
+  });
+
+  it('resolve every token: aiSiteTokens are the numbers of AI', () => {
+    const tokens = aiSiteTokens();
+    expect(tokens['ai.creditsPerImage']).toBe(String(AI.creditsPerImage));
+    expect(tokens['ai.creditsPerImageText']).toBe(credits);
+    expect(tokens['ai.previewHours']).toBe(String(hours(AI.freePreviewTtlMs)));
+    expect(tokens['ai.backgroundHours']).toBe(String(hours(AI.backgroundTtlMs)));
+    expect(tokens['ai.uploadHours']).toBe(String(hours(AI.uploadTtlMs)));
+    expect(tokens['ai.freePreviewsPerDay']).toBe(String(AI.freePreviewsPerIpPerDay));
+    expect(tokens['ai.timeoutSeconds']).toBe(String(AI.timeoutMs / 1000));
+    expect(tokens['ai.abuseRetentionDays']).toBe(String(AI.abuse.retentionDays));
+    expect(tokens['ai.styleCount']).toBe(String(AI_STYLES.length));
+    // The Free plan's monthly images do not pay for AI images (AI.freePlanAllowance false, the owner's choice to confirm).
+    expect(AI.freePlanAllowance).toBe(false);
+    expect(PLAN_PAID_BY).toContain(`The monthly images of the ${PLANS.free.name} plan do not pay for AI images.`);
+    for (const outPath of AI_PAGES) expect(page(staging, outPath), outPath).not.toMatch(/\[\[|\]\]/);
+  });
+});
+
+describe('/docs/ai-images', () => {
+  const docs = page(staging, 'docs/ai-images.html');
+  const visible = text(mainOf(docs));
+
+  it('documents the API, credits, the free preview, limits, errors, content rules and retention', () => {
+    const headings = [...docs.matchAll(/<h2 id="([^"]+)">/g)].map((match) => match[1]);
+    expect(headings).toEqual(['what-the-ai-does-and-what-it-does-not', 'styles-motifs-and-colours', 'covers', 'the-free-preview', 'brand-presets', 'batches', 'signed-cover-urls', 'qr-codes', 'what-counts', 'limits', 'errors', 'content-rules', 'what-is-kept']);
+    for (const path of ['POST /v1/ai/covers', 'POST /v1/ai/qr', 'POST /v1/ai/batches', 'GET /v1/ai/batches', 'GET /v1/ai/batches/{id}', 'GET /v1/ai/batches/{id}/zip', 'GET /v1/ai/presets', 'POST /api/ai/covers', 'POST /api/ai/qr']) expect(visible, path).toContain(path);
+    expect(visible).toContain('/v1/ai/cover/YOUR_SITE_ID.png?preset=YOUR_PRESET_ID&title=');
+    expect(visible).toContain('A signed cover is made and charged once; later views are served from storage and cost nothing.');
+    expect(visible).toContain(`\`credits_used\``.replace(/`/g, '') + ' (always ' + AI.creditsPerImage + ')');
+    expect(visible).toContain('Previews are free. A refused, flagged or failed request, a timeout, and a QR code that does not read back are never charged.');
+    expect(visible).toContain(PLAN_PAID_BY);
+    expect(visible).toContain(`${AI.maxImagesPerAccountPerDay.toLocaleString('en-US')} per UTC day`);
+    expect(visible).toContain(`${AI.timeoutMs / 1000} seconds; then 504, not charged`);
+    expect(visible).toContain('The model never sees your text.');
+    expect(visible).toContain('Reference images, which a model may follow for the look of a background, are experimental.');
+    // Every style and motif of src/config.ts, in its order.
+    expect(docs).toContain(AI_STYLES.map((style) => `<code>${style}</code>`).join(', '));
+    expect(docs).toContain(AI_MOTIFS.map((motif) => `<code>${motif}</code>`).join(', '));
+  });
+
+  it('lists each AI error code with the status the Worker answers', () => {
+    const errors = docs.slice(docs.indexOf('<h2 id="errors">'), docs.indexOf('<h2 id="content-rules">'));
+    const rows = [...errors.matchAll(/<td>(\d{3})<\/td>\s*<td><code>([a-z_]+)<\/code><\/td>/g)].map((match) => [match[2]!, Number(match[1])] as const);
+    for (const [code, status] of rows) expect(ERROR_STATUS[code as keyof typeof ERROR_STATUS], code).toBe(status);
+    for (const code of AI_ERROR_CODES) expect(rows.map(([row]) => row), code).toContain(code);
+  });
+
+  it('adds the AI codes to the error table of /docs/api in a build with "ai"', () => {
+    const api = page(aiOnly, 'docs/api.html');
+    const start = api.indexOf('<h2 id="errors">');
+    const errors = api.slice(start, api.indexOf('<h2 ', start + 1));
+    const rows = [...errors.matchAll(/<td>(\d{3})<\/td>\s*<td><code>([a-z_]+)<\/code><\/td>/g)].map((match) => [match[2], Number(match[1])]);
+    expect(rows).toEqual(Object.entries(ERROR_STATUS));
+    for (const code of AI_ERROR_CODES) expect(page(plain, 'docs/api.html'), code).not.toContain(`<code>${code}</code>`);
+  });
+
+  it('is listed on /docs only with the feature', () => {
+    expect(page(staging, 'docs.html')).toContain('<a href="/docs/ai-images">AI images</a>: covers, newsletter headers and QR codes');
+    expect(text(mainOf(page(plain, 'docs.html')))).toContain('No AI. Nothing is generated; the card shows exactly the text and images you send.');
+    expect(text(mainOf(page(staging, 'docs.html')))).not.toContain('No AI. Nothing is generated');
+  });
+});
+
+describe('the terms and the privacy policy', () => {
+  const terms = text(mainOf(page(staging, 'terms.html')));
+  const privacy = text(mainOf(page(staging, 'privacy.html')));
+
+  it('carry the AI content rules, the upload promise, refusal and suspension, reports, the QR caveat and the model in terms section 4b', () => {
+    expect(page(staging, 'terms.html')).toContain('<h2 id="4b-ai-images">4b. AI images <a class="anchor" href="#4b-ai-images"');
+    for (const phrase of [
+      "The outputs of the AI image tools are made by Black Forest Labs' FLUX.2 [klein] model, run by Cloudflare Workers AI.",
+      'nudity or sexual content;',
+      'the face of a real person, a face swap, an avatar or any other likeness of a person;',
+      'the logo or mark of a brand that you do not own or may not use;',
+      'documents, identity documents or anything that resembles a verification document',
+      'anything that impersonates a person, a brand or an organisation;',
+      'QR codes that mislead people about where they lead, or that lead to phishing, malware',
+      'When you upload a logo or a reference image, you promise that it is yours or that you have the right to use it',
+      'A QR code that passed our check is not guaranteed to scan on every device',
+      'We may refuse to make an image, remove an image or a QR code made with the service, and suspend or close an account that breaks these rules.',
+      'Anyone can report an AI image or a QR code made with the service',
+    ]) expect(terms, phrase).toContain(phrase);
+    // The "no AI" sentence of the other builds is replaced, not contradicted.
+    expect(terms).not.toContain('and no AI or face generation');
+    expect(text(mainOf(page(production, 'terms.html')))).toContain('no video or GIF output, and no AI or face generation.');
+  });
+
+  it('say in the privacy policy what goes to Cloudflare Workers AI and what is kept, and name Google only with SITE_WEB_RISK', () => {
+    for (const phrase of [
+      'the image prompt that our server writes from your choices (our own words and the colours you picked) and, if you use them, your reference images. It never sends the text you set on the image, the page you make it for or the link of a QR code.',
+      'Cloudflare lists that model as zero data retention.',
+      'FLUX.2 [klein] 4B',
+      'stored in Cloudflare R2',
+      "our server asks Cloudflare's security DNS resolver about its domain name; only the domain name is sent",
+      'Refused QR links and abuse reports',
+      `AI previews, and the full-size background behind each: ${hours(AI.freePreviewTtlMs)} hours, then deleted.`,
+      `Backgrounds drawn for your account and not used in a full-size image: ${hours(AI.backgroundTtlMs)} hours.`,
+      `Logos and reference images: ${hours(AI.uploadTtlMs)} hours`,
+      `Refused QR links and abuse reports: ${AI.abuse.retentionDays} days.`,
+      'We use three outside companies.',
+    ]) expect(privacy, phrase).toContain(phrase);
+    expect(privacy).not.toMatch(/Google|Web Risk/);
+    const withWebRisk = text(mainOf(page(webRisk, 'privacy.html')));
+    expect(withWebRisk).toContain('We use four outside companies.');
+    expect(withWebRisk).toContain('The whole link of each QR code is also sent to Google Web Risk');
+    expect(withWebRisk).toContain('Google Web Risk, a list of unsafe web addresses that the AI QR code tool checks links against');
+    // Only the privacy policy changes with SITE_WEB_RISK.
+    const others = (site: RenderedSite): Array<[string, string]> => site.pages.filter((entry) => entry.outPath !== 'privacy.html').map((entry) => [entry.outPath, entry.html]);
+    expect(others(webRisk)).toEqual(others(staging));
+    for (const site of [production, plain]) expect(text(mainOf(page(site, 'privacy.html'))), 'no AI text').not.toMatch(/Workers AI|Web Risk|AI image|AI preview/);
+  });
+
+  it('date the AI text with updated.ai, so production keeps its dates; the Web Risk text has no date until it is switched on', () => {
+    for (const file of ['site/content/terms.md', 'site/content/privacy.md']) {
+      const front = read(file).split(/^---$/m)[1] ?? '';
+      expect(front, file).toMatch(/^updated\.ai: 2026-11-28$/m);
+      expect(front, file).not.toMatch(/^updated\.webrisk:/m);
+    }
+    // Every AI sentence sits in an ai block (or a webrisk one): the build without them prints none of it.
+    for (const file of ['site/content/terms.md', 'site/content/privacy.md', 'site/content/docs.md', 'site/content/docs/api.md', 'site/content/compare/bannerbear.md', 'site/pages/index.html', 'site/pages/tools.html']) {
+      const blocks = [...read(file).matchAll(/<!-- feature:(ai|no-ai|webrisk|no-webrisk) -->/g)].length;
+      expect(blocks, file).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('the home page and /tools', () => {
+  const AI_TILES = ['og-image-generator', 'bulk-blog-covers', 'ai-qr-code-art'];
+
+  it('list the three tools in the Images column as "Free + credits", only with the feature', () => {
+    for (const id of AI_TILES) {
+      const tool = TOOLS.find((entry) => entry.id === id);
+      expect(tool, id).toBeDefined();
+      expect(tool?.features, id).toEqual(['ai']);
+      expect(tool?.category, id).toBe('images');
+      expect(TOOL_LABELS[tool!.label].text, id).toBe('Free + credits');
+      expect(tool?.href, id).toBe(`/tools/${id}`);
+    }
+    const home = page(staging, 'index.html');
+    const images = home.slice(home.indexOf('<section class="tool-col" data-col="images"'), home.indexOf('</section>', home.indexOf('data-col="images"')));
+    for (const id of AI_TILES) {
+      const tile = new RegExp(`<a [^>]*data-tool="${id}"[\\s\\S]*?</a>`).exec(images)?.[0] ?? '';
+      expect(tile, id).toContain(`href="/tools/${id}"`);
+      expect(text(tile), id).toContain('Free + credits');
+      expect(page(production, 'index.html'), id).not.toContain(`data-tool="${id}"`);
+    }
+  });
+
+  it('give /tools an "AI images" block with the three pages, only with the feature', () => {
+    const hub = page(staging, 'tools.html');
+    const block = hub.slice(hub.indexOf('<h2>AI images</h2>'), hub.indexOf('</dl>', hub.indexOf('<h2>AI images</h2>')));
+    expect([...block.matchAll(/<dt><a href="([^"]+)"/g)].map((match) => match[1])).toEqual(AI_TILES.map((id) => `/tools/${id}`));
+    expect(text(block)).toContain('the model never sees your text');
+    expect(page(production, 'tools.html')).not.toContain('AI images');
+  });
+
+  it('replace the "no AI" sentences of the home page and the Bannerbear comparison with true ones', () => {
+    const home = text(mainOf(page(staging, 'index.html')));
+    expect(home).not.toContain('it does not generate images with AI');
+    expect(home).toContain('Its AI image tools are the one place where AI is used');
+    expect(text(mainOf(page(production, 'index.html')))).toContain('it does not make video or GIFs, and it does not generate images with AI.');
+    const compare = text(mainOf(page(staging, 'compare/bannerbear.html')));
+    expect(compare).not.toContain('We have no AI features.');
+    expect(compare).toContain('our AI image tools only draw background pictures for covers and QR codes');
+    expect(compare).toContain('no video or GIF and no AI other than the background pictures of the AI image tools.');
+    expect(text(mainOf(page(production, 'compare/bannerbear.html')))).toContain('We have no AI features.');
+  });
+});
+
+describe('openapi.yaml', () => {
+  const raw = read('openapi.yaml');
+  const AI_PATHS = [
+    '/v1/ai/covers',
+    '/v1/ai/qr',
+    '/v1/ai/presets',
+    '/v1/ai/presets/{preset_id}',
+    '/v1/ai/batches',
+    '/v1/ai/batches/{batch_id}',
+    '/v1/ai/batches/{batch_id}/zip',
+    '/v1/ai/batches/{batch_id}/resume',
+    '/v1/ai/batches/{batch_id}/cancel',
+    '/v1/ai/cover/{site_id}.png',
+  ];
+  const pathsOf = (yaml: string): string[] => [...yaml.matchAll(/^ {2}(\/\S+):$/gm)].map((match) => match[1]!);
+  const schema = (name: string): string => {
+    const start = raw.indexOf(`\n    ${name}:\n`);
+    if (start < 0) throw new Error(`no schema ${name}`);
+    const next = /\n {4}\S/.exec(raw.slice(start + 1));
+    return raw.slice(start, next ? start + 1 + next.index : undefined);
+  };
+  const keys = (block: string): string[] => [...block.matchAll(/^ {8}([a-z_]+):$/gm)].map((match) => match[1]!);
+  const required = (block: string): string[] => /^ {6}required: \[([^\]]*)\]$/m.exec(block)?.[1]?.split(',').map((name) => name.trim()) ?? [];
+
+  it('publishes the AI paths only with the feature', () => {
+    expect(pathsOf(staging.openapi).filter((path) => path.startsWith('/v1/ai/'))).toEqual(AI_PATHS);
+    expect(pathsOf(aiOnly.openapi).filter((path) => path.startsWith('/v1/ai/'))).toEqual(AI_PATHS);
+    for (const site of [production, plain]) {
+      expect(site.openapi).not.toMatch(/\/v1\/ai\/|Ai[A-Z][a-zA-Z]+:|AI images/);
+      for (const code of AI_ERROR_CODES) expect(site.openapi, code).not.toMatch(new RegExp(`^ {8}- ${code}$`, 'm'));
+    }
+    for (const code of AI_ERROR_CODES) expect(aiOnly.openapi, code).toMatch(new RegExp(`^ {8}- ${code}$`, 'm'));
+  });
+
+  it('matches the interface contract and the numbers of AI', () => {
+    expect(keys(schema('AiCoverRequest')).sort()).toEqual(['background_id', 'description', 'layout', 'logo_id', 'motif', 'palette', 'preset_id', 'site_name', 'size', 'style', 'title'].sort());
+    expect(required(schema('AiCover'))).toEqual(['id', 'url', 'width', 'height', 'credits_used', 'meta_tags', 'usage']);
+    expect(keys(schema('AiQrRequest')).sort()).toEqual(['background_id', 'motif', 'palette', 'style', 'url']);
+    // Every documented path is a route of src/routes/ai.ts (the /v1 surface is aiApiRouter, mounted at /v1/ai).
+    const routes = read('src/routes/ai.ts');
+    for (const path of AI_PATHS) {
+      const route = path.slice('/v1/ai'.length).replace(/\{[a-z_]+\}/g, ':id').replace(/:id\.png$/, '*');
+      const found = routes.includes(`'${route}'`) || (route === '/cover/*' && routes.includes("get('/cover/*'"));
+      expect(found, path).toBe(true);
+    }
+    expect(required(schema('AiQrRequest'))).toEqual(['url', 'style']);
+    expect(required(schema('AiQr'))).toEqual(['id', 'png_url', 'svg_url', 'verified', 'credits_used']);
+    expect(required(schema('AiBatchRequest'))).toEqual(['preset_id', 'source']);
+    expect(schema('AiStyle')).toContain(`enum: [${AI_STYLES.join(', ')}]`);
+    expect(schema('AiPalette')).toContain(`maxItems: ${AI.maxPaletteColours}`);
+    expect(schema('AiQrRequest')).toContain(`maxLength: ${AI.qr.maxUrlChars}`);
+    const qr = raw.slice(raw.indexOf('\n  /v1/ai/qr:\n'), raw.indexOf('\n  /v1/ai/presets:\n'));
+    expect(qr).toContain(`(error correction ${AI.qr.ecc})`);
+    expect(qr).toContain(`a quiet zone of ${AI.qr.quietZoneModules} modules`);
+    expect(qr).toContain(`at least ${AI.qr.minContrast}:1`);
+    expect(qr).toContain(`at least ${Math.round(AI.qr.minWidthFraction * 100)}% of the image width`);
+    expect(AI.creditsPerImage).toBe(1);
+    expect(schema('AiCover')).toMatch(/credits_used:\n {10}type: integer\n {10}enum: \[1\]/);
+  });
+});
+
+// The page scripts are browser ES modules; they are loaded through a computed path so that the Node
+// tsconfig does not type-check them (as in tests/node/charts-site.test.ts).
+type Problem = { code: string | null; title: string; message: string; reason?: string | null; action?: { text: string; href: string } };
+interface AiToolsModule {
+  API: Record<string, string>;
+  URL_REASONS: Record<string, string>;
+  paletteOf(values: unknown[], max: number): string[];
+  coverPreviewRequest(values: Record<string, unknown>, token: string, maxPalette: number): Record<string, unknown>;
+  qrPreviewRequest(values: Record<string, unknown>, token: string, maxPalette: number): Record<string, unknown>;
+  coverRequest(values: Record<string, unknown>, maxPalette: number): Record<string, unknown>;
+  qrRequest(values: Record<string, unknown>, maxPalette: number): Record<string, unknown>;
+  presetRequest(values: Record<string, unknown>, maxPalette: number): Record<string, unknown>;
+  batchRequest(presetId: string, values: Record<string, unknown>): Record<string, unknown>;
+  reportRequest(values: Record<string, unknown>): Record<string, unknown>;
+  describeAiError(status: number, body: unknown): Problem;
+  aiCreditsLeft(me: unknown, ai: unknown): number;
+  cutText(text: string, max: number): string;
+  firstCsvTitle(text: string): string;
+}
+const JS = join(ROOT, 'site/public/assets/js');
+const script = (await import(join(JS, 'ai-tools.js'))) as AiToolsModule;
+const qrScript = (await import(join(JS, 'ai-qr.js'))) as { urlProblem(value: string, max: number): string | null };
+const bulkScript = (await import(join(JS, 'ai-bulk.js'))) as { batchStatusText(batch: Record<string, unknown>): string; BATCH_ENDED: string[] };
+const checker = (await import(join(JS, 'og-checker.js'))) as {
+  COVER_CHECKS: string[];
+  COVER_CHECK_KEY: string;
+  needsCover(checks: unknown): boolean;
+  coverHref(base: string, result: unknown): string | null;
+  coverText(result: unknown): Record<string, string>;
+};
+const dashHelpers = (await import(join(JS, 'dashboard/helpers.js'))) as { dashboardTabs(config: unknown): Array<{ id: string; label: string }> };
+const AI_SCRIPTS = ['ai-tools.js', 'ai-cover.js', 'ai-qr.js', 'ai-bulk.js', 'dashboard/ai.js'];
+/** The error codes the contract (AI-SPEC section 9) asks the pages to explain. */
+const CONTRACT_CODES = ['content_flagged', 'unclean_output', 'url_refused', 'ai_busy', 'rate_limited', 'turnstile_failed', 'ai_credits_required', 'quota_exceeded'];
+
+describe('the page scripts', () => {
+  it('name the routes the Worker serves', () => {
+    expect(script.API).toEqual({
+      coverPreview: '/api/tools/ai/cover-preview',
+      covers: '/api/ai/covers',
+      qrPreview: '/api/tools/ai/qr-preview',
+      qr: '/api/ai/qr',
+      uploads: '/api/ai/uploads',
+      assets: '/api/ai/assets',
+      presets: '/api/ai/presets',
+      batches: '/api/ai/batches',
+      report: '/api/tools/ai/report',
+      config: '/api/config',
+      me: '/api/me',
+    });
+    const routes = read('src/routes/ai.ts');
+    for (const path of ["'/ai/cover-preview'", "'/ai/qr-preview'", "'/ai/report'", "'/covers'", "'/qr'", "'/uploads'", "'/assets'"]) expect(routes, path).toContain(path);
+  });
+
+  it('build request bodies with the fields of the routes only, and the palette as #rrggbb', () => {
+    const max = AI.maxPaletteColours;
+    const service = read('src/ai/service.ts');
+    const fieldsOf = (name: string): string[] => (new RegExp(`const ${name} = \\[([^\\]]*)\\]`).exec(service)?.[1] ?? '').split(',').map((field) => field.trim().replace(/'/g, '')).filter(Boolean);
+    expect(script.paletteOf(['#ABCDEF', '#abcdef', 'red', ' #123456 ', '#000000', '#ffffff'], max)).toEqual(['#abcdef', '#123456', '#000000'].slice(0, max));
+    const preview = script.coverPreviewRequest({ title: ' Hello ', description: '', site_name: 'example.com', url: '', check_id: '', style: 'geometric', palette: ['#112233'], motif: 'auto', layout: 'center' }, 'token', max);
+    expect(preview).toEqual({ title: 'Hello', site_name: 'example.com', style: 'geometric', palette: ['#112233'], motif: 'auto', layout: 'center', turnstile_token: 'token' });
+    // From a check, an empty title is left out: the server takes the check's own.
+    expect(script.coverPreviewRequest({ title: ' ', check_id: 'chk_abc', style: 'geometric' }, 't', max)).toEqual({ check_id: 'chk_abc', style: 'geometric', layout: 'left', turnstile_token: 't' });
+    const full = script.coverPreviewRequest({ title: 'T', description: 'D', site_name: 'S', url: 'https://example.com/', check_id: 'chk_1', style: 'watercolor', palette: [], motif: 'waves', layout: 'left' }, 't', max);
+    expect(Object.keys(full).filter((key) => !fieldsOf('COVER_PREVIEW_FIELDS').includes(key))).toEqual([]);
+    expect(full).not.toHaveProperty('palette');
+    expect(script.coverPreviewRequest({ title: 'T', style: 'geometric', layout: 'anything' }, 't', max).layout).toBe('left');
+    const cover = script.coverRequest({ title: 'T', style: 'geometric', background_id: 'bg_1', size: 'header', logo_id: '', preset_id: '' }, max);
+    expect(cover).toEqual({ background_id: 'bg_1', title: 'T', style: 'geometric', layout: 'left', size: 'header' });
+    expect(Object.keys(script.coverRequest({ title: 'T', description: 'D', site_name: 'S', style: 's', palette: ['#000000'], motif: 'm', preset_id: 'p', logo_id: 'l', size: 'cover' }, max)).filter((key) => !fieldsOf('COVER_FIELDS').includes(key))).toEqual([]);
+    expect(script.qrPreviewRequest({ url: ' https://example.com/menu ', style: 'neon-night', palette: ['#00ff00'] }, 'tok', max)).toEqual({ url: 'https://example.com/menu', style: 'neon-night', palette: ['#00ff00'], turnstile_token: 'tok' });
+    expect(Object.keys(script.qrPreviewRequest({ url: 'u', style: 's', palette: ['#000000'], motif: 'waves' }, 't', max)).filter((key) => !fieldsOf('QR_PREVIEW_FIELDS').includes(key))).toEqual([]);
+    expect(script.qrRequest({ url: 'https://example.com/', style: 'bold-flat', background_id: '' }, max)).toEqual({ url: 'https://example.com/', style: 'bold-flat' });
+    expect(Object.keys(script.qrRequest({ url: 'u', style: 's', palette: ['#000000'], motif: 'waves', background_id: 'b' }, max)).filter((key) => !fieldsOf('QR_FIELDS').includes(key))).toEqual([]);
+    expect(script.presetRequest({ name: ' Blog ', style: 'geometric', palette: ['#ABCDEF', 'x'], motif: '', layout: 'center', size: 'header', logo_id: '' }, max)).toEqual({ name: 'Blog', style: 'geometric', palette: ['#abcdef'], motif: 'auto', layout: 'center', size: 'header' });
+    expect(script.presetRequest({ name: 'B', style: 'geometric', logo_id: null }, max)).toMatchObject({ logo_id: null, size: 'cover', layout: 'left' });
+    expect(script.batchRequest('aip_1', { rss_url: 'https://example.com/feed.xml', csv: 'title\nA' })).toEqual({ preset_id: 'aip_1', source: { rss_url: 'https://example.com/feed.xml' } });
+    expect(script.batchRequest('aip_1', { rss_url: ' ', csv: 'title\nA' })).toEqual({ preset_id: 'aip_1', source: { csv: 'title\nA' } });
+    expect(script.batchRequest('aip_1', { items: [{ title: 'A' }] })).toEqual({ preset_id: 'aip_1', source: { items: [{ title: 'A' }] } });
+    expect(script.reportRequest({ url_or_id: ' https://example.com ', reason: ' Phishing ', email: '' })).toEqual({ url_or_id: 'https://example.com', reason: 'Phishing' });
+    expect(Object.keys(script.reportRequest({ url_or_id: 'a', reason: 'b', email: 'c@example.com' }))).toEqual(fieldsOf('REPORT_FIELDS'));
+  });
+
+  it('explain every error code of the contract in their own words, with the next step', () => {
+    for (const code of CONTRACT_CODES) {
+      const problem = script.describeAiError(ERROR_STATUS[code as keyof typeof ERROR_STATUS], { error: { code, message: 'Server text.' } });
+      expect(problem.code, code).toBe(code);
+      expect(problem.title, code).not.toMatch(/HTTP|did not work/);
+      expect(problem.message.length, code).toBeGreaterThan(5);
+    }
+    for (const code of ['ai_credits_required', 'quota_exceeded']) expect(script.describeAiError(402, { error: { code, message: 'm' } }).action?.href, code).toBe('/pricing');
+    // Every code an AI route answers has a title of its own.
+    for (const code of [...AI_ERROR_CODES, 'invalid_request', 'not_configured', 'not_found', 'payload_too_large']) {
+      expect(script.describeAiError(ERROR_STATUS[code as keyof typeof ERROR_STATUS] ?? 400, { error: { code, message: 'm' } }).title, code).not.toBe('That did not work.');
+    }
+    expect(script.describeAiError(0, null).title).toBe('The server could not be reached.');
+    expect(script.describeAiError(502, '<html>').title).toContain('HTTP 502');
+  });
+
+  it('say why a QR link was refused, for every reason the Worker gives', () => {
+    const union = /export type UrlRefusalReason = ([^;]+);/.exec(read('src/ai/url-safety.ts'))?.[1] ?? '';
+    const reasons = [...union.matchAll(/'([a-z_]+)'/g)].map((match) => match[1]!);
+    expect(reasons.length).toBeGreaterThan(5);
+    expect(Object.keys(script.URL_REASONS).sort()).toEqual([...reasons].sort());
+    for (const reason of reasons) {
+      const problem = script.describeAiError(422, { error: { code: 'url_refused', message: 'Server text.', details: { reason } } });
+      expect(problem.reason).toBe(reason);
+      expect(problem.message).toBe(script.URL_REASONS[reason]);
+    }
+    expect(script.describeAiError(422, { error: { code: 'url_refused', message: 'Server text.', details: { reason: 'new_reason' } } }).message).toBe('Server text.');
+    // The page catches a typing mistake before it spends a preview; the server decides the rest.
+    const max = AI.qr.maxUrlChars;
+    expect(qrScript.urlProblem('https://example.com/menu', max)).toBeNull();
+    expect(qrScript.urlProblem('example.com/menu', max)).toBe('no_scheme');
+    expect(qrScript.urlProblem('ftp://example.com/', max)).toBe('not_http');
+    expect(qrScript.urlProblem('https://user:pw@example.com/', max)).toBe('credentials');
+    expect(qrScript.urlProblem('https://192.168.1.1/', max)).toBe('ip_address');
+    expect(qrScript.urlProblem(`https://example.com/${'a'.repeat(max)}`, max)).toBe('too_long');
+    expect(qrScript.urlProblem('https://bit.ly/x', max)).toBeNull();
+  });
+
+  it('count only the credits that pay for AI images, and cut check text like the server', () => {
+    const usage = { remaining: 90, topup_remaining: 5 };
+    expect(script.aiCreditsLeft({ user: { plan: 'free' }, usage }, { free_plan_allowance: AI.freePlanAllowance })).toBe(AI.freePlanAllowance ? 95 : 5);
+    expect(script.aiCreditsLeft({ user: { plan: 'starter' }, usage }, { free_plan_allowance: false })).toBe(95);
+    expect(script.cutText('  a\u0007 b  ', 10)).toBe('a b');
+    expect(script.cutText('x'.repeat(AI.maxChars.title + 5), AI.maxChars.title)).toBe(`${'x'.repeat(AI.maxChars.title - 3)}...`);
+    expect(script.firstCsvTitle('url,title\nhttps://a.example/,"Hello, ""world"""\n')).toBe('Hello, "world"');
+    expect(script.firstCsvTitle('﻿title\r\nFirst\r\nSecond')).toBe('First');
+    expect(script.firstCsvTitle('name\nNo title column')).toBe('');
+  });
+
+  it('describe every batch state of the database in words', () => {
+    const states = (/status\s+TEXT NOT NULL CHECK \(status IN \(([^)]*)\)\),\n\s+paused_reason/.exec(read('src/db/migrations/0009_ai.sql'))?.[1] ?? '').match(/'([a-z_]+)'/g)!.map((value) => value.slice(1, -1));
+    expect(states).toContain('done');
+    for (const status of states) {
+      const words = bulkScript.batchStatusText({ status, total: 3, done: 1, failed: 1, paused_reason: 'ai_credits_required' });
+      expect(words, status).toMatch(/1 of 3 covers made/);
+      expect(words, status).toMatch(/^[A-Z]/);
+    }
+    expect(bulkScript.BATCH_ENDED.every((status) => states.includes(status))).toBe(true);
+  });
+
+  it('never set what a visitor typed, or what the server sent, as HTML', () => {
+    for (const file of AI_SCRIPTS) {
+      const source = read(`site/public/assets/js/${file}`);
+      expect(source, file).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|\beval\(|new Function/);
+      // Only our own API: the one outside address is Cloudflare's Turnstile script (example.com is placeholder text).
+      const code = source.replace(/^\s*\/\/.*$/gm, '');
+      const origins = [...new Set(code.match(/https:\/\/[a-z0-9.-]+/g) ?? [])].filter((origin) => origin !== 'https://example.com');
+      expect(origins, file).toEqual(file === 'ai-tools.js' ? ['https://challenges.cloudflare.com'] : []);
+    }
+    for (const file of ['ai-cover.js', 'ai-qr.js', 'ai-bulk.js']) expect(read(`site/public/assets/js/${file}`), file).toContain("typeof document === 'undefined'");
+  });
+
+  it('give the dashboard an AI images tab only while /api/config switches AI on', () => {
+    const ids = (config: unknown): string[] => dashHelpers.dashboardTabs(config).map((tab) => tab.id);
+    expect(ids({ ai: { enabled: true } })).toEqual(['overview', 'sites', 'templates', 'ai', 'keys', 'fonts', 'renders']);
+    expect(ids({ ai: { enabled: true }, batch: { enabled: true } })).toEqual(['overview', 'sites', 'templates', 'bulk', 'ai', 'keys', 'fonts', 'renders']);
+    expect(ids({ ai: { enabled: false } })).not.toContain('ai');
+    expect(dashHelpers.dashboardTabs({ ai: { enabled: true } }).find((tab) => tab.id === 'ai')?.label).toBe('AI images');
+    expect(read('site/public/assets/js/dashboard.js')).toContain("import('./dashboard/ai.js').then((module) => module.mount(...args))");
+    const dashboard = (site: RenderedSite): string => page(site, 'dashboard.html');
+    expect(dashboard(staging)).toContain('<link rel="stylesheet" href="/assets/css/dashboard-ai.css">');
+    expect(dashboard(production)).not.toContain('dashboard-ai.css');
+  });
+});
+
+describe('"Generate a cover" in the six link preview checkers', () => {
+  const CHECKERS = ['tools/og-checker.html', 'tools/x-card-validator.html', 'tools/linkedin-post-preview.html', 'tools/slack-link-preview.html', 'tools/discord-embed-preview.html', 'tools/whatsapp-link-preview.html'];
+
+  it('is in the page only in a build with "ai", hidden until a check needs it, and links the cover generator', () => {
+    for (const outPath of CHECKERS) {
+      const html = page(staging, outPath);
+      expect(html.match(/data-cover-cta hidden/g), outPath).toHaveLength(1);
+      expect(html, outPath).toContain('<a class="btn btn-primary" href="/tools/og-image-generator" data-cover-link>Generate a cover</a>');
+      expect(page(production, outPath), outPath).not.toContain('data-cover');
+      expect(page(build({ SITE_FEATURES: 'previews' }), outPath), outPath).not.toContain('data-cover');
+    }
+  });
+
+  it('shows only for a missing, broken or too small og:image, with the check id', () => {
+    const fail = (id: string) => ({ id, status: 'fail' });
+    expect(checker.COVER_CHECKS).toEqual(['og_image', 'og_image_reachable', 'og_image_dimensions']);
+    const ids = read('src/inspect/types.ts');
+    for (const id of checker.COVER_CHECKS) expect(ids, id).toContain(`'${id}'`);
+    for (const id of checker.COVER_CHECKS) expect(checker.needsCover([{ id: 'og_title', status: 'pass' }, fail(id)]), id).toBe(true);
+    expect(checker.needsCover([fail('og_title'), fail('og_image_ratio'), { id: 'og_image', status: 'warn' }])).toBe(false);
+    expect(checker.needsCover(null)).toBe(false);
+    expect(checker.coverHref('/tools/og-image-generator', { id: 'chk_0123456789abcdef' })).toBe('/tools/og-image-generator?check_id=chk_0123456789abcdef');
+    expect(checker.coverHref('/tools/og-image-generator?check_id=old', { id: 'chk_0123456789abcdef' })).toBe('/tools/og-image-generator?check_id=chk_0123456789abcdef');
+    expect(checker.coverHref('/tools/og-image-generator', { id: 'not an id' })).toBeNull();
+    // The text the cover page fills in follows the server's own order (src/ai/service.ts textFromCheck).
+    expect(checker.coverText({ id: 'chk_1', url: 'https://a.example/', final_url: 'https://a.example/post', preview: { title: 'P', description: null }, og: { title: 'O', description: 'OD', site_name: 'S' }, page: { title: 'T', description: 'TD' } })).toEqual({ id: 'chk_1', url: 'https://a.example/post', title: 'P', description: 'OD', site_name: 'S' });
+    expect(read('site/public/assets/js/ai-cover.js')).toContain(`export const CHECK_KEY = '${checker.COVER_CHECK_KEY}';`);
+  });
+});
+
+describe('GO-LIVE-AI.md', () => {
+  const golive = read('GO-LIVE-AI.md');
+  const known = [read('GO-LIVE.md'), read('GO-LIVE-PAID.md'), read('README.md'), read('src/db/migrations/0009_ai.sql')].join('\n');
+
+  it('is short, and linked from GO-LIVE.md and README.md', () => {
+    expect(golive.split('\n').length).toBeLessThanOrEqual(80);
+    expect(read('GO-LIVE.md')).toContain('[GO-LIVE-AI.md](GO-LIVE-AI.md)');
+    expect(read('README.md')).toContain('[GO-LIVE-AI.md](GO-LIVE-AI.md)');
+    for (const words of ['Paddle approved the account', 'AI image generation', 'in writing', 'Turnstile', 'WEB_RISK_API_KEY', 'SITE_AI_INDEX', 'SITE_WEB_RISK', '0009_ai.sql', '[env.production.ai]', 'no hard spending cap for Workers AI', 'CHECKOUT_ENABLED']) {
+      expect(golive, words).toContain(words);
+    }
+  });
+
+  it('names only commands, files, variables and fields that exist', () => {
+    const quoted = [...golive.matchAll(/`([^`\n]+)`/g)].map((match) => match[1]!);
+    for (const command of quoted.filter((value) => value.startsWith('npm run '))) {
+      expect(pkg.scripts, command).toHaveProperty(command.slice('npm run '.length).split(' ')[0]!);
+    }
+    for (const command of quoted.filter((value) => value.startsWith('npx wrangler '))) {
+      // Placeholders (<...>) aside, the same command is written in GO-LIVE.md, GO-LIVE-PAID.md or README.md.
+      const stem = command.split(' <')[0]!.replace(/ (staging|production)$/, '');
+      expect(known.includes(stem) || (stem.startsWith('npx wrangler secret put ') && known.includes('npx wrangler secret put')), command).toBe(true);
+    }
+    for (const path of quoted.filter((value) => /^(src|tests|site|scripts)\/[\w./-]+$/.test(value))) expect(existsSync(join(ROOT, path)), path).toBe(true);
+    for (const file of quoted.filter((value) => /^\d{4}_[a-z_]+\.sql$/.test(value))) expect(existsSync(join(ROOT, 'src/db/migrations', file)), file).toBe(true);
+    const types = read('src/types.ts');
+    const toml = read('wrangler.toml');
+    const config = read('src/config.ts');
+    for (const name of quoted.filter((value) => /^[A-Z][A-Z0-9_]+$/.test(value))) {
+      // A Worker variable or secret, a build setting, or an export of src/config.ts.
+      const exists = types.includes(`${name}?:`) || types.includes(`${name}:`) || toml.includes(name) || read('scripts/build-site.ts').includes(name) || config.includes(`export const ${name} `);
+      expect(exists, name).toBe(true);
+    }
+    const ai = AI as unknown as Record<string, unknown>;
+    for (const field of quoted.filter((value) => value.startsWith('AI.'))) {
+      const path = field.replace(/ = .*$/, '').split('.').slice(1);
+      let value: unknown = ai;
+      for (const part of path) value = (value as Record<string, unknown> | undefined)?.[part];
+      expect(value, field).toBeDefined();
+    }
+    for (const table of ['ai_url_blocklist', 'ai_abuse_log']) if (golive.includes(table)) expect(read('src/db/migrations/0009_ai.sql'), table).toContain(`CREATE TABLE ${table} (`);
+  });
+});
+
+describe('README.md', () => {
+  const readme = read('README.md');
+
+  it('documents the two build settings and the feature, and has a changelog entry for the static side', () => {
+    const settings = readme.slice(readme.indexOf('### Build-time settings for the site'), readme.indexOf('## Deploying'));
+    for (const words of ['`SITE_AI_INDEX=on`', '`SITE_WEB_RISK=on`', '<meta name="robots" content="noindex">', '`noindex: no-ai-index`', '`ai` publishes the three AI image tool pages']) expect(settings, words).toContain(words);
+    const changelog = readme.slice(readme.indexOf('## Changelog'));
+    const entry = changelog.slice(changelog.indexOf('- **2026-11-28: AI image tools on the site'), changelog.indexOf('\n- **', changelog.indexOf('- **2026-11-28: AI image tools on the site') + 1));
+    expect(entry).toContain('not deployed to production');
+    expect(entry).toContain('**Where AI was used:**');
+    expect(readme).toContain('| `AI_ENABLED` |');
+  });
+});

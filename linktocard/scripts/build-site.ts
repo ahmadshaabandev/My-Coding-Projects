@@ -311,9 +311,15 @@ const FEATURE_PUBLIC_FILES: Readonly<Record<string, Feature>> = {
   // The four chart maker pages (/tools/chart-maker and the pie, bar and line pages).
   'assets/js/chart-maker.js': 'charts',
   'assets/css/chart-maker.css': 'charts',
-  // The three AI image tool pages.
+  // The three AI image tool pages: the shared module and one script per page.
   'assets/js/ai-tools.js': 'ai',
+  'assets/js/ai-cover.js': 'ai',
+  'assets/js/ai-qr.js': 'ai',
+  'assets/js/ai-bulk.js': 'ai',
   'assets/css/ai-tools.css': 'ai',
+  // The dashboard's AI images tab: the dashboard imports it only when the API says AI images are on.
+  'assets/js/dashboard/ai.js': 'ai',
+  'assets/css/dashboard-ai.css': 'ai',
 };
 
 /**

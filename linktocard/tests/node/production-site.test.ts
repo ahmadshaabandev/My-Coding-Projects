@@ -10,7 +10,8 @@
 // pricing page's two free-tool lines, no link is broken, and no page outside the four docs pages says
 // that bulk documents, the PDF toolkit API, cards from links, email images or PDF documents are
 // available. Chart images (site feature "charts", staging only since 2026-11-28) leave no trace: no
-// page, tile, link, sentence, script or OpenAPI path (tests/node/charts-site.test.ts checks the rest). The production Worker switches (wrangler.toml) are checked to be off for every API
+// page, tile, link, sentence, script or OpenAPI path (tests/node/charts-site.test.ts checks the rest), and
+// neither do the AI image tools (site feature "ai", staging only since 2026-11-28; tests/node/ai-site.test.ts). The production Worker switches (wrangler.toml) are checked to be off for every API
 // whose site feature is off. Builds go to temp directories, so site/dist is left alone.
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -58,6 +59,7 @@ const API_SWITCHES: Readonly<Record<string, string>> = {
   linkcards: 'LINK_CARDS_ENABLED',
   email: 'EMAIL_FIELDS_ENABLED',
   charts: 'CHARTS_ENABLED',
+  ai: 'AI_ENABLED',
 };
 
 /** Words that say one of the switched-off tools is there. None may appear outside the four docs pages. */
@@ -97,6 +99,23 @@ const OFF_TOOL_PHRASES = [
   'Chart images',
   'chart image',
   'graph maker',
+  // AI image tools are off in production (AI_ENABLED "false", site feature "ai" left out).
+  '/v1/ai/',
+  '/api/ai/',
+  '/api/tools/ai/',
+  'AI image',
+  'AI QR',
+  'QR code art',
+  'OG image generator',
+  'Bulk blog covers',
+  'bulk blog covers',
+  'blog cover',
+  'brand preset',
+  'FLUX',
+  'Black Forest Labs',
+  'Workers AI',
+  'Web Risk',
+  'background picture',
 ];
 
 const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
@@ -299,6 +318,8 @@ describe('the production build', () => {
       // (review EXP-1: the in-browser tools sent "Automate this with the API" to /docs/pdf-tools).
       for (const match of page.matchAll(/href="(\/docs\/(?:bulk|pdf-tools|link-cards|email-images|integrations|charts))[#"]/g)) found.push(`${outPath} links to ${match[1]}`);
       for (const match of page.matchAll(/(?:href|src)="(\/(?:tools\/[a-z-]*(?:chart|graph)[a-z-]*|assets\/(?:js|css)\/chart-maker\.(?:js|css)))"/g)) found.push(`${outPath} links to ${match[1]}`);
+      for (const match of page.matchAll(/(?:href|src)="(\/(?:docs\/ai-images|tools\/(?:og-image-generator|bulk-blog-covers|ai-qr-code-art)|assets\/(?:js|css)\/ai-tools\.(?:js|css)))[#"]/g)) found.push(`${outPath} links to ${match[1]}`);
+      expect(page, outPath).not.toContain('data-ai-tool');
       expect(page, outPath).not.toContain('id="not-switched-on"');
     }
     expect(found).toEqual([]);

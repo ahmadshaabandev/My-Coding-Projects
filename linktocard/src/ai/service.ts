@@ -38,7 +38,7 @@ import { composeCover, type CoverMark, type PixelImage } from './compose';
 import { parseLayout, parseMotif, parsePalette, parseStyle, resolveMotif } from './prompt';
 import { reserveFreePreview, assertTurnstile } from './limits';
 import { composeVerifiedQr, qrLayerSvg, qrMatrix } from './qr';
-import { aiAssetUrl, assetBytes, deleteAsset, liveAsset, markCharged, storeAsset, type AiAssetRow } from './storage';
+import { aiAssetUrl, aiAttemptR2Key, assetBytes, deleteAsset, liveAsset, markCharged, storeAsset, type AiAssetRow } from './storage';
 import { checkQrTarget, logAbuse } from './url-safety';
 
 const COVER_PREVIEW_FIELDS = ['check_id', 'url', 'title', 'description', 'site_name', 'style', 'palette', 'motif', 'layout', 'turnstile_token'] as const;
@@ -47,7 +47,11 @@ const QR_PREVIEW_FIELDS = ['url', 'style', 'palette', 'motif', 'turnstile_token'
 const QR_FIELDS = ['url', 'style', 'palette', 'motif', 'background_id'] as const;
 const REPORT_FIELDS = ['url_or_id', 'reason', 'email'] as const;
 
-/** Errors that are not the visitor's doing: a free preview they cost is given back. */
+/**
+ * Errors that cost us nothing and are not the visitor's doing: the free preview is given back.
+ * Not given back after neurons were spent on an image that was then refused or could not be
+ * drawn (unclean_output, render_failed, url_refused): a loop of those would empty the free budget.
+ */
 const RELEASING: readonly string[] = ['ai_busy', 'ai_unavailable', 'ai_timeout', 'content_flagged', 'not_configured'];
 
 export interface ClientInfo {
@@ -66,12 +70,12 @@ function invalid(message: string, field: string): ApiError {
 }
 
 /** Control characters and runs of white space become one space. */
-function normalise(text: string): string {
-  return text.replace(/[\u0000-\u001f\u007f-\u009f  ]+/g, ' ').replace(/\s+/g, ' ').trim();
+export function normalise(text: string): string {
+  return text.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
 /** A text field of the request: absent or empty is null; over `max` code points is 400. */
-function textField(value: unknown, field: string, max: number): string | null {
+export function textField(value: unknown, field: string, max: number): string | null {
   if (value === undefined || value === null) return null;
   if (typeof value !== 'string') throw invalid(`"${field}" must be a string.`, field);
   const text = normalise(value);
@@ -81,7 +85,7 @@ function textField(value: unknown, field: string, max: number): string | null {
 }
 
 /** Page text from a stored check, cut to `max` code points. */
-function cut(text: string | null, max: number): string | null {
+export function cut(text: string | null, max: number): string | null {
   if (text === null) return null;
   const clean = normalise(text);
   if (clean === '') return null;
@@ -175,7 +179,7 @@ export function aiCreditsRequiredError(env: Env, usage: UsageSummary): ApiError 
 }
 
 /** Before any model call: 402 unless the account can pay one AI image now. */
-async function assertCanPay(env: Env, user: UserRow, now: number): Promise<void> {
+export async function assertCanPay(env: Env, user: UserRow, now: number): Promise<void> {
   const usage = await getUsage(env.DB, user, now);
   const allowance = allowancePaysAi(user, now);
   const available = (allowance ? usage.remaining : 0) + usage.topup_remaining;
@@ -183,12 +187,25 @@ async function assertCanPay(env: Env, user: UserRow, now: number): Promise<void>
   throw allowance ? quotaExceededError(env, usage) : aiCreditsRequiredError(env, usage);
 }
 
+type AiCharge = { status: 'charged'; usage: UsageSummary } | { status: 'held_elsewhere' };
+
 /**
- * Takes the credit of one stored image through the ledger. When nothing could be taken, the image
- * (and `extra`, the SVG of a QR code) is deleted again and 402 answers. Sends the 90% / 100%
- * allowance notices like every charge.
+ * Takes the credit of one stored image through the ledger (and writes `chargeRecord`, the charge-once
+ * record of a signed cover, in the same transaction). 'held_elsewhere': a ledger row for this id
+ * exists already, so another attempt at a fixed id holds its charge; nothing was taken and nothing is
+ * deleted. When nothing could be taken, the image (and `extra`, the SVG of a QR code) is deleted
+ * again and 402 answers. Sends the 90% / 100% allowance notices like every charge.
  */
-async function chargeAiImage(env: Env, background: Background, user: UserRow, asset: AiAssetRow, template: string, now: number, extra: AiAssetRow[] = []): Promise<UsageSummary> {
+async function takeAiCredit(
+  env: Env,
+  background: Background,
+  user: UserRow,
+  asset: AiAssetRow,
+  template: string,
+  now: number,
+  extra: AiAssetRow[],
+  chargeRecord?: { bucket: string; ttlMs: number },
+): Promise<AiCharge> {
   const fromAllowance = allowancePaysAi(user, now);
   const charge = await chargeRender(
     env.DB,
@@ -204,22 +221,31 @@ async function chargeAiImage(env: Env, background: Background, user: UserRow, as
       bytes: asset.bytes + extra.reduce((sum, row) => sum + row.bytes, 0),
       r2Key: asset.r2_key,
       ttlMs: getPlan(user.plan).cacheDays * DAY_MS,
+      ...(chargeRecord ? { chargeRecord } : {}),
     },
     now,
     { fromAllowance },
   );
+  if (charge.status === 'duplicate') return { status: 'held_elsewhere' };
   if (charge.status !== 'charged') {
     for (const row of [...extra, asset]) await deleteAsset(env, row);
-    if (charge.status === 'quota_exceeded') throw fromAllowance ? quotaExceededError(env, charge.usage) : aiCreditsRequiredError(env, charge.usage);
-    throw new ApiError('internal_error', 'The image could not be charged. Nothing was charged; try again.');
+    throw fromAllowance ? quotaExceededError(env, charge.usage) : aiCreditsRequiredError(env, charge.usage);
   }
   await markCharged(env.DB, asset.id, AI.creditsPerImage, charge.chargedTo);
   const percent = charge.crossed100 ? 100 : charge.crossed90 ? 90 : null;
   if (percent !== null) background(sendQuotaEmail(env, user, percent, charge.usage));
-  return charge.usage;
+  return { status: 'charged', usage: charge.usage };
 }
 
-function planMark(user: UserRow): CoverMark {
+/** takeAiCredit for an image with a random id, which no other attempt can hold: anything but a charge deletes it again. */
+async function chargeAiImage(env: Env, background: Background, user: UserRow, asset: AiAssetRow, template: string, now: number, extra: AiAssetRow[] = []): Promise<UsageSummary> {
+  const charge = await takeAiCredit(env, background, user, asset, template, now, extra);
+  if (charge.status === 'charged') return charge.usage;
+  for (const row of [...extra, asset]) await deleteAsset(env, row);
+  throw new ApiError('internal_error', 'The image could not be charged. Nothing was charged; try again.');
+}
+
+export function planMark(user: Pick<UserRow, 'plan'>): CoverMark {
   return planWatermark(user) === 'none' ? 'none' : 'free';
 }
 
@@ -240,7 +266,7 @@ interface BackgroundMeta {
 function metaOf(row: Pick<AiAssetRow, 'meta'>): BackgroundMeta & Record<string, unknown> {
   try {
     const value: unknown = JSON.parse(row.meta);
-    return typeof value === 'object' && value !== null ? (value as BackgroundMeta) : {};
+    return typeof value === 'object' && value !== null ? (value as BackgroundMeta & Record<string, unknown>) : {};
   } catch {
     return {};
   }
@@ -332,38 +358,42 @@ async function underReservation<T>(release: () => Promise<void>, work: () => Pro
 
 export async function createCoverPreview(env: Env, background: Background, body: JsonObject, client: ClientInfo, now: number): Promise<Record<string, unknown>> {
   assertKnownFields(body, COVER_PREVIEW_FIELDS);
+  // Every field that needs no lookup is checked before the Turnstile token is spent.
+  const style = parseStyle(body.style);
+  const palette = parsePalette(body.palette);
+  const motifChoice = parseMotif(body.motif);
+  const layout = parseLayout(body.layout);
+  if (body.check_id === undefined) coverText(body, {});
+  const urlPage = body.check_id === undefined ? pageKey(body.url) : null;
   await assertTurnstile(env, body.turnstile_token, client.remoteIp);
   const fromCheck = body.check_id !== undefined ? await textFromCheck(env.DB, body.check_id, now) : null;
   const text = coverText(body, fromCheck?.text ?? {});
-  const page = fromCheck?.page ?? pageKey(body.url);
-  const style = parseStyle(body.style);
-  const palette = parsePalette(body.palette);
-  const motif = resolveMotif(parseMotif(body.motif), text.title);
-  const layout = parseLayout(body.layout);
+  const page = fromCheck?.page ?? urlPage;
+  const motif = resolveMotif(motifChoice, text.title);
 
   const reservation = await reserveFreePreview(env, client.client, page, now);
   const ttlMs = AI.freePreviewTtlMs;
-  const bg = await underReservation(reservation.release, () =>
-    newBackground(env, background, { tool: 'cover', scope: 'free', user: null, style, motif, layout, palette, ...AI.coverSizes.cover.generate, ttlMs }, now),
-  );
-  const composed = await composeCover({ size: 'cover', layout, text, background: bg.image, mark: 'preview', outputWidth: AI.previewCover.width }, { loadEmoji: createEmojiLoader(env.ASSETS) });
-  const preview = await storeAsset(
-    env,
-    { ownerId: null, kind: 'preview', mime: 'image/png', width: composed.width, height: composed.height, parentId: bg.row.id, meta: { tool: 'cover', layout }, expiresAt: now + ttlMs },
-    composed.bytes,
-    now,
-  );
-  return {
-    preview_id: preview.id,
-    image_url: aiAssetUrl(env, preview.id, 'image/png'),
-    width: preview.width,
-    height: preview.height,
-    expires_at: iso(now + ttlMs),
-    background_id: bg.row.id,
-    style,
-    motif,
-    layout,
-  };
+  return underReservation(reservation.release, async () => {
+    const bg = await newBackground(env, background, { tool: 'cover', scope: 'free', user: null, style, motif, layout, palette, ...AI.coverSizes.cover.generate, ttlMs }, now);
+    const composed = await composeCover({ size: 'cover', layout, text, background: bg.image, mark: 'preview', outputWidth: AI.previewCover.width }, { loadEmoji: createEmojiLoader(env.ASSETS) });
+    const preview = await storeAsset(
+      env,
+      { ownerId: null, kind: 'preview', mime: 'image/png', width: composed.width, height: composed.height, parentId: bg.row.id, meta: { tool: 'cover', layout }, expiresAt: now + ttlMs },
+      composed.bytes,
+      now,
+    );
+    return {
+      preview_id: preview.id,
+      image_url: aiAssetUrl(env, preview.id, 'image/png'),
+      width: preview.width,
+      height: preview.height,
+      expires_at: iso(now + ttlMs),
+      background_id: bg.row.id,
+      style,
+      motif,
+      layout,
+    };
+  });
 }
 
 interface PresetRow {
@@ -447,44 +477,159 @@ export async function createCover(env: Env, background: Background, user: UserRo
 }
 
 /* ------------------------------------------------------------------ */
+/* Tool 2: covers from a preset, with a fixed id                       */
+/* ------------------------------------------------------------------ */
+
+/** What a preset decides about a cover (src/ai/presets.ts coverSettings). */
+export interface CoverSettings {
+  style: AiStyle;
+  palette: string[];
+  motif: AiMotif | 'auto';
+  layout: AiLayout;
+  size: AiCoverSize;
+  logoId: string | null;
+}
+
+export interface PresetCoverJob {
+  user: UserRow;
+  settings: CoverSettings;
+  text: CoverText;
+  /**
+   * The cover's id, derived by the caller from what the cover is (a bulk item, a signed URL), so a
+   * second attempt finds what the first one made instead of making and charging another.
+   */
+  id: string;
+  /** Added to the cover's meta beside tool, size and layout. Never page text. */
+  meta: Record<string, unknown>;
+  /** Charge once (signed covers): the record written in the transaction that takes the credit. */
+  chargeRecord?: { bucket: string; ttlMs: number };
+  /** The charge is remembered (signed covers): made and stored again without a charge. */
+  paidBefore?: boolean;
+}
+
+export interface PresetCover {
+  row: AiAssetRow;
+  /** Credits this cover cost (0 when it was paid before). */
+  creditsUsed: number;
+  /** Credits taken by THIS call: 0 when the cover was found stored or another attempt holds its charge. */
+  creditsTaken: number;
+  /** The usage after this call's charge, when it took one. */
+  usage: UsageSummary | null;
+  /** Found stored: nothing was generated. */
+  stored: boolean;
+}
+
+/**
+ * The stored cover of a fixed id, or null. One that an earlier attempt stored but did not charge is
+ * charged now: when its ledger row exists the charge was taken (or is being taken by another
+ * attempt), so it is only marked; otherwise the credit is taken here (402 deletes it again).
+ */
+export async function storedPresetCover(env: Env, background: Background, job: Pick<PresetCoverJob, 'user' | 'id' | 'chargeRecord' | 'paidBefore'>, now: number): Promise<PresetCover | null> {
+  const row = await liveAsset(env.DB, job.id, now);
+  if (!row) return null;
+  if (row.owner_id !== job.user.id || row.kind !== 'cover') throw new ApiError('internal_error', 'An image id is already taken. Nothing was charged; try again.');
+  if (row.charged_to !== null || job.paidBefore) return { row, creditsUsed: row.credits_used, creditsTaken: 0, usage: null, stored: true };
+  const ledger = await first<{ charged_to: string }>(env.DB, "SELECT charged_to FROM renders WHERE cache_key = ?1 AND user_id = ?2 AND r2_key LIKE 'ai/%'", row.id, job.user.id);
+  if (ledger?.charged_to === 'plan' || ledger?.charged_to === 'topup') {
+    await markCharged(env.DB, row.id, AI.creditsPerImage, ledger.charged_to);
+    return { row: { ...row, credits_used: AI.creditsPerImage, charged_to: ledger.charged_to }, creditsUsed: AI.creditsPerImage, creditsTaken: 0, usage: null, stored: true };
+  }
+  const charge = await takeAiCredit(env, background, job.user, row, 'ai-cover', now, [], job.chargeRecord);
+  if (charge.status === 'held_elsewhere') return { row, creditsUsed: AI.creditsPerImage, creditsTaken: 0, usage: null, stored: true };
+  return { row: { ...row, credits_used: AI.creditsPerImage }, creditsUsed: AI.creditsPerImage, creditsTaken: AI.creditsPerImage, usage: charge.usage, stored: true };
+}
+
+/**
+ * A cover from a preset's settings (bulk items, signed cover URLs) under a fixed id: the stored one
+ * if there is one, else checked for credits (unless paid before), a new background, the cover
+ * composed (Free mark on the Free plan), stored at once and then charged 1 credit. Two attempts at
+ * once: the one whose row insert loses drops its own object and answers the winner's cover.
+ * Throws the errors of createCover: 402, 422 content_flagged | unclean_output, 503 ai_busy, ...
+ */
+export async function makePresetCover(env: Env, background: Background, job: PresetCoverJob, now: number): Promise<PresetCover> {
+  const found = await storedPresetCover(env, background, job, now);
+  if (found) return found;
+  const { user, settings, text } = job;
+  if (!job.paidBefore) await assertCanPay(env, user, now);
+  const logo = await accountLogo(env, user, settings.logoId ?? undefined, now);
+  const bg = await newBackground(
+    env,
+    background,
+    { tool: 'cover', scope: 'account', user, style: settings.style, motif: resolveMotif(settings.motif, text.title), layout: settings.layout, palette: settings.palette, ...AI.coverSizes[settings.size].generate, ttlMs: AI.backgroundTtlMs },
+    now,
+  );
+  const composed = await composeCover({ size: settings.size, layout: settings.layout, text, background: bg.image, logo, mark: planMark(user) }, { loadEmoji: createEmojiLoader(env.ASSETS) });
+  let cover: AiAssetRow;
+  try {
+    cover = await storeAsset(
+      env,
+      {
+        id: job.id,
+        r2Key: aiAttemptR2Key(user.id, job.id, 'image/png'),
+        ownerId: user.id,
+        kind: 'cover',
+        mime: 'image/png',
+        width: composed.width,
+        height: composed.height,
+        parentId: bg.row.id,
+        meta: { tool: 'cover', size: settings.size, layout: settings.layout, ...job.meta, ...(job.paidBefore ? { paid_before: true } : {}) },
+        expiresAt: null,
+      },
+      composed.bytes,
+      now,
+    );
+  } catch (error) {
+    // Another attempt stored this id first (its object is untouched: ours had a key of its own).
+    const winner = await storedPresetCover(env, background, job, now);
+    if (winner) return winner;
+    throw error;
+  }
+  if (job.paidBefore) return { row: cover, creditsUsed: 0, creditsTaken: 0, usage: null, stored: false };
+  const charge = await takeAiCredit(env, background, user, cover, 'ai-cover', now, [], job.chargeRecord);
+  if (charge.status === 'held_elsewhere') return { row: cover, creditsUsed: AI.creditsPerImage, creditsTaken: 0, usage: null, stored: false };
+  return { row: { ...cover, credits_used: AI.creditsPerImage }, creditsUsed: AI.creditsPerImage, creditsTaken: AI.creditsPerImage, usage: charge.usage, stored: false };
+}
+
+/* ------------------------------------------------------------------ */
 /* Tool 3: QR codes                                                    */
 /* ------------------------------------------------------------------ */
 
 export async function createQrPreview(env: Env, background: Background, body: JsonObject, client: ClientInfo, now: number): Promise<Record<string, unknown>> {
   assertKnownFields(body, QR_PREVIEW_FIELDS);
-  await assertTurnstile(env, body.turnstile_token, client.remoteIp);
   const style = parseStyle(body.style);
   const palette = parsePalette(body.palette);
   const motif = resolveMotif(parseMotif(body.motif), '');
+  // The token first: the URL checks below ask outside resolvers, which an anonymous caller must not drive.
+  await assertTurnstile(env, body.turnstile_token, client.remoteIp);
   const text = await checkQrTarget(env, body.url, null, now);
   // The size check needs no model: a URL whose code cannot be drawn is refused before anything is spent.
   qrMatrix(text);
 
   const reservation = await reserveFreePreview(env, client.client, text, now);
   const ttlMs = AI.freePreviewTtlMs;
-  const bg = await underReservation(reservation.release, () =>
-    newBackground(env, background, { tool: 'qr', scope: 'free', user: null, style, motif, layout: 'center', palette, ...AI.qrBackground, ttlMs }, now),
-  );
-  const verified = await composeVerifiedQr(text, bg.image, { side: AI.qrPreviewSide, palette, mark: 'preview' });
-  const preview = await storeAsset(
-    env,
-    { ownerId: null, kind: 'preview', mime: 'image/png', width: verified.side, height: verified.side, parentId: bg.row.id, meta: { tool: 'qr', attempt: verified.attempt, step: verified.composition.step.name }, expiresAt: now + ttlMs },
-    verified.png,
-    now,
-  );
-  return {
-    preview_id: preview.id,
-    image_url: aiAssetUrl(env, preview.id, 'image/png'),
-    width: verified.side,
-    height: verified.side,
-    verified: true,
-    attempt: verified.attempt,
-    encoded_url: text,
-    expires_at: iso(now + ttlMs),
-    background_id: bg.row.id,
-    style,
-    motif,
-  };
+  return underReservation(reservation.release, async () => {
+    const bg = await newBackground(env, background, { tool: 'qr', scope: 'free', user: null, style, motif, layout: 'center', palette, ...AI.qrBackground, ttlMs }, now);
+    const verified = await composeVerifiedQr(text, bg.image, { side: AI.qrPreviewSide, palette, mark: 'preview' });
+    const preview = await storeAsset(
+      env,
+      { ownerId: null, kind: 'preview', mime: 'image/png', width: verified.side, height: verified.side, parentId: bg.row.id, meta: { tool: 'qr', attempt: verified.attempt, step: verified.composition.step.name }, expiresAt: now + ttlMs },
+      verified.png,
+      now,
+    );
+    return {
+      preview_id: preview.id,
+      image_url: aiAssetUrl(env, preview.id, 'image/png'),
+      width: verified.side,
+      height: verified.side,
+      verified: true,
+      attempt: verified.attempt,
+      encoded_url: text,
+      expires_at: iso(now + ttlMs),
+      background_id: bg.row.id,
+      style,
+      motif,
+    };
+  });
 }
 
 export async function createQr(env: Env, background: Background, user: UserRow, body: JsonObject, now: number): Promise<Record<string, unknown>> {
@@ -628,6 +773,13 @@ export function aiConfig(env: Env, enabled: boolean): Record<string, unknown> {
     credits_per_image: AI.creditsPerImage,
     free_plan_allowance: AI.freePlanAllowance,
     qr: { max_url_chars: AI.qr.maxUrlChars, preview_side: AI.qrPreviewSide, paid_side: AI.qrPaidSide },
+    bulk: {
+      max_presets: AI.maxPresetsPerAccount,
+      max_preset_name_chars: AI.maxPresetNameChars,
+      max_items: AI.maxBulkItems,
+      max_feed_items: AI.maxFeedItems,
+      max_active_jobs: AI.maxActiveBatchesPerAccount,
+    },
     uploads: {
       types: [...AI.uploads.types],
       logo: { max_bytes: AI.uploads.maxLogoBytes, max_side: AI.uploads.maxLogoSide },

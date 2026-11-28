@@ -237,3 +237,21 @@ export function contactFormEmail(input: { fromEmail: string; message: string }):
     { kind: 'quote', text: input.message },
   ]);
 }
+
+/**
+ * A bulk AI cover job has finished (src/ai/batches.ts): counts only, never a title or link of the
+ * job's items (they are the customer's text). Sent once per job.
+ */
+export function aiBatchFinishedEmail(input: { status: 'done' | 'partial' | 'failed'; total: number; done: number; failed: number; creditsUsed: number; appUrl: string }): EmailContent {
+  const { status, total, done, failed, creditsUsed } = input;
+  const subject =
+    status === 'done' ? `Your ${PRODUCT} covers are ready` : status === 'partial' ? `Your ${PRODUCT} covers are ready, some could not be made` : `Your ${PRODUCT} covers could not be made`;
+  const heading = status === 'failed' ? 'No cover could be made' : 'Your bulk covers are ready';
+  const covers = (count: number): string => `${formatCount(count)} ${count === 1 ? 'cover' : 'covers'}`;
+  const blocks: Block[] = [{ kind: 'paragraph', text: `${covers(done)} of ${formatCount(total)} ${total === 1 ? 'was' : 'were'} made.` }];
+  if (failed > 0) blocks.push({ kind: 'paragraph', text: `${covers(failed)} could not be made. Nothing was charged for ${failed === 1 ? 'it' : 'them'}. The dashboard shows why.` });
+  blocks.push({ kind: 'paragraph', text: `The job used ${images(creditsUsed)}: one for each finished cover.` });
+  if (done > 0) blocks.push({ kind: 'paragraph', text: 'You can download the finished covers one by one or as one ZIP file from the dashboard.' });
+  blocks.push({ kind: 'link', label: 'Open the dashboard', url: `${input.appUrl.replace(/\/+$/, '')}/dashboard` });
+  return compose(subject, heading, blocks);
+}

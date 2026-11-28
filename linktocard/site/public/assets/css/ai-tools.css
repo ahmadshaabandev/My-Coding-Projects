@@ -10,8 +10,17 @@
 .ai-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-5); align-items: start; }
 .ai-fields .field-wide { grid-column: 1 / -1; }
 .ai-layout label, .ai-palette-list label { display: inline-flex; align-items: center; gap: var(--space-2); margin-right: var(--space-4); }
-.ai-palette-list { display: flex; flex-wrap: wrap; gap: var(--space-3); min-height: 2.5rem; }
+.ai-palette-list { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-height: 2.5rem; }
 .ai-palette-list input[type="color"] { width: 2.75rem; height: 2.5rem; padding: 0.15rem; border: 2px solid var(--ink); border-radius: 0.5rem; background: var(--surface); cursor: pointer; }
+.ai-swatches { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.ai-swatches:empty { display: none; }
+.ai-swatch { display: inline-flex; align-items: center; gap: 0.25rem; }
+.ai-swatch-remove { width: 2rem; height: 2rem; padding: 0; border: 2px solid var(--ink); border-radius: 50%; background: var(--surface); color: var(--ink); font-size: 1.1rem; line-height: 1; cursor: pointer; }
+.ai-swatch-remove:hover { background: var(--paper-2); }
+.ai-palette-list :focus-visible, .ai-swatch-remove:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.ai-next, .ai-final { display: grid; gap: var(--space-3); }
+.ai-next > p, .ai-final > p { margin: 0; }
+.ai-result .hint code { word-break: break-all; }
 .ai-actions { margin-top: var(--space-2); }
 .ai-result { display: grid; gap: var(--space-3); margin-top: var(--space-6); }
 .ai-result > h2.label { margin: 0; font: 600 var(--text-sm)/1.5 var(--font-sans); letter-spacing: 0; }

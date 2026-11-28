@@ -42,8 +42,8 @@ export const QR_LADDER: readonly QrStep[] = [
 const CANVAS = 1024;
 /** Plate padding beyond the quiet zone, in modules (the rounded corners stay inside it). */
 const PAD_MODULES = 1;
-/** The plate never takes more than this share of the width, so the corner mark stays off it. */
-const MAX_PLATE_FRACTION = 0.9;
+/** The plate never takes more than this share of the width, so the corner mark (3.7% of the width) stays off it. */
+const MAX_PLATE_FRACTION = 0.92;
 
 /* ------------------------------------------------------------------ */
 /* Colours                                                             */
@@ -138,17 +138,43 @@ export interface QrComposition {
   moduleFraction: number;
 }
 
+/**
+ * Canvas units per module and the plate's offset. With `grid` (a raster width), every module is a
+ * whole number of pixels at that width and starts on a pixel edge, so the smallest size checked
+ * has no blurred or uneven modules; three times that width is then whole pixels too.
+ */
+function placement(matrix: QrMatrix, side: number, step: QrStep, grid?: number): { scale: number; offset: number } {
+  if (grid !== undefined && grid > 0) {
+    const unit = CANVAS / grid;
+    const most = Math.floor((MAX_PLATE_FRACTION * grid) / side);
+    const least = Math.max(1, Math.ceil((AI.qr.minWidthFraction * grid) / matrix.size));
+    const wanted = Math.round((Math.max(step.moduleFraction, AI.qr.minWidthFraction) * grid) / matrix.size);
+    if (least <= most) {
+      const pixels = Math.min(Math.max(wanted, least), most);
+      return { scale: pixels * unit, offset: Math.floor((grid - side * pixels) / 2) * unit };
+    }
+  }
+  const wanted = (Math.max(step.moduleFraction, AI.qr.minWidthFraction) * CANVAS) / matrix.size;
+  const scale = Math.min(wanted, (MAX_PLATE_FRACTION * CANVAS) / side);
+  return { scale, offset: (CANVAS - side * scale) / 2 };
+}
+
 /** The background, the plate and the code in one square SVG (CANVAS units). */
-export async function composeQrSvg(matrix: QrMatrix, background: PixelImage, step: QrStep, palette: readonly string[], mark: 'none' | 'free' | 'preview'): Promise<QrComposition> {
+export async function composeQrSvg(
+  matrix: QrMatrix,
+  background: PixelImage,
+  step: QrStep,
+  palette: readonly string[],
+  mark: 'none' | 'free' | 'preview',
+  grid?: number,
+): Promise<QrComposition> {
   const colours = step.colours ?? qrColours(palette);
   const { markup, side } = qrMarkup(matrix, colours);
-  const wanted = Math.max(step.moduleFraction, AI.qr.minWidthFraction) * CANVAS / matrix.size;
-  const scale = Math.min(wanted, (MAX_PLATE_FRACTION * CANVAS) / side);
-  const offset = (CANVAS - side * scale) / 2;
+  const { scale, offset } = placement(matrix, side, step, grid);
   let svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${CANVAS}" height="${CANVAS}" viewBox="0 0 ${CANVAS} ${CANVAS}">` +
     `<image x="0" y="0" width="${CANVAS}" height="${CANVAS}" preserveAspectRatio="xMidYMid slice" href="${dataUri(background)}"/>` +
-    `<g transform="translate(${offset.toFixed(3)} ${offset.toFixed(3)}) scale(${scale.toFixed(5)})">${markup}</g></svg>`;
+    `<g transform="translate(${offset.toFixed(4)} ${offset.toFixed(4)}) scale(${scale.toFixed(6)})">${markup}</g></svg>`;
   if (mark !== 'none') svg = stampWatermark(svg, await watermarkMarkup(CANVAS, CANVAS, mark));
   return { svg, step, colours, moduleFraction: (matrix.size * scale) / CANVAS };
 }
@@ -189,12 +215,14 @@ export async function composeVerifiedQr(
 ): Promise<VerifiedQr> {
   const matrix = qrMatrix(text);
   const ladder = options.ladder ?? QR_LADDER;
+  const smallSide = Math.round(options.side * AI.qr.verifyScale);
   for (const [index, step] of ladder.entries()) {
-    const composition = await composeQrSvg(matrix, background, step, options.palette, options.mark);
+    // Modules on whole pixels at the small size (and so at three times it): no blurred modules.
+    const composition = await composeQrSvg(matrix, background, step, options.palette, options.mark, smallSide);
+    const small = await rasterize(composition.svg, smallSide);
+    if (decodeQr(small) !== text) continue;
     const full = await rasterize(composition.svg, options.side);
     if (decodeQr(full) !== text) continue;
-    const small = await rasterize(composition.svg, Math.round(options.side * AI.qr.verifyScale));
-    if (decodeQr(small) !== text) continue;
     return { png: await encodePng({ data: full.pixels, width: full.width, height: full.height }), side: options.side, composition, attempt: index + 1 };
   }
   throw new ApiError('url_refused', 'A QR code for this URL could not be verified to scan at small sizes. Use a shorter URL.', { details: { reason: 'too_long_to_scan' } });

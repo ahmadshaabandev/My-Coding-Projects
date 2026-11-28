@@ -6,12 +6,18 @@
  * GET /i/{userId}/{cacheKey}.pdf - a stored PDF (POST /v1/pdf `url`), shown inline under the
  * file name it was rendered with (R2 metadata). Like every PDF endpoint it answers 503 while
  * PDFs are switched off.
+ *
+ * GET /i/ai/{id}.{png|jpg|svg} - an AI image (a cover, a QR code and its SVG, a free preview),
+ * read from R2 through its ai_assets row (src/ai/storage.ts). The 256-bit id is the capability.
+ * It is served whatever AI_ENABLED says: a cover that pages use in their meta tags must not go
+ * offline with the switch (there are none in production while the switch has always been off).
  */
 import { Hono } from 'hono';
 import { getUserById } from '../db/client';
 import { ApiError } from '../lib/errors';
 import { etagFor, matchesEtag, notModified } from '../lib/http';
 import { parseImageFile, readStoredImage, storedImageHeaders } from '../lib/images';
+import { findServedAsset } from '../ai/storage';
 import { assertPdfEnabled } from '../pdf/render';
 import { parsePdfFile, readStoredPdf, storedPdfHeaders } from '../pdf/service';
 import type { AppEnv } from '../types';
@@ -19,6 +25,16 @@ import type { AppEnv } from '../types';
 const USER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 export const imagesRouter = new Hono<AppEnv>();
+
+imagesRouter.get('/ai/:file', async (c) => {
+  const request = c.req.raw;
+  const head = request.method === 'HEAD';
+  const conditional = /^[0-9a-f]{64}\./.test(c.req.param('file')) && matchesEtag(request, etagFor(c.req.param('file').slice(0, 64)));
+  const served = await findServedAsset(c.env, c.req.param('file'), Date.now(), !head && !conditional);
+  if (!served) throw new ApiError('not_found', 'Image not found. Free previews are kept for 24 hours.');
+  if (conditional) return notModified(served.headers);
+  return new Response(head ? null : served.body, { headers: served.headers });
+});
 
 imagesRouter.get('/:userId/:file', async (c, next) => {
   if (!c.req.param('file').endsWith('.pdf')) return next();

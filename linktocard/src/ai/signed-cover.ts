@@ -1,0 +1,205 @@
+/**
+ * Signed cover URLs (AI-SPEC.md sections 5 and 9), for pages and feeds that put a cover in an
+ * <img> or a meta tag without calling the API first:
+ *
+ *   GET {APP_URL}/v1/ai/cover/{siteId}.png?preset=<preset id>&title=<text>&description=<text>&sig=<hex>
+ *
+ * Signed with the site's secret by the recipe of card URLs (src/lib/signed-url.ts): lowercase hex
+ * HMAC-SHA256 over these lines joined with "\n":
+ *
+ *   /v1/ai/cover/s_abc123.png        the pathname, exactly as requested
+ *   description,preset,title         the parameter names (sig excluded), sorted, joined with ","
+ *   description=...                  one "name=value" line per parameter, DECODED values
+ *   preset=aip_...
+ *   title=Ten ways to plan a garden
+ *
+ * preset and title are required, description is optional, and nothing else is accepted. The
+ * signature is verified before anything else is read: the preset, the text, the account's credits.
+ *
+ * Generated once and charged once, by the charge-once rule of charts (src/charts/service.ts):
+ *   - the cover's id is a keyed hash of account, site, preset id, title, description and the plan's
+ *     mark: the first request makes it and stores it for good; every later request is served from
+ *     R2 and costs nothing (x-ltc-credits-used: 0)
+ *   - the charge record (src/lib/quota.ts chargeRecordBucket) is keyed WITHOUT the mark and written
+ *     in the transaction that takes the credit; when the mark changes (Free to a paid plan, or back),
+ *     the cover is made again in the new mark without a new charge for AI.signedCover.chargeMemoryDays
+ *   - editing the preset later does not change covers already made; deleting it does not remove them
+ * The daily neuron budget and the account's daily cap apply to every cover made (src/ai/checks.ts).
+ * HEAD never generates and never charges.
+ */
+import { AI, DAY_MS } from '../config';
+import { first, getUserById } from '../db/client';
+import { hmacSha256Hex, sha256Hex, timingSafeEqual } from '../lib/crypto';
+import { ApiError } from '../lib/errors';
+import { etagFor, imageHeaders, matchesEtag, notModified, type Background } from '../lib/http';
+import { chargeRecordBucket, hasChargeRecord } from '../lib/quota';
+import { enforceRateLimit } from '../lib/rate-limit';
+import { SIG_PARAM, canonicalString, deriveSiteSecret, signCanonical } from '../lib/signed-url';
+import type { Env, SiteRow } from '../types';
+import { coverSettings, getPreset, isPresetId } from './presets';
+import { assertCanPay, makePresetCover, planMark, storedPresetCover, textField } from './service';
+import { assetHeaders, liveAsset, type AiAssetRow } from './storage';
+
+export const COVER_PARAMS = ['preset', 'title', 'description'] as const;
+type CoverParam = (typeof COVER_PARAMS)[number];
+
+// The site id is restricted to characters no URL parser rewrites, as in a card URL's path.
+const COVER_PATH = /^\/v1\/ai\/cover\/([A-Za-z0-9_-]{1,64})\.png$/;
+const SIG_HEX = /^[0-9a-fA-F]{64}$/;
+const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+
+export type CoverUrlFailure = 'missing_sig' | 'malformed_sig' | 'duplicate_param' | 'unknown_param' | 'bad_value' | 'url_too_long' | 'signature_mismatch';
+
+const FAILURE_MESSAGES: Record<CoverUrlFailure, string> = {
+  missing_sig: 'The URL has no "sig" parameter. A signed URL ends with &sig=<64 hexadecimal characters>.',
+  malformed_sig: 'The "sig" parameter must be exactly 64 hexadecimal characters (an HMAC-SHA256 digest).',
+  duplicate_param: 'Each parameter may appear only once in a signed URL.',
+  unknown_param: `A signed cover URL takes these parameters only: ${COVER_PARAMS.join(', ')} and ${SIG_PARAM}.`,
+  bad_value: 'Parameter values may not contain control characters (line breaks, tabs).',
+  url_too_long: `A signed cover URL (path and query) may be at most ${AI.signedCover.maxUrlChars} characters long.`,
+  signature_mismatch: 'The signature does not match this URL. Check the site secret and that the path and every parameter are signed exactly as they are sent.',
+};
+
+export function describeCoverUrlFailure(reason: CoverUrlFailure): string {
+  return FAILURE_MESSAGES[reason];
+}
+
+export function parseCoverPath(pathname: string): { siteId: string } | null {
+  const match = COVER_PATH.exec(pathname);
+  return match ? { siteId: match[1]! } : null;
+}
+
+export type CoverUrlResult = { ok: true; params: Partial<Record<CoverParam, string>> } | { ok: false; reason: CoverUrlFailure };
+
+/** Verifies a requested cover URL against a site secret; nothing of the values is parsed here. */
+export async function verifyAiCoverUrl(url: URL, secret: string): Promise<CoverUrlResult> {
+  if (url.pathname.length + url.search.length > AI.signedCover.maxUrlChars) return { ok: false, reason: 'url_too_long' };
+  const entries = [...url.searchParams];
+  if (entries.some(([name]) => name !== SIG_PARAM && !(COVER_PARAMS as readonly string[]).includes(name))) return { ok: false, reason: 'unknown_param' };
+  const signatures = url.searchParams.getAll(SIG_PARAM);
+  if (signatures.length === 0) return { ok: false, reason: 'missing_sig' };
+  const names = entries.map(([name]) => name);
+  if (new Set(names).size !== names.length) return { ok: false, reason: 'duplicate_param' };
+  const signature = signatures[0]!;
+  if (!SIG_HEX.test(signature)) return { ok: false, reason: 'malformed_sig' };
+  const params = entries.filter(([name]) => name !== SIG_PARAM);
+  if (params.some(([, value]) => CONTROL_CHARS.test(value))) return { ok: false, reason: 'bad_value' };
+  const expected = await signCanonical(secret, canonicalString(url.pathname, params));
+  if (!timingSafeEqual(expected, signature.toLowerCase())) return { ok: false, reason: 'signature_mismatch' };
+  return { ok: true, params: Object.fromEntries(params) as Partial<Record<CoverParam, string>> };
+}
+
+export interface CoverUrlInput {
+  baseUrl: string;
+  siteId: string;
+  preset: string;
+  title: string;
+  description?: string;
+  secret: string;
+}
+
+/** Builds a signed cover URL (tests, and the dashboard if it offers one). Throws 400 for one the verifier would refuse. */
+export async function buildAiCoverUrl(input: CoverUrlInput): Promise<string> {
+  const pathname = `/v1/ai/cover/${input.siteId}.png`;
+  const invalid = (message: string, reason: string): ApiError => new ApiError('invalid_request', message, { details: { reason } });
+  if (!parseCoverPath(pathname)) throw invalid('A site id may only contain letters, digits, "_" and "-".', 'bad_path');
+  const params: [string, string][] = [
+    ['preset', input.preset],
+    ['title', input.title],
+    ...(input.description !== undefined ? ([['description', input.description]] as [string, string][]) : []),
+  ];
+  if (params.some(([, value]) => CONTROL_CHARS.test(value))) throw invalid(describeCoverUrlFailure('bad_value'), 'bad_value');
+  const query = new URLSearchParams(params);
+  query.append(SIG_PARAM, await signCanonical(input.secret, canonicalString(pathname, params)));
+  const pathAndQuery = `${pathname}?${query.toString()}`;
+  if (pathAndQuery.length > AI.signedCover.maxUrlChars) throw invalid(describeCoverUrlFailure('url_too_long'), 'url_too_long');
+  return input.baseUrl.replace(/\/+$/, '') + pathAndQuery;
+}
+
+interface CoverKeys {
+  /** The stored cover's id (with the mark). */
+  id: string;
+  /** The charge record's key (without the mark). */
+  chargeKey: string;
+}
+
+async function coverKeys(env: Pick<Env, 'SIGNING_MASTER_SECRET'>, parts: { userId: string; siteId: string; presetId: string; title: string; description: string | null; mark: string }): Promise<CoverKeys> {
+  if (!env.SIGNING_MASTER_SECRET) throw new ApiError('not_configured', 'Signed URLs are not configured on this deployment.');
+  const content = [parts.userId, parts.siteId, parts.presetId, parts.title, parts.description];
+  const [id, chargeKey] = await Promise.all([
+    hmacSha256Hex(env.SIGNING_MASTER_SECRET, JSON.stringify(['ltc-ai-signed-cover-v1', ...content, parts.mark])),
+    sha256Hex(JSON.stringify(['ltc-ai-signed-paid-v1', ...content])),
+  ]);
+  return { id, chargeKey };
+}
+
+/** The response for a stored cover; `creditsUsed` is what THIS request cost. */
+async function serve(env: Env, request: Request, row: AiAssetRow, cache: 'hit' | 'miss', creditsUsed: number, now: number): Promise<Response> {
+  const headers = assetHeaders(row, now);
+  headers.set('x-ltc-cache', cache);
+  headers.set('x-ltc-credits-used', String(creditsUsed));
+  if (creditsUsed === 0 && matchesEtag(request, etagFor(row.id))) return notModified(headers);
+  const head = request.method === 'HEAD';
+  const object = head ? await env.BUCKET.head(row.r2_key) : await env.BUCKET.get(row.r2_key);
+  if (!object) throw new ApiError('not_found', 'This cover is no longer stored.');
+  headers.set('content-length', String(object.size));
+  return new Response(head ? null : (object as R2ObjectBody).body, { headers });
+}
+
+/** GET and HEAD /v1/ai/cover/{siteId}.png (src/routes/ai.ts); the kill switch and RL_IP come before. */
+export async function serveSignedCover(env: Env, background: Background, request: Request, now: number): Promise<Response> {
+  const url = new URL(request.url);
+  const path = parseCoverPath(url.pathname);
+  if (!path) throw new ApiError('not_found', 'Not found. Signed cover URLs look like /v1/ai/cover/{site id}.png?preset=...&title=...&sig=...');
+  const site = await first<SiteRow>(env.DB, 'SELECT * FROM sites WHERE id = ?1 AND deleted_at IS NULL', path.siteId);
+  const owner = site ? await getUserById(env.DB, site.user_id) : null;
+  if (!site || !owner) throw new ApiError('not_found', 'Site not found. Check the site id in the URL.');
+
+  // The signature first: an unsigned or altered URL is refused before any of its values is read.
+  const secret = await deriveSiteSecret(env.SIGNING_MASTER_SECRET, site.id, site.secret_version);
+  const verified = await verifyAiCoverUrl(url, secret);
+  if (!verified.ok) throw new ApiError('invalid_signature', describeCoverUrlFailure(verified.reason), { details: { reason: verified.reason } });
+  if (owner.suspended_at !== null) throw new ApiError('account_suspended', `This account is suspended. Contact ${env.SUPPORT_EMAIL}.`);
+
+  const { params } = verified;
+  if (!isPresetId(params.preset)) throw new ApiError('invalid_request', '"preset" must be the id of one of your brand presets (aip_...).', { details: { field: 'preset' } });
+  const title = textField(params.title, 'title', AI.maxChars.title);
+  if (!title) throw new ApiError('invalid_request', '"title" is required: the text drawn on the cover.', { details: { field: 'title' } });
+  const description = textField(params.description, 'description', AI.maxChars.description);
+  const keys = await coverKeys(env, { userId: owner.id, siteId: site.id, presetId: params.preset, title, description, mark: planMark(owner) });
+
+  const paidBefore = await hasChargeRecord(env.DB, owner.id, keys.chargeKey, now);
+  const chargeRecord = { bucket: chargeRecordBucket(owner.id, keys.chargeKey), ttlMs: AI.signedCover.chargeMemoryDays * DAY_MS };
+  if (request.method === 'HEAD') {
+    // HEAD never generates or charges: it serves the stored cover's headers, or says what a GET would most likely say.
+    const stored = await liveAsset(env.DB, keys.id, now);
+    if (stored && stored.owner_id === owner.id && stored.kind === 'cover') return serve(env, request, stored, 'hit', 0, now);
+    if (!paidBefore) await assertCanPay(env, owner, now);
+    const headers = imageHeaders({ format: 'png', etag: etagFor(keys.id), cacheControl: 'no-store', cache: 'miss' });
+    headers.set('x-ltc-credits-used', '0');
+    return new Response(null, { headers });
+  }
+
+  // Stored: served (a cover stored by an attempt that stopped before its charge is charged now).
+  const stored = await storedPresetCover(env, background, { user: owner, id: keys.id, ...(paidBefore ? { paidBefore } : { chargeRecord }) }, now);
+  if (stored) return serve(env, request, stored.row, 'hit', stored.creditsTaken, now);
+
+  const preset = await getPreset(env.DB, owner.id, params.preset);
+  if (!preset) throw new ApiError('not_found', 'Preset not found. Check the preset id in the URL.', { details: { field: 'preset' } });
+  // A burst of new covers per account; served covers above never count.
+  await enforceRateLimit(env, 'RL_KEY', `ai:${owner.id}`);
+  const made = await makePresetCover(
+    env,
+    background,
+    {
+      user: owner,
+      settings: coverSettings(preset),
+      text: { title, description, siteName: null },
+      id: keys.id,
+      meta: { signed: true, site_id: site.id },
+      ...(paidBefore ? { paidBefore } : { chargeRecord }),
+    },
+    now,
+  );
+  return serve(env, request, made.row, made.stored ? 'hit' : 'miss', made.creditsTaken, now);
+}

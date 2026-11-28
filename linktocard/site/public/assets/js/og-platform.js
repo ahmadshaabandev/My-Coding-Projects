@@ -40,6 +40,7 @@ import {
   previewText,
   proxySrc,
   retryAfterSeconds,
+  showCoverCta,
   tagRows,
   truncate,
   verdict,
@@ -873,6 +874,8 @@ function init() {
       'platform-tags',
       tagRows(result).map(([name, value]) => el('tr', {}, el('th', { scope: 'row' }, el('code', {}, name)), value === null ? el('td', {}, el('span', { class: 'muted' }, 'Not set')) : el('td', {}, value))),
     );
+    // 5. The cover link, in a build that publishes the cover generator, when the image is missing, broken or too small.
+    showCoverCta(result);
 
     results.hidden = false;
   }

@@ -7,14 +7,20 @@
  * account's batches, batch rows and certificate records go with it (in bounded steps first), and
  * so do its email image charge records (tool_usage rows, src/lib/open-fields.ts "Charge once"),
  * which have no foreign key to cascade from; expired ones go with the other tool_usage rows.
+ * AI images (src/ai/storage.ts): expired uploads, backgrounds and free previews go with their R2
+ * objects; a charged AI image's ledger row expires like any other, but its object belongs to its
+ * ai_assets row (kept until the owner deletes it), so expired ledger rows under ai/ keep theirs.
+ * An account's AI objects are under ai/u/{account}/ and its ai_assets rows cascade from users.
  *
  * Nothing here is needed for correctness - expired sessions, tokens and images
  * are already ignored by the code that reads them - it only keeps D1 and R2
  * from growing forever.
  */
+import { deleteExpiredAiAssets } from '../ai/storage';
 import { purgeRevokedCertificates } from '../batch/certificates';
 import { failStaleRows, purgeExpiredBatches } from '../batch/store';
-import { BATCH, DAY_MS, PDF } from '../config';
+import { AI_BATCH_STALE_MS, failStaleAiItems } from '../ai/batches';
+import { AI, BATCH, DAY_MS, PDF } from '../config';
 import { all, isMissingTableError, run } from '../db/client';
 import type { Env } from '../types';
 import { emailChargeRange } from './open-fields';
@@ -58,6 +64,10 @@ export const CLEANUP_LIMITS = {
   accountCertificateDeletesPerRun: 20_000,
   /** Email image charge records (one per charged image, kept EMAIL_FIELDS.chargeMemoryDays) of deleted accounts deleted per run. */
   accountEmailChargeDeletesPerRun: 20_000,
+  /** Expired AI uploads, backgrounds and free previews (row and R2 object) deleted per run. */
+  aiAssetDeletesPerRun: 6000,
+  /** AI abuse log rows (refused QR targets, reports) older than AI.abuse.retentionDays deleted per run. */
+  aiAbuseLogDeletesPerRun: 20_000,
 } as const;
 
 const LOGIN_TOKEN_KEEP_MS = DAY_MS;
@@ -89,10 +99,16 @@ export interface CleanupReport {
   batches?: number;
   /** Certificate records past their retention after revocation; present only when some were deleted. */
   revokedCertificates?: number;
+  /** Expired AI uploads, backgrounds and free previews; present only when some were deleted. */
+  aiAssets?: number;
+  /** AI abuse log rows past their retention; present only when some were deleted. */
+  aiAbuseLog?: number;
+  /** Bulk AI cover items failed because their queue message can no longer arrive; present only when some were. */
+  staleAiBatchItems?: number;
 }
 
-/** R2 prefixes that hold one account's files: rendered images and uploaded fonts. */
-export const accountPrefixes = (userId: string): string[] => [`r/${userId}/`, `f/${userId}/`];
+/** R2 prefixes that hold one account's files: rendered images, uploaded fonts and AI images and uploads. */
+export const accountPrefixes = (userId: string): string[] => [`r/${userId}/`, `f/${userId}/`, `ai/u/${userId}/`];
 
 /**
  * Deletes one account's R2 objects, at most `budget` of them. True when nothing
@@ -210,7 +226,9 @@ async function deleteExpiredRenders(env: Pick<Env, 'DB' | 'BUCKET'>, now: number
     );
     if (expired.length === 0) break;
     seen += expired.length;
-    await env.BUCKET.delete(expired.map((row) => row.r2_key));
+    // An AI image's object is not the ledger's to delete (see the header); only its row goes.
+    const objects = expired.map((row) => row.r2_key).filter((key) => !key.startsWith('ai/'));
+    if (objects.length > 0) await env.BUCKET.delete(objects);
     const statements: D1PreparedStatement[] = [];
     for (let start = 0; start < expired.length; start += KEYS_PER_DELETE) {
       const keys = expired.slice(start, start + KEYS_PER_DELETE).map((row) => row.cache_key);
@@ -324,6 +342,7 @@ export async function runCleanup(env: Pick<Env, 'DB' | 'BUCKET'>, now: number): 
   const staleBatchRows = await failStaleRows(env.DB, now - BATCH.staleAfterDays * DAY_MS, now, CLEANUP_LIMITS.staleBatchesPerRun);
   const batches = await purgeExpiredBatches(env.DB, now, CLEANUP_LIMITS.batchesPerStatement, CLEANUP_LIMITS.batchDeletesPerRun);
   const revokedCertificates = await purgeRevokedCertificates(env.DB, now, limit, CLEANUP_LIMITS.revokedCertificateDeletesPerRun);
+  const ai = await cleanAi(env, now, limit);
   return {
     loginTokens,
     sessions,
@@ -337,5 +356,45 @@ export async function runCleanup(env: Pick<Env, 'DB' | 'BUCKET'>, now: number): 
     ...(staleBatchRows > 0 ? { staleBatchRows } : {}),
     ...(batches > 0 ? { batches } : {}),
     ...(revokedCertificates > 0 ? { revokedCertificates } : {}),
+    ...(ai.assets > 0 ? { aiAssets: ai.assets } : {}),
+    ...(ai.abuseLog > 0 ? { aiAbuseLog: ai.abuseLog } : {}),
+    ...(ai.staleItems > 0 ? { staleAiBatchItems: ai.staleItems } : {}),
   };
+}
+
+/**
+ * AI images: bulk cover items whose queue message can no longer arrive (src/ai/batches.ts
+ * failStaleAiItems: failed uncharged, their jobs finished), expired uploads, backgrounds and free
+ * previews with their objects (bounded passes,
+ * src/ai/storage.ts deleteExpiredAiAssets), and abuse log rows past AI.abuse.retentionDays.
+ * A database without migration 0009 has none.
+ */
+async function cleanAi(env: Pick<Env, 'DB' | 'BUCKET'>, now: number, limit: number): Promise<{ assets: number; abuseLog: number; staleItems: number }> {
+  let assets = 0;
+  let abuseLog = 0;
+  let staleItems = 0;
+  try {
+    staleItems = await failStaleAiItems(env.DB, now - AI_BATCH_STALE_MS, now, CLEANUP_LIMITS.staleBatchesPerRun);
+    while (assets < CLEANUP_LIMITS.aiAssetDeletesPerRun) {
+      const step = Math.min(limit, CLEANUP_LIMITS.aiAssetDeletesPerRun - assets);
+      const deleted = await deleteExpiredAiAssets(env, now, step);
+      assets += deleted;
+      if (deleted < step) break;
+    }
+    while (abuseLog < CLEANUP_LIMITS.aiAbuseLogDeletesPerRun) {
+      const step = Math.min(limit, CLEANUP_LIMITS.aiAbuseLogDeletesPerRun - abuseLog);
+      const changes = await run(
+        env.DB,
+        'DELETE FROM ai_abuse_log WHERE id IN (SELECT id FROM ai_abuse_log WHERE created_at <= ?1 LIMIT ?2)',
+        now - AI.abuse.retentionDays * DAY_MS,
+        step,
+      );
+      abuseLog += changes;
+      if (changes < step) break;
+    }
+  } catch (error) {
+    if (!isMissingTableError(error)) throw error;
+    console.error('ai_assets is missing: apply migration 0009_ai.sql');
+  }
+  return { assets, abuseLog, staleItems };
 }

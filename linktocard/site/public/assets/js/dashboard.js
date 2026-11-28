@@ -16,7 +16,10 @@ import * as templates from './dashboard/templates.js';
 /** The Bulk documents tab (feature batch), loaded the first time it opens. */
 const bulk = { mount: (...args) => import('./dashboard/bulk.js').then((module) => module.mount(...args)) };
 
-const VIEWS = { overview, sites, templates, bulk, keys, fonts, renders };
+/** The AI images tab (feature ai), loaded the first time it opens. */
+const ai = { mount: (...args) => import('./dashboard/ai.js').then((module) => module.mount(...args)) };
+
+const VIEWS = { overview, sites, templates, bulk, ai, keys, fonts, renders };
 const baseTitle = document.title;
 
 async function signOut(control) {

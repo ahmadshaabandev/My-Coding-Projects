@@ -58,7 +58,7 @@ export function mockPixels(width: number, height: number, seed: number): Uint8Ar
   const [a, b, c] = [colour(), colour(), colour()];
   const circles = Array.from({ length: 5 }, () => ({ x: next() * width, y: next() * height, r: (0.08 + next() * 0.2) * Math.min(width, height) }));
   const band = Math.round(Math.min(width, height) * 0.12);
-  const stripe = 6 + Math.floor(next() * 10);
+  const bandStep = 6 + Math.floor(next() * 10);
   const pixels = new Uint8Array(width * height * 4);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -76,7 +76,7 @@ export function mockPixels(width: number, height: number, seed: number): Uint8Ar
         }
       }
       const edge = Math.min(x, y, width - 1 - x, height - 1 - y);
-      if (edge < band && Math.floor((x + y) / stripe) % 2 === 0) {
+      if (edge < band && Math.floor((x + y) / bandStep) % 2 === 0) {
         r *= 0.7;
         g *= 0.7;
         bl *= 0.7;

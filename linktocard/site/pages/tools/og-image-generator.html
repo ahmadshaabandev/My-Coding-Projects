@@ -1,15 +1,16 @@
 ---
 title: OG image generator - an AI background with your title on top
 description: Make an Open Graph image for a page. An AI model draws a background in the style and colours you choose, and your title, description and site name are set on it as real text. Free preview without an account.
-scripts: ai-tools
+scripts: ai-cover
 styles: ai-tools
 feature: ai
 noindex: no-ai-index
 ---
 <!--
   AI tool 1, the cover generator (contract section 4, site feature "ai"). The form sends
-  POST /api/tools/ai/cover-preview (public, Turnstile) and, signed in, POST /api/ai/covers;
-  site/public/assets/js/ai-tools.js reads data-ai-tool and does the rest. Every number comes from AI in
+  POST /api/tools/ai/cover-preview (public, Turnstile) and, signed in, POST /api/ai/uploads (the logo)
+  and POST /api/ai/covers; site/public/assets/js/ai-cover.js drives it. A link preview checker sends
+  ?check_id=chk_... when the page's og:image is missing, broken or too small. Every number comes from AI in
   src/config.ts through the ai tokens (scripts/ai-site-tokens.ts). noindex until SITE_AI_INDEX=on.
 -->
 <main class="tool ai-tool" data-ai-tool="cover">
@@ -24,6 +25,7 @@ noindex: no-ai-index
 <noscript><p class="alert alert-warn">This tool needs JavaScript: it sends your choices to our server and shows the image the server makes. The <a href="/docs/ai-images">AI images API</a> makes the same covers from your own code.</p></noscript>
 <p class="alert alert-info" id="ai-off" hidden>The AI image tools are not switched on here yet.</p>
 <form class="card card-pop ai-form" id="ai-form" novalidate data-max-palette="[[ai.raw.maxPaletteColors]]">
+<p class="alert alert-info" id="ai-from-check" hidden></p>
 <div class="ai-fields">
 <label class="field field-wide"><span class="label">Title *</span><input class="input" name="title" required maxlength="[[ai.raw.maxTitleChars]]" autocomplete="off" placeholder="How we cut our build time in half"></label>
 <label class="field field-wide"><span class="label">Description</span><textarea class="textarea textarea-short" name="description" rows="2" maxlength="[[ai.raw.maxDescriptionChars]]" autocomplete="off"></textarea></label>
@@ -44,6 +46,8 @@ noindex: no-ai-index
 <div class="ai-palette-list" id="ai-palette"></div>
 <p class="hint">The colours are sent to the model as colour words and hex codes.</p>
 </fieldset>
+<label class="field" data-ai-signed-in hidden><span class="label">Logo</span><input class="input" name="logo" type="file" accept="image/png,image/jpeg" aria-describedby="ai-logo-hint"><span class="hint" id="ai-logo-hint">Optional, for the full-size image. PNG or JPEG, at most [[ai.maxLogoKb]] KB and [[ai.maxLogoPx]] &times; [[ai.maxLogoPx]] pixels. Drawn by our renderer on top; never sent to the model that draws the picture.</span></label>
+<label class="check field-wide" data-ai-signed-in hidden><input type="checkbox" name="rights" value="yes"> The logo is mine, or I may use it.</label>
 </div>
 <div class="alert alert-info tool-verify" id="ai-verify">
 <p>A quick check that you are a person comes before each free preview.</p>
@@ -56,14 +60,26 @@ noindex: no-ai-index
 </form>
 
 <section class="card ai-result" id="ai-result" aria-labelledby="ai-result-title" hidden>
-<h2 class="label" id="ai-result-title">Preview</h2>
+<h2 class="label" id="ai-result-title" tabindex="-1">Preview</h2>
 <div class="ai-frame ai-frame-cover"><img id="ai-image" alt="" hidden></div>
 <p class="hint" id="ai-expires"></p>
+<div class="ai-next" id="ai-next">
+<p id="ai-credits"></p>
 <div class="cluster ai-actions">
-<a class="btn btn-primary" id="ai-buy" href="/login">Make it full size</a>
+<a class="btn btn-primary" id="ai-signin" href="/login">Sign in to get the full cover</a>
+<button class="btn btn-primary" id="ai-buy" type="button" hidden>Get the full cover</button>
 <button class="btn btn-secondary" id="ai-again" type="button">Another preview</button>
 </div>
-<div class="code-block ai-meta" id="ai-meta" hidden><button class="copy-btn" type="button" data-copy>Copy</button><pre><code id="ai-meta-code"></code></pre></div>
+</div>
+<div class="ai-final" id="ai-final" hidden>
+<div class="cluster ai-actions">
+<a class="btn btn-secondary" id="ai-open" href="/">Open the PNG</a>
+<button class="btn btn-secondary" id="ai-regenerate" type="button">New background</button>
+</div>
+<p class="label" id="ai-meta-title">Meta tags for the page&rsquo;s <code>&lt;head&gt;</code></p>
+<div class="code-block ai-meta" id="ai-meta"><button class="copy-btn" type="button" data-copy aria-describedby="ai-meta-title">Copy</button><pre><code id="ai-meta-code"></code></pre></div>
+</div>
+<p class="alert alert-danger" id="ai-result-error" role="alert" hidden></p>
 </section>
 <p class="visually-hidden" id="ai-status" role="status" aria-live="polite"></p>
 </div>
@@ -101,10 +117,12 @@ noindex: no-ai-index
 
 <section class="section section-alt ai-examples" id="examples" aria-labelledby="examples-title" hidden>
 <!--
-  EXAMPLES PLACEHOLDER (for the lead): put real covers made on staging here, as
-  <figure class="ai-example"><img src="/assets/img/ai/..." alt="..." width="1200" height="630" loading="lazy"><figcaption>style, colours, motif</figcaption></figure>
-  inside .ai-example-list, then remove the hidden attribute of this section. Until then the section stays
-  hidden and shows nothing: no made-up example may appear here (tests/node/ai-site.test.ts).
+  EXAMPLES PLACEHOLDER (for the lead): real covers made on staging go here, and nothing else. For each, one
+  figure with class "ai-example" inside .ai-example-list: an img of the file (saved under
+  site/public/assets/img/ai/) with its width (1200), height (630), alt text and loading="lazy", and a
+  figcaption with the style, colours and motif it was made with. Then remove the hidden attribute of this
+  section. Until then the section stays hidden and shows nothing: no made-up example may appear here
+  (tests/node/ai-site.test.ts).
 -->
 <div class="container">
 <div class="section-head">

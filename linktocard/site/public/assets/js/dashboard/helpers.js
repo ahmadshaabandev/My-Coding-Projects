@@ -19,7 +19,11 @@ export const TABS = [
  * tab named in `after`. Their modules are imported only when opened (dashboard.js): a site
  * built without the feature does not publish them.
  */
-export const FEATURE_TABS = [{ id: 'bulk', label: 'Bulk documents', after: 'templates', flag: 'batch' }];
+// Each is placed right after `after` in turn, so with both on the order is Templates, Bulk documents, AI images.
+export const FEATURE_TABS = [
+  { id: 'ai', label: 'AI images', after: 'templates', flag: 'ai' },
+  { id: 'bulk', label: 'Bulk documents', after: 'templates', flag: 'batch' },
+];
 
 /** True when /api/config says the feature behind a FEATURE_TABS entry is on: `config[flag].enabled`. */
 const tabSwitchedOn = (tab, config) => config?.[tab.flag]?.enabled === true;
