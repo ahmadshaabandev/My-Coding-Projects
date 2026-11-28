@@ -320,6 +320,17 @@ const FEATURE_PUBLIC_FILES: Readonly<Record<string, Feature>> = {
   // The dashboard's AI images tab: the dashboard imports it only when the API says AI images are on.
   'assets/js/dashboard/ai.js': 'ai',
   'assets/css/dashboard-ai.css': 'ai',
+  // Real outputs made on staging on 28 Nov 2026, shown in the examples of the three AI tool pages.
+  'assets/img/ai/cover-circuits.jpg': 'ai',
+  'assets/img/ai/cover-prisms.jpg': 'ai',
+  'assets/img/ai/cover-watercolor.jpg': 'ai',
+  'assets/img/ai/cover-tiles.jpg': 'ai',
+  'assets/img/ai/header-garlic.jpg': 'ai',
+  'assets/img/ai/header-coastal.jpg': 'ai',
+  'assets/img/ai/header-snow.jpg': 'ai',
+  'assets/img/ai/qr-tools.jpg': 'ai',
+  'assets/img/ai/qr-pricing.jpg': 'ai',
+  'assets/img/ai/qr-docs.jpg': 'ai',
 };
 
 /**

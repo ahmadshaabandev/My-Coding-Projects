@@ -1,0 +1,47 @@
+[
+ {
+  "name": "qr-site-tools",
+  "url": "https://linktocard.com/tools",
+  "style": "watercolor",
+  "palette": [
+   "#166534",
+   "#bbf7d0"
+  ],
+  "motif": "leaves",
+  "status": 200,
+  "ms": 13188,
+  "attempt": 1,
+  "verified": true,
+  "encoded_url": "https://linktocard.com/tools"
+ },
+ {
+  "name": "qr-site-pricing",
+  "url": "https://linktocard.com/pricing",
+  "style": "neon-night",
+  "palette": [
+   "#1d4ed8",
+   "#f472b6"
+  ],
+  "motif": "city-lines",
+  "status": 200,
+  "ms": 11444,
+  "attempt": 1,
+  "verified": true,
+  "encoded_url": "https://linktocard.com/pricing"
+ },
+ {
+  "name": "qr-site-docs",
+  "url": "https://linktocard.com/docs",
+  "style": "bold-flat",
+  "palette": [
+   "#ff5a26",
+   "#ffd43b"
+  ],
+  "motif": "citrus",
+  "status": 200,
+  "ms": 12246,
+  "attempt": 1,
+  "verified": true,
+  "encoded_url": "https://linktocard.com/docs"
+ }
+]

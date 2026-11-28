@@ -356,6 +356,8 @@ describe('the words of the AI pages', () => {
         .replace(/`[^`\n]*`/g, ' ')
         // A ratio after a token ("[[ai.qrMinContrast]]:1") is notation, not a number of its own.
         .replace(/\]\]:1\b/g, ']]')
+        // A colour code ("#0f172a" in the examples' captions) is notation, not a number of its own.
+        .replace(/#[0-9a-f]{6}\b/gi, ' ')
         .replace(/\[\[[^\]]*\]\]/g, ' ')
         .replace(/<[^>]+>/g, ' ')
         .replace(/\]\([^)]*\)/g, ']');
