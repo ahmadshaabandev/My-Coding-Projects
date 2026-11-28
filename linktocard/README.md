@@ -83,7 +83,9 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
 - **Production publishes only the approved free pages** (owner decision of 2026-11-27; deployed to
   staging and then production on 2026-11-27, production Worker version `f0eb445e`; the audit fixes the
   same day, production `bb46082a`, staging `909574bd`; analytics and Terms decisions the same day,
-  production `65d05a46`, staging `eea07147`). Live checks
+  production `65d05a46`, staging `eea07147`; the new homepage, the top-up wording and the Terms date of
+  2026-11-28 deployed on 2026-11-28 as production `7ad2e85a-6eec-42a6-8b69-41cf25c0fd9a`, rollback `65d05a46`,
+  with charts and AI image tools held off by `CHARTS_ENABLED` and `AI_ENABLED` and migration `0009` not applied). Live checks
   that day: on staging, an email image counted 1 on its first open and 0 on four repeats (Free and
   Pro, 2 images for 7 opens), the five social starters answered 400 at the email size on
   `/v1/images`, `/api/sign` and `/api/preview` while inline HTML still rendered 1200 x 400, and a
