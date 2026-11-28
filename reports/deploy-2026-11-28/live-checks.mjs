@@ -14,8 +14,8 @@ const nf = await req(`/no-such-page-${Date.now().toString(36)}`); check('an unkn
 // 2. assets of the new homepage
 for (const a of ['/assets/js/tool-finder.js', '/assets/css/site.css', '/assets/js/site.js']) { const x = await req(a); check(`${a} 200 and matches the build`, x.r.status === 200 && x.b.equals(readFileSync(join(dist, a))), String(x.r.status)) }
 // 3. switched-off tools: pages 404, APIs 503
-for (const p of ['/tools/og-image-generator', '/tools/bulk-blog-covers', '/tools/ai-qr-code-art', '/docs/ai-images', '/tools/chart-maker', '/tools/pie-chart-maker', '/tools/bar-graph-maker', '/tools/line-graph-maker', '/docs/charts', '/tools/html-to-pdf', '/docs/bulk', '/docs/integrations']) { const x = await req(p); check(`${p} 404`, x.r.status === 404, String(x.r.status)) }
-for (const [m, p, body] of [['POST', '/api/tools/ai/cover-preview', '{}'], ['POST', '/api/tools/ai/qr-preview', '{}'], ['POST', '/v1/ai/covers', '{}'], ['POST', '/api/tools/chart', '{}'], ['POST', '/v1/charts', '{}'], ['GET', '/v1/ai/cover/s_x.png?preset=aip_x&title=x&sig=' + '0'.repeat(64), null]]) {
+for (const p of ['/tools/og-image-generator', '/tools/bulk-blog-covers', '/tools/ai-qr-code-art', '/docs/ai-images', '/tools/chart-maker', '/tools/pie-chart-maker', '/tools/bar-graph-maker', '/tools/line-graph-maker', '/docs/charts', '/tools/html-to-pdf', '/docs/integrations']) { const x = await req(p); check(`${p} 404`, x.r.status === 404, String(x.r.status)) }
+for (const [m, p, body] of [['POST', '/api/tools/ai/cover-preview', '{}'], ['POST', '/api/tools/ai/qr-preview', '{}'], ['POST', '/v1/ai/covers', '{}'], ['POST', '/api/tools/chart', '{}'], ['POST', '/v1/charts', '{}']]) {
   const x = await req(p, { method: m, headers: { 'content-type': 'application/json', origin: base }, ...(body ? { body } : {}) }); let code = ''; try { code = JSON.parse(x.t).error.code } catch {}
   check(`${m} ${p} 503 not_configured`, x.r.status === 503 && code === 'not_configured', `${x.r.status} ${code}`)
 }

@@ -476,8 +476,8 @@ tools" and "Not verified"). Each tool has a Worker switch in `wrangler.toml` and
 **What production has, by your decision of 2026-11-27** (deployed 2026-11-27, Worker version `f0eb445e`;
 the audit fixes deployed the same day as `bb46082a`, then the analytics and Terms decisions as
 `65d05a46`, then the new homepage and top-up wording on 2026-11-28 as
-`7ad2e85a-6eec-42a6-8b69-41cf25c0fd9a`; roll back to `65d05a46-7193-40bf-9a84-c4c2e3f2f7d8`, or `bb46082a` before
-the analytics and Terms decisions):
+`7ad2e85a-6eec-42a6-8b69-41cf25c0fd9a`, then the cache fix the same day as `07d4ff54-7e2d-41a6-a037-00114058a34a`; roll
+back to `7ad2e85a-6eec-42a6-8b69-41cf25c0fd9a`, or `65d05a46-7193-40bf-9a84-c4c2e3f2f7d8` before the new homepage):
 
 - **On since the deploy of 2026-11-27 (`npm run deploy:production`):** the site build
   `SITE_FEATURES=previews,localpdf,apidocs SITE_PDF=off`. It publishes the tools hub `/tools`, the
