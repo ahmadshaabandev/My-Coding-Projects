@@ -244,6 +244,7 @@ export function assetHeaders(row: AiAssetRow, now: number): Headers {
 export async function findServedAsset(env: Pick<Env, 'DB' | 'BUCKET' | 'SUPPORT_EMAIL'>, file: string, now: number, withBody: boolean): Promise<ServedAsset | null> {
   const parsed = parseAiFile(file);
   if (!parsed) return null;
+  // A database without migration 0009 (production until the AI tools launch) has no AI images: 404, not 500.
   const row = await first<AiAssetRow & { owner_exists: number | null; suspended_at: number | null }>(
     env.DB,
     `SELECT a.*, CASE WHEN a.owner_id IS NULL THEN 1 WHEN u.id IS NULL THEN NULL ELSE 1 END AS owner_exists, u.suspended_at AS suspended_at
@@ -251,7 +252,10 @@ export async function findServedAsset(env: Pick<Env, 'DB' | 'BUCKET' | 'SUPPORT_
      WHERE a.id = ?1 AND (a.expires_at IS NULL OR a.expires_at > ?2)`,
     parsed.id,
     now,
-  );
+  ).catch((error: unknown) => {
+    if (isMissingTableError(error)) return null;
+    throw error;
+  });
   if (!row || row.owner_exists === null || !SERVED_KINDS.includes(row.kind) || EXTENSIONS[row.mime] !== parsed.ext) return null;
   if (row.suspended_at !== null) throw new ApiError('account_suspended', `This account is suspended. Contact ${env.SUPPORT_EMAIL}.`);
   const object = withBody ? await env.BUCKET.get(row.r2_key) : await env.BUCKET.head(row.r2_key);
