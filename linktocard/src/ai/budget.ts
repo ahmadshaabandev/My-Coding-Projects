@@ -6,15 +6,17 @@
  *   all    every generation and check (budget AI_DAILY_NEURON_BUDGET, else AI.dailyNeuronBudget)
  *   free   the free previews only     (budget AI_FREE_DAILY_NEURON_BUDGET, else AI.freeDailyNeuronBudget)
  *
- * A model call is checked against the budgets BEFORE it is made (assertBudget: the estimate of the
- * call must still fit) and recorded after it (recordSpend). Above the free budget the free previews
+ * A model call reserves its estimate in the budgets BEFORE it is made (reserveBudget: one statement
+ * per counter that adds only while it still fits, so parallel calls cannot overrun a budget), and its
+ * cost replaces the reservation after it (settleSpend). Above the free budget the free previews
  * answer 503 ai_busy until 00:00 UTC; above the total, every generation does. Nothing is charged
  * then. SUPPORT_EMAIL gets one email per budget and percentage (AI.budgetAlertPercents) per UTC
  * day, claimed atomically like the PDF budget alarm (src/pdf/alarm.ts); a failed send releases the
  * claim so a later call retries. The estimates are for this cap only; the cost comes from
  * Cloudflare's analytics.
  *
- * Per account: at most AI.maxImagesPerAccountPerDay generated images per UTC day (retries count).
+ * Per account: at most AI.maxImagesPerAccountPerDay generated images per UTC day (retries count),
+ * counted the same way before each generation (reserveAccountImage).
  */
 import { AI, DAY_MS } from '../config';
 import { first, run } from '../db/client';
@@ -74,12 +76,58 @@ export function busyError(now: number): ApiError {
   });
 }
 
-/** 503 ai_busy unless a call estimated at `estimate` neurons still fits today's budgets for this scope. */
-export async function assertBudget(env: Env, scope: SpendScope, estimate: number, now: number): Promise<void> {
+/**
+ * Adds `amount` to a counter only while the result stays within `limit`, in one statement: the new
+ * count, or null (nothing added) when it would not fit. Parallel callers cannot all pass this.
+ */
+const RESERVE_SQL = `INSERT INTO tool_usage (bucket, count, expires_at) SELECT ?1, ?2, ?3 WHERE ?2 <= ?4
+  ON CONFLICT (bucket) DO UPDATE SET count = count + ?2 WHERE count + ?2 <= ?4
+  RETURNING count`;
+
+async function reserve(db: D1Database, bucket: string, amount: number, limit: number, expiresAt: number): Promise<number | null> {
+  return (await db.prepare(RESERVE_SQL).bind(bucket, amount, expiresAt, limit).first<{ count: number }>())?.count ?? null;
+}
+
+async function giveBack(db: D1Database, bucket: string, amount: number): Promise<void> {
+  await run(db, 'UPDATE tool_usage SET count = MAX(0, count - ?2) WHERE bucket = ?1', bucket, amount);
+}
+
+/**
+ * Reserves a call estimated at `estimate` neurons (rounded up) in today's budgets for this scope,
+ * BEFORE the call: 503 ai_busy, with nothing reserved, unless it still fits. The counters are raised
+ * at once, so parallel requests cannot all pass the check before any of them is counted. Answers the
+ * neurons reserved; settleSpend corrects them once the call's cost is known. Sends the alerts the
+ * reservation crossed, in the background.
+ */
+export async function reserveBudget(env: Env, background: Background, scope: SpendScope, estimate: number, now: number): Promise<number> {
+  const amount = Math.ceil(estimate);
+  if (!(amount > 0)) return 0;
+  const day = utcDay(now);
   const budgets = neuronBudgets(env);
-  const used = await neuronsToday(env.DB, now);
-  if (used.all + estimate > budgets.all) throw busyError(now);
-  if (scope === 'free' && used.free + estimate > budgets.free) throw busyError(now);
+  const free = scope === 'free' ? await reserve(env.DB, neuronBucket('free', day), amount, budgets.free, expiry(day)) : null;
+  if (scope === 'free' && free === null) throw busyError(now);
+  const all = await reserve(env.DB, neuronBucket('all', day), amount, budgets.all, expiry(day));
+  if (all === null) {
+    if (scope === 'free') await giveBack(env.DB, neuronBucket('free', day), amount);
+    throw busyError(now);
+  }
+  background(
+    (async () => {
+      await alertIfCrossed(env, 'all', all, budgets.all, now);
+      if (free !== null) await alertIfCrossed(env, 'free', free, budgets.free, now);
+    })().catch((error: unknown) => console.error('AI budget alert failed:', error)),
+  );
+  return amount;
+}
+
+/** After the call: what it cost (`spent`, whole neurons) replaces what reserveBudget reserved for it. */
+export async function settleSpend(env: Env, background: Background, scope: SpendScope, reserved: number, spent: number, now: number): Promise<void> {
+  const extra = spent - reserved;
+  if (extra > 0) return recordSpend(env, background, scope, extra, now);
+  if (extra === 0) return;
+  const day = utcDay(now);
+  await giveBack(env.DB, neuronBucket('all', day), -extra);
+  if (scope === 'free') await giveBack(env.DB, neuronBucket('free', day), -extra);
 }
 
 function alertEmail(counter: Counter, percent: number, used: number, budget: number, now: number, environment: string): { subject: string; text: string; html: string } {
@@ -133,10 +181,14 @@ export async function recordSpend(env: Env, background: Background, scope: Spend
   );
 }
 
-/** 429 rate_limited once the account generated AI.maxImagesPerAccountPerDay images today (UTC). */
-export async function assertAccountImages(db: D1Database, userId: string, images: number, now: number): Promise<void> {
-  const used = await count(db, imagesBucket(userId, utcDay(now)));
-  if (used + images > AI.maxImagesPerAccountPerDay) {
+/**
+ * Counts one image the account is about to generate today (UTC), at once, or 429 rate_limited (nothing
+ * counted) once it generated AI.maxImagesPerAccountPerDay. releaseAccountImage gives it back when the
+ * generation failed.
+ */
+export async function reserveAccountImage(db: D1Database, userId: string, now: number): Promise<void> {
+  const day = utcDay(now);
+  if ((await reserve(db, imagesBucket(userId, day), 1, AI.maxImagesPerAccountPerDay, expiry(day))) === null) {
     throw new ApiError('rate_limited', `This account has generated ${AI.maxImagesPerAccountPerDay} AI images today, the daily limit. Try again after 00:00 UTC.`, {
       headers: { 'retry-after': String(secondsToMidnight(now)) },
       details: { limit: AI.maxImagesPerAccountPerDay, period_seconds: DAY_MS / 1000 },
@@ -144,7 +196,6 @@ export async function assertAccountImages(db: D1Database, userId: string, images
   }
 }
 
-export async function countAccountImages(db: D1Database, userId: string, images: number, now: number): Promise<void> {
-  const day = utcDay(now);
-  await add(db, imagesBucket(userId, day), images, expiry(day));
+export async function releaseAccountImage(db: D1Database, userId: string, now: number): Promise<void> {
+  await giveBack(db, imagesBucket(userId, utcDay(now)), 1);
 }

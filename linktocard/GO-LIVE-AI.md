@@ -34,7 +34,7 @@ Check of step 3: `npm run check:deploy -- https://linktocard.com` ends OK. `http
 
 Stop and tell Ahmad.
 
-- Fast off: `AI_ENABLED` back to `"false"`, then `npm run deploy:production`. Every AI route answers 503 `not_configured` and nothing is charged. What it does to AI images already stored and to signed cover URLs already in customers' meta tags is not verified yet: try it on staging before step 3. If it stays off, also take `ai` out of `SITE_FEATURES` and put the pinned tests back, so the site says nothing that is not true.
+- Fast off: `AI_ENABLED` back to `"false"`, then `npm run deploy:production`. Every AI route answers 503 `not_configured` and nothing is charged. AI images already stored stay online under `/i/ai/`, so meta tags that name them keep working; but signed cover URLs answer 503 too, also for covers already made, so a page whose meta tag holds a signed cover URL shows no image until the switch is back on, and customers cannot delete their AI images meanwhile (`tests/review-ai.test.ts`). If it stays off, also take `ai` out of `SITE_FEATURES` and put the pinned tests back, so the site says nothing that is not true.
 - Spending: lower `AI_DAILY_NEURON_BUDGET` or `AI_FREE_DAILY_NEURON_BUDGET` and deploy. Above a cap, requests answer 503 `ai_busy`, uncharged.
 - A harmful QR destination: add its host to `ai_url_blocklist` (the comment of `0009_ai.sql` says how; a host also blocks its subdomains), and read the reports and refusals in `ai_abuse_log`.
 - Turnstile cannot be passed: as in GO-LIVE-PAID.md ("If something is wrong"). The free previews stay unusable until it works.

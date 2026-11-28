@@ -47,7 +47,7 @@ Contact for anything on this page: <[[site.supportEmail]]>
 <!-- /feature:charts -->
 <!-- feature:ai -->
 | **AI images**: your choices (style, colours, motif, layout, size), the text set on an image (title, description, site name), the link of a QR code, the logos and reference images you upload, your brand presets, the items of a batch (from a feed, a CSV file or a list), and the previews, backgrounds and images made from them | You enter them on the AI tool pages, in the dashboard or through the API. A feed is read by our server from the address you give. |
-| **Free AI previews**: a count of previews per IP address (IPv6: per /64 network) and per page or QR link, for the current day (UTC) | Created when you make a free preview on an AI tool page. |
+| **Free AI previews and reports**: a count of free previews per IP address (IPv6: per /64 network) and per page or QR link, and a count of abuse reports per IP address or network, for the current day (UTC) | Created when you make a free preview or send a report on an AI tool page. |
 | **Refused QR links and abuse reports**: a QR link the service refused and why, and what a report says, with the email address if you give one | Created when a link is refused, or when you send a report from an AI tool page or by email. |
 <!-- /feature:ai -->
 | **Open Graph checker**: the page address you enter, the tags and measurements read from that page, and a count of checks per IP address (IPv6: per /64 network) for the current hour | You enter the address on the [Open Graph checker](/tools/og-checker), or send it to `GET /v1/inspect` with an API key, which counts checks per key for the day instead. |
@@ -163,7 +163,7 @@ We may also disclose data if the law requires it, or if it is needed to protect 
 - **Logos and reference images:** [[ai.uploadHours]] hours, for the images you make with them, unless you save them in a brand preset; then until you delete the preset or your account. **Brand presets:** until you delete them or your account.
 - **Backgrounds drawn for your account** and not used in a full-size image: [[ai.backgroundHours]] hours.
 - **AI batches:** the items of a batch are kept with the batch.
-- **Counts of free AI previews** per IP address or network: until the end of that day (UTC).
+- **Counts of free AI previews and of abuse reports** per IP address or network: until the end of the next day (UTC); the daily clean-up then deletes them.
 - **Refused QR links and abuse reports:** [[ai.abuseRetentionDays]] days.
 <!-- /feature:ai -->
 - **Previews from the playground on the home page:** about one day.

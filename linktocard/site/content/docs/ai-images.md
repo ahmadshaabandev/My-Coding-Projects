@@ -113,7 +113,7 @@ A signed cover URL makes a cover from a preset the first time someone opens it, 
 [[site.url]]/v1/ai/cover/YOUR_SITE_ID.png?preset=YOUR_PRESET_ID&title=Hello+world&description=A+first+post&sig=...
 ```
 
-It is signed with your site secret exactly like a card URL: see [the signed message](/docs/signed-urls#the-signed-message). The URL takes `preset`, `title`, `description` (optional) and `sig`, and nothing else. A signed cover is made and charged once; later views are served from storage and cost nothing. A `HEAD` request never makes or charges a cover.
+It is signed with your site secret exactly like a card URL: see [the signed message](/docs/signed-urls#the-signed-message). The URL takes `preset`, `title`, `description` (optional) and `sig`, and nothing else. A signed cover is made and charged once; later views are served from storage and cost nothing. If you delete the cover, the next view makes a new one and charges it. A `HEAD` request never makes or charges a cover.
 
 ## QR codes
 

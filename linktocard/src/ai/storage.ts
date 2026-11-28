@@ -15,6 +15,7 @@ import { all, first, run } from '../db/client';
 import { toHex } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
 import { etagFor, imageHeaders, imageMaxAge } from '../lib/http';
+import { chargeRecordBucket } from '../lib/quota';
 import type { Env } from '../types';
 
 export type AiAssetKind = 'logo' | 'reference' | 'background' | 'preview' | 'cover' | 'qr' | 'qr_svg';
@@ -159,14 +160,31 @@ export async function assetBytes(bucket: R2Bucket, row: Pick<AiAssetRow, 'r2_key
   return new Uint8Array(await object.arrayBuffer());
 }
 
-/** Deletes one asset: its object, its row, and the ledger row of a charged one (the charge itself stays counted). */
+/** The charge record key of a signed cover (src/ai/signed-cover.ts), from its meta; null for every other asset. */
+function signedChargeKey(row: Pick<AiAssetRow, 'kind' | 'meta'>): string | null {
+  if (row.kind !== 'cover') return null;
+  try {
+    const meta = JSON.parse(row.meta) as { signed?: unknown; charge_key?: unknown };
+    return meta.signed === true && typeof meta.charge_key === 'string' ? meta.charge_key : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Deletes one asset: its object, its row, and the ledger row of a charged one (the charge itself stays
+ * counted). A signed cover's charge record goes too: a view that makes it again draws a new image, so
+ * that one is charged like the first.
+ */
 export async function deleteAsset(env: Pick<Env, 'DB' | 'BUCKET'>, row: AiAssetRow): Promise<void> {
   const children = await all<Pick<AiAssetRow, 'id' | 'r2_key'>>(env.DB, "SELECT id, r2_key FROM ai_assets WHERE parent_id = ?1 AND kind = 'qr_svg'", row.id);
+  const chargeKey = row.owner_id !== null ? signedChargeKey(row) : null;
   await env.BUCKET.delete([row.r2_key, ...children.map((child) => child.r2_key)]);
   await env.DB.batch([
     ...children.map((child) => env.DB.prepare('DELETE FROM ai_assets WHERE id = ?1').bind(child.id)),
     env.DB.prepare('DELETE FROM ai_assets WHERE id = ?1').bind(row.id),
     env.DB.prepare("DELETE FROM renders WHERE cache_key = ?1 AND r2_key LIKE 'ai/%'").bind(row.id),
+    ...(chargeKey !== null ? [env.DB.prepare('DELETE FROM tool_usage WHERE bucket = ?1').bind(chargeRecordBucket(row.owner_id!, chargeKey))] : []),
   ]);
 }
 

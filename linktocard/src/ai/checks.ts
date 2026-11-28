@@ -15,7 +15,7 @@ import { AI, AI_MODELS } from '../config';
 import { ApiError } from '../lib/errors';
 import type { Background } from '../lib/http';
 import type { Env } from '../types';
-import { assertAccountImages, assertBudget, countAccountImages, recordSpend, type SpendScope } from './budget';
+import { releaseAccountImage, reserveAccountImage, reserveBudget, settleSpend, type SpendScope } from './budget';
 import { buildPrompt, type PromptSpec } from './prompt';
 import { checkerFor, estimateNeurons, providerFor, withModelTimeout, type AiImageMime, type CheckVerdict, type GeneratedImage } from './provider';
 
@@ -41,8 +41,9 @@ export function uncleanError(): ApiError {
   return new ApiError('unclean_output', 'The generated image did not pass our image check twice. Nothing was charged; try another style or motif.');
 }
 
+/** Refused unless every flag is answered, and answered false: a missing or non-boolean flag was not ruled out. */
 function rejected(verdict: CheckVerdict, flags: readonly string[]): boolean {
-  return !verdict.readable || flags.some((flag) => verdict.flags[flag] === true);
+  return !verdict.readable || flags.some((flag) => verdict.flags[flag] !== false);
 }
 
 function randomSeed(): number {
@@ -55,32 +56,38 @@ export async function generateCheckedBackground(env: Env, background: Background
   const model = AI_MODELS[AI.model];
   const refs = job.refs ?? [];
   const prompt = buildPrompt(job.spec);
-  const callEstimate = estimateNeurons(model, job.width, job.height, refs) + (checker ? AI.outputCheck.estimatedNeurons : 0);
+  // Whole neurons, as they are counted: the generation and, after it, its check.
+  const callEstimate = Math.ceil(estimateNeurons(model, job.width, job.height, refs)) + (checker ? Math.ceil(AI.outputCheck.estimatedNeurons) : 0);
   let neurons = 0;
   for (let attempt = 1; attempt <= 1 + AI.outputCheck.retries; attempt++) {
-    await assertBudget(env, job.scope, callEstimate, now);
-    if (job.userId !== null) await assertAccountImages(env.DB, job.userId, 1, now);
-
-    let image: GeneratedImage;
+    // Reserved before the call (both model calls of the attempt), so parallel requests cannot overrun the budget.
+    const reserved = await reserveBudget(env, background, job.scope, callEstimate, now);
+    let spent = 0;
     try {
-      image = await withModelTimeout((signal) =>
-        provider.generate({ prompt, width: job.width, height: job.height, seed: randomSeed(), refs: refs.map((ref) => ref.bytes), refSizes: refs.map(({ width, height }) => ({ width, height })) }, signal),
-      );
-    } catch (error) {
-      // A call that ran out of time may still be billed: count its estimate. A refused (3030) call was billed 0.
-      if (error instanceof ApiError && error.code === 'ai_timeout') await recordSpend(env, background, job.scope, callEstimate, now);
-      throw error;
-    }
-    neurons += image.estimatedNeurons;
-    await recordSpend(env, background, job.scope, image.estimatedNeurons, now);
-    if (job.userId !== null) await countAccountImages(env.DB, job.userId, 1, now);
+      if (job.userId !== null) await reserveAccountImage(env.DB, job.userId, now);
+      let image: GeneratedImage;
+      try {
+        image = await withModelTimeout((signal) =>
+          provider.generate({ prompt, width: job.width, height: job.height, seed: randomSeed(), refs: refs.map((ref) => ref.bytes), refSizes: refs.map(({ width, height }) => ({ width, height })) }, signal),
+        );
+      } catch (error) {
+        if (job.userId !== null) await releaseAccountImage(env.DB, job.userId, now);
+        // A call that ran out of time may still be billed: count its estimate. A refused (3030) call was billed 0.
+        if (error instanceof ApiError && error.code === 'ai_timeout') spent = reserved;
+        throw error;
+      }
+      neurons += image.estimatedNeurons;
+      spent += Math.ceil(image.estimatedNeurons);
 
-    if (!checker) return { image, attempts: attempt, neurons };
-    const verdict = await withModelTimeout((signal) => checker.inspect({ bytes: image.bytes, mime: image.mime }, signal));
-    neurons += verdict.estimatedNeurons;
-    await recordSpend(env, background, job.scope, verdict.estimatedNeurons, now);
-    if (!rejected(verdict, AI.outputCheck.rejectWhen)) return { image, attempts: attempt, neurons };
-    console.log(`[ai] background refused by the check (attempt ${attempt}): ${JSON.stringify(verdict.flags)}`);
+      if (!checker) return { image, attempts: attempt, neurons };
+      const verdict = await withModelTimeout((signal) => checker.inspect({ bytes: image.bytes, mime: image.mime }, signal));
+      neurons += verdict.estimatedNeurons;
+      spent += Math.ceil(verdict.estimatedNeurons);
+      if (!rejected(verdict, AI.outputCheck.rejectWhen)) return { image, attempts: attempt, neurons };
+      console.log(`[ai] background refused by the check (attempt ${attempt}): ${JSON.stringify(verdict.flags)}`);
+    } finally {
+      await settleSpend(env, background, job.scope, reserved, spent, now);
+    }
   }
   throw uncleanError();
 }
@@ -151,9 +158,15 @@ export function assertUploadShape(bytes: Uint8Array, purpose: UploadPurpose): Im
 export async function checkUpload(env: Env, background: Background, image: { bytes: Uint8Array; mime: AiImageMime }, purpose: UploadPurpose, now: number): Promise<void> {
   if (!AI.outputCheck.enabled) return;
   const checker = checkerFor(env);
-  await assertBudget(env, 'account', AI.outputCheck.estimatedNeurons, now);
-  const verdict = await withModelTimeout((signal) => checker.inspect(image, signal));
-  await recordSpend(env, background, 'account', verdict.estimatedNeurons, now);
+  const reserved = await reserveBudget(env, background, 'account', AI.outputCheck.estimatedNeurons, now);
+  let spent = 0;
+  let verdict: CheckVerdict;
+  try {
+    verdict = await withModelTimeout((signal) => checker.inspect(image, signal));
+    spent = Math.ceil(verdict.estimatedNeurons);
+  } finally {
+    await settleSpend(env, background, 'account', reserved, spent, now);
+  }
   const flags = AI.outputCheck.rejectUploadWhen[purpose];
   if (rejected(verdict, flags)) {
     const shown = flags.filter((flag) => verdict.flags[flag] === true);

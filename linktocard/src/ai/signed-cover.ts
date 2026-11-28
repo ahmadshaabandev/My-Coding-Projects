@@ -186,6 +186,12 @@ export async function serveSignedCover(env: Env, background: Background, request
 
   const preset = await getPreset(env.DB, owner.id, params.preset);
   if (!preset) throw new ApiError('not_found', 'Preset not found. Check the preset id in the URL.', { details: { field: 'preset' } });
+  // A signed URL whose generation was refused answers from memory: an <img> that keeps loading must not keep calling the model.
+  const refusalBucket = `ai-signed-refused:${keys.id}:${preset.updated_at}`;
+  const refused = await first<{ count: number }>(env.DB, 'SELECT count FROM tool_usage WHERE bucket = ?1 AND expires_at > ?2', refusalBucket, now);
+  if (refused) {
+    throw new ApiError(refused.count === 2 ? 'content_flagged' : 'unclean_output', `This cover could not be made with this preset and text, and was refused less than ${AI.signedCover.refusalMemoryHours} hours ago. Change the preset or the text to try again. Nothing was charged.`);
+  }
   // A burst of new covers per account; served covers above never count.
   await enforceRateLimit(env, 'RL_KEY', `ai:${owner.id}`);
   const made = await makePresetCover(
@@ -196,10 +202,18 @@ export async function serveSignedCover(env: Env, background: Background, request
       settings: coverSettings(preset),
       text: { title, description, siteName: null },
       id: keys.id,
-      meta: { signed: true, site_id: site.id },
+      // charge_key: deleting the cover deletes its charge record too (src/ai/storage.ts deleteAsset).
+      meta: { signed: true, site_id: site.id, charge_key: keys.chargeKey },
       ...(paidBefore ? { paidBefore } : { chargeRecord }),
     },
     now,
-  );
+  ).catch(async (error: unknown) => {
+    if (error instanceof ApiError && (error.code === 'content_flagged' || error.code === 'unclean_output')) {
+      await env.DB.prepare('INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3) ON CONFLICT (bucket) DO UPDATE SET count = ?2, expires_at = ?3')
+        .bind(refusalBucket, error.code === 'content_flagged' ? 2 : 1, now + AI.signedCover.refusalMemoryHours * 3_600_000)
+        .run();
+    }
+    throw error;
+  });
   return serve(env, request, made.row, made.stored ? 'hit' : 'miss', made.creditsTaken, now);
 }

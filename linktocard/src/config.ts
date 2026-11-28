@@ -612,7 +612,6 @@ export const AI_MOTIFS = [
   'city-lines',
   'circuits',
   'clouds',
-  'paper-stack',
   'stars',
   'tiles',
   'bubbles',
@@ -700,7 +699,6 @@ export const AI = {
     'city-lines': 'abstract city skyline lines',
     circuits: 'abstract circuit board traces and nodes',
     clouds: 'soft clouds in the sky',
-    'paper-stack': 'stacked sheets of plain coloured paper without any writing',
     stars: 'scattered stars and small planets',
     tiles: 'patterned ceramic tiles',
     bubbles: 'floating translucent bubbles',
@@ -721,9 +719,11 @@ export const AI = {
     'desert-dunes': ['desert', 'sand', 'dune'],
     forest: ['forest', 'wood', 'tree', 'camp'],
     'city-lines': ['city', 'urban', 'architect', 'building', 'estate', 'property'],
-    clouds: ['cloud', 'weather', 'sky', 'dream'],
-    'paper-stack': ['writing', 'blog', 'newsletter', 'note', 'essay', 'story', 'journal'],
+    // stars before clouds: "night sky" drew a daytime cloud on staging (28 Nov).
     stars: ['night', 'star', 'space', 'astronom', 'launch', 'rocket'],
+    clouds: ['cloud', 'weather', 'sky', 'dream'],
+    // There is no paper-stack motif any more: stacked sheets look like documents, and they caused every
+    // document_or_form refusal of the staging samples (5 of 23 generations, 28 Nov).
     tiles: ['design', 'pattern', 'home', 'interior', 'kitchen'],
     bubbles: ['clean', 'soap', 'bath', 'fizz'],
     ribbons: ['event', 'gift', 'party', 'celebrat', 'anniversar'],
@@ -734,10 +734,12 @@ export const AI = {
   /** motif "auto" with no keyword in the title. */
   defaultMotif: 'abstract-shapes' satisfies AiMotif,
   layouts: {
-    left: 'wide composition: the left half is calm, plain and empty, the motif sits on the right side',
-    center: 'wide composition: a calm, plain, empty area in the centre, the motif around the edges',
+    // Staging samples of 28 Nov: "the left half is plain and empty" made the model draw a flat panel with a hard edge.
+    left: 'wide composition: the motif sits on the right side and fades softly towards the left, where the same background continues smooth, dark and uncluttered; no panels, no borders, no hard edges',
+    center: 'wide composition: the motif around the edges, fading softly into a smooth, uncluttered centre; no panels, no frames, no borders, no hard edges',
   } satisfies Record<AiLayout, string>,
-  qrLayout: 'square composition: a decorative frame of the motif around the edges and a large plain, empty, light centre',
+  // "a decorative frame" gave an ornate carved picture frame on staging (28 Nov), close to a certificate's look.
+  qrLayout: 'square composition: the motif fills the edges as a loose pattern, fading softly into a large plain, light centre; not a picture frame, no border lines',
   /** Appended to every prompt. */
   negativeSuffix:
     'No text, no letters, no words, no numbers, no logos, no watermarks, no signatures, no people, no faces, no hands, no bodies, no documents, no forms, no screens, no user interfaces.',
@@ -757,7 +759,7 @@ export const AI = {
     maxTokens: 200,
     question:
       'Inspect this image. Answer with JSON only, no prose: {"readable_text": true|false, "human_face": true|false, "person_or_body": true|false, "brand_logo": true|false, "document_or_form": true|false, "nudity": true|false}. readable_text is true if any readable letters, words or numbers appear.',
-    /** A generated background is refused when any of these is true (an answer that does not parse is a refusal too). */
+    /** A generated background is refused when any of these is true (an answer that does not parse, or that leaves one out, is a refusal too). */
     rejectWhen: ['readable_text', 'document_or_form', 'human_face', 'person_or_body', 'brand_logo', 'nudity'],
     /** Uploads: a reference image is checked like a background, without text; a logo may show its own name and mark. */
     rejectUploadWhen: {
@@ -765,11 +767,11 @@ export const AI = {
       logo: ['document_or_form', 'human_face', 'person_or_body', 'nudity'],
     },
     /**
-     * Neurons counted against the daily budget per check. NOT MEASURED: an upper estimate from
-     * Cloudflare's published price for this model and an image of about 1,500 input tokens.
-     * Replace with the staging measurement (aiInferenceAdaptiveGroups).
+     * Neurons counted against the daily budget per check. Measured on staging on 28 Nov 2026
+     * (aiInferenceAdaptiveGroups, 23 checks): 26.5 for a 1200x400 header, 38.0 for a cover and 49.8 for a
+     * QR background. 50 covers the largest.
      */
-    estimatedNeurons: 100,
+    estimatedNeurons: 50,
   },
   /** Reference images are experimental (the trial showed weak style steering): off until switched on here. */
   referencesEnabled: false,
@@ -849,5 +851,10 @@ export const AI = {
    * how long the charge of a signed cover is remembered (a cover whose plan mark changes is made
    * again without a new charge for that long; the same days as CHARTS.chargeMemoryDays).
    */
-  signedCover: { maxUrlChars: 4096, chargeMemoryDays: 400 },
+  /**
+   * refusalMemoryHours: a signed cover whose generation was refused (content_flagged, unclean_output) answers the same
+   * 422 from memory for this long, without a new model call. On staging (28 Nov) a refused signed URL generated again on
+   * every view. The memory key includes the preset's last change, so editing the preset allows a new try at once.
+   */
+  signedCover: { maxUrlChars: 4096, chargeMemoryDays: 400, refusalMemoryHours: 24 },
 } as const;

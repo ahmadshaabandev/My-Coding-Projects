@@ -519,23 +519,50 @@ export interface PresetCover {
   stored: boolean;
 }
 
+const LEDGER_OF_ASSET_SQL = "SELECT charged_to FROM renders WHERE cache_key = ?1 AND user_id = ?2 AND r2_key LIKE 'ai/%'";
+/** How often, and how many times, a cover whose charge another attempt holds is looked at again. */
+const SETTLE_POLL_MS = 100;
+const SETTLE_POLLS = 30;
+
+/**
+ * A stored, unmarked cover whose ledger row another attempt has claimed: that attempt may still be
+ * taking the credit, or failing to (and then deletes the cover). Waits until the cover is marked
+ * charged (served) or gone (null). Still unmarked after the wait: that attempt stopped after its
+ * claim, and as for every image its claim counts as the charge (src/lib/quota.ts chargeRender:
+ * never twice), so the cover is marked from the ledger row; null when that row is gone too.
+ */
+async function heldCover(env: Env, row: AiAssetRow, now: number): Promise<PresetCover | null> {
+  for (let poll = 0; poll < SETTLE_POLLS; poll++) {
+    await new Promise((resolve) => setTimeout(resolve, SETTLE_POLL_MS));
+    const current = await liveAsset(env.DB, row.id, now);
+    if (!current) return null;
+    if (current.charged_to !== null) return { row: current, creditsUsed: current.credits_used, creditsTaken: 0, usage: null, stored: true };
+  }
+  const ledger = await first<{ charged_to: string }>(env.DB, LEDGER_OF_ASSET_SQL, row.id, row.owner_id);
+  if (ledger?.charged_to !== 'plan' && ledger?.charged_to !== 'topup') return null;
+  await markCharged(env.DB, row.id, AI.creditsPerImage, ledger.charged_to);
+  return { row: { ...row, credits_used: AI.creditsPerImage, charged_to: ledger.charged_to }, creditsUsed: AI.creditsPerImage, creditsTaken: 0, usage: null, stored: true };
+}
+
 /**
  * The stored cover of a fixed id, or null. One that an earlier attempt stored but did not charge is
- * charged now: when its ledger row exists the charge was taken (or is being taken by another
- * attempt), so it is only marked; otherwise the credit is taken here (402 deletes it again).
+ * charged now: a 'topup' ledger row was written with the credit, so it is only marked; a 'plan' row
+ * is also how every claim starts, so another attempt may still be charging it (heldCover waits for
+ * that); otherwise the credit is taken here (402 deletes it again).
  */
 export async function storedPresetCover(env: Env, background: Background, job: Pick<PresetCoverJob, 'user' | 'id' | 'chargeRecord' | 'paidBefore'>, now: number): Promise<PresetCover | null> {
   const row = await liveAsset(env.DB, job.id, now);
   if (!row) return null;
   if (row.owner_id !== job.user.id || row.kind !== 'cover') throw new ApiError('internal_error', 'An image id is already taken. Nothing was charged; try again.');
   if (row.charged_to !== null || job.paidBefore) return { row, creditsUsed: row.credits_used, creditsTaken: 0, usage: null, stored: true };
-  const ledger = await first<{ charged_to: string }>(env.DB, "SELECT charged_to FROM renders WHERE cache_key = ?1 AND user_id = ?2 AND r2_key LIKE 'ai/%'", row.id, job.user.id);
-  if (ledger?.charged_to === 'plan' || ledger?.charged_to === 'topup') {
+  const ledger = await first<{ charged_to: string }>(env.DB, LEDGER_OF_ASSET_SQL, row.id, job.user.id);
+  if (ledger?.charged_to === 'topup') {
     await markCharged(env.DB, row.id, AI.creditsPerImage, ledger.charged_to);
     return { row: { ...row, credits_used: AI.creditsPerImage, charged_to: ledger.charged_to }, creditsUsed: AI.creditsPerImage, creditsTaken: 0, usage: null, stored: true };
   }
+  if (ledger?.charged_to === 'plan') return heldCover(env, row, now);
   const charge = await takeAiCredit(env, background, job.user, row, 'ai-cover', now, [], job.chargeRecord);
-  if (charge.status === 'held_elsewhere') return { row, creditsUsed: AI.creditsPerImage, creditsTaken: 0, usage: null, stored: true };
+  if (charge.status === 'held_elsewhere') return heldCover(env, row, now);
   return { row: { ...row, credits_used: AI.creditsPerImage }, creditsUsed: AI.creditsPerImage, creditsTaken: AI.creditsPerImage, usage: charge.usage, stored: true };
 }
 
@@ -586,7 +613,13 @@ export async function makePresetCover(env: Env, background: Background, job: Pre
   }
   if (job.paidBefore) return { row: cover, creditsUsed: 0, creditsTaken: 0, usage: null, stored: false };
   const charge = await takeAiCredit(env, background, user, cover, 'ai-cover', now, [], job.chargeRecord);
-  if (charge.status === 'held_elsewhere') return { row: cover, creditsUsed: AI.creditsPerImage, creditsTaken: 0, usage: null, stored: false };
+  if (charge.status === 'held_elsewhere') {
+    // Another attempt that found this cover stored is charging it: served once that charge holds.
+    const held = await heldCover(env, cover, now);
+    if (held) return { ...held, stored: false };
+    await assertCanPay(env, user, now);
+    throw new ApiError('internal_error', 'The cover could not be charged. Nothing was charged; try again.');
+  }
   return { row: { ...cover, credits_used: AI.creditsPerImage }, creditsUsed: AI.creditsPerImage, creditsTaken: AI.creditsPerImage, usage: charge.usage, stored: false };
 }
 

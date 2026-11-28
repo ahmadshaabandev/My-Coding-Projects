@@ -168,6 +168,34 @@ describe('generated once, charged once', () => {
   });
 });
 
+describe('a refused generation', () => {
+  it('is remembered: the next views answer the same 422 without a model call; editing the preset allows a new try', async () => {
+    const s = await setup('starter');
+    const path = await coverPath(s, { title: 'Field notes from the allotment' });
+    // Both tries of the first view are refused by the output check (the generation and its one retry).
+    const unclean = { readable_text: false, document_or_form: true, human_face: false, person_or_body: false, brand_logo: false, nudity: false };
+    mockAi.nextCheckAnswers.push(unclean, unclean);
+    const refused = await view(s, path);
+    expect(refused.status).toBe(422);
+    expect((await errorOf(refused)).code).toBe('unclean_output');
+    const calls = mockAi.generateCalls;
+    expect(calls).toBe(2);
+
+    const again = await view(s, path);
+    expect(again.status).toBe(422);
+    expect((await errorOf(again)).code).toBe('unclean_output');
+    expect(mockAi.generateCalls).toBe(calls);
+    expect(await usageOf(s.account.user.id)).toMatchObject({ used: 0 });
+
+    // A change to the preset is a new try (the memory key includes the preset's last change).
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect((await dash(s.account, 'PATCH', `/api/ai/presets/${s.preset.id}`, { palette: ['#1d4ed8'] })).status).toBe(200);
+    const retried = await view(s, path);
+    expect(retried.status).toBe(200);
+    expect(mockAi.generateCalls).toBe(calls + 1);
+  });
+});
+
 describe('the signature', () => {
   it('is verified before anything else: an altered, unsigned or extended URL is 403, even for a preset that does not exist', async () => {
     const s = await setup('starter');
