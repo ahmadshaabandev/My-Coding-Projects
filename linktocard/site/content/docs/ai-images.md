@@ -5,6 +5,7 @@ layout: doc
 order: 3.8
 nav: AI images
 feature: ai
+noindex: no-ai-index
 ---
 
 The AI image tools make three kinds of picture: an Open Graph cover for a page, a newsletter header, and a QR code for a link. In each, an AI model draws only the background. Your text, your logo and the QR code are drawn by the same renderer that draws every [[site.name]] card.
@@ -54,7 +55,7 @@ curl [[site.url]]/v1/ai/covers \
 | `style` | Yes, unless `preset_id` gives it | One of the styles above. |
 | `palette`, `motif`, `layout` | | As above. |
 | `preset_id` | | A brand preset: its style, colours, motif rule, layout, size and logo are used, and the fields of the request override them. |
-| `logo_id` | | A logo you uploaded while signed in to the website (you confirm that it is yours or that you may use it), drawn on top by our renderer. It is never sent to the model that draws the background; the checking model looks at it once, when it is uploaded. An upload is kept for [[ai.uploadHours]] hours unless a brand preset keeps it. |
+| `logo_id` | | A logo you uploaded while signed in to the website (you confirm that it is yours or that you may use it), drawn on top by our renderer. It is never sent to the model that draws the background; the checking model looks at it once, when it is uploaded. [[ai.uploadNeedsText]] An upload is kept for [[ai.uploadHours]] hours unless a brand preset keeps it. |
 | `background_id` | | The background of a free preview made in the last [[ai.previewHours]] hours, or one drawn for your account in the last [[ai.backgroundHours]] hours, so the cover shows exactly that background. Without it a new background is drawn. |
 | `size` | | `cover` ([[ai.coverWidth]] x [[ai.coverHeight]], the default) or `header` ([[ai.headerWidth]] x [[ai.headerHeight]], for newsletters). |
 
@@ -148,7 +149,8 @@ A credit here is one image of your allowance, the same unit as a card image.
 | Colours per image | [[ai.maxPaletteColors]] |
 | Logo | PNG or JPEG, at most [[ai.maxLogoKb]] KB and [[ai.maxLogoPx]] x [[ai.maxLogoPx]] pixels |
 | Reference images | Up to [[ai.maxReferences]], PNG or JPEG, at most [[ai.maxReferencePx]] x [[ai.maxReferencePx]] pixels and [[ai.maxReferenceKb]] KB each |
-| AI images per account | [[ai.maxImagesPerAccountPerDay]] per UTC day |
+| AI images per account | [[ai.maxImagesPerAccountPerDay]] per UTC day, every background drawn counted, redrawn ones included |
+| Logo uploads per account | [[ai.maxUploadsPerAccountPerDay]] per UTC day, refused ones included |
 | QR code link | [[ai.maxUrlChars]] characters |
 | Free previews | [[ai.freePreviewsPerDay]] per network per UTC day, [[ai.freePreviewsPerPageText]] per page or QR link |
 | Time to draw one background | [[ai.timeoutSeconds]] seconds; then 504, not charged |
@@ -163,7 +165,7 @@ Every error has the usual body, `{ "error": { "code", "message", "docs", "detail
 | --- | --- | --- |
 | 400 | `invalid_request` | A field is missing or not allowed: an unknown style or motif, a colour that is not `#rrggbb`, too many colours. The message names the field. |
 | 402 | `quota_exceeded` | No credits are left for this image. |
-| 402 | `ai_credits_required` | Only the monthly images of the [[plan.free.name]] plan are left, and they do not pay for AI images. A top-up does. |
+| 402 | `ai_credits_required` | Only the monthly images of the [[plan.free.name]] plan are left, and they do not pay for AI images. A top-up does. Also for a logo upload from such an account. |
 | 403 | `turnstile_failed` | The free page&rsquo;s check that you are a person did not pass. Website only. |
 | 404 | `not_found` | A `background_id`, `logo_id`, `preset_id` or batch that is not on your account, or no longer kept. |
 | 422 | `content_flagged` | Cloudflare Workers AI refused to make the picture. Not charged. |
@@ -173,8 +175,18 @@ Every error has the usual body, `{ "error": { "code", "message", "docs", "detail
 | 429 | `rate_limited` | Too many requests, or the free previews of the day are used up. |
 | 502 | `ai_unavailable` | The AI model answered with an error. Not charged; try again. |
 | 503 | `ai_busy` | The daily spending limit for AI images is reached. Not charged; try again after 00:00 UTC. |
-| 503 | `not_configured` | The AI image tools are not switched on. |
+| 503 | `not_configured` | The AI image tools are not switched on, or are paused: see [When new AI images are paused](#when-new-ai-images-are-paused). |
 | 504 | `ai_timeout` | The model took longer than [[ai.timeoutSeconds]] seconds. Not charged. |
+
+## When new AI images are paused
+
+We can pause the AI image tools on our side. Then only new AI images stop; what was already made stays yours:
+
+- Every image already made keeps its link under `/i/ai/` and stays online for as long as it is kept (see [What is kept](#what-is-kept)).
+- A signed cover URL whose cover was already made and paid for keeps showing that cover, to `GET` and `HEAD`, at no charge. Any other signed cover URL answers 503 `not_configured`: no cover is made or charged. After a change of plan, the cover keeps the mark it was made with until new AI images are back.
+- These keep working, with an API key under `/v1/ai/` or with your session under `/api/ai/`: `GET /v1/ai/presets`, `GET` and `DELETE /v1/ai/presets/{id}`, `GET /v1/ai/batches`, `GET /v1/ai/batches/{id}`, `GET /v1/ai/batches/{id}/zip` and `POST /v1/ai/batches/{id}/cancel`; and, with your session, `GET /api/ai/assets` and `DELETE /api/ai/assets/{id}`. The form that reports a QR code keeps working too.
+- These answer 503 `not_configured`: everything that would make, check or upload an image (the free previews, covers, QR codes, logo uploads, new batches and `resume`), and creating or changing a preset (`POST` and `PATCH`). The covers of a running batch that were not made yet fail, uncharged; a batch paused for credits stays paused.
+- The dashboard&rsquo;s AI images tab says &ldquo;New AI images are paused.&rdquo; and shows your recent AI images, with Copy link and Delete, and your finished batches with their ZIP.
 
 ## Content rules
 

@@ -51,7 +51,14 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
   model (Black Forest Labs' FLUX.2 [klein] on Cloudflare Workers AI) draws only the background, from
   a prompt made of our own words and enums; the text, logo and QR code are drawn by our renderer.
   `AI_ENABLED` is `"false"` in production; the site feature `ai` is in `deploy:staging` only, and the
-  three tool pages carry `noindex` until `SITE_AI_INDEX=on`. The pages, the "Generate a cover" button
+  three tool pages and `/docs/ai-images` carry `noindex` until `SITE_AI_INDEX=on`. The owner's
+  decisions of 2026-11-28 are in the code and tested, not deployed: logo uploads need a Starter or
+  Pro plan or top-up images and are capped per account per day (`AI.maxUploadsPerAccountPerDay`),
+  the daily cap of AI images per account is lower (`AI.maxImagesPerAccountPerDay`), the one retry
+  happens only after the output check refuses an image and each refusal is counted per UTC day in
+  D1 (`tool_usage` bucket `ai-check:...`, query in GO-LIVE-AI.md; no staging counts read yet), and
+  with `AI_ENABLED` off only new generations stop: paid signed covers keep showing from R2 and the
+  dashboard tab turns read-only. The pages, the "Generate a cover" button
   of the six link preview checkers and the dashboard's AI images tab are wired to the routes and were
   driven in headless Chromium against a local `wrangler dev` with the mock model, not against
   Workers AI or a real Turnstile widget. Checklist: [GO-LIVE-AI.md](GO-LIVE-AI.md).
@@ -275,7 +282,7 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | `PDF_TOOLKIT_ENABLED` | `"true"` turns `/v1/pdf-tools/*` on. Its stored results are served under `/i/...pdf`, which needs `PDF_ENABLED` too |
 | `LINK_CARDS_ENABLED` | `"true"` turns `POST /v1/cards/from-url` and `/v1/link/...` on. Off: every `/v1/link/...` URL answers 503, stored cards included, so pages that use one show no image |
 | `EMAIL_FIELDS_ENABLED` | `"true"` makes signed card URLs read `open` as the list of open fields, `/api/sign` accept `open`, and the email starters `email-banner` and `email-offer` usable. Off: `open` is an ordinary signed parameter (though `/api/sign` never signs it as data), and the email starters answer 404. Turning it off breaks the open-field images of emails already sent (403) once caches let the request through |
-| `AI_ENABLED` | `"true"` turns every AI image route on (`/api/tools/ai/*`, `/api/ai/*`, `/v1/ai/*`); anything else and each answers 503 `not_configured`. `"true"` locally and on staging, `"false"` on production. `AI_PROVIDER` picks `workers-ai` (the `[ai]` binding) or `mock` (local and tests). `AI_DAILY_NEURON_BUDGET` and `AI_FREE_DAILY_NEURON_BUDGET` (optional) override the daily spend caps of `AI` in `src/config.ts`. The secret `WEB_RISK_API_KEY` (optional) adds Google Web Risk to the QR link check |
+| `AI_ENABLED` | `"true"` turns every AI image route on (`/api/tools/ai/*`, `/api/ai/*`, `/v1/ai/*`). Anything else: only new generations stop. Every route that generates, checks, uploads, starts or resumes work, or creates or changes a preset answers 503 `not_configured`; reading, deleting and downloading what was made keeps working, as do batch cancel and the QR report form, and a signed cover URL of a stored, paid cover is still served (GO-LIVE-AI.md, "Fast off"). `"true"` locally and on staging, `"false"` on production. `AI_PROVIDER` picks `workers-ai` (the `[ai]` binding) or `mock` (local and tests). `AI_DAILY_NEURON_BUDGET` and `AI_FREE_DAILY_NEURON_BUDGET` (optional) override the daily spend caps of `AI` in `src/config.ts`. The secret `WEB_RISK_API_KEY` (optional) adds Google Web Risk to the QR link check |
 | `CHARTS_ENABLED` | `"true"` turns the chart routes on: signed chart URLs (`GET /v1/chart/...`), `POST /v1/charts` and the free chart maker's endpoint (`POST /api/tools/chart`). Off: they answer 503 `not_configured`; a chart that is already stored keeps being served from `/i/...`. `"true"` locally and on staging, `"false"` on production |
 
 While any Paddle variable is empty, the site still works: the pricing page and dashboard
@@ -331,8 +338,8 @@ tools (`tests/node/production-site.test.ts`).
 Two build settings belong to `ai` and count only in a build that has it (a value left exported in
 the shell changes nothing in production's build). Each is `on`, or `off`/unset (the default); any
 other value stops the build.
-- `SITE_AI_INDEX=on` lets search engines index the three AI tool pages and lists them in
-  `sitemap.xml`. Off, they carry `<meta name="robots" content="noindex">` and stay out of the
+- `SITE_AI_INDEX=on` lets search engines index the three AI tool pages and `/docs/ai-images` and
+  lists them in `sitemap.xml`. Off, they carry `<meta name="robots" content="noindex">` and stay out of the
   sitemap (their front matter `noindex: no-ai-index`; `noindex: <switch>` works for any feature or
   setting, `noindex: true` in every build). Turn it on only when Ahmad approves indexing.
 - `SITE_WEB_RISK=on` builds the `<!-- feature:webrisk -->` blocks of the privacy policy, which say

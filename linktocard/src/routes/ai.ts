@@ -1,7 +1,14 @@
 /**
  * AI images (src/ai): covers from an AI background (Tool 1) and scan-safe QR codes on an AI
- * background (Tool 3). AI-SPEC.md section 9. Every path of every router here answers 503
- * not_configured unless AI_ENABLED is "true", before the limits, the account and the body.
+ * background (Tool 3). AI-SPEC.md section 9. While AI_ENABLED is not "true", only new generations
+ * stop (owner's decision of 2026-11-28): the paths of WHILE_OFF keep working (the account's images
+ * and uploads, listing and deleting them, presets read and deleted, batches read, cancelled and
+ * downloaded as ZIP, and signed cover URLs of covers already stored and paid for, which
+ * src/ai/signed-cover.ts serves from R2), and so does REPORT_WHILE_OFF, the "Report this QR code"
+ * form of the QR codes that stay online. Every other path and method answers 503 not_configured,
+ * before the limits, the account and the body: the free previews, covers, QR codes, uploads, batch
+ * starts and resumes, and preset changes. While off, a database without the AI tables (production
+ * before migration 0009_ai.sql) also answers 503 not_configured on the paths that keep working.
  *
  *   POST /api/tools/ai/cover-preview   free cover preview (public, same-origin, Turnstile)  aiToolRouter
  *   POST /api/tools/ai/qr-preview      free QR preview (public, same-origin, Turnstile)
@@ -35,8 +42,8 @@
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { requireApiKey, requireSameOrigin, requireSession } from '../auth/middleware';
 import { AI } from '../config';
-import { ApiError } from '../lib/errors';
-import { assertFeatureEnabled } from '../lib/features';
+import { ApiError, errorResponse } from '../lib/errors';
+import { featureEnabled, featureNotConfigured } from '../lib/features';
 import { backgroundFor, iso, readBodyBytes, readJsonObject } from '../lib/http';
 import { clientIp, enforceRateLimit } from '../lib/rate-limit';
 import type { AppEnv } from '../types';
@@ -56,23 +63,63 @@ import {
 import { createPreset, deletePreset, getPreset, listPresets, presetJson, presetNotFound, updatePreset } from '../ai/presets';
 import { serveSignedCover } from '../ai/signed-cover';
 import { deleteAsset, isAssetId, listAccountAssets, aiAssetUrl, SERVED_KINDS, type AiAssetRow } from '../ai/storage';
-import { first } from '../db/client';
+import { first, isMissingTableError } from '../db/client';
 
 export const aiToolRouter = new Hono<AppEnv>();
 export const aiDashboardRouter = new Hono<AppEnv>();
 export const aiApiRouter = new Hono<AppEnv>();
 
-/** The kill switch: first on every AI path and method, before anything is read or counted. */
-const aiEnabledOnly: MiddlewareHandler<AppEnv> = async (c, next) => {
-  assertFeatureEnabled(c.env, 'ai');
+/**
+ * What keeps working while AI_ENABLED is off, by method and path below /api/ai or /v1/ai (HEAD as
+ * GET). None of these generates, calls a model, uploads, or starts or resumes work.
+ */
+export const WHILE_OFF: ReadonlyArray<readonly [method: string, path: RegExp]> = [
+  ['GET', /^\/assets$/],
+  ['DELETE', /^\/assets\/[^/]+$/],
+  ['GET', /^\/presets(?:\/[^/]+)?$/],
+  ['DELETE', /^\/presets\/[^/]+$/],
+  ['GET', /^\/batches(?:\/[^/]+(?:\/zip)?)?$/],
+  ['POST', /^\/batches\/[^/]+\/cancel$/],
+  ['GET', /^\/cover\/[^/]+$/],
+];
+
+export function servedWhileOff(method: string, path: string): boolean {
+  const rest = path.replace(/^\/(?:api|v1)\/ai(?=\/|$)/, '');
+  const verb = method === 'HEAD' ? 'GET' : method;
+  return WHILE_OFF.some(([allowed, pattern]) => allowed === verb && pattern.test(rest));
+}
+
+/** The one free-tool path that keeps working while off: the abuse report form, which makes no image. */
+export const REPORT_WHILE_OFF = ['POST', '/api/tools/ai/report'] as const;
+
+/**
+ * A path that keeps working while off, run: on a database without the AI tables (a deployment that
+ * never had AI on, before migration 0009_ai.sql) it answers 503 not_configured as before, not 500.
+ */
+const runWhileOff: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
+  if (c.error && isMissingTableError(c.error)) c.res = errorResponse(featureNotConfigured('ai'), c.env.APP_URL);
+};
+
+/** The kill switch of the free tools: first on each of their paths, before anything is read or counted. */
+const aiToolSwitch: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (featureEnabled(c.env, 'ai')) return next();
+  if (c.req.method !== REPORT_WHILE_OFF[0] || c.req.path !== REPORT_WHILE_OFF[1]) throw featureNotConfigured('ai');
+  await runWhileOff(c, next);
+};
+
+/** The kill switch of the account routes: WHILE_OFF passes (each route checks its own access), the rest answers 503. */
+const aiEnabledOrServedWhileOff: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (featureEnabled(c.env, 'ai')) return next();
+  if (!servedWhileOff(c.req.method, c.req.path)) throw featureNotConfigured('ai');
+  await runWhileOff(c, next);
 };
 
 // aiToolRouter shares /api/tools with the other free tools: only its own paths are switched.
-aiToolRouter.use('/ai', aiEnabledOnly);
-aiToolRouter.use('/ai/*', aiEnabledOnly);
-aiDashboardRouter.use('*', aiEnabledOnly);
-aiApiRouter.use('*', aiEnabledOnly);
+aiToolRouter.use('/ai', aiToolSwitch);
+aiToolRouter.use('/ai/*', aiToolSwitch);
+aiDashboardRouter.use('*', aiEnabledOrServedWhileOff);
+aiApiRouter.use('*', aiEnabledOrServedWhileOff);
 
 function clientOf(request: Request): ClientInfo {
   return { client: clientIp(request), remoteIp: request.headers.get('cf-connecting-ip') };
@@ -296,5 +343,5 @@ function registerTool2(router: Hono<AppEnv>, prefix: string, read: Guard, write:
 registerTool2(aiDashboardRouter, '/api/ai/batches', requireSession, both(requireSameOrigin, requireSession));
 registerTool2(aiApiRouter, '/v1/ai/batches', requireApiKey, requireApiKey);
 
-/** Signed cover URLs: public, the signature is the authentication (src/ai/signed-cover.ts). */
+/** Signed cover URLs: public, the signature is the authentication (src/ai/signed-cover.ts; while AI is off, stored and paid covers only). */
 aiApiRouter.get('/cover/*', async (c) => serveSignedCover(c.env, backgroundFor(c), c.req.raw, Date.now()));

@@ -20,28 +20,28 @@ afterEach(() => vi.restoreAllMocks());
 const assetRow = (id: string) => first<{ id: string; expires_at: number | null; r2_key: string }>(env.DB, 'SELECT id, expires_at, r2_key FROM ai_assets WHERE id = ?1', id);
 
 describe('the kill switch', () => {
-  it('answers 503 not_configured on every Tool 2 path while AI_ENABLED is off', async () => {
+  // Reading, deleting, cancelling and downloading keep working while off: tests/ai-switch-off.test.ts.
+  it('answers 503 not_configured on every Tool 2 path that changes a preset or starts work while AI_ENABLED is off', async () => {
     const account = await tool2Account('starter', { AI_ENABLED: 'false' });
     for (const [method, path] of [
-      ['GET', '/api/ai/presets'],
       ['POST', '/api/ai/presets'],
       ['PATCH', '/api/ai/presets/aip_x'],
-      ['GET', '/api/ai/batches'],
       ['POST', '/api/ai/batches'],
       ['POST', '/api/ai/batches/aib_x/resume'],
     ] as const) {
-      const response = await dash(account, method, path, method === 'GET' ? undefined : {});
+      const response = await dash(account, method, path, {});
       expect(response.status, `${method} ${path}`).toBe(503);
       expect((await errorOf(response)).code).toBe('not_configured');
     }
     for (const [method, path] of [
-      ['GET', '/v1/ai/presets'],
+      ['POST', '/v1/ai/presets'],
+      ['PATCH', '/v1/ai/presets/aip_x'],
       ['POST', '/v1/ai/batches'],
-      ['GET', '/v1/ai/batches/aib_x/zip'],
-      ['GET', '/v1/ai/cover/s_x.png?preset=aip_x&title=x&sig=00'],
+      ['POST', '/v1/ai/batches/aib_x/resume'],
     ] as const) {
-      const response = await api(account, method, path, method === 'GET' ? undefined : {});
+      const response = await api(account, method, path, {});
       expect(response.status, `${method} ${path}`).toBe(503);
+      expect((await errorOf(response)).code).toBe('not_configured');
     }
   });
 });

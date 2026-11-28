@@ -11,7 +11,7 @@
  * expiry are deleted with their objects by the daily cleanup (deleteExpiredAiAssets).
  */
 import { HTTP_CACHE } from '../config';
-import { all, first, run } from '../db/client';
+import { all, first, isMissingTableError, run } from '../db/client';
 import { toHex } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
 import { etagFor, imageHeaders, imageMaxAge } from '../lib/http';
@@ -271,4 +271,24 @@ export function listAccountAssets(db: D1Database, userId: string, now: number, l
     now,
     Math.min(Math.max(1, Math.trunc(limit) || 1), 100),
   );
+}
+
+/**
+ * Whether the account has a full-size AI image (a cover or a QR code): while AI_ENABLED is off, the
+ * dashboard shows them read-only (GET /api/me ai_read_only). False before migration 0009_ai.sql.
+ */
+/** Set once this isolate has seen that ai_assets does not exist (production before 0009): later calls skip the query. */
+let aiTablesMissing = false;
+
+export async function hasAiImages(db: D1Database, userId: string, now: number): Promise<boolean> {
+  if (aiTablesMissing) return false;
+  try {
+    return (await first(db, "SELECT 1 AS found FROM ai_assets WHERE owner_id = ?1 AND kind IN ('cover', 'qr') AND (expires_at IS NULL OR expires_at > ?2) LIMIT 1", userId, now)) !== null;
+  } catch (error) {
+    if (isMissingTableError(error)) {
+      aiTablesMissing = true;
+      return false;
+    }
+    throw error;
+  }
 }

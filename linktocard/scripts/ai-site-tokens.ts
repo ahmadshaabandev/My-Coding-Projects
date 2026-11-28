@@ -40,6 +40,13 @@ function wholeKb(bytes: number, name: string): number {
  * of the paid plans (and of Free only when freePlanAllowance is true), and top-up images on every plan
  * that can buy one.
  */
+/** Who may upload a logo (src/ai/service.ts assertMayUpload): a paid plan, or credits that pay for an AI image. */
+function uploadNeedsText(): string {
+  const paid = PLAN_ORDER.map((id) => PLANS[id]).filter((plan) => plan.priceUsd > 0).map((plan) => plan.name);
+  const either = paid.length <= 1 ? paid.join('') : `${paid.slice(0, -1).join(', ')} or ${paid[paid.length - 1]}`;
+  return `Uploading a logo needs a ${either} plan, or ${AI.freePlanAllowance ? 'images left that pay for AI images' : 'top-up images'}. An upload costs no credit.`;
+}
+
 function paidByText(): string {
   const plans = PLAN_ORDER.map((id) => PLANS[id]);
   const free = plans.filter((plan) => plan.priceUsd === 0);
@@ -79,12 +86,14 @@ export function aiSiteTokens(): Record<string, string> {
     'ai.creditsPerImageText': plural(AI.creditsPerImage, 'credit'),
     'ai.creditsPerImageImages': plural(AI.creditsPerImage, 'image'),
     'ai.paidByText': paidByText(),
+    'ai.uploadNeedsText': uploadNeedsText(),
     'ai.freePreviewsPerDay': String(AI.freePreviewsPerIpPerDay),
     'ai.freePreviewsPerPageText': plural(AI.freePreviewsPerPagePerIpPerDay, 'preview'),
     'ai.previewHours': String(wholeHours(AI.freePreviewTtlMs, 'freePreviewTtlMs')),
     'ai.backgroundHours': String(wholeHours(AI.backgroundTtlMs, 'backgroundTtlMs')),
     'ai.uploadHours': String(wholeHours(AI.uploadTtlMs, 'uploadTtlMs')),
     'ai.maxImagesPerAccountPerDay': formatCount(AI.maxImagesPerAccountPerDay),
+    'ai.maxUploadsPerAccountPerDay': formatCount(AI.maxUploadsPerAccountPerDay),
     'ai.timeoutSeconds': String(AI.timeoutMs / 1000),
     'ai.maxLogoKb': String(wholeKb(AI.uploads.maxLogoBytes, 'maxLogoBytes')),
     'ai.maxLogoPx': formatCount(AI.uploads.maxLogoSide),

@@ -20,19 +20,29 @@ export const TABS = [
  * built without the feature does not publish them.
  */
 // Each is placed right after `after` in turn, so with both on the order is Templates, Bulk documents, AI images.
+// `readOnly` names a field of GET /api/me that, while the switch is off, opens the tab read-only (tabReadOnly).
 export const FEATURE_TABS = [
-  { id: 'ai', label: 'AI images', after: 'templates', flag: 'ai' },
+  { id: 'ai', label: 'AI images', after: 'templates', flag: 'ai', readOnly: 'ai_read_only' },
   { id: 'bulk', label: 'Bulk documents', after: 'templates', flag: 'batch' },
 ];
 
 /** True when /api/config says the feature behind a FEATURE_TABS entry is on: `config[flag].enabled`. */
 const tabSwitchedOn = (tab, config) => config?.[tab.flag]?.enabled === true;
 
-/** The tabs this account sees, in order: TABS, plus each feature tab whose switch is on. */
-export function dashboardTabs(config) {
+/**
+ * A feature tab in its read-only mode: its switch is off, GET /api/me says the account has something
+ * to show (`me[tab.readOnly]` is true), and this build publishes the tab's module (`published`: the
+ * ids the dashboard page marks with data-dashboard-tab).
+ */
+export function tabReadOnly(tab, config, me, published = []) {
+  return !tabSwitchedOn(tab, config) && typeof tab.readOnly === 'string' && me?.[tab.readOnly] === true && published.includes(tab.id);
+}
+
+/** The tabs this account sees, in order: TABS, plus each feature tab whose switch is on or that is open read-only. */
+export function dashboardTabs(config, me = null, published = []) {
   const tabs = TABS.map(({ id, label }) => ({ id, label }));
   for (const tab of FEATURE_TABS) {
-    if (!tabSwitchedOn(tab, config)) continue;
+    if (!tabSwitchedOn(tab, config) && !tabReadOnly(tab, config, me, published)) continue;
     const at = tabs.findIndex((candidate) => candidate.id === tab.after);
     tabs.splice(at === -1 ? tabs.length : at + 1, 0, { id: tab.id, label: tab.label });
   }

@@ -22,7 +22,7 @@
  *     like a feature: <!-- feature:webrisk --> ... <!-- /feature:webrisk -->, `updated.webrisk: ...`.
  *   - `noindex: true` in front matter keeps a page out of sitemap.xml and marks it noindex in every
  *     build; `noindex: <switch>` does so in the builds where that switch holds, so the AI tool pages
- *     carry `noindex: no-ai-index` (noindex until SITE_AI_INDEX=on).
+ *     and /docs/ai-images carry `noindex: no-ai-index` (noindex until SITE_AI_INDEX=on).
  *   - A page or Markdown file with `feature: pdf` in its front matter is built only when
  *     SITE_PDF is "on" (`feature: no-pdf`: only when it is off). A page that is not built is
  *     also absent from sitemap.xml and the docs navigation, which are made from built pages.
@@ -264,8 +264,9 @@ export type SiteFeatures = Record<Feature, boolean>;
  * "off" or unset leaves it off, anything else stops the build. Both belong to the AI tools and count
  * only in a build with the "ai" feature (siteSettings()), so a value left exported in the shell
  * changes nothing in a build without them.
- *   ai-index  SITE_AI_INDEX: the three AI tool pages are indexed and listed in sitemap.xml. Off (the
- *             default): they carry noindex and stay out of the sitemap (their `noindex: no-ai-index`).
+ *   ai-index  SITE_AI_INDEX: the three AI tool pages and /docs/ai-images are indexed and listed in
+ *             sitemap.xml. Off (the default): they carry noindex and stay out of the sitemap (their
+ *             `noindex: no-ai-index`).
  *   webrisk   SITE_WEB_RISK: the privacy policy says that QR code destinations are also checked with
  *             Google Web Risk (its feature:webrisk blocks). Turn it on only when the Worker has
  *             WEB_RISK_API_KEY, which is what makes the Worker ask Web Risk.
