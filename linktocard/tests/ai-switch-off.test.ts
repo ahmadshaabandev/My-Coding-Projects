@@ -386,5 +386,8 @@ describe('verification of 2026-11-28: gaps found after the first implementation'
       expect(response.status, name).toBe(503);
       expect((await errorOf(response)).code, name).toBe('not_configured');
     }
+    // An AI image address with a well-formed id is a plain 404 there, not a 500.
+    const image = await call(`/i/ai/${'b'.repeat(64)}.png`, {}, bindings);
+    expect(image.status).toBe(404);
   });
 });
