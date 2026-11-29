@@ -1,0 +1,80 @@
+{
+  "account_id": "biz_xxxxxxxxxxxxxx",
+  "api_version": "v1",
+  "api_version_date": "2026-11-25",
+  "data": {
+    "acceptable": false,
+    "account_id": "biz_xxxxxxxxxxxxxx",
+    "amount": 8.0,
+    "buyer": {
+      "email": "buyer@example.com",
+      "member_id": null,
+      "name": "Marcus Webb",
+      "user_id": "user_xxxxxxxxxxxxxx",
+      "username": "marcuswebb"
+    },
+    "created_at": "2026-01-01T12:00:00.000Z",
+    "currency": "usd",
+    "evidence": {
+      "access_activity_log": null,
+      "billing_address": null,
+      "cancellation_policy_attachment": null,
+      "cancellation_policy_disclosure": null,
+      "customer_communication_attachment": null,
+      "customer_email_address": "buyer@example.com",
+      "customer_name": "Dana Whitfield",
+      "documents": [],
+      "notes": null,
+      "product_description": "Two-day ceramic coating service, completed as scheduled on the booked date.",
+      "refund_policy_attachment": null,
+      "refund_policy_disclosure": null,
+      "refund_refusal_explanation": null,
+      "service_date": "2026-01-01",
+      "uncategorized_attachment": null
+    },
+    "evidence_due_at": "2026-01-01T12:00:00.000Z",
+    "evidence_editable": false,
+    "evidence_locked_reason": "submitted",
+    "evidence_submitted_at": "2026-01-01T12:00:00.000Z",
+    "fee": null,
+    "fee_charged": false,
+    "id": "dspt_xxxxxxxxxxxxxx",
+    "inquiry": false,
+    "issuer_comments": [],
+    "line_items": [
+      {
+        "discount_amount": null,
+        "id": null,
+        "label": "Ceramic Coating Package",
+        "product_id": "prod_xxxxxxxxxxxxxx",
+        "product_title": "Ceramic Coating Package",
+        "quantity": 1,
+        "sku": null,
+        "subtotal": null,
+        "variant_id": "plan_xxxxxxxxxxxxxx",
+        "variant_title": null
+      }
+    ],
+    "payment": {
+      "amount": 8.0,
+      "card_brand": null,
+      "card_last4": null,
+      "created_at": "2026-01-01T12:00:00.000Z",
+      "currency": "usd",
+      "id": "pay_xxxxxxxxxxxxxx",
+      "payment_instrument": null,
+      "payment_method_type": null,
+      "payment_processor": null
+    },
+    "product_id": "prod_xxxxxxxxxxxxxx",
+    "reason": "fraudulent",
+    "reason_code": null,
+    "status": "lost",
+    "submission_failure_reason": null,
+    "updated_at": "2026-01-01T12:00:00.000Z",
+    "variant_id": "plan_xxxxxxxxxxxxxx"
+  },
+  "id": "msg_xxxxxxxxxxxxxxxxxxxxxxxx",
+  "timestamp": "2026-01-01T12:00:05.000Z",
+  "type": "dispute.updated"
+}

@@ -20,7 +20,7 @@ import { DAY_MS, RATE_LIMITS } from '../src/config';
 import { run } from '../src/db/client';
 import type { Env, RateLimitBinding, UserRow } from '../src/types';
 import { ORIGIN, call, createUser, dashboard, errorOf, requestUrl, sessionCookieFor, userRow, whopHeaders } from './app-helpers';
-import membershipActivated from './fixtures/whop/membership.activated.dated.json';
+import membershipActivated from './fixtures/whop/membership.activated.2026-11-25.json';
 
 const NOW = Date.UTC(2026, 10, 22, 12);
 /** Obviously fake: the real values are Cloudflare secrets the owner sets. */

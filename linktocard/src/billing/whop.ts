@@ -9,13 +9,18 @@
  * BILLING_PROVIDER = "whop"; the webhook works whatever that says, so Whop
  * subscribers keep syncing after a switch back to Paddle.
  *
- * Payload shapes follow Whop's docs (copies in the build spec's scratchpad, test
- * fixtures in tests/fixtures/whop). A webhook created in the Whop dashboard has
- * no API version pin and keeps the payload shape it started with, so `data` can
- * be the legacy shape (nested plan / membership / user, numeric amounts, Unix
- * timestamps) or the current dated one (flat variant_id / membership_id /
- * user_id, Money objects, ISO timestamps). Everything read from a payload goes
- * through the tolerant readers below, which accept both and trust no type.
+ * Payload shapes follow Whop's OpenAPI spec at api_version_date 2026-11-25 (test
+ * fixtures in tests/fixtures/whop). This deployment's webhook is pinned to that
+ * dated version, the same one every REST call sends (WHOP_API_VERSION_DATE), so a
+ * delivery is the 2026-11-25 shape: a payment names its buyer as `user` (a user
+ * summary: id, username, name, profile_picture, badges) plus `customer_email`, with
+ * flat variant_id / membership_id and Money objects; a membership names its buyer
+ * only as `user_id` (no email) with ISO current_period_*; refunds keep the legacy
+ * refund shape (RefundLegacy: numeric amounts, nested payment) inside the 2026-11-25
+ * envelope. The readers below also accept the older shapes (an unpinned or older
+ * webhook: nested plan / membership / user with email, numeric amounts, Unix
+ * timestamps, the status `canceling`) as a fallback only, and trust no type; a
+ * delivery whose api_version_date is not WHOP_API_VERSION_DATE is logged by the route.
  */
 import { DAY_MS } from '../config';
 import { all, first, normalizeEmail, run } from '../db/client';
@@ -255,7 +260,10 @@ function asString(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
 }
 
-/** The webhook envelope (api_version "v1"). `data` is the full object named by `type`. */
+/**
+ * The webhook envelope (api_version "v1", the 2026-11-25 envelope: id, type, api_version,
+ * api_version_date, timestamp, account_id, data). `data` is the full object named by `type`.
+ */
 export interface WhopEvent {
   /** The envelope id. Whop sets it to the webhook-id header; the router keys idempotency on the header. */
   id: string;
@@ -264,6 +272,8 @@ export interface WhopEvent {
   timestamp: string | null;
   /** The account the event belongs to: account_id (pins from 2026-08-14) and/or company_id (older pins, no pin). */
   accountIds: string[];
+  /** The envelope's api_version_date, the dated version `data` is serialized to; null when it is absent (no pin). */
+  apiVersionDate: string | null;
   data: Json;
 }
 
@@ -280,7 +290,7 @@ export function parseWhopEvent(rawBody: string): WhopEvent | null {
   const data = asRecord(root?.data);
   if (!root || !id || !type || !data) return null;
   const accountIds = [root.account_id, root.company_id].map(asString).filter((entry): entry is string => entry !== null);
-  return { id, type, timestamp: asString(root.timestamp), accountIds, data };
+  return { id, type, timestamp: asString(root.timestamp), accountIds, apiVersionDate: asString(root.api_version_date), data };
 }
 
 /** ISO 8601 to epoch milliseconds; null for anything else. */
@@ -311,6 +321,17 @@ export function readWhopMoney(value: unknown): number | null {
   return null;
 }
 
+/** A currency code (Whop's are lower-case ISO 4217 codes, plus a few such as whop_usd), lower-cased; null for anything else. */
+function currencyOf(value: unknown): string | null {
+  const code = asString(value)?.toLowerCase() ?? null;
+  return code !== null && /^[a-z_]{1,16}$/.test(code) ? code : null;
+}
+
+/** The currency of an amount: the Money object's own, else the payload's `currency`. */
+function moneyCurrencyOf(money: unknown, fallback: unknown): string | null {
+  return currencyOf(asRecord(money)?.currency) ?? currencyOf(fallback);
+}
+
 /** The plan (variant) id of a line item or a payload: variant_id, then the older plan_id, then the legacy plan.id. */
 function variantOf(record: Json | null): string | null {
   return asString(record?.variant_id) ?? asString(record?.plan_id) ?? asString(asRecord(record?.plan)?.id);
@@ -339,12 +360,18 @@ function topupUnits(data: Json, topupPlanId: string): number {
   return units > 0 ? units : 1;
 }
 
-/** The Whop user who bought (user_...): user_id, else the legacy user.id. */
+/**
+ * The Whop user who bought (user_...): user_id (memberships), else user.id (payments at 2026-11-25,
+ * whose `user` is a user summary; also the legacy shape). Null when the buyer is an account, not a user.
+ */
 function whopUserIdOf(data: Json): string | null {
   return asString(data.user_id) ?? asString(asRecord(data.user)?.id);
 }
 
-/** The buyer's email as Whop reports it; informational, may be null. */
+/**
+ * The buyer's email as Whop reports it; informational, may be null. A payment carries it as
+ * customer_email; a 2026-11-25 membership carries none (only the legacy shape's user.email).
+ */
 function buyerEmailOf(data: Json): string | null {
   return asString(data.customer_email) ?? asString(asRecord(data.user)?.email);
 }
@@ -538,8 +565,11 @@ export const REPLACED_MEMBERSHIP_CANCEL_TIMEOUT_MS = 2_500;
  * event_id starts with "ltc:" (Whop's webhook-ids are msg_..., Paddle's event ids evt_...: neither
  * can collide):
  *
- *   ltc:whop_refund:<pay_id>:<refund_id>  a succeeded refund of a top-up payment; result "<amount>",
+ *   ltc:whop_refund:<pay_id>:<refund_id>  a succeeded refund of a top-up payment; result "<amount>:<currency>",
  *                                          prefixed "full:" when it completed a refund of the whole payment
+ *                                          (notes written before 2026-11-25 carry no ":<currency>")
+ *   ltc:whop_payment:<pay_id>             a top-up payment's total as credited: "<total>:<currency>", for a
+ *                                          later refund that does not state the payment's total
  *   ltc:whop_dispute:<pay_id>             a lost (or prevented) dispute of a top-up not credited yet
  *   ltc:whop_cancel:<mem_id>              a replaced membership whose period-end cancel has not reached
  *                                          Whop yet (runWhopPendingCancels retries it daily)
@@ -549,7 +579,7 @@ export const REPLACED_MEMBERSHIP_CANCEL_TIMEOUT_MS = 2_500;
  * names the account where it is known, so the 90-day cleanup and account deletion remove notes like
  * any other row. A note is read by its key, or by a key range on the primary key.
  */
-const NOTE = { refund: 'whop_refund', dispute: 'whop_dispute', cancel: 'whop_cancel', checkout: 'whop_checkout' } as const;
+const NOTE = { refund: 'whop_refund', payment: 'whop_payment', dispute: 'whop_dispute', cancel: 'whop_cancel', checkout: 'whop_checkout' } as const;
 type NoteKind = (typeof NOTE)[keyof typeof NOTE];
 
 interface NoteRow {
@@ -581,6 +611,31 @@ const readNote = (db: D1Database, id: string): Promise<NoteRow | null> =>
 /** The notes whose key starts with `prefix` (which ends in ":"): a range on the primary key (";" follows ":"). */
 const notesUnder = (db: D1Database, prefix: string): Promise<NoteRow[]> =>
   all<NoteRow>(db, 'SELECT event_id, user_id, result FROM webhook_events WHERE event_id > ?1 AND event_id < ?2 ORDER BY event_id', prefix, `${prefix.slice(0, -1)};`);
+
+interface RefundNote {
+  event_id: string;
+  /** Refunded, in major units of `currency`; null when the note cannot be read. */
+  amount: number | null;
+  /** Null for a note written before refund notes named their currency. */
+  currency: string | null;
+  /** The refund completed a refund of the whole payment. */
+  full: boolean;
+}
+
+const refundNoteValue = (whole: boolean, amount: number, currency: string | null): string => `${whole ? 'full:' : ''}${amount}${currency ? `:${currency}` : ''}`;
+
+/** The succeeded refunds noted for a payment. */
+async function refundNotes(db: D1Database, paymentId: string): Promise<RefundNote[]> {
+  return (await notesUnder(db, `${noteId(NOTE.refund, paymentId)}:`)).map(({ event_id, result }) => {
+    const value = result ?? '';
+    const match = /^(full:)?(-?\d+(?:\.\d+)?)(?::([a-z_]{1,16}))?$/.exec(value);
+    return { event_id, full: value.startsWith('full:'), amount: match ? Number(match[2]) : null, currency: match?.[3] ?? null };
+  });
+}
+
+/** What `notes` add up to in `currency`; a note without a currency counts in any (as it did when it was written). */
+const refundedIn = (notes: readonly RefundNote[], currency: string | null): number =>
+  notes.filter((note) => currency === null || note.currency === null || note.currency === currency).reduce((sum, note) => sum + (note.amount ?? 0), 0);
 
 /* ------------------------------------------------------------------ */
 /* Finding the account                                                 */
@@ -625,7 +680,9 @@ async function adoptWhopBuyer(db: D1Database, whopUserId: string | null, userId:
  *      purchase made on Whop's own store page, say): the account whose email is the
  *      buyer's. Metadata that is ours but does not verify (another deployment's, or
  *      forged) rules this out. A match found this way never replaces a plan in force,
- *      because only path 1 can authorise a replacement.
+ *      because only path 1 can authorise a replacement. At 2026-11-25 only a payment
+ *      names the buyer's email (customer_email), a membership never does: so a store
+ *      purchase reaches its plan through the payment (applyMembershipOfPayment).
  * With `adopt` (every event but payment.failed: a failed attempt proves nothing about who
  * pays) the Whop user id is then stored on the account when adoptWhopBuyer allows it.
  */
@@ -660,22 +717,42 @@ async function resolveUser(
 /* Payments                                                            */
 /* ------------------------------------------------------------------ */
 
-/** A refund (or several adding up to the whole payment) or a lost dispute of this payment came before it. */
-async function stoppedBeforeCredit(db: D1Database, paymentId: string, total: number | null): Promise<boolean> {
+/**
+ * A refund (or several adding up to the whole payment) or a lost dispute of this payment came before it.
+ * Refunds are added up in one currency at a time and compared with a total in that currency: the
+ * payment's `total` (at 2026-11-25 in the settlement currency) for refunds in its currency or noted
+ * without one, else its `presentment_total` (the currency the buyer saw) for refunds in that one. A
+ * refund in neither currency counts only when it was noted as a whole refund ("full:"), and is logged.
+ */
+async function stoppedBeforeCredit(db: D1Database, paymentId: string, data: Json): Promise<boolean> {
   if (await readNote(db, noteId(NOTE.dispute, paymentId))) return true;
-  const refunds = await notesUnder(db, `${noteId(NOTE.refund, paymentId)}:`);
-  if (refunds.some((note) => note.result?.startsWith('full:'))) return true;
-  const refunded = refunds.reduce((sum, note) => sum + (readWhopMoney(note.result?.replace(/^full:/, '')) ?? 0), 0);
-  return total !== null && refunds.length > 0 && refunded >= total - 0.005;
+  const refunds = await refundNotes(db, paymentId);
+  if (refunds.length === 0) return false;
+  if (refunds.some((note) => note.full)) return true;
+  const total = readWhopMoney(data.total);
+  const currency = moneyCurrencyOf(data.total, data.currency);
+  const presented = readWhopMoney(data.presentment_total);
+  const presentedCurrency = moneyCurrencyOf(data.presentment_total, undefined);
+  if (total !== null && refundedIn(refunds, currency) >= total - 0.005) return true;
+  if (presented !== null && presentedCurrency !== null && presentedCurrency !== currency) {
+    if (refunds.filter((note) => note.currency === presentedCurrency).reduce((sum, note) => sum + (note.amount ?? 0), 0) >= presented - 0.005) return true;
+  }
+  const strays = refunds.filter((note) => currency !== null && note.currency !== null && note.currency !== currency && note.currency !== presentedCurrency);
+  if (strays.length > 0) {
+    console.error(`whop: refunds of ${paymentId} in ${strays.map((note) => note.currency).join(', ')} match neither the payment's currency (${currency ?? 'none'}) nor the one presented (${presentedCurrency ?? 'none'}), so they are not counted against its total`);
+  }
+  return false;
 }
 
 /**
  * payment.succeeded. A top-up is credited here, and only here, with the payment id as
  * its idempotency key, on every plan (top-ups need no subscription). Whop does not deliver
  * in order, so a refund or a lost dispute of this payment may have come first: the top-up is
- * then recorded already stopped (refunded_at set), never usable. A plan payment changes
- * nothing (memberships drive the plan) but records the account, and the first payment of a
- * subscription bought through our checkout closes its link (closePaidCheckoutLink).
+ * then recorded already stopped (refunded_at set), never usable. The top-up's total is noted
+ * (ltc:whop_payment) for a later refund that does not state it. A plan payment records the
+ * account; the first payment of a subscription bought through our checkout closes its link
+ * (closePaidCheckoutLink), and one found any other way applies its membership when the account
+ * does not hold it yet (applyMembershipOfPayment). Otherwise memberships drive the plan.
  */
 async function applyPaymentSucceeded(env: Env, db: D1Database, data: Json, now: number): Promise<ApplyResult> {
   const variantId = readWhopVariantId(data);
@@ -688,13 +765,64 @@ async function applyPaymentSucceeded(env: Env, db: D1Database, data: Json, now: 
   const resolved = await resolveUser(env, db, data, paymentMembershipIdOf(data), variantId);
   if (!resolved) return { result: 'ignored:no_user' };
   const userId = resolved.user.id;
-  if (!topupPaymentId) return { result: await closePaidCheckoutLink(env, data, resolved), userId };
+  if (!topupPaymentId) {
+    const result = await closePaidCheckoutLink(env, data, resolved);
+    return (await applyMembershipOfPayment(env, db, data, variantId, resolved, now)) ?? { result, userId };
+  }
 
+  // Noted before the credit, so a delivery that fails after it notes it again on Whop's retry.
+  const total = readWhopMoney(data.total);
+  const currency = moneyCurrencyOf(data.total, data.currency);
+  if (total !== null && currency !== null) await writeNote(db, NOTE.payment, noteId(NOTE.payment, topupPaymentId), `${total}:${currency}`, userId, now);
   const credit = { userId, transactionId: topupPaymentId, images: topupUnits(data, variantId) * TOPUP.images, now };
-  if (await stoppedBeforeCredit(db, topupPaymentId, readWhopMoney(data.total))) {
+  if (await stoppedBeforeCredit(db, topupPaymentId, data)) {
     return { result: (await creditRefundedTopup(db, credit)) ? 'ignored:refunded_before_credit' : 'ignored:already_credited', userId };
   }
   return { result: (await creditTopup(db, credit)) ? 'ok' : 'ignored:already_credited', userId };
+}
+
+/**
+ * A Starter or Pro payment found without our metadata (a purchase on Whop's store page, found in
+ * production by the buyer's email, or by a stored Whop user) whose membership the account does
+ * not hold yet. At 2026-11-25 a membership names its buyer only by user_id, never by email, and
+ * Whop does not deliver in order, so its membership events may have come first and found nobody
+ * (ignored:no_user, which Whop does not retry), or may find nobody after this payment (when the
+ * account already holds another billing customer, adoptWhopBuyer stores no Whop user). So, as
+ * Whop's guide says ("read the current state from the API"), the membership is read
+ * (GET /memberships/{id}) and applied to the account this payment found, under the same rules as a
+ * membership event (applyMembershipTo): found this way it can start a plan but never replace one in
+ * force. Once applied, the account holds the membership id, and its later events find it.
+ *
+ * Null when there is nothing to read (our checkout's payment, a renewal of the membership the account
+ * holds, a payment with no membership id). A read that fails throws, so the delivery answers 500 and
+ * Whop retries it; without WHOP_API_KEY nothing can be read, which is logged instead.
+ */
+async function applyMembershipOfPayment(
+  env: Env,
+  db: D1Database,
+  data: Json,
+  variantId: string,
+  resolved: ResolvedUser,
+  now: number,
+): Promise<ApplyResult | null> {
+  const membershipId = paymentMembershipIdOf(data);
+  if (resolved.via === 'metadata' || !membershipId?.startsWith('mem_') || resolved.user.paddle_subscription_id === membershipId) return null;
+  const userId = resolved.user.id;
+  let membership: Json;
+  try {
+    membership = await readWhopMembership(env, membershipId, REPLACED_MEMBERSHIP_CANCEL_TIMEOUT_MS);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.code !== 'not_configured') throw error;
+    console.error(`whop: payment ${asString(data.id) ?? 'unknown'} of ${userId} belongs to ${membershipId}, which cannot be read without WHOP_API_KEY; its plan waits for a membership event`);
+    return { result: 'ok:subscription_payment:membership_unread', userId };
+  }
+  const fields = readMembership(env, membership, null);
+  if ('result' in fields || fields.membershipId !== membershipId || fields.variantId !== variantId || whopUserIdOf(membership) !== whopUserIdOf(data)) {
+    console.error(`whop: ${membershipId}, read for payment ${asString(data.id) ?? 'unknown'} of ${userId}, is not that payment's membership of ${variantId} (or cannot be read), so it is not applied`);
+    return { result: 'ok:subscription_payment:membership_mismatch', userId };
+  }
+  const outcome = await applyMembershipTo(env, db, membership, fields, resolved, now);
+  return outcome.result === 'ok' ? { result: 'ok:subscription_payment:membership_applied', userId } : outcome;
 }
 
 /**
@@ -702,11 +830,15 @@ async function applyPaymentSucceeded(env: Env, db: D1Database, data: Json, now: 
  * metadata, so the configuration is one the dashboard created, never a link the owner made in
  * Whop) deletes that checkout configuration, so a paid link cannot be paid a second time: a second
  * membership next to the first would be ignored as another subscription once the money is taken.
- * Renewals (billing_reason subscription_cycle) are left alone. Best effort, never fails the delivery.
+ * Renewals are left alone: billing_reason subscription_cycle, or subscription_update (Whop records
+ * some renewals that way), or a charge made off_session (checkout_surface: "off_session for a
+ * subscription renewal"), none of which is a payment through a checkout link. Best effort, never
+ * fails the delivery.
  */
 async function closePaidCheckoutLink(env: Env, data: Json, resolved: ResolvedUser): Promise<string> {
   const configurationId = asString(data.checkout_configuration_id);
-  if (!configurationId?.startsWith('ch_') || resolved.via !== 'metadata' || data.billing_reason === 'subscription_cycle') return 'ok:subscription_payment';
+  const renewal = data.billing_reason === 'subscription_cycle' || data.billing_reason === 'subscription_update' || data.checkout_surface === 'off_session';
+  if (!configurationId?.startsWith('ch_') || resolved.via !== 'metadata' || renewal) return 'ok:subscription_payment';
   try {
     await deleteWhopCheckoutConfiguration(env, configurationId, REPLACED_MEMBERSHIP_CANCEL_TIMEOUT_MS);
     return 'ok:subscription_payment';
@@ -766,19 +898,40 @@ async function cancelReplacedMembership(env: Env, db: D1Database, userId: string
  *   - a late event of a membership the account has since replaced never brings it back.
  */
 async function applyMembership(env: Env, db: D1Database, event: WhopEvent, now: number): Promise<ApplyResult> {
-  const { data } = event;
+  const fields = readMembership(env, event.data, event.timestamp);
+  if ('result' in fields) return fields;
+  const resolved = await resolveUser(env, db, event.data, fields.membershipId, fields.variantId);
+  if (!resolved) return { result: 'ignored:no_user' };
+  return applyMembershipTo(env, db, event.data, fields, resolved, now);
+}
+
+/** What a membership (an event's `data`, or GET /memberships/{id}) says, as applyMembershipTo needs it. */
+interface MembershipFields {
+  membershipId: string;
+  status: string;
+  variantId: string;
+  item: PaidPlanId;
+  /** The membership's updated_at, else the envelope time: the ordering time. */
+  orderTime: number;
+}
+
+/** The membership's fields, or the result for one that is not a Starter/Pro membership or cannot be read. */
+function readMembership(env: Env, data: Json, envelopeTime: string | null): MembershipFields | ApplyResult {
   const variantId = readWhopVariantId(data);
   const item = whopItemForPlanId(env, variantId);
   if (item === 'topup') return { result: 'ignored:topup_membership' };
-  if (!item) return { result: 'ignored:unknown_plan' };
+  if (!item || !variantId) return { result: 'ignored:unknown_plan' };
   const membershipId = asString(data.id);
   const status = asString(data.status);
   // Without a time the ordering guard cannot place the event, so it is not applied.
-  const orderTime = parseWhopTime(data.updated_at) ?? parseWhopTime(event.timestamp);
+  const orderTime = parseWhopTime(data.updated_at) ?? parseWhopTime(envelopeTime);
   if (!membershipId || !status || orderTime === null) return { result: 'ignored:malformed' };
+  return { membershipId, status, variantId, item, orderTime };
+}
 
-  const resolved = await resolveUser(env, db, data, membershipId, variantId);
-  if (!resolved) return { result: 'ignored:no_user' };
+/** Applies a membership to the account it was found for (`resolved`), under the rules above. */
+async function applyMembershipTo(env: Env, db: D1Database, data: Json, fields: MembershipFields, resolved: ResolvedUser, now: number): Promise<ApplyResult> {
+  const { membershipId, status, variantId, item, orderTime } = fields;
   const { user } = resolved;
   const ok = (result = 'ok'): ApplyResult => ({ result, userId: user.id });
   const ignored = (reason: string): ApplyResult => ({ result: `ignored:${reason}`, userId: user.id });
@@ -841,22 +994,29 @@ function topupOfPayment(db: D1Database, paymentId: string | null): Promise<Pick<
   return first<Pick<TopupRow, 'user_id'>>(db, 'SELECT user_id FROM topups WHERE paddle_transaction_id = ?1', paymentId);
 }
 
-/** What the other succeeded refunds noted for a payment add up to (major units). */
-async function refundedEarlier(db: D1Database, paymentId: string, refundNote: string): Promise<number> {
-  const notes = await notesUnder(db, `${noteId(NOTE.refund, paymentId)}:`);
-  return notes.filter((note) => note.event_id !== refundNote).reduce((sum, note) => sum + (readWhopMoney(note.result?.replace(/^full:/, '')) ?? 0), 0);
+/** The total a credited top-up payment was noted with (ltc:whop_payment), when it is in `currency`. */
+async function creditedTotal(db: D1Database, paymentId: string, currency: string | null): Promise<number | null> {
+  const match = /^(\d+(?:\.\d+)?):([a-z_]{1,16})$/.exec((await readNote(db, noteId(NOTE.payment, paymentId)))?.result ?? '');
+  return match && currency !== null && match[2] === currency ? Number(match[1]) : null;
 }
 
 /**
- * refund.created / refund.updated (always the legacy refund shape). Only succeeded refunds
- * that add up to the whole top-up payment stop the top-up: one full refund, or several partial
- * ones (Whop allows refunding a payment several times up to its full amount), each refund counted
- * once by its id however many events report it. Less than the whole leaves the top-up alone,
- * since the customer still paid for the images. Whop can refund on its own (dispute alerts,
- * fraud), so a refund may arrive without anyone here asking for it, and, Whop not delivering in
- * order, before the payment.succeeded of a top-up: that refund is recognised by the plan of the
- * payment it carries and noted, so the top-up is credited already stopped (applyPaymentSucceeded).
- * Plan refunds reach the plan as membership events.
+ * refund.created / refund.updated: the legacy refund shape (RefundLegacy), which refund events still
+ * carry at 2026-11-25, inside the pinned envelope. Only succeeded refunds that add up to the whole top-up
+ * payment stop the top-up: one full refund, or several partial ones (Whop allows refunding a payment
+ * several times up to its full amount), each refund counted once by its id however many events
+ * report it. Less than the whole leaves the top-up alone, since the customer still paid for the
+ * images. Whop can refund on its own (dispute alerts, fraud), so a refund may arrive without anyone
+ * here asking for it, and, Whop not delivering in order, before the payment.succeeded of a top-up:
+ * that refund is recognised by the plan of the payment it carries and noted, so the top-up is
+ * credited already stopped (applyPaymentSucceeded). Plan refunds reach the plan as membership events.
+ *
+ * Every succeeded refund of a top-up is noted with its amount and currency (both required), so later
+ * refunds and the payment can count it. Whether it completes the whole is decided against the refund's
+ * own payment.total, which RefundLegacy allows to be null (its 2026-11-25 example has null); then
+ * against the total noted when the top-up was credited, in the refund's currency; and with neither (a
+ * refund before its payment) the payment decides when it arrives (ok:refund_noted). A credited top-up
+ * whose total cannot be had is left alone and logged (ignored:refund_total_unknown).
  */
 async function applyRefund(env: Env, db: D1Database, data: Json, now: number): Promise<ApplyResult> {
   if (data.status !== 'succeeded') return { result: `ignored:refund_${statusSlug(data.status)}` };
@@ -864,17 +1024,26 @@ async function applyRefund(env: Env, db: D1Database, data: Json, now: number): P
   const paymentId = asString(payment?.id) ?? asString(data.payment_id);
   if (!paymentId) return { result: 'ignored:not_topup' };
   const topup = await topupOfPayment(db, paymentId);
-  // Without a payment object a refund can neither be told a top-up's nor be sized.
+  // Without a payment object a refund can be told a top-up's only by the top-up it names.
   if (!topup && whopItemForPlanId(env, variantOf(payment)) !== 'topup') return { result: 'ignored:not_topup' };
   const userId = topup?.user_id;
 
   const amount = readWhopMoney(data.amount);
-  const total = readWhopMoney(payment?.total);
-  if (amount === null || total === null) return { result: 'ignored:refund_amount_unknown', userId };
+  // A stated total that is not a number cannot be read; a missing or null one is looked up instead.
+  const stated = payment?.total ?? null;
+  const statedTotal = readWhopMoney(stated);
+  if (amount === null || (stated !== null && statedTotal === null)) return { result: 'ignored:refund_amount_unknown', userId };
+  const currency = currencyOf(data.currency);
+  const total = statedTotal ?? (topup ? await creditedTotal(db, paymentId, currency) : null);
   const refundNote = noteId(NOTE.refund, paymentId, asString(data.id) ?? 'unknown');
-  const whole = amount + (await refundedEarlier(db, paymentId, refundNote)) >= total - 0.005;
-  await writeNote(db, NOTE.refund, refundNote, `${whole ? 'full:' : ''}${amount}`, userId ?? null, now);
-  if (!topup) return { result: whole ? 'ok:refunded_before_credit' : 'ignored:partial_refund' };
+  const others = (await refundNotes(db, paymentId)).filter((note) => note.event_id !== refundNote);
+  const whole = total !== null && amount + refundedIn(others, currency) >= total - 0.005;
+  await writeNote(db, NOTE.refund, refundNote, refundNoteValue(whole, amount, currency), userId ?? null, now);
+  if (!topup) return { result: whole ? 'ok:refunded_before_credit' : total === null ? 'ok:refund_noted' : 'ignored:partial_refund' };
+  if (total === null) {
+    console.error(`whop: refund ${asString(data.id) ?? 'unknown'} of top-up payment ${paymentId} (${amount} ${currency ?? 'in no currency'}) states no payment total, and none was noted in that currency, so the top-up is left alone; if the whole payment was refunded, set topups.refunded_at by hand`);
+    return { result: 'ignored:refund_total_unknown', userId };
+  }
   if (!whole) return { result: 'ignored:partial_refund', userId };
   const refunded = await markTopupRefunded(db, paymentId, now);
   return { result: refunded ? 'ok' : 'ignored:already_refunded', userId };
@@ -1040,11 +1209,13 @@ export async function runWhopPendingCancels(env: Env, now: number): Promise<Whop
 /* ------------------------------------------------------------------ */
 
 /**
- * Sent on every call. A listed version (developer/api/versioning): the field names
- * read here are those of this version. Without the header Whop answers in the API
- * key's own pin, or in the shapes from before versioning.
+ * Sent as Api-Version-Date on every call: a listed version (developer/api/versioning), whose
+ * request and response shapes are the ones read here; an explicit header takes precedence over
+ * the API key's own pin. It is also the api_version_date the Whop webhook is pinned to (the
+ * dashboard's "API version"; scripts/setup-whop.md section 3), so REST answers and deliveries
+ * share one shape: the webhook, this constant and the fixtures (tests/fixtures/whop) change together.
  */
-export const WHOP_API_VERSION_DATE = '2026-11-13-1';
+export const WHOP_API_VERSION_DATE = '2026-11-25';
 
 export const WHOP_CHECKOUT_TIMEOUT_MS = 10_000;
 export const WHOP_MEMBERSHIP_TIMEOUT_MS = 5_000;
@@ -1116,8 +1287,10 @@ export interface WhopCheckoutConfiguration {
  * the page Whop sends the buyer back to. A configuration is reusable: create a
  * fresh one per click. mode is "payment" (charge now). account_id is
  * WHOP_COMPANY_ID, left out when that is empty. Errors as whopRequest, with the
- * message "The billing provider could not start the checkout. Try again in a moment.";
- * a 401 or 403 from Whop means the key lacks checkout_configuration:create.
+ * message "The billing provider could not start the checkout. Try again in a moment.".
+ * At 2026-11-25 the reference lists 200, 401 ("missing or invalid authentication") and
+ * 409: a 401 means the API key is missing or invalid; a key without
+ * checkout_configuration:create would be refused too (a 403, which the reference does not list).
  */
 export async function createWhopCheckoutConfiguration(
   env: Env,
@@ -1158,7 +1331,7 @@ export interface WhopMembership {
  * billing portal falls back to the buyer's orders page).
  */
 export async function retrieveWhopMembership(env: Env, membershipId: string, timeoutMs: number = WHOP_MEMBERSHIP_TIMEOUT_MS): Promise<WhopMembership> {
-  const { data } = await whopRequest(env, 'GET', `/memberships/${encodeURIComponent(membershipId)}`, null, { timeoutMs, message: REQUEST_FAILED });
+  const data = await readWhopMembership(env, membershipId, timeoutMs);
   return {
     id: asString(data.id) ?? membershipId,
     status: asString(data.status),
@@ -1168,12 +1341,17 @@ export async function retrieveWhopMembership(env: Env, membershipId: string, tim
   };
 }
 
+/** GET /memberships/{id} (permission member:basic:read): the Membership as Whop answers it. Errors as whopRequest. */
+async function readWhopMembership(env: Env, membershipId: string, timeoutMs: number): Promise<Json> {
+  return (await whopRequest(env, 'GET', `/memberships/${encodeURIComponent(membershipId)}`, null, { timeoutMs, message: REQUEST_FAILED })).data;
+}
+
 /**
  * Deletes a checkout configuration (DELETE /checkout_configurations/{id}), so that its checkout
- * link can no longer be paid ("Deletes a checkout configuration so its checkout URL can no longer
- * be used", Whop SDK 2.8.1; the permission is checkout_configuration:delete in that SDK's list).
- * A 404 means it is gone already and counts as done; any 2xx is done whatever its body. Other
- * errors as whopRequest.
+ * link can no longer be paid. Whop's API reference at 2026-11-25: "Deletes a checkout configuration
+ * so its checkout URL can no longer be used", permission checkout_configuration:delete, answering
+ * 200 { id, deleted: true }, 401, or 404 when it does not exist. A 404 means it is gone already and
+ * counts as done; any 2xx is done whatever its body. Other errors as whopRequest.
  */
 export async function deleteWhopCheckoutConfiguration(env: Env, configurationId: string, timeoutMs: number): Promise<void> {
   try {

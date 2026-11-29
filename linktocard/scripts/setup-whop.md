@@ -10,11 +10,15 @@ business id and the plan ids) are in `wrangler.toml`. The API key and the webhoo
 `npx wrangler secret put` only, typed into Ahmad's own terminal, never into a chat or a file.
 
 **Where the facts come from.** Whop's own pages, read on 2026-11-29: the developer docs
-(docs.whop.com: `developer/guides/webhooks`, `developer/quickstart`, `developer/guides/sandbox`, and
-the API reference pages "Create a checkout configuration", "Retrieve membership" and "Cancel
-membership"), the help centre ("Sales Tax and VAT", "VAT and GST Registration Details") and the seller
-terms (whop.com/seller-terms, "Last Updated July 14th 2026"). Nobody opened the Whop dashboard while
-this was written: menu names are the ones those pages use and may read differently on screen.
+(docs.whop.com: `developer/guides/webhooks`, `developer/api/versioning`, `developer/quickstart`,
+`developer/guides/sandbox`, and the API reference pages "Create Webhook", "Create a checkout
+configuration", "Delete a checkout configuration", "Retrieve membership" and "Cancel membership"),
+Whop's OpenAPI spec for the dated API version 2026-11-25 (`api.whop.com/api/v1/openapi.json`), the
+help centre ("Sales Tax and VAT", "VAT and GST Registration Details") and the seller terms
+(whop.com/seller-terms, "Last Updated July 14th 2026"). Nobody opened the Whop dashboard while this
+was written: menu names are the ones those pages use and may read differently on screen. The one
+dashboard fact taken from Ahmad: the webhook form's **API version** offers dated versions only, and
+the webhook he registered in the live business is on `2026-11-25`.
 
 ## 0. Read first: staging charges real money
 
@@ -57,8 +61,12 @@ there first, then in Whop. A changed plan id is a change of `wrangler.toml` and 
 **Visibility.** Consider hiding the three plans from the business's public store page, so that every
 purchase starts on linktocard.com. A purchase made on the store page carries none of our checkout
 metadata. Production then finds the account only through Whop ids it already holds or, failing that,
-by the buyer's email address (which can never replace a plan already running); staging does not use
-the email, so a first purchase there is `ignored:no_user` in `webhook_events`. The pages read do not say whether a hidden plan can still be bought through a
+by the buyer's email address on the payment (which can never replace a plan already running). At
+API version 2026-11-25 only the payment names that email, a membership never does, so for such a
+Starter or Pro purchase the payment reads its membership from Whop (`GET /memberships/{id}`) and
+starts the plan, whichever of the events arrives first (`webhook_events.result`
+`ok:subscription_payment:membership_applied`). Staging does not use the email, so a first purchase
+there is `ignored:no_user` in `webhook_events`. The pages read do not say whether a hidden plan can still be bought through a
 checkout the API creates, so after hiding them start one checkout from the staging pricing page and
 check that it opens.
 
@@ -111,8 +119,14 @@ Dashboard > **Developer** > **Create webhook**:
   trailing slash: the route answers only its exact path, and Whop does not follow redirects (a
   redirect counts as a failed delivery). Production, later: `https://linktocard.com/api/webhooks/whop`
   on the bare domain, never `www.` (that host answers every request with a redirect).
-- **API version:** `v1`, the Standard Webhooks format the Worker verifies. Whop's older `v2` and `v5`
-  formats are not signed that way, and Whop stops sending them at the end of 6 December 2026.
+- **API version:** `2026-11-25`. The dashboard offers dated versions only; in Whop's Webhooks API
+  this is the webhook's `api_version_date`, "the dated API version (Api-Version-Date) to pin this
+  webhook's payloads to". Pick exactly `2026-11-25`, the date the Worker sends as `Api-Version-Date`
+  on every API call (`WHOP_API_VERSION_DATE` in `src/billing/whop.ts`), even when a newer date is
+  offered: the Worker reads the payloads of that version. `v1` is not a choice here: it is the
+  Standard Webhooks envelope every new webhook gets (and the `/api/v1` of Whop's API address), the
+  format the Worker verifies; Whop's older `v2` and `v5` formats are not signed that way, and Whop
+  stops sending them at the end of 6 December 2026.
 - **Events**, exactly these eight. The list mirrors `WHOP_RECOMMENDED_EVENTS` in
   `src/billing/whop.ts`; change both together.
 
@@ -122,14 +136,28 @@ Dashboard > **Developer** > **Create webhook**:
 | `payment.failed` | Noted only. A failed renewal reaches the account through `membership.updated`: `past_due` while Whop retries the charge, then by default canceled. |
 | `membership.activated` | Starts Starter or Pro with its period (it also fires on renewals). |
 | `membership.updated` | Follows the membership's status: the plan stays while it is `active`, `trialing` or `past_due` (also when set to end with its period, which is recorded), and the account returns to Free when it is `canceled` or `expired`. |
-| `refund.created`, `refund.updated` | Succeeded refunds of a top-up that add up to the whole payment remove its images: one full refund, or several partial ones (each refund counted once). Less than the whole changes nothing. A refund that arrives before its payment (Whop does not deliver in order) is noted, and the top-up is then recorded already refunded. |
+| `refund.created`, `refund.updated` | Succeeded refunds of a top-up that add up to the whole payment remove its images: one full refund, or several partial ones (each refund counted once). Less than the whole changes nothing. A refund that arrives before its payment (Whop does not deliver in order) is noted, and the top-up is then recorded already refunded. A refund whose embedded payment states no total (Whop's refund object allows `null`) is measured against the total the top-up was credited with. |
 | `dispute.created`, `dispute.updated` | A dispute on a top-up that ends `lost` (or `prevented`, which settles like lost) removes its images, also when it arrives before the payment. |
 
 `membership.deactivated` and `membership.cancel_at_period_end_changed` are not needed: Whop
 supersedes them with `membership.updated`, and the Worker handles them anyway if they arrive. Any
-other event answers 200 `ignored:unhandled`. A webhook made in the dashboard has no version pin and
-keeps the payload shape it started with; the Worker reads both the older and the current shapes, so
-there is nothing to choose.
+other event answers 200 `ignored:unhandled`.
+
+**The version pin.** The webhook's API version sets the shape of every delivery ("the dated API
+version that sets the shape of `data` and of the envelope itself", Whop's webhooks guide). At
+`2026-11-25` a payment names its buyer as a user summary plus `customer_email`, a membership names
+its buyer only by `user_id` (no email), and refunds keep Whop's legacy refund object inside the dated
+envelope; the test fixtures (`tests/fixtures/whop`) are that version's examples. The webhook's pin,
+`WHOP_API_VERSION_DATE` and the fixtures change together, never one alone. The Worker still reads the
+older shapes as a fallback, but a delivery on another version, or on none, is logged as a warning
+(`api_version_date <seen>, expected 2026-11-25` in `npx wrangler tail --env staging`), so check:
+
+- the webhook's **API version** in the dashboard reads `2026-11-25`; through the API, `GET
+  /api/v1/webhooks/{id}` answers `"api_version": "v1"` and `"api_version_date": "2026-11-25"` (`null`
+  means unpinned). A webhook made through the API takes `"api_version_date": "2026-11-25"` in `POST
+  /api/v1/webhooks`, and an existing one is re-pinned with `PATCH /api/v1/webhooks/{id}`
+  `{"api_version_date": "2026-11-25"}`. Those calls need `developer:manage_webhook`: use a separate,
+  short-lived key or the dashboard, never the Worker's key (section 5).
 
 **Secret.** After creating the webhook, copy its signing secret from the **Secret** column of the
 table: the whole `ws_...` string, prefix included, as Whop shows it. Then:
@@ -181,9 +209,9 @@ not a role such as Admin, with exactly these four:
 | Permission | Why the Worker needs it |
 | --- | --- |
 | `checkout_configuration:create` | Every click on a plan or top-up button creates a checkout configuration (`POST /checkout_configurations`) with the signed-in account's id in its metadata; the buyer is then sent to its `purchase_url`. Without it every checkout fails with "The billing provider could not start the checkout. Try again in a moment." |
-| `member:basic:read` | "Manage subscription" reads the buyer's membership (`GET /memberships/{id}`). |
+| `member:basic:read` | "Manage subscription" reads the buyer's membership (`GET /memberships/{id}`), and so does the webhook for a Starter or Pro payment of a store-page purchase (section 1). It also lets Whop fill a payment's `membership_id`. |
 | `member:manage` | Whop fills a membership's `manage_url` (the buyer's own billing page) only for the buyer or for a caller with `member:manage`. It also allows the cancel that ends a Starter membership at the end of its period when that account buys Pro (`POST /memberships/{id}/cancel` accepts `membership:cancel` or `member:manage`; `membership:cancel` alone would cover only the cancel). Without it, "Manage subscription" opens the buyer's Orders page on Whop instead, and an upgraded account's Starter membership keeps renewing: `webhook_events.result` says `ok:replaced:cancel_failed:<mem_id>`, the daily retry fails too, and `SUPPORT_EMAIL` gets a daily email naming the membership until you cancel it by hand. |
-| `checkout_configuration:delete` | Each account keeps one open plan checkout link: a new Starter or Pro link deletes the one made before it, and the first payment of a plan deletes its own link (`DELETE /checkout_configurations/{id}`), so an abandoned or paid link cannot be paid (again) while another plan runs. The name is the one in the permission list of Whop's SDK 2.8.1; the saved API pages do not show this endpoint, so check the name when you create the key. Without it old links stay payable (each failed deletion is logged, and a paid one is noted `ok:subscription_payment:link_kept`). |
+| `checkout_configuration:delete` | Each account keeps one open plan checkout link: a new Starter or Pro link deletes the one made before it, and the first payment of a plan deletes its own link (`DELETE /checkout_configurations/{id}`), so an abandoned or paid link cannot be paid (again) while another plan runs. Whop's API reference at 2026-11-25 names this permission for `DELETE /checkout_configurations/{id}` ("Deletes a checkout configuration so its checkout URL can no longer be used"), which answers 200 `{"id": ..., "deleted": true}`, or 404 when the link is gone already (the Worker counts that as done). Without it old links stay payable (each failed deletion is logged, and a paid one is noted `ok:subscription_payment:link_kept`). |
 
 Do **not** grant:
 
@@ -192,18 +220,22 @@ Do **not** grant:
 - The Admin or Owner role, or anything else. `checkout_configuration:basic:read` is not needed either:
   it only adds the metadata to Whop's answer, which the Worker does not read.
 
-**If the first checkout fails with 403:** Whop's year-old MCP package (`@whop/mcp` 0.0.17, December
-2025) lists `plan:create`, `access_pass:create`, `access_pass:update` and
-`checkout_configuration:basic:read` as also required to create a checkout configuration. Newer SDKs
-list no permissions for that call, and the Worker passes an existing plan id, so they should not be
-needed. If the Worker log shows `whop checkout (…) failed` with `"whop_status":403`, add
-those four to the key and try again.
+**If the first checkout fails:** Whop's API reference at 2026-11-25 names only
+`checkout_configuration:create` for `POST /checkout_configurations` and lists 401 ("missing or
+invalid authentication") and 409 as its errors. A `whop checkout (…) failed` line with
+`"whop_status":401` in the Worker log means the key is missing, mistyped or revoked: put it again.
+With `"whop_status":403` the key was refused: check that it has `checkout_configuration:create`. Only
+Whop's year-old MCP package (`@whop/mcp` 0.0.17, December 2025, older than the current reference)
+also lists `plan:create`, `access_pass:create`, `access_pass:update` and
+`checkout_configuration:basic:read` for that call; add those four only if a 403 persists with
+`checkout_configuration:create` granted.
 
 **IP allowlist:** leave it empty. Cloudflare Workers have no fixed outgoing addresses, so any list
 would block the Worker sooner or later.
 
-The Worker sends `Api-Version-Date: 2026-11-13-1` on every call, so the key's own version setting
-does not matter. Copy the key straight into:
+The Worker sends `Api-Version-Date: 2026-11-25` on every call, the version the webhook is pinned to
+(section 3), so the key's own version setting does not matter (an explicit header always takes
+precedence over the key's pin). Copy the key straight into:
 
 ```sh
 npx wrangler secret put WHOP_API_KEY --env staging
@@ -223,7 +255,8 @@ secrets, and no real money. Its dashboard is https://sandbox.whop.com, its API
    account).
 2. Make the same three plans there: Starter $9 a month, Pro $29 a month, the top-up $8 one-time.
    Write down the business id (`biz_...`) and the three plan ids (`plan_...`).
-3. A webhook for the staging URL with the same eight events (section 3), and an API key at
+3. A webhook for the staging URL with the same eight events and the same API version, `2026-11-25`
+   (section 3), and an API key at
    https://sandbox.whop.com/dashboard/developer with the same four permissions (section 5).
 4. In `wrangler.toml`, `[env.staging.vars]`, change these five lines and nothing else:
 

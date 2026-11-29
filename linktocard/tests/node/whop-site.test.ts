@@ -45,6 +45,8 @@ import {
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-29T12:00:00Z');
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
+/** The Api-Version-Date every Whop call sends, read from the source (src/billing/whop.ts needs the Workers types). */
+const WHOP_API_VERSION_DATE = /^export const WHOP_API_VERSION_DATE = '([^']+)';$/m.exec(read('src/billing/whop.ts'))?.[1];
 const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
 const temp = mkdtempSync(join(tmpdir(), 'ltc-whop-site-'));
 afterAll(() => rmSync(temp, { recursive: true, force: true }));
@@ -391,6 +393,42 @@ describe("the owner's Whop checklists say what the site and the code need", () =
     expect(tax).toBeLessThan(secret);
     expect(secret).toBeLessThan(test);
     expect(test).toBeLessThan(key);
+  });
+
+  it('the webhook is pinned to the API version the Worker reads (2026-11-25), on staging and at go-live, with how to check it', () => {
+    const flat = (doc: string): string => doc.replace(/\s+/g, ' ');
+    expect(WHOP_API_VERSION_DATE).toBe('2026-11-25');
+    const webhook = flat(section(setup, /^## 3\. /m));
+    expect(webhook).toContain(`- **API version:** \`${WHOP_API_VERSION_DATE}\`. The dashboard offers dated versions only`);
+    expect(webhook).toContain(`"the dated API version (Api-Version-Date) to pin this webhook's payloads to"`);
+    expect(webhook).not.toContain('**API version:** `v1`');
+    expect(webhook).not.toMatch(/no version pin|nothing to choose/);
+    expect(webhook).toContain(`"api_version_date": "${WHOP_API_VERSION_DATE}"`);
+    expect(webhook).toContain('`developer:manage_webhook`');
+    const step2 = row(golive, '| 2. Webhook |');
+    expect(step2).toContain(`API version \`${WHOP_API_VERSION_DATE}\``);
+    expect(step2).not.toContain('API version `v1`');
+    expect(step2).toContain(`"api_version_date": "${WHOP_API_VERSION_DATE}"`);
+    expect(step2.indexOf('API version `2026-11-25`')).toBeLessThan(step2.indexOf('npx wrangler secret put WHOP_WEBHOOK_SECRET --env production'));
+    expect(flat(setup)).toContain(`The Worker sends \`Api-Version-Date: ${WHOP_API_VERSION_DATE}\` on every call`);
+    for (const doc of [setup, golive]) expect(doc).not.toContain('2026-11-13');
+    const readme = flat(read('README.md'));
+    expect(readme).toContain(`its \`api_version_date\` is \`${WHOP_API_VERSION_DATE}\``);
+    expect(readme).not.toContain('keeps the shape it started with');
+    expect(flat(read('tests/fixtures/whop/README.md'))).toContain(`registered on the dated API version \`${WHOP_API_VERSION_DATE}\``);
+  });
+
+  it('a store purchase in production is said to reach its plan through the payment, as the code does at 2026-11-25', () => {
+    expect(section(setup, /^## 1\. /m).replace(/\s+/g, ' ')).toContain('the payment reads its membership from Whop (`GET /memberships/{id}`)');
+    expect(read('README.md').replace(/\s+/g, ' ')).toContain('reads its membership from Whop (`GET /memberships/{id}`)');
+  });
+
+  it("the checkout-link permissions cite Whop's API reference at 2026-11-25, not an SDK's list", () => {
+    const remove = row(setup, '| `checkout_configuration:delete` |');
+    expect(remove).toContain("Whop's API reference at 2026-11-25 names this permission for `DELETE /checkout_configurations/{id}`");
+    expect(setup).not.toContain('the saved API pages do not show this endpoint');
+    expect(setup).not.toContain("permission list of Whop's SDK 2.8.1");
+    expect(setup.replace(/\s+/g, ' ')).toContain("Whop's API reference at 2026-11-25 names only `checkout_configuration:create` for `POST /checkout_configurations`");
   });
 
   it('the API key has the permission that closes old checkout links, here and at go-live', () => {

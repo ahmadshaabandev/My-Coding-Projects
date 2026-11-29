@@ -523,7 +523,7 @@ dashboardRouter.post('/billing/checkout', requireSameOrigin, requireSession, asy
   const redirectUrl = `${c.env.APP_URL.replace(/\/+$/, '')}/dashboard?checkout=whop&item=${item}`;
   const configuration = await createWhopCheckoutConfiguration(c.env, { variantId: config.plans[item], metadata, redirectUrl }).catch(
     (error: unknown) => {
-      // For the operator (a 401 or 403 means the API key lacks checkout_configuration:create).
+      // For the operator: a 401 means the API key is missing or invalid; a 403, a refusal (a key without checkout_configuration:create).
       // The error carries Whop's status only: never the key, never Whop's answer.
       if (error instanceof ApiError) console.error(`whop checkout (${item}) for ${user.id} failed: ${error.message} ${JSON.stringify(error.details ?? {})}`);
       throw error;

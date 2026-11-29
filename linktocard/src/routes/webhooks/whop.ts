@@ -12,6 +12,9 @@
  *   500  processing failed - Whop retries and the event is applied then
  *   503  no signing secret configured - Whop retries
  *
+ * The webhook is pinned to api_version_date WHOP_API_VERSION_DATE (2026-11-25); a delivery
+ * on another version, or on none, is applied all the same and logged with console.warn.
+ *
  * The route answers whatever BILLING_PROVIDER says: a configured secret means
  * "accept Whop events", so Whop subscribers keep syncing after a switch back to
  * Paddle. Mounted before every router that reads a body or asks for a session or
@@ -21,7 +24,15 @@
  * way no matter what error handler the app it is mounted on has.
  */
 import { Hono } from 'hono';
-import { applyWhopEvent, parseWhopEvent, parseWhopTime, verifyWhopSignature, whopWebhookSecrets, type WhopEvent } from '../../billing/whop';
+import {
+  WHOP_API_VERSION_DATE,
+  applyWhopEvent,
+  parseWhopEvent,
+  parseWhopTime,
+  verifyWhopSignature,
+  whopWebhookSecrets,
+  type WhopEvent,
+} from '../../billing/whop';
 import { first, run } from '../../db/client';
 import { ApiError, errorResponse, type ErrorCode } from '../../lib/errors';
 import { readBodyBytes } from '../../lib/http';
@@ -90,6 +101,14 @@ whopWebhookRouter.post('/whop', async (c) => {
   const db = c.env.DB;
   try {
     if (!(await claimEvent(db, eventId, event, now))) return c.json({ ok: true, duplicate: true });
+    // The webhook is pinned to the version the Worker reads (WHOP_API_VERSION_DATE). Another version, or
+    // none (an unpinned webhook gets the legacy shapes), is still applied through the fallback readers,
+    // never refused (a non-2xx is retried and can disable the webhook), but the operator is told.
+    if (event.apiVersionDate !== WHOP_API_VERSION_DATE) {
+      console.warn(
+        `whop webhook ${eventId} (${event.type}): api_version_date ${event.apiVersionDate ?? 'none'}, expected ${WHOP_API_VERSION_DATE}; set the webhook's API version to ${WHOP_API_VERSION_DATE} in the Whop dashboard (scripts/setup-whop.md section 3)`,
+      );
+    }
     const outcome = await applyWhopEvent(c.env, db, event, now);
     await run(
       db,

@@ -215,7 +215,8 @@ npm run smoke       # the whole product over HTTP against a real `wrangler dev`
 - `tests/node/*.test.ts` run in Node: the site build, docs, signing examples in three
   languages, the Paddle catalog instructions, and the dependency guard (`npm run test:node`).
 - Whop billing: `tests/whop-webhook.test.ts` (signatures with Whop's documented scheme and a test
-  vector, idempotency, every event, both payload shapes from `tests/fixtures/whop/`) and
+  vector, idempotency, every event in the 2026-11-25 shape the pinned webhook delivers, and the main
+  paths in the older shapes, from `tests/fixtures/whop/`) and
   `tests/whop-checkout.test.ts` (`/api/billing/checkout`, `/api/config`, `/api/me`, the portal and
   change-plan with Whop's API mocked) in `workerd`; in Node, `tests/node/whop-site.test.ts` (the
   `whop` site feature in each build, and `BILLING_PROVIDER` of each environment matching its build).
@@ -463,7 +464,8 @@ able to switch back. Staging only until Ahmad says "Whop approved, go live"
   What the Whop integration must remember beyond one delivery is kept, for the same reason, as
   `webhook_events` rows whose `event_id` starts with `ltc:` (`event_type` `ltc.<kind>`, `processed_at`
   set; the 90-day cleanup and account deletion remove them like any row): `ltc:whop_refund:<pay_id>:<refund_id>`
-  (a succeeded refund of a top-up and its amount), `ltc:whop_dispute:<pay_id>` (a lost dispute of a
+  (a succeeded refund of a top-up, its amount and currency), `ltc:whop_payment:<pay_id>` (a credited
+  top-up's total and currency, for a refund that does not state it), `ltc:whop_dispute:<pay_id>` (a lost dispute of a
   top-up not credited yet), `ltc:whop_cancel:<mem_id>` (a replaced membership whose period-end cancel
   failed) and `ltc:whop_checkout:<user id>` (the account's open plan checkout link). Leave them out of
   a look at deliveries with `WHERE event_id NOT LIKE 'ltc:%'`.
@@ -492,20 +494,34 @@ able to switch back. Staging only until Ahmad says "Whop approved, go live"
 - **Webhook** (`POST /api/webhooks/whop`, `src/routes/webhooks/whop.ts`): Standard Webhooks
   signatures over the exact body with the `ws_...` secret, at most 5 minutes off, idempotent by
   `webhook-id`, 2xx fast; every verified delivery is a `webhook_events` row with its result (`ok`,
-  `ignored:<reason>`, `error:<message>` while Whop retries). It reads both of Whop's payload shapes,
-  because a webhook made in the dashboard keeps the shape it started with. A top-up payment credits
+  `ignored:<reason>`, `error:<message>` while Whop retries). The webhook is pinned to Whop's dated
+  API version: its `api_version_date` is `2026-11-25`, the same as the `Api-Version-Date` the Worker
+  sends on every API call (`WHOP_API_VERSION_DATE`), and the fixtures in `tests/fixtures/whop` are
+  that version's examples (payments name the buyer as a user summary plus `customer_email`,
+  memberships only by `user_id`, refunds keep Whop's legacy refund object inside the dated envelope).
+  The older shapes (no pin, or an earlier one) are still read as a fallback only, and a delivery on
+  another version, or on none, is logged as a warning (scripts/setup-whop.md section 3). A top-up payment credits
   1,000 images per top-up; membership events set Starter or Pro, a period-end cancellation, or Free;
   succeeded refunds that add up to the whole top-up payment (one full refund, or several partial ones,
   each refund counted once by its id) or a lost (or `prevented`) dispute remove its images. Whop does
   not deliver in order: a refund or dispute of a top-up that arrives before its `payment.succeeded`
-  is noted (`ok:refunded_before_credit`, `ok:disputed_before_credit`), and the payment then records
-  the top-up already refunded (`ignored:refunded_before_credit`). Subscription refunds reach the
-  account through the membership events. The legacy membership status `canceling` is stored as
-  `active` with `cancel_at`, so Paddle's webhook and the dashboard count it in force too.
+  is noted (`ok:refunded_before_credit`, `ok:disputed_before_credit`, or `ok:refund_noted` when the
+  refund states no payment total), and the payment then records the top-up already refunded
+  (`ignored:refunded_before_credit`); refunds are added up in their own currency only. A refund whose
+  payment total is `null` (Whop's refund object allows it) is measured against the total noted when
+  the top-up was credited, else left alone and logged (`ignored:refund_total_unknown`). Subscription
+  refunds reach the account through the membership events. The legacy membership status `canceling`
+  (never sent at 2026-11-25; read as a fallback) is stored as `active` with `cancel_at`, so Paddle's
+  webhook and the dashboard count it in force too.
 - **Which account.** Signed metadata first, then the stored membership id, then the stored Whop user
   id. Only in production, and only for an event with no checkout metadata at all (a purchase from
   Whop's own store page), the buyer's email address: that can start a plan or credit a top-up, never
-  replace a plan that is running. The buyer's Whop user id is stored on the account only when the
+  replace a plan that is running. At 2026-11-25 only a payment names that email, a membership never
+  does, so a Starter or Pro payment found that way (or by the stored Whop user) reads its membership
+  from Whop (`GET /memberships/{id}`) and applies it to the account when the account does not hold it
+  yet (`ok:subscription_payment:membership_applied`; a failed read answers 500, so Whop retries the
+  payment): the plan starts whichever event arrives first, and the membership's later events find
+  the account by the membership id. The buyer's Whop user id is stored on the account only when the
   event's buyer email is the account's (the checkout prefills it), and never from `payment.failed`:
   someone else paying (or failing to pay) an account's checkout link binds nothing, so their own later
   store purchases are never this account's.
@@ -530,9 +546,10 @@ able to switch back. Staging only until Ahmad says "Whop approved, go live"
   (setup-whop.md section 2), so the site promises no more than that. The site never says that Whop
   is a reseller, handles refunds or remits tax.
 - **Not verified against Whop:** no checkout, webhook or API call has run against Whop. The payload
-  shapes of the current payment, refund and dispute events come from the types of Whop's SDK, not
-  from a captured delivery (`tests/fixtures/whop/README.md`); the sandbox Orders page
-  (`https://sandbox.whop.com/@me/settings/orders/`) is an assumption.
+  shapes of the eight events come from Whop's OpenAPI spec at 2026-11-25 (`webhooks.<event>`: the
+  Payment, Membership and Dispute objects of that version, and the legacy refund object, which refund
+  events still carry at that version), not from a captured delivery (`tests/fixtures/whop/README.md`); the
+  sandbox Orders page (`https://sandbox.whop.com/@me/settings/orders/`) is an assumption.
 
 ## PDF documents
 
@@ -901,6 +918,20 @@ it if it is wrong.
   facts on the one-app preview pages beyond the sources their code comments cite.
 
 ## Changelog
+
+- **2026-11-29: Whop API version 2026-11-25.** The Whop webhook is registered on the dated API
+  version `2026-11-25`, and the Worker now sends `Api-Version-Date: 2026-11-25` on every Whop API
+  call (was `2026-11-13-1`). Checked against Whop's OpenAPI spec of that version: the fixtures of the
+  eight events are its examples; the webhook reads what it delivers and keeps the older shapes as a
+  fallback, logging a delivery on another version. Changed with it: a Starter or Pro payment from
+  Whop's store page (production, matched by email) reads its membership from Whop and starts the plan,
+  because a 2026-11-25 membership names no email (before, the plan never started when the
+  membership's events came first, or when the account already held a billing customer id); a refund
+  whose payment total is `null` is measured against the total noted when the top-up was credited
+  (before, it was ignored), and refunds before a payment are added up in their own currency;
+  renewals recorded as `subscription_update` or charged off-session no longer try to close a checkout
+  link. `scripts/setup-whop.md` and `GO-LIVE-WHOP.md` now say to pick API version `2026-11-25` for the
+  webhook and how to check it. No migration, no new dependency, no new permission, Paddle unchanged.
 
 - **2026-11-29: Whop billing behind a provider switch** (owner's build request: "Staging only";
   on staging as Worker version `12fe79ed`, checkout closed until the Whop secrets are set). `BILLING_PROVIDER` per environment (`"whop"` in the staging configuration, `"paddle"`
