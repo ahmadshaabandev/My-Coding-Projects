@@ -21,9 +21,14 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
   Whop secrets were set on production at 23:34:58 and 23:34:59 UTC, before the deploy.
   `npm run check:deploy -- https://linktocard.com --checkout open` passed right after it (billing
   provider whop, checkout open, Whop environment production, the unsigned webhook POST answered 401
-  "Invalid Whop signature.", the Whop sentence on `/terms`). **Not yet shown:** that the webhook
-  secret's value matches Whop's (Whop's test event, GO-LIVE-WHOP check 4) and a real purchase (check
-  5); no Whop purchase has been made anywhere yet. The way back is version
+  "Invalid Whop signature.", the Whop sentence on `/terms`). GO-LIVE-WHOP check 4 passed: Whop's test
+  `payment.succeeded` to the production webhook at 23:46:25 UTC answered 200
+  `{"ok":true,"result":"ignored:unknown_plan"}`, so the secret's value matches Whop's (one
+  `webhook_events` row, no `error:` row). **Not shown:** that the webhook delivers on API version
+  `2026-11-25` (no `wrangler tail` ran during the test event and Workers Logs are off; the Whop
+  dashboard shows the webhook's version), and a real purchase: Ahmad's decision of 2026-11-29 is to
+  skip check 5 for now ("the first real customer will be the test"), so no Whop purchase has been made
+  anywhere yet and the first one is a customer's. The way back is version
   `66f92e43-af32-40b0-b977-cb1c894711f9` (the code before go-live, with both Whop secrets), which has
   no Whop webhook route: GO-LIVE-WHOP "If something is wrong". Production first went live on
   2026-11-23 (`www` redirects to the bare domain); zone settings still to change by hand are in
@@ -35,9 +40,10 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
 - **Staging runs on Cloudflare** at https://linktocard-staging.names-on-base.workers.dev. Until
   2026-11-29 it sold through the Paddle sandbox; it now runs the same Whop code as production
   (version `eb6e1397-0e7a-4477-afc6-1f0142d6a3d6`, commit `6dbce86`, `check:deploy --checkout open`
-  passed). Its Whop webhook and API key in the live business were to be removed by the owner's
-  assistant before production's were created (GO-LIVE-WHOP step 3); removing the staging Worker's
-  `WHOP_API_KEY` secret is the step left, after which staging says "Coming soon". Measured there: CPU
+  passed). GO-LIVE-WHOP step 3 is done: staging's webhook and API key are deleted in the live Whop
+  business and its `WHOP_API_KEY` Worker secret is removed (2026-11-29), so staging's `/api/config`
+  says `"checkout_open": false` and its plan buttons say "Coming soon"; `WHOP_WEBHOOK_SECRET` stays.
+  Measured there: CPU
   time median 4 ms, 90th percentile 376 ms, maximum 636 ms per request.
 - **Whop billing** (owner's build request of 2026-11-29; Whop API version `2026-11-25`). One setting
   per environment, `BILLING_PROVIDER`, picks where new checkouts go: `"whop"` on staging and
@@ -940,9 +946,12 @@ it if it is wrong.
   (was `66f92e43-af32-40b0-b977-cb1c894711f9`, the earlier code with both Whop secrets, set at 23:34:58
   and 23:34:59 UTC; before them `07d4ff54-7e2d-41a6-a037-00114058a34a`). Staging got the same commit
   first (`eb6e1397-0e7a-4477-afc6-1f0142d6a3d6`). `check:deploy --checkout open` passed on both.
-  Waiting on Ahmad: Whop's test event to the production webhook (GO-LIVE-WHOP check 4), a real
-  purchase and refunds (check 5), the `webhook_events` review (check 6), and removing staging's
-  `WHOP_API_KEY` Worker secret (step 3). Paddle unchanged; `AI_ENABLED` unchanged (`"false"`).
+  Then, by Ahmad the same evening: staging's webhook and API key deleted in Whop and its
+  `WHOP_API_KEY` Worker secret removed (step 3; staging `checkout_open` false); Whop's test
+  `payment.succeeded` to the production webhook answered 200 `ignored:unknown_plan` at 23:46:25 UTC
+  (check 4); the real purchase of check 5 skipped for now, his decision ("the first real customer will
+  be the test"); the new privacy sentence approved ("keep the new wording"). Paddle unchanged;
+  `AI_ENABLED` unchanged (`"false"`).
 
 - **2026-11-29: Whop go-live decisions, recorded before the production deploy** (owner's words: "Whop
   approved, go live"; GO-LIVE-WHOP.md "Before you start"). Ahmad's written answers in the Claude Code
@@ -962,7 +971,8 @@ it if it is wrong.
     after Ahmad's staging review: privacy section 2 no longer says payment details "never" reach us,
     because Whop's 2026-11-25 payment notifications include the card type, last four digits, expiry and
     billing address. It now says we never receive the full card number and do not store those details:
-    no code reads them, and `webhook_events` keeps no payload. `AI_ENABLED` is unchanged (`"false"`).
+    no code reads them, and `webhook_events` keeps no payload. Ahmad approved it the same day ("keep
+    the new wording"). `AI_ENABLED` is unchanged (`"false"`).
 
 - **2026-11-29: Whop API version 2026-11-25.** The Whop webhook is registered on the dated API
   version `2026-11-25`, and the Worker now sends `Api-Version-Date: 2026-11-25` on every Whop API

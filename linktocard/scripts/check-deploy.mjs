@@ -15,7 +15,7 @@
 // refused, nothing is recorded), 503 that it is missing, so a purchase would not reach the account.
 // With checkout open only 401 passes. GET /api/config may be up to 5 minutes old: run it again
 // before reading a checkout failure as real. The Worker's version id is not visible from outside:
-// it is the "Current Version ID" of the deploy, or the top row of `npx wrangler deployments list`.
+// it is the "Current Version ID" of the deploy, or `npx wrangler deployments status` (the last entry of `deployments list`).
 // Optional, for the full check (values from the dashboard of a test account):
 //   LTC_API_KEY=ltc_...                 POST /v1/images, caching and /v1/usage (4 images counted)
 //   LTC_SITE_ID=s_... LTC_SITE_SECRET=ltcs_...   a signed URL, its cache, 304 and a forged signature

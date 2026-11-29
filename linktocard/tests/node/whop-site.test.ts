@@ -514,7 +514,7 @@ describe("the owner's Whop checklists say what the site and the code need", () =
     expect(list).toBeGreaterThan(0);
     expect(step4).toContain('if either Whop name is missing, do not deploy');
     expect(list).toBeLessThan(step4.lastIndexOf('`npm run deploy:production`'));
-    expect(step4).toContain('write down the `Current Version ID` it prints (also the top row of `npx wrangler deployments list --env production`)');
+    expect(step4).toContain('write down the `Current Version ID` it prints (also shown by `npx wrangler deployments status --env production`, and the last entry of `npx wrangler deployments list --env production`, which lists oldest first)');
     // The Worker agrees: without the webhook secret its checkout stays closed (tests/whop-checkout.test.ts).
     expect(read('src/billing/whop.ts')).toContain('if (whopWebhookSecrets(env).length === 0) return null;');
   });
