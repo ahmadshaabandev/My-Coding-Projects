@@ -192,6 +192,13 @@ Do **not** grant:
 - The Admin or Owner role, or anything else. `checkout_configuration:basic:read` is not needed either:
   it only adds the metadata to Whop's answer, which the Worker does not read.
 
+**If the first checkout fails with 403:** Whop's year-old MCP package (`@whop/mcp` 0.0.17, December
+2025) lists `plan:create`, `access_pass:create`, `access_pass:update` and
+`checkout_configuration:basic:read` as also required to create a checkout configuration. Newer SDKs
+list no permissions for that call, and the Worker passes an existing plan id, so they should not be
+needed. If the Worker log shows `whop checkout (…) failed` with `"whop_status":403`, add
+those four to the key and try again.
+
 **IP allowlist:** leave it empty. Cloudflare Workers have no fixed outgoing addresses, so any list
 would block the Worker sooner or later.
 

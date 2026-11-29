@@ -49,13 +49,28 @@ function init() {
     if (soon) soon.hidden = false;
   };
 
+  // One checkout link at a time: a double click would ask for two, and the server deletes an
+  // account's older plan link (one open plan link per account) while the browser may still be on its
+  // way to it. A refusal or failure frees the button at once; after the move to whop.com it frees
+  // itself after a few seconds, so a visitor who comes Back can start again.
+  const WHOP_START_GAP_MS = 5000;
+  let whopStartedAt = -Infinity;
+
   // A Whop checkout: the snapshot first, as for Paddle, then the server's checkout link on whop.com.
   async function startWhop(item, me) {
-    rememberCheckout(checkoutSnapshot(item, me));
-    const outcome = await startWhopCheckout(item);
-    if (outcome.type === 'navigate' || outcome.type === 'redirect') return location.assign(outcome.url);
-    if (outcome.type === 'closed') return comingSoon();
-    show(outcome.message);
+    if (Date.now() - whopStartedAt < WHOP_START_GAP_MS) return;
+    whopStartedAt = Date.now();
+    try {
+      rememberCheckout(checkoutSnapshot(item, me));
+      const outcome = await startWhopCheckout(item);
+      if (outcome.type === 'navigate' || outcome.type === 'redirect') return location.assign(outcome.url);
+      whopStartedAt = -Infinity;
+      if (outcome.type === 'closed') return comingSoon();
+      show(outcome.message);
+    } catch (failure) {
+      whopStartedAt = -Infinity;
+      throw failure;
+    }
   }
   // /feature:whop
 

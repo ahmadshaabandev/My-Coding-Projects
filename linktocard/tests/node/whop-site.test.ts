@@ -951,6 +951,41 @@ describe('pricing.js on a Whop deployment', () => {
     expect(refused.nodes['#checkout-notice']!.textContent).toBe('You are already on the Pro plan.');
   });
 
+  it('a double click asks for one checkout link, not two; after a refusal the button works again at once', async () => {
+    const free = member('free', null);
+    const twice = fakeBrowser(
+      {
+        'GET /api/config': () => jsonResponse(200, whopConfig),
+        'GET /api/me': () => jsonResponse(200, meOf(free, 0)),
+        'POST /api/billing/checkout': () => jsonResponse(200, { url: PURCHASE_URL, item: 'starter' }),
+      },
+      '',
+    );
+    await runPricing(() => twice.requests.length > 0);
+    await Promise.all([...twice.click('starter'), ...twice.click('starter')]);
+    await vi.waitFor(() => expect(twice.assign.mock.calls).toEqual([[PURCHASE_URL]]));
+    expect(twice.requests.filter(([url]) => url === '/api/billing/checkout')).toHaveLength(1);
+    vi.unstubAllGlobals();
+    vi.resetModules();
+
+    let answer = jsonResponse(409, { error: { code: 'conflict', message: 'Try again in a moment.' } });
+    const retry = fakeBrowser(
+      {
+        'GET /api/config': () => jsonResponse(200, whopConfig),
+        'GET /api/me': () => jsonResponse(200, meOf(free, 0)),
+        'POST /api/billing/checkout': () => answer,
+      },
+      '',
+    );
+    await runPricing(() => retry.requests.length > 0);
+    await Promise.all(retry.click('pro'));
+    await vi.waitFor(() => expect(retry.nodes['#checkout-notice']?.hidden).toBe(false));
+    answer = jsonResponse(200, { url: PURCHASE_URL, item: 'pro' });
+    await Promise.all(retry.click('pro'));
+    await vi.waitFor(() => expect(retry.assign.mock.calls).toEqual([[PURCHASE_URL]]));
+    expect(retry.requests.filter(([url]) => url === '/api/billing/checkout')).toHaveLength(2);
+  });
+
   it('shows the server\'s reason for a refusal, and the Coming soon state when checkout turns out to be closed', async () => {
     const pro = member('pro', 'whop');
     const refused = fakeBrowser(
