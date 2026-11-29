@@ -2,20 +2,38 @@
 // Post-deploy check against a live deployment (staging or production).
 //
 //   npm run check:deploy -- https://linktocard-staging.<subdomain>.workers.dev
+//   npm run check:deploy -- https://linktocard.com --checkout open
 //
 // Without credentials it checks the public site, the headers and the playground
 // renderer (5 real renders, which are not counted against any account). The seller sentence on
 // /terms is the one of the billing provider the deployment reports in GET /api/config
 // (billing.provider: "whop" on a deployment that sells through Whop, Paddle otherwise).
+// It prints whether checkout is open (billing.checkout_open), and `--checkout open` or
+// `--checkout closed` makes that a check. On a Whop deployment it also checks that GET /api/config
+// carries no Paddle settings and its `whop` block exactly while checkout is open, and sends one
+// unsigned POST to /api/webhooks/whop: 401 means WHOP_WEBHOOK_SECRET is set (the delivery is
+// refused, nothing is recorded), 503 that it is missing, so a purchase would not reach the account.
+// With checkout open only 401 passes. GET /api/config may be up to 5 minutes old: run it again
+// before reading a checkout failure as real. The Worker's version id is not visible from outside:
+// it is the "Current Version ID" of the deploy, or the top row of `npx wrangler deployments list`.
 // Optional, for the full check (values from the dashboard of a test account):
 //   LTC_API_KEY=ltc_...                 POST /v1/images, caching and /v1/usage (4 images counted)
 //   LTC_SITE_ID=s_... LTC_SITE_SECRET=ltcs_...   a signed URL, its cache, 304 and a forged signature
 // Nothing secret is printed. Exits non-zero on the first run with any failure.
 import { createHmac } from 'node:crypto'
 
-const base = (process.argv[2] ?? '').replace(/\/+$/, '')
-if (!/^https?:\/\//.test(base)) {
-  console.error('usage: npm run check:deploy -- <base-url>')
+const USAGE = 'usage: npm run check:deploy -- <base-url> [--checkout open|closed]'
+const positional = []
+let expectCheckout = null
+for (let i = 2; i < process.argv.length; i++) {
+  const arg = process.argv[i]
+  if (arg === '--checkout') expectCheckout = process.argv[++i] ?? ''
+  else if (arg.startsWith('--checkout=')) expectCheckout = arg.slice('--checkout='.length)
+  else positional.push(arg)
+}
+const base = (positional[0] ?? '').replace(/\/+$/, '')
+if (!/^https?:\/\//.test(base) || positional.length > 1 || (expectCheckout !== null && !['open', 'closed'].includes(expectCheckout))) {
+  console.error(USAGE)
   process.exit(2)
 }
 const apiKey = process.env.LTC_API_KEY
@@ -50,6 +68,31 @@ try {
 check('GET /api/config -> 200 JSON', configAnswer.response.status === 200 && config !== null, `${configAnswer.response.status}`)
 const provider = config?.billing?.provider === 'whop' ? 'whop' : 'paddle'
 console.log(`billing provider: ${provider}`)
+const checkoutOpen = config?.billing?.checkout_open === true
+console.log(`checkout: ${checkoutOpen ? 'open' : 'closed'}`)
+if (expectCheckout !== null) check(`checkout is ${expectCheckout} (billing.checkout_open)`, checkoutOpen === (expectCheckout === 'open'), JSON.stringify(config?.billing ?? null))
+
+// 0b. A Whop deployment: Whop's settings and no Paddle ones, and a webhook that can grant what checkout sells.
+if (provider === 'whop') {
+  check('/api/config has no Paddle settings', config?.paddle === null, JSON.stringify(config?.paddle ?? null).slice(0, 80))
+  check(
+    `/api/config ${checkoutOpen ? 'has' : 'has no'} whop block while checkout is ${checkoutOpen ? 'open' : 'closed'}`,
+    checkoutOpen ? typeof config?.whop?.environment === 'string' : config?.whop === null,
+    JSON.stringify(config?.whop ?? null),
+  )
+  if (checkoutOpen) console.log(`whop environment: ${config?.whop?.environment}`)
+  // Unsigned on purpose: the Worker refuses it before reading anything, and records nothing.
+  const hook = await get('/api/webhooks/whop', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })
+  const hookText = hook.body.toString()
+  const secretSet = hook.response.status === 401 && hookText.includes('Invalid Whop signature.')
+  const missing = hook.response.status === 503 && hookText.includes('Whop webhooks are not configured.')
+  console.log(`whop webhook: ${secretSet ? 'secret set' : missing ? 'NOT configured (WHOP_WEBHOOK_SECRET missing)' : `unexpected answer ${hook.response.status}`}`)
+  if (checkoutOpen) {
+    check('POST /api/webhooks/whop unsigned -> 401 "Invalid Whop signature." (the secret is set: purchases reach their accounts)', secretSet, `${hook.response.status} ${hookText.slice(0, 120)}`)
+  } else {
+    check('POST /api/webhooks/whop unsigned -> 401 (secret set) or 503 (not configured)', secretSet || missing, `${hook.response.status} ${hookText.slice(0, 120)}`)
+  }
+}
 
 // 1. Public pages: 200, no redirect, no cookie.
 const pages = ['/', '/pricing', '/terms', '/privacy', '/refund', '/contact', '/login', '/dashboard', '/docs', '/docs/quickstart',

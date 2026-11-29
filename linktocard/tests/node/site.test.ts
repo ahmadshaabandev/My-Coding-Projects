@@ -565,7 +565,7 @@ describe('content pipeline', () => {
   it('renders legal pages in a narrow column with "Last updated" and highlighted placeholders', () => {
     const html = pageHtml(render(), 'notice.html');
     expect(html).toContain('<main class="container page page-legal">');
-    expect(html).toContain('<p class="eyebrow">Last updated <time datetime="2026-11-29">29 November 2026</time></p>');
+    expect(html).toContain('<p class="eyebrow">Last updated <time datetime="2026-11-25">25 November 2026</time></p>');
     expect(html).toContain('Sold by Ahmad Shaaban, Nahr Street, Shehim, Chouf, Lebanon.');
     const unfilled = pageHtml(renderSite({ contentDir, env: { SITE_LEGAL_NAME: 'LEGAL_NAME', SITE_LEGAL_ADDRESS: 'LEGAL_ADDRESS' }, now: NOW }), 'notice.html');
     expect(unfilled).toContain('Sold by <mark class="placeholder">LEGAL_NAME</mark>, <mark class="placeholder">LEGAL_ADDRESS</mark>.');
@@ -602,7 +602,7 @@ describe('tokens', () => {
       'legal.name': 'Ahmad Shaaban',
       'legal.address': 'Nahr Street, Shehim, Chouf, Lebanon',
       'legal.locality': 'Shehim, Chouf, Lebanon',
-      'legal.updated': '29 November 2026',
+      'legal.updated': '25 November 2026',
       'legal.governingLaw': 'Lebanon',
       'plan.free.paddleName': '(no Paddle product)',
       'plan.starter.price': formatUsd(PLANS.starter.priceUsd),

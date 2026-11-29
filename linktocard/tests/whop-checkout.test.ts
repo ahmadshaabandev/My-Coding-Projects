@@ -365,7 +365,15 @@ describe('POST /api/billing/checkout', () => {
       expect(response.status).toBe(409);
       expect(await errorOf(response)).toMatchObject({ code: 'conflict', message: "Checkout on this site opens in Paddle's overlay, not here." });
     }
-    for (const closed of [{ CHECKOUT_ENABLED: 'false' }, { WHOP_API_KEY: '' }, { WHOP_API_KEY: undefined }, { WHOP_PLAN_TOPUP: '' }, { WHOP_PLAN_PRO: ' ' }]) {
+    for (const closed of [
+      { CHECKOUT_ENABLED: 'false' },
+      { WHOP_API_KEY: '' },
+      { WHOP_API_KEY: undefined },
+      { WHOP_WEBHOOK_SECRET: '' },
+      { WHOP_WEBHOOK_SECRET: undefined },
+      { WHOP_PLAN_TOPUP: '' },
+      { WHOP_PLAN_PRO: ' ' },
+    ]) {
       const response = await checkout(account, { item: 'starter' }, { ...WHOP, ...closed });
       expect(response.status, JSON.stringify(closed)).toBe(503);
       expect(await errorOf(response)).toMatchObject({ code: 'not_configured', message: 'Checkout is not open yet.' });
@@ -583,6 +591,30 @@ describe('GET /api/config', () => {
     expect(closed).toMatchObject({ paddle: null, whop: null, billing: { provider: 'whop', checkout_open: false } });
     const noKey = await json<Record<string, unknown>>(await call('/api/config', {}, { ...WHOP, WHOP_API_KEY: '' }));
     expect(noKey).toMatchObject({ paddle: null, whop: null, billing: { provider: 'whop', checkout_open: false } });
+    const noSecret = await json<Record<string, unknown>>(await call('/api/config', {}, { ...WHOP, WHOP_WEBHOOK_SECRET: '' }));
+    expect(noSecret).toMatchObject({ paddle: null, whop: null, billing: { provider: 'whop', checkout_open: false } });
+  });
+
+  it('keeps the checkout closed with the API key but no webhook secret, which would charge buyers and grant nothing', async () => {
+    // The webhook of such a Worker answers 503 to every delivery, signed or not: nothing bought could reach the account.
+    const keyOnly: Env = { ...WHOP, WHOP_WEBHOOK_SECRET: undefined };
+    const delivery = await call('/api/webhooks/whop', { method: 'POST', body: '{}' }, keyOnly);
+    expect(delivery.status).toBe(503);
+    expect(await errorOf(delivery)).toMatchObject({ code: 'not_configured', message: 'Whop webhooks are not configured.' });
+    const calls = mockApis(configurationAnswer());
+    const config = await json<Record<string, unknown>>(await call('/api/config', {}, keyOnly));
+    expect(config).toMatchObject({ paddle: null, whop: null, billing: { provider: 'whop', checkout_open: false } });
+    const account = await signedIn();
+    for (const item of ['starter', 'pro', 'topup']) {
+      const response = await checkout(account, { item }, keyOnly);
+      expect(response.status, item).toBe(503);
+      expect(await errorOf(response)).toMatchObject({ code: 'not_configured', message: 'Checkout is not open yet.' });
+    }
+    // Whop is never asked for a checkout link.
+    expect(calls).toEqual([]);
+    // With the secret as well, the same account gets its link.
+    expect((await checkout(account, { item: 'topup' }, WHOP)).status).toBe(200);
+    expect(calls).toHaveLength(1);
   });
 
   it('on a Paddle deployment: the Paddle settings as before, whop null even with every Whop value set', async () => {

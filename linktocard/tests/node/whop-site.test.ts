@@ -98,6 +98,9 @@ const UPGRADE_NOTICE =
   "Pro starts today at $29 a month. We set your Starter membership to end at the end of its current period, so it won't renew; if a Starter renewal is charged anyway, we cancel it and refund that renewal. The unused part of the Starter period isn't refunded automatically: ask us if you want it back.";
 const REFUND_RETURN = 'We decide refund requests under this policy. When we approve one, Whop returns the money to your original payment method; Whop says this typically takes 3–5 business days.';
 const PADDLE_MOR = 'Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our orders.';
+/** Privacy section 2: what of the payment reaches us (Whop's payment notifications) and what we keep of it (nothing). */
+const PAYMENT_DETAILS =
+  "We never receive your full card number. Whop's payment notifications to us can include some payment details, such as the card type, its last four digits and expiry date, and the billing address you gave Whop; we do not store them. Your payment details are held by Whop and the payment processors it uses.";
 
 /** What Whop is not (spec §0 F11): none of it may be said of Whop anywhere. */
 const UNTRUE_OF_WHOP: readonly RegExp[] = [
@@ -239,12 +242,35 @@ describe('the staging site names Whop, in words that are true of Whop', () => {
     expect(mainOf(page(staging, 'terms.html'))).toContain('<a href="https://whop.com/buyer-terms/">Whop&#39;s buyer terms</a>');
   });
 
+  it('privacy: no claim that payment details never reach us, as Whop\'s payment notifications carry some (2026-11-25)', () => {
+    // payment.succeeded at 2026-11-25 (the version the webhook is pinned to) names the card's brand, last four digits and
+    // expiry, and has billing_address, customer_phone and ip_address fields: the Worker receives them with every payment.
+    const payment = JSON.parse(read('tests/fixtures/whop/payment.succeeded.2026-11-25.json')) as { data: Record<string, unknown> & { payment_instrument: { card: Record<string, unknown> } } };
+    expect(payment.data.payment_instrument.card).toMatchObject({ brand: 'visa', last4: '4242' });
+    for (const field of ['exp_month', 'exp_year']) expect(payment.data.payment_instrument.card).toHaveProperty(field);
+    expect(payment.data).toHaveProperty('billing_address');
+    for (const site of [staging, production]) {
+      const privacy = text(mainOf(page(site, 'privacy.html')));
+      expect(privacy).toContain(PAYMENT_DETAILS);
+      expect(privacy).not.toContain('never to us');
+      expect(privacy).not.toMatch(/do not receive [^.]*payment details/);
+    }
+    // "We do not store them": no code reads those fields, and webhook_events keeps no payload.
+    for (const file of readdirSync(join(ROOT, 'src'), { recursive: true }).map(String).filter((name) => name.endsWith('.ts'))) {
+      expect(read(`src/${file}`), file).not.toMatch(/payment_instrument|last4|billing_address|customer_phone/);
+    }
+    const migrations = readdirSync(join(ROOT, 'src/db/migrations')).map((name) => read(`src/db/migrations/${name}`)).join('\n');
+    const webhookEvents = /CREATE TABLE(?: IF NOT EXISTS)? webhook_events \(([^;]*)\);/.exec(migrations)?.[1];
+    expect(webhookEvents).toBeDefined();
+    expect(webhookEvents).not.toMatch(/payload|body|raw/i);
+  });
+
   it('privacy: what Whop sends us and gets from us, its row among the outside companies, its cookies and where it works', () => {
     const privacy = text(mainOf(page(staging, 'privacy.html')));
     expect(privacy).toContain('Billing status: which plan you are on, whether a subscription is active, and identifiers Whop gives us for your Whop user, membership and payments Sent to us by Whop when you buy, renew, cancel or are refunded.');
     expect(privacy).toContain('When you start a checkout, we send Whop your account ID and the email address on your account, so that the payment can be matched to your account.');
     // Whop's buyer terms: its "Financial Partners" store payment credentials, and it uses third-party processors.
-    expect(privacy).toContain('We do not receive or store your card number or other payment details. Those go to Whop and the payment processors it uses, never to us.');
+    expect(privacy).toContain(PAYMENT_DETAILS);
     expect(privacy).not.toContain('Those go to Whop only');
     expect(privacy).toContain('To handle billing: matching payments processed by Whop to your account and plan.');
     expect(privacy).toContain(
@@ -307,13 +333,15 @@ describe('the staging site names Whop, in words that are true of Whop', () => {
     expect(text(mainOf(page(paddleProduction, 'docs/limits.html')))).not.toContain(WHOP_CHECKOUT_RATE_LIMIT_SCOPE);
   });
 
-  it('dates the three legal pages 29 November 2026 on staging and production, the day their Whop text went live', () => {
-    // legalUpdated (site/site.config.json) is the go-live day (GO-LIVE-WHOP.md step 4).
-    expect((JSON.parse(read('site/site.config.json')) as { legalUpdated: string }).legalUpdated).toBe('2026-11-29');
+  it('dates the three legal pages 29 November 2026 on staging and production, the day their Whop text went live, and nowhere else', () => {
+    // `updated.whop` dates the Whop wording (GO-LIVE-WHOP.md step 4); legalUpdated (site/site.config.json) is left
+    // as it was, so a build without "whop" (the default build, production's Paddle build) keeps its dates.
+    expect((JSON.parse(read('site/site.config.json')) as { legalUpdated: string }).legalUpdated).toBe('2026-11-25');
     for (const file of ['terms', 'privacy', 'refund']) {
       expect(read(`site/content/${file}.md`).split(/^---$/m)[1], file).toMatch(/^updated\.whop: 2026-11-29$/m);
       expect(text(mainOf(page(staging, `${file}.html`))), file).toContain('Last updated: 29 November 2026');
       expect(text(mainOf(page(production, `${file}.html`))), file).toContain('Last updated: 29 November 2026');
+      for (const site of [paddleProduction, plain]) expect(text(mainOf(page(site, `${file}.html`))), file).not.toContain('29 November 2026');
     }
   });
 });
@@ -371,7 +399,7 @@ describe('the production build sells through Whop (GO-LIVE-WHOP.md step 4), with
     expect(terms).toContain('the unused part of the current paid period will be refunded through Whop.');
     const privacy = text(mainOf(page(production, 'privacy.html')));
     expect(privacy).toContain('When you start a checkout, we send Whop your account ID and the email address on your account, so that the payment can be matched to your account.');
-    expect(privacy).toContain('We do not receive or store your card number or other payment details. Those go to Whop and the payment processors it uses, never to us.');
+    expect(privacy).toContain(PAYMENT_DETAILS);
     expect(privacy).toContain(
       "Whop Payments (payment processing) Your account ID and the email address on your account, sent when you start a checkout, and the details you enter at checkout, including payment details, handled under Whop's privacy policy.",
     );
@@ -467,6 +495,39 @@ describe("the owner's Whop checklists say what the site and the code need", () =
     expect(email).toContain('may be skipped only if Ahmad decides in writing');
     expect(golive.indexOf('| Email account holders')).toBeLessThan(golive.indexOf('## Switch on'));
     expect(golive).not.toContain('Email account holders first (Terms section 12, Privacy section 11)? Ask Ahmad');
+    // The effective day the email names is the date the Whop text carries (`updated.whop`), not legalUpdated.
+    expect(email).toContain('the effective day it names is the date of the Whop text: `updated.whop` in the front matter of the three legal pages');
+    expect(email).not.toContain("step 4's `legalUpdated`");
+  });
+
+  it('step 4 dates the legal pages with `updated.whop` and leaves legalUpdated, so only the Whop build changes date', () => {
+    const step4 = row(golive, '| 4. The change |');
+    expect(step4).toContain('their Whop text carries its own, `updated.whop: 2026-11-29` in their front matter');
+    expect(step4).toContain('`legalUpdated` in `site/site.config.json` stays as it is');
+    expect(step4).not.toContain('`legalUpdated` to that day');
+    for (const file of ['terms', 'privacy', 'refund']) expect(read(`site/content/${file}.md`).split(/^---$/m)[1], file).toMatch(/^updated\.whop: 2026-11-29$/m);
+  });
+
+  it('step 4 deploys only with both Whop secrets set, and records the version id the deploy prints', () => {
+    const step4 = row(golive, '| 4. The change |');
+    const list = step4.indexOf('`npx wrangler secret list --env production` naming `WHOP_API_KEY` and `WHOP_WEBHOOK_SECRET`');
+    expect(list).toBeGreaterThan(0);
+    expect(step4).toContain('if either Whop name is missing, do not deploy');
+    expect(list).toBeLessThan(step4.lastIndexOf('`npm run deploy:production`'));
+    expect(step4).toContain('write down the `Current Version ID` it prints (also the top row of `npx wrangler deployments list --env production`)');
+    // The Worker agrees: without the webhook secret its checkout stays closed (tests/whop-checkout.test.ts).
+    expect(read('src/billing/whop.ts')).toContain('if (whopWebhookSecrets(env).length === 0) return null;');
+  });
+
+  it('check 1 runs check:deploy expecting checkout open, which also proves the webhook secret is set', () => {
+    const check1 = row(golive, '1. `npm run check:deploy');
+    expect(check1).toContain('`npm run check:deploy -- https://linktocard.com --checkout open` prints `billing provider: whop`, `checkout: open`, `whop environment: production` and `whop webhook: secret set`');
+    expect(check1).toContain('report the `Current Version ID` of step 4');
+    // Each line it names is one the script prints (tests/node/check-deploy.test.ts runs it).
+    const script = read('scripts/check-deploy.mjs');
+    for (const printed of ['`billing provider: ${provider}`', "`checkout: ${checkoutOpen ? 'open' : 'closed'}`", '`whop environment: ${config?.whop?.environment}`', "'secret set'"]) expect(script).toContain(printed);
+    const back = golive.slice(golive.indexOf('- Switch back'), golive.indexOf('- A bad deploy'));
+    expect(back).toContain('then `npm run check:deploy -- https://linktocard.com --checkout closed`');
   });
 
   it('staging test memberships are cancelled, not only refunded, before the staging webhook goes', () => {
@@ -1281,6 +1342,35 @@ describe('dashboard/billing.js on a Whop deployment', () => {
     expect(hintsOf(pro)).toContain('To move to Starter, cancel Pro under Manage subscription; after it ends, choose Starter here.');
     const free = planCard(ctxOf(meOf(member('free', 'whop'))), { primary: true });
     expect(buttonsOf(free).map((node) => node.textContent)).toEqual(['Upgrade to Starter', 'Upgrade to Pro', 'Buy top-up', 'Manage billing']);
+  });
+
+  it('with Whop\'s checkout closed (no `whop` block), still names Whop and "Manage subscription", and offers nothing to start', async () => {
+    // GO-LIVE-WHOP.md stage A (CHECKOUT_ENABLED "false"), or a Whop secret missing: GET /api/config says provider
+    // "whop" with `whop` null. A member keeps reaching their membership on Whop; nothing may say Paddle bills them.
+    fakeBrowser({});
+    const { planCard } = await load<Billing>('dashboard/billing.js');
+    const cards = {
+      starter: planCard(ctxOf(meOf(member('starter', 'whop')), { config: closedConfig }), { primary: true }),
+      pro: planCard(ctxOf(meOf(member('pro', 'whop')), { config: closedConfig }), { primary: true }),
+      buyer: planCard(ctxOf(meOf(member('free', 'whop'), 300), { config: closedConfig }), { primary: true }),
+    };
+    expect(buttonsOf(cards.starter).map((node) => node.textContent)).toEqual(['Manage subscription']);
+    expect(buttonsOf(cards.pro).map((node) => node.textContent)).toEqual(['Manage subscription']);
+    expect(buttonsOf(cards.buyer).map((node) => node.textContent)).toEqual(['Manage billing']);
+    for (const [name, card] of Object.entries(cards)) {
+      const all = card.textContent;
+      expect(hintsOf(card), name).toContain('Payments are processed by Whop. Compare plans');
+      expect(all, name).not.toContain('Paddle');
+      // Nothing to start while checkout is closed: no top-up offer, no tax added at a checkout, no "choose Starter here".
+      expect(all, name).not.toContain('one-time payment that you start yourself');
+      expect(all, name).not.toContain('added at checkout');
+      expect(all, name).not.toContain('choose Starter here');
+    }
+    // A Free account that never bought gets the "coming soon" line, as before.
+    const none = planCard(ctxOf(meOf(member('free', null)), { config: closedConfig }), { primary: true });
+    expect(buttonsOf(none)).toEqual([]);
+    expect(none.textContent).toContain('Paid plans and top-ups are coming soon');
+    expect(none.textContent).not.toContain('Paddle');
   });
 
   it('starts a top-up checkout from the dashboard: snapshot, POST /api/billing/checkout, then whop.com', async () => {

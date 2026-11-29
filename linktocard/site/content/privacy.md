@@ -64,7 +64,7 @@ We do **not** receive or store your card number or other payment details. Those 
 
 When you start a checkout, we send Whop your account ID and the email address on your account, so that the payment can be matched to your account.
 
-We do **not** receive or store your card number or other payment details. Those go to Whop and the payment processors it uses, never to us.
+We **never** receive your full card number. Whop's payment notifications to us can include some payment details, such as the card type, its last four digits and expiry date, and the billing address you gave Whop; we do not store them. Your payment details are held by Whop and the payment processors it uses.
 <!-- /feature:whop -->
 
 Please do not put sensitive personal information in card content. Text and images in a card end up in a public image by design.

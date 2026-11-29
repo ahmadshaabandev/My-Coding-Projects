@@ -89,13 +89,16 @@ export interface WhopCheckoutConfig {
 /**
  * The Whop checkout of this deployment, or null while it is closed: the deployment
  * must sell through Whop (BILLING_PROVIDER "whop"), CHECKOUT_ENABLED must be "true",
- * and the API key and all three plan ids must be set. Holds public values only:
- * never the API key.
+ * and the API key, the webhook secret and all three plan ids must be set. Without
+ * WHOP_WEBHOOK_SECRET the webhook answers 503, so a purchase would be charged on
+ * Whop and never reach the account: the checkout stays closed instead. Holds public
+ * values only: never the API key or the secret.
  */
 export function whopCheckoutConfig(env: Env): WhopCheckoutConfig | null {
   if (billingProvider(env) !== 'whop') return null;
   if (env.CHECKOUT_ENABLED !== 'true') return null;
   if (!nonEmpty(env.WHOP_API_KEY)) return null;
+  if (whopWebhookSecrets(env).length === 0) return null;
   const starter = whopPlanId(env, 'starter');
   const pro = whopPlanId(env, 'pro');
   const topup = whopPlanId(env, 'topup');

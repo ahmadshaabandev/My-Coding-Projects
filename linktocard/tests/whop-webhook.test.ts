@@ -1934,7 +1934,7 @@ describe('checkout metadata', () => {
 });
 
 describe('configuration', () => {
-  it('whopCheckoutConfig is open only for BILLING_PROVIDER "whop" with checkout on, the API key and all three plans', () => {
+  it('whopCheckoutConfig is open only for BILLING_PROVIDER "whop" with checkout on, the API key, the webhook secret and all three plans', () => {
     expect(whopCheckoutConfig(WHOP)).toEqual({ environment: 'production', companyId: COMPANY, plans: PLAN });
     expect(JSON.stringify(whopCheckoutConfig(WHOP))).not.toContain(API_KEY);
     expect(whopCheckoutConfig({ ...WHOP, WHOP_ENVIRONMENT: 'sandbox', WHOP_COMPANY_ID: '' })).toEqual({ environment: 'sandbox', companyId: null, plans: PLAN });
@@ -1944,12 +1944,18 @@ describe('configuration', () => {
       { BILLING_PROVIDER: 'Whop' },
       { CHECKOUT_ENABLED: 'false' },
       { WHOP_API_KEY: '' },
+      // Without the webhook secret the webhook answers 503: a purchase would be charged and never granted.
+      { WHOP_WEBHOOK_SECRET: '' },
+      { WHOP_WEBHOOK_SECRET: undefined },
+      { WHOP_WEBHOOK_SECRET: ' , ' },
       { WHOP_PLAN_STARTER: '' },
       { WHOP_PLAN_PRO: ' ' },
       { WHOP_PLAN_TOPUP: undefined },
     ]) {
       expect(whopCheckoutConfig({ ...WHOP, ...closed }), JSON.stringify(closed)).toBeNull();
     }
+    // A second secret while rotating keeps it open.
+    expect(whopCheckoutConfig({ ...WHOP, WHOP_WEBHOOK_SECRET: ` , ${WHOP.WHOP_WEBHOOK_SECRET}` })).not.toBeNull();
   });
 
   it('checkoutOpen follows the selected provider; Paddle opens no overlay on a Whop deployment', () => {
@@ -1958,6 +1964,8 @@ describe('configuration', () => {
     expect(checkoutOpen(WHOP)).toBe(true);
     expect(paddleClientConfig(WHOP)).toBeNull();
     expect(checkoutOpen({ ...WHOP, WHOP_API_KEY: '' })).toBe(false);
+    expect(checkoutOpen({ ...WHOP, WHOP_WEBHOOK_SECRET: '' })).toBe(false);
+    expect(checkoutOpen({ ...WHOP, WHOP_WEBHOOK_SECRET: undefined })).toBe(false);
     // The pool's own env sells through Paddle exactly as before.
     expect(checkoutOpen(env)).toBe(true);
     expect(paddleClientConfig(env)).not.toBeNull();

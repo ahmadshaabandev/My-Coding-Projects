@@ -8,7 +8,7 @@ import { billingActions, checkoutSettled, checkoutSnapshot, formatCount, formatD
 // feature:whop
 // Whop: checkouts on whop.com that the server creates, and the return page's own wording.
 import { startWhopCheckout } from '../checkout.js';
-import { WHOP_PAYMENTS_HINT, portalLabel, whopBillingHint, whopCheckoutSettled, whopReturnBaseline, whopUpgradeNotice } from './helpers.js';
+import { WHOP_PAYMENTS_CLOSED_HINT, WHOP_PAYMENTS_HINT, portalLabel, whopBillingHint, whopCheckoutSettled, whopReturnBaseline, whopUpgradeNotice } from './helpers.js';
 // /feature:whop
 
 const planOf = (config, id) => config.plans.find((plan) => plan.id === id);
@@ -256,7 +256,8 @@ function billingBlock(ctx, { primary }) {
   const controls = actions.map((action, index) => {
     const variant = primary && index === 0 ? 'primary' : 'secondary';
     // feature:whop
-    if (action.type === 'portal' && config.whop) return button(portalLabel(user), { variant, onclick: (event) => portal(event.currentTarget) });
+    // Whop sells here, its checkout open or not (config.whop is null while it is closed): a Whop member's portal is their membership.
+    if (action.type === 'portal' && (config.whop || config.billing?.provider === 'whop')) return button(portalLabel(user), { variant, onclick: (event) => portal(event.currentTarget) });
     // /feature:whop
     if (action.type === 'portal') return button('Manage billing', { variant, onclick: (event) => portal(event.currentTarget) });
     if (action.type === 'change-plan') {
@@ -285,6 +286,11 @@ function billingBlock(ctx, { primary }) {
       status,
       error,
     );
+  }
+  // Whop sells here but its checkout is closed (CHECKOUT_ENABLED off, or a Whop secret missing): the only button is
+  // the portal of a Whop member or buyer. Nothing is offered to start, and nothing is added at a checkout.
+  if (config.billing?.provider === 'whop') {
+    return h('div', { class: 'billing stack' }, h('div', { class: 'cluster' }, controls), h('p', { class: 'hint' }, `${WHOP_PAYMENTS_CLOSED_HINT} `, h('a', { href: '/pricing' }, 'Compare plans')), status, error);
   }
   // /feature:whop
   return h(

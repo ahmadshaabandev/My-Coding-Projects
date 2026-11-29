@@ -290,7 +290,7 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | `PADDLE_API_KEY` | Server-side Paddle API: customer portal sessions and plan changes. | Paddle dashboard, Developer Tools, Authentication. Sandbox key on staging, live key on production. |
 | `PADDLE_WEBHOOK_SECRET` | Verifies webhook signatures. Several values may be separated by commas while rotating. | Paddle dashboard, Developer Tools, Notifications, the destination's secret key |
 | `WHOP_API_KEY` | Server-side Whop API: creates each checkout, reads a membership's billing page, ends a replaced Starter membership at its period's end. Permissions `checkout_configuration:create`, `member:basic:read` and `member:manage` only, never `payment:manage`. | Whop dashboard, Developer, Account API Keys (`scripts/setup-whop.md` section 2). One key per environment; a sandbox key with `WHOP_ENVIRONMENT = "sandbox"`. |
-| `WHOP_WEBHOOK_SECRET` | Verifies Whop webhook signatures (the `ws_...` value as Whop shows it, prefix included). Several values may be separated by commas while rotating. Without it `/api/webhooks/whop` answers 503. | Whop dashboard, Developer, the webhook's Secret column (`scripts/setup-whop.md` section 3) |
+| `WHOP_WEBHOOK_SECRET` | Verifies Whop webhook signatures (the `ws_...` value as Whop shows it, prefix included). Several values may be separated by commas while rotating. Without it `/api/webhooks/whop` answers 503, and the Whop checkout stays closed (a purchase could not reach the account). | Whop dashboard, Developer, the webhook's Secret column (`scripts/setup-whop.md` section 3) |
 
 ### Variables (not secret, in `wrangler.toml` per environment)
 
@@ -440,11 +440,14 @@ able to switch back. Staging only until Ahmad says "Whop approved, go live"
 - **One setting per environment.** `BILLING_PROVIDER` (`wrangler.toml`): exactly `"whop"` sends new
   checkouts to Whop, anything else to Paddle (`billingProvider` in `src/billing/entitlements.ts`). The
   site build must say the same: the site feature `whop` replaces every Paddle sentence with its Whop
-  text, and it is in `deploy:staging` only. `tests/node/whop-site.test.ts` checks that each
-  environment's `BILLING_PROVIDER` is `"whop"` exactly when its build has `whop`, and `npm run
-  check:golive` (run by `deploy:production`) refuses a production deploy where they disagree or a Whop
-  id is missing. Checkout opens only with `CHECKOUT_ENABLED = "true"` and every value of the selected
-  provider set (`checkoutOpen` in `src/billing/offers.ts`).
+  text, and it is in `deploy:staging` and, from GO-LIVE-WHOP.md step 4, `deploy:production`.
+  `tests/node/whop-site.test.ts` checks that each environment's `BILLING_PROVIDER` is `"whop"` exactly
+  when its build has `whop`, and `npm run check:golive` (run by `deploy:production`) refuses a
+  production deploy where they disagree or a Whop id is missing. Checkout opens only with
+  `CHECKOUT_ENABLED = "true"` and every value of the selected provider set (`checkoutOpen` in
+  `src/billing/offers.ts`); for Whop that is the API key, the webhook secret and the three plan ids
+  (`whopCheckoutConfig`), so a Worker without `WHOP_WEBHOOK_SECRET` never sells what its webhook could
+  not grant.
 - **Subscriptions follow their id, not the setting.** A stored id's prefix names its provider (`mem_`,
   `user_`, `pay_` Whop; `sub_`, `ctm_`, `txn_` Paddle), so after a switch the subscribers of the other
   provider keep being served: both webhooks answer whenever their secret is set, and "Manage

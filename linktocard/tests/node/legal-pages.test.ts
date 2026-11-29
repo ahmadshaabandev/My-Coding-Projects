@@ -17,10 +17,10 @@
 //   - Staging sells through Whop (site feature "whop", 2026-11-29): its three legal pages name Whop as
 //     the payment processor instead of Paddle as the Merchant of Record, and `updated.whop` dates them
 //     29 November 2026 there. Production sells through Whop too since go-live (GO-LIVE-WHOP.md step 4,
-//     2026-11-29): its build has "whop", and legalUpdated is that day, so all three pages show it in
-//     every build. Outside the whop feature's blocks production's text is the one pinned here, which is
-//     the text of production's Paddle build (a switch back, "whop" left out); tests/node/whop-site.test.ts
-//     checks the Whop wording.
+//     2026-11-29): its build has "whop", so `updated.whop` dates its three pages 29 November 2026, while
+//     legalUpdated stays 2026-11-25 and every build without "whop" keeps its own dates. Outside the whop
+//     feature's blocks production's text is the one pinned here, which is the text of production's
+//     Paddle build (a switch back, "whop" left out); tests/node/whop-site.test.ts checks the Whop wording.
 // The 89270a7 texts are pinned by their git blob ids, so the test needs no git history; where
 // history is there, it also compares the text itself, for a readable diff.
 import { spawnSync } from 'node:child_process';
@@ -261,37 +261,28 @@ describe('Cloudflare Web Analytics (owner decision of 2026-11-27)', () => {
 });
 
 describe('"Last updated"', () => {
-  it('is 29 November 2026 on all three pages in production and on staging, the day production\'s Whop text went live', () => {
-    // Go-live (GO-LIVE-WHOP.md step 4) set legalUpdated to 2026-11-29, the day the Whop wording (feature
-    // "whop", dated 29 November 2026 with `updated.whop` on all three pages) went live on production. It is
-    // later than every page's own date, so every build shows it, production's Paddle build (a switch back) too.
-    for (const site of [production, staging, renderSite({ env: paddleProductionEnv(), now: NOW })]) {
-      expect(lastUpdated(html(site, 'terms.html'))).toEqual(['29 November 2026']);
-      expect(lastUpdated(html(site, 'privacy.html'))).toEqual(['29 November 2026']);
-      expect(lastUpdated(html(site, 'refund.html'))).toEqual(['29 November 2026']);
-    }
-    // With the legalUpdated of before go-live (2026-11-25), each page shows its own latest date: `updated.whop`
-    // dates all three 29 November 2026 in a build with "whop"; production's Paddle build shows the terms' own
-    // date, the privacy policy's own date and legalUpdated, as production did before go-live.
-    const before = siteWithLegalUpdated('dates-before-golive', '2026-11-25');
-    const at = (env: Record<string, string>): RenderedSite => renderSite({ siteDir: before, contentDir: join(ROOT, 'site/content'), env, now: NOW });
-    for (const site of [at(buildEnv('deploy:production')), at(buildEnv('deploy:staging'))]) {
+  it('is 29 November 2026 on all three pages in production and on staging, from the Whop text; a build without it keeps 28, 27 and 25 November', () => {
+    // The Whop wording (feature "whop", in production since go-live, GO-LIVE-WHOP.md step 4) is dated 29 November 2026
+    // with `updated.whop` on all three pages. legalUpdated is unchanged (2026-11-25), so a build without "whop" (the
+    // default build, production's Paddle build of a switch back) shows each page's own date, as production did before.
+    for (const site of [production, staging]) {
+      expect(site.features.whop).toBe(true);
       for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), page).toEqual(['29 November 2026']);
     }
-    const paddle = at(paddleProductionEnv());
-    expect(lastUpdated(html(paddle, 'terms.html'))).toEqual(['28 November 2026']);
-    // The chart maker's line (feature "charts", staging only) and the AI text (feature "ai", staging only) of the
-    // privacy policy are dated 28 November 2026 (`updated.charts`, `updated.ai`), so a build without either shows 27 November.
-    expect(lastUpdated(html(paddle, 'privacy.html'))).toEqual(['27 November 2026']);
-    expect(lastUpdated(html(paddle, 'refund.html'))).toEqual(['25 November 2026']);
+    for (const site of [renderSite({ env: paddleProductionEnv(), now: NOW }), renderSite({ env: {}, now: NOW })]) {
+      expect(site.features.whop).toBe(false);
+      expect(lastUpdated(html(site, 'terms.html'))).toEqual(['28 November 2026']);
+      // The chart maker's line (feature "charts", staging only) and the AI text (feature "ai", staging only) of the
+      // privacy policy are dated 28 November 2026 (`updated.charts`, `updated.ai`), so a build without either shows 27 November.
+      expect(lastUpdated(html(site, 'privacy.html'))).toEqual(['27 November 2026']);
+      expect(lastUpdated(html(site, 'refund.html'))).toEqual(['25 November 2026']);
+    }
     expect(staging.features.charts && !production.features.charts).toBe(true);
     expect(staging.features.ai && !production.features.ai).toBe(true);
-    expect(staging.features.whop && production.features.whop).toBe(true);
-    // The site-wide date is the go-live day; the terms and the privacy policy keep a date of their own,
-    // which a build shows when it is later than legalUpdated (below, with the legalUpdated of before go-live).
-    // The top-up decision of 2026-11-28 changed the terms only: the privacy policy and the refund
-    // policy say nothing that it made untrue.
-    expect(siteConfig.legalUpdated).toBe('2026-11-29');
+    // The site-wide date is unchanged; the terms and the privacy policy have a date of their own, and the
+    // Whop wording dates all three where it is printed. The top-up decision of 2026-11-28 changed the terms
+    // only: the privacy policy and the refund policy say nothing that it made untrue.
+    expect(siteConfig.legalUpdated).toBe('2026-11-25');
     expect(read('site/content/terms.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-11-28$[\s\S]*?^---$/m);
     expect(read('site/content/privacy.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-11-27$[\s\S]*?^---$/m);
     expect(read('site/content/refund.md').split(/^---$/m)[1]).not.toMatch(/^updated:/m);
@@ -306,16 +297,11 @@ describe('"Last updated"', () => {
     for (const page of ['terms', 'privacy', 'refund']) expect(featureDates(read(`site/content/${page}.md`)), page).toEqual(featureDatesOf[page]);
   });
 
-  it('of the terms is 28 November 2026 in every build while legalUpdated is earlier: the two top-up lines are in all of them', () => {
-    // With the legalUpdated of before go-live (2026-11-25), the terms' own date shows in every build
-    // without "whop"; with today's (2026-11-29, later than it) every build shows legalUpdated.
-    const before = siteWithLegalUpdated('before-golive', '2026-11-25');
-    const terms = (env: Record<string, string>, siteDir?: string): string[] =>
-      lastUpdated(html(renderSite({ ...(siteDir ? { siteDir, contentDir: join(ROOT, 'site/content') } : {}), env, now: NOW }), 'terms.html'));
+  it('of the terms is 28 November 2026 in every build without "whop": the two top-up lines are in all of them', () => {
+    const terms = (env: Record<string, string>): string[] => lastUpdated(html(renderSite({ env, now: NOW }), 'terms.html'));
     const envs: Record<string, string>[] = [{}, { SITE_PDF: 'on' }, { SITE_FEATURES: 'linkcards', SITE_PDF: 'off' }, { SITE_FEATURES: 'pdf,batch,toolkit,email' }, paddleProductionEnv()];
     for (const env of envs) {
-      expect(terms(env, before), JSON.stringify(env)).toEqual(['28 November 2026']);
-      expect(terms(env), JSON.stringify(env)).toEqual(['29 November 2026']);
+      expect(terms(env), JSON.stringify(env)).toEqual(['28 November 2026']);
     }
   });
 

@@ -435,6 +435,9 @@ export function whopUpgradeNotice(config) {
 /** The payments sentence of the billing hint on a Whop deployment (dashboard/billing.js prints Paddle's otherwise). */
 export const WHOP_PAYMENTS_HINT = 'Payments are processed by Whop. Any sales tax or VAT Whop calculates for your location is added at checkout.';
 
+/** The payments sentence while Whop's checkout is closed here: nothing can be started, so nothing is added at a checkout. */
+export const WHOP_PAYMENTS_CLOSED_HINT = 'Payments are processed by Whop.';
+
 /** A top-up bought this long before the return page opens counts as the one the page waits for. */
 export const RECENT_TOPUP_MS = 10 * 60 * 1000;
 

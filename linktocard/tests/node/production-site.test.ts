@@ -170,11 +170,15 @@ function build(name: string, env: Record<string, string>): Built {
 
 let production: Built;
 let old: Built;
+let oldPaddle: Built;
 let staging: Built;
 beforeAll(() => {
   production = build('production', buildEnv('deploy:production'));
-  // The old production site as it sells through Whop: every feature off but "whop".
+  // The old production site as it sells through Whop: every feature off but "whop". The byte comparisons use it.
   old = build('old-production', { SITE_FEATURES: 'whop', SITE_PDF: 'off' });
+  // The old production site as it was live before go-live, every feature off. The switched-off-tool phrases are
+  // looked for against it, so that the Whop text (in `old` too) earns no exemption: it is checked like new text.
+  oldPaddle = build('old-production-paddle', { SITE_FEATURES: '', SITE_PDF: 'off' });
   staging = build('staging', buildEnv('deploy:staging'));
 });
 
@@ -190,8 +194,10 @@ describe('the production build', () => {
     expect(buildEnv('deploy:production')).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop', SITE_PDF: 'off' });
     const on = FEATURES.filter((feature) => production.site.features[feature]);
     expect(on).toEqual(['previews', 'localpdf', 'apidocs', 'whop']);
-    // The old site it is compared with below sells through Whop as well.
+    // The old site it is compared with below sells through Whop as well; the one before go-live has no feature.
     expect(FEATURES.filter((feature) => old.site.features[feature])).toEqual(['whop']);
+    expect(FEATURES.filter((feature) => oldPaddle.site.features[feature])).toEqual([]);
+    expect(pagesOf(oldPaddle)).toEqual(pagesOf(old));
     // Staging keeps every feature.
     expect(FEATURES.filter((feature) => !staging.site.features[feature])).toEqual([]);
   });
@@ -317,7 +323,8 @@ describe('the production build', () => {
       const visible = text(page);
       // An old page may keep what the old production page said (compare/bannerbear.html names Zapier as
       // Bannerbear's, and says we offer nothing of the kind); the test above proves it says nothing new.
-      const before = old.html.has(outPath) ? text(html(old, outPath)) : '';
+      // "Old" is the page before go-live (no "whop"): a phrase inside the Whop text counts as new.
+      const before = oldPaddle.html.has(outPath) ? text(html(oldPaddle, outPath)) : '';
       for (const phrase of OFF_TOOL_PHRASES) if (visible.includes(phrase) && !before.includes(phrase)) found.push(`${outPath}: ${phrase}`);
       // No page outside the approved docs pages links to one: they document tools that are off
       // (review EXP-1: the in-browser tools sent "Automate this with the API" to /docs/pdf-tools).
