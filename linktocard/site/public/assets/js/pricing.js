@@ -3,6 +3,10 @@
 // configuration (live payments not approved yet), they say "Coming soon" instead.
 import { errorMessage } from './api.js';
 import { checkoutAction, checkoutSnapshot, openCheckout, readyPaddle, rememberCheckout } from './checkout.js';
+// feature:whop
+// Whop (GET /api/config has `whop`): the buttons ask the server for a checkout on whop.com instead.
+import { startWhopCheckout } from './checkout.js';
+// /feature:whop
 
 export { checkoutAction };
 
@@ -37,6 +41,23 @@ function init() {
     notice.hidden = false;
     notice.scrollIntoView({ block: 'nearest' });
   };
+  // feature:whop
+
+  const comingSoon = () => {
+    markComingSoon(document);
+    const soon = document.querySelector('#coming-soon');
+    if (soon) soon.hidden = false;
+  };
+
+  // A Whop checkout: the snapshot first, as for Paddle, then the server's checkout link on whop.com.
+  async function startWhop(item, me) {
+    rememberCheckout(checkoutSnapshot(item, me));
+    const outcome = await startWhopCheckout(item);
+    if (outcome.type === 'navigate' || outcome.type === 'redirect') return location.assign(outcome.url);
+    if (outcome.type === 'closed') return comingSoon();
+    show(outcome.message);
+  }
+  // /feature:whop
 
   async function start(item) {
     notice.hidden = true;
@@ -45,6 +66,9 @@ function init() {
       const action = checkoutAction({ item, user: me?.user ?? null, config, origin: location.origin });
       if (action.type === 'redirect') return location.assign(action.url);
       if (action.type === 'message') return show(action.message);
+      // feature:whop
+      if (action.type === 'whop') return await startWhop(item, me);
+      // /feature:whop
       // The dashboard, where Paddle sends the customer back, waits for what this checkout buys:
       // a new plan, or more top-up images on an account that stays on its plan.
       rememberCheckout(checkoutSnapshot(item, me));
@@ -81,6 +105,13 @@ function init() {
   const requested = query.get('checkout');
   getJson('/api/config')
     .then((config) => {
+      // feature:whop
+      // Whop's checkout is open (checkoutIsOpen): no Coming soon, and no Paddle transaction to resume.
+      if (config?.whop) {
+        if (ITEMS.includes(requested)) start(requested);
+        return;
+      }
+      // /feature:whop
       if (config && !config.paddle) {
         markComingSoon(document);
         const soon = document.querySelector('#coming-soon');

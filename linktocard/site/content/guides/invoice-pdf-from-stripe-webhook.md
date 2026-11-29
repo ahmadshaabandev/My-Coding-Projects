@@ -7,7 +7,7 @@ feature: pdf
 
 You take payments with Stripe and want a PDF invoice in your own layout for each one: attached to the confirmation email, linked from the customer's account page, kept with the order. Stripe can notify your server about each payment with a webhook; your server then sends the invoice data to [[site.name]] and gets a PDF back.
 
-In this guide Stripe is your own payment provider. [[site.name]] does not take part in the payment; it only makes the PDF. (Our own plans are billed through Paddle, which has nothing to do with this.)
+In this guide Stripe is your own payment provider. [[site.name]] does not take part in the payment; it only makes the PDF. (Our own plans are billed through <!-- feature:no-whop -->Paddle<!-- /feature:no-whop --><!-- feature:whop -->Whop<!-- /feature:whop -->, which has nothing to do with this.)
 
 We could not open Stripe's documentation while writing this guide. So the code below does not depend on the exact fields of a Stripe event: one function maps the event to a small invoice object of your own, and the rest works from that. Send yourself a test event, log it, and fill the mapping from the fields you see.
 

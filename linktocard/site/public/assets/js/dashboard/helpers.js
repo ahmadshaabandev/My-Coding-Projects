@@ -4,6 +4,10 @@ import { canBuyTopUp, checkoutSnapshot } from '../checkout.js';
 
 // The pricing page takes the same snapshot before its own checkouts (checkout.js).
 export { checkoutSnapshot };
+// feature:whop
+// The Whop return page's query (checkout.js reads it; the dashboard and its tests import it from here).
+export { whopCheckoutReturn, whopReturnStatus } from '../checkout.js';
+// /feature:whop
 
 export const TABS = [
   { id: 'overview', label: 'Overview' },
@@ -368,6 +372,9 @@ const CHANGEABLE = ['active', 'trialing', 'past_due'];
  * (src/billing/plans.ts): a Free account gets it after the two upgrades.
  */
 export function billingActions(user, config) {
+  // feature:whop
+  if (config?.whop) return whopBillingActions(user, config);
+  // /feature:whop
   if (!config?.paddle) return [];
   const portal = user.has_billing ? [{ type: 'portal' }] : [];
   const topUp = canBuyTopUp(config, user.plan) ? [{ type: 'checkout', item: 'topup' }] : [];
@@ -380,6 +387,68 @@ export function billingActions(user, config) {
   return [...topUp, ...change, ...portal];
 }
 
+// feature:whop
+/** True when the account's subscription is a Whop membership (/api/me reads the provider from its id). */
+export const isWhopSubscription = (user) => user?.subscription?.provider === 'whop';
+
+/**
+ * billingActions() on a deployment that sells through Whop (GET /api/config has `whop`). Every new
+ * purchase is a checkout on whop.com, and Whop changes no plan in place, so there is no "change-plan":
+ *   Free      -> Starter, Pro, the top-up (each a checkout), and the portal after a purchase
+ *   Starter   -> the top-up, Pro (`replaces`: a new Pro membership; the server sets the Starter one to
+ *                end at the end of its period), the portal ("Manage subscription")
+ *   Pro       -> the top-up, the portal; moving to Starter is a cancellation (whopBillingHint)
+ * A plan held through a Paddle subscription (from before a switch to Whop) keeps its own portal and
+ * gets no Whop upgrade: the server refuses a second subscription next to it. The portal answers for a
+ * Whop membership and for a top-up buyer (has_billing), so it is offered to both.
+ */
+function whopBillingActions(user, config) {
+  const portal = user.has_billing || isWhopSubscription(user) ? [{ type: 'portal' }] : [];
+  const topUp = canBuyTopUp(config, user.plan) ? [{ type: 'checkout', item: 'topup' }] : [];
+  if (!user.plan || user.plan === 'free') {
+    return [{ type: 'checkout', item: 'starter' }, { type: 'checkout', item: 'pro' }, ...topUp, ...portal];
+  }
+  const upgrade = user.plan === 'starter' && isWhopSubscription(user) ? [{ type: 'checkout', item: 'pro', replaces: 'starter' }] : [];
+  return [...topUp, ...upgrade, ...portal];
+}
+
+/** The portal button's label: "Manage subscription" for a Whop membership, else "Manage billing" as for Paddle. */
+export const portalLabel = (user) => (isWhopSubscription(user) ? 'Manage subscription' : 'Manage billing');
+
+/** The billing hint below the buttons on a Whop deployment: how a Pro member moves to Starter; null otherwise. */
+export function whopBillingHint(user) {
+  if (user.plan === 'pro' && isWhopSubscription(user)) return 'To move to Starter, cancel Pro under Manage subscription; after it ends, choose Starter here.';
+  return null;
+}
+
+/** The confirmation before a Starter member buys Pro through Whop, with the names and price of GET /api/config. */
+export function whopUpgradeNotice(config) {
+  const plan = (id) => config.plans.find((entry) => entry.id === id);
+  const pro = plan('pro');
+  const starter = plan('starter')?.name ?? 'Starter';
+  return `${pro?.name ?? 'Pro'} starts today at $${pro?.price_usd} a month. Your ${starter} membership is set to end at the end of its current period and won't renew. The unused part of the ${starter} period isn't refunded automatically: ask us if you want it back.`;
+}
+
+/** The payments sentence of the billing hint on a Whop deployment (dashboard/billing.js prints Paddle's otherwise). */
+export const WHOP_PAYMENTS_HINT = 'Payments are processed by Whop. Where sales tax or VAT applies, Whop adds it at checkout.';
+
+/**
+ * What the Whop return page waits for: the snapshot taken before the checkout (checkoutSnapshot) when
+ * it is for the item Whop sends back, else that item alone, with the top-up images the account holds
+ * as the page opens (`me`) as the baseline. `plan: null` marks the second kind (whopCheckoutSettled).
+ */
+export function whopReturnBaseline(snapshot, item, me) {
+  if (snapshot && (item === null || snapshot.item === item)) return snapshot;
+  return { item: item ?? 'starter', plan: null, topup_remaining: me.usage.topup_remaining };
+}
+
+/** True once /api/me shows what a Whop checkout bought: checkoutSettled(), or without a snapshot the plan itself. */
+export function whopCheckoutSettled(before, me) {
+  if (before.item !== 'topup' && before.plan === null) return me.user.plan === before.item;
+  return checkoutSettled(before, me);
+}
+
+// /feature:whop
 /**
  * What the "nearly used up" warning adds about getting more images, from the buttons the
  * account has below it. Empty when there is nothing to buy (checkout closed).

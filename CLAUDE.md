@@ -31,4 +31,4 @@ npm run typecheck
 npm run smoke        # end-to-end check against a real `wrangler dev`
 ```
 
-Read `linktocard/README.md` first; `linktocard/GO-LIVE.md` is the deployment checklist. Prices, quotas and limits are defined once in `src/billing/plans.ts` and `src/config.ts`: the pricing page, docs and tests are generated from or checked against them, so change numbers there and nowhere else. No headless browser and no payment processor other than Paddle may be added (a test enforces both).
+Read `linktocard/README.md` first; `linktocard/GO-LIVE.md` is the deployment checklist. Prices, quotas and limits are defined once in `src/billing/plans.ts` and `src/config.ts`: the pricing page, docs and tests are generated from or checked against them, so change numbers there and nowhere else. No headless browser and no payment processor other than Paddle and Whop may be added (a test enforces both).

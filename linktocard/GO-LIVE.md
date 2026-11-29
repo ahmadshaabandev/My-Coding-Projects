@@ -33,8 +33,9 @@ Before buying the domain or paying for anything:
 - [ ] Ask your bank (and Payoneer, if you plan to use it) whether inbound USD from a UK
       payments company is accepted on your account.
 
-If any answer is no, stop here. The product cannot collect money without Paddle (the build
-request rules out every other processor).
+If any answer is no, stop here. The product cannot collect money without Paddle or Whop (the
+build requests rule out every other processor); selling through Whop instead is
+[GO-LIVE-WHOP.md](GO-LIVE-WHOP.md).
 
 ## 1. Accounts to open
 
@@ -231,6 +232,7 @@ each sale (check the current rate on Paddle's pricing page).
 
 **State on 2026-11-23: live account and code ready; checkout closed until Paddle approves the domain.**
 For the day Paddle approves, follow [GO-LIVE-PAID.md](GO-LIVE-PAID.md): the short checklist that opens checkout and then, once you say "PDF approved, enable it", switches on the paid tools, in order.
+To open checkout through Whop instead, for your words "Whop approved, go live", follow [GO-LIVE-WHOP.md](GO-LIVE-WHOP.md); the Whop dashboard settings are in `scripts/setup-whop.md`.
 
 Done through the Paddle API with a temporary setup key (additive only, nothing edited or deleted):
 
@@ -303,6 +305,10 @@ request comes from the account's own email address.
 
 - [ ] If the account has a paid subscription, cancel it in the Paddle dashboard first (and refund
       it if the refund policy applies). Deleting the account does not stop Paddle from billing.
+- [ ] If the customer pays through Whop instead, cancel the membership in the Whop dashboard first
+      (and refund it if the refund policy applies). Deleting the account does not stop Whop from
+      billing either. A Whop membership is stored as a `mem_...` id in
+      `users.paddle_subscription_id`, which holds either provider's id.
 - [ ] Mark the account. This suspends it at once (API keys, signed URLs and the dashboard stop
       working) and queues it for the daily cleanup. Stored addresses are lower-case; the command
       lower-cases what you paste. It must print exactly one row (the account's id and email). No
@@ -323,12 +329,15 @@ npx wrangler d1 execute DB --env production --remote --command "UPDATE users SET
       `npx wrangler d1 execute DB --env production --remote --command "SELECT COUNT(*) FROM users WHERE email = lower(trim('customer@example.com'))"`
 - [ ] Copies already cached at Cloudflare's edge or in browsers expire within 24 hours. Paddle
       keeps its own order records as Merchant of Record; deletion there is requested from Paddle.
+      Whop keeps its own records of Whop purchases under its own obligations (its privacy policy,
+      https://whop.com/privacy/); deletion there is requested from Whop.
 
 ## 9. Privacy policy upkeep
 
 - [ ] The privacy policy names the outside companies that process personal data (Cloudflare,
-      Resend, Paddle). Whoever hosts the `support@linktocard.com` mailbox also receives personal
-      data (contact-form messages and support email). Once you have chosen it, add it to
+      Resend, Paddle; Whop instead of Paddle in a site build with the `whop` feature). Whoever
+      hosts the `support@linktocard.com` mailbox also receives personal data (contact-form
+      messages and support email). Once you have chosen it, add it to
       `site/content/privacy.md` and rebuild. If it is Cloudflare Email Routing forwarding to your
       own mailbox, name your mailbox provider too.
 

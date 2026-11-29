@@ -31,12 +31,16 @@ const VARS = {
   APP_URL: base,
   SIGNING_MASTER_SECRET: 'smoke-master-secret-not-a-real-secret',
   PADDLE_WEBHOOK_SECRET: 'pdl_ntfset_smoke_not_a_real_secret',
+  // Whop's webhook (POST /api/webhooks/whop) accepts deliveries signed with this one; it answers whatever BILLING_PROVIDER says.
+  WHOP_WEBHOOK_SECRET: 'ws_smoke_not_a_real_secret',
   RESEND_API_KEY: '',
 }
 const TOOL_ENV = { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' }
 
 const PAGES = ['/', '/pricing', '/terms', '/privacy', '/refund', '/contact', '/login', '/dashboard']
 const PADDLE_SENTENCE = 'Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our orders.'
+// What /terms says instead in a site build with the "whop" feature (site/content/terms.md, section 7).
+const WHOP_SENTENCE = 'Payments are processed by Whop (whop.com). Whop acts as merchant of record solely in its capacity as payment processor and appears on your card or bank statement;'
 const FORMATS = [
   { format: 'png', type: 'image/png', valid: (b) => isPng(b) },
   { format: 'jpeg', type: 'image/jpeg', valid: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },
@@ -187,13 +191,28 @@ async function newAccount(label, origin) {
   }
 }
 
+/**
+ * Standard Webhooks headers for a raw body, as Whop signs it: HMAC-SHA256 over "<id>.<timestamp>.<body>"
+ * with the ws_ secret's own bytes as the key, standard base64 (tests/app-helpers.ts whopSignature).
+ */
+function whopHeaders(id, rawBody, secret, timestamp = Math.floor(Date.now() / 1000)) {
+  const signature = createHmac('sha256', secret).update(`${id}.${timestamp}.${rawBody}`).digest('base64')
+  return { 'content-type': 'application/json', 'webhook-id': id, 'webhook-timestamp': String(timestamp), 'webhook-signature': `v1,${signature}` }
+}
+
 async function smoke() {
+  // The billing provider the Worker reports (BILLING_PROVIDER; an older Worker without `billing` is Paddle) picks the /terms sentence.
+  const billingConfig = await http('GET', '/api/config')
+  check('GET /api/config -> 200 JSON', billingConfig.status === 200, billingConfig.brief())
+  const provider = billingConfig.json().billing?.provider === 'whop' ? 'whop' : 'paddle'
+
   /* ---- static site: served as assets, the Worker is not involved ---- */
   for (const page of PAGES) {
     const r = await http('GET', page)
     const html = r.res.headers.get('content-type')?.startsWith('text/html') === true
     check(`GET ${page} -> 200 html, no redirect, no cookie`, r.status === 200 && html && r.res.headers.getSetCookie().length === 0, r.brief())
-    if (page === '/terms') check('/terms carries the Paddle Merchant of Record sentence, verbatim', r.text().includes(PADDLE_SENTENCE))
+    if (page === '/terms' && provider === 'whop') check('/terms carries the Whop payment-processor sentence, verbatim, and not Paddle\'s', r.text().includes(WHOP_SENTENCE) && !r.text().includes(PADDLE_SENTENCE))
+    else if (page === '/terms') check('/terms carries the Paddle Merchant of Record sentence, verbatim', r.text().includes(PADDLE_SENTENCE))
     if (page === '/refund') {
       const text = r.text().replace(/<[^>]+>/g, '')
       check('/refund states the 30-day window', /within\s+30 days/i.test(text))
@@ -414,6 +433,17 @@ async function smoke() {
   const h1 = createHmac('sha256', VARS.PADDLE_WEBHOOK_SECRET).update(`${ts}:${rawEvent}`).digest('hex')
   const signedWebhook = await http('POST', '/webhooks/paddle', { headers: { 'content-type': 'application/json', 'paddle-signature': `ts=${ts};h1=${h1}` }, body: rawEvent })
   check('webhook with a valid signature is accepted', signedWebhook.status === 200 && signedWebhook.json().ok === true, signedWebhook.brief())
+  // Whop's webhook: Standard Webhooks signatures over the exact bytes, idempotent by webhook-id.
+  const whopId = `msg_smoke_${Date.now()}`
+  const whopEvent = `{"id":"${whopId}","type":"payment.succeeded","api_version":"v1","timestamp":"${new Date().toISOString()}","data":{"id":"pay_smoke_${Date.now()}"}}`
+  const unsignedWhop = await http('POST', '/api/webhooks/whop', { headers: { 'content-type': 'application/json' }, body: whopEvent })
+  check('Whop webhook without a signature -> 401', unsignedWhop.status === 401 && unsignedWhop.json().error.code === 'unauthorized', unsignedWhop.brief())
+  const forgedWhop = await http('POST', '/api/webhooks/whop', { headers: whopHeaders(whopId, whopEvent, 'ws_not_the_configured_secret'), body: whopEvent })
+  check('Whop webhook signed with another secret -> 401', forgedWhop.status === 401, forgedWhop.brief())
+  const signedWhop = await http('POST', '/api/webhooks/whop', { headers: whopHeaders(whopId, whopEvent, VARS.WHOP_WEBHOOK_SECRET), body: whopEvent })
+  check('Whop webhook with a valid signature -> 200', signedWhop.status === 200 && signedWhop.json().ok === true, signedWhop.brief())
+  const repeatedWhop = await http('POST', '/api/webhooks/whop', { headers: whopHeaders(whopId, whopEvent, VARS.WHOP_WEBHOOK_SECRET), body: whopEvent })
+  check('the same Whop webhook-id again -> 200 duplicate', repeatedWhop.status === 200 && repeatedWhop.json().duplicate === true, repeatedWhop.brief())
   const logout = await http('POST', '/auth/logout', { headers: session })
   const signedOut = await http('GET', '/api/me', { headers: session })
   check('bodyless POST /auth/logout ends the session', logout.status === 200 && signedOut.status === 401, `${logout.brief()} / ${signedOut.status}`)

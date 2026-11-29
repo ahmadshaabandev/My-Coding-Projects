@@ -152,6 +152,13 @@ const effective = (policy: Policy, directive: string): string[] | undefined => p
 /* ------------------------------------------------------------------ */
 
 const FEATURE_BLOCK = /<!--[ \t]*feature:([a-z][a-z0-9-]*)[ \t]*-->[\s\S]*?<!--[ \t]*\/feature:\1[ \t]*-->\n?/g;
+/** A feature:no-whop block of the footer: the payments line of a build without "whop" (Paddle), as production prints it. */
+const NO_WHOP_BLOCK = /<!--[ \t]*feature:no-whop[ \t]*-->\n?([\s\S]*?)<!--[ \t]*\/feature:no-whop[ \t]*-->\n?/g;
+/**
+ * The footer the stand-in copies: the links every build has (every feature block dropped), with the payments
+ * line production prints (the no-whop block kept), so that /v/ pages in production read as before.
+ */
+const standInFooterSource = (partial: string): string => partial.replace(NO_WHOP_BLOCK, '$1').replace(FEATURE_BLOCK, '');
 const squeeze = (html: string): string => html.trim().replace(/\n\s*\n/g, '\n');
 
 function expandTokens(source: string, tokens: Record<string, string>, partials: Record<string, string>): string {
@@ -409,9 +416,13 @@ describe("the site's header, footer and layout", () => {
     expect(siteHeader()).toBe(squeeze(expandTokens(headerPartial.replace(FEATURE_BLOCK, ''), SITE_TOKENS, partials)));
   });
 
-  it('footer: site/partials/footer.html without its feature blocks (the links every build has)', () => {
-    expect(footerPartial.replace(FEATURE_BLOCK, '')).not.toBe(footerPartial);
-    expect(siteFooter(siteConfig.supportEmail, NOW)).toBe(squeeze(expandTokens(footerPartial.replace(FEATURE_BLOCK, ''), SITE_TOKENS, partials)));
+  it('footer: site/partials/footer.html without its feature blocks (the links every build has), with the payments line of production', () => {
+    expect(standInFooterSource(footerPartial)).not.toBe(footerPartial);
+    expect(siteFooter(siteConfig.supportEmail, NOW)).toBe(squeeze(expandTokens(standInFooterSource(footerPartial), SITE_TOKENS, partials)));
+    // That line is the one a build without "whop" prints, which production is (tests/node/whop-site.test.ts).
+    expect(siteFooter(siteConfig.supportEmail, NOW)).toContain('<p>Payments secured by Paddle, our Merchant of Record.</p>');
+    expect(siteFooter(siteConfig.supportEmail, NOW)).not.toContain('Whop');
+    expect(PRODUCTION_FOOTER).toContain('<p>Payments secured by Paddle, our Merchant of Record.</p>');
   });
 
   it('document: site/layouts/base.html with the page in place of {{body}} and no site.js', () => {
@@ -428,7 +439,7 @@ describe("the site's header, footer and layout", () => {
         .replace(/\{\{canonical\}\}/g, `${siteConfig.url}/v/${ID}`)
         .replace('{{body}}', main),
       SITE_TOKENS,
-      { ...partials, header: headerPartial.replace(FEATURE_BLOCK, ''), footer: footerPartial.replace(FEATURE_BLOCK, '') },
+      { ...partials, header: headerPartial.replace(FEATURE_BLOCK, ''), footer: standInFooterSource(footerPartial) },
     );
     expect(expected).not.toMatch(/\{\{/);
     expect(html).toBe(expected);

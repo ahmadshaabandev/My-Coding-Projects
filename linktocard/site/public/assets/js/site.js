@@ -53,6 +53,11 @@ if (closedNotes.length > 0) {
   fetch('/api/config', { credentials: 'same-origin' })
     .then((response) => (response.ok ? response.json() : null))
     .then((config) => {
+      // feature:whop
+      // A Whop checkout counts as open too (checkoutIsOpen in checkout.js, not imported here so that
+      // every page keeps loading this one script).
+      if (config?.whop) return;
+      // /feature:whop
       if (config && !config.paddle) {
         for (const note of closedNotes) note.hidden = false;
       }

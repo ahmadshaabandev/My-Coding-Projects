@@ -139,7 +139,9 @@ export function siteHeader(): string {
 
 /**
  * The stand-in footer: site/partials/footer.html without its feature blocks, only links every site
- * build has. Printed when the static site's own footer (loadSiteFooter) is not available.
+ * build has. Printed when the static site's own footer (loadSiteFooter) is not available. Its
+ * payments line is the one of a build without the "whop" site feature (the production site today):
+ * a deployment that sells through Whop publishes its own footer asset, which takes this one's place.
  */
 export function siteFooter(supportEmail: string, now: number): string {
   const email = escapeHtml(supportEmail);

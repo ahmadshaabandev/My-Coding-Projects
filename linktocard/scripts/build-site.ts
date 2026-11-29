@@ -5,14 +5,15 @@
  *   SITE_PDF=on npm run build:site         the same, with the PDF pages and blocks (staging)
  *   SITE_FEATURES=pdf,toolkit npm run build:site   the same, with any list of features (FEATURES)
  *   npm run build:site -- --tokens         print every [[token]] and partial
- *   npm run build:site -- --check-golive   exit 1 while placeholders remain
+ *   npm run build:site -- --check-golive   exit 1 while placeholders remain, or while the production
+ *                                          billing provider and its site wording disagree (goLiveBillingProblems)
  *
  * No framework and no bundler: token expansion, marked and four small layouts.
  * Every number on the site comes from src/billing/plans.ts and src/config.ts,
  * so published prices and limits cannot drift from the enforced ones.
  *
  * Feature switches (FEATURES: pdf, batch, toolkit, linkcards, email, previews, integrations,
- * localpdf, apidocs, charts, ai), so a feature can be published on staging before production. SITE_FEATURES
+ * localpdf, apidocs, charts, ai, whop), so a feature can be published on staging before production. SITE_FEATURES
  * is a comma list of the features to publish; SITE_PDF=on is the older spelling of "pdf". SITE_PDF must be "on", "off" or unset (= off), and SITE_FEATURES may
  * name only known features; anything else stops the build, so a typo cannot silently publish
  * the wrong site. "batch" and "toolkit" need "pdf" (their documents are PDFs, and their legal text
@@ -33,6 +34,14 @@
  *   - openapi.yaml uses the same blocks as YAML comment lines (# feature:pdf ... # /feature:pdf):
  *     the copy in the repository describes everything, the published copy only what is switched on.
  *   - site/public files listed in FEATURE_PUBLIC_FILES are copied only when their feature is on.
+ *   - The browser scripts (every .js file under site/public/assets/js, except the generated vendor/ bundles) use the
+ *     same blocks as whole comment lines: a line "// feature:whop" opens one and "// /feature:whop" closes
+ *     it (publishedPublicFile()). As in YAML, a marker takes its line with it, so a script with only
+ *     whole-line blocks is published byte for byte as it was before the blocks were added. The
+ *     repository copy must stay a working module with every block in it, because tests/node imports it
+ *     as it is: write only positive blocks (feature:x) that add whole lines, never no-x blocks, which
+ *     would put both versions of a line into that copy. Page links hash the published bytes
+ *     (versionAssetLinks()), so each build's ?v= follows its own copy of a script.
  *   - `styles: name` in a page's front matter adds /assets/css/name.css (comma list) at the start of
  *     the page's body, for a stylesheet that only that feature's pages load, so it can stay out of
  *     other builds. It is not in <head> because site/layouts/base.html is copied by the Worker's own
@@ -255,8 +264,14 @@ function loadConfig(file: string, env: Record<string, string | undefined>): Site
  * page, so a build without it has no trace of charts. ai: the three AI image tools (/tools/og-image-generator,
  * /tools/bulk-blog-covers, /tools/ai-qr-code-art), /docs/ai-images and their legal text (Worker switch
  * AI_ENABLED); it has no `unlaunched` page either, so a build without it has no trace of the AI tools.
+ * whop: the deployment sells through Whop (Worker setting BILLING_PROVIDER "whop"): the pricing page,
+ * home page, footer, terms, privacy and refund policies name Whop as the payment processor instead of
+ * Paddle as the Merchant of Record, and the browser scripts carry the Whop checkout (their
+ * `// feature:whop` lines). A build without it is the Paddle site, byte for byte as before the switch
+ * existed; tests/node/whop-site.test.ts checks that each deployment's build matches its
+ * BILLING_PROVIDER in wrangler.toml.
  */
-export const FEATURES = ['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai'] as const;
+export const FEATURES = ['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop'] as const;
 export type Feature = (typeof FEATURES)[number];
 export type SiteFeatures = Record<Feature, boolean>;
 
@@ -388,17 +403,24 @@ type Switches = Readonly<Partial<SiteSwitches>>;
 
 const switchedOn = (rule: FeatureSwitch, switches: Switches): boolean => (switches[rule.feature] ?? false) === rule.when;
 
-/** A marker: <!-- feature:x --> or <!-- /feature:x --> in HTML and Markdown; a whole "# feature:x" comment line in YAML. */
+/**
+ * A marker: <!-- feature:x --> or <!-- /feature:x --> in HTML and Markdown; a whole "# feature:x" comment
+ * line in YAML; a whole "// feature:x" comment line in a browser script.
+ */
 const FEATURE_MARKERS = {
   html: /<!--[ \t]*(\/?)feature:([a-z][a-z0-9-]*)[ \t]*-->/g,
   yaml: /^[ \t]*#[ \t]*(\/?)feature:([a-z][a-z0-9-]*)[ \t]*\r?$/gm,
+  js: /^[ \t]*\/\/[ \t]*(\/?)feature:([a-z][a-z0-9-]*)[ \t]*\r?$/gm,
 } as const;
 
 /** Anything that still looks like a marker after the real ones are gone is a typo, not a comment to publish. */
 const STRAY_MARKERS = {
   html: /<!--[^>]*?\bfeature\s*:/,
   yaml: /^[ \t]*#[ \t]*\/?feature\s*:/m,
+  js: /^[ \t]*\/\/[ \t]*\/?feature\s*:/m,
 } as const;
+
+type BlockSyntax = keyof typeof FEATURE_MARKERS;
 
 const lineOf = (text: string, index: number): number => text.slice(0, index).split('\n').length;
 
@@ -416,11 +438,11 @@ function removeRange(text: string, start: number, end: number): string {
  * Throws, naming the file and line, on an unknown feature, a nested, unclosed or
  * mismatched block, and on anything left over that looks like a marker.
  */
-export function applyFeatureBlocks(text: string, features: Switches, file: string, syntax: 'html' | 'yaml' = 'html'): string {
+export function applyFeatureBlocks(text: string, features: Switches, file: string, syntax: BlockSyntax = 'html'): string {
   // Real markers blanked out (positions kept), whatever still looks like one is a typo.
   const masked = text.replace(FEATURE_MARKERS[syntax], (marker) => ' '.repeat(marker.length));
   const stray = STRAY_MARKERS[syntax].exec(masked);
-  if (stray) throw new Error(`${file}:${lineOf(text, stray.index)}: malformed feature marker (write <!-- feature:pdf --> or # feature:pdf exactly)`);
+  if (stray) throw new Error(`${file}:${lineOf(text, stray.index)}: malformed feature marker (write <!-- feature:pdf -->, # feature:pdf or // feature:pdf exactly)`);
 
   const ranges: Array<[start: number, end: number]> = [];
   let open: { name: string; rule: FeatureSwitch; start: number; end: number } | null = null;
@@ -431,7 +453,10 @@ export function applyFeatureBlocks(text: string, features: Switches, file: strin
     const where = `${file}:${lineOf(text, start)}`;
     if (match[1] !== '/') {
       if (open) throw new Error(`${where}: feature:${name} opens inside feature:${open.name}; feature blocks do not nest`);
-      open = { name, rule: parseSwitch(name, where), start, end };
+      const rule = parseSwitch(name, where);
+      // The repository copy of a script runs with every block in it (see the header of this file).
+      if (syntax === 'js' && !rule.when) throw new Error(`${where}: a browser script takes only feature:x blocks that add lines, not feature:${name}`);
+      open = { name, rule, start, end };
       continue;
     }
     if (!open) throw new Error(`${where}: /feature:${name} closes a block that was never opened`);
@@ -753,7 +778,8 @@ const fontAllowance = (plan: Plan): string =>
 /**
  * Checkout is a switch of the Worker (CHECKOUT_ENABLED), not of this build, so a page cannot know
  * at build time whether anything can be bought. An element with this attribute ships hidden and
- * site/public/assets/js/site.js shows it while GET /api/config reports no Paddle configuration.
+ * site/public/assets/js/site.js shows it while GET /api/config reports no checkout configuration
+ * (no `paddle` block, and in a build with "whop" no `whop` block either).
  * It marks the sentences that say a top-up can be bought: any account can buy one, the Free plan
  * included, and Free accounts exist while checkout is still closed.
  */
@@ -795,9 +821,8 @@ function planCard(plan: Plan, site: SiteFeatures): string {
   const action = paid
     ? `<a class="btn btn-secondary btn-block" href="/pricing?checkout=${plan.id}" data-checkout="${plan.id}">Choose ${escapeHtml(plan.name)}</a>`
     : '<a class="btn btn-primary btn-block" href="/login">Start free</a>';
-  const smallPrint = paid
-    ? `Billed by Paddle as &ldquo;${escapeHtml(plan.paddleProductName ?? '')}&rdquo;.`
-    : 'No card required.';
+  // Whop: no product name, because the names of the Whop products are not known here (only their plan ids).
+  const smallPrint = !paid ? 'No card required.' : site.whop ? 'Billed monthly through Whop.' : `Billed by Paddle as &ldquo;${escapeHtml(plan.paddleProductName ?? '')}&rdquo;.`;
   return `<article class="plan" data-plan="${plan.id}">
 <h3 class="plan-name">${escapeHtml(plan.name)}</h3>
 <p class="plan-price"><span class="plan-amount">${formatUsd(plan.priceUsd)}</span> <span class="plan-period">per month</span></p>
@@ -878,6 +903,9 @@ export function rateLimitFeature(name: RateLimitName): Feature | null {
 /** The limiters published only with the PDF pages. */
 export const isPdfRateLimit = (name: RateLimitName): boolean => rateLimitFeature(name) === 'pdf';
 
+/** What a Whop build adds to RL_AUTH's published scope: each checkout started counts against it, per account. */
+export const WHOP_CHECKOUT_RATE_LIMIT_SCOPE = 'starting a checkout (per account, counted separately)';
+
 /**
  * A limiter's scope as published: RATE_LIMITS' text, plus the routes of published features that
  * count against it too (review CC-2). With no v3 feature published the text is RATE_LIMITS' own.
@@ -895,6 +923,8 @@ export function rateLimitScope(name: RateLimitName, site: SiteFeatures): string 
   if (name === 'RL_IP' && site.batch) return `${scope}; also GET /v/{id} and /v/{id}.json`;
   // The chart maker's previews have their own counter in the playground's limiter (src/routes/charts.ts).
   if (name === 'RL_PLAYGROUND' && site.charts) return `${scope}; also ${CHARTS.rateLimitScopes.RL_PLAYGROUND}`;
+  // A Whop checkout is created by the Worker (POST /api/billing/checkout), counted per account (src/routes/dashboard.ts).
+  if (name === 'RL_AUTH' && site.whop) return `${scope}; also ${WHOP_CHECKOUT_RATE_LIMIT_SCOPE}`;
   return scope;
 }
 
@@ -1402,14 +1432,16 @@ function renderWith(paths: Paths, config: SiteConfig, ctx: TokenContext): Render
  * so without it a browser that cached /assets/css/site.css before a deploy paired the new page with the old
  * stylesheet for up to an hour (seen on iOS Safari on 2026-11-28: the new tool grid unstyled). Plain <a> links to an
  * asset are left as they are. A file that does not exist (a test fixture site) keeps its plain URL. Applied by
- * buildSite to the files it writes; renderSite returns the pages without it.
+ * buildSite to the files it writes; renderSite returns the pages without it. The hash is of the bytes this build
+ * publishes: `publish` turns a file's repository bytes into those (buildSite passes publishedPublicFile, which
+ * applies a script's feature blocks); by default they are the repository bytes.
  */
-export function versionAssetLinks(html: string, publicDir: string): string {
+export function versionAssetLinks(html: string, publicDir: string, publish: (path: string, data: Buffer) => Buffer = (_path, data) => data): string {
   const version = new Map<string, string | null>();
   const of = (path: string): string | null => {
     if (!version.has(path)) {
       const file = join(publicDir, path);
-      version.set(path, existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex').slice(0, 10) : null);
+      version.set(path, existsSync(file) ? createHash('sha256').update(publish(path, readFileSync(file))).digest('hex').slice(0, 10) : null);
     }
     return version.get(path) ?? null;
   };
@@ -1445,8 +1477,23 @@ const VENDOR_FILES: ReadonlyArray<{ from: string; to: string }> = [
   { from: '@twemoji/svg/license', to: '_emoji/LICENSE.txt' },
 ];
 
-/** Public files that carry [[tokens]]; everything else in site/public is copied byte for byte. */
+/** Public files that carry [[tokens]]; everything else in site/public is copied byte for byte, except the browser scripts' feature blocks. */
 const TOKENIZED_PUBLIC_FILES = new Set(['robots.txt']);
+
+/** A browser script whose `// feature:x` lines the build applies: under assets/js, not a generated vendor/ bundle. */
+export const hasScriptBlocks = (file: string): boolean => file.startsWith('assets/js/') && file.endsWith('.js') && !file.startsWith('assets/js/vendor/');
+
+/**
+ * A site/public file (path relative to site/public) as a build with these switches publishes it: a browser
+ * script with its feature blocks applied (see the header of this file), anything else as it is. A script
+ * without blocks comes back as the very same bytes.
+ */
+export function publishedPublicFile(file: string, data: Buffer, switches: Readonly<Partial<SiteSwitches>>, source: string = `site/public/${file}`): Buffer {
+  if (!hasScriptBlocks(file)) return data;
+  const text = data.toString('utf8');
+  const published = applyFeatureBlocks(text, switches, source, 'js');
+  return published === text ? data : Buffer.from(published, 'utf8');
+}
 
 /**
  * Renders the site and writes the output directory: pages, sitemap.xml,
@@ -1476,7 +1523,8 @@ export function buildSite(options: BuildOptions = {}): RenderedSite & { outDir: 
   };
 
   // The written pages link their stylesheets and scripts with ?v=<content hash>; renderSite's pages do not.
-  for (const page of site.pages) emit(page.outPath, versionAssetLinks(page.html, publicDir));
+  const publish = (file: string, data: Buffer): Buffer => publishedPublicFile(file, data, ctx.switches, display(join(publicDir, file)));
+  for (const page of site.pages) emit(page.outPath, versionAssetLinks(page.html, publicDir, publish));
   emit('sitemap.xml', site.sitemap);
   if (site.footer !== null) emit(FOOTER_ASSET, site.footer);
 
@@ -1484,7 +1532,7 @@ export function buildSite(options: BuildOptions = {}): RenderedSite & { outDir: 
     const feature = FEATURE_PUBLIC_FILES[file];
     if (feature !== undefined && !site.features[feature]) continue;
     const data = readFileSync(join(publicDir, file));
-    emit(file, TOKENIZED_PUBLIC_FILES.has(file) ? expand(data.toString('utf8'), ctx, display(join(publicDir, file)), 'text') : data);
+    emit(file, TOKENIZED_PUBLIC_FILES.has(file) ? expand(data.toString('utf8'), ctx, display(join(publicDir, file)), 'text') : publish(file, data));
   }
 
   const modules = join(ROOT, 'node_modules');
@@ -1518,6 +1566,75 @@ export function findPlaceholders(site: RenderedSite): Placeholder[] {
   return [...found].map(([value, pages]) => ({ value, pages: [...pages].sort() }));
 }
 
+// ------------------------------------------------------------------ billing provider and site wording
+
+/**
+ * The `NAME = "value"` lines of one table of wrangler.toml, by its header without brackets: "vars" (local
+ * development and the tests), "env.staging.vars" or "env.production.vars". Only quoted string values are
+ * read; comment lines and other keys are skipped. Throws when the table is missing.
+ */
+export function wranglerVars(toml: string, table: string): Record<string, string> {
+  const lines = toml.split(/\r?\n/);
+  const start = lines.findIndex((line) => line.trim() === `[${table}]`);
+  if (start < 0) throw new Error(`wrangler.toml has no [${table}] table`);
+  const vars: Record<string, string> = {};
+  for (const line of lines.slice(start + 1)) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith('[')) break;
+    const match = /^([A-Z][A-Z0-9_]*)\s*=\s*"([^"]*)"\s*(?:#.*)?$/.exec(trimmed);
+    if (match) vars[match[1]!] = match[2]!;
+  }
+  return vars;
+}
+
+/**
+ * The variables a package.json script sets in front of its `npm run build:site` step, e.g.
+ * { SITE_FEATURES: 'previews,localpdf,apidocs', SITE_PDF: 'off' } for deploy:production. Throws when the
+ * script does not run that step, or sets something that is not NAME=value.
+ */
+export function deployBuildEnv(scripts: Readonly<Record<string, string>>, script: string): Record<string, string> {
+  const step = (scripts[script] ?? '').split('&&').map((part) => part.trim()).find((part) => part.endsWith('npm run build:site'));
+  if (!step) throw new Error(`package.json "${script}" does not run npm run build:site`);
+  const env: Record<string, string> = {};
+  for (const assignment of step.slice(0, -'npm run build:site'.length).trim().split(/\s+/).filter(Boolean)) {
+    const match = /^([A-Z_]+)=(.*)$/.exec(assignment);
+    if (!match) throw new Error(`package.json "${script}": "${assignment}" is not NAME=value`);
+    env[match[1]!] = match[2]!;
+  }
+  return env;
+}
+
+/** The Whop values production needs before it sells through Whop, with the prefix each kind of Whop id has. */
+const WHOP_PRODUCTION_IDS: ReadonlyArray<[name: string, prefix: string]> = [
+  ['WHOP_COMPANY_ID', 'biz_'],
+  ['WHOP_PLAN_STARTER', 'plan_'],
+  ['WHOP_PLAN_PRO', 'plan_'],
+  ['WHOP_PLAN_TOPUP', 'plan_'],
+];
+
+/**
+ * Why production may not be deployed as it stands, as far as billing goes (empty when it may). The site
+ * must name the provider the Worker bills with: BILLING_PROVIDER "whop" in [env.production.vars] needs the
+ * "whop" site feature in deploy:production and the Whop company and plan ids, and any other provider
+ * (Paddle) must not publish the Whop wording. Read by `--check-golive`, which deploy:production runs.
+ */
+export function goLiveBillingProblems(toml: string, scripts: Readonly<Record<string, string>>): string[] {
+  const vars = wranglerVars(toml, 'env.production.vars');
+  const features = siteFeatures(deployBuildEnv(scripts, 'deploy:production'));
+  const problems: string[] = [];
+  if (vars.BILLING_PROVIDER === 'whop') {
+    for (const [name, prefix] of WHOP_PRODUCTION_IDS) {
+      const value = (vars[name] ?? '').trim();
+      if (value === '') problems.push(`BILLING_PROVIDER is "whop" in [env.production.vars], but ${name} is empty there.`);
+      else if (!value.startsWith(prefix)) problems.push(`${name} in [env.production.vars] is "${value}", which is not a Whop id (it starts with "${prefix}").`);
+    }
+    if (!features.whop) problems.push('BILLING_PROVIDER is "whop" in [env.production.vars], but deploy:production does not publish the "whop" site feature (add it to its SITE_FEATURES): the site would still name Paddle.');
+  } else if (features.whop) {
+    problems.push('deploy:production publishes the "whop" site feature, but BILLING_PROVIDER in [env.production.vars] is not "whop": the site would name Whop while the Worker bills through Paddle.');
+  }
+  return problems;
+}
+
 // ------------------------------------------------------------------ command line
 
 function printTokens(): void {
@@ -1530,15 +1647,24 @@ function printTokens(): void {
 
 function checkGoLive(): number {
   const placeholders = findPlaceholders(renderSite());
-  if (placeholders.length === 0) {
+  const scripts = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {};
+  const billing = goLiveBillingProblems(readFileSync(join(ROOT, 'wrangler.toml'), 'utf8'), scripts);
+  if (placeholders.length === 0 && billing.length === 0) {
     console.log('Go-live check passed: no placeholders remain on the site.');
     return 0;
   }
-  console.error(`Go-live check FAILED: ${placeholders.length} placeholder(s) remain.`);
-  for (const { value, pages } of placeholders) {
-    console.error(`  ${value}  (shown on ${pages.length} page(s)${pages.length ? `: ${pages.slice(0, 4).join(', ')}${pages.length > 4 ? ', ...' : ''}` : ''})`);
+  if (placeholders.length > 0) {
+    console.error(`Go-live check FAILED: ${placeholders.length} placeholder(s) remain.`);
+    for (const { value, pages } of placeholders) {
+      console.error(`  ${value}  (shown on ${pages.length} page(s)${pages.length ? `: ${pages.slice(0, 4).join(', ')}${pages.length > 4 ? ', ...' : ''}` : ''})`);
+    }
+    console.error('Set the real values in site/site.config.json (or SITE_LEGAL_NAME / SITE_LEGAL_ADDRESS) and rebuild.');
   }
-  console.error('Set the real values in site/site.config.json (or SITE_LEGAL_NAME / SITE_LEGAL_ADDRESS) and rebuild.');
+  if (billing.length > 0) {
+    console.error(`Go-live check FAILED: the production billing provider and the site disagree (${billing.length} problem(s)).`);
+    for (const problem of billing) console.error(`  ${problem}`);
+    console.error('See GO-LIVE-WHOP.md: wrangler.toml [env.production.vars] and package.json deploy:production change together.');
+  }
   return 1;
 }
 

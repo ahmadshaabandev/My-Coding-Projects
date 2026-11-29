@@ -743,11 +743,12 @@ export const WHOP_CHECKOUT_FAILED = 'The billing provider could not start the ch
 const REQUEST_FAILED = 'The billing provider could not complete the request. Try again in a moment.';
 
 /**
- * Calls the Whop API and returns the JSON object it answered. Every failure is an
- * ApiError: not_configured without WHOP_API_KEY (Whop is not called then), otherwise
- * internal_error with `message` and details { whop_status } (null when Whop was not
- * reached or did not answer in time; plus `reason` for a transport failure or a body
- * that is not a JSON object). Neither the key nor Whop's answer ever goes into the error.
+ * Calls the Whop API and returns the JSON object it answered, with the HTTP status it
+ * came with. Every failure is an ApiError: not_configured without WHOP_API_KEY (Whop
+ * is not called then), otherwise internal_error with `message` and details
+ * { whop_status } (null when Whop was not reached or did not answer in time; plus
+ * `reason` for a transport failure or a body that is not a JSON object). Neither the
+ * key nor Whop's answer ever goes into the error.
  */
 async function whopRequest(
   env: Env,
@@ -755,7 +756,7 @@ async function whopRequest(
   path: string,
   body: Json | null,
   options: { timeoutMs: number; message: string },
-): Promise<Json> {
+): Promise<{ status: number; data: Json }> {
   const apiKey = nonEmpty(env.WHOP_API_KEY);
   if (!apiKey) throw new ApiError('not_configured', 'Billing is not configured yet.');
   const failed = (details: Record<string, unknown>): ApiError => new ApiError('internal_error', options.message, { details });
@@ -787,7 +788,7 @@ async function whopRequest(
     payload = null;
   }
   if (!payload) throw failed({ whop_status: response.status, reason: 'unexpected_response' });
-  return payload;
+  return { status: response.status, data: payload };
 }
 
 export interface WhopCheckoutConfiguration {
@@ -819,9 +820,9 @@ export async function createWhopCheckoutConfiguration(
     metadata: input.metadata,
     redirect_url: input.redirectUrl,
   };
-  const data = await whopRequest(env, 'POST', '/checkout_configurations', body, { timeoutMs, message: WHOP_CHECKOUT_FAILED });
+  const { status, data } = await whopRequest(env, 'POST', '/checkout_configurations', body, { timeoutMs, message: WHOP_CHECKOUT_FAILED });
   const id = asString(data.id);
-  if (!id) throw new ApiError('internal_error', WHOP_CHECKOUT_FAILED, { details: { whop_status: 200, reason: 'unexpected_response' } });
+  if (!id) throw new ApiError('internal_error', WHOP_CHECKOUT_FAILED, { details: { whop_status: status, reason: 'unexpected_response' } });
   return { id, purchaseUrl: asString(data.purchase_url) };
 }
 
@@ -845,7 +846,7 @@ export interface WhopMembership {
  * billing portal falls back to the buyer's orders page).
  */
 export async function retrieveWhopMembership(env: Env, membershipId: string, timeoutMs: number = WHOP_MEMBERSHIP_TIMEOUT_MS): Promise<WhopMembership> {
-  const data = await whopRequest(env, 'GET', `/memberships/${encodeURIComponent(membershipId)}`, null, { timeoutMs, message: REQUEST_FAILED });
+  const { data } = await whopRequest(env, 'GET', `/memberships/${encodeURIComponent(membershipId)}`, null, { timeoutMs, message: REQUEST_FAILED });
   return {
     id: asString(data.id) ?? membershipId,
     status: asString(data.status),

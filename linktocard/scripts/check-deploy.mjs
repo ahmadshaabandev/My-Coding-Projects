@@ -4,7 +4,9 @@
 //   npm run check:deploy -- https://linktocard-staging.<subdomain>.workers.dev
 //
 // Without credentials it checks the public site, the headers and the playground
-// renderer (5 real renders, which are not counted against any account).
+// renderer (5 real renders, which are not counted against any account). The seller sentence on
+// /terms is the one of the billing provider the deployment reports in GET /api/config
+// (billing.provider: "whop" on a deployment that sells through Whop, Paddle otherwise).
 // Optional, for the full check (values from the dashboard of a test account):
 //   LTC_API_KEY=ltc_...                 POST /v1/images, caching and /v1/usage (4 images counted)
 //   LTC_SITE_ID=s_... LTC_SITE_SECRET=ltcs_...   a signed URL, its cache, 304 and a forged signature
@@ -20,6 +22,8 @@ const apiKey = process.env.LTC_API_KEY
 const siteId = process.env.LTC_SITE_ID
 const siteSecret = process.env.LTC_SITE_SECRET
 const PADDLE_SENTENCE = 'Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our orders.'
+// The site build with the "whop" feature (site/content/terms.md, section 7).
+const WHOP_SENTENCE = 'Payments are processed by Whop (whop.com). Whop acts as merchant of record solely in its capacity as payment processor and appears on your card or bank statement;'
 let failures = 0
 const check = (name, ok, extra = '') => {
   if (!ok) failures++
@@ -37,13 +41,26 @@ async function get(path, init = {}) {
   return { response, body, ms: Math.round(performance.now() - started), h: (n) => response.headers.get(n) }
 }
 
+// 0. Which billing provider the deployment sells through (an older Worker without `billing` is Paddle).
+const configAnswer = await get('/api/config')
+let config = null
+try {
+  config = JSON.parse(configAnswer.body.toString())
+} catch {}
+check('GET /api/config -> 200 JSON', configAnswer.response.status === 200 && config !== null, `${configAnswer.response.status}`)
+const provider = config?.billing?.provider === 'whop' ? 'whop' : 'paddle'
+console.log(`billing provider: ${provider}`)
+
 // 1. Public pages: 200, no redirect, no cookie.
 const pages = ['/', '/pricing', '/terms', '/privacy', '/refund', '/contact', '/login', '/dashboard', '/docs', '/docs/quickstart',
   '/docs/signed-urls', '/docs/html-css-templates', '/docs/frameworks', '/docs/api', '/docs/limits', '/compare/bannerbear', '/compare/vercel-og']
 for (const path of pages) {
   const r = await get(path)
   check(`GET ${path} -> 200 html, no cookie`, r.response.status === 200 && (r.h('content-type') ?? '').includes('text/html') && !r.h('set-cookie'), `${r.response.status} ${r.ms}ms`)
-  if (path === '/terms') check('/terms has the Merchant of Record sentence verbatim', r.body.toString().includes(PADDLE_SENTENCE))
+  if (path === '/terms' && provider === 'whop') {
+    check('/terms has the Whop payment-processor sentence verbatim', r.body.toString().includes(WHOP_SENTENCE))
+    check('/terms no longer has the Paddle Merchant of Record sentence', !r.body.toString().includes(PADDLE_SENTENCE))
+  } else if (path === '/terms') check('/terms has the Merchant of Record sentence verbatim', r.body.toString().includes(PADDLE_SENTENCE))
   if (path === '/refund') check('/refund states 30 days', /30 days/.test(r.body.toString()))
   if (path === '/') check('/ sends a Content-Security-Policy', (r.h('content-security-policy') ?? '').includes("script-src 'self'"))
 }

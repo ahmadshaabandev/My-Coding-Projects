@@ -172,7 +172,8 @@ describe('the charts feature in each build', () => {
   it('states the chart maker in the privacy policy with the feature, dated 28 November 2026, and leaves production\'s date alone', () => {
     const sentence = 'Free chart maker : the chart you enter (its type, labels, numbers and titles), which our server uses only to draw the image and send it straight back to your browser; neither the chart nor the image is stored';
     expect(text(page(staging, 'privacy.html'))).toContain(sentence);
-    expect(text(page(staging, 'privacy.html'))).toContain('Last updated: 28 November 2026');
+    // Staging also has the Whop wording (feature "whop"), dated 29 November 2026, the later of the two dates.
+    expect(text(page(staging, 'privacy.html'))).toContain(`Last updated: ${staging.features.whop ? '29' : '28'} November 2026`);
     expect(text(page(production, 'privacy.html'))).not.toContain('chart');
     expect(text(page(production, 'privacy.html'))).toContain('Last updated: 27 November 2026');
     expect(read('site/content/privacy.md')).toMatch(/^updated\.charts: 2026-11-28$/m);

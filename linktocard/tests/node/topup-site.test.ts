@@ -121,7 +121,8 @@ describe('plans.ts decides who can buy the top-up, and the site says so', () => 
         `For accounts on ${EVERY_PLAN}. Top-up images are used only after the month's allowance is used up and stay valid for ${TOPUP.validDays} days from purchase. A top-up is a one-time payment that you start yourself. It is never bought or billed automatically.`,
       );
       expect(text(box), name).toContain(KEEPS_PLAN);
-      expect(box, name).toContain(`Billed by Paddle as &ldquo;${TOPUP.paddleProductName}&rdquo;.`);
+      // A build with "whop" (staging) names no Whop product: their names are not known here.
+      expect(box, name).toContain(site.features.whop ? 'One-time payment through Whop.' : `Billed by Paddle as &ldquo;${TOPUP.paddleProductName}&rdquo;.`);
       // The same row for every plan in the limits table.
       expect(html, name).toContain(`<tr><th scope="row">Top-up</th>${PLAN_ORDER.map(() => `<td>${price} per ${images} images</td>`).join('')}</tr>`);
     }
@@ -228,6 +229,9 @@ describe('while checkout is closed, no page promises a top-up that cannot be bou
       expect(html, name).toContain('<a class="btn btn-secondary" href="/pricing?checkout=topup" data-checkout="topup">Buy a top-up</a>');
     }
     expect(read('site/public/assets/js/pricing.js')).toMatch(/if \(config && !config\.paddle\) \{\s*markComingSoon\(document\);\s*const soon = document\.querySelector\('#coming-soon'\);\s*if \(soon\) soon\.hidden = false;/);
+    // site.js shows the "not on sale yet" notes on the same test; a Whop checkout (`whop` in GET /api/config, only in a
+    // build with the "whop" site feature) returns before it, so the notes stay hidden there too (tests/node/whop-site.test.ts).
+    expect(read('site/public/assets/js/site.js')).toMatch(/\/\/ feature:whop\n(?:\s*\/\/[^\n]*\n)+\s*if \(config\?\.whop\) return;\n\s*\/\/ \/feature:whop\n\s*if \(config && !config\.paddle\) \{/);
   });
 
   /** Runs site.js against a page with these notes; resolves once its fetch, if any, has settled. */

@@ -842,9 +842,11 @@ describe('browser scripts (pure parts)', () => {
 describe('asset links carry a content version (versionAssetLinks)', () => {
   it('every stylesheet and module script of every built page points at /assets with ?v=<the file\'s hash>', async () => {
     const { createHash } = await import('node:crypto');
-    const { buildSite } = await import('../../scripts/build-site');
+    const { buildSite, publishedPublicFile } = await import('../../scripts/build-site');
     const outDir = join(mkdtempSync(join(tmpdir(), 'ltc-versions-')), 'dist');
-    buildSite({ outDir, env: {} });
+    const built = buildSite({ outDir, env: {} });
+    // The hash is of the file as this build publishes it: a script with its feature blocks applied.
+    const switches = { ...built.features, ...built.settings };
     let checked = 0;
     const pages: Array<{ outPath: string; html: string }> = [];
     const walkHtml = (dir: string, prefix = ''): void => {
@@ -862,8 +864,11 @@ describe('asset links carry a content version (versionAssetLinks)', () => {
         if (!url.startsWith('/assets/')) continue;
         const match = /^(\/assets\/[^?]+)\?v=([0-9a-f]{10})$/.exec(url);
         expect(match, `${page.outPath}: ${tag}`).not.toBeNull();
-        const hash = createHash('sha256').update(readFileSync(join(ROOT, 'site/public', match![1]))).digest('hex').slice(0, 10);
+        const published = publishedPublicFile(match![1].slice(1), readFileSync(join(ROOT, 'site/public', match![1])), switches);
+        const hash = createHash('sha256').update(published).digest('hex').slice(0, 10);
         expect(match![2], `${page.outPath}: ${url}`).toBe(hash);
+        // And it is what the build wrote.
+        expect(readFileSync(join(outDir, match![1])).equals(published), `${page.outPath}: ${url} as written`).toBe(true);
         checked++;
       }
     }

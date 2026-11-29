@@ -5,6 +5,11 @@ import { canBuyTopUp, checkoutAction, openCheckout, recallCheckout, rememberChec
 import { api } from './client.js';
 import { alertBox, button, confirmDialog, errorSlot, h, showError, withBusy } from './dom.js';
 import { billingActions, checkoutSettled, checkoutSnapshot, formatCount, formatDate, moreImagesHint, pdfUsageLine, pollUntil, usageView } from './helpers.js';
+// feature:whop
+// Whop: checkouts on whop.com that the server creates, and the return page's own wording.
+import { startWhopCheckout } from '../checkout.js';
+import { WHOP_PAYMENTS_HINT, portalLabel, whopBillingHint, whopCheckoutSettled, whopReturnBaseline, whopUpgradeNotice } from './helpers.js';
+// /feature:whop
 
 const planOf = (config, id) => config.plans.find((plan) => plan.id === id);
 const priceLine = (plan) => `$${plan.price_usd} a month, ${formatCount(plan.monthly_images)} images`;
@@ -18,6 +23,9 @@ const UNKNOWN_CHECKOUT = { item: 'starter', plan: 'free', topup_remaining: 0 };
  * happened either way.
  */
 export function checkoutReturnNotice(ctx) {
+  // feature:whop
+  if (ctx.whopReturn) return whopReturnNotice(ctx, ctx.whopReturn);
+  // /feature:whop
   const before = recallCheckout() ?? UNKNOWN_CHECKOUT;
   const notice = alertBox('info', 'Thanks! Paddle confirmed the checkout. Updating your account…');
   pollUntil(
@@ -45,6 +53,54 @@ export function checkoutReturnNotice(ctx) {
   return notice;
 }
 
+// feature:whop
+/** What the overview says while it waits for Whop's webhook, by the status Whop sent back (whopReturnStatus). */
+const WHOP_WAITING = {
+  success: 'Whop reports the payment went through. Updating your account…',
+  pending: 'Checking your purchase…',
+};
+
+/**
+ * After Whop sends the buyer back (/dashboard?checkout=whop&item=...&status=...). A failed or canceled
+ * checkout charged nothing and is said so at once. Otherwise the page waits for the webhook to change
+ * the account, for about 30 s, and says what happened either way, without claiming that Whop confirmed
+ * anything: the status in the address is not proof of a payment, and the page never grants anything.
+ */
+function whopReturnNotice(ctx, { status, item }) {
+  // Read (and so cleared) in every case, so a later return page does not wait for this checkout.
+  const snapshot = recallCheckout();
+  if (status === 'failed') {
+    return alertBox('danger', "The payment didn't go through, and you weren't charged. You can try again from the ", h('a', { href: '/pricing' }, 'pricing page'), '.');
+  }
+  if (status === 'canceled') return alertBox('info', "Checkout was canceled. You weren't charged.");
+  const before = whopReturnBaseline(snapshot, item, ctx.me);
+  const notice = alertBox('info', WHOP_WAITING[status] ?? WHOP_WAITING.pending);
+  pollUntil(
+    () => api.get('/api/me'),
+    (me) => whopCheckoutSettled(before, me),
+  ).then(
+    ({ value: me, settled }) => {
+      if (!settled) {
+        notice.className = 'alert alert-warn';
+        notice.textContent = `If you completed the payment, your account updates within a minute or two: reload this page. If nothing changes, email ${ctx.config.support_email}.`;
+        return;
+      }
+      const message =
+        before.item === 'topup'
+          ? `Your top-up arrived: ${formatCount(me.usage.topup_remaining)} top-up images are ready.`
+          : `You are now on the ${planOf(ctx.config, me.user.plan)?.name ?? me.user.plan} plan.`;
+      ctx.setMe(me);
+      ctx.reload({ notice: alertBox('ok', message) });
+    },
+    (failure) => {
+      notice.className = 'alert alert-danger';
+      notice.textContent = failure.message;
+    },
+  );
+  return notice;
+}
+
+// /feature:whop
 function usageBlock(ctx) {
   const { usage, topups } = ctx.me;
   const view = usageView(usage);
@@ -95,6 +151,10 @@ function billingBlock(ctx, { primary }) {
   if (actions.length === 0) {
     return h('p', { class: 'alert alert-info', role: 'note' }, `Paid plans and top-ups are coming soon, so there is nothing to buy here yet. Need more images? Email ${config.support_email}.`);
   }
+  // feature:whop
+  // What a Whop checkout says when the server answers that checkout is closed here (503).
+  const CHECKOUT_CLOSED = `Paid plans and top-ups are coming soon, so there is nothing to buy here yet. Need more images? Email ${config.support_email}.`;
+  // /feature:whop
   const error = errorSlot();
   const status = h('p', { class: 'alert alert-info', role: 'status', hidden: true });
   const starter = planOf(config, 'starter');
@@ -102,6 +162,9 @@ function billingBlock(ctx, { primary }) {
 
   async function checkout(item, control) {
     error.hidden = true;
+    // feature:whop
+    if (config.whop) return whopCheckout(item, control);
+    // /feature:whop
     const action = checkoutAction({ item, user, config, origin: location.origin });
     if (action.type === 'message') return showError(error, action);
     if (action.type === 'redirect') return location.assign(action.url);
@@ -113,6 +176,24 @@ function billingBlock(ctx, { primary }) {
     }
   }
 
+  // feature:whop
+  // A Whop checkout from the dashboard: Starter -> Pro asks first (a new Pro membership; the Starter one ends at
+  // the end of its period), then the snapshot, then the server's checkout link on whop.com. The server decides what
+  // may be bought (it refuses, e.g., the plan the account is already on) and puts the account in signed metadata.
+  async function whopCheckout(item, control) {
+    const replaces = actions.some((action) => action.type === 'checkout' && action.item === item && action.replaces);
+    if (replaces) {
+      const pro = planOf(config, item);
+      const confirmed = await confirmDialog({ title: `Upgrade to ${pro?.name ?? item}?`, body: whopUpgradeNotice(config), confirmLabel: 'Continue to checkout', danger: false });
+      if (!confirmed) return;
+    }
+    rememberCheckout(checkoutSnapshot(item, ctx.me));
+    const outcome = await withBusy(control, () => startWhopCheckout(item));
+    if (outcome.type === 'navigate' || outcome.type === 'redirect') return location.assign(outcome.url);
+    showError(error, { message: outcome.type === 'closed' ? CHECKOUT_CLOSED : outcome.message });
+  }
+
+  // /feature:whop
   async function changePlan(target, control) {
     const plan = planOf(config, target);
     const current = planOf(config, user.plan);
@@ -174,6 +255,9 @@ function billingBlock(ctx, { primary }) {
 
   const controls = actions.map((action, index) => {
     const variant = primary && index === 0 ? 'primary' : 'secondary';
+    // feature:whop
+    if (action.type === 'portal' && config.whop) return button(portalLabel(user), { variant, onclick: (event) => portal(event.currentTarget) });
+    // /feature:whop
     if (action.type === 'portal') return button('Manage billing', { variant, onclick: (event) => portal(event.currentTarget) });
     if (action.type === 'change-plan') {
       return button(`Switch to ${planOf(config, action.plan).name}`, { variant, onclick: (event) => changePlan(action.plan, event.currentTarget) });
@@ -189,6 +273,20 @@ function billingBlock(ctx, { primary }) {
       ? `${starter.name}: ${priceLine(starter)}. ${pro.name}: ${priceLine(pro)}. No watermark on either.${canBuyTopUp(config, user.plan) ? ` ${topUp} It does not change your plan: you stay on Free, and cards keep the corner mark.` : ''}`
       : topUp;
 
+  // feature:whop
+  if (config.whop) {
+    const hint = whopBillingHint(user);
+    return h(
+      'div',
+      { class: 'billing stack' },
+      h('div', { class: 'cluster' }, controls),
+      h('p', { class: 'hint' }, `${explain} ${WHOP_PAYMENTS_HINT} `, h('a', { href: '/pricing' }, 'Compare plans')),
+      hint ? h('p', { class: 'hint' }, hint) : null,
+      status,
+      error,
+    );
+  }
+  // /feature:whop
   return h(
     'div',
     { class: 'billing stack' },

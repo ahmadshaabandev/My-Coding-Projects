@@ -1,0 +1,237 @@
+# Whop setup: what Ahmad sets in the Whop dashboard
+
+Manual steps for the account owner. The code cannot create or change anything in Whop, so the API
+key, the webhook and the tax settings below are made by hand in the Whop dashboard and then copied
+into the Worker's configuration. Production stays on Paddle until [GO-LIVE-WHOP.md](../GO-LIVE-WHOP.md);
+this file is for staging, and for the production values that checklist asks for.
+
+**This file holds no secrets and none may be added to it.** Ids that are safe to commit (the
+business id and the plan ids) are in `wrangler.toml`. The API key and the webhook secret go in with
+`npx wrangler secret put` only, typed into Ahmad's own terminal, never into a chat or a file.
+
+**Where the facts come from.** Whop's own pages, read on 2026-11-29: the developer docs
+(docs.whop.com: `developer/guides/webhooks`, `developer/quickstart`, `developer/guides/sandbox`, and
+the API reference pages "Create a checkout configuration", "Retrieve membership" and "Cancel
+membership"), the help centre ("Sales Tax and VAT", "VAT and GST Registration Details") and the seller
+terms (whop.com/seller-terms, "Last Updated July 14th 2026"). Nobody opened the Whop dashboard while
+this was written: menu names are the ones those pages use and may read differently on screen.
+
+## 0. Read first: staging charges real money
+
+Staging (`[env.staging.vars]` in `wrangler.toml`) sells through Whop with the **live** business
+`biz_kZgTcCliAOoJkw` and its three **live** plans (`WHOP_ENVIRONMENT = "production"`), because those
+are the ids Ahmad gave. So:
+
+- Once `WHOP_API_KEY` is set on staging, every staging checkout charges the card for real ($9, $29 or
+  $8) and the money goes to the live business. Refund test purchases yourself in the Whop dashboard:
+  refunds are your decision, and Whop processes the reversal to the original payment method (Whop's
+  buyer terms, section 9: "typically within 3–5 business days").
+- A webhook registered in the live business for the staging URL also receives the production
+  purchases once production sells through Whop. Delete it, or move staging to the sandbox, before
+  production goes live (GO-LIVE-WHOP.md, step 3).
+- To test without money, use the sandbox instead (section 6).
+
+## 1. The three plans
+
+Made by Ahmad in the live business. Whop now calls plans "variants"; their ids keep the `plan_` prefix.
+
+| Item | Whop plan id | Price | `wrangler.toml` variable |
+| --- | --- | --- | --- |
+| Starter | `plan_Lk1MvNFGloloP` | $9 a month | `WHOP_PLAN_STARTER` |
+| Pro | `plan_dMDlc8AjTqZVy` | $29 a month | `WHOP_PLAN_PRO` |
+| Top-up, 1,000 images | `plan_CtgYCRCoxCUgw` | $8 one-time, no subscription needed | `WHOP_PLAN_TOPUP` |
+
+The prices must stay the ones in `src/billing/plans.ts`, which the pricing page prints. Change a price
+there first, then in Whop. A changed plan id is a change of `wrangler.toml` and a deploy.
+
+**Visibility.** Consider hiding the three plans from the business's public store page, so that every
+purchase starts on linktocard.com. A purchase made on the store page carries none of our checkout
+metadata. Production then finds the account only through Whop ids it already holds or, failing that,
+by the buyer's email address (which can never replace a plan already running); staging does not use
+the email, so a first purchase there is `ignored:no_user` in `webhook_events`. The pages read do not say whether a hidden plan can still be bought through a
+checkout the API creates, so after hiding them start one checkout from the staging pricing page and
+check that it opens.
+
+## 2. API key (`WHOP_API_KEY`)
+
+Dashboard > **Developer** (https://whop.com/dashboard/developer) > **Account API Keys** > **Create**.
+Name it after the environment, for example `Link To Card staging`: production gets a key of its own
+later (GO-LIVE-WHOP.md), and sandbox and live keys look identical. Give it its own set of permissions,
+not a role such as Admin, with exactly these three:
+
+| Permission | Why the Worker needs it |
+| --- | --- |
+| `checkout_configuration:create` | Every click on a plan or top-up button creates a checkout configuration (`POST /checkout_configurations`) with the signed-in account's id in its metadata; the buyer is then sent to its `purchase_url`. Without it every checkout fails with "The billing provider could not start the checkout. Try again in a moment." |
+| `member:basic:read` | "Manage subscription" reads the buyer's membership (`GET /memberships/{id}`). |
+| `member:manage` | Whop fills a membership's `manage_url` (the buyer's own billing page) only for the buyer or for a caller with `member:manage`. It also allows the cancel that ends a Starter membership at the end of its period when that account buys Pro (`POST /memberships/{id}/cancel` accepts `membership:cancel` or `member:manage`; `membership:cancel` alone would cover only the cancel). Without it, "Manage subscription" opens the buyer's Orders page on Whop instead, and an upgraded account's Starter membership keeps renewing until you cancel it by hand (`webhook_events.result` says `ok:replaced:cancel_failed`). |
+
+Do **not** grant:
+
+- `payment:manage`: it allows refunds. The Worker never refunds anything; refunds are decided by
+  you and issued in the Whop dashboard.
+- The Admin or Owner role, or anything else. `checkout_configuration:basic:read` is not needed either:
+  it only adds the metadata to Whop's answer, which the Worker does not read.
+
+**IP allowlist:** leave it empty. Cloudflare Workers have no fixed outgoing addresses, so any list
+would block the Worker sooner or later.
+
+The Worker sends `Api-Version-Date: 2026-11-13-1` on every call, so the key's own version setting
+does not matter. Copy the key straight into:
+
+```sh
+npx wrangler secret put WHOP_API_KEY --env staging
+```
+
+The command asks for the value; nothing is written to disk. It applies to the running Worker when the
+command finishes. Production, later, with its own key: `npx wrangler secret put WHOP_API_KEY --env production`.
+
+## 3. Webhook (`WHOP_WEBHOOK_SECRET`)
+
+Dashboard > **Developer** > **Create webhook**:
+
+- **URL**, exactly: `https://linktocard-staging.names-on-base.workers.dev/api/webhooks/whop`. No
+  trailing slash: the route answers only its exact path, and Whop does not follow redirects (a
+  redirect counts as a failed delivery). Production, later: `https://linktocard.com/api/webhooks/whop`
+  on the bare domain, never `www.` (that host answers every request with a redirect).
+- **API version:** `v1`, the Standard Webhooks format the Worker verifies. Whop's older `v2` and `v5`
+  formats are not signed that way, and Whop stops sending them at the end of 6 December 2026.
+- **Events**, exactly these eight. The list mirrors `WHOP_RECOMMENDED_EVENTS` in
+  `src/billing/whop.ts`; change both together.
+
+| Event | What the Worker does with it |
+| --- | --- |
+| `payment.succeeded` | A top-up payment adds 1,000 images per top-up bought, once per payment id; any plan may buy one, Free included. A Starter or Pro payment is only noted: the plan comes from the membership events. |
+| `payment.failed` | Noted only. A failed renewal reaches the account through `membership.updated`: `past_due` while Whop retries the charge, then by default canceled. |
+| `membership.activated` | Starts Starter or Pro with its period (it also fires on renewals). |
+| `membership.updated` | Follows the membership's status: the plan stays while it is `active`, `trialing` or `past_due` (also when set to end with its period, which is recorded), and the account returns to Free when it is `canceled` or `expired`. |
+| `refund.created`, `refund.updated` | A succeeded, full refund of a top-up removes its images. Partial refunds change nothing. |
+| `dispute.created`, `dispute.updated` | A dispute on a top-up that ends `lost` (or `prevented`, which settles like lost) removes its images. |
+
+`membership.deactivated` and `membership.cancel_at_period_end_changed` are not needed: Whop
+supersedes them with `membership.updated`, and the Worker handles them anyway if they arrive. Any
+other event answers 200 `ignored:unhandled`. A webhook made in the dashboard has no version pin and
+keeps the payload shape it started with; the Worker reads both the older and the current shapes, so
+there is nothing to choose.
+
+**Secret.** After creating the webhook, copy its signing secret from the **Secret** column of the
+table: the whole `ws_...` string, prefix included, as Whop shows it. Then:
+
+```sh
+npx wrangler secret put WHOP_WEBHOOK_SECRET --env staging
+```
+
+While rotating, the secret may hold two values separated by a comma (old and new); remove the old one
+when Whop no longer signs with it. Production, later, for the production webhook:
+`npx wrangler secret put WHOP_WEBHOOK_SECRET --env production`.
+
+**Failures.** Whop counts anything but a 2xx answer within 5 seconds as a failure and retries 12
+times over about 3 days. When every delivery fails for 24 hours it emails a warning; after 72 hours
+and 10 or more failed deliveries it disables the webhook, and events from the time it was off are
+never sent. Turn it back on in the dashboard.
+
+## 4. Send a test event
+
+In the dashboard, open the webhook's menu and pick a test event (the API equivalent is
+`POST /api/v1/webhooks/{id}/test`). Whop sends a sample payload to the URL and shows the status and
+body the Worker answered. The Whop code must be deployed to staging first (`npm run deploy:staging`).
+
+| The Worker answers | Meaning |
+| --- | --- |
+| 200 `{"ok":true,"result":"ignored:no_user"}`, or another `ignored:<reason>` | **Pass.** The signature was verified and the delivery recorded; a sample names no account of ours, so nothing changed. Other reasons a sample can get: `ignored:unknown_plan` (not one of the three plans), `ignored:other_account` (it names another business than `WHOP_COMPANY_ID`), `ignored:unhandled` (an event type the Worker does not handle). |
+| 200 `{"ok":true,"duplicate":true}` | That webhook-id was processed before. Also a pass. |
+| 401 `unauthorized`, "Invalid Whop signature." | The Worker's `WHOP_WEBHOOK_SECRET` is not this webhook's secret. Copy it again, whole, and run the `secret put` again. |
+| 503 `not_configured`, "Whop webhooks are not configured." | No `WHOP_WEBHOOK_SECRET` on this Worker: `npx wrangler secret list --env staging` names the secrets that are set. |
+| 404 | Wrong URL (a trailing slash, or the path without `/api`), or the deployed Worker predates the Whop code. |
+
+Every delivery the Worker accepts is a row of `webhook_events`, keyed by its `webhook-id`:
+
+```sh
+npx wrangler d1 execute DB --env staging --remote --command "SELECT event_id, event_type, result FROM webhook_events ORDER BY received_at DESC LIMIT 10"
+```
+
+A request that Whop did not sign answers 401 (503 while no secret is set), which shows the route is
+there: `curl -s -X POST https://linktocard-staging.names-on-base.workers.dev/api/webhooks/whop -d '{}'`.
+
+## 5. Settings > Tax (required before anything is sold)
+
+The pricing page, the home page and the terms say: "Prices are in USD and exclude tax. Where sales
+tax or VAT applies, Whop calculates it and adds it at checkout, and you see the total before you pay."
+The dashboard says the same in short. That is true only with both of these in the business's
+**Settings** > **Tax**:
+
+1. A tax mode in which Whop adds tax at checkout: **Whop collects and remits tax** or **Whop collects
+   tax, I remit** (the seller terms call them "Whop Collects and Remits" and "Whop Calculates; You
+   Remit"). In **I'll handle tax myself** ("You Handle Tax") Whop adds no tax at checkout, and the
+   sentence is false.
+2. Tax-exclusive prices, so Whop adds the tax on top of $9, $29 and $8.
+
+What each mode means for you (seller terms section 6A; Whop's own pages say they are not tax advice):
+
+- **Whop collects and remits tax:** in the jurisdictions it supports (the seller terms: "currently 18
+  U.S. states, the United Kingdom, and EU member countries"), Whop calculates, collects and remits
+  the tax and files the returns, and is merchant of record for those transaction taxes only. Outside
+  them it collects nothing and the obligations stay yours.
+- **Whop collects tax, I remit:** Whop calculates and adds the tax at checkout only where you have
+  added a tax registration (**Settings** > **Tax**, **Tax registrations**). The tax collected comes
+  with your payout, and you remit it and file the returns. With no registration, no tax is added.
+
+The site never says that Whop remits tax or that Whop is our reseller: under Whop's terms you are the
+seller and supplier, and Whop is merchant of record only as payment processor (and, in the first mode,
+for those taxes). Which mode fits a seller in Lebanon is a question for a tax adviser.
+
+**The VAT/GST registration request: answer it by 30 November 2026.** Whop asks every seller,
+individuals included, whether the business is registered for VAT, GST or a similar tax where it is
+established. In **Settings** > **Tax**, under **Tax registrations**, choose **Add your business tax
+details** and answer; without a number, choose "No, my business is not registered", tick the box and
+confirm. Without an answer, payouts may be paused from 1 December 2026 until you give it (help centre,
+"VAT and GST Registration Details").
+
+## 6. The sandbox instead (no real money)
+
+Whop's sandbox is a separate environment: its own accounts, businesses, plans, API keys, webhooks and
+secrets, and no real money. Its dashboard is https://sandbox.whop.com, its API
+`https://sandbox-api.whop.com/api/v1`, and its checkout pages are on `sandbox.whop.com/checkout/...`.
+
+1. Create an account and a business at https://sandbox.whop.com (separate from your whop.com
+   account).
+2. Make the same three plans there: Starter $9 a month, Pro $29 a month, the top-up $8 one-time.
+   Write down the business id (`biz_...`) and the three plan ids (`plan_...`).
+3. An API key at https://sandbox.whop.com/dashboard/developer with the same three permissions
+   (section 2), and a webhook for the staging URL with the same eight events (section 3).
+4. In `wrangler.toml`, `[env.staging.vars]`, change these five lines and nothing else:
+
+```toml
+WHOP_ENVIRONMENT = "sandbox"
+WHOP_COMPANY_ID = "biz_..."        # the sandbox business
+WHOP_PLAN_STARTER = "plan_..."     # the sandbox Starter plan
+WHOP_PLAN_PRO = "plan_..."         # the sandbox Pro plan
+WHOP_PLAN_TOPUP = "plan_..."       # the sandbox top-up plan
+```
+
+5. Replace both staging secrets with the sandbox ones:
+   `npx wrangler secret put WHOP_API_KEY --env staging` and
+   `npx wrangler secret put WHOP_WEBHOOK_SECRET --env staging`.
+6. `npm run deploy:staging`, then send a test event (section 4).
+7. Pay with the test card `4242 4242 4242 4242`, any future expiry date and any 3-digit code.
+
+Two things to know. "Manage subscription" falls back to `https://sandbox.whop.com/@me/settings/orders/`
+when Whop gives no `manage_url`; that path is the whop.com one on the sandbox host, an assumption
+Whop's docs do not confirm. And the live webhook for the staging URL (if you made one) keeps sending
+live events to staging: delete it in the live business once staging uses the sandbox.
+
+## 7. What the Worker does with all this
+
+- **Checkout.** Only a signed-in account can start one. The Worker creates a checkout configuration
+  for the plan with metadata `ltc_user_id`, `ltc_email`, `ltc_item`, `ltc_replaces` and `ltc_sig` (an
+  HMAC of our own, so metadata a browser sets is not trusted), returns to
+  `<APP_URL>/dashboard?checkout=whop&item=<item>`, and opens Whop's checkout with the account's email
+  filled in (the buyer can change it). The page Whop returns to never grants anything: only the
+  webhook does.
+- **Plan changes.** Whop cannot move a membership to another plan. Starter to Pro is a new Pro
+  membership; the Worker then sets the Starter one to end with its period (never at once). The unused
+  part of Starter is not refunded automatically. Pro to Starter: the buyer cancels Pro under "Manage
+  subscription" and, when it has ended, buys Starter.
+- **Manage subscription.** The membership's `manage_url`, else Whop's Orders page
+  (`https://whop.com/@me/settings/orders/`), which is also where a top-up-only buyer goes.
+- **Refunds** are yours to decide (the refund policy); you issue them in the Whop dashboard. Whop can
+  also refund on its own (fraud, a payment error, a dispute alert), so a refund can arrive without you.

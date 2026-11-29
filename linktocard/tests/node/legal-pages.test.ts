@@ -14,6 +14,10 @@
 //     site/site.config.json. The refund policy keeps legalUpdated.
 //   - Each page shows the latest date that applies, so raising legalUpdated at a launch (GO-LIVE.md
 //     sections 10 and 11c) dates every legal page without touching their front matter.
+//   - Staging sells through Whop (site feature "whop", 2026-11-29): its three legal pages name Whop as
+//     the payment processor instead of Paddle as the Merchant of Record, and `updated.whop` dates them
+//     29 November 2026 there. Production builds without "whop", so its texts and dates are unchanged
+//     (tests/node/whop-site.test.ts checks the wording).
 // The 89270a7 texts are pinned by their git blob ids, so the test needs no git history; where
 // history is there, it also compares the text itself, for a readable diff.
 import { spawnSync } from 'node:child_process';
@@ -121,9 +125,10 @@ describe('the Terms of Service', () => {
     // The production source differs from 89270a7 by its date (front matter, which a build does not
     // print), by the one line the owner published on 2026-11-27, right after the fraud rule, and by
     // the Free and Top-up lines of section 6, rewritten on 2026-11-28 for the top-up without a subscription.
-    // `updated.ai` dates the AI text (section 4b and the AI lines), which the production build leaves out.
+    // `updated.ai` dates the AI text (section 4b and the AI lines), and `updated.whop` the Whop wording of
+    // sections 6, 7, 8 and 10, both of which the production build leaves out.
     const source = productionSource('terms');
-    expect(featureDates(source)).toEqual(['updated.ai: 2026-11-28']);
+    expect(featureDates(source)).toEqual(['updated.ai: 2026-11-28', 'updated.whop: 2026-11-29']);
     expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-11-28$[\s\S]*?^---$/m);
     const lines = source.replace(/^updated: \d{4}-\d{2}-\d{2}\n/m, '').replace(/^updated\.[a-z-]+: .*\n/gm, '').split('\n');
     for (const line of TOPUP_WITHOUT_SUBSCRIPTION) {
@@ -230,17 +235,20 @@ describe('Cloudflare Web Analytics (owner decision of 2026-11-27)', () => {
 });
 
 describe('"Last updated"', () => {
-  it('is 28 November 2026 on the terms, 27 November 2026 on the privacy policy and 25 November 2026 on the refund policy, in both builds', () => {
+  it('is 28 November 2026 on the terms, 27 November 2026 on the privacy policy and 25 November 2026 on the refund policy in production, and 29 November 2026 on all three on staging', () => {
     for (const site of [production, staging]) {
-      expect(lastUpdated(html(site, 'terms.html'))).toEqual(['28 November 2026']);
+      // The Whop wording (feature "whop", staging only) is dated 29 November 2026 with `updated.whop` on all three pages.
+      const whop = site.features.whop;
+      expect(lastUpdated(html(site, 'terms.html'))).toEqual([whop ? '29 November 2026' : '28 November 2026']);
       // The chart maker's line (feature "charts", staging only) is dated 28 November 2026 with
       // `updated.charts`, so only a build with that feature shows the later date. The AI text of both
       // pages (feature "ai", staging only) is dated 28 November 2026 with `updated.ai`.
-      expect(lastUpdated(html(site, 'privacy.html'))).toEqual([site.features.charts || site.features.ai ? '28 November 2026' : '27 November 2026']);
-      expect(lastUpdated(html(site, 'refund.html'))).toEqual(['25 November 2026']);
+      expect(lastUpdated(html(site, 'privacy.html'))).toEqual([whop ? '29 November 2026' : site.features.charts || site.features.ai ? '28 November 2026' : '27 November 2026']);
+      expect(lastUpdated(html(site, 'refund.html'))).toEqual([whop ? '29 November 2026' : '25 November 2026']);
     }
     expect(staging.features.charts && !production.features.charts).toBe(true);
     expect(staging.features.ai && !production.features.ai).toBe(true);
+    expect(staging.features.whop && !production.features.whop).toBe(true);
     // The site-wide date is unchanged; the terms and the privacy policy have a date of their own.
     // The top-up decision of 2026-11-28 changed the terms only: the privacy policy and the refund
     // policy say nothing that it made untrue.
@@ -248,9 +256,14 @@ describe('"Last updated"', () => {
     expect(read('site/content/terms.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-11-28$[\s\S]*?^---$/m);
     expect(read('site/content/privacy.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-11-27$[\s\S]*?^---$/m);
     expect(read('site/content/refund.md').split(/^---$/m)[1]).not.toMatch(/^updated:/m);
-    // The feature dates: the chart maker's line of the privacy policy (feature "charts") and the AI text of
-    // the terms and the privacy policy (feature "ai"), neither in production.
-    const featureDatesOf: Record<string, string[]> = { terms: ['updated.ai: 2026-11-28'], privacy: ['updated.charts: 2026-11-28', 'updated.ai: 2026-11-28'], refund: [] };
+    // The feature dates: the chart maker's line of the privacy policy (feature "charts"), the AI text of
+    // the terms and the privacy policy (feature "ai") and the Whop wording of all three (feature "whop"),
+    // none of them in production.
+    const featureDatesOf: Record<string, string[]> = {
+      terms: ['updated.ai: 2026-11-28', 'updated.whop: 2026-11-29'],
+      privacy: ['updated.charts: 2026-11-28', 'updated.ai: 2026-11-28', 'updated.whop: 2026-11-29'],
+      refund: ['updated.whop: 2026-11-29'],
+    };
     for (const page of ['terms', 'privacy', 'refund']) expect(featureDates(read(`site/content/${page}.md`)), page).toEqual(featureDatesOf[page]);
   });
 
@@ -301,8 +314,9 @@ describe('"Last updated"', () => {
       expect(added).toHaveLength(5);
       expect(added.filter((line) => /Web Analytics|website statistics/.test(line))).toHaveLength(4);
     }
-    // The refund policy has not changed at all.
-    expect(blobId(productionSource('refund'))).toBe(BLOBS_89270A7.refund);
+    // The refund policy has not changed at all in production: its only new line, `updated.whop`, dates text
+    // that production does not print.
+    expect(blobId(productionSource('refund').replace(/^updated\.[a-z-]+: .*\n/gm, ''))).toBe(BLOBS_89270A7.refund);
   });
 });
 

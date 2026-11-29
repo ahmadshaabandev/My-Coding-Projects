@@ -5,6 +5,7 @@ layout: legal
 updated: 2026-11-27
 updated.charts: 2026-11-28
 updated.ai: 2026-11-28
+updated.whop: 2026-11-29
 ---
 
 Last updated: [[legal.updated]]
@@ -53,9 +54,18 @@ Contact for anything on this page: <[[site.supportEmail]]>
 | **Open Graph checker**: the page address you enter, the tags and measurements read from that page, and a count of checks per IP address (IPv6: per /64 network) for the current hour | You enter the address on the [Open Graph checker](/tools/og-checker), or send it to `GET /v1/inspect` with an API key, which counts checks per key for the day instead. |
 | **Website statistics**: which pages of this website are viewed, from which referring site, with which kind of browser and device, from which country, and how fast they load, counted by Cloudflare Web Analytics so we can see how the website is used and how fast it is. It is cookieless: it sets no cookie and stores nothing on your device, and Cloudflare says it does not fingerprint visitors. Cloudflare works out the country from the connection's IP address. We see only totals, not individual visitors. | Reported by Cloudflare's analytics script when a page of this website loads in your browser. |
 | **Messages to us**: the email address and message you enter in the contact form, and emails you send to support | You send them to us. The contact form is not stored by the service; it is delivered to our support mailbox as an email. |
+<!-- feature:no-whop -->
 | **Billing status**: which plan you are on, whether a subscription is active, and identifiers Paddle gives us for your customer and subscription records | Sent to us by Paddle when you buy, renew, cancel or are refunded. |
 
 We do **not** receive or store your card number or other payment details. Those go to Paddle only.
+<!-- /feature:no-whop -->
+<!-- feature:whop -->
+| **Billing status**: which plan you are on, whether a subscription is active, and identifiers Whop gives us for your Whop user, membership and payments | Sent to us by Whop when you buy, renew, cancel or are refunded. |
+
+When you start a checkout, we send Whop your account ID and the email address on your account, so that the payment can be matched to your account.
+
+We do **not** receive or store your card number or other payment details. Those go to Whop only.
+<!-- /feature:whop -->
 
 Please do not put sensitive personal information in card content. Text and images in a card end up in a public image by design.
 <!-- feature:batch -->
@@ -83,7 +93,7 @@ Please do not put sensitive personal information in card content. Text and image
 - **To keep AI images safe:** checking each picture and each QR link before you get it, and looking into refused links and reports.
 <!-- /feature:ai -->
 - **To keep it secure and fair:** rate limiting, spotting abuse and investigating problems. This is what IP addresses are used for, apart from the country in the website statistics (section 2).
-- **To handle billing:** matching payments processed by Paddle to your account and plan.
+- **To handle billing:** matching payments processed by <!-- feature:no-whop -->Paddle<!-- /feature:no-whop --><!-- feature:whop -->Whop<!-- /feature:whop --> to your account and plan.
 - **To contact you about your account:** sign-in links, warnings when your monthly allowance is nearly or fully used, replies to your messages, and essential service messages, such as changes to these terms or to your plan. We do not send marketing email.
 - **To meet legal obligations** where they apply.
 
@@ -97,7 +107,12 @@ We use <!-- feature:no-webrisk -->three<!-- /feature:no-webrisk --><!-- feature:
 | --- | --- | --- |
 | **Cloudflare** | Hosting, database (D1), object storage (R2) and network; Turnstile, the check that tells people from bots, if a free tool on the website shows it; Web Analytics, the cookieless statistics of this website | Everything stored in or passing through the service: account data, templates, uploaded fonts, rendered images, checker results, and request data such as IP addresses. When Turnstile is shown, the data its widget collects in your browser to tell a person from a bot. |
 | **Resend** | Email delivery | Your email address and the content of the emails we send you, such as sign-in links and usage warnings. Messages sent with the contact form also pass through Resend on their way to our support mailbox. |
+<!-- feature:no-whop -->
 | **Paddle** | Payments, as our reseller and Merchant of Record | The details you enter at checkout, including payment details. Paddle decides how to handle payment data in its own right, as an independent controller; see [Paddle's privacy notice](https://www.paddle.com/legal/privacy). |
+<!-- /feature:no-whop -->
+<!-- feature:whop -->
+| **Whop** | Payments (payment processing) | Your account ID and the email address on your account, sent when you start a checkout, and the details you enter at checkout, including payment details, handled under [Whop's privacy policy](https://whop.com/privacy/). |
+<!-- /feature:whop -->
 <!-- feature:webrisk -->
 | **Google** | Google Web Risk, a list of unsafe web addresses that the AI QR code tool checks links against | The link of each QR code you ask for. |
 <!-- /feature:webrisk -->
@@ -171,7 +186,7 @@ We may also disclose data if the law requires it, or if it is needed to protect 
 - **Sign-in links:** valid for a few minutes, and usable once.
 - **Sessions:** 30 days, or until you sign out.
 - **Logs and security data,** including IP addresses: kept only for a short time, as needed for rate limiting, troubleshooting and security.
-- **Billing records:** Paddle keeps purchase records for as long as its own obligations and the law require. We keep the billing status linked to your account while the account exists, and afterwards only where the law requires it.
+- **Billing records:** <!-- feature:no-whop -->Paddle<!-- /feature:no-whop --><!-- feature:whop -->Whop<!-- /feature:whop --> keeps purchase records for as long as its own obligations and the law require. We keep the billing status linked to your account while the account exists, and afterwards only where the law requires it.
 
 Deleted data may remain in backups and caches for a short time before it is overwritten.
 
@@ -198,7 +213,12 @@ Depending on where you live, the law may give you further rights, including the 
 
 We use no analytics cookies, no advertising cookies and no tracking pixels.
 
+<!-- feature:no-whop -->
 When you buy a plan, Paddle's checkout opens in an overlay on our site. Paddle may set its own cookies inside that checkout; they are covered by Paddle's privacy notice, not by this page.
+<!-- /feature:no-whop -->
+<!-- feature:whop -->
+When you buy a plan, you go to Whop's checkout page on whop.com. Whop may set its own cookies there; they are covered by Whop's privacy policy, not by this page.
+<!-- /feature:whop -->
 
 <!-- feature:pdf -->
 The free PDF tools set no cookie either, and may ask for the same Turnstile check described below.
@@ -216,7 +236,7 @@ The Open Graph checker sets no cookie. If it asks you to confirm that you are a 
 
 ## 8. Where data is processed
 
-The service runs on Cloudflare's global network, so data may be processed in countries other than the one you live in, and other than Lebanon, where the operator is based. Resend and Paddle also operate internationally. By using the service you understand that your data is handled in this way.
+The service runs on Cloudflare's global network, so data may be processed in countries other than the one you live in, and other than Lebanon, where the operator is based. Resend and <!-- feature:no-whop -->Paddle<!-- /feature:no-whop --><!-- feature:whop -->Whop<!-- /feature:whop --> also operate internationally. By using the service you understand that your data is handled in this way.
 
 ## 9. Security
 

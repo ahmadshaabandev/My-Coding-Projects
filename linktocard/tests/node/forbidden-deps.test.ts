@@ -1,5 +1,6 @@
 // Guard rails that are about the project as a whole rather than one module:
-//  - the stack stays what was promised (Paddle only, no headless browser);
+//  - the stack stays what was promised (Paddle and Whop as the only payment processors, no
+//    headless browser);
 //  - wrangler.toml and src/config.ts agree on routing, rate limits and the cron.
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';

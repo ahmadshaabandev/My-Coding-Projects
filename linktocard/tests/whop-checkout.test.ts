@@ -425,6 +425,8 @@ describe('POST /api/billing/checkout', () => {
       ['a network error', () => Promise.reject(new TypeError('Network connection lost.')), { whop_status: null, reason: 'unreachable' }],
       ['not JSON', () => new Response('<html>bad gateway</html>', { status: 200 }), { whop_status: 200, reason: 'unexpected_response' }],
       ['no id', () => Response.json({ purchase_url: PURCHASE_URL }), { whop_status: 200, reason: 'unexpected_response' }],
+      // The status in the details is the one Whop answered with, whatever 2xx it was.
+      ['no id, answered 201', () => Response.json({ purchase_url: PURCHASE_URL }, { status: 201 }), { whop_status: 201, reason: 'unexpected_response' }],
     ];
     for (const [label, respond, details] of failures) {
       restoreFetch();

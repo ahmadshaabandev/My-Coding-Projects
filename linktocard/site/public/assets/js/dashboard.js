@@ -6,6 +6,9 @@
 import { LOGIN_URL, api } from './dashboard/client.js';
 import { alertBox, button, confirmDialog, h } from './dashboard/dom.js';
 import { dashboardTabs, routeFromHash } from './dashboard/helpers.js';
+// feature:whop
+import { whopCheckoutReturn } from './dashboard/helpers.js';
+// /feature:whop
 import * as fonts from './dashboard/fonts.js';
 import * as keys from './dashboard/keys.js';
 import * as overview from './dashboard/overview.js';
@@ -44,6 +47,12 @@ function adaptChrome() {
 
 function start(app, me, config) {
   let checkoutReturn = new URLSearchParams(location.search).get('checkout') === 'success';
+  // feature:whop
+  // Whop sends the buyer back to /dashboard?checkout=whop&item=<item>, perhaps with its own status=...:
+  // the overview then shows what that says (dashboard/billing.js), and the query is dropped as for Paddle.
+  const whopReturn = whopCheckoutReturn(location.search);
+  if (whopReturn) checkoutReturn = true;
+  // /feature:whop
   // The query has done its job; keeping it would repeat the "thanks" notice on every reload.
   if (checkoutReturn) history.replaceState(null, '', `${location.pathname}#overview`);
 
@@ -68,6 +77,10 @@ function start(app, me, config) {
   const ctx = {
     me,
     config,
+    // feature:whop
+    /** Whop's return ({ status, item }, whopCheckoutReturn in ./dashboard/helpers.js) when this page is one, else null. */
+    whopReturn,
+    // /feature:whop
     /** Replaces the account snapshot (after a plan change or a top-up). */
     setMe(next) {
       ctx.me = next;

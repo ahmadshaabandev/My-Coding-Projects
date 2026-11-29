@@ -22,9 +22,36 @@ PADDLE_API_KEY=
 # notification destination). Several secrets may be separated by commas while rotating.
 PADDLE_WEBHOOK_SECRET=
 
+# Optional locally; needed only to try a Whop checkout here (BILLING_PROVIDER "whop" and the
+# WHOP_* plan ids, which are empty in wrangler.toml's local section). Use a SANDBOX key from
+# https://sandbox.whop.com/dashboard/developer, with WHOP_ENVIRONMENT "sandbox" (the local
+# default), never a live one. The key needs exactly these permissions (scripts/setup-whop.md):
+#   checkout_configuration:create   create a checkout for each plan or top-up button
+#   member:basic:read               read the buyer's membership for "Manage subscription"
+#   member:manage                   get the membership's manage_url, and end a replaced
+#                                   Starter membership at the end of its period
+# Never grant payment:manage (refunds). Staging and production keys are set with
+#   npx wrangler secret put WHOP_API_KEY --env staging|production
+WHOP_API_KEY=
+
+# Optional locally; needed for POST /api/webhooks/whop (it answers 503 without it). The
+# webhook's signing secret as Whop shows it, ws_ prefix included; several may be separated
+# by commas while rotating. Whop cannot deliver to localhost, so locally this only checks
+# requests you sign yourself: any value of that form works, for example the obviously fake
+#   ws_0000000000000000000000000000000000000000000000000000000000000000
+WHOP_WEBHOOK_SECRET=
+
 # Not secrets, so they live in wrangler.toml per environment (not in this file):
 #   PADDLE_ENV            sandbox (local, staging) | production (live)
 #   PADDLE_CLIENT_TOKEN   test_... (sandbox) | live_... (live); public by design
 #   PADDLE_PRICE_*        pri_... ids of the same environment as the token
 #   CHECKOUT_ENABLED      "true" opens checkout; production stays "false" until Paddle
 #                         approves linktocard.com, so the pricing page shows "Coming soon"
+#   BILLING_PROVIDER      "whop" sends new checkouts to Whop, anything else to Paddle:
+#                         paddle (local, production) | whop (staging)
+#   WHOP_ENVIRONMENT      sandbox (local) | production (staging, production): Whop's API,
+#                         checkout host and Orders page
+#   WHOP_COMPANY_ID       biz_... the Whop business; empty locally
+#   WHOP_PLAN_STARTER, WHOP_PLAN_PRO, WHOP_PLAN_TOPUP
+#                         plan_... ids of the same Whop environment; empty locally, so a
+#                         Whop checkout stays closed there

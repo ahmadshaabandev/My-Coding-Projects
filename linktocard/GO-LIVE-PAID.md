@@ -1,6 +1,6 @@
 # Go-live: checkout and the paid tools
 
-For the day Ahmad says "Paddle approved my account" (his decision of 2026-11-28). Until then nothing below is done: production keeps checkout and every paid tool off. This page puts the steps of [GO-LIVE.md](GO-LIVE.md) sections 6, 9b, 10 and 11 in one order; the detail stays there.
+For the day Ahmad says "Paddle approved my account" (his decision of 2026-11-28). Until then nothing below is done: production keeps checkout and every paid tool off. This page puts the steps of [GO-LIVE.md](GO-LIVE.md) sections 6, 9b, 10 and 11 in one order; the detail stays there. If checkout opens through Whop instead (Ahmad's words "Whop approved, go live"), step 1 is [GO-LIVE-WHOP.md](GO-LIVE-WHOP.md) and steps 2 to 6 stay as written here.
 "Engineer" is the AI assistant; Wrangler takes the Cloudflare token from `CLOUDFLARE_API_TOKEN` (README.md, "Deploying"). Staging first, and Ahmad says OK before every production deploy. No secret is typed into the chat. Four commands below are not in GO-LIVE.md; they are in the installed Wrangler's `--help`: `secret list`, `secret delete`, `deployments list` and `rollback`.
 
 ## Before you start

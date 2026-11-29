@@ -4,6 +4,7 @@ description: The terms that apply when you use [[site.name]], a hosted API that 
 layout: legal
 updated: 2026-11-28
 updated.ai: 2026-11-28
+updated.whop: 2026-11-29
 ---
 
 Last updated: [[legal.updated]]
@@ -197,25 +198,42 @@ We may refuse to make an image, remove an image or a QR code made with the servi
 **AI images:** each full-size AI image counts as [[ai.creditsPerImageImages]] when it is made: a cover, a newsletter header, a QR code, each finished cover of a batch and the first view of a signed cover URL. [[ai.paidByText]] Previews, and requests that are refused or fail, are not counted. AI images made on the Free plan carry its small mark.
 
 <!-- /feature:ai -->
-Unused monthly images do not carry over to the next month. We do not charge overage fees: when a paid plan's allowance and any top-ups are used up, new images are not rendered until the next billing period, a top-up or an upgrade. Prices are in US dollars and exclude tax, which Paddle adds at checkout where it applies.
+Unused monthly images do not carry over to the next month. We do not charge overage fees: when a paid plan's allowance and any top-ups are used up, new images are not rendered until the next billing period, a top-up or an upgrade. Prices are in US dollars and exclude tax<!-- feature:no-whop -->, which Paddle adds at checkout where it applies.<!-- /feature:no-whop --><!-- feature:whop -->. Where sales tax or VAT applies, Whop calculates it and adds it at checkout, and you see the total before you pay.<!-- /feature:whop -->
 
 ## 7. Payment
 
+<!-- feature:no-whop -->
 Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our orders. Paddle provides all customer service inquiries and handles returns.
 
 Paddle handles payments and taxes. Your purchase is made from Paddle, under [Paddle's buyer terms](https://www.paddle.com/legal/buyer-terms): Paddle charges your payment method, calculates, collects and remits any sales tax or VAT, and sends your receipt. These terms cover your use of the service itself. Paddle answers questions about orders, payments and receipts; questions about how the service works go to us at <[[site.supportEmail]]>. Refunds are described in our [refund policy](/refund).
+<!-- /feature:no-whop -->
+<!-- feature:whop -->
+Payments are processed by Whop (whop.com). Whop acts as merchant of record solely in its capacity as payment processor and appears on your card or bank statement; [[legal.name]], trading as [[site.name]], is the seller and supplier of the service and is named on your receipt. Your payment is also covered by [Whop's buyer terms](https://whop.com/buyer-terms/).
+
+These terms cover the service and your purchase of it. Questions about the service, your orders and refunds go to us at <[[site.supportEmail]]>. Refunds are described in our [refund policy](/refund).
+<!-- /feature:whop -->
 
 ## 8. Renewal and cancellation
 
 Starter and Pro are monthly subscriptions. They renew automatically each month, at the price shown when you subscribed, until you cancel.
 
+<!-- feature:no-whop -->
 You can cancel at any time from your dashboard or from the link in your Paddle receipt email. When you cancel:
+<!-- /feature:no-whop -->
+<!-- feature:whop -->
+You can cancel at any time from your dashboard (Manage subscription) or from Orders in your Whop account. When you cancel:
+<!-- /feature:whop -->
 
 - you keep your paid plan until the end of the period you have already paid for;
 - you are not charged again;
 - after that, your account returns to the Free plan. It is not deleted.
 
+<!-- feature:no-whop -->
 **Changing plan.** You can switch between Starter and Pro from your dashboard, and the change takes effect at once. For an upgrade, Paddle charges the price difference for the rest of the current billing period, and that period's image allowance grows in proportion to the time left. A downgrade is not charged or credited: you keep the images of the current period, and the lower price applies from your next renewal. Switching back up within the same period adds images only where the time left pays for more than the period already has; otherwise it is not charged.
+<!-- /feature:no-whop -->
+<!-- feature:whop -->
+**Changing plan.** To upgrade from Starter to Pro, buy Pro from your dashboard: Pro starts at once and is billed in full from that day, and your Starter membership is set to end at the end of its current period without renewing. The unused part of the Starter period isn't refunded automatically; ask us if you want it back. To move from Pro to Starter, cancel Pro; when it ends, choose Starter.
+<!-- /feature:whop -->
 
 If we change the price of a plan you are subscribed to, we will tell you by email before the new price applies to you, and you can cancel before it does.
 
@@ -239,7 +257,7 @@ Nothing in these terms limits liability that cannot legally be limited, such as 
 
 You can stop using the service and ask us to delete your account at any time by emailing <[[site.supportEmail]]>.
 
-We may suspend or close an account that breaks these terms, that puts the service or other customers at risk, or where the law requires it. Unless the matter is urgent or we are legally prevented from doing so, we will tell you why and give you a chance to respond. If we close a paid account for a reason other than a breach of these terms, the unused part of the current paid period will be refunded through Paddle.
+We may suspend or close an account that breaks these terms, that puts the service or other customers at risk, or where the law requires it. Unless the matter is urgent or we are legally prevented from doing so, we will tell you why and give you a chance to respond. If we close a paid account for a reason other than a breach of these terms, the unused part of the current paid period will be refunded through <!-- feature:no-whop -->Paddle<!-- /feature:no-whop --><!-- feature:whop -->Whop<!-- /feature:whop -->.
 
 When an account is closed, its signed URLs and API keys stop working and its content is deleted as described in the [privacy policy](/privacy).
 
