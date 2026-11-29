@@ -482,8 +482,9 @@ describe('deploy scripts and the command line', () => {
     // more on production, where PDF_ENABLED and the v3 switches are "false". Owner decision of
     // 2026-11-27: the tool hub and the preview checkers (previews), Merge PDF and Image to PDF
     // (localpdf) and the API docs pages with their "not switched on yet" notice (apidocs); no API
-    // feature (tests/node/production-site.test.ts audits that build).
-    expect(pkg.scripts['deploy:production']).toBe('npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs SITE_PDF=off npm run build:site && wrangler deploy --env production');
+    // feature (tests/node/production-site.test.ts audits that build). Since go-live on 2026-11-29 it sells
+    // through Whop (whop: GO-LIVE-WHOP.md step 4, tests/node/whop-site.test.ts).
+    expect(pkg.scripts['deploy:production']).toBe('npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop SITE_PDF=off npm run build:site && wrangler deploy --env production');
     expect(pkg.scripts['build:site']).not.toContain('SITE_PDF');
     expect(pkg.scripts['build:site']).not.toContain('SITE_FEATURES');
   });

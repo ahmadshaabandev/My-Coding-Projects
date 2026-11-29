@@ -250,7 +250,8 @@ describe('the home page of the production build', () => {
   const html = home(production);
 
   it('is built with the features of package.json "deploy:production"', () => {
-    expect(featuresOf(production)).toEqual(['previews', 'localpdf', 'apidocs']);
+    // "whop" (GO-LIVE-WHOP.md step 4) changes the pricing cards' billing lines, not the tool grid.
+    expect(featuresOf(production)).toEqual(['previews', 'localpdf', 'apidocs', 'whop']);
   });
 
   it('lists only what production publishes: the checkers, the card builder, the two in-browser PDF tools, the API and signed URLs', () => {

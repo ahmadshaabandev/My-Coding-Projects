@@ -7,9 +7,12 @@
 //     terms, privacy and refund policies, in the wording that is true of Whop (Whop's seller and buyer
 //     terms: merchant of record only as payment processor; we are the seller, decide refunds and are
 //     named on the receipt), and says nothing that is only true of Paddle.
-//   - A build without "whop" (production, and the default build) carries no trace of Whop, in any page
-//     or script; its scripts are the repository copies without their `// feature:whop` lines, which
-//     only add lines (scripts/build-site.ts), so they are published byte for byte as before.
+//   - The production build sells through Whop since go-live (GO-LIVE-WHOP.md step 4): the same Whop
+//     wording and checkout scripts as staging, and still none of staging's other features.
+//   - A build without "whop" (the default build, and the production build of a switch back to Paddle)
+//     carries no trace of Whop, in any page or script; its scripts are the repository copies without
+//     their `// feature:whop` lines, which only add lines (scripts/build-site.ts), so they are published
+//     byte for byte as before.
 //   - The browser's Whop rules (checkout.js, pricing.js, site.js, dashboard/helpers.js and
 //     dashboard/billing.js), run as the repository copy (every block in it), against fake pages:
 //     checkoutAction, the answer of POST /api/billing/checkout, billingActions, the return page's status
@@ -53,6 +56,10 @@ afterAll(() => rmSync(temp, { recursive: true, force: true }));
 
 const stagingEnv = deployBuildEnv(pkg.scripts, 'deploy:staging');
 const productionEnv = deployBuildEnv(pkg.scripts, 'deploy:production');
+/** What deploy:production builds after a switch back to Paddle (GO-LIVE-WHOP.md stage B): its features without "whop". */
+const paddleProductionEnv = { ...productionEnv, SITE_FEATURES: (productionEnv.SITE_FEATURES ?? '').split(',').filter((feature) => feature !== 'whop').join(',') };
+/** The features only staging publishes; production keeps every one of them off. */
+const STAGING_ONLY = ['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'integrations', 'charts', 'ai'] as const;
 
 const page = (site: RenderedSite, outPath: string): string => {
   const found = site.pages.find((entry) => entry.outPath === outPath);
@@ -106,21 +113,25 @@ const UNTRUE_OF_WHOP: readonly RegExp[] = [
 
 let staging: RenderedSite;
 let production: RenderedSite;
+let paddleProduction: RenderedSite;
 let plain: RenderedSite;
 beforeAll(() => {
   staging = renderSite({ env: stagingEnv, now: NOW });
   production = renderSite({ env: productionEnv, now: NOW });
+  paddleProduction = renderSite({ env: paddleProductionEnv, now: NOW });
   plain = renderSite({ env: {}, now: NOW });
 });
 
 describe('which build names which provider', () => {
-  it('is the "whop" site feature, published by deploy:staging only', () => {
+  it('is the "whop" site feature, published by deploy:staging and deploy:production', () => {
     expect(FEATURES).toContain('whop');
     expect(stagingEnv.SITE_FEATURES?.split(',')).toContain('whop');
-    expect(productionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs', SITE_PDF: 'off' });
+    expect(productionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop', SITE_PDF: 'off' });
+    expect(paddleProductionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs', SITE_PDF: 'off' });
     expect(pkg.scripts['build:site']).not.toContain('SITE_FEATURES');
     expect(staging.features.whop).toBe(true);
-    expect(production.features.whop).toBe(false);
+    expect(production.features.whop).toBe(true);
+    expect(paddleProduction.features.whop).toBe(false);
     expect(plain.features.whop).toBe(false);
   });
 
@@ -137,10 +148,10 @@ describe('which build names which provider', () => {
       expect(provider, `[${table}] BILLING_PROVIDER`).toMatch(/^(paddle|whop)$/);
       expect(siteFeatures(env).whop, `[${table}] BILLING_PROVIDER is "${provider}"; ${build} ${siteFeatures(env).whop ? 'has' : 'lacks'} "whop"`).toBe(provider === 'whop');
     }
-    // As the owner set it (spec §2): staging sells through Whop, production stays on Paddle until go-live.
+    // As the owner set it (spec §2, then "Whop approved, go live"): staging and production sell through Whop.
     expect(wranglerVars(toml, 'vars').BILLING_PROVIDER).toBe('paddle');
     expect(wranglerVars(toml, 'env.staging.vars').BILLING_PROVIDER).toBe('whop');
-    expect(wranglerVars(toml, 'env.production.vars').BILLING_PROVIDER).toBe('paddle');
+    expect(wranglerVars(toml, 'env.production.vars').BILLING_PROVIDER).toBe('whop');
   });
 
   it('lets --check-golive pass as the repository stands, and stops a production deploy whose provider and site disagree', () => {
@@ -280,32 +291,135 @@ describe('the staging site names Whop, in words that are true of Whop', () => {
     }
   });
 
-  it('home page: its pricing cards have the notice pricing.js writes to, on staging only', () => {
+  it('home page: its pricing cards have the notice pricing.js writes to, on staging and production only', () => {
     expect(page(staging, 'index.html')).toContain('<p class="alert alert-warn" id="checkout-notice" role="alert" hidden></p>');
-    expect(page(production, 'index.html')).not.toContain('id="checkout-notice"');
+    expect(page(production, 'index.html')).toContain('<p class="alert alert-warn" id="checkout-notice" role="alert" hidden></p>');
+    expect(page(paddleProduction, 'index.html')).not.toContain('id="checkout-notice"');
     expect(page(plain, 'index.html')).not.toContain('id="checkout-notice"');
   });
 
-  it('lists starting a checkout under the sign-in limiter it counts against, on staging only', () => {
+  it('lists starting a checkout under the sign-in limiter it counts against, on staging and production only', () => {
     // POST /api/billing/checkout counts against RL_AUTH under checkout:<user id> (src/routes/dashboard.ts).
     expect(read('src/routes/dashboard.ts')).toContain("enforceRateLimit(c.env, 'RL_AUTH', `checkout:${user.id}`)");
     expect(rateLimitScope('RL_AUTH', staging.features)).toMatch(new RegExp(`; also ${WHOP_CHECKOUT_RATE_LIMIT_SCOPE.replace(/[()]/g, '\\$&')}$`));
     expect(text(mainOf(page(staging, 'docs/limits.html')))).toContain(WHOP_CHECKOUT_RATE_LIMIT_SCOPE);
-    expect(text(mainOf(page(production, 'docs/limits.html')))).not.toContain(WHOP_CHECKOUT_RATE_LIMIT_SCOPE);
+    expect(text(mainOf(page(production, 'docs/limits.html')))).toContain(WHOP_CHECKOUT_RATE_LIMIT_SCOPE);
+    expect(text(mainOf(page(paddleProduction, 'docs/limits.html')))).not.toContain(WHOP_CHECKOUT_RATE_LIMIT_SCOPE);
   });
 
-  it('dates the three legal pages 29 November 2026 on staging only', () => {
+  it('dates the three legal pages 29 November 2026 on staging and production, the day their Whop text went live', () => {
+    // legalUpdated (site/site.config.json) is the go-live day (GO-LIVE-WHOP.md step 4).
+    expect((JSON.parse(read('site/site.config.json')) as { legalUpdated: string }).legalUpdated).toBe('2026-11-29');
     for (const file of ['terms', 'privacy', 'refund']) {
       expect(read(`site/content/${file}.md`).split(/^---$/m)[1], file).toMatch(/^updated\.whop: 2026-11-29$/m);
       expect(text(mainOf(page(staging, `${file}.html`))), file).toContain('Last updated: 29 November 2026');
-      expect(text(mainOf(page(production, `${file}.html`))), file).not.toContain('29 November 2026');
+      expect(text(mainOf(page(production, `${file}.html`))), file).toContain('Last updated: 29 November 2026');
     }
+  });
+});
+
+/** Every text file a build wrote, relative to its directory (fonts and emoji left out). */
+const textFiles = (dir: string, prefix = ''): string[] =>
+  readdirSync(dir).flatMap((name) => {
+    const full = join(dir, name);
+    if (statSync(full).isDirectory()) return name === '_emoji' || name === 'fonts' ? [] : textFiles(full, `${prefix}${name}/`);
+    return /\.(html|js|css|xml|txt|yaml|json)$|^_(headers|redirects)$/.test(name) ? [`${prefix}${name}`] : [];
+  });
+/** Every file a build wrote, relative to its directory. */
+const allFiles = (dir: string, prefix = ''): string[] =>
+  readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? allFiles(join(dir, name), `${prefix}${name}/`) : [`${prefix}${name}`]));
+
+describe('the production build sells through Whop (GO-LIVE-WHOP.md step 4), with none of staging\'s other features', () => {
+  it('has the Whop feature and keeps every staging-only feature off', () => {
+    expect(production.features.whop).toBe(true);
+    for (const feature of STAGING_ONLY) expect(production.features[feature], feature).toBe(false);
+    // "whop" adds no page: production publishes the pages of its Paddle build, no more and no fewer.
+    expect(production.pages.map((entry) => entry.outPath).sort()).toEqual(paddleProduction.pages.map((entry) => entry.outPath).sort());
+  });
+
+  it('footer: "Payments processed by Whop." on every page and in the footer published for the Worker\'s pages', () => {
+    for (const entry of production.pages) {
+      const footer = footerOf(entry.html);
+      expect(footer, entry.outPath).toContain('<p>Payments processed by Whop.</p>');
+      expect(footer, entry.outPath).not.toContain('Paddle');
+    }
+    expect(production.footer).toContain('<p>Payments processed by Whop.</p>');
+    expect(production.footer).not.toContain('Paddle');
+  });
+
+  it('pricing and home page: who processes the payment, who sells, the tax, and how each card is billed', () => {
+    const html = page(production, 'pricing.html');
+    expect(text(mainOf(html))).toContain(SELLER);
+    expect(text(mainOf(html))).toContain(TAX_USD);
+    expect(html).toContain('<meta name="description" content="Link To Card pricing: Free (100 images a month), Starter at $9 and Pro at $29 a month, plus manual top-ups. Payments processed by Whop.">');
+    for (const id of PLAN_ORDER) {
+      const card = html.slice(html.indexOf(`data-plan="${id}"`), html.indexOf('</article>', html.indexOf(`data-plan="${id}"`)));
+      expect(card, id).toContain(PLANS[id].paddleProductName === null ? '<p class="plan-billing">No card required.</p>' : '<p class="plan-billing">Billed monthly through Whop.</p>');
+    }
+    expect(html).toContain('<p class="plan-billing">One-time payment through Whop.</p>');
+    const home = text(mainOf(page(production, 'index.html')));
+    expect(home).toContain(TAX_USD);
+    expect(home).toContain('Yes. You can ask us for a refund within 30 days of a payment; payments are processed by Whop, which returns the money once we approve. The refund policy has the details.');
+  });
+
+  it('terms, privacy and refund policy: the Whop text staging has carried since 2026-11-29', () => {
+    const terms = text(mainOf(page(production, 'terms.html')));
+    expect(terms).toContain(TAX_TERMS);
+    expect(terms).toContain(`7. Payment ${SELLER}`);
+    expect(terms).toContain(`${CANCEL} When you cancel:`);
+    expect(terms).toContain(CHANGING_PLAN);
+    expect(terms).toContain('the unused part of the current paid period will be refunded through Whop.');
+    const privacy = text(mainOf(page(production, 'privacy.html')));
+    expect(privacy).toContain('When you start a checkout, we send Whop your account ID and the email address on your account, so that the payment can be matched to your account.');
+    expect(privacy).toContain('We do not receive or store your card number or other payment details. Those go to Whop and the payment processors it uses, never to us.');
+    expect(privacy).toContain(
+      "Whop Payments (payment processing) Your account ID and the email address on your account, sent when you start a checkout, and the details you enter at checkout, including payment details, handled under Whop's privacy policy.",
+    );
+    expect(privacy).toContain("When you buy a plan, you go to Whop's checkout page on whop.com. Whop may set its own cookies there; they are covered by Whop's privacy policy, not by this page.");
+    const refund = text(mainOf(page(production, 'refund.html')));
+    expect(refund).toContain(REFUND_RETURN);
+    expect(refund).toContain(SELLER);
+    expect(refund).toContain(`${CANCEL} Your plan stays active until the end of the period you paid for and then doesn't renew. Cancelling does not by itself refund a payment`);
+  });
+
+  it('says nothing on any page that is only true of Paddle, or untrue of Whop, and no plan button says "Coming soon"', () => {
+    for (const entry of production.pages) {
+      for (const claim of UNTRUE_OF_WHOP) expect(text(entry.html), `${entry.outPath}: ${claim}`).not.toMatch(claim);
+      expect(text(entry.html), entry.outPath).not.toMatch(UNCONDITIONAL_TAX);
+      expect(text(entry.html), entry.outPath).not.toMatch(STARTER_SET_TO_END);
+      // Checkout is open (CHECKOUT_ENABLED "true"): no page is built with a button already closed; pricing.js
+      // shows "Coming soon" only when GET /api/config says checkout is closed (tested below).
+      expect(entry.html, entry.outPath).not.toContain('Coming soon');
+    }
+  });
+
+  it('publishes the Whop checkout scripts staging runs, and its pages link the published copies', () => {
+    const outDir = join(temp, 'production');
+    const built = buildSite({ outDir, env: productionEnv, now: NOW });
+    const switches = { ...built.features, ...built.settings };
+    const stagingDir = join(temp, 'staging-scripts');
+    buildSite({ outDir: stagingDir, env: stagingEnv, now: NOW });
+    // Only the scripts production publishes (the staging-only tools' scripts are not among them).
+    const published = new Set(allFiles(outDir));
+    expect(scripts().filter((file) => hasScriptBlocks(file) && read(`site/public/${file}`).includes('feature:whop')).every((file) => published.has(file))).toBe(true);
+    for (const file of scripts().filter((file) => hasScriptBlocks(file) && published.has(file))) {
+      const written = readFileSync(join(outDir, file));
+      expect(written.equals(publishedPublicFile(file, readFileSync(join(ROOT, 'site/public', file)), switches)), file).toBe(true);
+    }
+    // The browser rules tested below (checkout.js, pricing.js, site.js, the dashboard) are staging's copies, byte for byte.
+    for (const file of ['assets/js/checkout.js', 'assets/js/pricing.js', 'assets/js/site.js', 'assets/js/dashboard.js', 'assets/js/dashboard/helpers.js', 'assets/js/dashboard/billing.js']) {
+      expect(readFileSync(join(outDir, file)).equals(readFileSync(join(stagingDir, file))), file).toBe(true);
+    }
+    expect(readFileSync(join(outDir, 'assets/js/checkout.js'), 'utf8')).toContain('export async function startWhopCheckout(item, fetchImpl)');
+    expect(readFileSync(join(outDir, 'assets/partials/footer.html'), 'utf8')).toContain('<p>Payments processed by Whop.</p>');
+    const version = createHash('sha256').update(readFileSync(join(outDir, 'assets/js/pricing.js'))).digest('hex').slice(0, 10);
+    expect(readFileSync(join(outDir, 'pricing.html'), 'utf8')).toContain(`<script type="module" src="/assets/js/pricing.js?v=${version}"></script>`);
   });
 });
 
 describe('a build without "whop" is the Paddle site, as before', () => {
   it('prints the Paddle sentences on the pages that had them', () => {
-    for (const site of [production, plain]) {
+    for (const site of [paddleProduction, plain]) {
       for (const file of ['pricing.html', 'terms.html', 'refund.html']) expect(text(page(site, file)), file).toContain(PADDLE_MOR);
       expect(text(mainOf(page(site, 'pricing.html')))).toContain('Prices are in USD and exclude tax; Paddle, our reseller and Merchant of Record, adds any applicable sales tax or VAT at checkout.');
       expect(page(site, 'pricing.html')).toContain(`Billed by Paddle as &ldquo;${TOPUP.paddleProductName}&rdquo;.`);
@@ -314,19 +428,15 @@ describe('a build without "whop" is the Paddle site, as before', () => {
   });
 
   it('carries no trace of Whop in any file it publishes, pages, scripts and the footer asset alike', () => {
-    const textFiles = (dir: string, prefix = ''): string[] =>
-      readdirSync(dir).flatMap((name) => {
-        const full = join(dir, name);
-        if (statSync(full).isDirectory()) return name === '_emoji' || name === 'fonts' ? [] : textFiles(full, `${prefix}${name}/`);
-        return /\.(html|js|css|xml|txt|yaml|json)$|^_(headers|redirects)$/.test(name) ? [`${prefix}${name}`] : [];
-      });
-    for (const [name, env] of [['production', productionEnv], ['default', {}]] as const) {
+    for (const [name, env] of [['production-paddle', paddleProductionEnv], ['default', {}]] as const) {
       const outDir = join(temp, name);
       buildSite({ outDir, env, now: NOW });
       const files = textFiles(outDir);
       expect(files.length, name).toBeGreaterThan(40);
       for (const file of files) expect(readFileSync(join(outDir, file), 'utf8'), `${name}: ${file}`).not.toMatch(/whop/i);
     }
+    // The Whop production build writes the same files as its Paddle build: "whop" changes words and scripts, not the file list.
+    expect(allFiles(join(temp, 'production')).sort()).toEqual(allFiles(join(temp, 'production-paddle')).sort());
   });
 });
 
@@ -569,7 +679,7 @@ describe('the Content-Security-Policy', () => {
     const headers = read('site/public/_headers');
     expect(headers.split('\n').map((line) => line.trim()).filter((line) => line.startsWith('Content-Security-Policy:'))).toEqual([CSP]);
     expect(headers).not.toMatch(/whop/i);
-    for (const name of ['production', 'default', 'staging']) {
+    for (const name of ['production', 'production-paddle', 'default', 'staging']) {
       expect(readFileSync(join(temp, name, '_headers'), 'utf8'), name).toBe(headers);
     }
   });

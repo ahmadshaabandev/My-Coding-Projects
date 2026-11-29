@@ -120,9 +120,9 @@ describe('the charts feature in each build', () => {
       expect(site.openapi).not.toMatch(/chart/i);
     }
     expect(staging.features.charts).toBe(true);
-    // The staging build gets the feature; production's list is unchanged.
+    // The staging build gets the feature; production's list does not (it gained only "whop", at the Whop go-live).
     expect(deployEnv('deploy:staging').SITE_FEATURES.split(',')).toContain('charts');
-    expect(deployEnv('deploy:production')).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs', SITE_PDF: 'off' });
+    expect(deployEnv('deploy:production')).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop', SITE_PDF: 'off' });
   });
 
   it('copies the chart maker\'s script and stylesheet only with the feature', async () => {
@@ -169,13 +169,16 @@ describe('the charts feature in each build', () => {
     expect(off).not.toContain(CHARTS.rateLimitScopes.RL_PLAYGROUND);
   });
 
-  it('states the chart maker in the privacy policy with the feature, dated 28 November 2026, and leaves production\'s date alone', () => {
+  it('states the chart maker in the privacy policy with the feature, dated 28 November 2026, and leaves production\'s date to legalUpdated', () => {
     const sentence = 'Free chart maker : the chart you enter (its type, labels, numbers and titles), which our server uses only to draw the image and send it straight back to your browser; neither the chart nor the image is stored';
     expect(text(page(staging, 'privacy.html'))).toContain(sentence);
     // Staging also has the Whop wording (feature "whop"), dated 29 November 2026, the later of the two dates.
     expect(text(page(staging, 'privacy.html'))).toContain(`Last updated: ${staging.features.whop ? '29' : '28'} November 2026`);
     expect(text(page(production, 'privacy.html'))).not.toContain('chart');
-    expect(text(page(production, 'privacy.html'))).toContain('Last updated: 27 November 2026');
+    // Production shows legalUpdated, the Whop go-live day (GO-LIVE-WHOP.md step 4), later than the chart maker's
+    // date; tests/node/legal-pages.test.ts shows that, with the legalUpdated of before, production's Paddle build
+    // dates its privacy policy 27 November 2026: the chart maker's date counts only with the feature.
+    expect(text(page(production, 'privacy.html'))).toContain('Last updated: 29 November 2026');
     expect(read('site/content/privacy.md')).toMatch(/^updated\.charts: 2026-11-28$/m);
   });
 });

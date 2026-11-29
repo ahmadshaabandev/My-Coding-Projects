@@ -371,8 +371,9 @@ describe('README.md and GO-LIVE.md', () => {
     for (const feature of ['batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations']) expect(goLive, feature).toContain(`| \`${feature}\` |`);
     expect(goLive).toContain('set `legalUpdated` to the launch day');
     expect(goLive).toContain('integrations/README.md');
-    // Owner decision of 2026-11-27: production publishes the free pages and the API docs, no API feature.
-    expect(JSON.parse(read('package.json')).scripts['deploy:production']).toContain('SITE_FEATURES=previews,localpdf,apidocs SITE_PDF=off');
+    // Owner decision of 2026-11-27: production publishes the free pages and the API docs, no API feature;
+    // since go-live on 2026-11-29 it sells through Whop (site feature "whop", GO-LIVE-WHOP.md step 4).
+    expect(JSON.parse(read('package.json')).scripts['deploy:production']).toContain('SITE_FEATURES=previews,localpdf,apidocs,whop SITE_PDF=off');
   });
 
   it('keep a changelog entry for build v3 that says where AI was used', () => {

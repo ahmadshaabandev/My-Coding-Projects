@@ -1,6 +1,8 @@
 // The production site, audited (owner decision of 2026-11-27). Built with the exact environment that
 // `npm run deploy:production` gives `npm run build:site`, it must publish the old production site (the
-// build with every feature off, SITE_FEATURES= SITE_PDF=off) plus exactly the approved pages:
+// build with every feature off, SITE_FEATURES= SITE_PDF=off; since go-live on 2026-11-29 with the Whop
+// wording, SITE_FEATURES=whop, as production sells through Whop: GO-LIVE-WHOP.md step 4 and
+// tests/node/whop-site.test.ts) plus exactly the approved pages:
 //   - the tool hub /tools and the five one-app preview checkers (previews);
 //   - /tools/merge-pdf and /tools/image-to-pdf, which run in the browser (localpdf);
 //   - the docs pages /docs/bulk, /docs/pdf-tools, /docs/link-cards and /docs/email-images
@@ -171,7 +173,8 @@ let old: Built;
 let staging: Built;
 beforeAll(() => {
   production = build('production', buildEnv('deploy:production'));
-  old = build('old-production', { SITE_FEATURES: '', SITE_PDF: 'off' });
+  // The old production site as it sells through Whop: every feature off but "whop".
+  old = build('old-production', { SITE_FEATURES: 'whop', SITE_PDF: 'off' });
   staging = build('staging', buildEnv('deploy:staging'));
 });
 
@@ -183,10 +186,12 @@ const html = (built: Built, outPath: string): string => {
 };
 
 describe('the production build', () => {
-  it('is built with previews, localpdf and apidocs, and no API feature', () => {
-    expect(buildEnv('deploy:production')).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs', SITE_PDF: 'off' });
+  it('is built with previews, localpdf, apidocs and whop, and no API feature', () => {
+    expect(buildEnv('deploy:production')).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop', SITE_PDF: 'off' });
     const on = FEATURES.filter((feature) => production.site.features[feature]);
-    expect(on).toEqual(['previews', 'localpdf', 'apidocs']);
+    expect(on).toEqual(['previews', 'localpdf', 'apidocs', 'whop']);
+    // The old site it is compared with below sells through Whop as well.
+    expect(FEATURES.filter((feature) => old.site.features[feature])).toEqual(['whop']);
     // Staging keeps every feature.
     expect(FEATURES.filter((feature) => !staging.site.features[feature])).toEqual([]);
   });

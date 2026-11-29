@@ -76,7 +76,7 @@ describe('the site feature "ai" and its two build settings', () => {
   it('is published by deploy:staging only', () => {
     expect(FEATURES).toContain('ai');
     expect(stagingEnv.SITE_FEATURES?.split(',')).toContain('ai');
-    expect(productionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs', SITE_PDF: 'off' });
+    expect(productionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop', SITE_PDF: 'off' });
     expect(staging.features.ai).toBe(true);
     expect(production.features.ai).toBe(false);
     // Neither deploy script sets SITE_AI_INDEX or SITE_WEB_RISK: both are off by default.
