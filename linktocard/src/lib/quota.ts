@@ -104,7 +104,7 @@ export type ChargeResult =
 
 export interface TopupCredit {
   userId: string;
-  /** Paddle transaction id (txn_...): the idempotency key. */
+  /** The payment's id, the idempotency key: a Paddle transaction (txn_...) or a Whop payment (pay_...). */
   transactionId: string;
   images: number;
   now: number;
@@ -827,8 +827,10 @@ export function readPdfLedger(db: D1Database, userId: string, cacheKey: string):
 }
 
 /**
- * Records a purchased top-up. Idempotent on the Paddle transaction id, so a
- * redelivered webhook cannot credit twice. False when it already existed.
+ * Records a purchased top-up. Idempotent on the payment id, so a redelivered
+ * webhook cannot credit twice. False when it already existed. `transactionId` is
+ * a Paddle transaction (txn_...) or a Whop payment (pay_...); the column keeps its
+ * name topups.paddle_transaction_id for both (src/types.ts TopupRow).
  */
 export async function creditTopup(db: D1Database, credit: TopupCredit): Promise<boolean> {
   if (!Number.isInteger(credit.images) || credit.images <= 0) {
@@ -850,7 +852,10 @@ export async function creditTopup(db: D1Database, credit: TopupCredit): Promise<
   return inserted !== null;
 }
 
-/** Stops a refunded top-up from being used. `remaining` is kept as the audit trail. False if unknown or already refunded. */
+/**
+ * Stops a refunded top-up from being used. `remaining` is kept as the audit trail. False if unknown
+ * or already refunded. `transactionId` is the payment id the top-up was credited under (txn_... or pay_...).
+ */
 export async function markTopupRefunded(db: D1Database, transactionId: string, now: number): Promise<boolean> {
   const changes = await run(
     db,

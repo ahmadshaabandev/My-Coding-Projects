@@ -1,24 +1,37 @@
 /**
  * Paddle Billing: webhook signature check, entitlement mirroring and the few
- * REST calls the dashboard needs.
+ * REST calls the dashboard needs. The writers that put a subscription on `users`
+ * are shared with Whop (src/billing/entitlements.ts).
  *
  * Paddle is the source of truth for money; `users` only mirrors what the
  * webhooks say. Payload shapes follow Paddle's OpenAPI examples (copies live
  * in tests/fixtures/paddle); everything read from a payload goes through the
  * small readers below because the wire JSON is untyped.
  */
-import { first, run } from '../db/client';
+import { first } from '../db/client';
 import { hmacSha256Hex, timingSafeEqual } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
 import { creditTopup, markTopupRefunded } from '../lib/quota';
-import type { Env, TopupRow, UserRow } from '../types';
+import type { Env, TopupRow } from '../types';
+import {
+  adoptCustomer,
+  billingProvider,
+  findUser,
+  grantPlan,
+  revokePlan,
+  type ApplyResult,
+  type MirroredSubscription,
+  type PaidPlanId,
+} from './entitlements';
 import { PLANS, TOPUP } from './plans';
+
+// Moved to the provider-neutral module; re-exported for the code that imports them from here.
+export type { ApplyResult, PaidPlanId } from './entitlements';
 
 /* ------------------------------------------------------------------ */
 /* Catalog mapping                                                     */
 /* ------------------------------------------------------------------ */
 
-export type PaidPlanId = 'starter' | 'pro';
 export type PaddleProduct = PaidPlanId | 'topup';
 
 const PRODUCTS: readonly PaddleProduct[] = ['starter', 'pro', 'topup'];
@@ -48,8 +61,13 @@ function paddleEnvironment(env: Env): 'sandbox' | 'production' {
   return env.PADDLE_ENV === 'production' ? 'production' : 'sandbox';
 }
 
-/** What Paddle.js needs in the browser. Client-side tokens and price ids are public by design. */
+/**
+ * What Paddle.js needs in the browser. Client-side tokens and price ids are public by design.
+ * Null unless this deployment sells through Paddle (BILLING_PROVIDER) and checkout is open.
+ */
 export function paddleClientConfig(env: Env): PaddleClientConfig | null {
+  // A deployment that sells through Whop opens no Paddle overlay, whatever Paddle values it holds.
+  if (billingProvider(env) !== 'paddle') return null;
   // Explicit switch, so live values can be in place while checkout stays closed (for
   // example until Paddle approves the domain): the site then shows "Coming soon".
   if (env.CHECKOUT_ENABLED !== 'true') return null;
@@ -198,12 +216,6 @@ function customUserId(data: Json): string | null {
 /* Entitlements                                                        */
 /* ------------------------------------------------------------------ */
 
-export interface ApplyResult {
-  /** 'ok' or 'ignored:<reason>'; stored in webhook_events.result. */
-  result: string;
-  userId?: string;
-}
-
 const SUBSCRIPTION_EVENTS: readonly string[] = [
   'subscription.created',
   'subscription.updated',
@@ -226,24 +238,6 @@ export const HANDLED_EVENT_TYPES: readonly string[] = [...SUBSCRIPTION_EVENTS, T
  */
 const ENTITLED_STATUSES: readonly string[] = ['active', 'trialing', 'past_due'];
 const ENDED_STATUSES: readonly string[] = ['canceled', 'paused'];
-
-type BillingUser = Pick<UserRow, 'id' | 'paddle_subscription_id' | 'subscription_status' | 'cancel_at' | 'subscription_event_at'>;
-type UserKey = 'id' | 'paddle_subscription_id' | 'paddle_customer_id';
-
-/** First user matched by the given keys, tried in order. */
-async function findUser(db: D1Database, keys: ReadonlyArray<[UserKey, string | null]>): Promise<BillingUser | null> {
-  for (const [column, value] of keys) {
-    if (!value) continue;
-    const user = await first<BillingUser>(
-      db,
-      `SELECT id, paddle_subscription_id, subscription_status, cancel_at, subscription_event_at
-       FROM users WHERE ${column} = ?1 ORDER BY created_at LIMIT 1`,
-      value,
-    );
-    if (user) return user;
-  }
-  return null;
-}
 
 interface Subscription {
   id: string;
@@ -290,18 +284,6 @@ function subscriptionPlan(env: Env, priceIds: readonly string[]): PlanPrice | nu
 }
 
 /**
- * A Paddle customer belongs to one account. The customer id on an event is
- * chosen by whoever paid (Paddle attaches a checkout to the existing customer
- * with the email typed into it), and "Manage billing" mints a signed-in portal
- * session for the stored id. So an id that another account already holds is
- * never copied onto this one. ?N placeholders: customer id, user id.
- */
-const adoptCustomerSql = (customer: string, user: string): string =>
-  `CASE WHEN ${customer} IS NULL
-          OR EXISTS (SELECT 1 FROM users AS other WHERE other.paddle_customer_id = ${customer} AND other.id <> ${user})
-        THEN paddle_customer_id ELSE ${customer} END`;
-
-/**
  * One handler for every subscription.* event: the payload always carries the
  * whole subscription, so state is driven by `data.status`, not by the event
  * name. (A recovered payment, for example, has no event of its own - it is a
@@ -327,7 +309,7 @@ async function applySubscription(env: Env, db: D1Database, event: PaddleEvent, n
 
   const isCurrent = user.paddle_subscription_id === sub.id;
   const matched = subscriptionPlan(env, sub.priceIds);
-  const mirrored = {
+  const mirrored: MirroredSubscription = {
     customerId: sub.customerId,
     subscriptionId: sub.id,
     status: sub.status,
@@ -361,124 +343,6 @@ async function applySubscription(env: Env, db: D1Database, event: PaddleEvent, n
   return granted ? { result: 'ok', userId: user.id } : ignored('stale');
 }
 
-interface MirroredSubscription {
-  customerId: string | null;
-  subscriptionId: string;
-  status: string;
-  priceId: string | null;
-  occurredAt: number;
-}
-
-/**
- * Both writers repeat the ordering guard in the WHERE clause so that two
- * events handled concurrently cannot leave the older one on top. They return
- * false when a newer event got there first.
- */
-/**
- * A change between Starter and Pro inside the current billing period adjusts
- * that period's allowance the way the money moves (see changeSubscriptionPlan):
- *
- *   upgrade    Paddle charges the price difference for the time left, so the
- *              allowance grows by (new - old) x the share of the period left.
- *   downgrade  nothing is credited, so the allowance already paid for stays
- *              until the period ends: the adjustment is (old - new).
- *
- * An upgrade never takes the period above what the new plan pays for in the
- * time left, nor below what the period already has: after a downgrade (which
- * kept the larger allowance) switching back adds nothing, and the dashboard
- * does not bill it (upgradeAddsImages). Otherwise switching down and back up
- * would sell the Pro allowance again for the price difference, over and over.
- *
- * It runs in the same batch as the grant, before it, under the same ordering
- * guard and only while the row still holds the other paid plan in the same
- * period, so a redelivered or late event cannot apply it twice. A new period
- * (a renewal, or Free to paid) starts from the plan's full allowance instead.
- * ?1 user, ?2 new plan, ?3 new plan's images, ?4 Starter images, ?5 Pro images,
- * ?6 event time, ?7 the event's period start (null = unchanged).
- */
-const ADJUST_ALLOWANCE_SQL = `INSERT INTO usage_periods (user_id, period_start, period_end, allowance_adjust)
-  SELECT id, period_start, period_end,
-    CASE WHEN ?3 > old_images
-      THEN MAX(adjust + old_images - ?3, -CAST((?3 - old_images) * (?6 - period_start) / (period_end - period_start) AS INTEGER))
-      ELSE adjust + old_images - ?3
-    END
-  FROM (SELECT *, CASE plan WHEN 'starter' THEN ?4 ELSE ?5 END AS old_images,
-      COALESCE((SELECT allowance_adjust FROM usage_periods WHERE user_id = ?1 AND usage_periods.period_start = users.period_start), 0) AS adjust
-    FROM users WHERE id = ?1)
-  WHERE plan IN ('starter', 'pro') AND plan <> ?2
-    AND period_start IS NOT NULL AND period_start <= ?6 AND period_end > ?6
-    AND period_start = COALESCE(?7, period_start)
-    AND (cancel_at IS NULL OR cancel_at > ?6)
-    AND (subscription_event_at IS NULL OR subscription_event_at <= ?6)
-  ON CONFLICT (user_id, period_start) DO UPDATE SET allowance_adjust = excluded.allowance_adjust`;
-
-async function grantPlan(
-  db: D1Database,
-  userId: string,
-  sub: MirroredSubscription,
-  plan: PaidPlanId,
-  period: { start: number; end: number } | null,
-  cancelAt: number | null,
-): Promise<boolean> {
-  const adjust = db
-    .prepare(ADJUST_ALLOWANCE_SQL)
-    .bind(userId, plan, PLANS[plan].monthlyImages, PLANS.starter.monthlyImages, PLANS.pro.monthlyImages, sub.occurredAt, period?.start ?? null);
-  const grant = db
-    .prepare(
-      `UPDATE users SET
-       plan = ?1,
-       paddle_customer_id = ${adoptCustomerSql('?2', '?10')},
-       paddle_subscription_id = ?3,
-       subscription_status = ?4,
-       subscription_price_id = ?5,
-       period_start = COALESCE(?6, period_start),
-       period_end = COALESCE(?7, period_end),
-       cancel_at = ?8,
-       subscription_event_at = ?9
-     WHERE id = ?10 AND (subscription_event_at IS NULL OR subscription_event_at <= ?9)`,
-    )
-    .bind(
-      plan,
-      sub.customerId,
-      sub.subscriptionId,
-      sub.status,
-      sub.priceId,
-      period?.start ?? null,
-      period?.end ?? null,
-      cancelAt,
-      sub.occurredAt,
-      userId,
-    );
-  const results = await db.batch([adjust, grant]);
-  return results[1]?.meta.changes === 1;
-}
-
-async function revokePlan(db: D1Database, userId: string, sub: MirroredSubscription): Promise<boolean> {
-  const changes = await run(
-    db,
-    `UPDATE users SET
-       plan = 'free',
-       paddle_customer_id = ${adoptCustomerSql('?1', '?6')},
-       paddle_subscription_id = ?2,
-       subscription_status = ?3,
-       subscription_price_id = ?4,
-       period_start = NULL,
-       period_end = NULL,
-       cancel_at = NULL,
-       subscription_event_at = ?5
-     WHERE id = ?6
-       AND (paddle_subscription_id IS NULL OR paddle_subscription_id = ?2)
-       AND (subscription_event_at IS NULL OR subscription_event_at <= ?5)`,
-    sub.customerId,
-    sub.subscriptionId,
-    sub.status,
-    sub.priceId,
-    sub.occurredAt,
-    userId,
-  );
-  return changes === 1;
-}
-
 /**
  * Top-ups are credited on transaction.completed only. transaction.paid fires
  * for the same payment a moment earlier; crediting on both would double the
@@ -501,15 +365,7 @@ async function applyCompletedTransaction(env: Env, db: D1Database, event: Paddle
   if (!user) return { result: 'ignored:no_user' };
 
   const credited = await creditTopup(db, { userId: user.id, transactionId, images: units * TOPUP.images, now });
-  if (customerId) {
-    await run(
-      db,
-      `UPDATE users SET paddle_customer_id = ?1 WHERE id = ?2 AND paddle_customer_id IS NULL
-         AND NOT EXISTS (SELECT 1 FROM users AS other WHERE other.paddle_customer_id = ?1 AND other.id <> ?2)`,
-      customerId,
-      user.id,
-    );
-  }
+  await adoptCustomer(db, customerId, user.id);
   return { result: credited ? 'ok' : 'ignored:already_credited', userId: user.id };
 }
 
@@ -652,7 +508,7 @@ const PLAN_CHANGE_CONFLICTS: Readonly<Record<string, string>> = {
 
 /**
  * Whether switching to `target` at `now` adds images to the period whose usage
- * is given, by the rule of ADJUST_ALLOWANCE_SQL. False for a downgrade, and for
+ * is given, by the rule of ADJUST_ALLOWANCE_SQL (src/billing/entitlements.ts). False for a downgrade, and for
  * an upgrade back to a plan whose allowance the period already kept.
  */
 export function upgradeAddsImages(

@@ -2,10 +2,11 @@
  * Single source of truth for plans, quotas, prices and plan-bound limits.
  *
  * Everything that states a number about a plan reads it from here: the quota
- * enforcer, the pricing page and docs (via scripts/build-site.ts), the Paddle
- * catalog instructions (scripts/seed-paddle-sandbox.md is checked against this
- * file by tests/node/paddle-catalog.test.ts) and the tests. Change a number here and nowhere
- * else, then update the Paddle catalog to match.
+ * enforcer, the pricing page and docs (via scripts/build-site.ts), the billing
+ * provider catalogs (Paddle: scripts/seed-paddle-sandbox.md is checked against this
+ * file by tests/node/paddle-catalog.test.ts; Whop: the three plans of the Whop
+ * business, whose ids are WHOP_PLAN_* in wrangler.toml) and the tests. Change a
+ * number here and nowhere else, then update both providers' catalogs to match.
  */
 
 export type PlanId = 'free' | 'starter' | 'pro';
@@ -20,7 +21,7 @@ export interface Plan {
    * site and the catalog match word for word.
    */
   paddleProductName: string | null;
-  /** Monthly price in whole US dollars, exclusive of tax. Paddle adds tax. */
+  /** Monthly price in whole US dollars, exclusive of tax. The billing provider adds any tax at checkout. */
   priceUsd: number;
   /** Images included per billing period. One image = one rendered size. */
   monthlyImages: number;
@@ -42,6 +43,8 @@ export interface Plan {
   topUps: boolean;
   /** Env var that holds this plan's Paddle price id (pri_...). */
   paddlePriceEnv: 'PADDLE_PRICE_STARTER' | 'PADDLE_PRICE_PRO' | null;
+  /** Env var that holds this plan's Whop plan id (plan_..., a "variant" in Whop's current API). */
+  whopPlanEnv: 'WHOP_PLAN_STARTER' | 'WHOP_PLAN_PRO' | null;
 }
 
 const MB = 1024 * 1024;
@@ -59,6 +62,7 @@ export const PLANS: Record<PlanId, Plan> = {
     support: 'Docs and best-effort email',
     topUps: true,
     paddlePriceEnv: null,
+    whopPlanEnv: null,
   },
   starter: {
     id: 'starter',
@@ -72,6 +76,7 @@ export const PLANS: Record<PlanId, Plan> = {
     support: 'Email support',
     topUps: true,
     paddlePriceEnv: 'PADDLE_PRICE_STARTER',
+    whopPlanEnv: 'WHOP_PLAN_STARTER',
   },
   pro: {
     id: 'pro',
@@ -85,6 +90,7 @@ export const PLANS: Record<PlanId, Plan> = {
     support: 'Priority email support',
     topUps: true,
     paddlePriceEnv: 'PADDLE_PRICE_PRO',
+    whopPlanEnv: 'WHOP_PLAN_PRO',
   },
 };
 
@@ -92,7 +98,7 @@ export const PLAN_ORDER: PlanId[] = ['free', 'starter', 'pro'];
 
 /**
  * Manual, one-time top-up. Never auto-billed: it is only ever bought by the
- * customer clicking "Buy top-up" and completing a Paddle checkout. It needs no
+ * customer clicking "Buy top-up" and completing a checkout (Paddle or Whop). It needs no
  * subscription: any plan with `topUps` can buy it, the Free plan included.
  */
 export const TOPUP = {
@@ -108,6 +114,7 @@ export const TOPUP = {
    */
   validDays: 365,
   paddlePriceEnv: 'PADDLE_PRICE_TOPUP',
+  whopPlanEnv: 'WHOP_PLAN_TOPUP',
 } as const;
 
 export const CURRENCY = 'USD';

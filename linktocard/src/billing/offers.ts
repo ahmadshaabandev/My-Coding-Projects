@@ -5,8 +5,9 @@
  * Two facts decide it. The plan: every plan below the highest can upgrade, and a
  * plan with `topUps` (src/billing/plans.ts) can buy the manual top-up. The
  * deployment: a top-up is offered only while checkout is open here
- * (CHECKOUT_ENABLED and the Paddle values, paddleClientConfig), so a message
- * never sends anyone to buy what is not on sale yet. While checkout is closed
+ * (CHECKOUT_ENABLED and the values of the provider BILLING_PROVIDER selects:
+ * paddleClientConfig or whopCheckoutConfig), so a message never sends anyone to
+ * buy what is not on sale yet. While checkout is closed
  * the remedy and the emails of a Free account read exactly as they did before
  * top-ups were opened to the Free plan (owner decision of 2026-11-28).
  *
@@ -16,12 +17,14 @@
  * bought.
  */
 import type { Env } from '../types';
+import { billingProvider } from './entitlements';
 import { paddleClientConfig } from './paddle';
 import { PLAN_ORDER, type Plan } from './plans';
+import { whopCheckoutConfig } from './whop';
 
-/** True while this deployment sells: checkout is switched on and Paddle is configured. */
+/** True while this deployment sells: checkout is switched on and the selected provider (BILLING_PROVIDER) is configured. */
 export function checkoutOpen(env: Env): boolean {
-  return paddleClientConfig(env) !== null;
+  return billingProvider(env) === 'whop' ? whopCheckoutConfig(env) !== null : paddleClientConfig(env) !== null;
 }
 
 /** True when an account on this plan can buy a top-up here, now. */

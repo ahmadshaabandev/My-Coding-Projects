@@ -9,7 +9,7 @@ import type { PlanId } from '../src/billing/plans';
 import { AUTH } from '../src/config';
 import { first, getUserById, run } from '../src/db/client';
 import worker from '../src/index';
-import { hmacSha256Hex, randomId } from '../src/lib/crypto';
+import { base64Encode, hmacSha256, hmacSha256Hex, randomId } from '../src/lib/crypto';
 import { getUsage } from '../src/lib/quota';
 import { buildSignedUrl, deriveSiteSecret, type OgExtension } from '../src/lib/signed-url';
 import type { Env, SiteRow, UsageSummary, UserRow } from '../src/types';
@@ -170,6 +170,26 @@ export function postWebhook(rawBody: string, signature: string | null): Promise<
 export async function paddleSignature(rawBody: string, secret: string = env.PADDLE_WEBHOOK_SECRET ?? ''): Promise<string> {
   const timestamp = Math.floor(Date.now() / 1000);
   return `ts=${timestamp};h1=${await hmacSha256Hex(secret, `${timestamp}:${rawBody}`)}`;
+}
+
+/**
+ * Standard Webhooks signature header (`v1,<base64>`) the way Whop signs a delivery:
+ * HMAC-SHA256 over `{webhook-id}.{webhook-timestamp}.{raw body}`, keyed by the UTF-8
+ * bytes of the ws_ secret as it is. Pinned against the spec's test vector in
+ * tests/whop-webhook.test.ts.
+ */
+export async function whopSignature(webhookId: string, timestamp: number | string, rawBody: string, secret: string): Promise<string> {
+  return `v1,${base64Encode(await hmacSha256(new TextEncoder().encode(secret), `${webhookId}.${timestamp}.${rawBody}`))}`;
+}
+
+/** The three Standard Webhooks headers for a raw body signed now with `secret`. */
+export async function whopHeaders(webhookId: string, rawBody: string, secret: string, timestamp: number = Math.floor(Date.now() / 1000)): Promise<Record<string, string>> {
+  return {
+    'content-type': 'application/json',
+    'webhook-id': webhookId,
+    'webhook-timestamp': String(timestamp),
+    'webhook-signature': await whopSignature(webhookId, timestamp, rawBody, secret),
+  };
 }
 
 export async function bytesOf(response: Response): Promise<Uint8Array> {

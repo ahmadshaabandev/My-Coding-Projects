@@ -53,6 +53,18 @@ PADDLE_CLIENT_TOKEN = ""
 PADDLE_PRICE_STARTER = ""
 PADDLE_PRICE_PRO = ""
 PADDLE_PRICE_TOPUP = ""
+# Billing provider for new checkouts: exactly "whop" selects Whop, anything else Paddle. "paddle" here, so
+# local development matches the default `npm run build:site` (Paddle wording). Stored subscriptions are
+# served by the provider their id belongs to (mem_ Whop, sub_ Paddle), whatever this says.
+BILLING_PROVIDER = "paddle"
+# Whop (src/billing/whop.ts): empty here, so a Whop checkout stays closed locally. "sandbox" keeps any
+# local Whop test on sandbox.whop.com (no real money); the secrets WHOP_API_KEY and WHOP_WEBHOOK_SECRET
+# go in .dev.vars.
+WHOP_ENVIRONMENT = "sandbox"
+WHOP_COMPANY_ID = ""
+WHOP_PLAN_STARTER = ""
+WHOP_PLAN_PRO = ""
+WHOP_PLAN_TOPUP = ""
 # PDF documents: on, but without a BROWSER binding here the PDF routes answer 503 not_configured
 # (tests inject a mock binding). Browser Run is bound for staging and production only.
 PDF_ENABLED = "true"
@@ -165,6 +177,21 @@ PADDLE_CLIENT_TOKEN = "test_ac634185fbf78142dae68f30158"
 PADDLE_PRICE_STARTER = "pri_01m82bzchs8tna3fz949myr8fm"
 PADDLE_PRICE_PRO = "pri_01m82bzcsrnsf4143bxmahcqpx"
 PADDLE_PRICE_TOPUP = "pri_01m82bzd1t7wfsswxz18b9e81z"
+# Staging sells through Whop (the Paddle sandbox values above stay in place for a switch back to "paddle").
+BILLING_PROVIDER = "whop"
+# WHOP_ENVIRONMENT "production" with the owner's LIVE Whop business and plan ids (the ids the owner gave are
+# production ids). Read before testing:
+#   (a) once WHOP_API_KEY is set on staging, a staging checkout charges REAL money;
+#   (b) for tests without money, create a sandbox business at https://sandbox.whop.com with the same three
+#       plans, an API key and a webhook for this URL, set WHOP_ENVIRONMENT = "sandbox" and replace the
+#       company and the three plan ids below with the sandbox ones (and the two secrets with sandbox ones);
+#   (c) a webhook registered for the staging URL in the LIVE Whop business also receives production
+#       purchases later: delete it (or move staging to the sandbox) before production goes live.
+WHOP_ENVIRONMENT = "production"
+WHOP_COMPANY_ID = "biz_kZgTcCliAOoJkw"
+WHOP_PLAN_STARTER = "plan_Lk1MvNFGloloP"
+WHOP_PLAN_PRO = "plan_dMDlc8AjTqZVy"
+WHOP_PLAN_TOPUP = "plan_CtgYCRCoxCUgw"
 PDF_ENABLED = "true"
 # Build v3 kill switches (src/lib/features.ts): "true" turns each tool on. Off in production.
 EMAIL_FIELDS_ENABLED = "true"
@@ -279,6 +306,14 @@ PADDLE_CLIENT_TOKEN = "live_af7ed7091e4363c559f5abbf6fc"
 PADDLE_PRICE_STARTER = "pri_01m84q5rxc7p4wemzgrmca6fg8"
 PADDLE_PRICE_PRO = "pri_01m84q5s5x5bwwdkj1rca0dc5d"
 PADDLE_PRICE_TOPUP = "pri_01m84q5se0b8mmt14heam77enr"
+# Production sells through Paddle until the owner says "Whop approved, go live": go-live flips this to "whop"
+# (GO-LIVE-WHOP.md). The Whop values below are in place but inert while it says "paddle".
+BILLING_PROVIDER = "paddle"
+WHOP_ENVIRONMENT = "production"
+WHOP_COMPANY_ID = "biz_kZgTcCliAOoJkw"
+WHOP_PLAN_STARTER = "plan_Lk1MvNFGloloP"
+WHOP_PLAN_PRO = "plan_dMDlc8AjTqZVy"
+WHOP_PLAN_TOPUP = "plan_CtgYCRCoxCUgw"
 # PDF documents stay off in production until Ahmad approves them: every PDF endpoint answers 503.
 PDF_ENABLED = "false"
 # Build v3 kill switches (src/lib/features.ts): all off in production until each is approved.

@@ -39,15 +39,35 @@ export interface Env extends Partial<Record<RateLimitName, RateLimitBinding>> {
   SUPPORT_EMAIL: string;
   /** RFC 5322 From value, e.g. "Link To Card <login@linktocard.com>" */
   MAIL_FROM: string;
+  /**
+   * Which provider new checkouts go through: exactly "whop" selects Whop, anything else (unset
+   * included) is Paddle (src/billing/entitlements.ts billingProvider). Stored subscriptions keep
+   * being served by the provider their id belongs to, whatever this says.
+   */
+  BILLING_PROVIDER?: string;
   /** 'sandbox' | 'production' */
   PADDLE_ENV: string;
-  /** "true" opens checkout when the Paddle values are set; anything else shows "Coming soon". */
+  /**
+   * "true" opens checkout when the selected provider's values are set (Paddle: client token and
+   * price ids; Whop: API key and plan ids); anything else shows "Coming soon".
+   */
   CHECKOUT_ENABLED?: string;
   /** Client-side token for Paddle.js (test_... / live_...). Public by design. */
   PADDLE_CLIENT_TOKEN?: string;
   PADDLE_PRICE_STARTER?: string;
   PADDLE_PRICE_PRO?: string;
   PADDLE_PRICE_TOPUP?: string;
+  /**
+   * "production" | "sandbox": which Whop environment the API calls, checkout links and the buyer's
+   * orders page belong to. Anything else is production.
+   */
+  WHOP_ENVIRONMENT?: string;
+  /** The Whop business (biz_...) the plans belong to. Sent with each checkout; webhooks of another business are ignored. */
+  WHOP_COMPANY_ID?: string;
+  /** Whop plan ids (plan_..., "variants" in Whop's current API) of Starter, Pro and the top-up. Public, not secrets. */
+  WHOP_PLAN_STARTER?: string;
+  WHOP_PLAN_PRO?: string;
+  WHOP_PLAN_TOPUP?: string;
 
   /* Secrets (wrangler secret put / .dev.vars) - never committed */
   /** Master key from which per-site signing secrets are derived. */
@@ -56,6 +76,10 @@ export interface Env extends Partial<Record<RateLimitName, RateLimitBinding>> {
   PADDLE_API_KEY?: string;
   /** One secret, or several separated by commas while rotating. */
   PADDLE_WEBHOOK_SECRET?: string;
+  /** Whop account API key: creates checkout configurations, reads and cancels memberships (src/billing/whop.ts). */
+  WHOP_API_KEY?: string;
+  /** Whop webhook signing secret (ws_..., used verbatim), or several separated by commas while rotating. */
+  WHOP_WEBHOOK_SECRET?: string;
 
   /** Cloudflare Turnstile for the public OG checker. Unset: no challenge, the hourly limit alone applies. */
   TURNSTILE_SECRET_KEY?: string;
@@ -116,9 +140,18 @@ export interface UserRow {
   plan: PlanId;
   suspended_at: number | null;
   suspended_reason: string | null;
+  /*
+   * The billing columns are provider-neutral despite their names (no migration; README "Billing
+   * provider switch"). The provider is told by the id's prefix (billingProviderOf in
+   * src/billing/entitlements.ts), never by BILLING_PROVIDER.
+   */
+  /** Paddle customer (ctm_...) or Whop user who paid (user_...). */
   paddle_customer_id: string | null;
+  /** Paddle subscription (sub_...) or Whop membership (mem_...). */
   paddle_subscription_id: string | null;
+  /** The provider's status of that subscription or membership, as last mirrored. */
   subscription_status: string | null;
+  /** Paddle price (pri_...) or Whop plan (plan_...). */
   subscription_price_id: string | null;
   period_start: number | null;
   period_end: number | null;
@@ -187,6 +220,7 @@ export interface UsagePeriodRow {
 export interface TopupRow {
   id: string;
   user_id: string;
+  /** The payment that bought it, unique: a Paddle transaction (txn_...) or a Whop payment (pay_...), despite the column name. */
   paddle_transaction_id: string;
   images: number;
   remaining: number;

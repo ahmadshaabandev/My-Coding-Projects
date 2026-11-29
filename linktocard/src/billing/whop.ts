@@ -1,0 +1,852 @@
+/**
+ * Whop billing: configuration, webhook signature check (Standard Webhooks),
+ * entitlement mirroring, the signed checkout metadata, and the few REST calls
+ * the dashboard and the webhook need.
+ *
+ * Whop is the source of truth for money; `users` only mirrors what the webhooks
+ * say, through the same writers as Paddle (src/billing/entitlements.ts) and the
+ * same provider-neutral columns. A Whop deployment is selected with
+ * BILLING_PROVIDER = "whop"; the webhook works whatever that says, so Whop
+ * subscribers keep syncing after a switch back to Paddle.
+ *
+ * Payload shapes follow Whop's docs (copies in the build spec's scratchpad, test
+ * fixtures in tests/fixtures/whop). A webhook created in the Whop dashboard has
+ * no API version pin and keeps the payload shape it started with, so `data` can
+ * be the legacy shape (nested plan / membership / user, numeric amounts, Unix
+ * timestamps) or the current dated one (flat variant_id / membership_id /
+ * user_id, Money objects, ISO timestamps). Everything read from a payload goes
+ * through the tolerant readers below, which accept both and trust no type.
+ */
+import { first, normalizeEmail } from '../db/client';
+import { base64Encode, hmacSha256, timingSafeEqual, toHex } from '../lib/crypto';
+import { ApiError } from '../lib/errors';
+import { creditTopup, markTopupRefunded } from '../lib/quota';
+import type { Env, TopupRow } from '../types';
+import {
+  adoptCustomer,
+  billingProvider,
+  findUser,
+  grantPlan,
+  revokePlan,
+  type ApplyResult,
+  type BillingUser,
+  type MirroredSubscription,
+  type PaidPlanId,
+  type UserKey,
+} from './entitlements';
+import { PLANS, TOPUP } from './plans';
+
+export { billingProvider, billingProviderOf, type BillingProvider } from './entitlements';
+
+type Json = Record<string, unknown>;
+
+/* ------------------------------------------------------------------ */
+/* Configuration                                                       */
+/* ------------------------------------------------------------------ */
+
+/** What a checkout sells: one of the two plans, or the one-time top-up. */
+export type WhopItem = PaidPlanId | 'topup';
+export const WHOP_ITEMS: readonly WhopItem[] = ['starter', 'pro', 'topup'];
+
+export type WhopEnvironment = 'production' | 'sandbox';
+
+/** wrangler.toml declares unset vars as "", so empty counts as missing. */
+function nonEmpty(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+}
+
+/** WHOP_ENVIRONMENT: exactly "sandbox" selects Whop's sandbox; anything else is production. */
+export function whopEnvironment(env: Pick<Env, 'WHOP_ENVIRONMENT'>): WhopEnvironment {
+  return env.WHOP_ENVIRONMENT === 'sandbox' ? 'sandbox' : 'production';
+}
+
+/** The configured Whop plan id (plan_..., a "variant" in Whop's current API) of an item, or null. */
+export function whopPlanId(env: Env, item: WhopItem): string | null {
+  const key = item === 'topup' ? TOPUP.whopPlanEnv : PLANS[item].whopPlanEnv;
+  return key ? nonEmpty(env[key]) : null;
+}
+
+/** The item a Whop plan id sells here; null for an id that is not configured (an empty id never matches). */
+export function whopItemForPlanId(env: Env, planId: string | null | undefined): WhopItem | null {
+  if (!planId) return null;
+  return WHOP_ITEMS.find((item) => whopPlanId(env, item) === planId) ?? null;
+}
+
+export interface WhopCheckoutConfig {
+  environment: WhopEnvironment;
+  /** WHOP_COMPANY_ID (biz_...), or null when it is not set. */
+  companyId: string | null;
+  plans: Record<WhopItem, string>;
+}
+
+/**
+ * The Whop checkout of this deployment, or null while it is closed: the deployment
+ * must sell through Whop (BILLING_PROVIDER "whop"), CHECKOUT_ENABLED must be "true",
+ * and the API key and all three plan ids must be set. Holds public values only:
+ * never the API key.
+ */
+export function whopCheckoutConfig(env: Env): WhopCheckoutConfig | null {
+  if (billingProvider(env) !== 'whop') return null;
+  if (env.CHECKOUT_ENABLED !== 'true') return null;
+  if (!nonEmpty(env.WHOP_API_KEY)) return null;
+  const starter = whopPlanId(env, 'starter');
+  const pro = whopPlanId(env, 'pro');
+  const topup = whopPlanId(env, 'topup');
+  if (!starter || !pro || !topup) return null;
+  return { environment: whopEnvironment(env), companyId: nonEmpty(env.WHOP_COMPANY_ID), plans: { starter, pro, topup } };
+}
+
+const API_BASE: Record<WhopEnvironment, string> = {
+  production: 'https://api.whop.com/api/v1',
+  sandbox: 'https://sandbox-api.whop.com/api/v1',
+};
+
+const SITE_ORIGIN: Record<WhopEnvironment, string> = {
+  production: 'https://whop.com',
+  sandbox: 'https://sandbox.whop.com',
+};
+
+/** The Whop REST API of this deployment's Whop environment. */
+export function whopApiBase(env: Pick<Env, 'WHOP_ENVIRONMENT'>): string {
+  return API_BASE[whopEnvironment(env)];
+}
+
+/** Origin of Whop's own pages (checkout, billing management) in this deployment's Whop environment. */
+export function whopCheckoutOrigin(env: Pick<Env, 'WHOP_ENVIRONMENT'>): string {
+  return SITE_ORIGIN[whopEnvironment(env)];
+}
+
+/**
+ * Where a buyer manages every Whop purchase: Profile, Orders. The production path
+ * is documented by Whop; the sandbox one is an ASSUMPTION (the same path on the
+ * sandbox host), not confirmed by Whop's docs.
+ */
+export function whopOrdersUrl(env: Pick<Env, 'WHOP_ENVIRONMENT'>): string {
+  return `${whopCheckoutOrigin(env)}/@me/settings/orders/`;
+}
+
+/**
+ * A URL Whop handed back (a checkout's purchase_url, a membership's manage_url),
+ * accepted only when it is https on the Whop host of this deployment's
+ * environment (whop.com or sandbox.whop.com, no other port, no credentials).
+ * `allowRelative` resolves a path against that host first. Null otherwise.
+ */
+export function whopPageUrl(env: Pick<Env, 'WHOP_ENVIRONMENT'>, value: unknown, allowRelative = false): URL | null {
+  if (typeof value !== 'string' || value.trim() === '') return null;
+  const origin = new URL(whopCheckoutOrigin(env));
+  let url: URL;
+  try {
+    url = allowRelative ? new URL(value, origin) : new URL(value);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' || url.host !== origin.host || url.username !== '' || url.password !== '') return null;
+  return url;
+}
+
+/**
+ * The link to send a buyer to for a new checkout configuration: its purchase_url
+ * (a relative one is resolved on the Whop host), accepted by whopPageUrl, with the
+ * account's email prefilled (`?email=`, editable, not locked). Null when Whop's
+ * answer is not a Whop checkout URL of this environment.
+ */
+export function whopCheckoutUrl(env: Pick<Env, 'WHOP_ENVIRONMENT'>, purchaseUrl: string | null, email: string): string | null {
+  const url = whopPageUrl(env, purchaseUrl, true);
+  if (!url) return null;
+  url.searchParams.set('email', email);
+  return url.href;
+}
+
+/* ------------------------------------------------------------------ */
+/* Webhook signature (Standard Webhooks)                               */
+/* ------------------------------------------------------------------ */
+
+/** Whop's docs: reject a webhook-timestamp more than 5 minutes from now, in either direction. */
+export const WHOP_WEBHOOK_TOLERANCE_SECONDS = 300;
+
+export type WhopSignatureVerdict = 'valid' | 'malformed' | 'stale' | 'mismatch';
+
+/**
+ * WHOP_WEBHOOK_SECRET may hold several comma-separated ws_ secrets, so a webhook
+ * can be replaced (which changes its secret) without a window in which deliveries fail.
+ */
+export function whopWebhookSecrets(env: Pick<Env, 'WHOP_WEBHOOK_SECRET'>): string[] {
+  return (env.WHOP_WEBHOOK_SECRET ?? '')
+    .split(',')
+    .map((secret) => secret.trim())
+    .filter((secret) => secret.length > 0);
+}
+
+/** The three signature headers as received (missing = null or undefined). */
+export interface WhopWebhookHeaders {
+  id: string | null | undefined;
+  timestamp: string | null | undefined;
+  signature: string | null | undefined;
+}
+
+/** Printable ASCII without spaces: Whop's ids look like msg_bQPHmO2eBnHYtWWuxAN9K3Xd. */
+const WEBHOOK_ID = /^[\x21-\x7e]{1,255}$/;
+/** An HMAC-SHA256 in standard base64 with its padding: 32 bytes are 43 characters and "=". */
+const V1_SIGNATURE = /^[A-Za-z0-9+/]{43}=$/;
+
+/**
+ * webhook-signature is a space-separated list of `<version>,<base64>` entries.
+ * Only v1 entries count; entries of another version or of no recognisable shape
+ * are skipped. Null when no usable v1 entry is left.
+ */
+function v1Signatures(header: string): string[] | null {
+  const signatures: string[] = [];
+  for (const entry of header.split(' ')) {
+    const comma = entry.indexOf(',');
+    if (comma === -1) continue;
+    const signature = entry.slice(comma + 1);
+    if (entry.slice(0, comma) === 'v1' && V1_SIGNATURE.test(signature)) signatures.push(signature);
+  }
+  return signatures.length > 0 ? signatures : null;
+}
+
+const encoder = new TextEncoder();
+
+/**
+ * Standard Webhooks as Whop uses it: HMAC-SHA256 over
+ * `{webhook-id}.{webhook-timestamp}.{raw body}`, in standard base64, compared in
+ * constant time. The key is the UTF-8 bytes of the ws_ secret exactly as Whop
+ * shows it: the prefix is not stripped and nothing is base64-decoded (Whop's own
+ * SDK encodes the whole secret before handing it to the standardwebhooks library,
+ * so that library's decode gives back these same bytes). Any v1 entry matching any
+ * secret passes, which covers a rotation. The body is hashed as the exact bytes
+ * received; a string is taken as their UTF-8 text.
+ */
+export async function verifyWhopSignature(
+  rawBody: Uint8Array | string,
+  headers: WhopWebhookHeaders,
+  secrets: readonly string[],
+  now: number,
+): Promise<WhopSignatureVerdict> {
+  const { id, timestamp, signature } = headers;
+  if (!id || !WEBHOOK_ID.test(id) || !timestamp || !/^\d{1,12}$/.test(timestamp) || !signature) return 'malformed';
+  const candidates = v1Signatures(signature);
+  if (!candidates) return 'malformed';
+  if (Math.abs(now - Number(timestamp) * 1000) > WHOP_WEBHOOK_TOLERANCE_SECONDS * 1000) return 'stale';
+
+  const body = typeof rawBody === 'string' ? encoder.encode(rawBody) : rawBody;
+  const prefix = encoder.encode(`${id}.${timestamp}.`);
+  const signed = new Uint8Array(prefix.length + body.length);
+  signed.set(prefix, 0);
+  signed.set(body, prefix.length);
+  for (const secret of secrets) {
+    const expected = base64Encode(await hmacSha256(encoder.encode(secret), signed));
+    if (candidates.some((candidate) => timingSafeEqual(candidate, expected))) return 'valid';
+  }
+  return 'mismatch';
+}
+
+/* ------------------------------------------------------------------ */
+/* Envelope and payload readers                                        */
+/* ------------------------------------------------------------------ */
+
+function asRecord(value: unknown): Json | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Json) : null;
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+/** The webhook envelope (api_version "v1"). `data` is the full object named by `type`. */
+export interface WhopEvent {
+  /** The envelope id. Whop sets it to the webhook-id header; the router keys idempotency on the header. */
+  id: string;
+  type: string;
+  /** ISO 8601 time of the event, or null when the envelope has none. */
+  timestamp: string | null;
+  /** The account the event belongs to: account_id (pins from 2026-08-14) and/or company_id (older pins, no pin). */
+  accountIds: string[];
+  data: Json;
+}
+
+export function parseWhopEvent(rawBody: string): WhopEvent | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(rawBody);
+  } catch {
+    return null;
+  }
+  const root = asRecord(value);
+  const id = asString(root?.id);
+  const type = asString(root?.type);
+  const data = asRecord(root?.data);
+  if (!root || !id || !type || !data) return null;
+  const accountIds = [root.account_id, root.company_id].map(asString).filter((entry): entry is string => entry !== null);
+  return { id, type, timestamp: asString(root.timestamp), accountIds, data };
+}
+
+/** ISO 8601 to epoch milliseconds; null for anything else. */
+export function parseWhopTime(value: unknown): number | null {
+  if (typeof value !== 'string' || value.trim() === '') return null;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/**
+ * A period bound: an ISO 8601 string (current shape), or a Unix time in SECONDS as
+ * a number or a numeric string (legacy shape, "As a Unix timestamp"). Epoch ms, or null.
+ */
+export function readWhopPeriodTime(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? Math.round(value * 1000) : null;
+  if (typeof value === 'string' && /^\d+(\.\d+)?$/.test(value.trim())) {
+    const seconds = Number(value.trim());
+    return seconds > 0 ? Math.round(seconds * 1000) : null;
+  }
+  return parseWhopTime(value);
+}
+
+/** A number, a numeric string or a Money object ({ amount: "8.00", currency, ... }) as major units; null otherwise. */
+export function readWhopMoney(value: unknown): number | null {
+  const amount = asRecord(value)?.amount ?? value;
+  if (typeof amount === 'number') return Number.isFinite(amount) ? amount : null;
+  if (typeof amount === 'string' && /^-?\d+(\.\d+)?$/.test(amount.trim())) return Number(amount.trim());
+  return null;
+}
+
+/** The plan (variant) id of a line item or a payload: variant_id, then the older plan_id, then the legacy plan.id. */
+function variantOf(record: Json | null): string | null {
+  return asString(record?.variant_id) ?? asString(record?.plan_id) ?? asString(asRecord(record?.plan)?.id);
+}
+
+interface LineItem {
+  variantId: string | null;
+  quantity: unknown;
+}
+
+function lineItems(data: Json): LineItem[] {
+  if (!Array.isArray(data.line_items)) return [];
+  return data.line_items.map(asRecord).map((item) => ({ variantId: variantOf(item), quantity: item?.quantity }));
+}
+
+/** The variant a payment or membership is for: its own field, else the first line item's. */
+export function readWhopVariantId(data: Json): string | null {
+  return variantOf(data) ?? lineItems(data).map((item) => item.variantId).find((id) => id !== null) ?? null;
+}
+
+/** Top-up units bought by a payment: the quantities of its top-up line items, or 1 when it has no usable ones. */
+function topupUnits(data: Json, topupPlanId: string): number {
+  const units = lineItems(data)
+    .filter((item) => item.variantId === topupPlanId)
+    .reduce((sum, item) => sum + (typeof item.quantity === 'number' && Number.isInteger(item.quantity) && item.quantity > 0 ? item.quantity : 0), 0);
+  return units > 0 ? units : 1;
+}
+
+/** The Whop user who bought (user_...): user_id, else the legacy user.id. */
+function whopUserIdOf(data: Json): string | null {
+  return asString(data.user_id) ?? asString(asRecord(data.user)?.id);
+}
+
+/** The buyer's email as Whop reports it; informational, may be null. */
+function buyerEmailOf(data: Json): string | null {
+  return asString(data.customer_email) ?? asString(asRecord(data.user)?.email);
+}
+
+/** The membership a payment belongs to: membership_id, else the legacy membership.id. */
+function paymentMembershipIdOf(data: Json): string | null {
+  return asString(data.membership_id) ?? asString(asRecord(data.membership)?.id);
+}
+
+interface MembershipPeriod {
+  start: number | null;
+  end: number | null;
+}
+
+function membershipPeriodOf(data: Json): MembershipPeriod {
+  return {
+    start: readWhopPeriodTime(data.current_period_start ?? data.renewal_period_start),
+    end: readWhopPeriodTime(data.current_period_end ?? data.renewal_period_end),
+  };
+}
+
+/** A status for a result string: Whop's statuses are lower-case words; anything else reads "unknown". */
+function statusSlug(value: unknown): string {
+  return typeof value === 'string' && /^[a-z_]{1,40}$/.test(value) ? value : 'unknown';
+}
+
+/* ------------------------------------------------------------------ */
+/* Checkout metadata and its signature                                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The metadata every checkout configuration carries. Whop copies it onto the
+ * payment and the membership. All values are strings. Browser-set metadata can
+ * override a configuration's in Whop's embedded checkout, and account ids are
+ * public (they are in image URLs), so only ltc_sig, made with a key derived from
+ * SIGNING_MASTER_SECRET, makes ltc_user_id and ltc_replaces trustworthy.
+ */
+export interface WhopCheckoutMetadata {
+  /** The account (u_...) that started the checkout. */
+  ltc_user_id: string;
+  /** The account's email: informational only, never trusted or signed. */
+  ltc_email: string;
+  ltc_item: WhopItem;
+  /** The membership (mem_...) this purchase replaces (Starter to Pro), or "". */
+  ltc_replaces: string;
+  /** Hex HMAC-SHA256 of the fields above (signedMetadataText), keyed by metadataKey. */
+  ltc_sig: string;
+  [key: string]: string;
+}
+
+const METADATA_KEY_LABEL = 'whop-checkout-metadata-v1';
+
+/** HMAC-SHA256(SIGNING_MASTER_SECRET, "whop-checkout-metadata-v1"): the key is used for nothing else. */
+function metadataKey(env: Pick<Env, 'SIGNING_MASTER_SECRET'>): Promise<Uint8Array> {
+  return hmacSha256(env.SIGNING_MASTER_SECRET, METADATA_KEY_LABEL);
+}
+
+/** The signed text. The variant id binds the signature to the plan the checkout sells. */
+function signedMetadataText(userId: string, item: WhopItem, variantId: string, replaces: string): string {
+  return `v1\n${userId}\n${item}\n${variantId}\n${replaces}`;
+}
+
+/**
+ * Builds the signed metadata for a new checkout configuration of `item`.
+ * `replaces` is the in-force membership a Starter-to-Pro purchase replaces (null
+ * otherwise). Throws not_configured while the item's plan id or the master secret is missing.
+ */
+export async function signWhopCheckoutMetadata(
+  env: Env,
+  input: { userId: string; email: string; item: WhopItem; replaces?: string | null },
+): Promise<WhopCheckoutMetadata> {
+  const variantId = whopPlanId(env, input.item);
+  if (!variantId || !env.SIGNING_MASTER_SECRET) throw new ApiError('not_configured', 'Checkout is not open yet.');
+  const replaces = input.replaces ?? '';
+  const sig = toHex(await hmacSha256(await metadataKey(env), signedMetadataText(input.userId, input.item, variantId, replaces)));
+  return { ltc_user_id: input.userId, ltc_email: input.email, ltc_item: input.item, ltc_replaces: replaces, ltc_sig: sig };
+}
+
+export interface VerifiedCheckoutMetadata {
+  userId: string;
+  item: WhopItem;
+  /** The membership the account owner chose to replace, or null. */
+  replaces: string | null;
+}
+
+/** True when the metadata carries any of our ltc_ keys at all, valid or not. */
+function hasCheckoutMetadata(metadata: unknown): boolean {
+  const record = asRecord(metadata);
+  return record !== null && Object.keys(record).some((key) => key.startsWith('ltc_'));
+}
+
+/**
+ * The checkout metadata of an event, when it is ours and intact: every signed field
+ * is a string, ltc_item is one of our items, the configured plan id of that item is
+ * the event's variant id, and ltc_sig matches (constant-time compare). Null
+ * otherwise, including metadata signed by another deployment's master secret.
+ */
+export async function verifiedCheckoutMetadata(
+  env: Env,
+  metadata: unknown,
+  eventVariantId: string | null,
+): Promise<VerifiedCheckoutMetadata | null> {
+  const record = asRecord(metadata);
+  if (!record || !env.SIGNING_MASTER_SECRET) return null;
+  const { ltc_user_id: userId, ltc_item: item, ltc_replaces: replaces, ltc_sig: sig } = record;
+  if (typeof userId !== 'string' || userId === '' || typeof replaces !== 'string' || typeof sig !== 'string') return null;
+  if (typeof item !== 'string' || !(WHOP_ITEMS as readonly string[]).includes(item)) return null;
+  const variantId = whopPlanId(env, item as WhopItem);
+  if (!variantId || variantId !== eventVariantId) return null;
+  const expected = toHex(await hmacSha256(await metadataKey(env), signedMetadataText(userId, item as WhopItem, variantId, replaces)));
+  if (!timingSafeEqual(sig, expected)) return null;
+  return { userId, item: item as WhopItem, replaces: replaces === '' ? null : replaces };
+}
+
+/* ------------------------------------------------------------------ */
+/* Entitlements                                                        */
+/* ------------------------------------------------------------------ */
+
+const PAYMENT_SUCCEEDED = 'payment.succeeded';
+const PAYMENT_FAILED = 'payment.failed';
+/** One state-based handler for all of them: Whop also delivers membership.activated as membership.updated. */
+const MEMBERSHIP_EVENTS: readonly string[] = [
+  'membership.activated',
+  'membership.updated',
+  'membership.deactivated',
+  'membership.cancel_at_period_end_changed',
+];
+const REFUND_EVENTS: readonly string[] = ['refund.created', 'refund.updated'];
+const DISPUTE_EVENTS: readonly string[] = ['dispute.created', 'dispute.updated'];
+
+/** Every event type that is acted on here; everything else is acknowledged as ignored:unhandled. */
+export const WHOP_HANDLED_EVENT_TYPES: readonly string[] = [PAYMENT_SUCCEEDED, PAYMENT_FAILED, ...MEMBERSHIP_EVENTS, ...REFUND_EVENTS, ...DISPUTE_EVENTS];
+
+/**
+ * The events to subscribe the Whop webhook to. membership.deactivated and
+ * membership.cancel_at_period_end_changed are superseded by membership.updated:
+ * handled if sent, not needed.
+ */
+export const WHOP_RECOMMENDED_EVENTS: readonly string[] = [
+  PAYMENT_SUCCEEDED,
+  PAYMENT_FAILED,
+  'membership.activated',
+  'membership.updated',
+  ...REFUND_EVENTS,
+  ...DISPUTE_EVENTS,
+];
+
+/**
+ * Whop's access rule: active and trialing grant access, past_due is the grace period
+ * after a failed payment (Whop retries, then cancels by default), and the older
+ * `canceling` is an active membership set to end with its period.
+ */
+const ENTITLED_STATUSES: readonly string[] = ['active', 'trialing', 'past_due', 'canceling'];
+const ENDED_STATUSES: readonly string[] = ['canceled', 'expired'];
+
+/** How long the webhook waits for Whop to cancel a replaced membership; Whop wants an answer within 5 s. */
+export const REPLACED_MEMBERSHIP_CANCEL_TIMEOUT_MS = 2_500;
+
+interface ResolvedUser {
+  user: BillingUser;
+  /** How the account was found: only `metadata` may authorise a replacement. */
+  via: 'metadata' | 'membership' | 'whop_user' | 'email';
+  metadata: VerifiedCheckoutMetadata | null;
+}
+
+/**
+ * The account an event belongs to, tried in this order:
+ *   1. the verified checkout metadata's ltc_user_id;
+ *   2. the stored membership id (users.paddle_subscription_id) = the event's membership;
+ *   3. the stored Whop user (users.paddle_customer_id) = the event's buyer;
+ *   4. in production only, and only for an event with no ltc_ metadata at all (a
+ *      purchase made on Whop's own store page, say): the account whose email is the
+ *      buyer's. Metadata that is ours but does not verify (another deployment's, or
+ *      forged) rules this out. A match found this way never replaces a plan in force,
+ *      because only path 1 can authorise a replacement.
+ * The Whop user id is then stored on the account if it has no billing customer yet
+ * and no other account holds it (adoptCustomer).
+ */
+async function resolveUser(env: Env, db: D1Database, data: Json, membershipId: string | null, variantId: string | null): Promise<ResolvedUser | null> {
+  const metadata = await verifiedCheckoutMetadata(env, data.metadata, variantId);
+  const whopUserId = whopUserIdOf(data);
+  const paths: Array<[ResolvedUser['via'], UserKey, string | null]> = [
+    ['metadata', 'id', metadata?.userId ?? null],
+    ['membership', 'paddle_subscription_id', membershipId],
+    ['whop_user', 'paddle_customer_id', whopUserId],
+  ];
+  if (env.ENVIRONMENT === 'production' && !hasCheckoutMetadata(data.metadata)) {
+    paths.push(['email', 'email', normalizeEmail(buyerEmailOf(data))]);
+  }
+  for (const [via, column, value] of paths) {
+    const user = await findUser(db, [[column, value]]);
+    if (!user) continue;
+    await adoptCustomer(db, whopUserId, user.id);
+    return { user, via, metadata };
+  }
+  return null;
+}
+
+/**
+ * payment.succeeded. A top-up is credited here, and only here, with the payment id as
+ * its idempotency key, on every plan (top-ups need no subscription). A plan payment
+ * changes nothing: memberships drive the plan, but the delivery still records the account.
+ */
+async function applyPaymentSucceeded(env: Env, db: D1Database, data: Json, now: number): Promise<ApplyResult> {
+  const variantId = readWhopVariantId(data);
+  const item = whopItemForPlanId(env, variantId);
+  if (!item || !variantId) return { result: 'ignored:unknown_plan' };
+  // The payment id is the top-up's idempotency key, so a top-up payment without one is not credited.
+  const topupPaymentId = item === 'topup' ? asString(data.id) : null;
+  if (item === 'topup' && !topupPaymentId) return { result: 'ignored:malformed' };
+
+  const resolved = await resolveUser(env, db, data, paymentMembershipIdOf(data), variantId);
+  if (!resolved) return { result: 'ignored:no_user' };
+  const userId = resolved.user.id;
+  if (!topupPaymentId) return { result: 'ok:subscription_payment', userId };
+
+  const images = topupUnits(data, variantId) * TOPUP.images;
+  const credited = await creditTopup(db, { userId, transactionId: topupPaymentId, images, now });
+  return { result: credited ? 'ok' : 'ignored:already_credited', userId };
+}
+
+/** payment.failed changes nothing: a failed renewal reaches the plan as a past_due membership, and Whop retries. */
+async function applyPaymentFailed(env: Env, db: D1Database, data: Json): Promise<ApplyResult> {
+  const resolved = await resolveUser(env, db, data, paymentMembershipIdOf(data), readWhopVariantId(data));
+  return resolved ? { result: 'ok:payment_failed', userId: resolved.user.id } : { result: 'ignored:no_user' };
+}
+
+/** Asks Whop to end a replaced membership with its paid period (never at once). Never fails the delivery. */
+async function cancelReplacedMembership(env: Env, membershipId: string): Promise<string> {
+  if (!membershipId.startsWith('mem_')) return 'ok:replaced:old_not_whop';
+  try {
+    await cancelWhopMembershipAtPeriodEnd(env, membershipId, REPLACED_MEMBERSHIP_CANCEL_TIMEOUT_MS);
+    return 'ok:replaced';
+  } catch (error) {
+    const reason = error instanceof ApiError ? `${error.message} ${JSON.stringify(error.details ?? {})}` : String(error);
+    console.error(`whop: the replaced membership ${membershipId} could not be set to cancel at period end; cancel it in the Whop dashboard: ${reason}`);
+    return 'ok:replaced:cancel_failed';
+  }
+}
+
+/**
+ * One handler for every membership event: state is driven by `data.status`, not by
+ * the event name. Memberships of the top-up are one-time purchases (status
+ * `completed`) and never touch the plan.
+ */
+async function applyMembership(env: Env, db: D1Database, event: WhopEvent, now: number): Promise<ApplyResult> {
+  const { data } = event;
+  const variantId = readWhopVariantId(data);
+  const item = whopItemForPlanId(env, variantId);
+  if (item === 'topup') return { result: 'ignored:topup_membership' };
+  if (!item) return { result: 'ignored:unknown_plan' };
+  const membershipId = asString(data.id);
+  const status = asString(data.status);
+  // Without a time the ordering guard cannot place the event, so it is not applied.
+  const orderTime = parseWhopTime(data.updated_at) ?? parseWhopTime(event.timestamp);
+  if (!membershipId || !status || orderTime === null) return { result: 'ignored:malformed' };
+
+  const resolved = await resolveUser(env, db, data, membershipId, variantId);
+  if (!resolved) return { result: 'ignored:no_user' };
+  const { user } = resolved;
+  const ok = (result = 'ok'): ApplyResult => ({ result, userId: user.id });
+  const ignored = (reason: string): ApplyResult => ({ result: `ignored:${reason}`, userId: user.id });
+
+  // Whop does not deliver in order. As for Paddle the guard spans memberships: a late
+  // "active" event of a membership the account has since replaced must not bring it back.
+  if (user.subscription_event_at !== null && orderTime < user.subscription_event_at) return ignored('stale');
+
+  const isCurrent = user.paddle_subscription_id === membershipId;
+  // customerId null: the Whop user id was already stored by resolveUser when the account had
+  // none, and a billing customer the account already holds (a Paddle one, say) is kept.
+  const mirrored: MirroredSubscription = { customerId: null, subscriptionId: membershipId, status, priceId: variantId, occurredAt: orderTime };
+
+  if (ENDED_STATUSES.includes(status)) {
+    // The end of an old membership must not take the plan away from an account on a newer one.
+    if (!isCurrent && user.paddle_subscription_id !== null) return ignored('other_subscription');
+    return (await revokePlan(db, user.id, mirrored)) ? ok() : ignored('stale');
+  }
+  if (!ENTITLED_STATUSES.includes(status)) return ignored('unknown_status');
+
+  // While the mirrored subscription is in force another membership takes its place only
+  // when the account owner started this purchase to replace exactly it (Starter to Pro):
+  // signed metadata, found by that metadata, naming the stored membership. Anything
+  // else would let anyone buy a plan for a public account id, have it replace the
+  // customer's own, and cancel it again; it also stops late events of an old membership.
+  const currentInForce =
+    user.paddle_subscription_id !== null &&
+    user.subscription_status !== null &&
+    ENTITLED_STATUSES.includes(user.subscription_status) &&
+    (user.cancel_at === null || now < user.cancel_at);
+  let replaced: string | null = null;
+  if (!isCurrent && currentInForce) {
+    // paddle_subscription_id is not null here (currentInForce), so equality means ltc_replaces named it.
+    if (resolved.via !== 'metadata' || resolved.metadata?.replaces !== user.paddle_subscription_id) return ignored('other_subscription');
+    replaced = user.paddle_subscription_id;
+  }
+
+  const period = membershipPeriodOf(data);
+  const cancelAtPeriodEnd = data.cancel_at_period_end === true || status === 'canceling';
+  const cancelAt = cancelAtPeriodEnd ? period.end : null;
+  const granted = await grantPlan(
+    db,
+    user.id,
+    mirrored,
+    item,
+    period.start !== null && period.end !== null ? { start: period.start, end: period.end } : null,
+    cancelAt,
+  );
+  if (!granted) return ignored('stale');
+  return replaced === null ? ok() : ok(await cancelReplacedMembership(env, replaced));
+}
+
+/** The top-up bought by a payment, if that payment bought one. */
+function topupOfPayment(db: D1Database, paymentId: string | null): Promise<Pick<TopupRow, 'user_id'> | null> {
+  if (!paymentId) return Promise.resolve(null);
+  return first<Pick<TopupRow, 'user_id'>>(db, 'SELECT user_id FROM topups WHERE paddle_transaction_id = ?1', paymentId);
+}
+
+/**
+ * refund.created / refund.updated (always the legacy refund shape). Only a succeeded
+ * refund of the whole top-up payment stops the top-up; a partial one leaves it alone,
+ * since the customer still paid for the images. Whop can refund on its own (dispute
+ * alerts, fraud), so a refund may arrive without anyone here asking for it. Plan
+ * refunds reach the plan as membership events.
+ */
+async function applyRefund(db: D1Database, data: Json, now: number): Promise<ApplyResult> {
+  if (data.status !== 'succeeded') return { result: `ignored:refund_${statusSlug(data.status)}` };
+  const payment = asRecord(data.payment);
+  const paymentId = asString(payment?.id) ?? asString(data.payment_id);
+  const topup = await topupOfPayment(db, paymentId);
+  if (!paymentId || !topup) return { result: 'ignored:not_topup' };
+  const userId = topup.user_id;
+
+  const amount = readWhopMoney(data.amount);
+  const total = readWhopMoney(payment?.total);
+  if (amount === null || total === null) return { result: 'ignored:refund_amount_unknown', userId };
+  if (amount < total - 0.005) return { result: 'ignored:partial_refund', userId };
+  const refunded = await markTopupRefunded(db, paymentId, now);
+  return { result: refunded ? 'ok' : 'ignored:already_refunded', userId };
+}
+
+/** dispute.created / dispute.updated: a lost dispute (or a prevented one, which settles like lost) stops the top-up. */
+async function applyDispute(db: D1Database, data: Json, now: number): Promise<ApplyResult> {
+  if (data.status !== 'lost' && data.status !== 'prevented') return { result: `ignored:dispute_${statusSlug(data.status)}` };
+  const paymentId = asString(asRecord(data.payment)?.id) ?? asString(data.payment_id);
+  const topup = await topupOfPayment(db, paymentId);
+  if (!paymentId || !topup) return { result: 'ignored:not_topup' };
+  const refunded = await markTopupRefunded(db, paymentId, now);
+  return { result: refunded ? 'ok' : 'ignored:already_refunded', userId: topup.user_id };
+}
+
+/**
+ * Applies one verified webhook event. Safe to call again for the same event:
+ * membership writes are plain mirrors under the ordering guard and top-ups are
+ * unique per payment. Events of another Whop business (when WHOP_COMPANY_ID is
+ * set) are ignored whatever their type.
+ */
+export async function applyWhopEvent(env: Env, db: D1Database, event: WhopEvent, now: number): Promise<ApplyResult> {
+  const companyId = nonEmpty(env.WHOP_COMPANY_ID);
+  if (companyId !== null && event.accountIds.some((id) => id !== companyId)) return { result: 'ignored:other_account' };
+  if (event.type === PAYMENT_SUCCEEDED) return applyPaymentSucceeded(env, db, event.data, now);
+  if (event.type === PAYMENT_FAILED) return applyPaymentFailed(env, db, event.data);
+  if (MEMBERSHIP_EVENTS.includes(event.type)) return applyMembership(env, db, event, now);
+  if (REFUND_EVENTS.includes(event.type)) return applyRefund(db, event.data, now);
+  if (DISPUTE_EVENTS.includes(event.type)) return applyDispute(db, event.data, now);
+  return { result: 'ignored:unhandled' };
+}
+
+/* ------------------------------------------------------------------ */
+/* REST client                                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Sent on every call. A listed version (developer/api/versioning): the field names
+ * read here are those of this version. Without the header Whop answers in the API
+ * key's own pin, or in the shapes from before versioning.
+ */
+export const WHOP_API_VERSION_DATE = '2026-11-13-1';
+
+export const WHOP_CHECKOUT_TIMEOUT_MS = 10_000;
+export const WHOP_MEMBERSHIP_TIMEOUT_MS = 5_000;
+
+const CHECKOUT_FAILED = 'The billing provider could not start the checkout. Try again in a moment.';
+const REQUEST_FAILED = 'The billing provider could not complete the request. Try again in a moment.';
+
+/**
+ * Calls the Whop API and returns the JSON object it answered. Every failure is an
+ * ApiError: not_configured without WHOP_API_KEY (Whop is not called then), otherwise
+ * internal_error with `message` and details { whop_status } (null when Whop was not
+ * reached or did not answer in time; plus `reason` for a transport failure or a body
+ * that is not a JSON object). Neither the key nor Whop's answer ever goes into the error.
+ */
+async function whopRequest(
+  env: Env,
+  method: 'GET' | 'POST',
+  path: string,
+  body: Json | null,
+  options: { timeoutMs: number; message: string },
+): Promise<Json> {
+  const apiKey = nonEmpty(env.WHOP_API_KEY);
+  if (!apiKey) throw new ApiError('not_configured', 'Billing is not configured yet.');
+  const failed = (details: Record<string, unknown>): ApiError => new ApiError('internal_error', options.message, { details });
+
+  let response: Response;
+  try {
+    response = await fetch(`${whopApiBase(env)}${path}`, {
+      method,
+      headers: {
+        authorization: `Bearer ${apiKey}`,
+        'api-version-date': WHOP_API_VERSION_DATE,
+        'content-type': 'application/json',
+      },
+      ...(body === null ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(options.timeoutMs),
+    });
+  } catch {
+    throw failed({ whop_status: null, reason: 'unreachable' });
+  }
+  if (!response.ok) {
+    // Drain the body so the connection is released; its content is not used.
+    await response.body?.cancel().catch(() => undefined);
+    throw failed({ whop_status: response.status });
+  }
+  let payload: Json | null;
+  try {
+    payload = asRecord(await response.json());
+  } catch {
+    payload = null;
+  }
+  if (!payload) throw failed({ whop_status: response.status, reason: 'unexpected_response' });
+  return payload;
+}
+
+export interface WhopCheckoutConfiguration {
+  /** ch_... */
+  id: string;
+  /** Where to send the buyer, as Whop answered it (may be null or relative): pass it through whopCheckoutUrl. */
+  purchaseUrl: string | null;
+}
+
+/**
+ * Creates a checkout configuration (POST /checkout_configurations, permission
+ * checkout_configuration:create) for one Whop plan, with our signed metadata and
+ * the page Whop sends the buyer back to. A configuration is reusable: create a
+ * fresh one per click. mode is "payment" (charge now). account_id is
+ * WHOP_COMPANY_ID, left out when that is empty. Errors as whopRequest, with the
+ * message "The billing provider could not start the checkout. Try again in a moment.";
+ * a 401 or 403 from Whop means the key lacks checkout_configuration:create.
+ */
+export async function createWhopCheckoutConfiguration(
+  env: Env,
+  input: { variantId: string; metadata: WhopCheckoutMetadata; redirectUrl: string },
+  timeoutMs: number = WHOP_CHECKOUT_TIMEOUT_MS,
+): Promise<WhopCheckoutConfiguration> {
+  const companyId = nonEmpty(env.WHOP_COMPANY_ID);
+  const body: Json = {
+    ...(companyId ? { account_id: companyId } : {}),
+    variant_id: input.variantId,
+    mode: 'payment',
+    metadata: input.metadata,
+    redirect_url: input.redirectUrl,
+  };
+  const data = await whopRequest(env, 'POST', '/checkout_configurations', body, { timeoutMs, message: CHECKOUT_FAILED });
+  const id = asString(data.id);
+  if (!id) throw new ApiError('internal_error', CHECKOUT_FAILED, { details: { whop_status: 200, reason: 'unexpected_response' } });
+  return { id, purchaseUrl: asString(data.purchase_url) };
+}
+
+export interface WhopMembership {
+  /** mem_... */
+  id: string;
+  status: string | null;
+  variantId: string | null;
+  cancelAtPeriodEnd: boolean;
+  /**
+   * Where the buyer manages this membership's billing, accepted by whopPageUrl (https on
+   * this environment's Whop host), else null. Whop leaves it null unless the API key has
+   * member:manage (or the caller is the buyer).
+   */
+  manageUrl: string | null;
+}
+
+/**
+ * Reads one membership (GET /memberships/{id}, permission member:basic:read).
+ * Errors as whopRequest; the caller decides whether a failure matters (the
+ * billing portal falls back to the buyer's orders page).
+ */
+export async function retrieveWhopMembership(env: Env, membershipId: string, timeoutMs: number = WHOP_MEMBERSHIP_TIMEOUT_MS): Promise<WhopMembership> {
+  const data = await whopRequest(env, 'GET', `/memberships/${encodeURIComponent(membershipId)}`, null, { timeoutMs, message: REQUEST_FAILED });
+  return {
+    id: asString(data.id) ?? membershipId,
+    status: asString(data.status),
+    variantId: readWhopVariantId(data),
+    cancelAtPeriodEnd: data.cancel_at_period_end === true,
+    manageUrl: whopPageUrl(env, data.manage_url)?.href ?? null,
+  };
+}
+
+/**
+ * Sets a membership to end with its current paid period (POST /memberships/{id}/cancel
+ * with { "cancel_at_period_end": true }; permission membership:cancel or member:manage).
+ * Access stays until the period ends and nothing renews. Never cancels at once: Whop
+ * revokes access immediately when cancel_at_period_end is left out. Errors as whopRequest.
+ */
+export async function cancelWhopMembershipAtPeriodEnd(env: Env, membershipId: string, timeoutMs: number): Promise<void> {
+  await whopRequest(env, 'POST', `/memberships/${encodeURIComponent(membershipId)}/cancel`, { cancel_at_period_end: true }, { timeoutMs, message: REQUEST_FAILED });
+}

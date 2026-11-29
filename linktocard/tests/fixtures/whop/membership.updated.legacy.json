@@ -1,0 +1,56 @@
+{
+  "id": "msg_xxxxxxxxxxxxxxxxxxxxxxxx",
+  "type": "membership.updated",
+  "api_version": "v1",
+  "timestamp": "2026-08-10T17:03:24.291Z",
+  "company_id": "biz_xxxxxxxxxxxxxx",
+  "data": {
+    "id": "mem_xxxxxxxxxxxxxx",
+    "status": "active",
+    "cancel_at_period_end": false,
+    "cancel_option": null,
+    "cancelation_status": null,
+    "canceled_at": null,
+    "cancellation_reason": null,
+    "checkout_configuration_id": "ch_xxxxxxxxxxxxxx",
+    "company": {
+      "id": "biz_xxxxxxxxxxxxxx",
+      "title": "Link To Card"
+    },
+    "created_at": "2026-01-01T12:00:00.000Z",
+    "currency": "usd",
+    "custom_field_responses": [],
+    "external_accounts": null,
+    "feedback_option": null,
+    "formatted_renewal_price": "$9.00",
+    "initial_price_paid": "9.0",
+    "joined_at": "2026-01-01T12:00:00.000Z",
+    "license_key": null,
+    "manage_url": "https://whop.com/billing/manage/mber_xxxxxxxxxxxxxx/",
+    "member": {
+      "id": "mber_xxxxxxxxxxxxxx"
+    },
+    "metadata": null,
+    "payment_collection_paused": false,
+    "plan": {
+      "id": "plan_xxxxxxxxxxxxx",
+      "metadata": null
+    },
+    "product": {
+      "id": "prod_xxxxxxxxxxxxxx",
+      "metadata": null,
+      "title": "Link To Card Starter"
+    },
+    "promo_code": null,
+    "renewal_period_start": "1767268800",
+    "renewal_period_end": "1769947200",
+    "updated_at": "2026-01-01T12:00:00.000Z",
+    "user": {
+      "id": "user_xxxxxxxxxxxxxx",
+      "email": "tanya@example.com",
+      "name": null,
+      "profile_pic": "https://example.com/p.png",
+      "username": "tanyacole"
+    }
+  }
+}

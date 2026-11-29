@@ -5,6 +5,8 @@
  * in run_worker_first and everything else is answered from static assets.
  *
  *   /webhooks/paddle        Paddle Billing notifications (raw body, own signature check)
+ *   /api/webhooks/whop      Whop billing notifications (raw body, Standard Webhooks signature check;
+ *                           mounted before every other /api router: no session, Origin or content-type rule)
  *   /healthz                liveness
  *   /auth/*                 magic-link sign-in
  *   /playground/card.png    homepage playground (and /playground/from-check/..., link cards)
@@ -57,13 +59,14 @@ import { toolsRouter } from './routes/tools';
 import { toolsPdfRouter } from './routes/tools-pdf';
 import { certificatesApiRouter, certificatesDashboardRouter, verifyRouter } from './routes/verify';
 import { paddleWebhookRouter } from './routes/webhooks/paddle';
+import { whopWebhookRouter } from './routes/webhooks/whop';
 import type { AiBatchQueueMessage, AppEnv, BatchQueueMessage, Env } from './types';
 
 /** The router. Requests enter through the default export below, which the tests call too. */
 export const app = new Hono<AppEnv>();
 
 // Request id and security headers. This middleware reads nothing from the
-// request body, so the webhook below still sees the exact bytes Paddle signed.
+// request body, so the webhooks below still see the exact bytes Paddle or Whop signed.
 app.use('*', async (c, next) => {
   const requestId = crypto.randomUUID();
   c.set('requestId', requestId);
@@ -83,8 +86,10 @@ app.use('*', async (c, next) => {
   c.res = response;
 });
 
-// Mounted first: nothing above or beside it may read the body or demand a session or an Origin.
+// Mounted first: nothing above or beside them may read the body or demand a session or an Origin.
 app.route('/webhooks', paddleWebhookRouter);
+// POST /api/webhooks/whop, ahead of every /api router below.
+app.route('/api/webhooks', whopWebhookRouter);
 
 app.get('/healthz', (c) => c.json({ ok: true }));
 app.route('/auth', authRouter);

@@ -44,6 +44,8 @@ export default defineConfig({
             MAIL_FROM: 'Link To Card <login@linktocard.test>',
             SIGNING_MASTER_SECRET: 'test-master-secret-not-a-real-secret',
             RESEND_API_KEY: 're_test_not_a_real_key',
+            // The Paddle suites keep their behaviour; Whop tests pass their own BILLING_PROVIDER and WHOP_* values.
+            BILLING_PROVIDER: 'paddle',
             PADDLE_ENV: 'sandbox',
             CHECKOUT_ENABLED: 'true',
             PADDLE_CLIENT_TOKEN: 'test_clienttoken0000000000000',
