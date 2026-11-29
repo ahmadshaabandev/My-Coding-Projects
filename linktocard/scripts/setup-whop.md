@@ -104,12 +104,16 @@ seller and supplier, and Whop is merchant of record only as payment processor (a
 for those taxes, which the site's sentence says too: "and, where Whop is responsible for the sales tax
 or VAT on your purchase, for that tax"). Which mode fits a seller in Lebanon is a question for a tax adviser.
 
-**The VAT/GST registration request: answer it by 30 November 2026.** Whop asks every seller,
-individuals included, whether the business is registered for VAT, GST or a similar tax where it is
-established. In **Settings** > **Tax**, under **Tax registrations**, choose **Add your business tax
-details** and answer; without a number, choose "No, my business is not registered", tick the box and
-confirm. Without an answer, payouts may be paused from 1 December 2026 until you give it (help centre,
-"VAT and GST Registration Details").
+**The VAT/GST registration request (Whop asks for an answer by 30 November 2026).** Whop's help
+page "VAT and GST Registration Details" (docs.whop.com/payments-and-billing/fees/vat-gst-registration,
+read on 2026-11-29) says the request goes to "Owners of businesses that have made at least one sale on
+Whop" in supported countries outside the United States, by email; "Owners of businesses that haven't
+made a sale yet may also see the request in their dashboard". So a business with no sale may get no
+email at all. Answering takes two minutes and the page stays open after the deadline: in **Settings**
+> **Tax**, under **Tax registrations**, choose **Add your business tax details** and answer; without a
+number, choose "No, my business is not registered", tick the box and confirm. The page's stated
+consequence of no answer: "If you sell on Whop, payouts on your account may be paused from December 1,
+2026, until you provide your information", resuming once you answer.
 
 ## 3. Webhook (`WHOP_WEBHOOK_SECRET`)
 
