@@ -12,32 +12,40 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
 
 ## Status, stated plainly
 
-- **Production runs on https://linktocard.com** (deployed 2026-11-23; `www` redirects there),
-  with checkout off until live Paddle approves the domain: the paid plans say "Coming soon",
-  the Free plan and sign-in work. `npm run check:deploy` passed there, including a signed
-  image; a sign-in email to a real address was accepted by Resend with no error, and a
-  browser sign-in worked. Zone settings still to change by hand are in
+- **Production runs on https://linktocard.com and sells through Whop since 2026-11-29**
+  (Ahmad's words: "Whop approved, go live"; [GO-LIVE-WHOP.md](GO-LIVE-WHOP.md)). Worker
+  `linktocard-production`, version `da9c04f6-e856-42ba-81ef-fac04278cf08`, deployed 2026-11-29 at
+  23:35:56 UTC from branch commit `6dbce86`: `BILLING_PROVIDER = "whop"`, `CHECKOUT_ENABLED = "true"`,
+  the site feature `whop` (pricing, home page, footer, terms, privacy and refund policy name Whop,
+  dated 29 November 2026). `AI_ENABLED` and the other tool switches are unchanged (`"false"`). Both
+  Whop secrets were set on production at 23:34:58 and 23:34:59 UTC, before the deploy.
+  `npm run check:deploy -- https://linktocard.com --checkout open` passed right after it (billing
+  provider whop, checkout open, Whop environment production, the unsigned webhook POST answered 401
+  "Invalid Whop signature.", the Whop sentence on `/terms`). **Not yet shown:** that the webhook
+  secret's value matches Whop's (Whop's test event, GO-LIVE-WHOP check 4) and a real purchase (check
+  5); no Whop purchase has been made anywhere yet. The way back is version
+  `66f92e43-af32-40b0-b977-cb1c894711f9` (the code before go-live, with both Whop secrets), which has
+  no Whop webhook route: GO-LIVE-WHOP "If something is wrong". Production first went live on
+  2026-11-23 (`www` redirects to the bare domain); zone settings still to change by hand are in
   GO-LIVE.md section 4a.
-- **Live Paddle is configured** (2026-11-23): the same three products and prices as the sandbox, a
-  live client token and webhook destination, live keys stored as Worker secrets. Checkout stays
-  closed (`CHECKOUT_ENABLED = "false"`) until Paddle approves linktocard.com. GO-LIVE.md section 6.
+- **Live Paddle is configured** (2026-11-23) but sells nothing while `BILLING_PROVIDER` is `"whop"`:
+  the same three products and prices as the sandbox, a live client token and webhook destination,
+  live keys stored as Worker secrets, all kept so that a switch back stays one setting away.
+  GO-LIVE.md section 6.
 - **Staging runs on Cloudflare** at https://linktocard-staging.names-on-base.workers.dev. Until
-  2026-11-29 it sold through the Paddle sandbox; it now sells through Whop (next point), with
-  checkout open since both Whop secrets were set there. Measured there: CPU time median 4 ms, 90th percentile 376 ms, maximum 636 ms
-  per request.
-- **Whop billing is on staging, checkout open** (owner's build request of 2026-11-29, "Staging
-  only"; staging Worker version `f9a7a4d5-ef4f-4d7a-9e4e-3d35d27ee81a`, branch commit `4740f02`,
-  Whop API version `2026-11-25`). Both Whop secrets are set on staging, so `/api/config` says
-  `"checkout_open": true` and `POST /api/webhooks/whop` checks signatures (without them the plan
-  buttons say "Coming soon" and the webhook answers 503); production is unchanged (`07d4ff54`). One setting per environment,
-  `BILLING_PROVIDER`, picks where new checkouts go: `"whop"` in the staging configuration, `"paddle"` locally and in production, which stays on Paddle with
-  checkout closed until Ahmad says "Whop approved, go live" ([GO-LIVE-WHOP.md](GO-LIVE-WHOP.md)).
-  The Paddle code stays and keeps its tests. Staging uses the **live** Whop business and plans, so
-  once `WHOP_API_KEY` is set there a staging checkout charges real money
-  ([scripts/setup-whop.md](scripts/setup-whop.md) has the sandbox alternative). What has run
-  against Whop so far: one `payment.succeeded` delivery to staging on 2026-11-29 at 17:36 UTC,
-  signed and processed (`ignored:unknown_plan`, what a dashboard test event gives); no checkout and
-  no purchase yet. See "Billing provider switch".
+  2026-11-29 it sold through the Paddle sandbox; it now runs the same Whop code as production
+  (version `eb6e1397-0e7a-4477-afc6-1f0142d6a3d6`, commit `6dbce86`, `check:deploy --checkout open`
+  passed). Its Whop webhook and API key in the live business were to be removed by the owner's
+  assistant before production's were created (GO-LIVE-WHOP step 3); removing the staging Worker's
+  `WHOP_API_KEY` secret is the step left, after which staging says "Coming soon". Measured there: CPU
+  time median 4 ms, 90th percentile 376 ms, maximum 636 ms per request.
+- **Whop billing** (owner's build request of 2026-11-29; Whop API version `2026-11-25`). One setting
+  per environment, `BILLING_PROVIDER`, picks where new checkouts go: `"whop"` on staging and
+  production, `"paddle"` locally. The Paddle code stays and keeps its tests. Checkout opens only with
+  both Whop secrets set (without the webhook secret the plan buttons say "Coming soon" and the webhook
+  answers 503). What has run against Whop so far: one `payment.succeeded` test delivery to staging on
+  2026-11-29 at 17:36 UTC, signed and processed (`ignored:unknown_plan`, what a dashboard test event
+  gives); no purchase yet. See "Billing provider switch".
 - **Paddle sandbox works end to end on staging** (2026-11-22): a checkout with Paddle's test
   card switched a dashboard account to Starter within 7 seconds; switching to Pro (prorated)
   and back (not billed), a top-up (1,000 images credited), the billing portal link and a
@@ -289,7 +297,7 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | `RESEND_API_KEY` | Sends sign-in links, quota warnings and contact-form mail. | Resend dashboard, API Keys |
 | `PADDLE_API_KEY` | Server-side Paddle API: customer portal sessions and plan changes. | Paddle dashboard, Developer Tools, Authentication. Sandbox key on staging, live key on production. |
 | `PADDLE_WEBHOOK_SECRET` | Verifies webhook signatures. Several values may be separated by commas while rotating. | Paddle dashboard, Developer Tools, Notifications, the destination's secret key |
-| `WHOP_API_KEY` | Server-side Whop API: creates each checkout, reads a membership's billing page, ends a replaced Starter membership at its period's end. Permissions `checkout_configuration:create`, `member:basic:read` and `member:manage` only, never `payment:manage`. | Whop dashboard, Developer, Account API Keys (`scripts/setup-whop.md` section 2). One key per environment; a sandbox key with `WHOP_ENVIRONMENT = "sandbox"`. |
+| `WHOP_API_KEY` | Server-side Whop API: creates each checkout, reads a membership's billing page, ends a replaced Starter membership at its period's end. Permissions `checkout_configuration:create`, `checkout_configuration:delete`, `member:basic:read` and `member:manage` only, never `payment:manage`. | Whop dashboard, Developer, Account API Keys (`scripts/setup-whop.md` section 5). One key per environment; a sandbox key with `WHOP_ENVIRONMENT = "sandbox"`. |
 | `WHOP_WEBHOOK_SECRET` | Verifies Whop webhook signatures (the `ws_...` value as Whop shows it, prefix included). Several values may be separated by commas while rotating. Without it `/api/webhooks/whop` answers 503, and the Whop checkout stays closed (a purchase could not reach the account). | Whop dashboard, Developer, the webhook's Secret column (`scripts/setup-whop.md` section 3) |
 
 ### Variables (not secret, in `wrangler.toml` per environment)
@@ -304,7 +312,7 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | `PADDLE_CLIENT_TOKEN` | Paddle.js client-side token. Public by design. |
 | `PADDLE_PRICE_STARTER`, `PADDLE_PRICE_PRO`, `PADDLE_PRICE_TOPUP` | The three Paddle price ids (`pri_...`) |
 | `CHECKOUT_ENABLED` | `"true"` opens checkout once the selected provider's values are set; anything else keeps it closed ("Coming soon"). `"true"` locally and on staging, `"false"` on production |
-| `BILLING_PROVIDER` | Where new checkouts go: exactly `"whop"` selects Whop, anything else Paddle. `"paddle"` locally, `"whop"` on staging, `"paddle"` on production until GO-LIVE-WHOP.md. Existing subscriptions follow their own id, not this ("Billing provider switch"). Each environment's site build must match it (site feature `whop`) |
+| `BILLING_PROVIDER` | Where new checkouts go: exactly `"whop"` selects Whop, anything else Paddle. `"paddle"` locally, `"whop"` on staging and, since 2026-11-29 (GO-LIVE-WHOP.md), on production. Existing subscriptions follow their own id, not this ("Billing provider switch"). Each environment's site build must match it (site feature `whop`) |
 | `WHOP_ENVIRONMENT` | `production` or `sandbox`: Whop's API, checkout host and Orders page (anything else is production). `"sandbox"` locally, `"production"` on staging and production |
 | `WHOP_COMPANY_ID` | The Whop business (`biz_...`): sent with each checkout, and events of any other business are ignored. Empty locally |
 | `WHOP_PLAN_STARTER`, `WHOP_PLAN_PRO`, `WHOP_PLAN_TOPUP` | The three Whop plan ids (`plan_...`), public. Empty locally, so a Whop checkout stays closed there |
@@ -926,6 +934,15 @@ it if it is wrong.
   facts on the one-app preview pages beyond the sources their code comments cite.
 
 ## Changelog
+
+- **2026-11-29: production sells through Whop.** `npm run deploy:production` at 23:35:56 UTC from
+  commit `6dbce86`: Worker `linktocard-production` version `da9c04f6-e856-42ba-81ef-fac04278cf08`
+  (was `66f92e43-af32-40b0-b977-cb1c894711f9`, the earlier code with both Whop secrets, set at 23:34:58
+  and 23:34:59 UTC; before them `07d4ff54-7e2d-41a6-a037-00114058a34a`). Staging got the same commit
+  first (`eb6e1397-0e7a-4477-afc6-1f0142d6a3d6`). `check:deploy --checkout open` passed on both.
+  Waiting on Ahmad: Whop's test event to the production webhook (GO-LIVE-WHOP check 4), a real
+  purchase and refunds (check 5), the `webhook_events` review (check 6), and removing staging's
+  `WHOP_API_KEY` Worker secret (step 3). Paddle unchanged; `AI_ENABLED` unchanged (`"false"`).
 
 - **2026-11-29: Whop go-live decisions, recorded before the production deploy** (owner's words: "Whop
   approved, go live"; GO-LIVE-WHOP.md "Before you start"). Ahmad's written answers in the Claude Code

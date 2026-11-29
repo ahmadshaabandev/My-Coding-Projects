@@ -230,6 +230,19 @@ each sale (check the current rate on Paddle's pricing page).
 
 ## 6. Paddle live
 
+**State on 2026-11-29: checkout is open through Whop, not Paddle** (Ahmad's words "Whop approved, go
+live"; [GO-LIVE-WHOP.md](GO-LIVE-WHOP.md)). Production Worker `linktocard-production`, version
+`da9c04f6-e856-42ba-81ef-fac04278cf08`, deployed 2026-11-29 at 23:35:56 UTC from branch commit
+`6dbce86`: `BILLING_PROVIDER = "whop"`, `CHECKOUT_ENABLED = "true"`, site feature `whop`; `AI_ENABLED`
+and the other tool switches unchanged (`"false"`). Versions on the way there, for "Way back":
+`07d4ff54-7e2d-41a6-a037-00114058a34a` (before go-live), `cd8a755e-5acb-4f9d-81e8-268e2a291baa` and
+`66f92e43-af32-40b0-b977-cb1c894711f9` (the same code after each Whop `secret put`, 23:34:58 and
+23:34:59 UTC). Rolling back to any of them removes `/api/webhooks/whop`: GO-LIVE-WHOP.md "If something
+is wrong". `npm run check:deploy -- https://linktocard.com --checkout open` passed after the deploy.
+Live Paddle below is unchanged (values, secrets, notification destination) and sells nothing while
+`BILLING_PROVIDER` is `"whop"`; its "Left to do" items wait, and opening Paddle's checkout while any
+Whop membership runs is Ahmad's decision (GO-LIVE-WHOP.md, Stage B).
+
 **State on 2026-11-23: live account and code ready; checkout closed until Paddle approves the domain.**
 For the day Paddle approves, follow [GO-LIVE-PAID.md](GO-LIVE-PAID.md): the short checklist that opens checkout and then, once you say "PDF approved, enable it", switches on the paid tools, in order.
 To open checkout through Whop instead, for your words "Whop approved, go live", follow [GO-LIVE-WHOP.md](GO-LIVE-WHOP.md); the Whop dashboard settings are in `scripts/setup-whop.md`.
