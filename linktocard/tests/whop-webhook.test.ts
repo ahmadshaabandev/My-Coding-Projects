@@ -1444,7 +1444,12 @@ describe('refunds and disputes', () => {
     await expectResult(refundEvent(refundUpdated, paymentId), 'ignored:already_refunded');
   });
 
-  it('a full refund may be stated in Money objects or strings; a partial one leaves the top-up alone', async () => {
+  // Defensive: at 2026-11-25 RefundLegacy states amount as a number (required, never null) and
+  // payment.total as a number or null, as the fixture does; the Money objects and strings here are
+  // not that version's shape, they only keep the readers' fallbacks (readWhopMoney) working.
+  it('defensive (RefundLegacy states amount and payment.total as numbers, or a null total, at 2026-11-25): a full refund stated in Money objects or strings still counts; a partial one leaves the top-up alone', async () => {
+    expect(typeof refundUpdated.data.amount).toBe('number');
+    expect(typeof refundUpdated.data.payment.total).toBe('number');
     const { account, paymentId } = await boughtTopup();
     await expectResult(refundEvent(refundUpdated, paymentId, { amount: 4, total: 8 }), 'ignored:partial_refund');
     await expectResult(refundEvent(refundUpdated, paymentId, { amount: '7.99', total: { amount: '8.00', currency: 'usd' } }), 'ignored:partial_refund');

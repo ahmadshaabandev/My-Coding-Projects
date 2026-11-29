@@ -423,6 +423,37 @@ describe("the owner's Whop checklists say what the site and the code need", () =
     expect(read('README.md').replace(/\s+/g, ' ')).toContain('reads its membership from Whop (`GET /memberships/{id}`)');
   });
 
+  // Each result the events table names is one the code returns, so the owner can find it in webhook_events.
+  const whopSource = read('src/billing/whop.ts');
+  const namesResults = (text: string, results: string[]): void => {
+    for (const result of results) {
+      expect(text).toContain(`\`${result}\``);
+      expect(whopSource).toContain(`'${result}'`);
+    }
+  };
+
+  it('the payment.succeeded row says what a Starter or Pro payment does at 2026-11-25, as the code does', () => {
+    const payment = row(setup, '| `payment.succeeded` |');
+    expect(payment).not.toContain('is only noted');
+    expect(payment).toContain('A Starter or Pro payment from our checkout closes its checkout link');
+    expect(payment).toContain('renewals are left alone');
+    expect(payment).toContain('reads that membership from Whop (`GET /memberships/{id}`) and applies it');
+    expect(payment).toContain('never replaces a plan in force');
+    expect(payment).toContain('Otherwise the plan comes from the membership events');
+    namesResults(payment, ['ok:subscription_payment:link_kept', 'ok:subscription_payment:membership_applied']);
+  });
+
+  it("the refund row says what happens when no total in the refund's currency was noted, and what the owner does then", () => {
+    const refund = row(setup, '| `refund.created`, `refund.updated` |');
+    expect(refund).toContain("With no credited total in the refund's currency");
+    expect(refund).toContain('the top-up is left alone and logged');
+    expect(refund).toContain('set `topups.refunded_at` by hand');
+    expect(refund).toContain("UPDATE topups SET refunded_at = <now in ms> WHERE paddle_transaction_id = '<pay_...>' AND refunded_at IS NULL");
+    namesResults(refund, ['ignored:refund_total_unknown']);
+    // The column the hand fix names is the one markTopupRefunded sets.
+    expect(read('src/lib/quota.ts')).toContain("'UPDATE topups SET refunded_at = ?1 WHERE paddle_transaction_id = ?2 AND refunded_at IS NULL'");
+  });
+
   it("the checkout-link permissions cite Whop's API reference at 2026-11-25, not an SDK's list", () => {
     const remove = row(setup, '| `checkout_configuration:delete` |');
     expect(remove).toContain("Whop's API reference at 2026-11-25 names this permission for `DELETE /checkout_configurations/{id}`");
@@ -436,6 +467,21 @@ describe("the owner's Whop checklists say what the site and the code need", () =
     expect(row(golive, '| 1. API key |')).toContain('`checkout_configuration:delete`');
     // A failed period-end cancel is named where the owner looks, with what to do.
     expect(golive).toContain('An `ok:replaced:cancel_failed:<mem_id>` row');
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* The Whop webhook tests say which shapes 2026-11-25 does not send      */
+/* ------------------------------------------------------------------ */
+
+describe('the Whop webhook tests label the refund shapes the pinned version does not send', () => {
+  it('a test of a refund stated in Money objects or strings, or named only by payment_id, says it is defensive', () => {
+    const source = read('tests/whop-webhook.test.ts');
+    const titles = [...source.matchAll(/^\s*it\(\s*'((?:[^'\\]|\\.)*)'/gm)].map((match) => match[1] ?? '');
+    // RefundLegacy at 2026-11-25 states amount as a number and payment.total as a number or null, and has no payment_id.
+    const offShape = titles.filter((title) => /Money objects?|strings?\b|payment_id/.test(title) && /refund/.test(title));
+    expect(offShape).toHaveLength(2);
+    for (const title of offShape) expect(title).toMatch(/defensive/);
   });
 });
 
