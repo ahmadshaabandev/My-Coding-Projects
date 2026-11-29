@@ -21,13 +21,15 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
 - **Live Paddle is configured** (2026-11-23): the same three products and prices as the sandbox, a
   live client token and webhook destination, live keys stored as Worker secrets. Checkout stays
   closed (`CHECKOUT_ENABLED = "false"`) until Paddle approves linktocard.com. GO-LIVE.md section 6.
-- **Staging runs on Cloudflare** at https://linktocard-staging.names-on-base.workers.dev with
-  the Paddle sandbox. Measured there: CPU time median 4 ms, 90th percentile 376 ms, maximum
-  636 ms per request. Its configuration in `wrangler.toml` now sells through Whop (next point);
-  the deployed staging Worker still has the Paddle sandbox until the next staging deploy.
-- **Whop billing is in the code, not deployed** (owner's build request of 2026-11-29, "Staging
-  only"). One setting per environment, `BILLING_PROVIDER`, picks where new checkouts go: `"whop"`
-  in the staging configuration, `"paddle"` locally and in production, which stays on Paddle with
+- **Staging runs on Cloudflare** at https://linktocard-staging.names-on-base.workers.dev. Until
+  2026-11-29 it sold through the Paddle sandbox; it now sells through Whop (next point), with
+  checkout closed. Measured there: CPU time median 4 ms, 90th percentile 376 ms, maximum 636 ms
+  per request.
+- **Whop billing is on staging, checkout closed** (owner's build request of 2026-11-29, "Staging
+  only"; staging Worker version `12fe79ed-13ec-4521-936b-a7c3295c0b4d`, branch commit `94f2f0b`).
+  Without the two Whop secrets the plan buttons say "Coming soon" and `POST /api/webhooks/whop`
+  answers 503; production is unchanged (`07d4ff54`). One setting per environment,
+  `BILLING_PROVIDER`, picks where new checkouts go: `"whop"` in the staging configuration, `"paddle"` locally and in production, which stays on Paddle with
   checkout closed until Ahmad says "Whop approved, go live" ([GO-LIVE-WHOP.md](GO-LIVE-WHOP.md)).
   The Paddle code stays and keeps its tests. Staging uses the **live** Whop business and plans, so
   once `WHOP_API_KEY` is set there a staging checkout charges real money
@@ -901,7 +903,7 @@ it if it is wrong.
 ## Changelog
 
 - **2026-11-29: Whop billing behind a provider switch** (owner's build request: "Staging only";
-  not deployed). `BILLING_PROVIDER` per environment (`"whop"` in the staging configuration, `"paddle"`
+  on staging as Worker version `12fe79ed`, checkout closed until the Whop secrets are set). `BILLING_PROVIDER` per environment (`"whop"` in the staging configuration, `"paddle"`
   locally and in production), the Whop checkout created by the Worker (`POST /api/billing/checkout`),
   the webhook `POST /api/webhooks/whop`, "Manage subscription" to the buyer's Whop billing page, the
   dashboard's return page for `?checkout=whop`, and the site feature `whop` (pricing, home page,
