@@ -1233,6 +1233,23 @@ describe('a purchase on Whop\'s store page in production: its payment applies th
     expect(await userRow(account.userId)).toMatchObject({ plan: 'starter', paddle_subscription_id: account.membershipId });
   });
 
+  it('a read Whop refuses (403, 404, any 4xx but 429) is logged, not retried: a retry would fail the same way for three days', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    for (const status of [401, 403, 404]) {
+      const account = await makeAccount();
+      const calls = mockWhopApi(() => Response.json({ error: { type: 'refused' } }, { status }));
+      const event = storePayment(account);
+      expect(await deliver(event, PRODUCTION)).toEqual({ status: 200, body: { ok: true, result: 'ok:subscription_payment:membership_unread' } });
+      expect(calls).toHaveLength(1);
+      expect((await userRow(account.userId)).plan).toBe('free');
+      expect(log.mock.calls.flat().join(' ')).toContain(`refused to read (${status}`);
+    }
+    // A 429 is worth the retry.
+    const account = await makeAccount();
+    mockWhopApi(() => Response.json({ error: { type: 'rate_limited' } }, { status: 429 }));
+    expect((await deliver(storePayment(account), PRODUCTION)).status).toBe(500);
+  });
+
   it("is not applied when the membership read is not the payment's (another plan, another buyer); without an API key nothing is read", async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     for (const changes of [{ item: 'pro' as const }, { whopUserId: nextId('user') }, { membershipId: nextId('mem') }]) {

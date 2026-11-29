@@ -519,8 +519,10 @@ able to switch back. Staging only until Ahmad says "Whop approved, go live"
   replace a plan that is running. At 2026-11-25 only a payment names that email, a membership never
   does, so a Starter or Pro payment found that way (or by the stored Whop user) reads its membership
   from Whop (`GET /memberships/{id}`) and applies it to the account when the account does not hold it
-  yet (`ok:subscription_payment:membership_applied`; a failed read answers 500, so Whop retries the
-  payment): the plan starts whichever event arrives first, and the membership's later events find
+  yet (`ok:subscription_payment:membership_applied`; a read that times out or meets a Whop server
+  error answers 500, so Whop retries the payment, while a read Whop refuses, a 403 or 404, is logged
+  as `ok:subscription_payment:membership_unread`, because three days of retries would only risk Whop
+  disabling the webhook): the plan starts whichever event arrives first, and the membership's later events find
   the account by the membership id. The buyer's Whop user id is stored on the account only when the
   event's buyer email is the account's (the checkout prefills it), and never from `payment.failed`:
   someone else paying (or failing to pay) an account's checkout link binds nothing, so their own later

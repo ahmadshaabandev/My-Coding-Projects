@@ -440,7 +440,8 @@ describe("the owner's Whop checklists say what the site and the code need", () =
     expect(payment).toContain('reads that membership from Whop (`GET /memberships/{id}`) and applies it');
     expect(payment).toContain('never replaces a plan in force');
     expect(payment).toContain('Otherwise the plan comes from the membership events');
-    namesResults(payment, ['ok:subscription_payment:link_kept', 'ok:subscription_payment:membership_applied']);
+    expect(payment).toContain('one Whop refuses (a 403 for a key without `member:basic:read`, a 404) is logged instead');
+    namesResults(payment, ['ok:subscription_payment:link_kept', 'ok:subscription_payment:membership_applied', 'ok:subscription_payment:membership_unread']);
   });
 
   it("the refund row says what happens when no total in the refund's currency was noted, and what the owner does then", () => {

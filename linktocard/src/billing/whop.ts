@@ -794,8 +794,11 @@ async function applyPaymentSucceeded(env: Env, db: D1Database, data: Json, now: 
  * force. Once applied, the account holds the membership id, and its later events find it.
  *
  * Null when there is nothing to read (our checkout's payment, a renewal of the membership the account
- * holds, a payment with no membership id). A read that fails throws, so the delivery answers 500 and
- * Whop retries it; without WHOP_API_KEY nothing can be read, which is logged instead.
+ * holds, a payment with no membership id). A read that may succeed later (a timeout, Whop unreachable,
+ * a 429 or a 5xx) throws, so the delivery answers 500 and Whop retries it. A read Whop refuses (any
+ * other 4xx, such as a 403 for a key without member:basic:read, or a 404) or one without WHOP_API_KEY
+ * is logged instead (ok:subscription_payment:membership_unread): retrying it for three days would only
+ * risk Whop disabling the webhook.
  */
 async function applyMembershipOfPayment(
   env: Env,
@@ -812,8 +815,15 @@ async function applyMembershipOfPayment(
   try {
     membership = await readWhopMembership(env, membershipId, REPLACED_MEMBERSHIP_CANCEL_TIMEOUT_MS);
   } catch (error) {
-    if (!(error instanceof ApiError) || error.code !== 'not_configured') throw error;
-    console.error(`whop: payment ${asString(data.id) ?? 'unknown'} of ${userId} belongs to ${membershipId}, which cannot be read without WHOP_API_KEY; its plan waits for a membership event`);
+    if (!(error instanceof ApiError)) throw error;
+    // Whop answering at all with a 4xx (other than 429) is permanent: a retry would get the same 403
+    // or 404 for about three days, and an endpoint whose deliveries all fail for 72 hours is disabled
+    // (Whop's webhooks guide). Only a timeout, an unreachable Whop, a 429 or a 5xx is worth Whop's retry.
+    const whopStatus = asRecord(error.details)?.whop_status;
+    const refused = typeof whopStatus === 'number' && whopStatus >= 400 && whopStatus < 500 && whopStatus !== 429;
+    if (error.code !== 'not_configured' && !refused) throw error;
+    const why = refused ? `which Whop refused to read (${whopStatus}: the API key needs member:basic:read)` : 'which cannot be read without WHOP_API_KEY';
+    console.error(`whop: payment ${asString(data.id) ?? 'unknown'} of ${userId} belongs to ${membershipId}, ${why}; its plan waits for a membership event`);
     return { result: 'ok:subscription_payment:membership_unread', userId };
   }
   const fields = readMembership(env, membership, null);
