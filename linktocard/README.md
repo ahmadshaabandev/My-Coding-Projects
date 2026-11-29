@@ -23,18 +23,21 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
   closed (`CHECKOUT_ENABLED = "false"`) until Paddle approves linktocard.com. GO-LIVE.md section 6.
 - **Staging runs on Cloudflare** at https://linktocard-staging.names-on-base.workers.dev. Until
   2026-11-29 it sold through the Paddle sandbox; it now sells through Whop (next point), with
-  checkout closed. Measured there: CPU time median 4 ms, 90th percentile 376 ms, maximum 636 ms
+  checkout open since both Whop secrets were set there. Measured there: CPU time median 4 ms, 90th percentile 376 ms, maximum 636 ms
   per request.
-- **Whop billing is on staging, checkout closed** (owner's build request of 2026-11-29, "Staging
-  only"; staging Worker version `12fe79ed-13ec-4521-936b-a7c3295c0b4d`, branch commit `94f2f0b`).
-  Without the two Whop secrets the plan buttons say "Coming soon" and `POST /api/webhooks/whop`
-  answers 503; production is unchanged (`07d4ff54`). One setting per environment,
+- **Whop billing is on staging, checkout open** (owner's build request of 2026-11-29, "Staging
+  only"; staging Worker version `f9a7a4d5-ef4f-4d7a-9e4e-3d35d27ee81a`, branch commit `4740f02`,
+  Whop API version `2026-11-25`). Both Whop secrets are set on staging, so `/api/config` says
+  `"checkout_open": true` and `POST /api/webhooks/whop` checks signatures (without them the plan
+  buttons say "Coming soon" and the webhook answers 503); production is unchanged (`07d4ff54`). One setting per environment,
   `BILLING_PROVIDER`, picks where new checkouts go: `"whop"` in the staging configuration, `"paddle"` locally and in production, which stays on Paddle with
   checkout closed until Ahmad says "Whop approved, go live" ([GO-LIVE-WHOP.md](GO-LIVE-WHOP.md)).
   The Paddle code stays and keeps its tests. Staging uses the **live** Whop business and plans, so
   once `WHOP_API_KEY` is set there a staging checkout charges real money
-  ([scripts/setup-whop.md](scripts/setup-whop.md) has the sandbox alternative). Nothing has run
-  against Whop yet: no test event, no checkout, no webhook from Whop. See "Billing provider switch".
+  ([scripts/setup-whop.md](scripts/setup-whop.md) has the sandbox alternative). What has run
+  against Whop so far: one `payment.succeeded` delivery to staging on 2026-11-29 at 17:36 UTC,
+  signed and processed (`ignored:unknown_plan`, what a dashboard test event gives); no checkout and
+  no purchase yet. See "Billing provider switch".
 - **Paddle sandbox works end to end on staging** (2026-11-22): a checkout with Paddle's test
   card switched a dashboard account to Starter within 7 seconds; switching to Pro (prorated)
   and back (not billed), a top-up (1,000 images credited), the billing portal link and a
