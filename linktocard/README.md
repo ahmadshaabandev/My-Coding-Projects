@@ -927,6 +927,26 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-11-29: Whop go-live decisions, recorded before the production deploy** (owner's words: "Whop
+  approved, go live"; GO-LIVE-WHOP.md "Before you start"). Ahmad's written answers in the Claude Code
+  session the same day:
+  - **Account-holder email: skipped.** His answer: "Skip: it's my own account". Production has one
+    account holder (the count query of GO-LIVE-WHOP.md, run on 2026-11-29), Ahmad's own, so the email
+    that privacy section 11 and terms section 12 promise before a new processor takes effect would go
+    only to him. This is the written decision the checklist asks for; the effective day of the Whop
+    text is 2026-11-29 (`updated.whop` of the three legal pages).
+  - **Whop tax mode of the live business:** "Whop collects and remits". It covers only the
+    jurisdictions Whop supports (seller terms section 6A); tax owed anywhere else stays Ahmad's.
+  - **Step 4** is commits `c9424f4` (production `BILLING_PROVIDER = "whop"`, `CHECKOUT_ENABLED = "true"`,
+    the `whop` site feature in `deploy:production`) and `215331d` (review fixes: checkout needs
+    `WHOP_WEBHOOK_SECRET` as well as the key; `check:deploy --checkout open|closed` checks the
+    checkout and the webhook's 401; a Whop member keeps "Manage subscription" while checkout is closed;
+    `legalUpdated` stays 2026-11-25 because `updated.whop` dates the Whop text). One sentence was changed
+    after Ahmad's staging review: privacy section 2 no longer says payment details "never" reach us,
+    because Whop's 2026-11-25 payment notifications include the card type, last four digits, expiry and
+    billing address. It now says we never receive the full card number and do not store those details:
+    no code reads them, and `webhook_events` keeps no payload. `AI_ENABLED` is unchanged (`"false"`).
+
 - **2026-11-29: Whop API version 2026-11-25.** The Whop webhook is registered on the dated API
   version `2026-11-25`, and the Worker now sends `Api-Version-Date: 2026-11-25` on every Whop API
   call (was `2026-11-13-1`). Checked against Whop's OpenAPI spec of that version: the fixtures of the
