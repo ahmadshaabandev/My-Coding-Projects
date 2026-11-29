@@ -151,6 +151,8 @@ const effective = (policy: Policy, directive: string): string[] | undefined => p
 /* The site's partials, rendered the way scripts/build-site.ts does    */
 /* ------------------------------------------------------------------ */
 
+/** The page's <footer> element. */
+const footerOfPage = (page: string): string => page.slice(page.indexOf('<footer'), page.indexOf('</footer>'));
 const FEATURE_BLOCK = /<!--[ \t]*feature:([a-z][a-z0-9-]*)[ \t]*-->[\s\S]*?<!--[ \t]*\/feature:\1[ \t]*-->\n?/g;
 /** A feature:no-whop block of the footer: the payments line of a build without "whop" (Paddle), as production prints it. */
 const NO_WHOP_BLOCK = /<!--[ \t]*feature:no-whop[ \t]*-->\n?([\s\S]*?)<!--[ \t]*\/feature:no-whop[ \t]*-->\n?/g;
@@ -159,6 +161,10 @@ const NO_WHOP_BLOCK = /<!--[ \t]*feature:no-whop[ \t]*-->\n?([\s\S]*?)<!--[ \t]*
  * line production prints (the no-whop block kept), so that /v/ pages in production read as before.
  */
 const standInFooterSource = (partial: string): string => partial.replace(NO_WHOP_BLOCK, '$1').replace(FEATURE_BLOCK, '');
+/** A feature:whop block of the footer: the payments line of a build with "whop" (a deployment that sells through Whop). */
+const WHOP_BLOCK = /<!--[ \t]*feature:whop[ \t]*-->\n?([\s\S]*?)<!--[ \t]*\/feature:whop[ \t]*-->\n?/g;
+/** The stand-in of a Whop deployment: the same links, with the payments line its own build prints. */
+const whopStandInFooterSource = (partial: string): string => partial.replace(WHOP_BLOCK, '$1').replace(FEATURE_BLOCK, '');
 const squeeze = (html: string): string => html.trim().replace(/\n\s*\n/g, '\n');
 
 function expandTokens(source: string, tokens: Record<string, string>, partials: Record<string, string>): string {
@@ -423,6 +429,17 @@ describe("the site's header, footer and layout", () => {
     expect(siteFooter(siteConfig.supportEmail, NOW)).toContain('<p>Payments secured by Paddle, our Merchant of Record.</p>');
     expect(siteFooter(siteConfig.supportEmail, NOW)).not.toContain('Whop');
     expect(PRODUCTION_FOOTER).toContain('<p>Payments secured by Paddle, our Merchant of Record.</p>');
+    expect(siteFooter(siteConfig.supportEmail, NOW, 'paddle')).toBe(siteFooter(siteConfig.supportEmail, NOW));
+  });
+
+  it('footer of a deployment that sells through Whop: the same links, with the payments line its own build prints', () => {
+    const whop = siteFooter(siteConfig.supportEmail, NOW, 'whop');
+    expect(whopStandInFooterSource(footerPartial)).not.toBe(standInFooterSource(footerPartial));
+    expect(whop).toBe(squeeze(expandTokens(whopStandInFooterSource(footerPartial), SITE_TOKENS, partials)));
+    expect(whop).toContain('<p>Payments processed by Whop.</p>');
+    expect(whop).not.toContain('Paddle');
+    expect(whop).not.toContain('Merchant of Record');
+    expect(isSiteFooter(whop)).toBe(true);
   });
 
   it('document: site/layouts/base.html with the page in place of {{body}} and no site.js', () => {
@@ -655,6 +672,21 @@ describe('GET /v/{id} and /v/{id}.json', () => {
     const json = await get(`/v/${id}.json`, OFF);
     expect(json.status).toBe(503);
     expect(((await json.json()) as { error: { code: string } }).error.code).toBe('not_configured');
+  });
+
+  it("names the deployment's payment processor in the stand-in footer when the site's own footer is not there", async () => {
+    for (const [bindings, line, absent] of [
+      [{ ...ON, ASSETS: undefined }, '<p>Payments secured by Paddle, our Merchant of Record.</p>', 'Whop'],
+      [{ ...ON, ASSETS: undefined, BILLING_PROVIDER: 'whop' }, '<p>Payments processed by Whop.</p>', 'Merchant of Record'],
+    ] as const) {
+      for (const path of [`/v/${id}`, `/v/${newCertificateId()}`]) {
+        const page = await (await get(path, bindings as unknown as Env)).text();
+        expect(page, `${bindings.BILLING_PROVIDER ?? 'paddle'} ${path}`).toContain(line);
+        expect(footerOfPage(page)).not.toContain(absent);
+      }
+      const unavailable = await (await get(`/v/${id}`, { ...(bindings as unknown as Env), BATCH_ENABLED: undefined })).text();
+      expect(unavailable).toContain(line);
+    }
   });
 
   it("prints the static site's footer from env.ASSETS on the record, not-found and unavailable pages, and not for JSON", async () => {

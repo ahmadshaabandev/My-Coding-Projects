@@ -23,9 +23,19 @@ Staging (`[env.staging.vars]` in `wrangler.toml`) sells through Whop with the **
 are the ids Ahmad gave. So:
 
 - Once `WHOP_API_KEY` is set on staging, every staging checkout charges the card for real ($9, $29 or
-  $8) and the money goes to the live business. Refund test purchases yourself in the Whop dashboard:
-  refunds are your decision, and Whop processes the reversal to the original payment method (Whop's
-  buyer terms, section 9: "typically within 3–5 business days").
+  $8) and the money goes to the live business. So the API key comes **last**, in the order of this
+  file: the tax settings (section 2), the webhook and its secret (section 3) and a passing test event
+  (section 4) first. Before that, a sale would add no tax while the site says Whop adds it, and a
+  payment made before the webhook exists is never delivered, so nothing would be granted.
+- Refund test purchases yourself in the Whop dashboard: refunds are your decision, and Whop processes
+  the reversal to the original payment method (Whop's buyer terms, section 9: "typically within 3–5
+  business days"). **A refund does not stop a subscription.** Also cancel every membership a staging
+  test made, at once rather than at the end of the period: in the Whop dashboard on the membership,
+  or as the buyer under Profile > Orders > Cancel membership. That includes the Pro membership of an
+  upgrade test, and the Starter one if the upgrade's cancel failed (`ok:replaced:cancel_failed:<mem_id>`
+  in `webhook_events`). Then check that no Starter or Pro test membership is still active or set to
+  renew: one left running keeps charging the card, and once production sells through Whop its
+  renewals reach production (GO-LIVE-WHOP.md, step 3).
 - A webhook registered in the live business for the staging URL also receives the production
   purchases once production sells through Whop. Delete it, or move staging to the sandbox, before
   production goes live (GO-LIVE-WHOP.md, step 3).
@@ -52,38 +62,46 @@ the email, so a first purchase there is `ignored:no_user` in `webhook_events`. T
 checkout the API creates, so after hiding them start one checkout from the staging pricing page and
 check that it opens.
 
-## 2. API key (`WHOP_API_KEY`)
+## 2. Settings > Tax (required before anything is sold)
 
-Dashboard > **Developer** (https://whop.com/dashboard/developer) > **Account API Keys** > **Create**.
-Name it after the environment, for example `Link To Card staging`: production gets a key of its own
-later (GO-LIVE-WHOP.md), and sandbox and live keys look identical. Give it its own set of permissions,
-not a role such as Admin, with exactly these three:
+The pricing page, the home page and the terms say: "Prices are in USD and exclude tax. Any sales tax
+or VAT that Whop calculates for your location is added at checkout, and you see the total before you
+pay." The dashboard says the same in short. It promises only the tax Whop calculates, and Whop
+calculates tax only with both of these in the business's **Settings** > **Tax**:
 
-| Permission | Why the Worker needs it |
-| --- | --- |
-| `checkout_configuration:create` | Every click on a plan or top-up button creates a checkout configuration (`POST /checkout_configurations`) with the signed-in account's id in its metadata; the buyer is then sent to its `purchase_url`. Without it every checkout fails with "The billing provider could not start the checkout. Try again in a moment." |
-| `member:basic:read` | "Manage subscription" reads the buyer's membership (`GET /memberships/{id}`). |
-| `member:manage` | Whop fills a membership's `manage_url` (the buyer's own billing page) only for the buyer or for a caller with `member:manage`. It also allows the cancel that ends a Starter membership at the end of its period when that account buys Pro (`POST /memberships/{id}/cancel` accepts `membership:cancel` or `member:manage`; `membership:cancel` alone would cover only the cancel). Without it, "Manage subscription" opens the buyer's Orders page on Whop instead, and an upgraded account's Starter membership keeps renewing until you cancel it by hand (`webhook_events.result` says `ok:replaced:cancel_failed`). |
+1. A tax mode in which Whop adds tax at checkout: **Whop collects and remits tax** or **Whop collects
+   tax, I remit** (the seller terms call them "Whop Collects and Remits" and "Whop Calculates; You
+   Remit"). In **I'll handle tax myself** ("You Handle Tax") Whop adds no tax at checkout, and the
+   sentence is false.
+2. Tax-exclusive prices, so Whop adds the tax on top of $9, $29 and $8.
 
-Do **not** grant:
+Choosing a mode is necessary, not sufficient: neither mode covers every buyer. "Whop collects and
+remits tax" works only in Whop's supported jurisdictions, and "Whop collects tax, I remit" adds tax
+only where you have entered a tax registration. Tax owed anywhere else (for example EU VAT on sales to
+consumers, or a country's tax on foreign digital services) is still yours to register for and pay; ask
+a tax adviser. The site's sentence stays true either way, because it names only the tax Whop calculates.
 
-- `payment:manage`: it allows refunds. The Worker never refunds anything; refunds are decided by
-  you and issued in the Whop dashboard.
-- The Admin or Owner role, or anything else. `checkout_configuration:basic:read` is not needed either:
-  it only adds the metadata to Whop's answer, which the Worker does not read.
+What each mode means for you (seller terms section 6A; Whop's own pages say they are not tax advice):
 
-**IP allowlist:** leave it empty. Cloudflare Workers have no fixed outgoing addresses, so any list
-would block the Worker sooner or later.
+- **Whop collects and remits tax:** in the jurisdictions it supports (the seller terms: "currently 18
+  U.S. states, the United Kingdom, and EU member countries"), Whop calculates, collects and remits
+  the tax and files the returns, and is merchant of record for those transaction taxes only. Outside
+  them it collects nothing and the obligations stay yours.
+- **Whop collects tax, I remit:** Whop calculates and adds the tax at checkout only where you have
+  added a tax registration (**Settings** > **Tax**, **Tax registrations**). The tax collected comes
+  with your payout, and you remit it and file the returns. With no registration, no tax is added.
 
-The Worker sends `Api-Version-Date: 2026-11-13-1` on every call, so the key's own version setting
-does not matter. Copy the key straight into:
+The site never says that Whop remits tax or that Whop is our reseller: under Whop's terms you are the
+seller and supplier, and Whop is merchant of record only as payment processor (and, in the first mode,
+for those taxes, which the site's sentence says too: "and, where Whop is responsible for the sales tax
+or VAT on your purchase, for that tax"). Which mode fits a seller in Lebanon is a question for a tax adviser.
 
-```sh
-npx wrangler secret put WHOP_API_KEY --env staging
-```
-
-The command asks for the value; nothing is written to disk. It applies to the running Worker when the
-command finishes. Production, later, with its own key: `npx wrangler secret put WHOP_API_KEY --env production`.
+**The VAT/GST registration request: answer it by 30 November 2026.** Whop asks every seller,
+individuals included, whether the business is registered for VAT, GST or a similar tax where it is
+established. In **Settings** > **Tax**, under **Tax registrations**, choose **Add your business tax
+details** and answer; without a number, choose "No, my business is not registered", tick the box and
+confirm. Without an answer, payouts may be paused from 1 December 2026 until you give it (help centre,
+"VAT and GST Registration Details").
 
 ## 3. Webhook (`WHOP_WEBHOOK_SECRET`)
 
@@ -104,8 +122,8 @@ Dashboard > **Developer** > **Create webhook**:
 | `payment.failed` | Noted only. A failed renewal reaches the account through `membership.updated`: `past_due` while Whop retries the charge, then by default canceled. |
 | `membership.activated` | Starts Starter or Pro with its period (it also fires on renewals). |
 | `membership.updated` | Follows the membership's status: the plan stays while it is `active`, `trialing` or `past_due` (also when set to end with its period, which is recorded), and the account returns to Free when it is `canceled` or `expired`. |
-| `refund.created`, `refund.updated` | A succeeded, full refund of a top-up removes its images. Partial refunds change nothing. |
-| `dispute.created`, `dispute.updated` | A dispute on a top-up that ends `lost` (or `prevented`, which settles like lost) removes its images. |
+| `refund.created`, `refund.updated` | Succeeded refunds of a top-up that add up to the whole payment remove its images: one full refund, or several partial ones (each refund counted once). Less than the whole changes nothing. A refund that arrives before its payment (Whop does not deliver in order) is noted, and the top-up is then recorded already refunded. |
+| `dispute.created`, `dispute.updated` | A dispute on a top-up that ends `lost` (or `prevented`, which settles like lost) removes its images, also when it arrives before the payment. |
 
 `membership.deactivated` and `membership.cancel_at_period_end_changed` are not needed: Whop
 supersedes them with `membership.updated`, and the Worker handles them anyway if they arrive. Any
@@ -143,48 +161,50 @@ body the Worker answered. The Whop code must be deployed to staging first (`npm 
 | 503 `not_configured`, "Whop webhooks are not configured." | No `WHOP_WEBHOOK_SECRET` on this Worker: `npx wrangler secret list --env staging` names the secrets that are set. |
 | 404 | Wrong URL (a trailing slash, or the path without `/api`), or the deployed Worker predates the Whop code. |
 
-Every delivery the Worker accepts is a row of `webhook_events`, keyed by its `webhook-id`:
+Every delivery the Worker accepts is a row of `webhook_events`, keyed by its `webhook-id`. Rows whose
+`event_id` starts with `ltc:` are the Worker's own notes (README.md, "Billing provider switch"):
 
 ```sh
-npx wrangler d1 execute DB --env staging --remote --command "SELECT event_id, event_type, result FROM webhook_events ORDER BY received_at DESC LIMIT 10"
+npx wrangler d1 execute DB --env staging --remote --command "SELECT event_id, event_type, result FROM webhook_events WHERE event_id NOT LIKE 'ltc:%' ORDER BY received_at DESC LIMIT 10"
 ```
 
 A request that Whop did not sign answers 401 (503 while no secret is set), which shows the route is
 there: `curl -s -X POST https://linktocard-staging.names-on-base.workers.dev/api/webhooks/whop -d '{}'`.
 
-## 5. Settings > Tax (required before anything is sold)
+## 5. API key (`WHOP_API_KEY`): last, it opens checkout
 
-The pricing page, the home page and the terms say: "Prices are in USD and exclude tax. Where sales
-tax or VAT applies, Whop calculates it and adds it at checkout, and you see the total before you pay."
-The dashboard says the same in short. That is true only with both of these in the business's
-**Settings** > **Tax**:
+Dashboard > **Developer** (https://whop.com/dashboard/developer) > **Account API Keys** > **Create**.
+Name it after the environment, for example `Link To Card staging`: production gets a key of its own
+later (GO-LIVE-WHOP.md), and sandbox and live keys look identical. Give it its own set of permissions,
+not a role such as Admin, with exactly these four:
 
-1. A tax mode in which Whop adds tax at checkout: **Whop collects and remits tax** or **Whop collects
-   tax, I remit** (the seller terms call them "Whop Collects and Remits" and "Whop Calculates; You
-   Remit"). In **I'll handle tax myself** ("You Handle Tax") Whop adds no tax at checkout, and the
-   sentence is false.
-2. Tax-exclusive prices, so Whop adds the tax on top of $9, $29 and $8.
+| Permission | Why the Worker needs it |
+| --- | --- |
+| `checkout_configuration:create` | Every click on a plan or top-up button creates a checkout configuration (`POST /checkout_configurations`) with the signed-in account's id in its metadata; the buyer is then sent to its `purchase_url`. Without it every checkout fails with "The billing provider could not start the checkout. Try again in a moment." |
+| `member:basic:read` | "Manage subscription" reads the buyer's membership (`GET /memberships/{id}`). |
+| `member:manage` | Whop fills a membership's `manage_url` (the buyer's own billing page) only for the buyer or for a caller with `member:manage`. It also allows the cancel that ends a Starter membership at the end of its period when that account buys Pro (`POST /memberships/{id}/cancel` accepts `membership:cancel` or `member:manage`; `membership:cancel` alone would cover only the cancel). Without it, "Manage subscription" opens the buyer's Orders page on Whop instead, and an upgraded account's Starter membership keeps renewing: `webhook_events.result` says `ok:replaced:cancel_failed:<mem_id>`, the daily retry fails too, and `SUPPORT_EMAIL` gets a daily email naming the membership until you cancel it by hand. |
+| `checkout_configuration:delete` | Each account keeps one open plan checkout link: a new Starter or Pro link deletes the one made before it, and the first payment of a plan deletes its own link (`DELETE /checkout_configurations/{id}`), so an abandoned or paid link cannot be paid (again) while another plan runs. The name is the one in the permission list of Whop's SDK 2.8.1; the saved API pages do not show this endpoint, so check the name when you create the key. Without it old links stay payable (each failed deletion is logged, and a paid one is noted `ok:subscription_payment:link_kept`). |
 
-What each mode means for you (seller terms section 6A; Whop's own pages say they are not tax advice):
+Do **not** grant:
 
-- **Whop collects and remits tax:** in the jurisdictions it supports (the seller terms: "currently 18
-  U.S. states, the United Kingdom, and EU member countries"), Whop calculates, collects and remits
-  the tax and files the returns, and is merchant of record for those transaction taxes only. Outside
-  them it collects nothing and the obligations stay yours.
-- **Whop collects tax, I remit:** Whop calculates and adds the tax at checkout only where you have
-  added a tax registration (**Settings** > **Tax**, **Tax registrations**). The tax collected comes
-  with your payout, and you remit it and file the returns. With no registration, no tax is added.
+- `payment:manage`: it allows refunds. The Worker never refunds anything; refunds are decided by
+  you and issued in the Whop dashboard.
+- The Admin or Owner role, or anything else. `checkout_configuration:basic:read` is not needed either:
+  it only adds the metadata to Whop's answer, which the Worker does not read.
 
-The site never says that Whop remits tax or that Whop is our reseller: under Whop's terms you are the
-seller and supplier, and Whop is merchant of record only as payment processor (and, in the first mode,
-for those taxes). Which mode fits a seller in Lebanon is a question for a tax adviser.
+**IP allowlist:** leave it empty. Cloudflare Workers have no fixed outgoing addresses, so any list
+would block the Worker sooner or later.
 
-**The VAT/GST registration request: answer it by 30 November 2026.** Whop asks every seller,
-individuals included, whether the business is registered for VAT, GST or a similar tax where it is
-established. In **Settings** > **Tax**, under **Tax registrations**, choose **Add your business tax
-details** and answer; without a number, choose "No, my business is not registered", tick the box and
-confirm. Without an answer, payouts may be paused from 1 December 2026 until you give it (help centre,
-"VAT and GST Registration Details").
+The Worker sends `Api-Version-Date: 2026-11-13-1` on every call, so the key's own version setting
+does not matter. Copy the key straight into:
+
+```sh
+npx wrangler secret put WHOP_API_KEY --env staging
+```
+
+The command asks for the value; nothing is written to disk. It applies to the running Worker when the
+command finishes, and from then on staging's pricing buttons open real-money checkouts: put it only
+after sections 2 to 4. Production, later, with its own key: `npx wrangler secret put WHOP_API_KEY --env production`.
 
 ## 6. The sandbox instead (no real money)
 
@@ -196,8 +216,8 @@ secrets, and no real money. Its dashboard is https://sandbox.whop.com, its API
    account).
 2. Make the same three plans there: Starter $9 a month, Pro $29 a month, the top-up $8 one-time.
    Write down the business id (`biz_...`) and the three plan ids (`plan_...`).
-3. An API key at https://sandbox.whop.com/dashboard/developer with the same three permissions
-   (section 2), and a webhook for the staging URL with the same eight events (section 3).
+3. A webhook for the staging URL with the same eight events (section 3), and an API key at
+   https://sandbox.whop.com/dashboard/developer with the same four permissions (section 5).
 4. In `wrangler.toml`, `[env.staging.vars]`, change these five lines and nothing else:
 
 ```toml
@@ -208,10 +228,10 @@ WHOP_PLAN_PRO = "plan_..."         # the sandbox Pro plan
 WHOP_PLAN_TOPUP = "plan_..."       # the sandbox top-up plan
 ```
 
-5. Replace both staging secrets with the sandbox ones:
-   `npx wrangler secret put WHOP_API_KEY --env staging` and
-   `npx wrangler secret put WHOP_WEBHOOK_SECRET --env staging`.
-6. `npm run deploy:staging`, then send a test event (section 4).
+5. Replace both staging secrets with the sandbox ones, the webhook's first:
+   `npx wrangler secret put WHOP_WEBHOOK_SECRET --env staging`, then `npm run deploy:staging` and a
+   test event (section 4), and only then `npx wrangler secret put WHOP_API_KEY --env staging`.
+6. Check that the pricing page opens the sandbox checkout.
 7. Pay with the test card `4242 4242 4242 4242`, any future expiry date and any 3-digit code.
 
 Two things to know. "Manage subscription" falls back to `https://sandbox.whop.com/@me/settings/orders/`
@@ -228,8 +248,10 @@ live events to staging: delete it in the live business once staging uses the san
   filled in (the buyer can change it). The page Whop returns to never grants anything: only the
   webhook does.
 - **Plan changes.** Whop cannot move a membership to another plan. Starter to Pro is a new Pro
-  membership; the Worker then sets the Starter one to end with its period (never at once). The unused
-  part of Starter is not refunded automatically. Pro to Starter: the buyer cancels Pro under "Manage
+  membership; the Worker then sets the Starter one to end with its period (never at once). If Whop
+  refuses that call, the daily cron tries again and emails `SUPPORT_EMAIL` while it still fails: then
+  cancel the Starter membership at the end of its period in the Whop dashboard and refund any Starter
+  renewal (the terms promise it). The unused part of Starter is not refunded automatically. Pro to Starter: the buyer cancels Pro under "Manage
   subscription" and, when it has ended, buys Starter.
 - **Manage subscription.** The membership's `manage_url`, else Whop's Orders page
   (`https://whop.com/@me/settings/orders/`), which is also where a top-up-only buyer goes.

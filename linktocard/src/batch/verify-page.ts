@@ -29,6 +29,7 @@
  *   - Never cached (Cache-Control: no-store): a revocation shows on the next request.
  */
 import siteConfig from '../../site/site.config.json';
+import type { BillingProvider } from '../billing/entitlements';
 import { BATCH } from '../config';
 import type { IssuerKind } from './issuer';
 import { verifyUrl, type CertificateRecord, type CertificateStatus } from './certificates';
@@ -53,6 +54,8 @@ export interface VerifyContext {
   now: number;
   /** The static site's footer (loadSiteFooter); null or absent: siteFooter() stands in. */
   footer?: string | null;
+  /** Who processes payments here (BILLING_PROVIDER): the stand-in footer's payments line. Absent: Paddle. */
+  billingProvider?: BillingProvider;
 }
 
 /** GET /v/{id}.json */
@@ -140,10 +143,10 @@ export function siteHeader(): string {
 /**
  * The stand-in footer: site/partials/footer.html without its feature blocks, only links every site
  * build has. Printed when the static site's own footer (loadSiteFooter) is not available. Its
- * payments line is the one of a build without the "whop" site feature (the production site today):
- * a deployment that sells through Whop publishes its own footer asset, which takes this one's place.
+ * payments line follows the deployment's provider, as the footer partial's no-whop / whop blocks do:
+ * Paddle's (byte for byte the production site's today) unless BILLING_PROVIDER is "whop".
  */
-export function siteFooter(supportEmail: string, now: number): string {
+export function siteFooter(supportEmail: string, now: number, provider: BillingProvider = 'paddle'): string {
   const email = escapeHtml(supportEmail);
   const year = new Date(now).getUTCFullYear();
   return [
@@ -189,7 +192,7 @@ export function siteFooter(supportEmail: string, now: number): string {
     '<div class="footer-bottom">',
     `<p class="footer-seller">&copy; ${year} ${escapeHtml(SITE_NAME)} &middot; ${escapeHtml(siteConfig.legalName)} &middot; ${escapeHtml(siteConfig.legalLocality)} &middot; <a href="mailto:${email}">${email}</a></p>`,
     '<p class="footer-legal-links"><a href="/terms">Terms</a> &middot; <a href="/privacy">Privacy</a> &middot; <a href="/refund">Refunds</a> &middot; <a href="/pricing">Pricing</a></p>',
-    '<p>Payments secured by Paddle, our Merchant of Record.</p>',
+    provider === 'whop' ? '<p>Payments processed by Whop.</p>' : '<p>Payments secured by Paddle, our Merchant of Record.</p>',
     '<p>AI tools were used to help build this product. A human reviews every release.</p>',
     '<p>Emoji graphics by <a href="/_emoji/LICENSE.txt">Twemoji</a> (CC-BY 4.0).</p>',
     '</div>',
@@ -326,7 +329,7 @@ function documentHtml(shell: Shell, ctx: VerifyContext): string {
     '<div id="content" tabindex="-1">',
     shell.main,
     '</div>',
-    ctx.footer ?? siteFooter(ctx.supportEmail, ctx.now),
+    ctx.footer ?? siteFooter(ctx.supportEmail, ctx.now, ctx.billingProvider),
     '</body>',
     '</html>',
     '',

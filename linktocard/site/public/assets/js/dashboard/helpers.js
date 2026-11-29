@@ -374,6 +374,9 @@ const CHANGEABLE = ['active', 'trialing', 'past_due'];
 export function billingActions(user, config) {
   // feature:whop
   if (config?.whop) return whopBillingActions(user, config);
+  // Whop's checkout closed (CHECKOUT_ENABLED off, say while switching back to Paddle): nothing to buy,
+  // but a Whop member or buyer still reaches their billing on Whop to cancel or change a card.
+  if (config?.billing?.provider === 'whop') return user.has_billing || isWhopSubscription(user) ? [{ type: 'portal' }] : [];
   // /feature:whop
   if (!config?.paddle) return [];
   const portal = user.has_billing ? [{ type: 'portal' }] : [];
@@ -426,20 +429,37 @@ export function whopUpgradeNotice(config) {
   const plan = (id) => config.plans.find((entry) => entry.id === id);
   const pro = plan('pro');
   const starter = plan('starter')?.name ?? 'Starter';
-  return `${pro?.name ?? 'Pro'} starts today at $${pro?.price_usd} a month. Your ${starter} membership is set to end at the end of its current period and won't renew. The unused part of the ${starter} period isn't refunded automatically: ask us if you want it back.`;
+  return `${pro?.name ?? 'Pro'} starts today at $${pro?.price_usd} a month. We set your ${starter} membership to end at the end of its current period, so it won't renew; if a ${starter} renewal is charged anyway, we cancel it and refund that renewal. The unused part of the ${starter} period isn't refunded automatically: ask us if you want it back.`;
 }
 
 /** The payments sentence of the billing hint on a Whop deployment (dashboard/billing.js prints Paddle's otherwise). */
-export const WHOP_PAYMENTS_HINT = 'Payments are processed by Whop. Where sales tax or VAT applies, Whop adds it at checkout.';
+export const WHOP_PAYMENTS_HINT = 'Payments are processed by Whop. Any sales tax or VAT Whop calculates for your location is added at checkout.';
+
+/** A top-up bought this long before the return page opens counts as the one the page waits for. */
+export const RECENT_TOPUP_MS = 10 * 60 * 1000;
 
 /**
  * What the Whop return page waits for: the snapshot taken before the checkout (checkoutSnapshot) when
  * it is for the item Whop sends back, else that item alone, with the top-up images the account holds
  * as the page opens (`me`) as the baseline. `plan: null` marks the second kind (whopCheckoutSettled).
+ * Without a snapshot, Whop's webhook may already have credited the top-up when the page opens: the
+ * top-ups /api/me lists as bought in the last RECENT_TOPUP_MS (expires_at minus `validDays`) are left
+ * out of the baseline, so the page sees the purchase that has already arrived instead of waiting for
+ * one more. `validDays` is GET /api/config's topup.valid_days; `now` is the page's clock.
  */
-export function whopReturnBaseline(snapshot, item, me) {
+export function whopReturnBaseline(snapshot, item, me, { validDays = null, now = Date.now() } = {}) {
   if (snapshot && (item === null || snapshot.item === item)) return snapshot;
-  return { item: item ?? 'starter', plan: null, topup_remaining: me.usage.topup_remaining };
+  const days = Number(validDays);
+  const recent =
+    item === 'topup' && Number.isFinite(days) && days > 0
+      ? (me.topups ?? [])
+          .filter((topup) => {
+            const bought = Date.parse(topup.expires_at) - days * 86_400_000;
+            return Number.isFinite(bought) && bought <= now && now - bought <= RECENT_TOPUP_MS;
+          })
+          .reduce((sum, topup) => sum + (Number.isInteger(topup.remaining) ? topup.remaining : 0), 0)
+      : 0;
+  return { item: item ?? 'starter', plan: null, topup_remaining: Math.max(0, me.usage.topup_remaining - recent) };
 }
 
 /** True once /api/me shows what a Whop checkout bought: checkoutSettled(), or without a snapshot the plan itself. */

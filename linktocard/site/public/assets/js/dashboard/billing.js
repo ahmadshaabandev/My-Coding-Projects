@@ -73,7 +73,7 @@ function whopReturnNotice(ctx, { status, item }) {
     return alertBox('danger', "The payment didn't go through, and you weren't charged. You can try again from the ", h('a', { href: '/pricing' }, 'pricing page'), '.');
   }
   if (status === 'canceled') return alertBox('info', "Checkout was canceled. You weren't charged.");
-  const before = whopReturnBaseline(snapshot, item, ctx.me);
+  const before = whopReturnBaseline(snapshot, item, ctx.me, { validDays: ctx.config.topup?.valid_days });
   const notice = alertBox('info', WHOP_WAITING[status] ?? WHOP_WAITING.pending);
   pollUntil(
     () => api.get('/api/me'),

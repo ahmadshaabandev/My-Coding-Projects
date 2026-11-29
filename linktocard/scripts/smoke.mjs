@@ -40,7 +40,7 @@ const TOOL_ENV = { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' }
 const PAGES = ['/', '/pricing', '/terms', '/privacy', '/refund', '/contact', '/login', '/dashboard']
 const PADDLE_SENTENCE = 'Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our orders.'
 // What /terms says instead in a site build with the "whop" feature (site/content/terms.md, section 7).
-const WHOP_SENTENCE = 'Payments are processed by Whop (whop.com). Whop acts as merchant of record solely in its capacity as payment processor and appears on your card or bank statement;'
+const WHOP_SENTENCE = 'Payments are processed by Whop (whop.com). Whop acts as merchant of record solely in its capacity as payment processor (and, where Whop is responsible for the sales tax or VAT on your purchase, for that tax) and appears on your card or bank statement;'
 const FORMATS = [
   { format: 'png', type: 'image/png', valid: (b) => isPng(b) },
   { format: 'jpeg', type: 'image/jpeg', valid: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff },

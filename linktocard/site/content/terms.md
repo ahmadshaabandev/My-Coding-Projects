@@ -198,7 +198,7 @@ We may refuse to make an image, remove an image or a QR code made with the servi
 **AI images:** each full-size AI image counts as [[ai.creditsPerImageImages]] when it is made: a cover, a newsletter header, a QR code, each finished cover of a batch and the first view of a signed cover URL. [[ai.paidByText]] Previews, and requests that are refused or fail, are not counted. AI images made on the Free plan carry its small mark.
 
 <!-- /feature:ai -->
-Unused monthly images do not carry over to the next month. We do not charge overage fees: when a paid plan's allowance and any top-ups are used up, new images are not rendered until the next billing period, a top-up or an upgrade. Prices are in US dollars and exclude tax<!-- feature:no-whop -->, which Paddle adds at checkout where it applies.<!-- /feature:no-whop --><!-- feature:whop -->. Where sales tax or VAT applies, Whop calculates it and adds it at checkout, and you see the total before you pay.<!-- /feature:whop -->
+Unused monthly images do not carry over to the next month. We do not charge overage fees: when a paid plan's allowance and any top-ups are used up, new images are not rendered until the next billing period, a top-up or an upgrade. Prices are in US dollars and exclude tax<!-- feature:no-whop -->, which Paddle adds at checkout where it applies.<!-- /feature:no-whop --><!-- feature:whop -->. Any sales tax or VAT that Whop calculates for your location is added at checkout, and you see the total before you pay.<!-- /feature:whop -->
 
 ## 7. Payment
 
@@ -208,7 +208,7 @@ Our order process is conducted by our online reseller Paddle.com. Paddle.com is 
 Paddle handles payments and taxes. Your purchase is made from Paddle, under [Paddle's buyer terms](https://www.paddle.com/legal/buyer-terms): Paddle charges your payment method, calculates, collects and remits any sales tax or VAT, and sends your receipt. These terms cover your use of the service itself. Paddle answers questions about orders, payments and receipts; questions about how the service works go to us at <[[site.supportEmail]]>. Refunds are described in our [refund policy](/refund).
 <!-- /feature:no-whop -->
 <!-- feature:whop -->
-Payments are processed by Whop (whop.com). Whop acts as merchant of record solely in its capacity as payment processor and appears on your card or bank statement; [[legal.name]], trading as [[site.name]], is the seller and supplier of the service and is named on your receipt. Your payment is also covered by [Whop's buyer terms](https://whop.com/buyer-terms/).
+Payments are processed by Whop (whop.com). Whop acts as merchant of record solely in its capacity as payment processor (and, where Whop is responsible for the sales tax or VAT on your purchase, for that tax) and appears on your card or bank statement; [[legal.name]], trading as [[site.name]], is the seller and supplier of the service and is named on your receipt. Your payment is also covered by [Whop's buyer terms](https://whop.com/buyer-terms/).
 
 These terms cover the service and your purchase of it. Questions about the service, your orders and refunds go to us at <[[site.supportEmail]]>. Refunds are described in our [refund policy](/refund).
 <!-- /feature:whop -->
@@ -232,7 +232,7 @@ You can cancel at any time from your dashboard (Manage subscription) or from Ord
 **Changing plan.** You can switch between Starter and Pro from your dashboard, and the change takes effect at once. For an upgrade, Paddle charges the price difference for the rest of the current billing period, and that period's image allowance grows in proportion to the time left. A downgrade is not charged or credited: you keep the images of the current period, and the lower price applies from your next renewal. Switching back up within the same period adds images only where the time left pays for more than the period already has; otherwise it is not charged.
 <!-- /feature:no-whop -->
 <!-- feature:whop -->
-**Changing plan.** To upgrade from Starter to Pro, buy Pro from your dashboard: Pro starts at once and is billed in full from that day, and your Starter membership is set to end at the end of its current period without renewing. The unused part of the Starter period isn't refunded automatically; ask us if you want it back. To move from Pro to Starter, cancel Pro; when it ends, choose Starter.
+**Changing plan.** To upgrade from Starter to Pro, buy Pro from your dashboard: Pro starts at once and is billed in full from that day, and we set your Starter membership to end at the end of its current period, so that it doesn't renew. If a Starter renewal is charged anyway, we cancel the membership and refund that renewal. The unused part of the Starter period isn't refunded automatically; ask us if you want it back. To move from Pro to Starter, cancel Pro; when it ends, choose Starter. Your account has one plan at a time: a second plan paid for while one is active (through an old checkout link, say) does not change it, and you can ask us to refund it.
 <!-- /feature:whop -->
 
 If we change the price of a plan you are subscribed to, we will tell you by email before the new price applies to you, and you can cancel before it does.

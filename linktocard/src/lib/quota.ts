@@ -853,6 +853,32 @@ export async function creditTopup(db: D1Database, credit: TopupCredit): Promise<
 }
 
 /**
+ * Records a purchased top-up that was refunded (or lost to a dispute) before its payment was
+ * credited: Whop does not deliver in order, so a refund can come first. The row is born with
+ * refunded_at set, so it is never usable, and it holds the payment id, so a redelivered payment
+ * still cannot credit it. False when the payment already has a top-up. Whop only (src/billing/whop.ts).
+ */
+export async function creditRefundedTopup(db: D1Database, credit: TopupCredit): Promise<boolean> {
+  if (!Number.isInteger(credit.images) || credit.images <= 0) {
+    throw new RangeError('top-up images must be a positive integer');
+  }
+  const inserted = await first<{ id: string }>(
+    db,
+    `INSERT INTO topups (id, user_id, paddle_transaction_id, images, remaining, created_at, expires_at, refunded_at)
+     VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6, ?5)
+     ON CONFLICT (paddle_transaction_id) DO NOTHING
+     RETURNING id`,
+    randomId('tu'),
+    credit.userId,
+    credit.transactionId,
+    credit.images,
+    credit.now,
+    credit.now + TOPUP.validDays * DAY_MS,
+  );
+  return inserted !== null;
+}
+
+/**
  * Stops a refunded top-up from being used. `remaining` is kept as the audit trail. False if unknown
  * or already refunded. `transactionId` is the payment id the top-up was credited under (txn_... or pay_...).
  */

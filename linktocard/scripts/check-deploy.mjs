@@ -23,7 +23,7 @@ const siteId = process.env.LTC_SITE_ID
 const siteSecret = process.env.LTC_SITE_SECRET
 const PADDLE_SENTENCE = 'Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our orders.'
 // The site build with the "whop" feature (site/content/terms.md, section 7).
-const WHOP_SENTENCE = 'Payments are processed by Whop (whop.com). Whop acts as merchant of record solely in its capacity as payment processor and appears on your card or bank statement;'
+const WHOP_SENTENCE = 'Payments are processed by Whop (whop.com). Whop acts as merchant of record solely in its capacity as payment processor (and, where Whop is responsible for the sales tax or VAT on your purchase, for that tax) and appears on your card or bank statement;'
 let failures = 0
 const check = (name, ok, extra = '') => {
   if (!ok) failures++

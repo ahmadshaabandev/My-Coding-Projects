@@ -16,7 +16,7 @@
 import { Hono, type Context } from 'hono';
 import { createApiKey, listApiKeys, revokeApiKey, type ApiKeySummary } from '../auth/api-keys';
 import { requireSameOrigin, requireSession, requireSessionAllowSuspended } from '../auth/middleware';
-import { billingProvider, billingProviderOf } from '../billing/entitlements';
+import { billingProvider, billingProviderOf, type BillingProvider } from '../billing/entitlements';
 import { checkoutOpen } from '../billing/offers';
 import { changeSubscriptionPlan, createPortalSession, paddleClientConfig, upgradeAddsImages, type PaidPlanId } from '../billing/paddle';
 import { PLANS, PLAN_ORDER, TOPUP, getPlan } from '../billing/plans';
@@ -24,6 +24,7 @@ import {
   WHOP_CHECKOUT_FAILED,
   WHOP_ITEMS,
   createWhopCheckoutConfiguration,
+  replaceOpenPlanCheckout,
   retrieveWhopMembership,
   signWhopCheckoutMetadata,
   subscriptionInForce,
@@ -456,14 +457,34 @@ function whopPlanPurchase(user: UserRow, plan: PaidPlanId, now: number): string 
 }
 
 /**
+ * A Whop member on a deployment that sells through Paddle again (after a switch back): there is no
+ * Whop checkout here to buy the other plan through, and Whop changes no membership's plan, so the
+ * way is to cancel the membership on Whop (the portal button, "Manage billing" in that build) and
+ * choose the plan here once it has ended.
+ */
+function whopMemberOnPaddle(user: UserRow, target: PaidPlanId): ApiError {
+  if (user.plan === target) return new ApiError('conflict', `You are already on the ${PLANS[target].name} plan.`);
+  const current = PAID_PLANS.find((plan) => plan === user.plan);
+  const name = current ? PLANS[current].name : 'current';
+  const endsAt = user.cancel_at ?? user.period_end;
+  const until = endsAt === null ? '' : ` ${name} stays active until ${iso(endsAt).slice(0, 10)}.`;
+  return new ApiError(
+    'conflict',
+    `Your ${name} plan is billed through Whop, which cannot change it. To move to ${PLANS[target].name}, cancel it under Manage billing.${until} After it ends, choose ${PLANS[target].name} here.`,
+  );
+}
+
+/**
  * Change-plan never changes a Whop membership (Whop has no plan change), and a
  * deployment that sells through Whop changes no Paddle subscription either. It
  * answers what the checkout would: Starter to Pro is a new checkout (details
  * action "checkout", item "pro") that replaces the Starter membership; Pro to
- * Starter is a cancellation first; the rest as whopPlanPurchase refuses them.
+ * Starter is a cancellation first; the rest as whopPlanPurchase refuses them. On a
+ * Paddle deployment a Whop member is told to cancel on Whop first (whopMemberOnPaddle).
  */
-function refuseWhopPlanChange(user: UserRow, target: PaidPlanId, now: number): never {
+function refuseWhopPlanChange(user: UserRow, target: PaidPlanId, now: number, provider: BillingProvider): never {
   if (!subscriptionInForce(user, now)) throw noSubscriptionToChange();
+  if (provider !== 'whop' && isWhopMembership(user.paddle_subscription_id)) throw whopMemberOnPaddle(user, target);
   whopPlanPurchase(user, target, now);
   // Only Starter to Pro over a Whop Starter membership gets here: whopPlanPurchase refused the rest.
   throw new ApiError('conflict', 'Upgrade to Pro through a new checkout from the dashboard.', { details: { action: 'checkout', item: 'pro' } });
@@ -513,6 +534,9 @@ dashboardRouter.post('/billing/checkout', requireSameOrigin, requireSession, asy
     console.error(`whop checkout configuration ${configuration.id} came back without a checkout link on this environment's Whop host`);
     throw new ApiError('internal_error', WHOP_CHECKOUT_FAILED, { details: { reason: 'unexpected_purchase_url' } });
   }
+  // One open plan link per account: this one is noted, and the one before it is deleted on Whop, so an
+  // abandoned link cannot be paid later while another plan is in force (the webhook would ignore it).
+  if (item !== 'topup') await replaceOpenPlanCheckout(c.env, c.env.DB, user.id, configuration.id, Date.now());
   return c.json({ url, item });
 });
 
@@ -559,7 +583,8 @@ dashboardRouter.post('/billing/change-plan', requireSameOrigin, requireSession, 
   const body = await readJsonObject(c.req.raw);
   const target = PAID_PLANS.find((plan) => plan === body.plan);
   if (!target) throw new ApiError('invalid_request', '"plan" must be "starter" or "pro".');
-  if (isWhopMembership(user.paddle_subscription_id) || billingProvider(c.env) === 'whop') refuseWhopPlanChange(user, target, Date.now());
+  const provider = billingProvider(c.env);
+  if (isWhopMembership(user.paddle_subscription_id) || provider === 'whop') refuseWhopPlanChange(user, target, Date.now(), provider);
   if (!hasActiveSubscription(user) || user.paddle_subscription_id === null) throw noSubscriptionToChange();
   if (user.plan === target) throw new ApiError('conflict', `You are already on the ${PLANS[target].name} plan.`);
   const current = PAID_PLANS.find((plan) => plan === user.plan);

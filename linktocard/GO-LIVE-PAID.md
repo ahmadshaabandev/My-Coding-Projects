@@ -25,7 +25,7 @@ One step at a time, in this order. Each step: the edit, `npm run typecheck` and 
 
 | Step | Variable, now to new | Site build |
 | --- | --- | --- |
-| 1. Checkout | `CHECKOUT_ENABLED = "false"` to `"true"` | unchanged: `SITE_FEATURES=previews,localpdf,apidocs SITE_PDF=off` |
+| 1. Checkout | `CHECKOUT_ENABLED = "false"` to `"true"`. After a switch back from Whop: only once no Whop membership is in force (the count of GO-LIVE-WHOP.md, "Switch back", stage B, answers 0); otherwise the Paddle dashboard offers its plan switch to Whop members, which cannot work. Ask Ahmad | unchanged: `SITE_FEATURES=previews,localpdf,apidocs SITE_PDF=off` |
 | 2. Turnstile | a new line `TURNSTILE_SITE_KEY = "..."` (there is none now), deployed. Only then Ahmad runs `npx wrangler secret put TURNSTILE_SECRET_KEY --env production` | unchanged |
 | 3. PDF documents | `PDF_ENABLED = "false"` to `"true"` | `SITE_FEATURES=previews,localpdf,apidocs SITE_PDF=on` |
 | 4. Bulk documents | `BATCH_ENABLED = "false"` to `"true"` | `SITE_FEATURES=previews,localpdf,apidocs,batch SITE_PDF=on` |

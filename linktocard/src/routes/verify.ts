@@ -20,6 +20,7 @@ import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { requireApiKey, requireSameOrigin, requireSession } from '../auth/middleware';
 import { getCertificate, parseCertificateId, revokeCertificate } from '../batch/certificates';
 import { loadSiteFooter, notFoundPageHtml, unavailablePageHtml, verifyHtmlResponse, verifyJson, verifyJsonResponse, verifyPageHtml, type VerifyContext } from '../batch/verify-page';
+import { billingProvider } from '../billing/entitlements';
 import { ApiError } from '../lib/errors';
 import { assertFeatureEnabled, featureEnabled } from '../lib/features';
 import { clientIp, enforceRateLimit } from '../lib/rate-limit';
@@ -27,7 +28,12 @@ import type { AppEnv } from '../types';
 
 const JSON_SUFFIX = '.json';
 
-const context = (c: Context<AppEnv>): VerifyContext => ({ appUrl: c.env.APP_URL, supportEmail: c.env.SUPPORT_EMAIL, now: Date.now() });
+const context = (c: Context<AppEnv>): VerifyContext => ({
+  appUrl: c.env.APP_URL,
+  supportEmail: c.env.SUPPORT_EMAIL,
+  now: Date.now(),
+  billingProvider: billingProvider(c.env),
+});
 /** For the HTML pages: with the static site's own footer (its tools links included), read from env.ASSETS. */
 const pageContext = async (c: Context<AppEnv>, ctx: VerifyContext): Promise<VerifyContext> => ({ ...ctx, footer: await loadSiteFooter(c.env.ASSETS) });
 const notFound = (): ApiError => new ApiError('not_found', 'No certificate with this ID.');

@@ -108,7 +108,12 @@ function init() {
       // feature:whop
       // Whop's checkout is open (checkoutIsOpen): no Coming soon, and no Paddle transaction to resume.
       if (config?.whop) {
-        if (ITEMS.includes(requested)) start(requested);
+        if (ITEMS.includes(requested)) {
+          // The checkout leaves for whop.com with location.assign: without this, Back from Whop would
+          // land on /pricing?checkout=<item> again and start another checkout, over and over.
+          history.replaceState(null, '', location.pathname + location.hash);
+          start(requested);
+        }
         return;
       }
       // /feature:whop

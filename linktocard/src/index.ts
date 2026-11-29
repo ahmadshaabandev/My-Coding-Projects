@@ -29,6 +29,9 @@
  *   /api/batches/...        the dashboard's bulk documents (session cookie)
  *   /api/*                  dashboard API (session cookie)
  *
+ * scheduled() (daily) runs the cleanup, the PDF budget alarm and the retry of Whop period-end cancels
+ * that failed at an upgrade (src/billing/whop.ts runWhopPendingCancels).
+ *
  * queue() consumes the bulk-documents queue (BATCH_QUEUE): one PDF per batch row, rendered and
  * charged like POST /v1/pdf, and one AI cover per bulk cover item (src/batch/consumer.ts,
  * src/ai/batches.ts).
@@ -37,6 +40,7 @@ import { Hono } from 'hono';
 import { consumeBatchMessages } from './batch/consumer';
 import { batchPdfJob, batchRenderResult } from './batch/render';
 import type { BatchRender } from './batch/types';
+import { runWhopPendingCancels } from './billing/whop';
 import { BATCH, LINK_CARDS, WORKER_PATHS } from './config';
 import { runCleanup } from './lib/cleanup';
 import { ApiError, errorResponse } from './lib/errors';
@@ -167,6 +171,16 @@ export default {
       runPdfBudgetAlarm(env, now).then(
         (report) => console.log('pdf budget:', JSON.stringify(report)),
         (error: unknown) => console.error('pdf budget alarm failed:', error),
+      ),
+    );
+    // Whop memberships an upgrade replaced whose period-end cancel failed: retried, the owner emailed
+    // while any still renews. Nothing at all (no query) without WHOP_API_KEY.
+    ctx.waitUntil(
+      runWhopPendingCancels(env, now).then(
+        (report) => {
+          if (report) console.log('whop pending cancels:', JSON.stringify(report));
+        },
+        (error: unknown) => console.error('whop pending cancels failed:', error),
       ),
     );
   },

@@ -48,7 +48,7 @@ describe('pricing buttons while checkout is off', () => {
     expect(source).toMatch(/if \(config && !config\.paddle\) \{\s*markComingSoon\(document\)/);
     // A deployment that sells through Whop (GET /api/config has `whop`, not `paddle`) is open too: its block, which only a
     // build with the "whop" site feature publishes, returns just before that test (tests/node/whop-site.test.ts runs it).
-    expect(source).toMatch(/\/\/ feature:whop\n[^\n]*\n\s*if \(config\?\.whop\) \{[^}]*return;\n\s*\}\n\s*\/\/ \/feature:whop\n\s*if \(config && !config\.paddle\) \{/);
+    expect(source).toMatch(/\/\/ feature:whop\n[^\n]*\n\s*if \(config\?\.whop\) \{[\s\S]*?\n\s*return;\n\s*\}\n\s*\/\/ \/feature:whop\n\s*if \(config && !config\.paddle\) \{/);
     const page = readFileSync(join(ROOT, 'site/pages/pricing.html'), 'utf8');
     // Top-ups are named too: since 2026-11-28 a Free account can buy one, and the Free plan is open while checkout is not.
     expect(page).toContain('<p class="alert alert-info" id="coming-soon" role="note" hidden>Paid plans and top-ups are coming soon. The [[plan.free.name]] plan is open now:');

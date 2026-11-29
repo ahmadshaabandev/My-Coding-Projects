@@ -456,7 +456,15 @@ able to switch back. Staging only until Ahmad says "Whop approved, go live"
 | `users.subscription_price_id` | `pri_...` price | `plan_...` plan (Whop calls it a variant) |
 | `period_start`, `period_end`, `cancel_at`, `subscription_event_at` | from the subscription | from the membership |
 | `topups.paddle_transaction_id` | `txn_...` transaction | `pay_...` payment (unique: a top-up is credited once) |
-| `webhook_events.event_id` | `evt_...` | the `webhook-id` header (`msg_...`) |
+| `webhook_events.event_id` | `evt_...` | the `webhook-id` header (`msg_...`), and the Worker's own notes (`ltc:...`, below) |
+
+  What the Whop integration must remember beyond one delivery is kept, for the same reason, as
+  `webhook_events` rows whose `event_id` starts with `ltc:` (`event_type` `ltc.<kind>`, `processed_at`
+  set; the 90-day cleanup and account deletion remove them like any row): `ltc:whop_refund:<pay_id>:<refund_id>`
+  (a succeeded refund of a top-up and its amount), `ltc:whop_dispute:<pay_id>` (a lost dispute of a
+  top-up not credited yet), `ltc:whop_cancel:<mem_id>` (a replaced membership whose period-end cancel
+  failed) and `ltc:whop_checkout:<user id>` (the account's open plan checkout link). Leave them out of
+  a look at deliveries with `WHERE event_id NOT LIKE 'ltc:%'`.
 
 - **Checkout** (`POST /api/billing/checkout`, signed in only). The Worker creates a Whop checkout
   configuration for the plan (`src/billing/whop.ts`) with metadata `ltc_user_id`, `ltc_email`,
@@ -467,30 +475,58 @@ able to switch back. Staging only until Ahmad says "Whop approved, go live"
   and waits for the account to change. Only the webhook grants anything. Each attempt that reaches
   Whop counts against `RL_AUTH` (5 a minute) under the key `checkout:<user id>`; a deployment that
   sells through Paddle answers 409 (its checkout is Paddle's overlay) and a closed checkout 503.
+- **One plan per account (the double-checkout rule).** A checkout configuration is reusable and stays
+  payable until it is deleted, while the checkout decides what an account may buy at the click. So an
+  account keeps at most one open Starter/Pro link: each new plan link deletes the one made before it
+  (`DELETE /checkout_configurations/{id}`, noted as `ltc:whop_checkout:<user id>`), and the first
+  payment of a plan bought through our checkout deletes its own link (`ok:subscription_payment`;
+  `ok:subscription_payment:link_kept` when Whop refused, logged). Top-up links stay open: paying one
+  twice credits twice. The webhook's rule stays: while a plan is in force, a new membership replaces
+  it only when the account owner started that purchase to replace exactly it (a higher plan, Starter
+  to Pro, with a signed `ltc_replaces` naming it); a second membership of the same plan, or a lower
+  plan while a higher one is in force, is `ignored:other_subscription` (refund it by hand); a late
+  event of a replaced membership never brings it back. Deleting needs `checkout_configuration:delete`
+  on the API key; without it the old links stay payable (and every deletion is logged as failed).
 - **Webhook** (`POST /api/webhooks/whop`, `src/routes/webhooks/whop.ts`): Standard Webhooks
   signatures over the exact body with the `ws_...` secret, at most 5 minutes off, idempotent by
   `webhook-id`, 2xx fast; every verified delivery is a `webhook_events` row with its result (`ok`,
   `ignored:<reason>`, `error:<message>` while Whop retries). It reads both of Whop's payload shapes,
   because a webhook made in the dashboard keeps the shape it started with. A top-up payment credits
   1,000 images per top-up; membership events set Starter or Pro, a period-end cancellation, or Free;
-  a full, succeeded refund or a lost (or `prevented`) dispute of a top-up removes its images.
-  Subscription refunds reach the account through the membership events.
+  succeeded refunds that add up to the whole top-up payment (one full refund, or several partial ones,
+  each refund counted once by its id) or a lost (or `prevented`) dispute remove its images. Whop does
+  not deliver in order: a refund or dispute of a top-up that arrives before its `payment.succeeded`
+  is noted (`ok:refunded_before_credit`, `ok:disputed_before_credit`), and the payment then records
+  the top-up already refunded (`ignored:refunded_before_credit`). Subscription refunds reach the
+  account through the membership events. The legacy membership status `canceling` is stored as
+  `active` with `cancel_at`, so Paddle's webhook and the dashboard count it in force too.
 - **Which account.** Signed metadata first, then the stored membership id, then the stored Whop user
   id. Only in production, and only for an event with no checkout metadata at all (a purchase from
   Whop's own store page), the buyer's email address: that can start a plan or credit a top-up, never
-  replace a plan that is running.
+  replace a plan that is running. The buyer's Whop user id is stored on the account only when the
+  event's buyer email is the account's (the checkout prefills it), and never from `payment.failed`:
+  someone else paying (or failing to pay) an account's checkout link binds nothing, so their own later
+  store purchases are never this account's.
 - **Plan changes.** Whop cannot move a membership to another plan. Starter to Pro is a new checkout;
   when Pro is active the Worker sets the Starter membership to end with its period (`POST
   /memberships/{id}/cancel` with `cancel_at_period_end: true`, 2.5 s timeout). If that call fails the
-  result is `ok:replaced:cancel_failed`, logged with the membership id; it is not retried, so cancel
-  that Starter membership by hand in Whop. Pro to Starter: cancel Pro, then buy Starter when it ends.
-  `/api/billing/change-plan` answers 409 for a Whop membership, pointing to the checkout or the
-  cancellation.
+  result is `ok:replaced:cancel_failed:<mem_id>`, logged, and the membership is noted: the daily cron
+  (`runWhopPendingCancels`) asks Whop for its state and, while it still renews, sets it to end with
+  its period (never at once), then relabels the delivery `ok:replaced:cancel_retried:<mem_id>`. While
+  any is still pending after a retry, `SUPPORT_EMAIL` gets one email a day naming the memberships
+  (cancel them at period end in Whop and refund any renewal). The terms and the upgrade dialog say
+  so: if a Starter renewal is charged anyway, we cancel it and refund that renewal. Pro to Starter:
+  cancel Pro, then buy Starter when it ends. `/api/billing/change-plan` answers 409 for a Whop
+  membership, pointing to the checkout or the cancellation (on a Paddle deployment: cancel on Whop
+  first).
 - **Legal wording** (site feature `whop`): Whop processes the payments and is merchant of record only
   in its capacity as payment processor (Whop's seller terms, section 1); Ahmad is the seller and
-  supplier and is named on the receipt. Prices exclude tax and Whop adds it at checkout where it
-  applies, which is true only with Whop's tax service on (setup-whop.md section 5). The site never
-  says that Whop is a reseller, handles refunds or remits tax.
+  supplier and is named on the receipt (and, in Whop's "collects and remits" tax mode, Whop is also
+  merchant of record for that tax, seller terms section 6A: the sentence says so). Prices exclude tax,
+  and any sales tax or VAT that Whop calculates for the buyer's location is added at checkout: Whop
+  calculates it only in its supported jurisdictions or where the seller has entered tax registrations
+  (setup-whop.md section 2), so the site promises no more than that. The site never says that Whop
+  is a reseller, handles refunds or remits tax.
 - **Not verified against Whop:** no checkout, webhook or API call has run against Whop. The payload
   shapes of the current payment, refund and dispute events come from the types of Whop's SDK, not
   from a captured delivery (`tests/fixtures/whop/README.md`); the sandbox Orders page
@@ -746,7 +782,7 @@ Known gaps, accepted for the MVP:
   browser keeps working for up to 24 hours after the account is suspended, the site secret is
   rotated or the site is deleted. New URLs are checked at once.
 - **Billing edge cases.** Only a full refund or a chargeback removes a top-up; partial
-  refunds do not. A paid top-up whose event carries no known user id is recorded as
+  refunds do not (with Whop, partial refunds that add up to the whole payment do). A paid top-up whose event carries no known user id is recorded as
   `ignored:no_user` in `webhook_events` and needs handling by hand. A second subscription
   bought while one is running is recorded as `ignored:other_subscription` and must be
   cancelled and refunded by hand in Paddle (or Whop). Changing a price id orphans subscribers on the

@@ -36,7 +36,7 @@ Use whichever is easier:
 
 We decide refund requests under this policy. When we approve one, Whop returns the money to your original payment method; Whop says this typically takes 3–5 business days.
 
-Payments are processed by Whop (whop.com). Whop acts as merchant of record solely in its capacity as payment processor and appears on your card or bank statement; [[legal.name]], trading as [[site.name]], is the seller and supplier of the service and is named on your receipt. Your payment is also covered by [Whop's buyer terms](https://whop.com/buyer-terms/).
+Payments are processed by Whop (whop.com). Whop acts as merchant of record solely in its capacity as payment processor (and, where Whop is responsible for the sales tax or VAT on your purchase, for that tax) and appears on your card or bank statement; [[legal.name]], trading as [[site.name]], is the seller and supplier of the service and is named on your receipt. Your payment is also covered by [Whop's buyer terms](https://whop.com/buyer-terms/).
 <!-- /feature:whop -->
 <!-- feature:no-whop -->
 

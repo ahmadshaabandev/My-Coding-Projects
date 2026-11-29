@@ -3,14 +3,16 @@
 // the README there) with ids, plan ids, statuses and dates replaced, signed here with a test secret.
 // The deployment under test sells through Whop: WHOP below is the pool's env plus the Whop values,
 // the way tests/paddle-webhook.test.ts passes its bindings.
+import { createExecutionContext, createScheduledController, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { billingProvider } from '../src/billing/entitlements';
 import { checkoutOpen } from '../src/billing/offers';
-import { paddleClientConfig } from '../src/billing/paddle';
+import { applyPaddleEvent, paddleClientConfig } from '../src/billing/paddle';
 import { TOPUP } from '../src/billing/plans';
 import {
   WHOP_API_VERSION_DATE,
+  WHOP_CANCEL_ALARM_SUBJECT,
   WHOP_HANDLED_EVENT_TYPES,
   WHOP_RECOMMENDED_EVENTS,
   WHOP_WEBHOOK_TOLERANCE_SECONDS,
@@ -18,10 +20,13 @@ import {
   billingProviderOf,
   cancelWhopMembershipAtPeriodEnd,
   createWhopCheckoutConfiguration,
+  deleteWhopCheckoutConfiguration,
+  noteId,
   parseWhopEvent,
   readWhopMoney,
   readWhopPeriodTime,
   retrieveWhopMembership,
+  runWhopPendingCancels,
   signWhopCheckoutMetadata,
   verifiedCheckoutMetadata,
   verifyWhopSignature,
@@ -38,6 +43,7 @@ import { DAY_MS } from '../src/config';
 import { all, first, getUserById, run } from '../src/db/client';
 import { ApiError } from '../src/lib/errors';
 import { getUsage } from '../src/lib/quota';
+import worker from '../src/index';
 import { whopWebhookRouter } from '../src/routes/webhooks/whop';
 import type { Env, TopupRow, UserRow } from '../src/types';
 import { call, requestUrl, whopHeaders, whopSignature } from './app-helpers';
@@ -50,6 +56,7 @@ import paymentSucceeded from './fixtures/whop/payment.succeeded.dated.json';
 import paymentSucceededLegacy from './fixtures/whop/payment.succeeded.legacy.json';
 import refundCreated from './fixtures/whop/refund.created.json';
 import refundUpdated from './fixtures/whop/refund.updated.json';
+import paddleSubscriptionCreated from './fixtures/paddle/subscription.created.json';
 
 interface WhopFixture {
   id: string;
@@ -223,7 +230,18 @@ function membershipEvent(fixture: unknown, account: Account, changes: Membership
   return event;
 }
 
-function refundEvent(fixture: unknown, paymentId: string, changes: { status?: string; amount?: unknown; total?: unknown; type?: string } = {}): WhopFixture {
+interface RefundChanges {
+  status?: string;
+  amount?: unknown;
+  total?: unknown;
+  type?: string;
+  /** The refund's own id (rf_...); omitted keeps the fixture's, so events of one refund share it. */
+  refundId?: string;
+  /** The plan of the refunded payment (legacy payment.plan.id); omitted keeps the fixture's unconfigured one. */
+  item?: WhopItem;
+}
+
+function refundEvent(fixture: unknown, paymentId: string, changes: RefundChanges = {}): WhopFixture {
   const event = clone(fixture);
   event.id = nextId('msg');
   event.timestamp = iso(NOW);
@@ -231,19 +249,21 @@ function refundEvent(fixture: unknown, paymentId: string, changes: { status?: st
   if (changes.type) event.type = changes.type;
   const payment = event.data.payment as Record<string, unknown>;
   payment.id = paymentId;
+  if (changes.refundId) event.data.id = changes.refundId;
+  if (changes.item) (payment.plan as Record<string, unknown>).id = PLAN[changes.item];
   if (changes.status) event.data.status = changes.status;
   if ('amount' in changes) event.data.amount = changes.amount;
   if ('total' in changes) payment.total = changes.total;
   return event;
 }
 
-function disputeEvent(paymentId: string, status: string, type = 'dispute.updated'): WhopFixture {
+function disputeEvent(paymentId: string, status: string, type = 'dispute.updated', item: WhopItem = 'topup'): WhopFixture {
   const event = clone(disputeUpdated);
   event.id = nextId('msg');
   event.type = type;
   event.timestamp = iso(NOW);
   setAccount(event, COMPANY);
-  Object.assign(event.data, { status, variant_id: PLAN.topup });
+  Object.assign(event.data, { status, variant_id: PLAN[item] });
   (event.data.payment as Record<string, unknown>).id = paymentId;
   return event;
 }
@@ -673,8 +693,11 @@ describe('payment.succeeded', () => {
   it('a plan payment is noted with the account and changes nothing', async () => {
     const account = await makeAccount();
     const before = await userRow(account.userId);
+    // Our checkout's first payment of the plan also closes its link (the next tests); Whop answers that call.
+    const calls = mockWhopApi((url) => Response.json({ id: url.split('/').at(-1), deleted: true }));
     const event = paymentEvent(paymentSucceeded, account, { item: 'starter', metadata: await metadataFor(account, 'starter') });
     await expectResult(event, 'ok:subscription_payment');
+    expect(calls.map((call) => call.method)).toEqual(['DELETE']);
     expect(await audit(event.id)).toMatchObject({ user_id: account.userId, result: 'ok:subscription_payment' });
     expect(await userRow(account.userId)).toEqual({ ...before, paddle_customer_id: account.whopUserId });
     expect(await topupsOf(account.userId)).toEqual([]);
@@ -684,6 +707,62 @@ describe('payment.succeeded', () => {
     const renewal = paymentEvent(paymentSucceededLegacy, account, { item: 'pro', whopUserId: nextId('user') });
     (renewal.data.membership as Record<string, unknown>).id = account.membershipId;
     await expectResult(renewal, 'ok:subscription_payment');
+    expect(calls).toHaveLength(1);
+  });
+
+  describe('the first payment of a plan bought through our checkout closes that checkout link', () => {
+    const subscriptionPayment = async (account: Account, changes: PaymentChanges = {}, billingReason = 'subscription_create'): Promise<WhopFixture> => {
+      const event = paymentEvent(paymentSucceeded, account, { item: 'pro', metadata: await metadataFor(account, 'pro'), ...changes });
+      Object.assign(event.data, { billing_reason: billingReason, checkout_configuration_id: 'ch_paidLink000001' });
+      return event;
+    };
+
+    it('deletes the configuration once its first payment is in, so a paid link cannot be paid twice', async () => {
+      const account = await makeAccount();
+      const calls = mockWhopApi(() => Response.json({ id: 'ch_paidLink000001', deleted: true }));
+      await expectResult(await subscriptionPayment(account), 'ok:subscription_payment');
+      expect(calls).toHaveLength(1);
+      expect(calls[0]).toMatchObject({ url: 'https://api.whop.com/api/v1/checkout_configurations/ch_paidLink000001', method: 'DELETE', body: undefined, hasSignal: true });
+      expect(calls[0]?.headers.get('authorization')).toBe(`Bearer ${API_KEY}`);
+      expect(calls[0]?.headers.get('api-version-date')).toBe(WHOP_API_VERSION_DATE);
+      // A link Whop has deleted already (404) is done too.
+      mockWhopApi(() => Response.json({ error: { type: 'not_found' } }, { status: 404 }));
+      await expectResult(await subscriptionPayment(account, { paymentId: nextId('pay') }), 'ok:subscription_payment');
+    });
+
+    it.each([
+      ['an error status', () => Response.json({ error: { type: 'forbidden' } }, { status: 403 })],
+      ['a timeout', () => Promise.reject(new DOMException('The operation timed out.', 'TimeoutError'))],
+    ])('a deletion that fails (%s) still answers 200, says the link was kept, and logs it', async (_name, respond) => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const account = await makeAccount();
+      const calls = mockWhopApi(respond);
+      const event = await subscriptionPayment(account);
+      await expectResult(event, 'ok:subscription_payment:link_kept');
+      expect(calls).toHaveLength(1);
+      expect(await audit(event.id)).toMatchObject({ user_id: account.userId, result: 'ok:subscription_payment:link_kept' });
+      expect(String(log.mock.calls[0]?.[0])).toContain('ch_paidLink000001');
+      expect(String(log.mock.calls[0]?.[0])).not.toContain(API_KEY);
+    });
+
+    it('leaves alone a renewal, a top-up link, a link that is not ours (no verified metadata) and a payment without one', async () => {
+      const account = await makeAccount();
+      await run(db, 'UPDATE users SET paddle_subscription_id = ?1 WHERE id = ?2', account.membershipId, account.userId);
+      const calls = mockWhopApi(() => Response.json({ deleted: true }));
+      await expectResult(await subscriptionPayment(account, {}, 'subscription_cycle'), 'ok:subscription_payment');
+      // Paying a top-up link twice credits twice, so top-up links stay open.
+      const topup = paymentEvent(paymentSucceeded, account, { metadata: await metadataFor(account, 'topup') });
+      Object.assign(topup.data, { checkout_configuration_id: 'ch_topupLink00001' });
+      await expectResult(topup, 'ok');
+      // A link the owner made in Whop (a store or shared link): found by the membership, never deleted.
+      const owners = await subscriptionPayment(account, { metadata: {} });
+      owners.data.membership_id = account.membershipId;
+      await expectResult(owners, 'ok:subscription_payment');
+      const without = await subscriptionPayment(account);
+      without.data.checkout_configuration_id = null;
+      await expectResult(without, 'ok:subscription_payment');
+      expect(calls).toEqual([]);
+    });
   });
 
   it('ignores a payment for a plan that is not configured here, and one for an unknown account', async () => {
@@ -705,9 +784,54 @@ describe('payment.failed', () => {
     await expectResult(event, 'ok:payment_failed');
     expect(await audit(event.id)).toMatchObject({ user_id: account.userId, result: 'ok:payment_failed' });
     expect(await userRow(account.userId)).toMatchObject({ plan: before.plan, subscription_status: 'active', paddle_subscription_id: account.membershipId });
+    // A failed attempt proves nothing about who pays: no Whop user is stored, even with the account's email.
+    expect((await userRow(account.userId)).paddle_customer_id).toBeNull();
 
     const stranger = paymentEvent(paymentFailed, { ...account, whopUserId: nextId('user') }, { item: 'starter' });
     await expectResult(stranger, 'ignored:no_user');
+  });
+});
+
+describe('which Whop user is stored on an account', () => {
+  it("stores the buyer's Whop user only when the buyer's email is the account's, case and spaces aside", async () => {
+    const account = await makeAccount();
+    const event = paymentEvent(paymentSucceeded, account, { metadata: await metadataFor(account, 'topup'), email: `  ${account.email.toUpperCase()} ` });
+    await expectResult(event, 'ok');
+    expect((await userRow(account.userId)).paddle_customer_id).toBe(account.whopUserId);
+    // The legacy shape names the buyer as user { id, email }.
+    const legacy = await makeAccount();
+    await expectResult(paymentEvent(paymentSucceededLegacy, legacy, { metadata: await metadataFor(legacy, 'topup') }), 'ok');
+    expect((await userRow(legacy.userId)).paddle_customer_id).toBe(legacy.whopUserId);
+  });
+
+  it('never from a payment.failed, signed for the account, of someone else trying its checkout link', async () => {
+    const x = await makeAccount();
+    const y = await makeAccount();
+    const failed = paymentEvent(paymentFailed, x, { item: 'topup', metadata: await metadataFor(x, 'topup'), whopUserId: y.whopUserId, email: y.email });
+    await expectResult(failed, 'ok:payment_failed');
+    expect((await userRow(x.userId)).paddle_customer_id).toBeNull();
+  });
+
+  it("someone else paying the account's link credits the account, but binds nothing: their own later store purchases are never the account's", async () => {
+    for (const bindings of [WHOP, PRODUCTION]) {
+      const x = await makeAccount();
+      const y = await makeAccount();
+      // Y pays X's top-up link (a gift, a colleague): X gets the images, X keeps no Whop user of Y's.
+      await expectResult(paymentEvent(paymentSucceeded, x, { metadata: await metadataFor(x, 'topup'), whopUserId: y.whopUserId, email: y.email }), 'ok', bindings);
+      expect((await topupsOf(x.userId)).length).toBe(1);
+      expect((await userRow(x.userId)).paddle_customer_id).toBeNull();
+      // Y's own plan membership on X's link grants X (the metadata is X's), and binds nothing either.
+      await expectResult(membershipEvent(membershipUpdatedLegacy, { ...x, whopUserId: y.whopUserId, email: y.email }, { metadata: await metadataFor(x, 'starter') }), 'ok', bindings);
+      expect((await userRow(x.userId)).paddle_customer_id).toBeNull();
+
+      // Later Y buys a top-up on Whop's own store page (no metadata): never credited to X. In production
+      // the email finds Y's own account (and stores Y's Whop user there); on staging nothing matches.
+      const store = paymentEvent(paymentSucceeded, y, { metadata: {}, whopUserId: y.whopUserId, email: y.email });
+      await expectResult(store, bindings === PRODUCTION ? 'ok' : 'ignored:no_user', bindings);
+      expect((await topupsOf(x.userId)).length).toBe(1);
+      expect((await topupsOf(y.userId)).length).toBe(bindings === PRODUCTION ? 1 : 0);
+      expect((await userRow(y.userId)).paddle_customer_id).toBe(bindings === PRODUCTION ? y.whopUserId : null);
+    }
   });
 });
 
@@ -718,7 +842,8 @@ describe('memberships', () => {
     await expectResult(event, 'ok');
     expect(await userRow(account.userId)).toMatchObject({
       plan: 'starter',
-      paddle_customer_id: account.whopUserId,
+      // The dated membership names no buyer email, so the Whop user is stored by the payment (which does).
+      paddle_customer_id: null,
       paddle_subscription_id: account.membershipId,
       subscription_status: 'active',
       subscription_price_id: PLAN.starter,
@@ -751,9 +876,29 @@ describe('memberships', () => {
     await expectResult(membershipEvent(membershipUpdated, account, { metadata, at: NOW + 2 * MINUTE, periodEnd: end }), 'ok');
     expect(await userRow(account.userId)).toMatchObject({ plan: 'starter', cancel_at: null });
 
-    // The older SDK's status "canceling" means the same.
+    // The older SDK's status "canceling" means the same, and is stored as the current shape says it:
+    // active, with cancel_at (so every in-force test, Paddle's included, counts the plan in force).
     await expectResult(membershipEvent(membershipUpdatedLegacy, account, { metadata, status: 'canceling', at: NOW + 3 * MINUTE, periodEnd: end }), 'ok');
-    expect(await userRow(account.userId)).toMatchObject({ plan: 'starter', subscription_status: 'canceling', cancel_at: end });
+    expect(await userRow(account.userId)).toMatchObject({ plan: 'starter', subscription_status: 'active', cancel_at: end });
+  });
+
+  it('a member in the legacy "canceling" state keeps the plan against a Paddle subscription bought for their public id', async () => {
+    const victim = await makeAccount();
+    const end = NOW + 20 * DAY_MS;
+    await expectResult(
+      membershipEvent(membershipUpdatedLegacy, victim, { metadata: await metadataFor(victim, 'starter'), status: 'canceling', periodEnd: end }),
+      'ok',
+    );
+    // Paddle's webhook (unchanged) decides with its own in-force test; custom_data.user_id is set by the browser.
+    const attack = structuredClone(paddleSubscriptionCreated) as { event_id: string; event_type: string; occurred_at: string; data: Record<string, unknown> };
+    attack.event_id = nextId('evt');
+    attack.occurred_at = iso(NOW + MINUTE);
+    Object.assign(attack.data, { id: nextId('sub'), customer_id: nextId('ctm'), status: 'active', custom_data: { user_id: victim.userId }, scheduled_change: null });
+    (attack.data.items as Array<{ price: { id: string } }>)[0]!.price.id = env.PADDLE_PRICE_STARTER ?? '';
+    expect(await applyPaddleEvent(env, db, attack, NOW + MINUTE)).toEqual({ result: 'ignored:other_subscription', userId: victim.userId });
+    expect(await userRow(victim.userId)).toMatchObject({ plan: 'starter', paddle_subscription_id: victim.membershipId, subscription_status: 'active', cancel_at: end });
+    // Once the Whop period is over nothing is in force, and the same Paddle purchase is accepted.
+    expect((await applyPaddleEvent(env, db, { ...attack, event_id: nextId('evt'), occurred_at: iso(end + MINUTE) }, end + MINUTE)).result).toBe('ok');
   });
 
   it.each(['canceled', 'expired'])('membership.updated %s returns the account to Free', async (status) => {
@@ -820,7 +965,7 @@ describe('memberships', () => {
       { ...genuine, ltc_user_id: 'u_someone_else' },
       { ...genuine, ltc_replaces: 'mem_someone' },
       { ...genuine, ltc_sig: genuine.ltc_sig.toUpperCase() },
-      { ...genuine, ltc_replaces: null },
+      { ...genuine, ltc_replaces: 7 },
     ];
     for (const metadata of forgeries) {
       await expectResult(membershipEvent(membershipActivated, victim, { metadata, whopUserId: nextId('user') }), 'ignored:no_user');
@@ -844,7 +989,8 @@ describe('memberships', () => {
       await expectResult(event, 'ignored:other_subscription');
       expect((await audit(event.id))?.user_id).toBe(victim.userId);
     }
-    // Nor can a membership found only by the stored Whop user, or by email in production.
+    // Nor can a membership found only by the stored Whop user (the purchase's payment stored it), or by email in production.
+    await run(db, 'UPDATE users SET paddle_customer_id = ?1 WHERE id = ?2', victim.whopUserId, victim.userId);
     const sameBuyer = { ...victim, membershipId: nextId('mem') };
     await expectResult(membershipEvent(membershipActivated, sameBuyer, { item: 'starter' }), 'ignored:other_subscription');
     await expectResult(membershipEvent(membershipUpdatedLegacy, { ...victim, membershipId: nextId('mem'), whopUserId: nextId('user') }, { item: 'starter' }), 'ignored:other_subscription', PRODUCTION);
@@ -857,7 +1003,7 @@ describe('memberships', () => {
     await expectResult(membershipEvent(membershipActivated, old, { metadata: await metadataFor(account, 'starter'), at: NOW - 2 * DAY_MS }), 'ok');
     await expectResult(membershipEvent(membershipUpdated, old, { status: 'canceled', at: NOW - DAY_MS }), 'ok');
     await expectResult(membershipEvent(membershipActivated, account, { item: 'pro', metadata: await metadataFor(account, 'pro'), at: NOW }), 'ok');
-    await expectResult(membershipEvent(membershipUpdated, old, { status: 'expired', at: NOW + MINUTE }), 'ignored:other_subscription');
+    await expectResult(membershipEvent(membershipUpdated, old, { status: 'expired', at: NOW + MINUTE, metadata: await metadataFor(account, 'starter') }), 'ignored:other_subscription');
     expect(await userRow(account.userId)).toMatchObject({ plan: 'pro', paddle_subscription_id: account.membershipId, subscription_status: 'active' });
   });
 
@@ -914,12 +1060,17 @@ describe('memberships', () => {
       const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
       const { account, starter, pro } = await onStarter();
       const calls = mockWhopApi(respond);
-      await expectResult(membershipEvent(membershipActivated, { ...account, membershipId: pro }, { item: 'pro', metadata: await metadataFor(account, 'pro', starter) }), 'ok:replaced:cancel_failed');
+      const event = membershipEvent(membershipActivated, { ...account, membershipId: pro }, { item: 'pro', metadata: await metadataFor(account, 'pro', starter) });
+      await expectResult(event, `ok:replaced:cancel_failed:${starter}`);
       expect(calls).toHaveLength(1);
       expect(await userRow(account.userId)).toMatchObject({ plan: 'pro', paddle_subscription_id: pro });
       expect(log).toHaveBeenCalledTimes(1);
       expect(String(log.mock.calls[0]?.[0])).toContain(starter);
       expect(String(log.mock.calls[0]?.[0])).not.toContain(API_KEY);
+      // The failure is kept where it can be found again: the delivery names the membership, and a note
+      // lets the daily retry (runWhopPendingCancels) try again.
+      expect(await audit(event.id)).toMatchObject({ user_id: account.userId, result: `ok:replaced:cancel_failed:${starter}` });
+      expect(await audit(noteId('whop_cancel', starter))).toMatchObject({ event_type: 'ltc.whop_cancel', processed_at: NOW, user_id: account.userId, result: 'pending' });
     });
 
     it('without an API key the cancel cannot be sent: cancel_failed, Pro granted', async () => {
@@ -927,7 +1078,7 @@ describe('memberships', () => {
       const { account, starter, pro } = await onStarter();
       const calls = mockWhopApi(() => membershipResponse(starter));
       const event = membershipEvent(membershipActivated, { ...account, membershipId: pro }, { item: 'pro', metadata: await metadataFor(account, 'pro', starter) });
-      await expectResult(event, 'ok:replaced:cancel_failed', { ...WHOP, WHOP_API_KEY: '' });
+      await expectResult(event, `ok:replaced:cancel_failed:${starter}`, { ...WHOP, WHOP_API_KEY: '' });
       expect(calls).toEqual([]);
       expect((await userRow(account.userId)).plan).toBe('pro');
     });
@@ -953,6 +1104,172 @@ describe('memberships', () => {
       await expectResult(membershipEvent(membershipActivated, { ...account, membershipId: pro }, { item: 'pro', metadata: await metadataFor(account, 'pro', starter) }), 'ok');
       expect(calls).toEqual([]);
     });
+  });
+});
+
+describe('one plan per account: what a second paid membership does (the double-checkout rule)', () => {
+  async function onPlan(item: 'starter' | 'pro'): Promise<{ account: Account; current: string }> {
+    const account = await makeAccount();
+    await expectResult(membershipEvent(membershipActivated, account, { item, metadata: await metadataFor(account, item), at: NOW - DAY_MS }), 'ok');
+    return { account, current: account.membershipId };
+  }
+
+  it('a higher plan bought to replace exactly the one in force (signed ltc_replaces) replaces it', async () => {
+    const { account, current } = await onPlan('starter');
+    const calls = mockWhopApi((url) => membershipResponse(url.split('/').at(-2)!));
+    const pro = { ...account, membershipId: nextId('mem') };
+    await expectResult(membershipEvent(membershipActivated, pro, { item: 'pro', metadata: await metadataFor(account, 'pro', current) }), 'ok:replaced');
+    expect(await userRow(account.userId)).toMatchObject({ plan: 'pro', paddle_subscription_id: pro.membershipId });
+    expect(calls.map((call) => call.url)).toEqual([`https://api.whop.com/api/v1/memberships/${current}/cancel`]);
+  });
+
+  it('a second membership of the same plan, even from our own checkout, is ignored and changes nothing', async () => {
+    const { account, current } = await onPlan('starter');
+    const calls = mockWhopApi(() => membershipResponse('x'));
+    const duplicate = { ...account, membershipId: nextId('mem') };
+    await expectResult(membershipEvent(membershipActivated, duplicate, { metadata: await metadataFor(account, 'starter') }), 'ignored:other_subscription');
+    expect(await userRow(account.userId)).toMatchObject({ plan: 'starter', paddle_subscription_id: current, subscription_event_at: NOW - DAY_MS });
+    expect(calls).toEqual([]);
+  });
+
+  it('a lower plan while a higher one is in force is ignored, whatever the metadata says it replaces', async () => {
+    const { account, current } = await onPlan('pro');
+    const calls = mockWhopApi(() => membershipResponse('x'));
+    for (const replaces of [null, 'mem_notTheCurrentOne']) {
+      const lower = { ...account, membershipId: nextId('mem') };
+      await expectResult(membershipEvent(membershipActivated, lower, { metadata: await metadataFor(account, 'starter', replaces) }), 'ignored:other_subscription');
+    }
+    expect(await userRow(account.userId)).toMatchObject({ plan: 'pro', paddle_subscription_id: current });
+    expect(calls).toEqual([]);
+  });
+
+  it('a late event of the replaced membership, newer or older, never brings it back', async () => {
+    const { account, current } = await onPlan('starter');
+    mockWhopApi((url) => membershipResponse(url.split('/').at(-2)!));
+    const pro = { ...account, membershipId: nextId('mem') };
+    await expectResult(membershipEvent(membershipActivated, pro, { item: 'pro', metadata: await metadataFor(account, 'pro', current) }), 'ok:replaced');
+    const old = { ...account, membershipId: current };
+    const starterMetadata = await metadataFor(account, 'starter');
+    // A renewal of the old membership (newer than the replacement), and one from before it.
+    await expectResult(membershipEvent(membershipActivated, old, { metadata: starterMetadata, at: NOW + DAY_MS }), 'ignored:other_subscription');
+    await expectResult(membershipEvent(membershipUpdated, old, { metadata: starterMetadata, at: NOW - 2 * DAY_MS }), 'ignored:stale');
+    expect(await userRow(account.userId)).toMatchObject({ plan: 'pro', paddle_subscription_id: pro.membershipId });
+  });
+});
+
+describe('the daily retry of a failed period-end cancel (runWhopPendingCancels)', () => {
+  interface CronCall {
+    url: string;
+    method: string;
+    body: unknown;
+  }
+  /** Whop's membership API and Resend, as the cron sees them; `membership` answers GET /memberships/{id}. */
+  function mockCron(membership: (id: string) => Response | Promise<Response>, cancel: () => Response | Promise<Response> = () => Response.json({ id: 'x' })): CronCall[] {
+    const calls: CronCall[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = requestUrl(input);
+      const method = init?.method ?? 'GET';
+      calls.push({ url: url.href, method, body: init?.body ? JSON.parse(String(init.body)) : undefined });
+      if (url.host === 'api.resend.com') return Response.json({ id: 'em_1' });
+      if (url.host !== 'api.whop.com') throw new Error(`unexpected fetch ${url.href}`);
+      if (url.pathname.endsWith('/cancel')) return cancel();
+      return membership(url.pathname.split('/').at(-1)!);
+    });
+    return calls;
+  }
+
+  /** An account whose upgrade could not cancel its Starter membership: Pro granted, the cancel pending. */
+  async function failedUpgrade(): Promise<{ account: Account; starter: string; pro: string; deliveryId: string }> {
+    await run(db, "DELETE FROM webhook_events WHERE event_id LIKE 'ltc:whop_cancel:%'");
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const account = await makeAccount();
+    await expectResult(membershipEvent(membershipActivated, account, { metadata: await metadataFor(account, 'starter'), at: NOW - DAY_MS }), 'ok');
+    const starter = account.membershipId;
+    const pro = nextId('mem');
+    mockWhopApi(() => Response.json({ error: { type: 'forbidden' } }, { status: 403 }));
+    const event = membershipEvent(membershipActivated, { ...account, membershipId: pro }, { item: 'pro', metadata: await metadataFor(account, 'pro', starter) });
+    await expectResult(event, `ok:replaced:cancel_failed:${starter}`);
+    vi.mocked(globalThis.fetch).mockRestore();
+    return { account, starter, pro, deliveryId: event.id };
+  }
+
+  it('sets a still-renewing replaced membership to end with its period, once, and relabels the delivery', async () => {
+    const { starter, deliveryId } = await failedUpgrade();
+    const calls = mockCron((id) => membershipResponse(id, { cancel_at_period_end: false }));
+    expect(await runWhopPendingCancels(WHOP, NOW + DAY_MS)).toEqual({ checked: 1, settled: 1, failed: [], alerted: false });
+    expect(calls.map(({ method, url }) => `${method} ${url}`)).toEqual([
+      `GET https://api.whop.com/api/v1/memberships/${starter}`,
+      `POST https://api.whop.com/api/v1/memberships/${starter}/cancel`,
+    ]);
+    expect(calls[1]?.body).toEqual({ cancel_at_period_end: true });
+    expect(await audit(noteId('whop_cancel', starter))).toBeNull();
+    expect((await audit(deliveryId))?.result).toBe(`ok:replaced:cancel_retried:${starter}`);
+
+    // Nothing is left to do: a second run calls nobody.
+    calls.length = 0;
+    expect(await runWhopPendingCancels(WHOP, NOW + 2 * DAY_MS)).toEqual({ checked: 0, settled: 0, failed: [], alerted: false });
+    expect(calls).toEqual([]);
+  });
+
+  it('a membership already set to end, or ended, loses its note without a cancel', async () => {
+    for (const state of [{ cancel_at_period_end: true }, { status: 'canceled', cancel_at_period_end: false }, { status: 'expired' }]) {
+      const { starter } = await failedUpgrade();
+      const calls = mockCron((id) => membershipResponse(id, state));
+      expect((await runWhopPendingCancels(WHOP, NOW + DAY_MS))?.settled).toBe(1);
+      expect(calls.map((call) => call.method)).toEqual(['GET']);
+      expect(await audit(noteId('whop_cancel', starter))).toBeNull();
+    }
+  });
+
+  it('never cancels the membership the account holds now', async () => {
+    const { account, starter } = await failedUpgrade();
+    await run(db, 'UPDATE users SET paddle_subscription_id = ?1 WHERE id = ?2', starter, account.userId);
+    const calls = mockCron((id) => membershipResponse(id, { cancel_at_period_end: false }));
+    expect((await runWhopPendingCancels(WHOP, NOW + DAY_MS))?.settled).toBe(1);
+    expect(calls).toEqual([]);
+    expect(await audit(noteId('whop_cancel', starter))).toBeNull();
+  });
+
+  it('keeps a cancel that fails again and emails the owner, at most once per UTC day', async () => {
+    const { account, starter } = await failedUpgrade();
+    const calls = mockCron(() => Response.json({ error: { type: 'forbidden' } }, { status: 403 }));
+    expect(await runWhopPendingCancels(WHOP, NOW + DAY_MS)).toEqual({ checked: 1, settled: 0, failed: [starter], alerted: true });
+    expect(await audit(noteId('whop_cancel', starter))).toMatchObject({ result: 'pending', user_id: account.userId });
+    const emails = calls.filter((call) => call.url.startsWith('https://api.resend.com/'));
+    expect(emails).toHaveLength(1);
+    const email = emails[0]?.body as { to: string; subject: string; text: string };
+    expect(email).toMatchObject({ to: env.SUPPORT_EMAIL, subject: WHOP_CANCEL_ALARM_SUBJECT });
+    expect(email.text).toContain(`${starter} (account ${account.userId})`);
+    expect(email.text).toContain('set each one to cancel at the end of its period (never at once)');
+    expect(email.text).not.toContain(API_KEY);
+
+    // The same day: retried again, no second email. The next day: the email again.
+    expect(await runWhopPendingCancels(WHOP, NOW + DAY_MS + MINUTE)).toMatchObject({ failed: [starter], alerted: false });
+    expect(await runWhopPendingCancels(WHOP, NOW + 2 * DAY_MS)).toMatchObject({ failed: [starter], alerted: true });
+    expect(calls.filter((call) => call.url.startsWith('https://api.resend.com/'))).toHaveLength(2);
+  });
+
+  it('does nothing at all, not even a query, without WHOP_API_KEY (production while it sells through Paddle)', async () => {
+    await failedUpgrade();
+    const calls = mockCron(() => membershipResponse('x'));
+    const noDatabase = { prepare: () => { throw new Error('the database was used'); } } as unknown as D1Database;
+    for (const bindings of [env, { ...WHOP, WHOP_API_KEY: '' }]) {
+      expect(await runWhopPendingCancels({ ...bindings, DB: noDatabase }, NOW + DAY_MS)).toBeNull();
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it('runs from the daily cron next to the cleanup', async () => {
+    const { starter } = await failedUpgrade();
+    const calls = mockCron((id) => membershipResponse(id, { cancel_at_period_end: false }));
+    const logs: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => void logs.push(args.map(String).join(' ')));
+    const ctx = createExecutionContext();
+    await worker.scheduled(createScheduledController({ scheduledTime: NOW, cron: '17 3 * * *' }), WHOP, ctx);
+    await waitOnExecutionContext(ctx);
+    expect(calls.map((call) => call.method)).toEqual(['GET', 'POST']);
+    expect(await audit(noteId('whop_cancel', starter))).toBeNull();
+    expect(logs.some((line) => line.startsWith('whop pending cancels:') && line.includes('"settled":1'))).toBe(true);
   });
 });
 
@@ -991,9 +1308,10 @@ describe('refunds and disputes', () => {
 
   it('a refund of a plan payment (or of no payment we know) is not a top-up', async () => {
     const account = await makeAccount();
+    mockWhopApi(() => Response.json({ deleted: true }));
     const plan = paymentEvent(paymentSucceeded, account, { item: 'starter', metadata: await metadataFor(account, 'starter') });
     await expectResult(plan, 'ok:subscription_payment');
-    await expectResult(refundEvent(refundUpdated, String(plan.data.id)), 'ignored:not_topup');
+    await expectResult(refundEvent(refundUpdated, String(plan.data.id), { item: 'starter' }), 'ignored:not_topup');
     const orphan = refundEvent(refundUpdated, nextId('pay'));
     orphan.data.payment = null;
     await expectResult(orphan, 'ignored:not_topup');
@@ -1020,8 +1338,78 @@ describe('refunds and disputes', () => {
     for (const status of ['needs_response', 'warning_needs_response', 'under_review', 'won', 'warning_closed']) {
       await expectResult(disputeEvent(paymentId, status, 'dispute.created'), `ignored:dispute_${status}`);
     }
-    await expectResult(disputeEvent(nextId('pay'), 'lost'), 'ignored:not_topup');
+    // A dispute of a payment for a plan (not a top-up) that has no top-up row.
+    await expectResult(disputeEvent(nextId('pay'), 'lost', 'dispute.updated', 'starter'), 'ignored:not_topup');
     expect((await topupsOf(account.userId))[0]?.refunded_at).toBeNull();
+  });
+
+  it('several partial refunds that add up to the whole payment stop the top-up; one refund reported twice counts once', async () => {
+    const { account, paymentId } = await boughtTopup();
+    const first = nextId('rf');
+    await expectResult(refundEvent(refundCreated, paymentId, { refundId: first, status: 'succeeded', amount: 4, total: 8 }), 'ignored:partial_refund');
+    // The same refund again, as refund.updated: still $4 of $8.
+    await expectResult(refundEvent(refundUpdated, paymentId, { refundId: first, amount: 4, total: 8 }), 'ignored:partial_refund');
+    expect((await topupsOf(account.userId))[0]?.refunded_at).toBeNull();
+    // A pending one does not count; a second succeeded $4 makes the whole $8.
+    await expectResult(refundEvent(refundCreated, paymentId, { refundId: nextId('rf'), amount: 4, total: 8 }), 'ignored:refund_pending');
+    const second = refundEvent(refundUpdated, paymentId, { refundId: nextId('rf'), amount: { amount: '4.00', currency: 'usd' }, total: 8 });
+    await expectResult(second, 'ok');
+    expect((await topupsOf(account.userId))[0]?.refunded_at).toBe(NOW);
+    expect((await getUsage(db, await userRow(account.userId), NOW)).topup_remaining).toBe(0);
+    expect(await audit(noteId('whop_refund', paymentId, first))).toMatchObject({ event_type: 'ltc.whop_refund', user_id: account.userId, result: '4' });
+  });
+
+  describe('a refund or dispute delivered before the payment (Whop does not deliver in order)', () => {
+    /** A top-up payment not delivered yet, and the refund Whop sends for it first: the legacy payment names the top-up plan. */
+    async function refundFirst(): Promise<{ account: Account; paymentId: string; payment: WhopFixture }> {
+      const account = await makeAccount();
+      const paymentId = nextId('pay');
+      const payment = paymentEvent(paymentSucceeded, account, { paymentId, metadata: await metadataFor(account, 'topup') });
+      return { account, paymentId, payment };
+    }
+
+    it('a full refund first: the payment that follows records the top-up already refunded, never usable', async () => {
+      const { account, paymentId, payment } = await refundFirst();
+      await expectResult(refundEvent(refundUpdated, paymentId, { item: 'topup' }), 'ok:refunded_before_credit');
+      await expectResult(payment, 'ignored:refunded_before_credit');
+      const topups = await topupsOf(account.userId);
+      expect(topups).toHaveLength(1);
+      expect(topups[0]).toMatchObject({ paddle_transaction_id: paymentId, images: TOPUP.images, refunded_at: NOW });
+      expect((await getUsage(db, await userRow(account.userId), NOW)).topup_remaining).toBe(0);
+      // Redelivered, the payment still credits nothing; the refund again finds it refunded.
+      await expectResult({ ...payment, id: nextId('msg') }, 'ignored:already_credited');
+      await expectResult(refundEvent(refundUpdated, paymentId, { item: 'topup' }), 'ignored:already_refunded');
+    });
+
+    it.each(['lost', 'prevented'])('a dispute %s first: the top-up is recorded already stopped', async (status) => {
+      const { account, paymentId, payment } = await refundFirst();
+      await expectResult(disputeEvent(paymentId, status), 'ok:disputed_before_credit');
+      await expectResult(payment, 'ignored:refunded_before_credit');
+      expect((await topupsOf(account.userId))[0]?.refunded_at).toBe(NOW);
+      expect((await getUsage(db, await userRow(account.userId), NOW)).topup_remaining).toBe(0);
+    });
+
+    it('a partial refund first leaves the top-up usable; partial refunds first that add up to the whole do not', async () => {
+      const partly = await refundFirst();
+      await expectResult(refundEvent(refundUpdated, partly.paymentId, { item: 'topup', refundId: nextId('rf'), amount: 4, total: 8 }), 'ignored:partial_refund');
+      await expectResult(partly.payment, 'ok');
+      expect((await topupsOf(partly.account.userId))[0]?.refunded_at).toBeNull();
+      expect((await getUsage(db, await userRow(partly.account.userId), NOW)).topup_remaining).toBe(TOPUP.images);
+
+      const whole = await refundFirst();
+      await expectResult(refundEvent(refundUpdated, whole.paymentId, { item: 'topup', refundId: nextId('rf'), amount: 4, total: 8 }), 'ignored:partial_refund');
+      await expectResult(refundEvent(refundUpdated, whole.paymentId, { item: 'topup', refundId: nextId('rf'), amount: 4, total: 8 }), 'ok:refunded_before_credit');
+      await expectResult(whole.payment, 'ignored:refunded_before_credit');
+      expect((await topupsOf(whole.account.userId))[0]?.refunded_at).toBe(NOW);
+    });
+
+    it('a refund of a plan payment, or of an unknown plan, with no top-up row is still not a top-up, and is not retried', async () => {
+      for (const item of ['starter', 'pro', undefined] as const) {
+        const event = refundEvent(refundUpdated, nextId('pay'), item ? { item } : {});
+        await expectResult(event, 'ignored:not_topup');
+        expect(await audit(event.id)).toMatchObject({ processed_at: NOW, result: 'ignored:not_topup' });
+      }
+    });
   });
 });
 
@@ -1090,6 +1478,20 @@ describe('checkout metadata', () => {
     for (const broken of [null, [], 'ltc', { ...metadata, ltc_user_id: 7 }, { ...metadata, ltc_item: 'enterprise' }, { ...metadata, ltc_sig: undefined }]) {
       expect(await verifiedCheckoutMetadata(WHOP, broken, PLAN.pro)).toBeNull();
     }
+    // Should Whop drop the empty ltc_replaces of a plain purchase on its way (or null it), it still verifies
+    // as replacing nothing; metadata signed with a membership to replace cannot lose it that way.
+    const plain = await metadataFor(account, 'starter');
+    const { ltc_replaces: _dropped, ...withoutReplaces } = plain;
+    expect(_dropped).toBe('');
+    for (const delivered of [withoutReplaces, { ...plain, ltc_replaces: null }]) {
+      expect(await verifiedCheckoutMetadata(WHOP, delivered, PLAN.starter)).toEqual({ userId: account.userId, item: 'starter', replaces: null });
+    }
+    const { ltc_replaces: _named, ...upgradeWithout } = metadata;
+    expect(_named).toBe('mem_old');
+    for (const stripped of [upgradeWithout, { ...metadata, ltc_replaces: null }, { ...metadata, ltc_replaces: '' }]) {
+      expect(await verifiedCheckoutMetadata(WHOP, stripped, PLAN.pro)).toBeNull();
+    }
+
     // The key is derived from SIGNING_MASTER_SECRET; without it nothing verifies or is signed.
     expect(await verifiedCheckoutMetadata({ ...WHOP, SIGNING_MASTER_SECRET: '' }, metadata, PLAN.pro)).toBeNull();
     const unsigned = await signWhopCheckoutMetadata({ ...WHOP, WHOP_PLAN_TOPUP: '' }, { userId: account.userId, email: account.email, item: 'topup' }).catch((error: unknown) => error);

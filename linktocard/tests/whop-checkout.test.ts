@@ -506,6 +506,59 @@ describe('POST /api/billing/checkout', () => {
   });
 });
 
+describe('one open plan checkout link per account (the double-checkout rule)', () => {
+  /** Whop answers each new configuration with the next id, and every DELETE with `deletion`. */
+  function linkApi(deletion: () => Response | Promise<Response> = () => Response.json({ deleted: true })): ApiCall[] {
+    let next = 0;
+    return mockApis((url, init) => {
+      if (init?.method === 'DELETE') return deletion();
+      const id = `ch_link${String(++next).padStart(8, '0')}`;
+      return Response.json({ id, purchase_url: `https://whop.com/checkout/${id}/` });
+    });
+  }
+  const summary = (calls: ApiCall[]): string[] => calls.map((entry) => `${entry.method} ${new URL(entry.url).pathname}`);
+
+  it('a new Starter or Pro link deletes the one made before it on Whop; a top-up link is left out of it', async () => {
+    const calls = linkApi();
+    const account = await signedIn();
+    // Starter, abandoned; then Pro: the Starter link can no longer be paid.
+    expect((await checkout(account, { item: 'starter' })).status).toBe(200);
+    expect((await checkout(account, { item: 'pro' })).status).toBe(200);
+    // A top-up link is not a plan: it neither deletes the open plan link nor is deleted by the next one.
+    expect((await checkout(account, { item: 'topup' })).status).toBe(200);
+    expect((await checkout(account, { item: 'pro' })).status).toBe(200);
+    expect(summary(calls)).toEqual([
+      'POST /api/v1/checkout_configurations',
+      'POST /api/v1/checkout_configurations',
+      'DELETE /api/v1/checkout_configurations/ch_link00000001',
+      'POST /api/v1/checkout_configurations',
+      'POST /api/v1/checkout_configurations',
+      'DELETE /api/v1/checkout_configurations/ch_link00000002',
+    ]);
+    const deletion = calls[2]!;
+    expect(deletion.headers.get('authorization')).toBe(`Bearer ${API_KEY}`);
+    expect(deletion.headers.get('api-version-date')).toBe(WHOP_API_VERSION_DATE);
+    expect(deletion.hasSignal).toBe(true);
+    // Each account has its own: another account's click deletes nothing of this one.
+    calls.length = 0;
+    expect((await checkout(await signedIn(), { item: 'starter' })).status).toBe(200);
+    expect(summary(calls)).toEqual(['POST /api/v1/checkout_configurations']);
+  });
+
+  it('a link that cannot be deleted still gives the buyer the new checkout, and is logged', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const calls = linkApi(() => Response.json({ error: { type: 'forbidden' } }, { status: 403 }));
+    const account = await signedIn();
+    expect((await checkout(account, { item: 'starter' })).status).toBe(200);
+    const second = await checkout(account, { item: 'starter' });
+    expect(second.status).toBe(200);
+    expect(await json(second)).toEqual({ url: withEmail('https://whop.com/checkout/ch_link00000002/', account.user.email), item: 'starter' });
+    expect(summary(calls).at(-1)).toBe('DELETE /api/v1/checkout_configurations/ch_link00000001');
+    expect(String(log.mock.calls.at(-1)?.[0])).toContain(account.user.id);
+    expect(String(log.mock.calls.at(-1)?.[0])).not.toContain(API_KEY);
+  });
+});
+
 /* ------------------------------------------------------------------ */
 /* GET /api/config and GET /api/me                                     */
 /* ------------------------------------------------------------------ */
@@ -701,22 +754,35 @@ describe('POST /api/billing/change-plan', () => {
     });
     const starter = await whopMember('starter');
     const pro = await whopMember('pro', { periodEnd: Date.UTC(2026, 11, 20, 15) });
-    // The stored membership decides on a Paddle deployment too (the pool's Paddle key is set there).
-    for (const bindings of [WHOP, env]) {
-      const upgrade = await changePlan(starter, 'pro', bindings);
-      expect(upgrade.status).toBe(409);
-      expect(await errorOf(upgrade)).toMatchObject({
-        code: 'conflict',
-        message: 'Upgrade to Pro through a new checkout from the dashboard.',
-        details: { action: 'checkout', item: 'pro' },
-      });
+    const upgrade = await changePlan(starter, 'pro');
+    expect(upgrade.status).toBe(409);
+    expect(await errorOf(upgrade)).toMatchObject({
+      code: 'conflict',
+      message: 'Upgrade to Pro through a new checkout from the dashboard.',
+      details: { action: 'checkout', item: 'pro' },
+    });
 
-      const downgrade = await changePlan(pro, 'starter', bindings);
-      expect(downgrade.status).toBe(409);
-      expect((await errorOf(downgrade)).message).toBe(
-        'To move to Starter, cancel Pro under Manage subscription. Pro stays active until 2026-12-20; after that, choose Starter here.',
-      );
-      expect((await errorOf(await changePlan(starter, 'starter', bindings))).message).toBe('You are already on the Starter plan.');
+    const downgrade = await changePlan(pro, 'starter');
+    expect(downgrade.status).toBe(409);
+    expect((await errorOf(downgrade)).message).toBe(
+      'To move to Starter, cancel Pro under Manage subscription. Pro stays active until 2026-12-20; after that, choose Starter here.',
+    );
+    expect((await errorOf(await changePlan(starter, 'starter'))).message).toBe('You are already on the Starter plan.');
+
+    // The stored membership decides on a Paddle deployment too (after a switch back; the pool's Paddle key is
+    // set there), but there is no Whop checkout there: the member is told to cancel on Whop first, under the
+    // portal button that build labels "Manage billing", and never pointed to a checkout.
+    for (const [member, target, message] of [
+      [starter, 'pro', 'Your Starter plan is billed through Whop, which cannot change it. To move to Pro, cancel it under Manage billing. Starter stays active until 2026-12-12. After it ends, choose Pro here.'],
+      [pro, 'starter', 'Your Pro plan is billed through Whop, which cannot change it. To move to Starter, cancel it under Manage billing. Pro stays active until 2026-12-20. After it ends, choose Starter here.'],
+      [starter, 'starter', 'You are already on the Starter plan.'],
+    ] as const) {
+      const response = await changePlan(member, target, env);
+      expect(response.status).toBe(409);
+      const error = await errorOf(response);
+      expect(error).toMatchObject({ code: 'conflict', message });
+      expect(error.message).not.toContain('checkout');
+      expect(error.details).toBeUndefined();
     }
     // The checkout agrees: it sells exactly the upgrade change-plan points to.
     expect((await errorOf(await checkout(pro, { item: 'starter' }))).message).toBe((await errorOf(await changePlan(pro, 'starter'))).message);

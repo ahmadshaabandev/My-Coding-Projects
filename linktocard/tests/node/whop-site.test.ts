@@ -73,12 +73,20 @@ const text = (html: string): string =>
 /* ------------------------------------------------------------------ */
 
 const SELLER =
-  "Payments are processed by Whop (whop.com). Whop acts as merchant of record solely in its capacity as payment processor and appears on your card or bank statement; Ahmad Shaaban, trading as Link To Card, is the seller and supplier of the service and is named on your receipt. Your payment is also covered by Whop's buyer terms.";
-const TAX_USD = 'Prices are in USD and exclude tax. Where sales tax or VAT applies, Whop calculates it and adds it at checkout, and you see the total before you pay.';
-const TAX_TERMS = 'Prices are in US dollars and exclude tax. Where sales tax or VAT applies, Whop calculates it and adds it at checkout, and you see the total before you pay.';
+  "Payments are processed by Whop (whop.com). Whop acts as merchant of record solely in its capacity as payment processor (and, where Whop is responsible for the sales tax or VAT on your purchase, for that tax) and appears on your card or bank statement; Ahmad Shaaban, trading as Link To Card, is the seller and supplier of the service and is named on your receipt. Your payment is also covered by Whop's buyer terms.";
+// Only the tax Whop calculates: Whop adds none outside its supported jurisdictions, or where the seller has no
+// registration (seller terms section 6A, help centre "Sales Tax and VAT"), so no sentence may promise more.
+const TAX_USD = 'Prices are in USD and exclude tax. Any sales tax or VAT that Whop calculates for your location is added at checkout, and you see the total before you pay.';
+const TAX_TERMS = 'Prices are in US dollars and exclude tax. Any sales tax or VAT that Whop calculates for your location is added at checkout, and you see the total before you pay.';
+/** The tax sentence that promised tax "where sales tax or VAT applies", which Whop does not add everywhere. */
+const UNCONDITIONAL_TAX = /Where sales tax or VAT applies, Whop|Whop adds it at checkout/;
 const CANCEL = 'You can cancel at any time from your dashboard (Manage subscription) or from Orders in your Whop account.';
 const CHANGING_PLAN =
-  "Changing plan. To upgrade from Starter to Pro, buy Pro from your dashboard: Pro starts at once and is billed in full from that day, and your Starter membership is set to end at the end of its current period without renewing. The unused part of the Starter period isn't refunded automatically; ask us if you want it back. To move from Pro to Starter, cancel Pro; when it ends, choose Starter.";
+  "Changing plan. To upgrade from Starter to Pro, buy Pro from your dashboard: Pro starts at once and is billed in full from that day, and we set your Starter membership to end at the end of its current period, so that it doesn't renew. If a Starter renewal is charged anyway, we cancel the membership and refund that renewal. The unused part of the Starter period isn't refunded automatically; ask us if you want it back. To move from Pro to Starter, cancel Pro; when it ends, choose Starter. Your account has one plan at a time: a second plan paid for while one is active (through an old checkout link, say) does not change it, and you can ask us to refund it.";
+/** The upgrade's outcome stated as done, which a failed period-end cancel would make false. */
+const STARTER_SET_TO_END = /Your Starter membership is set to end/;
+const UPGRADE_NOTICE =
+  "Pro starts today at $29 a month. We set your Starter membership to end at the end of its current period, so it won't renew; if a Starter renewal is charged anyway, we cancel it and refund that renewal. The unused part of the Starter period isn't refunded automatically: ask us if you want it back.";
 const REFUND_RETURN = 'We decide refund requests under this policy. When we approve one, Whop returns the money to your original payment method; Whop says this typically takes 3–5 business days.';
 const PADDLE_MOR = 'Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our orders.';
 
@@ -222,7 +230,9 @@ describe('the staging site names Whop, in words that are true of Whop', () => {
     const privacy = text(mainOf(page(staging, 'privacy.html')));
     expect(privacy).toContain('Billing status: which plan you are on, whether a subscription is active, and identifiers Whop gives us for your Whop user, membership and payments Sent to us by Whop when you buy, renew, cancel or are refunded.');
     expect(privacy).toContain('When you start a checkout, we send Whop your account ID and the email address on your account, so that the payment can be matched to your account.');
-    expect(privacy).toContain('We do not receive or store your card number or other payment details. Those go to Whop only.');
+    // Whop's buyer terms: its "Financial Partners" store payment credentials, and it uses third-party processors.
+    expect(privacy).toContain('We do not receive or store your card number or other payment details. Those go to Whop and the payment processors it uses, never to us.');
+    expect(privacy).not.toContain('Those go to Whop only');
     expect(privacy).toContain('To handle billing: matching payments processed by Whop to your account and plan.');
     expect(privacy).toContain(
       "Whop Payments (payment processing) Your account ID and the email address on your account, sent when you start a checkout, and the details you enter at checkout, including payment details, handled under Whop's privacy policy.",
@@ -257,7 +267,21 @@ describe('the staging site names Whop, in words that are true of Whop', () => {
   it('says nothing on any page that is only true of Paddle, or untrue of Whop', () => {
     for (const entry of staging.pages) {
       for (const claim of UNTRUE_OF_WHOP) expect(text(entry.html), `${entry.outPath}: ${claim}`).not.toMatch(claim);
+      expect(text(entry.html), entry.outPath).not.toMatch(UNCONDITIONAL_TAX);
+      expect(text(entry.html), entry.outPath).not.toMatch(STARTER_SET_TO_END);
     }
+    // Nor do the scripts the staging build publishes (the dashboard's payments hint and upgrade dialog).
+    for (const file of ['assets/js/dashboard/helpers.js', 'assets/js/dashboard/billing.js']) {
+      const published = publishedPublicFile(file, readFileSync(join(ROOT, 'site/public', file)), staging.features).toString('utf8');
+      expect(published, file).not.toMatch(UNCONDITIONAL_TAX);
+      expect(published, file).not.toMatch(STARTER_SET_TO_END);
+    }
+  });
+
+  it('home page: its pricing cards have the notice pricing.js writes to, on staging only', () => {
+    expect(page(staging, 'index.html')).toContain('<p class="alert alert-warn" id="checkout-notice" role="alert" hidden></p>');
+    expect(page(production, 'index.html')).not.toContain('id="checkout-notice"');
+    expect(page(plain, 'index.html')).not.toContain('id="checkout-notice"');
   });
 
   it('lists starting a checkout under the sign-in limiter it counts against, on staging only', () => {
@@ -301,6 +325,79 @@ describe('a build without "whop" is the Paddle site, as before', () => {
       expect(files.length, name).toBeGreaterThan(40);
       for (const file of files) expect(readFileSync(join(outDir, file), 'utf8'), `${name}: ${file}`).not.toMatch(/whop/i);
     }
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* The owner's checklists (GO-LIVE-WHOP.md, scripts/setup-whop.md)      */
+/* ------------------------------------------------------------------ */
+
+describe("the owner's Whop checklists say what the site and the code need", () => {
+  const golive = read('GO-LIVE-WHOP.md');
+  const setup = read('scripts/setup-whop.md');
+  const row = (doc: string, start: string): string => {
+    const at = doc.indexOf(start);
+    expect(at, start).toBeGreaterThanOrEqual(0);
+    return doc.slice(at, doc.indexOf('\n', at));
+  };
+  const section = (doc: string, heading: RegExp): string => {
+    const start = doc.search(heading);
+    expect(start, String(heading)).toBeGreaterThanOrEqual(0);
+    const next = doc.slice(start + 1).search(/^## /m);
+    return next === -1 ? doc.slice(start) : doc.slice(start, start + 1 + next);
+  };
+
+  it('emailing account holders is a required step before the deploy, as Privacy section 11 promises for a new processor', () => {
+    const email = row(golive, '| Email account holders (required, before step 4) |');
+    expect(email).toContain('Privacy section 11 names "a new processor"');
+    expect(email).toContain('Terms section 12');
+    expect(email).toContain('before the step 4 deploy every account holder in production gets an email');
+    expect(email).toContain('may be skipped only if Ahmad decides in writing');
+    expect(golive.indexOf('| Email account holders')).toBeLessThan(golive.indexOf('## Switch on'));
+    expect(golive).not.toContain('Email account holders first (Terms section 12, Privacy section 11)? Ask Ahmad');
+  });
+
+  it('staging test memberships are cancelled, not only refunded, before the staging webhook goes', () => {
+    expect(section(setup, /^## 0\. /m)).toContain('**A refund does not stop a subscription.** Also cancel every membership a staging');
+    expect(row(golive, '| Staging |')).toContain('cancel the Pro membership in Whop at once (a refund does not stop a subscription)');
+    const step3 = row(golive, '| 3. Staging out of the live business |');
+    expect(step3).toMatch(/^\| 3\. Staging out of the live business \| First, in the live business, cancel every membership bought from staging/);
+    expect(step3.indexOf('cancel every membership')).toBeLessThan(step3.indexOf('delete the webhook'));
+  });
+
+  it('the switch back keeps the Whop legal text until no Whop membership is in force, and says how to count them', () => {
+    const back = golive.slice(golive.indexOf('- Switch back'), golive.indexOf('- A bad deploy'));
+    expect(back).toContain('**Stage A, stop selling:** only `CHECKOUT_ENABLED = "false"`');
+    expect(back).toContain("SELECT COUNT(*) AS n FROM users WHERE paddle_subscription_id LIKE 'mem_%'");
+    expect(back.indexOf('must answer 0')).toBeLessThan(back.indexOf('`whop` out of `SITE_FEATURES=`'));
+    expect(read('GO-LIVE-PAID.md')).toContain('After a switch back from Whop: only once no Whop membership is in force');
+  });
+
+  it('the tax row promises no more than the site does, and names the limits of both modes', () => {
+    const tax = row(golive, '| Whop: tax |');
+    expect(tax).toContain('Any sales tax or VAT that Whop calculates for your location is added at checkout');
+    expect(tax).toContain('The mode is necessary, not sufficient');
+    expect(tax).not.toMatch(UNCONDITIONAL_TAX);
+    expect(setup).toContain('Choosing a mode is necessary, not sufficient');
+    expect(setup).not.toMatch(UNCONDITIONAL_TAX);
+  });
+
+  it('the API key comes last on staging: the tax settings, the webhook secret and a test event first', () => {
+    const tax = setup.indexOf('## 2. Settings > Tax');
+    const secret = setup.indexOf('npx wrangler secret put WHOP_WEBHOOK_SECRET --env staging');
+    const test = setup.indexOf('## 4. Send a test event');
+    const key = setup.indexOf('npx wrangler secret put WHOP_API_KEY --env staging');
+    expect([tax, secret, test, key].every((at) => at > 0)).toBe(true);
+    expect(tax).toBeLessThan(secret);
+    expect(secret).toBeLessThan(test);
+    expect(test).toBeLessThan(key);
+  });
+
+  it('the API key has the permission that closes old checkout links, here and at go-live', () => {
+    expect(setup).toContain('| `checkout_configuration:delete` |');
+    expect(row(golive, '| 1. API key |')).toContain('`checkout_configuration:delete`');
+    // A failed period-end cancel is named where the owner looks, with what to do.
+    expect(golive).toContain('An `ok:replaced:cancel_failed:<mem_id>` row');
   });
 });
 
@@ -414,7 +511,7 @@ interface Helpers {
   portalLabel(user: unknown): string;
   whopBillingHint(user: unknown): string | null;
   whopUpgradeNotice(config: unknown): string;
-  whopReturnBaseline(snapshot: unknown, item: string | null, me: unknown): { item: string; plan: string | null; topup_remaining: number };
+  whopReturnBaseline(snapshot: unknown, item: string | null, me: unknown, options?: { validDays?: number; now?: number }): { item: string; plan: string | null; topup_remaining: number };
   whopCheckoutSettled(before: unknown, me: unknown): boolean;
   whopCheckoutReturn(search: string): unknown;
   WHOP_PAYMENTS_HINT: string;
@@ -543,9 +640,14 @@ describe('dashboard/helpers.js with Whop', () => {
     expect(billingActions(member('starter', 'paddle'), whopConfig)).toEqual([{ type: 'checkout', item: 'topup' }, { type: 'portal' }]);
     for (const user of [member('free', null), member('starter', 'whop'), member('pro', 'whop'), member('starter', 'paddle'), member('pro', 'paddle')]) {
       expect(billingActions(user, whopConfig).some((action) => action.type === 'change-plan'), user.plan).toBe(false);
-      // Closed (no `whop` block, no `paddle` block): nothing to buy, as with Paddle.
-      expect(billingActions(user, closedConfig), user.plan).toEqual([]);
+      // Closed (no `whop` block, no `paddle` block): nothing to buy, as with Paddle; an account with billing on
+      // Whop (or a Paddle subscription from before the switch) still gets to it, to cancel or change a card.
+      expect(billingActions(user, closedConfig), user.plan).toEqual(user.has_billing ? [{ type: 'portal' }] : []);
     }
+    // Checkout closed while switching back to Paddle (GO-LIVE-WHOP.md, stage A): a Whop member keeps the portal.
+    expect(billingActions(member('pro', 'whop', { has_billing: false }), closedConfig)).toEqual([{ type: 'portal' }]);
+    expect(billingActions(member('free', null), closedConfig)).toEqual([]);
+    expect(billingActions(member('pro', 'whop'), { ...closedConfig, billing: { provider: 'paddle', checkout_open: false } })).toEqual([]);
     // Paddle's rules are unchanged where there is no `whop` block (tests/node/dashboard.test.ts has the rest).
     expect(billingActions(member('starter', 'paddle'), paddleConfig)).toEqual([{ type: 'checkout', item: 'topup' }, { type: 'change-plan', plan: 'pro' }, { type: 'portal' }]);
   });
@@ -565,11 +667,11 @@ describe('dashboard/helpers.js with Whop', () => {
     const { whopBillingHint, whopUpgradeNotice, WHOP_PAYMENTS_HINT } = await load<Helpers>('dashboard/helpers.js');
     expect(whopBillingHint(member('pro', 'whop'))).toBe('To move to Starter, cancel Pro under Manage subscription; after it ends, choose Starter here.');
     for (const user of [member('free', null), member('starter', 'whop'), member('pro', 'paddle')]) expect(whopBillingHint(user), user.plan).toBeNull();
-    expect(whopUpgradeNotice(whopConfig)).toBe(
-      `Pro starts today at $${PLANS.pro.priceUsd} a month. Your Starter membership is set to end at the end of its current period and won't renew. The unused part of the Starter period isn't refunded automatically: ask us if you want it back.`,
-    );
+    // Says what we do and what happens if it does not hold, never the outcome as done (the cancel can fail, and
+    // is then retried daily, src/billing/whop.ts runWhopPendingCancels).
+    expect(whopUpgradeNotice(whopConfig)).toBe(UPGRADE_NOTICE);
     expect(PLANS.pro.priceUsd).toBe(29);
-    expect(WHOP_PAYMENTS_HINT).toBe('Payments are processed by Whop. Where sales tax or VAT applies, Whop adds it at checkout.');
+    expect(WHOP_PAYMENTS_HINT).toBe('Payments are processed by Whop. Any sales tax or VAT Whop calculates for your location is added at checkout.');
   });
 
   it('waits on the return page for what the checkout bought: the snapshot when it matches, else the item itself', async () => {
@@ -590,6 +692,31 @@ describe('dashboard/helpers.js with Whop', () => {
     expect(whopCheckoutSettled({ item: 'topup', plan: null, topup_remaining: 250 }, me('free', 250))).toBe(false);
     expect(whopCheckoutSettled({ item: 'topup', plan: null, topup_remaining: 250 }, me('free', 1250))).toBe(true);
     expect(whopCheckoutReturn('?checkout=whop&item=pro&status=success')).toEqual({ status: 'success', item: 'pro' });
+  });
+
+  it('without a snapshot, counts a top-up the webhook credited before the page opened as the one it waits for', async () => {
+    const { whopReturnBaseline, whopCheckoutSettled } = await load<Helpers>('dashboard/helpers.js');
+    const now = Date.parse('2026-11-29T12:00:00Z');
+    const days = TOPUP.validDays;
+    const boughtAt = (ms: number) => ({ id: `tu_${ms}`, images: 1000, remaining: 1000, expires_at: new Date(ms + days * 86_400_000).toISOString() });
+    const meWith = (topups: Array<ReturnType<typeof boughtAt>>) => ({ user: { plan: 'free' }, usage: { topup_remaining: topups.reduce((sum, topup) => sum + topup.remaining, 0) }, topups });
+
+    // The webhook won the race: the page opens with the new 1,000 images already there.
+    const raced = meWith([boughtAt(now - 20_000)]);
+    const before = whopReturnBaseline(null, 'topup', raced, { validDays: days, now });
+    expect(before).toEqual({ item: 'topup', plan: null, topup_remaining: 0 });
+    expect(whopCheckoutSettled(before, raced)).toBe(true);
+    // Only top-ups of the last few minutes count: an old balance is not reported as a new arrival.
+    const old = meWith([boughtAt(now - 3 * 86_400_000)]);
+    const waiting = whopReturnBaseline(null, 'topup', old, { validDays: days, now });
+    expect(waiting).toEqual({ item: 'topup', plan: null, topup_remaining: 1000 });
+    expect(whopCheckoutSettled(waiting, old)).toBe(false);
+    expect(whopCheckoutSettled(waiting, meWith([boughtAt(now - 3 * 86_400_000), boughtAt(now)]))).toBe(true);
+    // A plan, a snapshot, or no top-up validity known: unchanged.
+    expect(whopReturnBaseline(null, 'starter', raced, { validDays: days, now })).toEqual({ item: 'starter', plan: null, topup_remaining: 1000 });
+    expect(whopReturnBaseline(null, 'topup', raced, { now })).toEqual({ item: 'topup', plan: null, topup_remaining: 1000 });
+    const snapshot = { item: 'topup', plan: 'free', topup_remaining: 0 };
+    expect(whopReturnBaseline(snapshot, 'topup', raced, { validDays: days, now })).toBe(snapshot);
   });
 });
 
@@ -666,11 +793,14 @@ class FakeNode {
 const jsonResponse = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body, blob: async () => null, headers: { get: () => null } });
 
 /** A fake browser: document, location, sessionStorage and fetch, answering each request from `routes`. */
-function fakeBrowser(routes: Record<string, (init?: RequestInit) => unknown>, search = '') {
+function fakeBrowser(
+  routes: Record<string, (init?: RequestInit) => unknown>,
+  search = '',
+  { pathname = '/pricing', ids = ['#checkout-notice', '#coming-soon'] }: { pathname?: string; ids?: readonly string[] } = {},
+) {
   const body = new FakeNode('body');
-  const nodes: Record<string, FakeNode> = { '#checkout-notice': new FakeNode('p'), '#coming-soon': new FakeNode('p') };
-  nodes['#checkout-notice']!.hidden = true;
-  nodes['#coming-soon']!.hidden = true;
+  const nodes: Record<string, FakeNode> = Object.fromEntries(ids.map((id) => [id, new FakeNode('p')]));
+  for (const node of Object.values(nodes)) node.hidden = true;
   const buttons = ['starter', 'pro', 'topup'].map((item) => {
     const button = new FakeNode('a');
     button.setAttribute('data-checkout', item);
@@ -682,7 +812,13 @@ function fakeBrowser(routes: Record<string, (init?: RequestInit) => unknown>, se
     createElement: (tag: string) => new FakeNode(tag),
     querySelector: (selector: string) => nodes[selector] ?? null,
     querySelectorAll: (selector: string) => (selector === '[data-checkout]' ? buttons.filter((button) => button.hasAttribute('data-checkout')) : []),
-    addEventListener: () => undefined,
+    addEventListener: (type: string, listener: Listener) => body.addEventListener(type, listener),
+  };
+  // A click on a checkout button, as the document's listener sees it (event.target.closest finds the button).
+  for (const button of buttons) button.closest = () => (button.hasAttribute('data-checkout') ? button : null);
+  const click = (item: string): unknown[] => {
+    const button = buttons.find((entry) => entry.dataset.checkout === item)!;
+    return (body.listeners.get('click') ?? []).map((listener) => listener({ currentTarget: body, target: button, preventDefault() {} }));
   };
   const assign = vi.fn();
   const store = new Map<string, string>();
@@ -695,10 +831,16 @@ function fakeBrowser(routes: Record<string, (init?: RequestInit) => unknown>, se
     return route(init);
   });
   vi.stubGlobal('document', document);
-  vi.stubGlobal('location', { search, origin: 'https://linktocard.test', pathname: '/pricing', assign });
+  const location = { search, origin: 'https://linktocard.test', pathname, hash: '', assign };
+  const replaceState = vi.fn((_state: unknown, _title: string, url: string) => {
+    const next = new URL(url, location.origin);
+    Object.assign(location, { pathname: next.pathname, search: next.search, hash: next.hash });
+  });
+  vi.stubGlobal('location', location);
+  vi.stubGlobal('history', { replaceState });
   vi.stubGlobal('sessionStorage', sessionStorage);
   vi.stubGlobal('fetch', fetch);
-  return { body, nodes, buttons, assign, store, requests };
+  return { body, nodes, buttons, assign, store, requests, replaceState, location, click };
 }
 
 afterEach(() => {
@@ -707,7 +849,7 @@ afterEach(() => {
   vi.resetModules();
 });
 
-const meOf = (user: ReturnType<typeof member>, topups = 0) => ({ user, usage: { used: 0, limit: 100, remaining: 100, total_remaining: 100, topup_remaining: topups, period_start: '2026-11-01T00:00:00.000Z', period_end: '2026-12-01T00:00:00.000Z', watermark: user.plan === 'free' }, topups: [] });
+const meOf = (user: ReturnType<typeof member>, topups = 0) => ({ user, usage: { used: 0, limit: 100, remaining: 100, total_remaining: 100, topup_remaining: topups, period_start: '2026-11-01T00:00:00.000Z', period_end: '2026-12-01T00:00:00.000Z', watermark: user.plan === 'free' }, topups: [] as Array<{ id: string; images: number; remaining: number; expires_at: string }> });
 
 describe('pricing.js on a Whop deployment', () => {
   /** Imports a fresh pricing.js into the fake page, which runs its init(), and waits until `done` holds. */
@@ -733,6 +875,80 @@ describe('pricing.js on a Whop deployment', () => {
     // The buttons stay buttons: no "Coming soon" while Whop's checkout is open.
     expect(page.buttons.every((button) => button.hasAttribute('data-checkout'))).toBe(true);
     expect(page.nodes['#coming-soon']!.hidden).toBe(true);
+  });
+
+  it('drops ?checkout= before it starts, so Back from whop.com lands on a /pricing that starts nothing', async () => {
+    const free = member('free', null);
+    const searchAtCheckout: string[] = [];
+    let current: { location: { search: string } } | null = null;
+    const routes = {
+      'GET /api/config': () => jsonResponse(200, whopConfig),
+      'GET /api/me': () => jsonResponse(200, meOf(free, 0)),
+      'POST /api/billing/checkout': () => {
+        searchAtCheckout.push(current?.location.search ?? 'unknown');
+        return jsonResponse(200, { url: PURCHASE_URL, item: 'pro' });
+      },
+    };
+    const first = fakeBrowser(routes, '?checkout=pro');
+    current = first;
+    await runPricing(() => first.assign.mock.calls.length > 0);
+    expect(first.replaceState.mock.calls).toEqual([[null, '', '/pricing']]);
+    // The address was clean before the checkout was asked for, and the checkout was the one asked for.
+    expect(searchAtCheckout).toEqual(['']);
+    expect(first.requests.find(([url]) => url === '/api/billing/checkout')?.[1]).toMatchObject({ body: '{"item":"pro"}' });
+    expect(first.assign.mock.calls).toEqual([[PURCHASE_URL]]);
+    vi.unstubAllGlobals();
+    vi.resetModules();
+
+    // Back from Whop, the page loads again with what replaceState left: no new checkout, no navigation.
+    const back = fakeBrowser(routes, first.location.search);
+    await runPricing(() => back.requests.length > 0);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(back.requests.map(([url]) => url)).toEqual(['/api/config']);
+    expect(back.assign).not.toHaveBeenCalled();
+    expect(back.replaceState).not.toHaveBeenCalled();
+  });
+
+  it('the home page: a pricing card button starts the checkout there too (its notice is on the page)', async () => {
+    const homeIds = [...page(staging, 'index.html').matchAll(/\bid="([^"]+)"/g)].map((match) => `#${match[1]}`);
+    const free = member('free', null);
+    const home = fakeBrowser(
+      {
+        'GET /api/config': () => jsonResponse(200, whopConfig),
+        'GET /api/me': () => jsonResponse(200, meOf(free, 0)),
+        'POST /api/billing/checkout': () => jsonResponse(200, { url: PURCHASE_URL, item: 'starter' }),
+      },
+      '',
+      { pathname: '/', ids: homeIds },
+    );
+    await runPricing(() => home.requests.length > 0);
+    await Promise.all(home.click('starter'));
+    await vi.waitFor(() => expect(home.assign.mock.calls).toEqual([[PURCHASE_URL]]));
+    expect(home.requests.find(([url]) => url === '/api/billing/checkout')?.[1]).toMatchObject({ method: 'POST', body: '{"item":"starter"}' });
+    vi.unstubAllGlobals();
+    vi.resetModules();
+
+    // Signed out: the button sends the visitor to sign in, and a refusal is shown on the home page.
+    const signedOut = fakeBrowser({ 'GET /api/config': () => jsonResponse(200, whopConfig), 'GET /api/me': () => jsonResponse(401, { error: { code: 'unauthorized' } }) }, '', { pathname: '/', ids: homeIds });
+    await runPricing(() => signedOut.requests.length > 0);
+    await Promise.all(signedOut.click('pro'));
+    await vi.waitFor(() => expect(signedOut.assign.mock.calls).toEqual([['/login?next=/pricing%3Fcheckout%3Dpro']]));
+    vi.unstubAllGlobals();
+    vi.resetModules();
+
+    const refused = fakeBrowser(
+      {
+        'GET /api/config': () => jsonResponse(200, whopConfig),
+        'GET /api/me': () => jsonResponse(200, meOf(free, 0)),
+        'POST /api/billing/checkout': () => jsonResponse(409, { error: { code: 'conflict', message: 'You are already on the Pro plan.' } }),
+      },
+      '',
+      { pathname: '/', ids: homeIds },
+    );
+    await runPricing(() => refused.requests.length > 0);
+    await Promise.all(refused.click('topup'));
+    await vi.waitFor(() => expect(refused.nodes['#checkout-notice']?.hidden).toBe(false));
+    expect(refused.nodes['#checkout-notice']!.textContent).toBe('You are already on the Pro plan.');
   });
 
   it('shows the server\'s reason for a refusal, and the Coming soon state when checkout turns out to be closed', async () => {
@@ -823,7 +1039,7 @@ describe('dashboard/billing.js on a Whop deployment', () => {
     const card = planCard(ctxOf(meOf(member('starter', 'whop'))), { primary: true });
     expect(buttonsOf(card).map((node) => node.textContent)).toEqual(['Buy top-up', 'Upgrade to Pro', 'Manage subscription']);
     const hints = hintsOf(card);
-    expect(hints.some((hint) => hint.includes('Payments are processed by Whop. Where sales tax or VAT applies, Whop adds it at checkout.'))).toBe(true);
+    expect(hints.some((hint) => hint.includes('Payments are processed by Whop. Any sales tax or VAT Whop calculates for your location is added at checkout.'))).toBe(true);
     expect(hints.join(' ')).not.toContain('Paddle');
   });
 
@@ -854,9 +1070,7 @@ describe('dashboard/billing.js on a Whop deployment', () => {
     const answer = async (choice: 'confirm' | 'cancel'): Promise<void> => {
       const clicked = buttonsOf(card)[1]!.fire('click');
       const dialog = page.body.all().find((node) => node.tagName === 'DIALOG');
-      expect(dialog?.textContent).toContain(
-        "Upgrade to Pro?Pro starts today at $29 a month. Your Starter membership is set to end at the end of its current period and won't renew. The unused part of the Starter period isn't refunded automatically: ask us if you want it back.",
-      );
+      expect(dialog?.textContent).toContain(`Upgrade to Pro?${UPGRADE_NOTICE}`);
       dialog!.returnValue = choice;
       dialog!.fire('close');
       await Promise.all(clicked);
@@ -905,6 +1119,14 @@ describe('dashboard/billing.js on a Whop deployment', () => {
       expect(ctx.reload).not.toHaveBeenCalled();
       expect(node.className).toBe('alert alert-warn');
       expect(node.textContent).toBe('If you completed the payment, your account updates within a minute or two: reload this page. If nothing changes, email support@linktocard.test.');
+    });
+
+    it('no snapshot, and the top-up was credited before the page opened: says it arrived, not "reload"', async () => {
+      const credited = { ...meOf(member('free', 'whop'), 1000), topups: [{ id: 'tu_1', images: 1000, remaining: 1000, expires_at: new Date(Date.now() + TOPUP.validDays * 86_400_000).toISOString() }] };
+      const { ctx, node, settle } = await notice({ status: 'success', item: 'topup' }, credited, [credited]);
+      await settle();
+      expect(node.className).not.toBe('alert alert-warn');
+      expect((ctx.reload.mock.calls[0]?.[0] as { notice: FakeNode }).notice.textContent).toBe('Your top-up arrived: 1,000 top-up images are ready.');
     });
 
     it('a top-up that arrives: names the images now in reserve', async () => {

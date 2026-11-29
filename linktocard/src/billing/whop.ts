@@ -17,13 +17,14 @@
  * user_id, Money objects, ISO timestamps). Everything read from a payload goes
  * through the tolerant readers below, which accept both and trust no type.
  */
-import { first, normalizeEmail } from '../db/client';
+import { DAY_MS } from '../config';
+import { all, first, normalizeEmail, run } from '../db/client';
 import { base64Encode, hmacSha256, timingSafeEqual, toHex } from '../lib/crypto';
+import { sendEmail, type EmailContent } from '../lib/email';
 import { ApiError } from '../lib/errors';
-import { creditTopup, markTopupRefunded } from '../lib/quota';
+import { creditRefundedTopup, creditTopup, markTopupRefunded } from '../lib/quota';
 import type { Env, TopupRow, UserRow } from '../types';
 import {
-  adoptCustomer,
   billingProvider,
   findUser,
   grantPlan,
@@ -448,7 +449,11 @@ export async function verifiedCheckoutMetadata(
 ): Promise<VerifiedCheckoutMetadata | null> {
   const record = asRecord(metadata);
   if (!record || !env.SIGNING_MASTER_SECRET) return null;
-  const { ltc_user_id: userId, ltc_item: item, ltc_replaces: replaces, ltc_sig: sig } = record;
+  const { ltc_user_id: userId, ltc_item: item, ltc_sig: sig } = record;
+  // A purchase that replaces nothing is signed with ltc_replaces "". Should Whop drop that empty value
+  // on its way to the payment and the membership (its docs do not say it keeps it), a missing or null
+  // one reads as "": the signature still decides, so metadata signed with a membership id cannot lose it.
+  const replaces = record.ltc_replaces ?? '';
   if (typeof userId !== 'string' || userId === '' || typeof replaces !== 'string' || typeof sig !== 'string') return null;
   if (typeof item !== 'string' || !(WHOP_ITEMS as readonly string[]).includes(item)) return null;
   const variantId = whopPlanId(env, item as WhopItem);
@@ -506,7 +511,10 @@ const ENDED_STATUSES: readonly string[] = ['canceled', 'expired'];
  * scheduled cancellation has not taken effect yet. While it is, the webhook lets
  * another membership take its place only through a signed ltc_replaces naming it,
  * so the dashboard's checkout (src/routes/dashboard.ts) decides what an account may
- * buy from this same test: it never starts a purchase the webhook would ignore.
+ * buy from this same test: it never starts a purchase the webhook would ignore. That
+ * holds at the click; a link stays payable after it, so the account keeps only its
+ * newest plan link open (replaceOpenPlanCheckout) and a paid one is closed by its first
+ * payment (closePaidCheckoutLink): the double-checkout rule at applyMembership.
  */
 export function subscriptionInForce(user: Pick<UserRow, 'paddle_subscription_id' | 'subscription_status' | 'cancel_at'>, now: number): boolean {
   return (
@@ -517,14 +525,95 @@ export function subscriptionInForce(user: Pick<UserRow, 'paddle_subscription_id'
   );
 }
 
-/** How long the webhook waits for Whop to cancel a replaced membership; Whop wants an answer within 5 s. */
+/** How long the webhook waits for one Whop call (a cancel, a link deletion); Whop wants an answer within 5 s. */
 export const REPLACED_MEMBERSHIP_CANCEL_TIMEOUT_MS = 2_500;
+
+/* ------------------------------------------------------------------ */
+/* Notes kept between deliveries                                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * What the Whop integration must remember beyond one delivery or one click. There is deliberately
+ * no migration (README "Billing provider switch"), so these are rows of webhook_events whose
+ * event_id starts with "ltc:" (Whop's webhook-ids are msg_..., Paddle's event ids evt_...: neither
+ * can collide):
+ *
+ *   ltc:whop_refund:<pay_id>:<refund_id>  a succeeded refund of a top-up payment; result "<amount>",
+ *                                          prefixed "full:" when it completed a refund of the whole payment
+ *   ltc:whop_dispute:<pay_id>             a lost (or prevented) dispute of a top-up not credited yet
+ *   ltc:whop_cancel:<mem_id>              a replaced membership whose period-end cancel has not reached
+ *                                          Whop yet (runWhopPendingCancels retries it daily)
+ *   ltc:whop_checkout:<user id>           the account's newest Starter/Pro checkout configuration (ch_...)
+ *
+ * event_type is "ltc.<kind>", processed_at is set (a note is not an unfinished delivery), and user_id
+ * names the account where it is known, so the 90-day cleanup and account deletion remove notes like
+ * any other row. A note is read by its key, or by a key range on the primary key.
+ */
+const NOTE = { refund: 'whop_refund', dispute: 'whop_dispute', cancel: 'whop_cancel', checkout: 'whop_checkout' } as const;
+type NoteKind = (typeof NOTE)[keyof typeof NOTE];
+
+interface NoteRow {
+  event_id: string;
+  user_id: string | null;
+  result: string | null;
+}
+
+export const noteId = (kind: NoteKind, ...parts: string[]): string => `ltc:${kind}:${parts.join(':')}`;
+
+async function writeNote(db: D1Database, kind: NoteKind, id: string, value: string, userId: string | null, now: number): Promise<void> {
+  await run(
+    db,
+    `INSERT INTO webhook_events (event_id, event_type, received_at, processed_at, user_id, result)
+     VALUES (?1, ?2, ?3, ?3, ?4, ?5)
+     ON CONFLICT (event_id) DO UPDATE SET received_at = excluded.received_at, processed_at = excluded.processed_at,
+       user_id = COALESCE(excluded.user_id, webhook_events.user_id), result = excluded.result`,
+    id,
+    `ltc.${kind}`,
+    now,
+    userId,
+    value,
+  );
+}
+
+const readNote = (db: D1Database, id: string): Promise<NoteRow | null> =>
+  first<NoteRow>(db, 'SELECT event_id, user_id, result FROM webhook_events WHERE event_id = ?1', id);
+
+/** The notes whose key starts with `prefix` (which ends in ":"): a range on the primary key (";" follows ":"). */
+const notesUnder = (db: D1Database, prefix: string): Promise<NoteRow[]> =>
+  all<NoteRow>(db, 'SELECT event_id, user_id, result FROM webhook_events WHERE event_id > ?1 AND event_id < ?2 ORDER BY event_id', prefix, `${prefix.slice(0, -1)};`);
+
+/* ------------------------------------------------------------------ */
+/* Finding the account                                                 */
+/* ------------------------------------------------------------------ */
 
 interface ResolvedUser {
   user: BillingUser;
   /** How the account was found: only `metadata` may authorise a replacement. */
   via: 'metadata' | 'membership' | 'whop_user' | 'email';
   metadata: VerifiedCheckoutMetadata | null;
+}
+
+/**
+ * Stores the Whop user who paid (user_...) on the account, as its billing customer, only when it
+ * surely is the account's owner: the event's buyer email is the account's email (the dashboard's
+ * checkout prefills it). A checkout link can be opened by someone else (it is reusable, and the
+ * prefilled email can be changed), and a stored Whop user finds that user's later purchases without
+ * our metadata (resolveUser path 3): so a gift, a colleague paying, or a shared browser signed in to
+ * another Whop account never binds that person's Whop user to this account. The trade-off: an owner
+ * who types another email at checkout is not backfilled; a membership is still found by its id.
+ * Never replaces a stored id, and never takes one another account holds (adoptCustomerSql's rule).
+ */
+async function adoptWhopBuyer(db: D1Database, whopUserId: string | null, userId: string, buyerEmail: string | null): Promise<void> {
+  const email = normalizeEmail(buyerEmail);
+  if (!whopUserId || !email) return;
+  await run(
+    db,
+    `UPDATE users SET paddle_customer_id = ?1 WHERE id = ?2 AND email = ?3 AND paddle_customer_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM users AS other WHERE other.paddle_customer_id = ?1 AND other.id <> ?2)`,
+    whopUserId,
+    userId,
+    email,
+  );
 }
 
 /**
@@ -537,10 +626,17 @@ interface ResolvedUser {
  *      buyer's. Metadata that is ours but does not verify (another deployment's, or
  *      forged) rules this out. A match found this way never replaces a plan in force,
  *      because only path 1 can authorise a replacement.
- * The Whop user id is then stored on the account if it has no billing customer yet
- * and no other account holds it (adoptCustomer).
+ * With `adopt` (every event but payment.failed: a failed attempt proves nothing about who
+ * pays) the Whop user id is then stored on the account when adoptWhopBuyer allows it.
  */
-async function resolveUser(env: Env, db: D1Database, data: Json, membershipId: string | null, variantId: string | null): Promise<ResolvedUser | null> {
+async function resolveUser(
+  env: Env,
+  db: D1Database,
+  data: Json,
+  membershipId: string | null,
+  variantId: string | null,
+  options: { adopt: boolean } = { adopt: true },
+): Promise<ResolvedUser | null> {
   const metadata = await verifiedCheckoutMetadata(env, data.metadata, variantId);
   const whopUserId = whopUserIdOf(data);
   const paths: Array<[ResolvedUser['via'], UserKey, string | null]> = [
@@ -554,16 +650,32 @@ async function resolveUser(env: Env, db: D1Database, data: Json, membershipId: s
   for (const [via, column, value] of paths) {
     const user = await findUser(db, [[column, value]]);
     if (!user) continue;
-    await adoptCustomer(db, whopUserId, user.id);
+    if (options.adopt) await adoptWhopBuyer(db, whopUserId, user.id, buyerEmailOf(data));
     return { user, via, metadata };
   }
   return null;
 }
 
+/* ------------------------------------------------------------------ */
+/* Payments                                                            */
+/* ------------------------------------------------------------------ */
+
+/** A refund (or several adding up to the whole payment) or a lost dispute of this payment came before it. */
+async function stoppedBeforeCredit(db: D1Database, paymentId: string, total: number | null): Promise<boolean> {
+  if (await readNote(db, noteId(NOTE.dispute, paymentId))) return true;
+  const refunds = await notesUnder(db, `${noteId(NOTE.refund, paymentId)}:`);
+  if (refunds.some((note) => note.result?.startsWith('full:'))) return true;
+  const refunded = refunds.reduce((sum, note) => sum + (readWhopMoney(note.result?.replace(/^full:/, '')) ?? 0), 0);
+  return total !== null && refunds.length > 0 && refunded >= total - 0.005;
+}
+
 /**
  * payment.succeeded. A top-up is credited here, and only here, with the payment id as
- * its idempotency key, on every plan (top-ups need no subscription). A plan payment
- * changes nothing: memberships drive the plan, but the delivery still records the account.
+ * its idempotency key, on every plan (top-ups need no subscription). Whop does not deliver
+ * in order, so a refund or a lost dispute of this payment may have come first: the top-up is
+ * then recorded already stopped (refunded_at set), never usable. A plan payment changes
+ * nothing (memberships drive the plan) but records the account, and the first payment of a
+ * subscription bought through our checkout closes its link (closePaidCheckoutLink).
  */
 async function applyPaymentSucceeded(env: Env, db: D1Database, data: Json, now: number): Promise<ApplyResult> {
   const variantId = readWhopVariantId(data);
@@ -576,29 +688,64 @@ async function applyPaymentSucceeded(env: Env, db: D1Database, data: Json, now: 
   const resolved = await resolveUser(env, db, data, paymentMembershipIdOf(data), variantId);
   if (!resolved) return { result: 'ignored:no_user' };
   const userId = resolved.user.id;
-  if (!topupPaymentId) return { result: 'ok:subscription_payment', userId };
+  if (!topupPaymentId) return { result: await closePaidCheckoutLink(env, data, resolved), userId };
 
-  const images = topupUnits(data, variantId) * TOPUP.images;
-  const credited = await creditTopup(db, { userId, transactionId: topupPaymentId, images, now });
-  return { result: credited ? 'ok' : 'ignored:already_credited', userId };
+  const credit = { userId, transactionId: topupPaymentId, images: topupUnits(data, variantId) * TOPUP.images, now };
+  if (await stoppedBeforeCredit(db, topupPaymentId, readWhopMoney(data.total))) {
+    return { result: (await creditRefundedTopup(db, credit)) ? 'ignored:refunded_before_credit' : 'ignored:already_credited', userId };
+  }
+  return { result: (await creditTopup(db, credit)) ? 'ok' : 'ignored:already_credited', userId };
+}
+
+/**
+ * The first payment of a Starter or Pro membership bought through our checkout (our verified
+ * metadata, so the configuration is one the dashboard created, never a link the owner made in
+ * Whop) deletes that checkout configuration, so a paid link cannot be paid a second time: a second
+ * membership next to the first would be ignored as another subscription once the money is taken.
+ * Renewals (billing_reason subscription_cycle) are left alone. Best effort, never fails the delivery.
+ */
+async function closePaidCheckoutLink(env: Env, data: Json, resolved: ResolvedUser): Promise<string> {
+  const configurationId = asString(data.checkout_configuration_id);
+  if (!configurationId?.startsWith('ch_') || resolved.via !== 'metadata' || data.billing_reason === 'subscription_cycle') return 'ok:subscription_payment';
+  try {
+    await deleteWhopCheckoutConfiguration(env, configurationId, REPLACED_MEMBERSHIP_CANCEL_TIMEOUT_MS);
+    return 'ok:subscription_payment';
+  } catch (error) {
+    console.error(`whop: the paid checkout link ${configurationId} could not be deleted, so it can be paid again; delete it in the Whop dashboard: ${describeError(error)}`);
+    return 'ok:subscription_payment:link_kept';
+  }
 }
 
 /** payment.failed changes nothing: a failed renewal reaches the plan as a past_due membership, and Whop retries. */
 async function applyPaymentFailed(env: Env, db: D1Database, data: Json): Promise<ApplyResult> {
-  const resolved = await resolveUser(env, db, data, paymentMembershipIdOf(data), readWhopVariantId(data));
+  // No adoption: whoever tried and failed to pay has not shown that the account is theirs.
+  const resolved = await resolveUser(env, db, data, paymentMembershipIdOf(data), readWhopVariantId(data), { adopt: false });
   return resolved ? { result: 'ok:payment_failed', userId: resolved.user.id } : { result: 'ignored:no_user' };
 }
 
-/** Asks Whop to end a replaced membership with its paid period (never at once). Never fails the delivery. */
-async function cancelReplacedMembership(env: Env, membershipId: string): Promise<string> {
+const describeError = (error: unknown): string =>
+  error instanceof ApiError ? `${error.message} ${JSON.stringify(error.details ?? {})}` : String(error);
+
+/* ------------------------------------------------------------------ */
+/* Memberships                                                         */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Asks Whop to end a replaced membership with its paid period (never at once). Never fails the
+ * delivery. On a failure the membership is noted (ltc:whop_cancel:<mem_id>) and the result names
+ * it: runWhopPendingCancels retries it from the daily cron and emails the owner while it still fails.
+ */
+async function cancelReplacedMembership(env: Env, db: D1Database, userId: string, membershipId: string, now: number): Promise<string> {
   if (!membershipId.startsWith('mem_')) return 'ok:replaced:old_not_whop';
   try {
     await cancelWhopMembershipAtPeriodEnd(env, membershipId, REPLACED_MEMBERSHIP_CANCEL_TIMEOUT_MS);
     return 'ok:replaced';
   } catch (error) {
-    const reason = error instanceof ApiError ? `${error.message} ${JSON.stringify(error.details ?? {})}` : String(error);
-    console.error(`whop: the replaced membership ${membershipId} could not be set to cancel at period end; cancel it in the Whop dashboard: ${reason}`);
-    return 'ok:replaced:cancel_failed';
+    console.error(`whop: the replaced membership ${membershipId} could not be set to cancel at period end; the daily retry tries again: ${describeError(error)}`);
+    await writeNote(db, NOTE.cancel, noteId(NOTE.cancel, membershipId), 'pending', userId, now).catch((noteError: unknown) =>
+      console.error(`whop: the pending cancel of ${membershipId} could not be noted; cancel it in the Whop dashboard: ${String(noteError)}`),
+    );
+    return `ok:replaced:cancel_failed:${membershipId}`;
   }
 }
 
@@ -606,6 +753,17 @@ async function cancelReplacedMembership(env: Env, membershipId: string): Promise
  * One handler for every membership event: state is driven by `data.status`, not by
  * the event name. Memberships of the top-up are one-time purchases (status
  * `completed`) and never touch the plan.
+ *
+ * Which membership an account's plan follows (the double-checkout rule):
+ *   - the membership it holds, while that is in force, whatever else is paid;
+ *   - a higher plan replaces it (Starter to Pro) only when the account owner started that
+ *     purchase from the dashboard to replace exactly it (signed ltc_replaces naming it); the
+ *     replaced membership is then set to end with its paid period;
+ *   - a second membership of the same plan, or a lower plan while a higher one is in force, is
+ *     ignored (other_subscription) and must be refunded by hand; the dashboard keeps it from
+ *     happening: one open plan checkout link per account (a new one deletes the one before), and a
+ *     paid link is deleted by its first payment (closePaidCheckoutLink, replaceOpenPlanCheckout);
+ *   - a late event of a membership the account has since replaced never brings it back.
  */
 async function applyMembership(env: Env, db: D1Database, event: WhopEvent, now: number): Promise<ApplyResult> {
   const { data } = event;
@@ -630,9 +788,14 @@ async function applyMembership(env: Env, db: D1Database, event: WhopEvent, now: 
   if (user.subscription_event_at !== null && orderTime < user.subscription_event_at) return ignored('stale');
 
   const isCurrent = user.paddle_subscription_id === membershipId;
+  // The older status `canceling` (an active membership set to end with its period) is stored as
+  // `active` with cancel_at, the way the current shape reports a period-end cancel, so every
+  // in-force test agrees on it: Paddle's webhook and the dashboard know only active, trialing and
+  // past_due, and would otherwise count such a member as having nothing in force.
+  const storedStatus = status === 'canceling' ? 'active' : status;
   // customerId null: the Whop user id was already stored by resolveUser when the account had
   // none, and a billing customer the account already holds (a Paddle one, say) is kept.
-  const mirrored: MirroredSubscription = { customerId: null, subscriptionId: membershipId, status, priceId: variantId, occurredAt: orderTime };
+  const mirrored: MirroredSubscription = { customerId: null, subscriptionId: membershipId, status: storedStatus, priceId: variantId, occurredAt: orderTime };
 
   if (ENDED_STATUSES.includes(status)) {
     // The end of an old membership must not take the plan away from an account on a newer one.
@@ -665,8 +828,12 @@ async function applyMembership(env: Env, db: D1Database, event: WhopEvent, now: 
     cancelAt,
   );
   if (!granted) return ignored('stale');
-  return replaced === null ? ok() : ok(await cancelReplacedMembership(env, replaced));
+  return replaced === null ? ok() : ok(await cancelReplacedMembership(env, db, user.id, replaced, now));
 }
+
+/* ------------------------------------------------------------------ */
+/* Refunds and disputes                                                */
+/* ------------------------------------------------------------------ */
 
 /** The top-up bought by a payment, if that payment bought one. */
 function topupOfPayment(db: D1Database, paymentId: string | null): Promise<Pick<TopupRow, 'user_id'> | null> {
@@ -674,44 +841,69 @@ function topupOfPayment(db: D1Database, paymentId: string | null): Promise<Pick<
   return first<Pick<TopupRow, 'user_id'>>(db, 'SELECT user_id FROM topups WHERE paddle_transaction_id = ?1', paymentId);
 }
 
+/** What the other succeeded refunds noted for a payment add up to (major units). */
+async function refundedEarlier(db: D1Database, paymentId: string, refundNote: string): Promise<number> {
+  const notes = await notesUnder(db, `${noteId(NOTE.refund, paymentId)}:`);
+  return notes.filter((note) => note.event_id !== refundNote).reduce((sum, note) => sum + (readWhopMoney(note.result?.replace(/^full:/, '')) ?? 0), 0);
+}
+
 /**
- * refund.created / refund.updated (always the legacy refund shape). Only a succeeded
- * refund of the whole top-up payment stops the top-up; a partial one leaves it alone,
- * since the customer still paid for the images. Whop can refund on its own (dispute
- * alerts, fraud), so a refund may arrive without anyone here asking for it. Plan
- * refunds reach the plan as membership events.
+ * refund.created / refund.updated (always the legacy refund shape). Only succeeded refunds
+ * that add up to the whole top-up payment stop the top-up: one full refund, or several partial
+ * ones (Whop allows refunding a payment several times up to its full amount), each refund counted
+ * once by its id however many events report it. Less than the whole leaves the top-up alone,
+ * since the customer still paid for the images. Whop can refund on its own (dispute alerts,
+ * fraud), so a refund may arrive without anyone here asking for it, and, Whop not delivering in
+ * order, before the payment.succeeded of a top-up: that refund is recognised by the plan of the
+ * payment it carries and noted, so the top-up is credited already stopped (applyPaymentSucceeded).
+ * Plan refunds reach the plan as membership events.
  */
-async function applyRefund(db: D1Database, data: Json, now: number): Promise<ApplyResult> {
+async function applyRefund(env: Env, db: D1Database, data: Json, now: number): Promise<ApplyResult> {
   if (data.status !== 'succeeded') return { result: `ignored:refund_${statusSlug(data.status)}` };
   const payment = asRecord(data.payment);
   const paymentId = asString(payment?.id) ?? asString(data.payment_id);
+  if (!paymentId) return { result: 'ignored:not_topup' };
   const topup = await topupOfPayment(db, paymentId);
-  if (!paymentId || !topup) return { result: 'ignored:not_topup' };
-  const userId = topup.user_id;
+  // Without a payment object a refund can neither be told a top-up's nor be sized.
+  if (!topup && whopItemForPlanId(env, variantOf(payment)) !== 'topup') return { result: 'ignored:not_topup' };
+  const userId = topup?.user_id;
 
   const amount = readWhopMoney(data.amount);
   const total = readWhopMoney(payment?.total);
   if (amount === null || total === null) return { result: 'ignored:refund_amount_unknown', userId };
-  if (amount < total - 0.005) return { result: 'ignored:partial_refund', userId };
+  const refundNote = noteId(NOTE.refund, paymentId, asString(data.id) ?? 'unknown');
+  const whole = amount + (await refundedEarlier(db, paymentId, refundNote)) >= total - 0.005;
+  await writeNote(db, NOTE.refund, refundNote, `${whole ? 'full:' : ''}${amount}`, userId ?? null, now);
+  if (!topup) return { result: whole ? 'ok:refunded_before_credit' : 'ignored:partial_refund' };
+  if (!whole) return { result: 'ignored:partial_refund', userId };
   const refunded = await markTopupRefunded(db, paymentId, now);
   return { result: refunded ? 'ok' : 'ignored:already_refunded', userId };
 }
 
-/** dispute.created / dispute.updated: a lost dispute (or a prevented one, which settles like lost) stops the top-up. */
-async function applyDispute(db: D1Database, data: Json, now: number): Promise<ApplyResult> {
+/**
+ * dispute.created / dispute.updated: a lost dispute (or a prevented one, which settles like
+ * lost) stops the top-up; one that arrives before the top-up's payment.succeeded (a top-up by
+ * its variant) is noted, so the top-up is credited already stopped.
+ */
+async function applyDispute(env: Env, db: D1Database, data: Json, now: number): Promise<ApplyResult> {
   if (data.status !== 'lost' && data.status !== 'prevented') return { result: `ignored:dispute_${statusSlug(data.status)}` };
   const paymentId = asString(asRecord(data.payment)?.id) ?? asString(data.payment_id);
+  if (!paymentId) return { result: 'ignored:not_topup' };
   const topup = await topupOfPayment(db, paymentId);
-  if (!paymentId || !topup) return { result: 'ignored:not_topup' };
+  if (!topup) {
+    if (whopItemForPlanId(env, readWhopVariantId(data)) !== 'topup') return { result: 'ignored:not_topup' };
+    await writeNote(db, NOTE.dispute, noteId(NOTE.dispute, paymentId), statusSlug(data.status), null, now);
+    return { result: 'ok:disputed_before_credit' };
+  }
   const refunded = await markTopupRefunded(db, paymentId, now);
   return { result: refunded ? 'ok' : 'ignored:already_refunded', userId: topup.user_id };
 }
 
 /**
  * Applies one verified webhook event. Safe to call again for the same event:
- * membership writes are plain mirrors under the ordering guard and top-ups are
- * unique per payment. Events of another Whop business (when WHOP_COMPANY_ID is
- * set) are ignored whatever their type.
+ * membership writes are plain mirrors under the ordering guard, top-ups are
+ * unique per payment, and notes are keyed. Events of another Whop business (when
+ * WHOP_COMPANY_ID is set) are ignored whatever their type.
  */
 export async function applyWhopEvent(env: Env, db: D1Database, event: WhopEvent, now: number): Promise<ApplyResult> {
   const companyId = nonEmpty(env.WHOP_COMPANY_ID);
@@ -719,9 +911,128 @@ export async function applyWhopEvent(env: Env, db: D1Database, event: WhopEvent,
   if (event.type === PAYMENT_SUCCEEDED) return applyPaymentSucceeded(env, db, event.data, now);
   if (event.type === PAYMENT_FAILED) return applyPaymentFailed(env, db, event.data);
   if (MEMBERSHIP_EVENTS.includes(event.type)) return applyMembership(env, db, event, now);
-  if (REFUND_EVENTS.includes(event.type)) return applyRefund(db, event.data, now);
-  if (DISPUTE_EVENTS.includes(event.type)) return applyDispute(db, event.data, now);
+  if (REFUND_EVENTS.includes(event.type)) return applyRefund(env, db, event.data, now);
+  if (DISPUTE_EVENTS.includes(event.type)) return applyDispute(env, db, event.data, now);
   return { result: 'ignored:unhandled' };
+}
+
+/* ------------------------------------------------------------------ */
+/* Open checkout links                                                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Keeps at most one open Starter/Pro checkout link per account. A checkout configuration is
+ * reusable and stays payable until it is deleted, and the dashboard decides what an account may
+ * buy at the moment of the click: an abandoned link paid days later, while another plan is in
+ * force, would take the money for a membership the webhook ignores. So each new plan link
+ * (`configurationId`, already created) is noted for the account, and the one noted before it is
+ * deleted. Top-up links are not tracked: paying one twice credits twice. Best effort: a failure
+ * is logged and never fails the checkout.
+ */
+export async function replaceOpenPlanCheckout(env: Env, db: D1Database, userId: string, configurationId: string, now: number): Promise<void> {
+  const id = noteId(NOTE.checkout, userId);
+  try {
+    const previous = (await readNote(db, id))?.result ?? null;
+    await writeNote(db, NOTE.checkout, id, configurationId, userId, now);
+    if (previous && previous !== configurationId && previous.startsWith('ch_')) {
+      await deleteWhopCheckoutConfiguration(env, previous, REPLACED_MEMBERSHIP_CANCEL_TIMEOUT_MS);
+    }
+  } catch (error) {
+    console.error(`whop: the previous checkout link of ${userId} could not be closed, so it stays payable: ${describeError(error)}`);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Pending cancels (daily cron)                                        */
+/* ------------------------------------------------------------------ */
+
+/** Statuses in which a membership keeps renewing unless it is set to cancel at period end. */
+const RENEWING_STATUSES: readonly string[] = ['active', 'trialing', 'past_due'];
+/** Memberships retried per cron run, each with at most two Whop calls. */
+export const WHOP_PENDING_CANCELS_PER_RUN = 25;
+const PENDING_CANCEL_TIMEOUT_MS = 10_000;
+export const WHOP_CANCEL_ALARM_SUBJECT = 'Link To Card: a replaced Whop membership is still renewing';
+
+export interface WhopPendingCancelReport {
+  /** Pending cancels looked at in this run. */
+  checked: number;
+  /** Set to end with their period now, or found ended or already set to end. */
+  settled: number;
+  /** Still pending after this run. */
+  failed: string[];
+  /** Whether the owner was emailed about them in this run. */
+  alerted: boolean;
+}
+
+const escapeEmailHtml = (value: string): string => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export function pendingCancelAlarmEmail(pending: ReadonlyArray<{ membershipId: string; userId: string | null }>, environment: string): EmailContent {
+  const paragraphs = [
+    `On ${environment || 'this deployment'}, ${pending.length === 1 ? 'a Whop membership that an upgrade replaced is' : `${pending.length} Whop memberships that upgrades replaced are`} still set to renew: the Worker could not set ${pending.length === 1 ? 'it' : 'them'} to cancel at the end of the paid period, at the upgrade or in the daily retry.`,
+    ...pending.map(({ membershipId, userId }) => `${membershipId} (account ${userId ?? 'unknown'})`),
+    "In the Whop dashboard, set each one to cancel at the end of its period (never at once), and refund any renewal it charged after the upgrade. The account's dashboard told the buyer it would not renew. The daily retry keeps trying, and this email is sent at most once per UTC day while any is still pending.",
+  ];
+  return {
+    subject: WHOP_CANCEL_ALARM_SUBJECT,
+    text: `${paragraphs.join('\n\n')}\n`,
+    html:
+      '<!doctype html><html lang="en"><head><meta charset="utf-8"></head><body style="font-family:sans-serif;font-size:15px;line-height:1.5;color:#111827">' +
+      paragraphs.map((paragraph) => `<p>${escapeEmailHtml(paragraph)}</p>`).join('') +
+      '</body></html>',
+  };
+}
+
+/**
+ * Daily (src/index.ts scheduled): retries the period-end cancel of every replaced membership whose
+ * cancel failed at the upgrade (ltc:whop_cancel notes). For each: a membership the account still
+ * holds is never cancelled (the note is dropped); otherwise Whop is asked for its state, and one
+ * that still renews (active, trialing or past_due without cancel_at_period_end) is set to cancel at
+ * period end (never at once). A settled one loses its note, and the delivery that failed it is
+ * re-labelled ok:replaced:cancel_retried:<mem_id>. While any is still pending the owner is emailed,
+ * at most once per UTC day. Null, without touching the database, while no WHOP_API_KEY is set
+ * (there is nothing to retry with: production while it sells through Paddle).
+ */
+export async function runWhopPendingCancels(env: Env, now: number): Promise<WhopPendingCancelReport | null> {
+  if (!nonEmpty(env.WHOP_API_KEY)) return null;
+  const prefix = `ltc:${NOTE.cancel}:`;
+  const notes = (await notesUnder(env.DB, prefix)).slice(0, WHOP_PENDING_CANCELS_PER_RUN);
+  const report: WhopPendingCancelReport = { checked: notes.length, settled: 0, failed: [], alerted: false };
+  const stillPending: Array<{ membershipId: string; userId: string | null }> = [];
+  for (const note of notes) {
+    const membershipId = note.event_id.slice(prefix.length);
+    try {
+      const holder = note.user_id ? await first<{ paddle_subscription_id: string | null }>(env.DB, 'SELECT paddle_subscription_id FROM users WHERE id = ?1', note.user_id) : null;
+      if (holder?.paddle_subscription_id !== membershipId) {
+        const membership = await retrieveWhopMembership(env, membershipId, PENDING_CANCEL_TIMEOUT_MS);
+        if (membership.status !== null && RENEWING_STATUSES.includes(membership.status) && !membership.cancelAtPeriodEnd) {
+          await cancelWhopMembershipAtPeriodEnd(env, membershipId, PENDING_CANCEL_TIMEOUT_MS);
+        }
+        await run(env.DB, 'UPDATE webhook_events SET result = ?1 WHERE result = ?2', `ok:replaced:cancel_retried:${membershipId}`, `ok:replaced:cancel_failed:${membershipId}`);
+      } else {
+        console.error(`whop: ${membershipId} is the membership its account holds now, so it is not cancelled; its pending cancel is dropped`);
+      }
+      await run(env.DB, 'DELETE FROM webhook_events WHERE event_id = ?1', note.event_id);
+      report.settled++;
+    } catch (error) {
+      console.error(`whop: the pending cancel of ${membershipId} failed again; cancel it at period end in the Whop dashboard: ${describeError(error)}`);
+      report.failed.push(membershipId);
+      stillPending.push({ membershipId, userId: note.user_id });
+    }
+  }
+  if (stillPending.length === 0) return report;
+
+  const day = Math.floor(now / DAY_MS);
+  const bucket = `whop-cancel-alarm:${day}`;
+  const claimed = await run(env.DB, 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, 1, ?2) ON CONFLICT (bucket) DO NOTHING', bucket, (day + 2) * DAY_MS);
+  if (claimed !== 1) return report;
+  const environment = env.ENVIRONMENT || 'unknown';
+  const sent = await sendEmail(env, { to: env.SUPPORT_EMAIL, ...pendingCancelAlarmEmail(stillPending, environment), idempotencyKey: `whop-cancel-${environment}-${day}` });
+  if (!sent.ok) {
+    console.error(`whop: the pending-cancel email was not sent: ${sent.error}`);
+    await run(env.DB, 'DELETE FROM tool_usage WHERE bucket = ?1', bucket);
+    return report;
+  }
+  return { ...report, alerted: true };
 }
 
 /* ------------------------------------------------------------------ */
@@ -752,10 +1063,10 @@ const REQUEST_FAILED = 'The billing provider could not complete the request. Try
  */
 async function whopRequest(
   env: Env,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'DELETE',
   path: string,
   body: Json | null,
-  options: { timeoutMs: number; message: string },
+  options: { timeoutMs: number; message: string; anyBody?: boolean },
 ): Promise<{ status: number; data: Json }> {
   const apiKey = nonEmpty(env.WHOP_API_KEY);
   if (!apiKey) throw new ApiError('not_configured', 'Billing is not configured yet.');
@@ -776,9 +1087,10 @@ async function whopRequest(
   } catch {
     throw failed({ whop_status: null, reason: 'unreachable' });
   }
-  if (!response.ok) {
+  if (!response.ok || options.anyBody) {
     // Drain the body so the connection is released; its content is not used.
     await response.body?.cancel().catch(() => undefined);
+    if (response.ok) return { status: response.status, data: {} };
     throw failed({ whop_status: response.status });
   }
   let payload: Json | null;
@@ -854,6 +1166,22 @@ export async function retrieveWhopMembership(env: Env, membershipId: string, tim
     cancelAtPeriodEnd: data.cancel_at_period_end === true,
     manageUrl: whopPageUrl(env, data.manage_url)?.href ?? null,
   };
+}
+
+/**
+ * Deletes a checkout configuration (DELETE /checkout_configurations/{id}), so that its checkout
+ * link can no longer be paid ("Deletes a checkout configuration so its checkout URL can no longer
+ * be used", Whop SDK 2.8.1; the permission is checkout_configuration:delete in that SDK's list).
+ * A 404 means it is gone already and counts as done; any 2xx is done whatever its body. Other
+ * errors as whopRequest.
+ */
+export async function deleteWhopCheckoutConfiguration(env: Env, configurationId: string, timeoutMs: number): Promise<void> {
+  try {
+    await whopRequest(env, 'DELETE', `/checkout_configurations/${encodeURIComponent(configurationId)}`, null, { timeoutMs, message: REQUEST_FAILED, anyBody: true });
+  } catch (error) {
+    if (error instanceof ApiError && asRecord(error.details)?.whop_status === 404) return;
+    throw error;
+  }
 }
 
 /**
