@@ -6,12 +6,31 @@
  * Auth is the session cookie. Every write requires a same-origin JSON request
  * (requireSameOrigin), which is the CSRF defence. Guards are attached per
  * route so an unknown /api path is a plain 404.
+ *
+ * Billing goes through the provider BILLING_PROVIDER selects for new checkouts
+ * (Paddle's overlay in the browser, or a Whop checkout this API creates), while
+ * an account's existing subscription is always served by the provider its stored
+ * id belongs to (mem_ / user_ are Whop, sub_ / ctm_ are Paddle), so subscribers
+ * of the other provider keep working after a switch.
  */
 import { Hono, type Context } from 'hono';
 import { createApiKey, listApiKeys, revokeApiKey, type ApiKeySummary } from '../auth/api-keys';
 import { requireSameOrigin, requireSession, requireSessionAllowSuspended } from '../auth/middleware';
+import { billingProvider, billingProviderOf } from '../billing/entitlements';
+import { checkoutOpen } from '../billing/offers';
 import { changeSubscriptionPlan, createPortalSession, paddleClientConfig, upgradeAddsImages, type PaidPlanId } from '../billing/paddle';
 import { PLANS, PLAN_ORDER, TOPUP, getPlan } from '../billing/plans';
+import {
+  WHOP_CHECKOUT_FAILED,
+  WHOP_ITEMS,
+  createWhopCheckoutConfiguration,
+  retrieveWhopMembership,
+  signWhopCheckoutMetadata,
+  subscriptionInForce,
+  whopCheckoutConfig,
+  whopCheckoutUrl,
+  whopOrdersUrl,
+} from '../billing/whop';
 import { BATCH, FORMATS, FORMAT_TO_EXTENSION, LIMITS, PDF, SIZES } from '../config';
 import { all, first, normalizeEmail, run } from '../db/client';
 import { randomId } from '../lib/crypto';
@@ -48,13 +67,20 @@ const fontLimits = (plan: { fonts: { maxFiles: number; maxBytesPerFile: number }
 });
 
 dashboardRouter.get('/config', (c) => {
+  // Each is null unless this deployment sells through that provider and its checkout is open.
   const paddle = paddleClientConfig(c.env);
+  const whop = whopCheckoutConfig(c.env);
   c.header('Cache-Control', 'public, max-age=300');
   return c.json({
     app_url: c.env.APP_URL,
     support_email: c.env.SUPPORT_EMAIL,
     environment: c.env.ENVIRONMENT,
     paddle: paddle ? { environment: paddle.environment, client_token: paddle.clientToken, prices: paddle.prices } : null,
+    // Who sells here (BILLING_PROVIDER) and whether checkout is open now (src/billing/offers.ts).
+    billing: { provider: billingProvider(c.env), checkout_open: checkoutOpen(c.env) },
+    // The browser gets neither the API key nor the plan ids: POST /api/billing/checkout creates
+    // every Whop checkout on the server, and the page only opens the link it answers.
+    whop: whop ? { environment: whop.environment } : null,
     plans: PLAN_ORDER.map((id) => {
       const plan = PLANS[id];
       return {
@@ -129,6 +155,9 @@ dashboardRouter.get('/me', requireSessionAllowSuspended, async (c) => {
   const user = c.var.user;
   const now = Date.now();
   const plan = getPlan(user.plan);
+  // The provider of the account's billing, told by the prefix of the subscription it holds,
+  // else of its billing customer (a top-up buyer); null before any purchase.
+  const provider = billingProviderOf(user.paddle_subscription_id) ?? billingProviderOf(user.paddle_customer_id);
   const topups = await all<Pick<TopupRow, 'id' | 'images' | 'remaining' | 'expires_at'>>(
     c.env.DB,
     `SELECT id, images, remaining, expires_at FROM topups
@@ -146,8 +175,9 @@ dashboardRouter.get('/me', requireSessionAllowSuspended, async (c) => {
       subscription:
         user.subscription_status === null
           ? null
-          : { status: user.subscription_status, period_end: isoOrNull(user.period_end), cancel_at: isoOrNull(user.cancel_at) },
+          : { status: user.subscription_status, period_end: isoOrNull(user.period_end), cancel_at: isoOrNull(user.cancel_at), provider },
       has_billing: user.paddle_customer_id !== null,
+      billing_provider: provider,
     },
     // usage.pdf: PDFs charged this period and the images they counted as. They are already counted
     // in usage.used, or in a top-up when the block did not fit in the allowance (src/lib/quota.ts).
@@ -376,8 +406,142 @@ dashboardRouter.post('/sign', requireSameOrigin, requireSession, async (c) => {
 const hasActiveSubscription = (user: UserRow): boolean =>
   user.paddle_subscription_id !== null && user.subscription_status !== null && ACTIVE_SUBSCRIPTION_STATUSES.includes(user.subscription_status);
 
+/** A Whop membership (mem_...) in users.paddle_subscription_id; the columns are provider-neutral. */
+const isWhopMembership = (id: string | null): id is string => id !== null && id.startsWith('mem_');
+/** The Whop user who paid (user_...) in users.paddle_customer_id: set by any Whop purchase, a top-up included. */
+const isWhopBuyer = (id: string | null): boolean => id !== null && id.startsWith('user_');
+
+const noSubscriptionToChange = (): ApiError =>
+  new ApiError('conflict', 'You have no active subscription to change. Subscribe through the checkout on the pricing page.', {
+    details: { action: 'checkout' },
+  });
+
+/**
+ * Pro to Starter on Whop. Whop cannot move a membership to another plan, so Pro is
+ * cancelled (it stays active to the end of its paid period) and Starter is bought
+ * after that. The day named is the scheduled cancellation, else the period end.
+ */
+function whopDowngradeConflict(user: UserRow): ApiError {
+  const endsAt = user.cancel_at ?? user.period_end;
+  return new ApiError(
+    'conflict',
+    endsAt === null
+      ? 'To move to Starter, cancel Pro under Manage subscription; after it ends, choose Starter here.'
+      : `To move to Starter, cancel Pro under Manage subscription. Pro stays active until ${iso(endsAt).slice(0, 10)}; after that, choose Starter here.`,
+  );
+}
+
+/**
+ * Whether the account may buy `plan` through a Whop checkout. Decided from the
+ * subscription mirrored on it while that is in force, by the webhook's own test
+ * (subscriptionInForce), so no purchase is started that the webhook would then
+ * ignore as "another subscription" once the money is taken:
+ *   nothing in force                 any plan;
+ *   the same plan                    refused;
+ *   not a Whop membership (Paddle)   refused: that subscription is managed first;
+ *   Whop Starter, buying Pro         allowed, replacing it: the signed ltc_replaces
+ *                                    names the membership, and the webhook sets it
+ *                                    to end with its paid period;
+ *   Whop Pro, buying Starter         refused, with the cancellation route instead.
+ * Returns the membership the purchase replaces, or null.
+ */
+function whopPlanPurchase(user: UserRow, plan: PaidPlanId, now: number): string | null {
+  if (!subscriptionInForce(user, now) || user.paddle_subscription_id === null) return null;
+  if (user.plan === plan) throw new ApiError('conflict', `You are already on the ${PLANS[plan].name} plan.`);
+  if (!isWhopMembership(user.paddle_subscription_id)) throw new ApiError('conflict', 'Manage your current subscription first.');
+  if (user.plan === 'starter' && plan === 'pro') return user.paddle_subscription_id;
+  if (user.plan === 'pro' && plan === 'starter') throw whopDowngradeConflict(user);
+  // A membership in force on an account whose plan says otherwise (set by hand): nothing is sold over it.
+  throw new ApiError('conflict', 'Manage your current subscription first.');
+}
+
+/**
+ * Change-plan never changes a Whop membership (Whop has no plan change), and a
+ * deployment that sells through Whop changes no Paddle subscription either. It
+ * answers what the checkout would: Starter to Pro is a new checkout (details
+ * action "checkout", item "pro") that replaces the Starter membership; Pro to
+ * Starter is a cancellation first; the rest as whopPlanPurchase refuses them.
+ */
+function refuseWhopPlanChange(user: UserRow, target: PaidPlanId, now: number): never {
+  if (!subscriptionInForce(user, now)) throw noSubscriptionToChange();
+  whopPlanPurchase(user, target, now);
+  // Only Starter to Pro over a Whop Starter membership gets here: whopPlanPurchase refused the rest.
+  throw new ApiError('conflict', 'Upgrade to Pro through a new checkout from the dashboard.', { details: { action: 'checkout', item: 'pro' } });
+}
+
+/**
+ * Starts a Whop checkout for one item (POST { "item": "starter" | "pro" | "topup" }):
+ * a new checkout configuration per click, carrying the signed metadata that ties
+ * the purchase to this account and the dashboard as the page Whop returns to. The
+ * answer is the Whop page to open, with the account's email prefilled (editable).
+ * Nothing is granted here or on the return page: only the webhook does that.
+ * A deployment that sells through Paddle answers 409: its checkout is Paddle's
+ * overlay in the browser.
+ */
+dashboardRouter.post('/billing/checkout', requireSameOrigin, requireSession, async (c) => {
+  const user = c.var.user;
+  const body = await readJsonObject(c.req.raw);
+  const item = WHOP_ITEMS.find((entry) => entry === body.item);
+  if (!item) throw new ApiError('invalid_request', '"item" must be "starter", "pro" or "topup".');
+  if (billingProvider(c.env) !== 'whop') throw new ApiError('conflict', "Checkout on this site opens in Paddle's overlay, not here.");
+  const config = whopCheckoutConfig(c.env);
+  if (!config) throw new ApiError('not_configured', 'Checkout is not open yet.');
+
+  let replaces: string | null = null;
+  if (item === 'topup') {
+    // A top-up needs no subscription: every plan with `topUps` (all of them today) can buy one.
+    const plan = getPlan(user.plan);
+    if (!plan.topUps) throw new ApiError('conflict', `Top-ups are not available on the ${plan.name} plan.`);
+  } else {
+    replaces = whopPlanPurchase(user, item, Date.now());
+  }
+
+  // Counted only when Whop is about to be called: each attempt creates a checkout configuration there.
+  await enforceRateLimit(c.env, 'RL_AUTH', `checkout:${user.id}`);
+  const metadata = await signWhopCheckoutMetadata(c.env, { userId: user.id, email: user.email, item, replaces });
+  const redirectUrl = `${c.env.APP_URL.replace(/\/+$/, '')}/dashboard?checkout=whop&item=${item}`;
+  const configuration = await createWhopCheckoutConfiguration(c.env, { variantId: config.plans[item], metadata, redirectUrl }).catch(
+    (error: unknown) => {
+      // For the operator (a 401 or 403 means the API key lacks checkout_configuration:create).
+      // The error carries Whop's status only: never the key, never Whop's answer.
+      if (error instanceof ApiError) console.error(`whop checkout (${item}) for ${user.id} failed: ${error.message} ${JSON.stringify(error.details ?? {})}`);
+      throw error;
+    },
+  );
+  const url = whopCheckoutUrl(c.env, configuration.purchaseUrl, user.email);
+  if (!url) {
+    console.error(`whop checkout configuration ${configuration.id} came back without a checkout link on this environment's Whop host`);
+    throw new ApiError('internal_error', WHOP_CHECKOUT_FAILED, { details: { reason: 'unexpected_purchase_url' } });
+  }
+  return c.json({ url, item });
+});
+
+/**
+ * Where a Whop member manages billing: the membership's own manage_url, which Whop
+ * fills in only for an API key with member:manage, else the buyer's Orders page on
+ * Whop (`fallback: true`). Never an error: with Whop down or the key missing the
+ * buyer still gets to their billing.
+ */
+async function whopBillingPage(env: Env, membershipId: string): Promise<{ url: string; fallback?: true }> {
+  let reason: string;
+  try {
+    const membership = await retrieveWhopMembership(env, membershipId);
+    if (membership.manageUrl) return { url: membership.manageUrl };
+    reason = 'no usable manage_url (Whop sends one only to an API key with member:manage)';
+  } catch (error) {
+    reason = error instanceof ApiError ? `${error.code} ${JSON.stringify(error.details ?? {})}` : 'unexpected error';
+  }
+  console.warn(`whop: membership ${membershipId}: sent the buyer to the orders page: ${reason}`);
+  return { url: whopOrdersUrl(env), fallback: true };
+}
+
 dashboardRouter.post('/billing/portal', requireSameOrigin, requireSession, async (c) => {
   const user = c.var.user;
+  // Whop has no portal session to mint. The provider is told by the stored ids, not by
+  // BILLING_PROVIDER, so a Whop member is still sent to Whop after a switch back to Paddle.
+  if (isWhopMembership(user.paddle_subscription_id)) return c.json(await whopBillingPage(c.env, user.paddle_subscription_id));
+  // A Whop buyer without a membership (top-ups only): Orders lists every Whop purchase.
+  if (isWhopBuyer(user.paddle_customer_id)) return c.json({ url: whopOrdersUrl(c.env) });
   if (user.paddle_customer_id === null) {
     throw new ApiError('conflict', 'There is no billing account yet: it is created by your first purchase. Choose a plan on the pricing page.');
   }
@@ -395,11 +559,8 @@ dashboardRouter.post('/billing/change-plan', requireSameOrigin, requireSession, 
   const body = await readJsonObject(c.req.raw);
   const target = PAID_PLANS.find((plan) => plan === body.plan);
   if (!target) throw new ApiError('invalid_request', '"plan" must be "starter" or "pro".');
-  if (!hasActiveSubscription(user) || user.paddle_subscription_id === null) {
-    throw new ApiError('conflict', 'You have no active subscription to change. Subscribe through the checkout on the pricing page.', {
-      details: { action: 'checkout' },
-    });
-  }
+  if (isWhopMembership(user.paddle_subscription_id) || billingProvider(c.env) === 'whop') refuseWhopPlanChange(user, target, Date.now());
+  if (!hasActiveSubscription(user) || user.paddle_subscription_id === null) throw noSubscriptionToChange();
   if (user.plan === target) throw new ApiError('conflict', `You are already on the ${PLANS[target].name} plan.`);
   const current = PAID_PLANS.find((plan) => plan === user.plan);
   if (!current) throw new ApiError('conflict', 'Your plan cannot be switched from here. Contact support.');

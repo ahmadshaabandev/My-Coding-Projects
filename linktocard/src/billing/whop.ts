@@ -21,7 +21,7 @@ import { first, normalizeEmail } from '../db/client';
 import { base64Encode, hmacSha256, timingSafeEqual, toHex } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
 import { creditTopup, markTopupRefunded } from '../lib/quota';
-import type { Env, TopupRow } from '../types';
+import type { Env, TopupRow, UserRow } from '../types';
 import {
   adoptCustomer,
   billingProvider,
@@ -499,6 +499,24 @@ export const WHOP_RECOMMENDED_EVENTS: readonly string[] = [
 const ENTITLED_STATUSES: readonly string[] = ['active', 'trialing', 'past_due', 'canceling'];
 const ENDED_STATUSES: readonly string[] = ['canceled', 'expired'];
 
+/**
+ * Whether the subscription mirrored on an account (a Whop membership or a Paddle
+ * subscription) is in force at `now`: it has an id, its status keeps the plan
+ * (ENTITLED_STATUSES, which holds all of Paddle's entitled statuses too), and a
+ * scheduled cancellation has not taken effect yet. While it is, the webhook lets
+ * another membership take its place only through a signed ltc_replaces naming it,
+ * so the dashboard's checkout (src/routes/dashboard.ts) decides what an account may
+ * buy from this same test: it never starts a purchase the webhook would ignore.
+ */
+export function subscriptionInForce(user: Pick<UserRow, 'paddle_subscription_id' | 'subscription_status' | 'cancel_at'>, now: number): boolean {
+  return (
+    user.paddle_subscription_id !== null &&
+    user.subscription_status !== null &&
+    ENTITLED_STATUSES.includes(user.subscription_status) &&
+    (user.cancel_at === null || now < user.cancel_at)
+  );
+}
+
 /** How long the webhook waits for Whop to cancel a replaced membership; Whop wants an answer within 5 s. */
 export const REPLACED_MEMBERSHIP_CANCEL_TIMEOUT_MS = 2_500;
 
@@ -628,14 +646,9 @@ async function applyMembership(env: Env, db: D1Database, event: WhopEvent, now: 
   // signed metadata, found by that metadata, naming the stored membership. Anything
   // else would let anyone buy a plan for a public account id, have it replace the
   // customer's own, and cancel it again; it also stops late events of an old membership.
-  const currentInForce =
-    user.paddle_subscription_id !== null &&
-    user.subscription_status !== null &&
-    ENTITLED_STATUSES.includes(user.subscription_status) &&
-    (user.cancel_at === null || now < user.cancel_at);
   let replaced: string | null = null;
-  if (!isCurrent && currentInForce) {
-    // paddle_subscription_id is not null here (currentInForce), so equality means ltc_replaces named it.
+  if (!isCurrent && subscriptionInForce(user, now)) {
+    // paddle_subscription_id is not null here (subscriptionInForce), so equality means ltc_replaces named it.
     if (resolved.via !== 'metadata' || resolved.metadata?.replaces !== user.paddle_subscription_id) return ignored('other_subscription');
     replaced = user.paddle_subscription_id;
   }
@@ -725,7 +738,8 @@ export const WHOP_API_VERSION_DATE = '2026-11-13-1';
 export const WHOP_CHECKOUT_TIMEOUT_MS = 10_000;
 export const WHOP_MEMBERSHIP_TIMEOUT_MS = 5_000;
 
-const CHECKOUT_FAILED = 'The billing provider could not start the checkout. Try again in a moment.';
+/** What the dashboard is told when a checkout cannot be started, whatever went wrong with Whop. */
+export const WHOP_CHECKOUT_FAILED = 'The billing provider could not start the checkout. Try again in a moment.';
 const REQUEST_FAILED = 'The billing provider could not complete the request. Try again in a moment.';
 
 /**
@@ -805,9 +819,9 @@ export async function createWhopCheckoutConfiguration(
     metadata: input.metadata,
     redirect_url: input.redirectUrl,
   };
-  const data = await whopRequest(env, 'POST', '/checkout_configurations', body, { timeoutMs, message: CHECKOUT_FAILED });
+  const data = await whopRequest(env, 'POST', '/checkout_configurations', body, { timeoutMs, message: WHOP_CHECKOUT_FAILED });
   const id = asString(data.id);
-  if (!id) throw new ApiError('internal_error', CHECKOUT_FAILED, { details: { whop_status: 200, reason: 'unexpected_response' } });
+  if (!id) throw new ApiError('internal_error', WHOP_CHECKOUT_FAILED, { details: { whop_status: 200, reason: 'unexpected_response' } });
   return { id, purchaseUrl: asString(data.purchase_url) };
 }
 

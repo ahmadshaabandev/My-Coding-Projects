@@ -219,8 +219,15 @@ describe('GET /api/config and /api/me', () => {
         plan: 'starter',
         created_at: new Date(user.created_at).toISOString(),
         suspended: false,
-        subscription: { status: 'active', period_end: new Date(periodEnd).toISOString(), cancel_at: new Date(periodEnd).toISOString() },
+        subscription: {
+          status: 'active',
+          period_end: new Date(periodEnd).toISOString(),
+          cancel_at: new Date(periodEnd).toISOString(),
+          provider: 'paddle',
+        },
         has_billing: true,
+        // Told by the stored ids' prefixes (sub_ / ctm_); tests/whop-checkout.test.ts covers Whop.
+        billing_provider: 'paddle',
       },
       usage: expect.objectContaining({ plan: 'starter', limit: 2000, used: 0, topup_remaining: 640, period_end: new Date(periodEnd).toISOString() }),
       topups: [{ id: 'tu_me_live', images: 1000, remaining: 640, expires_at: new Date(now + 100 * DAY_MS).toISOString() }],
