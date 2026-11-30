@@ -8,13 +8,13 @@ production since deploy 2 of the tool rollout, 2026-11-30 (see "PDF documents" b
 bulk documents with certificate verification, a PDF toolkit, cards from links, personalized
 email images, connectors for Zapier, Make and n8n, and free funnel pages: built, tested and on
 staging since 2026-11-26, each behind its own switch (see "Build v3 tools" below). On 2026-11-27
-Ahmad approved only the free pages for production. On 2026-11-30 he approved all 12 staging tools for
+Ahmad approved only the free pages for production. On 2026-11-30 Ahmad approved all 12 staging tools for
 production, in three deploys; deploy 1 (cards from links, chart images and the Zapier, Make and n8n
 docs page) is live there since 2026-11-30 (Worker version `a94fefcc-4dd2-4277-9b65-0ac75675277f`), and deploy 2 (HTML to PDF,
 the invoice and certificate generators, the PDF toolkit API, bulk documents and email images, with the
 free-use caps Ahmad approved on 2026-11-30) is live there since the same day (Worker version
 `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`). Deploy 3 (the AI image tools: the OG image generator, bulk blog covers and AI
-QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30, held until he confirms Whop's rules on AI
+QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30, held until Ahmad confirms Whop's rules on AI
 images and does the phone QR scan.
 
 ## Status, stated plainly
@@ -1280,6 +1280,42 @@ it if it is wrong.
   facts on the one-app preview pages beyond the sources their code comments cite.
 
 ## Changelog
+
+- **2026-11-30: Deploy 3 legal drafts 12 to 15 in the privacy policy, abuse records kept 90 days, no email to
+  account holders, the last two review nits (prepared, not deployed).** Ahmad's words of 2026-11-30: "Draft 13 as
+  written. Draft 14 with 90 days instead of 365, and set the database copy of abuse reports to 90 days as well, so the
+  text stays true. Draft 15 and Draft 12 as written. Skip the account-holder email if the only production account is
+  mine [...]. If it belongs to anyone else, tell me first. Use the actual deploy day as the date." Nothing is deployed,
+  nothing is migrated.
+  - **Privacy policy** (`site/content/privacy.md`, every change inside a `feature:ai` block, so production prints it
+    from deploy 3 on and deploy 2's build prints none of it), word for word: draft 13 in the Resend row of section 4
+    (a "Report this QR code" report passes through Resend to our support mailbox: the reported link or image address,
+    what the report says, and the email address if given; `reportAbuse` in `src/ai/service.ts`), draft 14 in section
+    5 ("Abuse reports in our support mailbox: deleted once the matter is handled, and at the latest 90 days after the
+    report"), draft 15 in section 2 (a refused QR link keeps the signed-in account's ID, which account deletion clears:
+    `ai_abuse_log.user_id ... ON DELETE SET NULL`) and draft 12 in the cookies section (no free previews while
+    Turnstile is not set up). The terms and the refund policy are unchanged.
+  - **90 days in the database too.** `AI.abuse.retentionDays` (`src/config.ts`) is 90, not 365. The daily cleanup
+    (`src/lib/cleanup.ts`) deletes `ai_abuse_log` rows older than that: abuse reports and refused QR links alike, as
+    they share the table, and the privacy policy's "Refused QR links and abuse reports: 90 days" says so. The AI QR
+    page and `/docs/ai-images` print the same number from the same token. `tests/node/legal-pages.test.ts` pins the
+    five approved sentences in production, 90 days, and none of them in deploy 2's build.
+  - **No email to account holders.** Production's only account is Ahmad's own (checked read only on 2026-11-30: one
+    row in `users`, the Free plan, no top-up, no render), so privacy section 11 and terms section 12 call for no email.
+    GO-LIVE.md section 12 step 1 (c) counts again before the deploy; any other account goes to Ahmad first.
+  - **The legal date** stays `updated.ai: 2026-11-30` for now; if deploy 3 goes out on a later day (UTC), that day
+    replaces it on the terms and the privacy policy before the deploy (GO-LIVE.md section 12, "The legal date").
+  - **OPS-4** (second review, nit; the fix lane never received it): the guard, `check:golive` and the budget test read
+    only `"double-quoted"` values, so `AI_ENABLED = 'true'` (a TOML literal string, which wrangler reads as "true") got
+    past the guard. `tomlSectionString` (`scripts/deploy3-guard.ts`) and `wranglerVars` (`scripts/build-site.ts`) now
+    share `tomlTableName` and `tomlStringAssignment`, which read single-quoted values and table headers with the
+    spaces, quotes and comments TOML allows; `unreadVarProblems` makes the guard and `check:golive` refuse any line that
+    names `AI_ENABLED`, `TURNSTILE_SITE_KEY`, `AI_DAILY_NEURON_BUDGET` or `AI_FREE_DAILY_NEURON_BUDGET` in a form they do
+    not read (an escape such as `\u0075`, a multi-line or non-string value, a quoted or dotted key, an inline table, a
+    second assignment). Tests in `tests/node/deploy3-guard.test.ts` and `tests/node/deploy3-golive.test.ts`.
+  - **OPS-3** (second review, nit): GO-LIVE-AI.md points to section 12 step 9 for the free-preview 503 (step 8 is
+    `check:deploy`); GO-LIVE.md and GO-LIVE-PAID.md say that the branch's next production deploy is deploy 3 and that
+    any other production deploy is built from deploy 2's state, instead of "no other production deploy".
 
 - **2026-11-30: Deploy 3 review fixes, round 2: paid AI work survives a client that goes away, held credits are not
   missing credits, signed-cover views wait as long as the cover may take, the guard holds deploy 3's site (prepared,

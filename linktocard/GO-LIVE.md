@@ -878,7 +878,8 @@ were there already), and `deploy:production` builds
 `SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off`
 (the four AI pages indexed and in `sitemap.xml`; no Web Risk text, as the Worker has no `WEB_RISK_API_KEY`; no free AI
 preview on the pages, as production has no Turnstile yet). So **from this commit on, `npm run deploy:production` is
-deploy 3**: no other production deploy goes out before it, and the guard below refuses it until steps 1 to 6. The
+deploy 3**: no other deploy of this branch goes out before it (another production deploy is built from deploy 2's
+state, "Another production deploy before deploy 3" below), and the guard below refuses it until steps 1 to 6. The
 terms and the privacy policy print their AI text with drafts 8 and 9, dated `updated.ai: 2026-11-30`.
 
 **The deploy 3 guard (your words of 2026-11-30: "land the pre-deploy guard first, so npm run deploy:production refuses
@@ -964,41 +965,37 @@ waits for deploy 3's change; either way the secret comes only after the site key
 - The check: `https://linktocard.com/api/config` has `"free_previews": true`; signed out, one free preview on
   `/tools/og-image-generator` and one on `/tools/ai-qr-code-art`, each after the Turnstile check.
 
-Draft 12 (step 1, optional) is the privacy policy's Turnstile sentence for the time before this.
+Draft 12 (approved on 2026-11-30, step 1 (d)) is the privacy policy's Turnstile sentence for the time before this.
 
 **The legal date.** `updated.ai: 2026-11-30` in the front matter of `site/content/terms.md` and
-`site/content/privacy.md` is provisional: it is the day you approved drafts 8 and 9. If deploy 3 goes out on a later day
-(UTC), set `updated.ai` on both pages to that day before the deploy, and update the pins that name the date:
+`site/content/privacy.md` is provisional: it is the day you approved drafts 8 and 9, and 12 to 15. Your words of 2026-11-30: "Use the actual
+deploy day as the date." If deploy 3 goes out on a later day (UTC), set `updated.ai` on both pages to that day before
+the deploy, and update the pins that name the date:
 `tests/node/legal-pages.test.ts` (the `updated.ai` lines of the front matter, and "Last updated" of the terms and the
 privacy policy in production, on staging and in production's Paddle build), `tests/node/ai-site.test.ts` (`updated.ai`),
 `tests/node/whop-site.test.ts` and `tests/node/charts-site.test.ts` (the privacy policy's "Last updated" in production).
-`npm test` names the ones of the day. An email to account holders (step 1 (c)) names that same day as the day the change
-takes effect.
+`npm test` names the ones of the day. No email to account holders goes out (step 1 (c)).
 
 In this order, each step after the one before has passed:
 
 1. **Your decisions** (yours, in writing; without (a) and (b), stop). (a) Whop's rules on AI images: that Whop allows
    selling AI image generation as these tools do it (backgrounds only; no people, faces or likenesses), in writing.
    (b) The phone QR scan of [GO-LIVE-AI.md](GO-LIVE-AI.md) ("Real phones"): every code opens exactly its URL, on an
-   iPhone and an Android phone, printed and on screen. (c) The email to account holders: privacy section 11 and terms
-   section 12 promise an email to account holders before a significant change takes effect, and deploy 3 adds new uses
-   of data (Workers AI drawing and checking each image, the log of refused QR links and reports, batches kept until the
-   account is deleted) and terms section 4b. You decide whether that calls for the email before deploy 3; count the
-   recipients first (read only):
+   iPhone and an Android phone, printed and on screen. (c) The email to account holders: **decided on 2026-11-30**,
+   in your words: "Skip the account-holder email if the only production account is mine". Production's only account is
+   yours (checked read only on 2026-11-30: one row in `users`, the Free plan, no top-up, no render), so no email goes
+   out. Before step 7, count again (read only):
    `npx wrangler d1 execute DB --env production --remote --command "SELECT COUNT(*) AS n FROM users WHERE deletion_requested_at IS NULL"`.
-   If yes, it goes out before step 7, and the day it says the change takes effect is the `updated.ai` date of the terms
-   and the privacy policy ("The legal date"). Your decision, either way, is recorded in README.md's changelog.
-   (d) The legal drafts still open, drafts 12 to 15 of deploy 3's review (2026-11-30; none is in the legal pages).
-   Needed: draft 13, the privacy policy's Resend row says that a report sent with the "Report this QR code" form passes
-   through Resend to our support mailbox (the reported address, what the report says, and the reporter's email if
-   given), and draft 14, section 5 says how long that copy is kept in the mailbox (you pick the period). Without them
-   the privacy policy does not cover that email (`reportAbuse` in `src/ai/service.ts`), which the route can send from
-   step 5 on. Optional: draft 12, the cookies section's Turnstile sentence for the time before Turnstile is set up
-   ("Free previews, later"), and draft 15, that a refused QR link keeps the signed-in account's id. Approved drafts go
-   into `site/content/privacy.md` word for word, in their own change before step 2, with the pins of
-   `tests/node/legal-pages.test.ts`. Why first: (a) and (b) are your conditions for deploy 3, the migration of step 5 is
-   allowed once, at deploy 3 only, and (c) and (d) change what goes out with it. `DEPLOY3_OWNER_CONFIRMED` (step 6)
-   stands for (a) and (b) only.
+   If it is more than 1, or the one account is not yours, stop: you are told first ("If it belongs to anyone else, tell
+   me first"). (d) The legal drafts of deploy 3's review: **approved on 2026-11-30 and in `site/content/privacy.md`**,
+   word for word: draft 13 (the Resend row: a "Report this QR code" report passes through Resend to our support
+   mailbox), draft 14 with 90 days (section 5: the mailbox copy of an abuse report is deleted once handled, at the
+   latest `AI.abuse.retentionDays` days after the report; `AI.abuse.retentionDays` in `src/config.ts` is 90, so the
+   database copy and the refused QR links are deleted after 90 days too), draft 15 (a refused QR link keeps the
+   signed-in account's ID, removed when the account is deleted) and draft 12 (the cookies section's Turnstile
+   sentence). They are pinned in `tests/node/legal-pages.test.ts`. Why first: (a) and (b) are your conditions for
+   deploy 3, the migration of step 5 is allowed once, at deploy 3 only, and (c) and (d) decide what goes out with it.
+   `DEPLOY3_OWNER_CONFIRMED` (step 6) stands for (a) and (b) only.
 2. **The suites** (engineer), on the commit to deploy:
 
    ```sh

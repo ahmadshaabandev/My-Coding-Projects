@@ -866,8 +866,11 @@ export const AI = {
     maxTargetChars: 600,
     /** Reports per client per UTC day. */
     reportsPerIpPerDay: 10,
-    /** Refusal and report rows are kept this long. */
-    retentionDays: 365,
+    /**
+     * Refusal and report rows are kept this long (90 days, Ahmad's decision of 2026-11-30, with privacy draft 14: the
+     * copy of a report in the support mailbox goes at the latest after the same number of days).
+     */
+    retentionDays: 90,
   },
 
   /* Tool 2: brand presets, bulk covers and signed cover URLs */

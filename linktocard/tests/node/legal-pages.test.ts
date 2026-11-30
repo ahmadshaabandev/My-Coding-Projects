@@ -300,11 +300,18 @@ const AI_TERMS_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly s
   },
 ];
 const AI_PRIVACY: ReadonlyArray<readonly string[]> = [
-  ['| **AI images**: your choices (style, colours, motif, layout, size), the text set on an image (title, description, site name), the link of a QR code, the logos and reference images you upload, your brand presets, the items of a batch (from a feed, a CSV file or a list), and the previews, backgrounds and images made from them | You enter them on the AI tool pages, in the dashboard or through the API. A feed is read by our server from the address you give. |', '| **Free AI previews and reports**: a count of free previews per IP address (IPv6: per /64 network) and per page or QR link, and a count of abuse reports per IP address or network, for the current day (UTC) | Created when you make a free preview or send a report on an AI tool page. |', '| **Refused QR links and abuse reports**: a QR link the service refused and why, and what a report says, with the email address if you give one | Created when a link is refused, or when you send a report from an AI tool page or by email. |'],
+  ['| **AI images**: your choices (style, colours, motif, layout, size), the text set on an image (title, description, site name), the link of a QR code, the logos and reference images you upload, your brand presets, the items of a batch (from a feed, a CSV file or a list), and the previews, backgrounds and images made from them | You enter them on the AI tool pages, in the dashboard or through the API. A feed is read by our server from the address you give. |', '| **Free AI previews and reports**: a count of free previews per IP address (IPv6: per /64 network) and per page or QR link, and a count of abuse reports per IP address or network, for the current day (UTC) | Created when you make a free preview or send a report on an AI tool page. |', '| **Refused QR links and abuse reports**: a QR link the service refused and why, with your account ID if you were signed in (removed when your account is deleted), and what a report says, with the email address if you give one | Created when a link is refused, or when you send a report from an AI tool page or by email. |'],
   ['- **To keep AI images safe:** checking each picture and each QR link before you get it, and looking into refused links and reports.'],
   ['To make an AI image, the service sends Cloudflare Workers AI the image prompt that our server writes from your choices (our own words and the colours you picked) and, if you use them, your reference images. It never sends the text you set on the image, the page you make it for or the link of a QR code. The picture that comes back, and each logo and reference image you upload, also go to a second model on Cloudflare Workers AI that checks them for text, faces, people, logos, documents and nudity. Cloudflare is already our host, so no further company receives them. In its Workers AI model catalogue, on the page of the FLUX.2 [klein] 4B model that draws the pictures, Cloudflare lists that model as zero data retention.', '', 'The uploads, previews, backgrounds and finished AI images are stored in Cloudflare R2, our object storage, for the times in section 5.', '', 'To check the link of a QR code, our server asks Cloudflare\'s security DNS resolver about its domain name; only the domain name is sent, not the rest of the link.', ''],
-  ['- **AI previews,** and the full-size background behind each: [[ai.previewHours]] hours, then deleted.', '- **Full-size AI images** (covers, newsletter headers, QR codes and their SVG files): until you delete them or your account is deleted, because an image named in a page\'s meta tags must not disappear.', '- **Logos and reference images:** [[ai.uploadHours]] hours, for the images you make with them, unless you save them in a brand preset; then until you delete the preset or your account. **Brand presets:** until you delete them or your account.', '- **Backgrounds drawn for your account** and not used in a full-size image: [[ai.backgroundHours]] hours.', '- **AI batches:** a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.', '- **Signed cover URLs:** for each one we count, a record that it was counted (your account id and a one-way hash, no text from the cover), kept for [[ai.signedCoverChargeDays]] days from that count so it is not counted again, and deleted with your account.', '- **Counts of free AI previews and of abuse reports** per IP address or network: until the end of the next day (UTC); the daily clean-up then deletes them.', '- **Refused QR links and abuse reports:** [[ai.abuseRetentionDays]] days.'],
-  ['The AI image pages set no cookie either, and show the Turnstile check described below before each free preview.', ''],
+  ['- **AI previews,** and the full-size background behind each: [[ai.previewHours]] hours, then deleted.', '- **Full-size AI images** (covers, newsletter headers, QR codes and their SVG files): until you delete them or your account is deleted, because an image named in a page\'s meta tags must not disappear.', '- **Logos and reference images:** [[ai.uploadHours]] hours, for the images you make with them, unless you save them in a brand preset; then until you delete the preset or your account. **Brand presets:** until you delete them or your account.', '- **Backgrounds drawn for your account** and not used in a full-size image: [[ai.backgroundHours]] hours.', '- **AI batches:** a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.', '- **Signed cover URLs:** for each one we count, a record that it was counted (your account id and a one-way hash, no text from the cover), kept for [[ai.signedCoverChargeDays]] days from that count so it is not counted again, and deleted with your account.', '- **Counts of free AI previews and of abuse reports** per IP address or network: until the end of the next day (UTC); the daily clean-up then deletes them.', '- **Refused QR links and abuse reports:** [[ai.abuseRetentionDays]] days.', '- **Abuse reports in our support mailbox:** deleted once the matter is handled, and at the latest [[ai.abuseRetentionDays]] days after the report.'],
+  ['The AI image pages set no cookie either. Before each free preview they show the Turnstile check described below; while that check is not set up on the website, they make no free previews.', ''],
+];
+/** Draft 13 (approved 2026-11-30): the AI sentence inside the Resend row of section 4, put back to deploy 2's row. */
+const AI_PRIVACY_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }> = [
+  {
+    now: ['| **Resend** | Email delivery | Your email address and the content of the emails we send you, such as sign-in links and usage warnings. Messages sent with the contact form also pass through Resend on their way to our support mailbox. A report sent with the "Report this QR code" form on an AI tool page also passes through Resend to our support mailbox: the reported link or image address, what the report says, and your email address if you give one. |'],
+    before: ['| **Resend** | Email delivery | Your email address and the content of the emails we send you, such as sign-in links and usage warnings. Messages sent with the contact form also pass through Resend on their way to our support mailbox. |'],
+  },
 ];
 
 /** The lines with each swap's `now` lines, which must be there once in a row, put back to its `before` lines. */
@@ -677,10 +684,29 @@ describe('"Last updated"', () => {
     for (const words of [draft1, 'for the current hour and day (UTC)', 'and the daily count until the end of that day (UTC)', 'the values sent with them, and files it downloads for you']) expect(visible, words).toContain(words);
   });
 
+  it('of the privacy policy prints drafts 12 to 15 (approved 2026-11-30, draft 14 with 90 days) in production, and the database keeps abuse rows 90 days', () => {
+    // Ahmad's words: "Draft 14 with 90 days instead of 365, and set the database copy of abuse reports to 90 days as well, so the text stays true."
+    expect(AI.abuse.retentionDays).toBe(90);
+    expect(read('src/lib/cleanup.ts')).toContain('now - AI.abuse.retentionDays * DAY_MS,');
+    const visible = text(mainOf(html(production, 'privacy.html')));
+    const approved = [
+      'A report sent with the "Report this QR code" form on an AI tool page also passes through Resend to our support mailbox: the reported link or image address, what the report says, and your email address if you give one.',
+      'Refused QR links and abuse reports: 90 days.',
+      'Abuse reports in our support mailbox: deleted once the matter is handled, and at the latest 90 days after the report.',
+      'a QR link the service refused and why, with your account ID if you were signed in (removed when your account is deleted), and what a report says, with the email address if you give one',
+      'The AI image pages set no cookie either. Before each free preview they show the Turnstile check described below; while that check is not set up on the website, they make no free previews.',
+    ];
+    for (const words of approved) expect(visible.split(words), words).toHaveLength(2);
+    expect(visible).not.toContain('365 days');
+    // Deploy 2's build prints none of them.
+    const deploy2 = text(mainOf(html(renderSite({ env: { ...DEPLOY_2_BUILD_ENV }, now: NOW }), 'privacy.html')));
+    for (const words of approved) expect(deploy2, words).not.toContain(words);
+  });
+
   it('of the privacy policy covers, since deploy 3, exactly the AI text added to production, with the approved draft 8', () => {
     for (const feature of DEPLOY_3_SITE_FEATURES) expect(siteFeatures(paddleProductionEnv())[feature], feature).toBe(true);
     const lines = paddleProductionSource('privacy').split('\n');
-    const before = withoutBlocks(lines, AI_PRIVACY, 'privacy');
+    const before = withoutBlocks(withSwapsUndone(lines, AI_PRIVACY_SWAPS, 'privacy'), AI_PRIVACY, 'privacy');
     expect(before.join('\n')).toBe(deploy2PaddleSource('privacy'));
     // Draft 8, word for word, once each, in place of the line it replaces, between the backgrounds and the free counts.
     const source = paddleProductionSource('privacy');

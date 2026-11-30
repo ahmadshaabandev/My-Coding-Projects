@@ -54,7 +54,7 @@ Contact for anything on this page: <[[site.supportEmail]]>
 <!-- feature:ai -->
 | **AI images**: your choices (style, colours, motif, layout, size), the text set on an image (title, description, site name), the link of a QR code, the logos and reference images you upload, your brand presets, the items of a batch (from a feed, a CSV file or a list), and the previews, backgrounds and images made from them | You enter them on the AI tool pages, in the dashboard or through the API. A feed is read by our server from the address you give. |
 | **Free AI previews and reports**: a count of free previews per IP address (IPv6: per /64 network) and per page or QR link, and a count of abuse reports per IP address or network, for the current day (UTC) | Created when you make a free preview or send a report on an AI tool page. |
-| **Refused QR links and abuse reports**: a QR link the service refused and why, and what a report says, with the email address if you give one | Created when a link is refused, or when you send a report from an AI tool page or by email. |
+| **Refused QR links and abuse reports**: a QR link the service refused and why, with your account ID if you were signed in (removed when your account is deleted), and what a report says, with the email address if you give one | Created when a link is refused, or when you send a report from an AI tool page or by email. |
 <!-- /feature:ai -->
 | **Open Graph checker**: the page address you enter, the tags and measurements read from that page, and a count of checks per IP address (IPv6: per /64 network) for the current hour | You enter the address on the [Open Graph checker](/tools/og-checker), or send it to `GET /v1/inspect` with an API key, which counts checks per key for the day instead. |
 | **Website statistics**: which pages of this website are viewed, from which referring site, with which kind of browser and device, from which country, and how fast they load, counted by Cloudflare Web Analytics so we can see how the website is used and how fast it is. It is cookieless: it sets no cookie and stores nothing on your device, and Cloudflare says it does not fingerprint visitors. Cloudflare works out the country from the connection's IP address. We see only totals, not individual visitors. | Reported by Cloudflare's analytics script when a page of this website loads in your browser. |
@@ -111,7 +111,7 @@ We use <!-- feature:no-webrisk -->three<!-- /feature:no-webrisk --><!-- feature:
 | Company | What it does | What it receives |
 | --- | --- | --- |
 | **Cloudflare** | Hosting, database (D1), object storage (R2) and network; Turnstile, the check that tells people from bots, if a free tool on the website shows it; Web Analytics, the cookieless statistics of this website | Everything stored in or passing through the service: account data, templates, uploaded fonts, rendered images, checker results, and request data such as IP addresses. When Turnstile is shown, the data its widget collects in your browser to tell a person from a bot. |
-| **Resend** | Email delivery | Your email address and the content of the emails we send you, such as sign-in links and usage warnings. Messages sent with the contact form also pass through Resend on their way to our support mailbox.<!-- feature:whop --> If a Whop payment or membership cannot be applied to an account, an alert with its Whop references, the account ID if there is one, and the buyer's email address if known also passes through Resend to our support mailbox. It never contains card details.<!-- /feature:whop --> |
+| **Resend** | Email delivery | Your email address and the content of the emails we send you, such as sign-in links and usage warnings. Messages sent with the contact form also pass through Resend on their way to our support mailbox.<!-- feature:ai --> A report sent with the "Report this QR code" form on an AI tool page also passes through Resend to our support mailbox: the reported link or image address, what the report says, and your email address if you give one.<!-- /feature:ai --><!-- feature:whop --> If a Whop payment or membership cannot be applied to an account, an alert with its Whop references, the account ID if there is one, and the buyer's email address if known also passes through Resend to our support mailbox. It never contains card details.<!-- /feature:whop --> |
 <!-- feature:no-whop -->
 | **Paddle** | Payments, as our reseller and Merchant of Record | The details you enter at checkout, including payment details. Paddle decides how to handle payment data in its own right, as an independent controller; see [Paddle's privacy notice](https://www.paddle.com/legal/privacy). |
 <!-- /feature:no-whop -->
@@ -193,6 +193,7 @@ We may also disclose data if the law requires it, or if it is needed to protect 
 - **Signed cover URLs:** for each one we count, a record that it was counted (your account id and a one-way hash, no text from the cover), kept for [[ai.signedCoverChargeDays]] days from that count so it is not counted again, and deleted with your account.
 - **Counts of free AI previews and of abuse reports** per IP address or network: until the end of the next day (UTC); the daily clean-up then deletes them.
 - **Refused QR links and abuse reports:** [[ai.abuseRetentionDays]] days.
+- **Abuse reports in our support mailbox:** deleted once the matter is handled, and at the latest [[ai.abuseRetentionDays]] days after the report.
 <!-- /feature:ai -->
 - **Previews from the playground on the home page:** about one day.
 - **Open Graph checker results** (the address checked and the tags and measurements read from it): 10 minutes. The count of checks per IP address or network: until the end of that hour; per API key: until the end of that day (UTC). Expired entries are deleted by the daily clean-up, normally within a day.
@@ -245,7 +246,7 @@ Verification pages set no cookie and load no script.
 
 <!-- /feature:batch -->
 <!-- feature:ai -->
-The AI image pages set no cookie either, and show the Turnstile check described below before each free preview.
+The AI image pages set no cookie either. Before each free preview they show the Turnstile check described below; while that check is not set up on the website, they make no free previews.
 
 <!-- /feature:ai -->
 The Open Graph checker sets no cookie. If it asks you to confirm that you are a person, that check is Cloudflare Turnstile, which runs in a frame loaded from Cloudflare. What it stores in your browser is decided by Cloudflare and described in Cloudflare's own documentation, not by this page.

@@ -374,7 +374,9 @@ describe('the staging site names Whop, in words that are true of Whop', () => {
 
   it("privacy: Resend's row names the Whop alert to our support mailbox, only in a build with whop", () => {
     // src/billing/whop.ts "Alerts": Whop's ids, the account id and the buyer's email from the event pass through Resend, never card details.
-    for (const site of [production, staging]) expect(text(mainOf(page(site, 'privacy.html')))).toContain(`Messages sent with the contact form also pass through Resend on their way to our support mailbox. ${WHOP_ALERT_SENTENCE}`);
+    // Production and staging build "ai" too: privacy draft 13 (approved 2026-11-30) comes between the two.
+    const aiReport = 'A report sent with the "Report this QR code" form on an AI tool page also passes through Resend to our support mailbox: the reported link or image address, what the report says, and your email address if you give one.';
+    for (const site of [production, staging]) expect(text(mainOf(page(site, 'privacy.html')))).toContain(`Messages sent with the contact form also pass through Resend on their way to our support mailbox. ${aiReport} ${WHOP_ALERT_SENTENCE}`);
     for (const site of [paddleProduction, plain]) {
       const privacy = text(mainOf(page(site, 'privacy.html')));
       expect(privacy).toContain('Messages sent with the contact form also pass through Resend on their way to our support mailbox.');

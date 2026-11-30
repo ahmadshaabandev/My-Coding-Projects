@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { MIGRATION, OWNER_CONFIRMED, deploy3Headline, deploy3Problems, productionSiteFeatures, tomlSectionString } from '../../scripts/deploy3-guard';
+import { MIGRATION, OWNER_CONFIRMED, deploy3Headline, deploy3Problems, productionSiteFeatures, tomlSectionString, tomlTableName, unreadVarProblems } from '../../scripts/deploy3-guard';
 import { DEPLOY_2_BUILD_ENV } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -56,6 +56,35 @@ describe('deploy 3 guard (owner: "npm run deploy:production refuses deploy 3 unt
     expect(deploy3Problems(off, {}, DEPLOY_2_SCRIPTS)).toEqual([]);
     // Deploy 2's build with the switch on is still the switch of deploy 3.
     expect(deploy3Problems(toml, {}, DEPLOY_2_SCRIPTS)).toHaveLength(2);
+  });
+
+  it('reads a single-quoted switch, and refuses a switch written in a form it cannot read (OPS-4)', () => {
+    /** `text` with the AI_ENABLED line of [env.production.vars] replaced by `line`. */
+    const productionLine = (text: string, line: string): string => text.replace(/(\[env\.production\.vars\][\s\S]*?)AI_ENABLED = "true"/, (_, before: string) => `${before}${line}`);
+    expect(unreadVarProblems(toml)).toEqual([]);
+    // A TOML literal string is a string to wrangler: 'true' is the switch on.
+    const single = productionLine(toml, "AI_ENABLED = 'true'");
+    expect(single).not.toBe(toml);
+    expect(tomlSectionString(single, 'env.production.vars', 'AI_ENABLED')).toBe('true');
+    expect(deploy3Problems(single, {}, DEPLOY_2_SCRIPTS)).toHaveLength(2);
+    expect(deploy3Problems(single, BOTH, DEPLOY_2_SCRIPTS)).toEqual([]);
+    // Headers with the spaces, quotes and comments TOML allows name the same table.
+    expect(['[ env.production.vars ]', '[env."production".vars] # note', "[env . 'production' . vars]"].map(tomlTableName)).toEqual(['env.production.vars', 'env.production.vars', 'env.production.vars']);
+    expect(tomlTableName('[[env.production.ratelimits]]')).toBe('[[env.production.ratelimits]]');
+    const spaced = toml.replace('[env.production.vars]', '[ env.production.vars ] # production');
+    expect(tomlSectionString(spaced, 'env.production.vars', 'AI_ENABLED')).toBe('true');
+    expect(deploy3Problems(spaced, {}, DEPLOY_2_SCRIPTS)).toHaveLength(2);
+    // Forms wrangler reads that these readers do not: refused, even with both confirmations set.
+    const unread = ['AI_ENABLED = "tr\\u0075e"', 'AI_ENABLED = """true"""', "AI_ENABLED = '''true'''", '"AI_ENABLED" = "true"', 'AI_ENABLED = true', 'AI_ENABLED = "true" "x"'];
+    for (const line of unread) {
+      const problems = deploy3Problems(productionLine(toml, line), BOTH, DEPLOY_2_SCRIPTS);
+      expect(problems, line).toHaveLength(1);
+      expect(problems[0], line).toContain('names AI_ENABLED in a form the deploy checks do not read');
+    }
+    const twice = productionLine(toml, 'AI_ENABLED = "false"\nAI_ENABLED = "true"');
+    expect(deploy3Problems(twice, BOTH, DEPLOY_2_SCRIPTS)).toEqual([expect.stringContaining('sets AI_ENABLED a second time under [env.production.vars]')]);
+    const inline = `${toml}\n[env.other]\nvars = { AI_ENABLED = "true" }\n`;
+    expect(deploy3Problems(inline, BOTH, DEPLOY_2_SCRIPTS)).toEqual([expect.stringContaining('names AI_ENABLED in a form the deploy checks do not read')]);
   });
 
   it('refuses when the production section or the site build cannot be found', () => {

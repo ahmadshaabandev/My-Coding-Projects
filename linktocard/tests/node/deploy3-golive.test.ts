@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AI } from '../../src/config';
 import { DEPLOY3_HOLD_HELP, goLiveDeploy3Problems, goLiveTurnstileProblems, wranglerVars } from '../../scripts/build-site';
-import { MIGRATION, OWNER_CONFIRMED } from '../../scripts/deploy3-guard';
+import { MIGRATION, OWNER_CONFIRMED, unreadVarProblems } from '../../scripts/deploy3-guard';
 import { DEPLOY_2_BUILD_ENV } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -158,6 +158,14 @@ describe('check:golive refuses a Turnstile test site key in production (MONEY-3)
     }
   });
 
+  it('reads a single-quoted key too, and check:golive refuses a key written in a form it cannot read (OPS-4)', () => {
+    const key = TEST_KEYS[0]!;
+    const withKey = setVar(toml, 'env.production.vars', 'TURNSTILE_SITE_KEY', key);
+    expect(goLiveTurnstileProblems(withKey.replace(`TURNSTILE_SITE_KEY = "${key}"`, `TURNSTILE_SITE_KEY = '${key}'`))).toHaveLength(1);
+    const escaped = withKey.replace(`TURNSTILE_SITE_KEY = "${key}"`, `TURNSTILE_SITE_KEY = "\\u0031${key.slice(1)}"`);
+    expect(goLiveDeploy3Problems(escaped, BOTH, scripts)).toEqual([expect.stringContaining('names TURNSTILE_SITE_KEY in a form the deploy checks do not read')]);
+  });
+
   it('lets a real widget key through, and no key at all (the free AI previews then fail closed)', () => {
     expect(goLiveTurnstileProblems(setVar(toml, 'env.production.vars', 'TURNSTILE_SITE_KEY', '0x4AAAAAAAproductionsitekey'))).toEqual([]);
     expect(wranglerVars(toml, 'env.production.vars').TURNSTILE_SITE_KEY).toBeUndefined();
@@ -190,7 +198,8 @@ describe("wrangler.toml keeps the approved daily AI spend caps (DS-3; Ahmad's nu
    * Worker would ignore is wrong too; staging's are exactly the lower 20,000 and 2,000.
    */
   function budgetProblems(text: string): string[] {
-    const problems: string[] = [];
+    // A budget written in a form wranglerVars does not read is refused, not taken as unset (OPS-4).
+    const problems: string[] = unreadVarProblems(text).filter((problem) => problem.includes('NEURON_BUDGET'));
     const production = wranglerVars(text, 'env.production.vars');
     const staging = wranglerVars(text, 'env.staging.vars');
     const defaults = { all: AI.dailyNeuronBudget, free: AI.freeDailyNeuronBudget };
@@ -233,6 +242,12 @@ describe("wrangler.toml keeps the approved daily AI spend caps (DS-3; Ahmad's nu
     // One neuron above the cap is above it; a value the Worker ignores is refused rather than read as the default.
     expect(budgetProblems(production('AI_DAILY_NEURON_BUDGET', '200001'))).toHaveLength(1);
     expect(budgetProblems(production('AI_DAILY_NEURON_BUDGET', '50,000'))).toEqual(['production AI_DAILY_NEURON_BUDGET "50,000" is not a positive whole number, so the Worker ignores it']);
+    // A TOML literal string is read as the Worker reads it; a basic string with an escape is refused (OPS-4).
+    const raised = production('AI_DAILY_NEURON_BUDGET', '2000000');
+    expect(budgetProblems(raised.replace('AI_DAILY_NEURON_BUDGET = "2000000"', "AI_DAILY_NEURON_BUDGET = '2000000'"))).toEqual(['production AI_DAILY_NEURON_BUDGET "2000000" is above AI.dailyNeuronBudget (200000)']);
+    expect(budgetProblems(raised.replace('AI_DAILY_NEURON_BUDGET = "2000000"', 'AI_DAILY_NEURON_BUDGET = "\\u0032000000"'))).toEqual([
+      expect.stringContaining('names AI_DAILY_NEURON_BUDGET in a form the deploy checks do not read'),
+    ]);
     // Lowering production's budgets, or setting them to the defaults, is allowed.
     expect(budgetProblems(production('AI_FREE_DAILY_NEURON_BUDGET', '5000', production('AI_DAILY_NEURON_BUDGET', '100000')))).toEqual([]);
     expect(budgetProblems(production('AI_FREE_DAILY_NEURON_BUDGET', '20000', production('AI_DAILY_NEURON_BUDGET', '200000')))).toEqual([]);

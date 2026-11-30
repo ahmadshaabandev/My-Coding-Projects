@@ -223,13 +223,13 @@ const FREE_PREVIEW_CLAIMS: Readonly<Record<string, readonly string[]>> = {
 };
 /**
  * The privacy policy's sentences about free AI previews: they say what is kept when someone makes one, and are true
- * without one too. Legal wording changes only through the drafts of GO-LIVE.md (draft 12 rewords the last one); they are
+ * without one too. Legal wording changes only through the drafts of GO-LIVE.md (draft 12, approved on 2026-11-30, reworded the last one); they are
  * pinned here word for word, so that no other free-preview sentence reaches production unseen.
  */
 const PRIVACY_FREE_PREVIEW_SENTENCES = [
   'Free AI previews and reports : a count of free previews per IP address (IPv6: per /64 network) and per page or QR link, and a count of abuse reports per IP address or network, for the current day (UTC) Created when you make a free preview or send a report on an AI tool page.',
   'Counts of free AI previews and of abuse reports per IP address or network: until the end of the next day (UTC); the daily clean-up then deletes them.',
-  'The AI image pages set no cookie either, and show the Turnstile check described below before each free preview.',
+  'The AI image pages set no cookie either. Before each free preview they show the Turnstile check described below; while that check is not set up on the website, they make no free previews.',
 ];
 /** The words of a free AI preview, of a free AI page or of an AI image without an account. */
 const FREE_PREVIEW_WORDS = /free (AI )?previews?|previews? (is|are) free|free AI image page|free page|needs? no account|without an account|no account\./i;

@@ -92,7 +92,7 @@ import { PDF_TEMPLATES, type PdfStarterTemplate } from '../src/pdf/templates';
 import { STARTER_TEMPLATES as RENDER_TEMPLATES } from '../src/render/templates';
 import { aiPartials, aiSiteTokens } from './ai-site-tokens';
 import { chartsSiteTokens } from './charts-site-tokens';
-import { deploy3Headline, deploy3Problems } from './deploy3-guard';
+import { deploy3Headline, deploy3Problems, tomlStringAssignment, tomlTableName } from './deploy3-guard';
 import { emailSiteTokens } from './email-site-tokens';
 import { previewsSiteTokens } from './previews-site-tokens';
 import { toolPartials } from './tools-site';
@@ -1608,20 +1608,21 @@ export function findPlaceholders(site: RenderedSite): Placeholder[] {
 // ------------------------------------------------------------------ billing provider and site wording
 
 /**
- * The `NAME = "value"` lines of one table of wrangler.toml, by its header without brackets: "vars" (local
- * development and the tests), "env.staging.vars" or "env.production.vars". Only quoted string values are
- * read; comment lines and other keys are skipped. Throws when the table is missing.
+ * The `NAME = "value"` (or `NAME = 'value'`) lines of one table of wrangler.toml, by its header without
+ * brackets: "vars" (local development and the tests), "env.staging.vars" or "env.production.vars". Only one-line
+ * string values are read (tomlStringAssignment of scripts/deploy3-guard.ts); comment lines and other keys are
+ * skipped. The variables the deploy 3 checks need are refused in any other form (unreadVarProblems there).
+ * Throws when the table is missing.
  */
 export function wranglerVars(toml: string, table: string): Record<string, string> {
   const lines = toml.split(/\r?\n/);
-  const start = lines.findIndex((line) => line.trim() === `[${table}]`);
+  const start = lines.findIndex((line) => tomlTableName(line) === table);
   if (start < 0) throw new Error(`wrangler.toml has no [${table}] table`);
   const vars: Record<string, string> = {};
   for (const line of lines.slice(start + 1)) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('[')) break;
-    const match = /^([A-Z][A-Z0-9_]*)\s*=\s*"([^"]*)"\s*(?:#.*)?$/.exec(trimmed);
-    if (match) vars[match[1]!] = match[2]!;
+    if (tomlTableName(line) !== null) break;
+    const assignment = tomlStringAssignment(line);
+    if (assignment && /^[A-Z][A-Z0-9_]*$/.test(assignment.key)) vars[assignment.key] = assignment.value;
   }
   return vars;
 }
@@ -1679,7 +1680,7 @@ export function goLiveBillingProblems(toml: string, scripts: Readonly<Record<str
 /**
  * Why production may not be deployed as it stands, as far as deploy 3 goes (empty when it may). While
  * [env.production.vars] sets AI_ENABLED = "true", deploy:production ships deploy 3 (the AI image tools). The owner's
- * words of 2026-11-30 hold it until he confirms Whop's rules on AI images and does the phone QR scan, and its AI
+ * words of 2026-11-30 hold it until the owner confirms Whop's rules on AI images and does the phone QR scan, and its AI
  * routes need migration 0009_ai.sql applied to production's D1 first (GO-LIVE.md section 12). The shell says both
  * are done with DEPLOY3_OWNER_CONFIRMED=whop-ai-rules,phone-qr-scan and DEPLOY3_MIGRATION=0009_ai.sql. While
  * deploy:production builds the site feature "ai" with the switch off, it still publishes deploy 3's site (the AI
