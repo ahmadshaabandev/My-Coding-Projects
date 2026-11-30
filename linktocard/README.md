@@ -1012,6 +1012,20 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-11-30: an `error:` alert says the event may not have been applied** (Ahmad's words: "fix the
+  alert wording for the case where the event was applied but saving the result failed. Make it say
+  'may not have been applied, check the record' instead of 'was not applied'. Do the same for
+  first-attempt 'error' alerts, since Whop retries"). An `error:` can come after the event's own
+  writes (recording its result, for one), and Whop retries it, so every `error:` email now says "ended
+  in an error (error:): it may not have been applied, check the record", that processing the event
+  or recording its result failed, and that it may have been applied before the error or by a retry
+  since. Its "What to do" starts with checking the record: the event's row (the result of Whop's
+  latest retry) and, by its ids, the top-up row of the payment or the account holding the membership,
+  each with its `wrangler d1 execute` command. The `ignored:` emails are unchanged (an `ignored:`
+  event was deliberately not applied), and so are the subjects, the rate limit and the fields.
+  Tests: `tests/whop-alert.test.ts` (a credited top-up and an applied membership whose result failed
+  to record, a failure before anything was applied, an `ignored:` email that keeps its wording).
+
 - **2026-11-30: an email alert when a Whop payment or membership is not applied** (owner's words:
   "Yes, build the alert: email SUPPORT_EMAIL whenever a Whop payment or membership event for one of
   our plans ends in ignored: or error: (skip dashboard test events with placeholder plan ids,

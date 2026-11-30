@@ -1386,16 +1386,25 @@ export function whopAlertEmail(details: WhopAlertDetails, env: Env): EmailConten
   const { environment, eventId, eventType, result, item } = details;
   const failed = result.startsWith('error:');
   const plan = item === 'topup' ? 'the top-up' : `the ${PLANS[item].name} plan`;
-  const what =
-    eventType === PAYMENT_SUCCEEDED
+  // An error: is not known to be unapplied: the failure can come after the event's own writes (recording
+  // its result, for one), and Whop retries it. So that email says it may not have been applied; an
+  // ignored: was deliberately not applied.
+  const what = failed
+    ? eventType === PAYMENT_SUCCEEDED
+      ? 'Whop took this payment: if it was not applied, the buyer paid without getting what they bought.'
+      : eventType === PAYMENT_FAILED
+        ? 'This payment attempt failed and charged nothing.'
+        : "The event reports the membership's state (a plan starting, renewing or ending)."
+    : eventType === PAYMENT_SUCCEEDED
       ? 'Whop took this payment, so a buyer may have paid without getting what they bought.'
       : eventType === PAYMENT_FAILED
         ? 'This payment attempt failed and charged nothing, but it was not matched as it should be.'
         : "The membership's state (a plan starting, renewing or ending) was not applied as it should be.";
   const why = failed
-    ? 'Processing failed, so the Worker answered 500 and Whop retries the delivery, about 12 times over about 3 days: a retry may still apply it. This alert is sent once for the event, whatever its retries do.'
+    ? 'Processing the event, or recording its result, failed, so the Worker answered 500 and Whop retries the delivery, about 12 times over about 3 days: it may have been applied before the error, or a retry may still apply it. This alert is sent once for the event, whatever its retries do.'
     : (ALERT_REASONS[result] ?? 'The Worker recorded it as ignored and changed nothing for it.');
   const where = environment === 'production' || environment === 'staging' ? `--env ${environment} --remote` : '--local';
+  const query = (sql: string): string => `npx wrangler d1 execute DB ${where} --command "${sql}"`;
   const facts = [
     `Event id: ${eventId}`,
     `Event type: ${eventType}`,
@@ -1408,14 +1417,21 @@ export function whopAlertEmail(details: WhopAlertDetails, env: Env): EmailConten
     details.buyerEmail ? `Buyer email: ${details.buyerEmail} (Whop's customer email in the event)` : 'Buyer email: not in the event',
     `Received: ${new Date(details.receivedAt).toISOString()} (UTC)`,
   ];
-  const rowQuery = /^[A-Za-z0-9_-]+$/.test(eventId)
-    ? ` Its row: npx wrangler d1 execute DB ${where} --command "SELECT event_type, result, processed_at FROM webhook_events WHERE event_id = '${eventId}'"`
-    : '';
+  const rowSql = /^[A-Za-z0-9_-]+$/.test(eventId) ? `SELECT event_type, result, processed_at FROM webhook_events WHERE event_id = '${eventId}'` : null;
+  // The ids are ALERT_ID-checked (letters, digits, _ and -), so they are safe inside the quoted SQL.
+  const recordQuery =
+    item === 'topup' && details.paymentId
+      ? ` Its top-up, a row if it was credited: ${query(`SELECT user_id, images, created_at FROM topups WHERE paddle_transaction_id = '${details.paymentId}'`)}`
+      : details.membershipId
+        ? ` The account holding its membership, with its plan: ${query(`SELECT id, plan, subscription_status FROM users WHERE paddle_subscription_id = '${details.membershipId}'`)}`
+        : '';
   const paragraphs = [
-    `On ${environment}, the Whop event ${eventType} for ${plan} ${failed ? 'failed (error:): the Worker could not process it' : `ended ${result}`}. ${what}`,
+    `On ${environment}, the Whop event ${eventType} for ${plan} ${failed ? 'ended in an error (error:): it may not have been applied, check the record' : `ended ${result}`}. ${what}`,
     why,
     facts.join('\n'),
-    `What to do: find the payment or membership in the Whop dashboard by the ids above. If the buyer paid and did not get what they bought, grant it by hand or refund the payment in Whop; refund and cancel a second membership.${failed ? ' Whop retries an error: delivery: look at its row first, a retry may have applied it.' : ' Whop does not send an ignored: event again.'}${rowQuery}`,
+    failed
+      ? `What to do: check the record first, as the event may have been applied before the error or by a retry since.${rowSql ? ` Its row, with the result of Whop's latest retry: ${query(rowSql)}` : ''}${recordQuery} If it was not applied, find the payment or membership in the Whop dashboard by the ids above: if the buyer paid and did not get what they bought, grant it by hand or refund the payment in Whop; refund and cancel a second membership.`
+      : `What to do: find the payment or membership in the Whop dashboard by the ids above. If the buyer paid and did not get what they bought, grant it by hand or refund the payment in Whop; refund and cancel a second membership. Whop does not send an ignored: event again.${rowSql ? ` Its row: ${query(rowSql)}` : ''}`,
     `GO-LIVE-WHOP.md check 6 lists the latest deliveries: npx wrangler d1 execute DB ${where} --command "SELECT event_type, result FROM webhook_events WHERE event_id NOT LIKE 'ltc:%' ORDER BY received_at DESC LIMIT 20"`,
     details.capReached
       ? `This is alert ${WHOP_ALERTS_PER_DAY} of today (UTC), the daily cap: further alerts today are suppressed. Run GO-LIVE-WHOP.md check 6 to see every delivery.`
