@@ -8,11 +8,19 @@
 //   - MONEY-R4-2: a cover or QR code is served from /i/ai/ and listed (GET /api/ai/assets, the recent renders, the
 //     read-only AI tab, a batch ZIP) only once it is paid (src/ai/storage.ts servedSql); the charge marks it paid in
 //     the batch that takes the credit (src/lib/quota.ts markAsset). Paid and free images are served as before.
+// And the re-review of round 4:
+//   - MONEY-R4R-1: a take batch that commits and loses its answer (a D1 error after the commit) on a delivery that may not
+//     retry the item (its last attempt, or the message's last delivery) took the credit and marked the cover paid: the
+//     item ends done with that charge (src/ai/batches.ts itemFailed reads paidPresetCover before it fails an item), never
+//     failed as "Nothing was charged for it" while the cover is served and listed
+//   - MONEY-R4R-2: a take batch that fails without an answer keeps its delivery's credit hold for the stored cover
+//     (AiCreditHold.keep in src/ai/service.ts newPresetCover), so another item of the account cannot hold that credit and
+//     call the model before the next delivery charges the cover (with that hold, heldBy); a 402 still gives it back
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HELD_CREDITS_WAIT_MS, type AiHeldCreditsMessage } from '../src/ai/batches';
 import { mockAi } from '../src/ai/mock';
-import { CLAIM_WAIT_MS, aiHoldRange } from '../src/ai/service';
+import { CLAIM_WAIT_MS, aiHoldRange, paidPresetCover } from '../src/ai/service';
 import { buildAiCoverUrl } from '../src/ai/signed-cover';
 import { AI, BATCH, DAY_MS } from '../src/config';
 import { all, first, run } from '../src/db/client';
@@ -20,7 +28,7 @@ import { chargeRender, type RenderCharge } from '../src/lib/quota';
 import type { AiBatchQueueMessage, Env } from '../src/types';
 import { COVER_PREVIEW, QR_PREVIEW, PREVIEW_BODY, addTopup, failingDb, gatedDb, lostAnswerDb, mockOutbound, pathOf, postAccount, postTool, resetAi } from './ai-helpers';
 import { consume, dash, items, makePreset, tool2Account, zipNames, type Json, type Tool2Account } from './ai-bulk-helpers';
-import { bytesOf, call, createSite, createUser, sessionCookieFor, siteSecret, usageOf } from './app-helpers';
+import { bytesOf, call, createSite, createUser, sessionCookieFor, setUsed, siteSecret, usageOf } from './app-helpers';
 
 beforeEach(() => {
   resetAi();
@@ -119,6 +127,133 @@ describe('a bulk item whose charge an earlier delivery left unfinished', () => {
     expect(await listed(account)).toContain(cover.id);
     expect(zipNames(await bytesOf(await dash(account, 'GET', `/api/ai/batches/${jobId}/zip`)))).toHaveLength(1);
   }, 60_000);
+
+  // MONEY-R4R-1: the take batch commits and its answer is lost (a D1 error after the commit, which chargeRender
+  // documents) on a delivery that may not retry the item. The credit was taken and the cover marked paid in that
+  // batch, so the item ends done with its charge, never failed as "Nothing was charged for it".
+  it.each([
+    { when: "the item's last attempt", itemAttempts: BATCH.maxRowAttempts - 1, attempts: 3 },
+    { when: "the message's last delivery", itemAttempts: 0, attempts: lastDelivery },
+  ])('a take batch that commits but loses its answer on $when: the item ends done with its charge, not failed as uncharged (MONEY-R4R-1)', async ({ itemAttempts, attempts }) => {
+    const account = await tool2Account('starter');
+    const { jobId, body } = await oneItemJob(account);
+    await run(env.DB, 'UPDATE ai_batch_items SET attempts = ?2 WHERE batch_id = ?1', jobId, itemAttempts);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { retried } = await consume(account, [{ body, attempts }], { ...account.bindings, DB: lostAnswerDb(env.DB, isAllowanceTake) });
+    expect(retried).toEqual([]);
+    expect(account.queue.sent).toEqual([]);
+    const cover = (await coverOf(account.user.id))!;
+    expect(cover).toMatchObject({ charged_to: 'plan', credits_used: 1 });
+    expect((await usageOf(account.user.id)).used).toBe(1);
+    expect(await first(env.DB, 'SELECT status, attempts, asset_id, credits_used, error_code, error_message FROM ai_batch_items WHERE batch_id = ?1 AND idx = 0', jobId)).toEqual({
+      status: 'done',
+      attempts: itemAttempts + 1,
+      asset_id: cover.id,
+      credits_used: 1,
+      error_code: null,
+      error_message: null,
+    });
+    expect(await jobOf(account, jobId)).toMatchObject({ status: 'done', credits_used: 1, counts: { done: 1, failed: 0 }, paused: null });
+    // What the customer paid for is theirs: served, listed, and in the job's ZIP.
+    expect(await served(`/i/ai/${cover.id}.png`)).toBe(200);
+    expect(await listed(account)).toContain(cover.id);
+    expect(zipNames(await bytesOf(await dash(account, 'GET', `/api/ai/batches/${jobId}/zip`)))).toHaveLength(1);
+    expect(mockAi.generateCalls).toBe(1);
+    expect(await liveHolds(account.user.id)).toEqual([]);
+  });
+
+  it('a take batch that fails before its commit on the last attempt still fails the item uncharged: the cover is not served and nothing is taken (MONEY-R4R-1)', async () => {
+    const account = await tool2Account('starter');
+    const { jobId, body } = await oneItemJob(account);
+    await run(env.DB, 'UPDATE ai_batch_items SET attempts = ?2 WHERE batch_id = ?1', jobId, BATCH.maxRowAttempts - 1);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { retried } = await consume(account, [{ body, attempts: 3 }], { ...account.bindings, DB: failingDb(env.DB, isAllowanceTake) });
+    expect(retried).toEqual([]);
+    const cover = (await coverOf(account.user.id))!;
+    expect(cover.charged_to).toBeNull();
+    expect((await usageOf(account.user.id)).used).toBe(0);
+    expect(await itemRow(jobId)).toMatchObject({ status: 'failed', error_code: 'internal_error', credits_used: null });
+    expect(await jobOf(account, jobId)).toMatchObject({ status: 'failed', credits_used: 0, counts: { done: 0, failed: 1 } });
+    expect(await served(`/i/ai/${cover.id}.png`)).toBe(404);
+    expect(await listed(account)).not.toContain(cover.id);
+  });
+
+  it('paidPresetCover only reads: an unpaid cover is null, and a paid ledger row marks a cover that has no mark yet (MONEY-R4R-1)', async () => {
+    const account = await tool2Account('starter');
+    const { body } = await oneItemJob(account);
+    const cover = await takeFailsOnDelivery1(account, body);
+    // Its charge is pending: not paid, and nothing is taken, made or waited for.
+    const started = Date.now();
+    expect(await paidPresetCover(env, account.user.id, cover.id, Date.now())).toBeNull();
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect((await ledgerOf(cover.id))?.charged_to).toBe('pending');
+    expect((await usageOf(account.user.id)).used).toBe(0);
+    // A ledger row that says it was paid marks the cover, as storedPresetCover does; another account's id is never its own.
+    await run(env.DB, "UPDATE renders SET charged_to = 'plan' WHERE cache_key = ?1", cover.id);
+    expect(await paidPresetCover(env, 'usr_someoneelse', cover.id, Date.now())).toBeNull();
+    expect(await paidPresetCover(env, account.user.id, cover.id, Date.now())).toMatchObject({ row: { id: cover.id, charged_to: 'plan', credits_used: 1 }, creditsUsed: 1, creditsTaken: 0 });
+    expect(await coverOf(account.user.id)).toMatchObject({ charged_to: 'plan', credits_used: 1 });
+    expect((await usageOf(account.user.id)).used).toBe(0);
+    expect(await paidPresetCover(env, account.user.id, 'f'.repeat(64), Date.now())).toBeNull();
+    expect(mockAi.generateCalls).toBe(1);
+  });
+
+  // MONEY-R4R-2: a take batch that fails (a D1 error, its outcome unknown) leaves the stored cover waiting for its
+  // charge, so its delivery's credit hold is kept, not given back: no other image of the account can hold that credit
+  // and call the model meanwhile. The charge that takes the cover over deletes the hold (heldBy).
+  it('a take batch that fails keeps its credit hold for the stored cover: with one credit left, the other item calls no model until that cover is charged, then pauses (MONEY-R4R-2)', async () => {
+    const account = await tool2Account('starter');
+    const limit = (await usageOf(account.user.id)).limit;
+    await setUsed(account.user, limit - 1);
+    const preset = await makePreset(account);
+    const created = await dash(account, 'POST', '/api/ai/batches', { preset_id: preset.id, source: { items: items(2) } });
+    expect(created.status).toBe(202);
+    const jobId = ((await created.json()) as Json).id as string;
+    const [m0, m1] = account.queue.sent.splice(0).map((sent) => sent.body);
+    expect([m0!.item, m1!.item]).toEqual([0, 1]);
+    const rowOf = (idx: number) => first<{ status: string; error_code: string | null; credits_used: number | null }>(env.DB, 'SELECT status, error_code, credits_used FROM ai_batch_items WHERE batch_id = ?1 AND idx = ?2', jobId, idx);
+
+    // Item 0: model call 1, the cover stored, and its take fails: retried, and its hold is still there.
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const item0 = await consume(account, [{ body: m0! }], { ...account.bindings, DB: failingDb(env.DB, isAllowanceTake) });
+    expect(item0.retried).toHaveLength(1);
+    expect(mockAi.generateCalls).toBe(1);
+    expect(await liveHolds(account.user.id)).toHaveLength(1);
+    // Item 1: the one credit left is held for item 0's cover, so it waits (credits_held), with no model call.
+    const item1 = await consume(account, [{ body: m1! }]);
+    expect(item1.retried).toHaveLength(1);
+    expect(await rowOf(1)).toMatchObject({ status: 'queued', error_code: 'ai_busy' });
+    expect(mockAi.generateCalls).toBe(1);
+    // Item 0's next delivery charges the stored cover; the hold goes in the batch that takes the credit.
+    expect((await consume(account, item0.retried)).retried).toEqual([]);
+    expect(await rowOf(0)).toMatchObject({ status: 'done', credits_used: 1 });
+    expect(await liveHolds(account.user.id)).toEqual([]);
+    expect((await usageOf(account.user.id)).used).toBe(limit);
+    // Item 1 then finds no credit: the job pauses for credits, and the model was called once in all.
+    await consume(account, item1.retried);
+    const job = await jobOf(account, jobId);
+    expect(job).toMatchObject({ status: 'paused_no_credits', credits_used: 1, counts: { done: 1, queued: 1, failed: 0 } });
+    expect(job.paused.reason).toBe('quota_exceeded');
+    expect(mockAi.generateCalls).toBe(1);
+  }, 30_000);
+
+  it('a take that answers 402 (a card took the last credit meanwhile) gives its hold back: the cover is gone and the job pauses (MONEY-R4R-2)', async () => {
+    const account = await tool2Account('starter');
+    const limit = (await usageOf(account.user.id)).limit;
+    await setUsed(account.user, limit - 1);
+    const { jobId, body } = await oneItemJob(account);
+    const slow = gatedDb(env.DB, isAllowanceTake);
+    const delivery = consume(account, [{ body }], { ...account.bindings, DB: slow.db });
+    await slow.reached;
+    expect(await liveHolds(account.user.id)).toHaveLength(1);
+    await setUsed(account.user, limit);
+    slow.release();
+    expect((await delivery).retried).toEqual([]);
+    expect(await coverOf(account.user.id)).toBeNull();
+    expect(await liveHolds(account.user.id)).toEqual([]);
+    expect(await jobOf(account, jobId)).toMatchObject({ status: 'paused_no_credits', credits_used: 0, counts: { queued: 1, done: 0 } });
+    expect((await usageOf(account.user.id)).used).toBe(limit);
+  });
 
   it('a second delivery of the message while the first is charging finds the item claimed: it takes nothing over and charges nothing', async () => {
     const account = await tool2Account('starter');

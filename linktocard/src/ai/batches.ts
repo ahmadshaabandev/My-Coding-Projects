@@ -26,7 +26,10 @@
  *             still making (ai_busy, reason cover_in_progress: makePresetCover never makes one cover
  *             id twice at once). On a message's last delivery such an item (credits held, or its cover
  *             in progress) is sent again as a new message instead (its delivery count starts again).
- *             A refused or unclean image fails the item at once. A failed item is never charged
+ *             A refused or unclean image fails the item at once. A failed item is never charged:
+ *             an item about to fail whose cover is paid all the same (a take batch that committed and
+ *             lost its answer, on the item's last attempt or the message's last delivery) is done
+ *             with that charge instead (itemFailed)
  *   finish    done | partial | failed once no item is queued or running; the owner gets one email
  *   download  the finished covers as one ZIP (src/lib/zip.ts), read from R2 one at a time
  *
@@ -51,7 +54,7 @@ import { dedupeZipNames, zipArchiveSize, zipStream, type ZipEntry } from '../lib
 import type { AiBatchQueueMessage, Env, UserRow } from '../types';
 import { fetchFeed } from './feed';
 import { coverSettings, getPreset, presetNotFound, type PresetRow } from './presets';
-import { assertCanPay, makePresetCover, textField, type CoverSettings } from './service';
+import { assertCanPay, makePresetCover, paidPresetCover, textField, type CoverSettings } from './service';
 import { aiAssetUrl, servedSql } from './storage';
 
 export const AI_BATCH_STATUSES = ['queued', 'running', 'paused_no_credits', 'done', 'partial', 'failed', 'cancelled'] as const;
@@ -842,7 +845,9 @@ export async function handleAiBatchMessage(message: AiBatchQueueMessage, ctx: Ai
 
   const preset = batchPreset(batch);
   let made: Awaited<ReturnType<typeof makePresetCover>>;
+  let cover: ItemCover | null = null;
   try {
+    cover = { userId: user.id, id: await batchCoverId(env, batch.id, item.idx) };
     made = await makePresetCover(
       env,
       ctx.background,
@@ -850,7 +855,7 @@ export async function handleAiBatchMessage(message: AiBatchQueueMessage, ctx: Ai
         user,
         settings: settingsOf(preset),
         text: { title: item.title, description: item.description, siteName: preset.site_name },
-        id: await batchCoverId(env, batch.id, item.idx),
+        id: cover.id,
         meta: { batch_id: batch.id, item: item.idx },
         // This delivery holds the item's claim, so no other attempt at its cover id is live: a pending charge
         // an earlier delivery left (its take batch failed, or its Worker stopped) is taken over at once.
@@ -861,7 +866,7 @@ export async function handleAiBatchMessage(message: AiBatchQueueMessage, ctx: Ai
       { takeOver: true },
     );
   } catch (thrown) {
-    return itemFailed(ctx, message, key, item, thrown, finished);
+    return itemFailed(ctx, message, key, item, cover, thrown, finished);
   }
   if (!(await completeItem(env.DB, key, made.row.id, made.creditsUsed, ctx.now()))) {
     console.error(`AI batch ${batch.id} item ${item.idx}: claim ${key.attempt} was lost before the item was marked done`);
@@ -869,11 +874,18 @@ export async function handleAiBatchMessage(message: AiBatchQueueMessage, ctx: Ai
   return finished();
 }
 
+/** The item's cover: its account and its fixed id (batchCoverId); null when the id could not be derived. */
+interface ItemCover {
+  userId: string;
+  id: string;
+}
+
 async function itemFailed(
   ctx: AiBatchContext,
   message: AiBatchQueueMessage,
   key: ItemKey,
   item: AiBatchItemRow,
+  cover: ItemCover | null,
   thrown: unknown,
   finished: () => Promise<AiBatchOutcome>,
 ): Promise<AiBatchOutcome> {
@@ -895,6 +907,16 @@ async function itemFailed(
   if (cause === 'provider') {
     const decision = retryDecision('provider', item.attempts, ctx.messageAttempts, settings, retryAfterSeconds);
     if (decision.retry && (await releaseItem(env.DB, key, error, false, ctx.now()))) return { kind: 'retry', delaySeconds: decision.delaySeconds };
+  }
+  // Never failed while its cover is paid for: a take batch that committed and whose answer was then lost (a D1
+  // error after the commit, src/lib/quota.ts chargeRender) took the credit and marked the cover paid in that
+  // commit, and with no delivery left to find it, the item is done with that charge here. Nothing is charged here.
+  const paid = cover ? await paidPresetCover(env, cover.userId, cover.id, ctx.now()) : null;
+  if (paid) {
+    if (!(await completeItem(env.DB, key, paid.row.id, paid.creditsUsed, ctx.now()))) {
+      console.error(`AI batch ${key.batchId} item ${key.index}: claim ${key.attempt} was lost before the item was marked done`);
+    }
+    return finished();
   }
   await failItem(env.DB, key, error, ctx.now());
   return finished();

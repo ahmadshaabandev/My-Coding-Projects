@@ -2065,7 +2065,9 @@ paths:
         (paused_no_credits, paused.reason credits_held, resumable; a held credit is free again at the
         latest 5 minutes after the request that holds it started). A cover that an earlier try stored
         but could not charge (an error on our side) is charged by the next try, once, without being
-        drawn again. A cover that another try is still making, or has just failed to (503 ai_busy,
+        drawn again; the credit that try held stays held for that cover until then. A cover that a
+        try charged does not fail, also when that try then failed on our side: it is done, charged
+        once. A cover that another try is still making, or has just failed to (503 ai_busy,
         details.reason cover_in_progress), does not fail either: it waits in the same way, and after
         about 10 minutes pauses the batch (paused_no_credits, paused.reason cover_in_progress,
         resumable: that cover is then made, or charged once if it was made already). A feed is
@@ -2254,7 +2256,8 @@ paths:
         after that makes the cover, charged once. If the request that made it was stopped after
         storing it but before charging it, the next request charges it; if it was stopped while
         charging it, or its charge failed on our side, requests get that 503 for up to 5 minutes
-        after it started, then the next one charges the cover once. A cover is served, here and at
+        after it started, and the credit it held stays held until then; then the next one charges
+        the cover once. A cover is served, here and at
         its /i/ai/ address, only once it is paid for: until then its /i/ai/ address answers 404 and
         the dashboard does not list it.
       security: []

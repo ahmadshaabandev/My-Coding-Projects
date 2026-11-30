@@ -39,7 +39,7 @@ import { AI, AI_COVER_SIZES, DAY_MS, type AiCoverSize, type AiLayout, type AiMot
 import { all, first, normalizeEmail, run } from '../db/client';
 import { checkForPreview } from '../cards/playground-from-check';
 import { toHex } from '../lib/crypto';
-import { ApiError } from '../lib/errors';
+import { ApiError, isApiError } from '../lib/errors';
 import { sendEmail } from '../lib/email';
 import { assertKnownFields, codePointLength, iso, usageJson, type Background, type JsonObject } from '../lib/http';
 import { planWatermark, quotaExceededError, sendQuotaEmail } from '../lib/images';
@@ -234,8 +234,13 @@ function holdStart(userId: string, hold: { bucket: string; expires_at: number })
 export interface AiCreditHold {
   /** Its tool_usage bucket, ai-hold:{account}:{kind}:{random}: the charge deletes it in the batch that takes the credit. */
   bucket: string;
-  /** Gives the hold back when no charge took it. Never throws: a hold that stays stops counting when it expires. */
+  /** Gives the hold back when no charge took it, unless it was kept. Never throws: a hold that stays stops counting when it expires. */
   release(): Promise<void>;
+  /**
+   * Keeps the hold for a stored image that still waits for its charge: release() then gives nothing back.
+   * The charge that takes that image over deletes it (heldBy), or it expires (newPresetCover).
+   */
+  keep(): void;
 }
 
 /** Retry-After of the 503 that answers a request whose credits are held by the account's other AI images being made (AI.busyRetryAfterSeconds). */
@@ -283,7 +288,9 @@ async function creditsHeldError(db: D1Database, userId: string, usage: UsageSumm
  * them are decided one at a time against the credits, so with credits for n images at most n
  * requests reach the model. The charge deletes the hold in the batch that takes the credit
  * (takeAiCredit's `hold`); the caller calls release() in a finally for every other ending, and runs
- * its work in waitUntil (untilSettled), so that a client going away ends it the same way.
+ * its work in waitUntil (untilSettled), so that a client going away ends it the same way. One ending
+ * keeps it instead (keep): a cover of a fixed id stored before a take whose outcome is unknown (a D1
+ * error), which a later attempt charges with this hold (newPresetCover, heldBy).
  *
  * Refused: when the account cannot pay one image even with no hold of its own, the 402 the charge
  * would give, as assertCanPay does (quota_exceeded, or ai_credits_required when only top-ups may
@@ -307,9 +314,16 @@ export async function holdAiCredit(env: Env, user: UserRow, now: number, options
     if ((fromAllowance ? usage.remaining : 0) + usage.topup_remaining >= AI.creditsPerImage) throw await creditsHeldError(env.DB, user.id, usage, now);
     throw fromAllowance ? quotaExceededError(env, usage) : aiCreditsRequiredError(env, usage);
   }
+  let kept = false;
   return {
     bucket,
-    release: () => releaseCreditHold(env.DB, bucket).catch((error: unknown) => console.error('An AI credit hold was not released; it stops counting when it expires:', error)),
+    release: async () => {
+      if (kept) return;
+      await releaseCreditHold(env.DB, bucket).catch((error: unknown) => console.error('An AI credit hold was not released; it stops counting when it expires:', error));
+    },
+    keep: () => {
+      kept = true;
+    },
   };
 }
 
@@ -857,6 +871,21 @@ export async function storedPresetCover(env: Env, background: Background, job: P
   return chargeStoredCover(env, background, job, row, now, true);
 }
 
+/**
+ * The cover of a fixed id when it is paid for, else null. Nothing is charged, made or waited for: it
+ * reads the cover, and marks one whose paid ledger row ('plan' or 'topup') has no mark yet, as
+ * storedPresetCover does. For a caller about to report the cover's attempt as failed and uncharged
+ * (src/ai/batches.ts itemFailed): a take batch that committed and whose answer was then lost (a D1
+ * error after the commit, src/lib/quota.ts chargeRender) took the credit and marked the cover paid.
+ */
+export async function paidPresetCover(env: Env, userId: string, id: string, now: number): Promise<PresetCover | null> {
+  const row = await liveAsset(env.DB, id, now);
+  if (!row || row.owner_id !== userId || row.kind !== 'cover') return null;
+  if (row.charged_to !== null) return { row, creditsUsed: row.credits_used, creditsTaken: 0, usage: null, stored: true };
+  const paid = paidLabel(await first<AssetLedger>(env.DB, LEDGER_OF_ASSET_SQL, row.id, userId));
+  return paid ? markedFromLedger(env, row, paid) : null;
+}
+
 /*
  * The claim on a fixed cover id: tool_usage row ai-making:{id}, whose count is the holder's token. Only
  * the request that holds it makes the cover; it lasts AI.creditHoldMs, so a claim left by a Worker that
@@ -988,6 +1017,7 @@ async function presetCover(env: Env, background: Background, job: PresetCoverJob
       if (job.refusalBucket) await rememberRefusal(env.DB, job.refusalBucket, error, now);
       throw error;
     } finally {
+      // Not when newPresetCover kept it for a stored cover whose take failed with an unknown outcome (keep).
       await hold?.release();
     }
   } finally {
@@ -997,9 +1027,10 @@ async function presetCover(env: Env, background: Background, job: PresetCoverJob
 
 /**
  * makePresetCover's work under the claim: a new background, the cover composed, stored at once and
- * charged (taking `hold`). Should another attempt have stored this id first all the same (a claim
- * taken over after it expired), the one whose row insert loses drops its own object and answers the
- * winner's cover.
+ * charged (taking `hold`, which is kept for the stored cover when the take fails with an unknown
+ * outcome, a D1 error, so that the attempt that charges the cover later takes it). Should another
+ * attempt have stored this id first all the same (a claim taken over after it expired), the one
+ * whose row insert loses drops its own object and answers the winner's cover.
  */
 async function newPresetCover(env: Env, background: Background, job: PresetCoverJob, hold: AiCreditHold | null, now: number): Promise<PresetCover> {
   const { user, settings, text } = job;
@@ -1038,12 +1069,23 @@ async function newPresetCover(env: Env, background: Background, job: PresetCover
     throw error;
   }
   if (job.paidBefore) return { row: cover, creditsUsed: 0, creditsTaken: 0, usage: null, stored: false };
-  const charge = await takeAiCredit(env, background, user, cover, 'ai-cover', now, {
-    ...(job.chargeRecord ? { chargeRecord: job.chargeRecord } : {}),
-    ...(hold ? { hold: hold.bucket } : {}),
-    // A bulk item: a pending row an earlier delivery left for this id is not a live charge (PresetCoverJob.takeOverPendingBefore).
-    ...(job.takeOverPendingBefore !== undefined ? { takeOverPendingBefore: job.takeOverPendingBefore } : {}),
-  });
+  let charge: AiCharge;
+  try {
+    charge = await takeAiCredit(env, background, user, cover, 'ai-cover', now, {
+      ...(job.chargeRecord ? { chargeRecord: job.chargeRecord } : {}),
+      ...(hold ? { hold: hold.bucket } : {}),
+      // A bulk item: a pending row an earlier delivery left for this id is not a live charge (PresetCoverJob.takeOverPendingBefore).
+      ...(job.takeOverPendingBefore !== undefined ? { takeOverPendingBefore: job.takeOverPendingBefore } : {}),
+    });
+  } catch (error) {
+    // Not an answer but a failure of D1, so the take's outcome is unknown (chargeRender leaves its ledger row
+    // 'pending'): the stored cover may still wait for its charge, which a later attempt makes. Its hold stays for
+    // it, so another image of the account cannot hold that credit and call the model meanwhile; that charge
+    // deletes the hold in the batch that takes the credit (heldBy: the cover's meta names it), or it expires.
+    // A take that did commit deleted it already. A 402 is an answer: the cover is gone, and the hold given back.
+    if (!isApiError(error)) hold?.keep();
+    throw error;
+  }
   if (charge.status === 'held_elsewhere') {
     // Another attempt that found this cover stored is charging it: served once that charge holds.
     const held = await heldCover(env, background, job, cover, now, false);

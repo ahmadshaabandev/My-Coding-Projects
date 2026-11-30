@@ -17,6 +17,8 @@
 //     deploy 3 takes the hold out, as GO-LIVE.md section 12 says in both places (OPS-R4-1).
 //   - The runbook's other fourth-review nits: one rule for the legal date (OPS-R4-2), a removal of deploy 2's copy that
 //     works (OPS-R4-3), and the paid check of step 9 says the account needs credits first (OPS-R4-4).
+//   - No test here or in tests/node/deploy3-guard.test.ts calls both the deploy 3 hold and a check that stays after it,
+//     so "After the deploy" (GO-LIVE.md section 12) removes the hold's tests whole and keeps the others whole (OPS-R5-1).
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,6 +34,11 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
 const toml = read('wrangler.toml');
 const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts;
+/** The body of checkGoLive in scripts/build-site.ts. */
+function checkGoLiveBody(): string {
+  const build = read('scripts/build-site.ts');
+  return build.slice(build.indexOf('function checkGoLive(): number {'), build.indexOf('function main(argv: string[]): number {'));
+}
 const BOTH = { [OWNER_CONFIRMED.name]: OWNER_CONFIRMED.value, [MIGRATION.name]: MIGRATION.value };
 /** package.json's scripts as deploy 2 deployed them: a deploy:production that builds no "ai". */
 const DEPLOY_2_SCRIPTS = { 'deploy:production': `SITE_FEATURES=${DEPLOY_2_BUILD_ENV.SITE_FEATURES} SITE_PDF=${DEPLOY_2_BUILD_ENV.SITE_PDF} npm run build:site && wrangler deploy --env production` };
@@ -293,14 +300,42 @@ describe("the runbook keeps the owner's deploy 3 decisions in its numbered order
     expect(after).toContain('- Kept, with their tests: `goLiveWranglerReadProblems` (`unreadVarProblems` and `wranglerVarProblems`) and `wranglerConfigFileProblems`, which `checkGoLive` already runs on their own, `goLiveTurnstileProblems`');
     expect(after).toContain('the budget test of `tests/node/deploy3-golive.test.ts` (`budgetProblems`)');
     expect(after).not.toContain('with their tests.');
-    // And the code does what both say: checkGoLive runs the readers on their own, before and apart from the hold.
-    const build = read('scripts/build-site.ts');
-    const body = build.slice(build.indexOf('function checkGoLive(): number {'), build.indexOf('function main(argv: string[]): number {'));
+    // And the code does what both say: checkGoLive runs the readers on their own, and fails on what they find.
+    const body = checkGoLiveBody();
     expect(body).toContain('const wranglerRead = goLiveWranglerReadProblems(toml);');
     expect(body).toContain('const configFile = wranglerConfigFileProblems(ROOT);');
-    expect(body).toContain('wranglerRead.length === 0 && deploy3.length === 0');
+    expect(body).toContain('wranglerRead.length === 0 && ');
     expect(body).toContain('for (const problem of wranglerRead) console.error(`  ${problem}`);');
-    expect(body.indexOf('goLiveWranglerReadProblems(toml)')).toBeLessThan(body.indexOf('goLiveDeploy3Problems(toml, process.env, scripts)'));
+  });
+
+  it("checkGoLive runs the readers before the deploy 3 hold and apart from it (OPS-R4-1): the hold's own pins, which go with its call", () => {
+    const body = checkGoLiveBody();
+    expect(body).toContain('wranglerRead.length === 0 && deploy3.length === 0');
+    expect(body.indexOf('const wranglerRead = ')).toBeLessThan(body.indexOf('goLiveDeploy3Problems(toml, process.env, scripts)'));
+  });
+
+  // OPS-R5-1: "After the deploy" takes the hold's tests out whole and keeps the readers' tests, so no test may call both.
+  it("no test calls both the deploy 3 hold and a check that stays after it, so the hold's tests can go whole (OPS-R5-1)", () => {
+    const HOLD = /\b(?:deploy3Problems|deploy3Headline|goLiveDeploy3Problems)\(/;
+    const KEPT = /\b(?:goLiveWranglerReadProblems|unreadVarProblems|wranglerVarProblems|wranglerConfigFileProblems|goLiveTurnstileProblems|budgetProblems)\(/;
+    let hold = 0;
+    let kept = 0;
+    for (const file of ['tests/node/deploy3-guard.test.ts', 'tests/node/deploy3-golive.test.ts']) {
+      const blocks = read(file).split(/\n(?=\s*it\()/).slice(1);
+      expect(blocks.length, file).toBeGreaterThan(5);
+      for (const block of blocks) {
+        const name = block.trim().slice(0, 120);
+        expect(HOLD.test(block) && KEPT.test(block), `${file}: ${name}`).toBe(false);
+        if (HOLD.test(block)) hold++;
+        if (KEPT.test(block)) kept++;
+      }
+    }
+    expect(hold).toBeGreaterThanOrEqual(8);
+    expect(kept).toBeGreaterThanOrEqual(10);
+    // The runbook says the same: the hold's tests by what they call, the kept ones by what they call.
+    const after = flat(golive.slice(golive.indexOf('After the deploy: README.md')));
+    expect(after).toContain('No test calls both kinds (`tests/node/deploy3-golive.test.ts` checks it), so each test goes or stays whole; that check stays too, with the hold\'s names taken out of it.');
+    expect(after).toContain('or pin the guard in `deploy:production` or the hold\'s call in `checkGoLive` (the test "checkGoLive runs the readers before the deploy 3 hold and apart from it", whose pins name `deploy3` and `goLiveDeploy3Problems`)');
   });
 
   it('lists the accounts before step 4 and goes on only with the owner\'s own one (RUNBOOK-RECOUNT)', () => {
@@ -354,12 +389,20 @@ describe('check:golive refuses a Turnstile test site key in production (MONEY-3)
     expect(goLiveTurnstileProblems(single)).toHaveLength(1);
     const escaped = productionKey(`TURNSTILE_SITE_KEY = "\\u0031${key.slice(1)}"`);
     expect(wranglerVars(escaped, 'env.production.vars').TURNSTILE_SITE_KEY).toBeUndefined();
-    expect(goLiveDeploy3Problems(escaped, BOTH, scripts)).toEqual([expect.stringContaining('names TURNSTILE_SITE_KEY in a form the deploy checks do not read')]);
-    // check:golive refuses it on its own too, without the hold (OPS-R4-1).
+    // check:golive refuses it on its own, without the hold (OPS-R4-1).
     expect(goLiveWranglerReadProblems(escaped)).toEqual([
       expect.stringContaining('names TURNSTILE_SITE_KEY in a form the deploy checks do not read'),
       expect.stringContaining(`wrangler reads TURNSTILE_SITE_KEY under [env.production.vars] as "${key}", but the deploy checks read no value`),
     ]);
+  });
+
+  it('the deploy 3 hold refuses that key too, with both deploy 3 variables set (OPS-4)', () => {
+    const key = TEST_KEYS[0]!;
+    const withKey = setVar(toml, 'env.production.vars', 'TURNSTILE_SITE_KEY', key);
+    const production = withKey.indexOf('[env.production.vars]');
+    const escaped = `${withKey.slice(0, production)}${withKey.slice(production).replace(`TURNSTILE_SITE_KEY = "${key}"`, `TURNSTILE_SITE_KEY = "\\u0031${key.slice(1)}"`)}`;
+    expect(escaped).not.toBe(withKey);
+    expect(goLiveDeploy3Problems(escaped, BOTH, scripts)).toEqual([expect.stringContaining('names TURNSTILE_SITE_KEY in a form the deploy checks do not read')]);
   });
 
   it('check:golive refuses a test key that only wrangler reads: a quoted key with an escape (OPS4-ESCAPED-KEY)', () => {
@@ -371,11 +414,7 @@ describe('check:golive refuses a Turnstile test site key in production (MONEY-3)
     expect(wranglerVarProblems(escaped)).toEqual([
       `wrangler reads TURNSTILE_SITE_KEY under [env.production.vars] as "${key}", but the deploy checks read no value: write it as TURNSTILE_SITE_KEY = "value", on a line of its own under [env.production.vars].`,
     ]);
-    // check:golive runs goLiveDeploy3Problems, which refuses it with both deploy 3 variables set, and on deploy 2's build.
-    for (const build of [scripts, DEPLOY_2_SCRIPTS]) {
-      expect(goLiveDeploy3Problems(escaped, BOTH, build)).toEqual([expect.stringContaining('writes the key "TURNSTILE_SITE_KEY" as a quoted string with an escape')]);
-    }
-    // And on its own, without the hold, so that the commit that records deploy 3 can take the hold out (OPS-R4-1):
+    // check:golive refuses it on its own, without the hold, so that the commit that records deploy 3 can take the hold out (OPS-R4-1):
     // the escaped line, and a key that only wrangler reads because the line reader takes a header in a string for a table.
     expect(goLiveWranglerReadProblems(escaped)).toEqual([
       expect.stringContaining('writes the key "TURNSTILE_SITE_KEY" as a quoted string with an escape'),
@@ -389,6 +428,14 @@ describe('check:golive refuses a Turnstile test site key in production (MONEY-3)
     expect(goLiveWranglerReadProblems(hidden)).toEqual([expect.stringContaining(`wrangler reads TURNSTILE_SITE_KEY under [env.production.vars] as "${key}", but the deploy checks read no value`)]);
     // The repository's file passes.
     expect(goLiveWranglerReadProblems(toml)).toEqual([]);
+  });
+
+  it('the deploy 3 hold refuses a test key that only wrangler reads too, with both deploy 3 variables set and on deploy 2\'s build (OPS4-ESCAPED-KEY)', () => {
+    const key = TEST_KEYS[0]!;
+    const escaped = setVar(toml, 'env.production.vars', 'AI_ENABLED', 'true').replace('[env.production.vars]', `[env.production.vars]\n"TURNSTILE_SITE_\\u004BEY" = "${key}"`);
+    for (const build of [scripts, DEPLOY_2_SCRIPTS]) {
+      expect(goLiveDeploy3Problems(escaped, BOTH, build)).toEqual([expect.stringContaining('writes the key "TURNSTILE_SITE_KEY" as a quoted string with an escape')]);
+    }
   });
 
   it('lets a real widget key through, and no key at all (the free AI previews then fail closed)', () => {

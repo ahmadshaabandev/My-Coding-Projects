@@ -1298,6 +1298,61 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-11-30: Deploy 3 review fixes, round 5: a bulk cover whose charge went through is never failed as uncharged,
+  a failed take keeps its credit held for the stored cover, the deploy 3 hold's tests split from the readers' (prepared,
+  not deployed).** A re-review of `3ec32a6` confirmed 1 finding (MONEY-R4R-1, pre-existing) and raised 2 nits
+  (MONEY-R4R-2, OPS-R5-1); all three are fixed here. Nothing is deployed, nothing is migrated, and no legal page changed
+  (`git diff 3ec32a6` of `terms.md`, `privacy.md` and `refund.md` is empty); no legal wording needed a new draft.
+  - **MONEY-R4R-1, a bulk item failed while its cover was charged** (confirmed, important). When the batch that takes a
+    bulk cover's credit committed and its answer was then lost (a D1 error after the commit, which `chargeRender`
+    documents), on the item's last attempt or the message's last delivery, the item was failed with "Nothing was
+    charged for it", while the credit was taken and the cover marked paid, served and listed (and left out of the ZIP).
+    Now `itemFailed` (`src/ai/batches.ts`) reads the item's cover before it fails the item (`paidPresetCover`,
+    `src/ai/service.ts`: it charges, makes and waits for nothing, and marks a cover whose paid ledger row has no mark
+    yet): a paid cover ends the item done with that charge, the job done. `tests/ai-unpaid-images.test.ts`, 3 tests: the lost answer on the item's
+    last attempt and on the message's last delivery (done, charged once, served, listed, in the ZIP); a take that fails
+    before its commit on the last attempt still fails the item uncharged and unserved. 1 more test for
+    `paidPresetCover` (a pending charge is not paid, and nothing is taken or waited for).
+  - **MONEY-R4R-2, a failed take gave its credit hold back** (nit; real and cheap). When the take batch of a cover with a
+    fixed id failed without an answer, the delivery's hold was released while the stored cover still waited for its
+    charge, so another item of the account could hold that credit and call the model, and lose its image to a 402 once
+    the cover was charged: 2 model calls for 1 credit. Now `newPresetCover` keeps the hold in that case
+    (`AiCreditHold.keep`, `src/ai/service.ts`; a 402 is an answer and still gives it back): the next delivery's charge
+    deletes it in the batch that takes the credit (`heldBy`), or, when no later try charges it (the job cancelled),
+    it expires (`AI.modelCreditHoldMs`), as for a Worker that stopped. Random-id covers and QR codes are unchanged
+    (nothing charges them later). `tests/ai-unpaid-images.test.ts`, 2 tests: with one credit left, item 1 of a 2-item job waits (`credits_held`) with no model call until item 0's
+    cover is charged, then the job pauses, 1 model call in all; a take that answers 402 gives its hold back.
+  - **The docs of the above.** `/docs/ai-images` and `openapi.yaml` (`/v1/ai/batches`, the signed cover URL): a batch
+    cover that was charged does not fail; the credit of a try whose charge failed on our side stays held for that cover
+    until it is charged (bulk), or until at most `AI.modelCreditHoldMs` after that request started (signed cover); the
+    `credits_held` row names that case among its examples. New pins in `tests/node/ai-site.test.ts` (1 test).
+  - **OPS-R5-1, "After the deploy" named the same tests on both lists** (nit). Six tests called both the deploy 3 hold
+    (`deploy3Problems`, `goLiveDeploy3Problems`) and a check that stays after it. They are split, with every assertion
+    kept: `tests/node/deploy3-guard.test.ts` (4 into 8, and the readers' halves now also assert what
+    `unreadVarProblems` and `wranglerVarProblems` answer for the same inputs, which before only the hold asserted) and
+    `tests/node/deploy3-golive.test.ts` (2 into 4). The OPS-R4-1 code pin is split too (1 into 2): its pins of the
+    hold's call (`deploy3.length`, the order before `goLiveDeploy3Problems`) are their own test, which GO-LIVE.md's
+    "Out" now names. A new test checks that no test of the two files calls both kinds, and "Kept" says so.
+  - **Existing pins updated on purpose** (`tests/node/ai-site.test.ts`): the `credits_held` errors row, the signed cover
+    paragraph and its `openapi.yaml` text, and the batch "could not charge" sentence (page and `openapi.yaml`), each for
+    the wording above. GO-LIVE.md's table of approved numbers names `keep` and `paidPresetCover`.
+  - **Proven:** each fix has a test that fails without it. There were 7 scratch mutations (money 4, docs 2, ops 1), each
+    restored byte for byte.
+  - **Checked locally:**
+    - typecheck;
+    - `npm test`: Workers 3004 passed, 1 skipped (107 files); Node 1007 passed (45 files);
+    - smoke: 114 checks;
+    - `check:golive` exits 1 with no deploy 3 variable (one FAILED line, the hold), and 0 with both;
+    - `npx tsx scripts/deploy3-guard.ts` exits 1 without them.
+  - **Left open:**
+    - Pre-existing, not changed: a cover or QR code with a random id whose take batch commits and loses its answer is
+      charged, served and listed, while its request answers 500 (as for every image, `chargeRender`); the item fix
+      above covers bulk items only.
+    - Two D1 failures in a row (the take's lost answer, then the read before failing the item) leave the item claimed;
+      the message is retried, or on its last delivery the daily cleanup fails it after `BATCH.staleAfterDays` as a lost
+      message, uncharged in its words while its cover may be paid (`failStaleAiItems` does not read covers).
+    - Drafts 16 to 19 wait for Ahmad; the production pages have no control to reuse a background.
+
 - **2026-11-30: Deploy 3 review fixes, round 4: a bulk cover whose charge failed is charged by the next delivery, an
   AI cover or QR code is served and listed only once it is charged, the busy `Retry-After` and the waits come from
   `src/config.ts`, four site nits, four runbook nits (prepared, not deployed).** A review of `efb1c5a` and `68511c3`

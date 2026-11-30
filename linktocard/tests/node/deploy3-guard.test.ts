@@ -41,6 +41,15 @@ const withProductionLine = (text: string, line: string): string => {
 };
 /** A module that is not installed: wrangler as it is when `npm ci` has not run. */
 const NO_WRANGLER = 'wrangler-not-installed-for-this-test';
+/** `text` with the AI_ENABLED line of [env.production.vars] replaced by `line` (unchanged when it has none). */
+const productionLine = (text: string, line: string): string => text.replace(/(\[env\.production\.vars\][\s\S]*?)AI_ENABLED = "true"/, (_, before: string) => `${before}${line}`);
+/** Forms of the switch that wrangler reads and the line readers do not. */
+const UNREAD_FORMS = ['AI_ENABLED = "tr\\u0075e"', 'AI_ENABLED = """true"""', "AI_ENABLED = '''true'''", '"AI_ENABLED" = "true"', 'AI_ENABLED = true', 'AI_ENABLED = "true" "x"'];
+/** The switch as a quoted key with an escape: AI_ENABLED = "true" to wrangler. */
+const ESCAPED_SWITCH = '"AI_\\u0045NABLED" = "true"';
+/** The switch after a table header hidden in a multi-line string: under [env.production.vars] to wrangler, under [vars] to the line reader. */
+const HIDDEN_SWITCH = `[vars]\nX = "1"\n\n[env.staging.vars]\nAI_ENABLED = "true"\n\n[env.production.vars]\nNOTE = '''\n[vars]\n'''\nAI_ENABLED = "true"\n\n[env.production.ai]\nbinding = "AI"\n`;
+const HIDDEN_REFUSAL = 'wrangler reads AI_ENABLED under [env.production.vars] as "true", but the deploy checks read no value: write it as AI_ENABLED = "value", on a line of its own under [env.production.vars].';
 
 describe('deploy 3 guard (owner: "npm run deploy:production refuses deploy 3 until I confirm")', () => {
   it('deploy:production runs the guard before anything else', () => {
@@ -80,25 +89,42 @@ describe('deploy 3 guard (owner: "npm run deploy:production refuses deploy 3 unt
     expect(deploy3Problems(toml, {}, DEPLOY_2_SCRIPTS)).toHaveLength(2);
   });
 
+  // Each test below calls either the deploy 3 hold (deploy3Problems, deploy3Headline) or the checks of how
+  // wrangler.toml is read that stay after deploy 3 (unreadVarProblems, wranglerVarProblems, wranglerConfigFileProblems),
+  // never both, so the commit that records deploy 3 removes the hold's tests whole and keeps the others (GO-LIVE.md
+  // section 12, "After the deploy"; OPS-R5-1). tests/node/deploy3-golive.test.ts checks that no test calls both.
   it('reads a single-quoted switch, and refuses a switch written in a form it cannot read (OPS-4)', () => {
-    /** `text` with the AI_ENABLED line of [env.production.vars] replaced by `line`. */
-    const productionLine = (text: string, line: string): string => text.replace(/(\[env\.production\.vars\][\s\S]*?)AI_ENABLED = "true"/, (_, before: string) => `${before}${line}`);
     expect(unreadVarProblems(toml)).toEqual([]);
     // A TOML literal string is a string to wrangler: 'true' is the switch on.
     const single = productionLine(toml, "AI_ENABLED = 'true'");
     expect(single).not.toBe(toml);
     expect(tomlSectionString(single, 'env.production.vars', 'AI_ENABLED')).toBe('true');
-    expect(deploy3Problems(single, {}, DEPLOY_2_SCRIPTS)).toHaveLength(2);
-    expect(deploy3Problems(single, BOTH, DEPLOY_2_SCRIPTS)).toEqual([]);
+    expect(unreadVarProblems(single)).toEqual([]);
+    expect(wranglerVarProblems(single)).toEqual([]);
     // Headers with the spaces, quotes and comments TOML allows name the same table.
     expect(['[ env.production.vars ]', '[env."production".vars] # note', "[env . 'production' . vars]"].map(tomlTableName)).toEqual(['env.production.vars', 'env.production.vars', 'env.production.vars']);
     expect(tomlTableName('[[env.production.ratelimits]]')).toBe('[[env.production.ratelimits]]');
     const spaced = toml.replace('[env.production.vars]', '[ env.production.vars ] # production');
     expect(tomlSectionString(spaced, 'env.production.vars', 'AI_ENABLED')).toBe('true');
+    expect(unreadVarProblems(spaced)).toEqual([]);
+    expect(wranglerVarProblems(spaced)).toEqual([]);
+    // Forms wrangler reads that these readers do not: refused.
+    for (const line of UNREAD_FORMS) {
+      const problems = unreadVarProblems(productionLine(toml, line));
+      expect(problems, line).toHaveLength(1);
+      expect(problems[0], line).toContain('names AI_ENABLED in a form the deploy checks do not read');
+    }
+    expect(unreadVarProblems(productionLine(toml, 'AI_ENABLED = "false"\nAI_ENABLED = "true"'))).toEqual([expect.stringContaining('sets AI_ENABLED a second time under [env.production.vars]')]);
+    expect(unreadVarProblems(`${toml}\n[env.other]\nvars = { AI_ENABLED = "true" }\n`)).toEqual([expect.stringContaining('names AI_ENABLED in a form the deploy checks do not read')]);
+  });
+
+  it('the deploy 3 hold reads a single-quoted switch, and refuses a switch written in a form it cannot read, even with both confirmations (OPS-4)', () => {
+    const single = productionLine(toml, "AI_ENABLED = 'true'");
+    expect(deploy3Problems(single, {}, DEPLOY_2_SCRIPTS)).toHaveLength(2);
+    expect(deploy3Problems(single, BOTH, DEPLOY_2_SCRIPTS)).toEqual([]);
+    const spaced = toml.replace('[env.production.vars]', '[ env.production.vars ] # production');
     expect(deploy3Problems(spaced, {}, DEPLOY_2_SCRIPTS)).toHaveLength(2);
-    // Forms wrangler reads that these readers do not: refused, even with both confirmations set.
-    const unread = ['AI_ENABLED = "tr\\u0075e"', 'AI_ENABLED = """true"""', "AI_ENABLED = '''true'''", '"AI_ENABLED" = "true"', 'AI_ENABLED = true', 'AI_ENABLED = "true" "x"'];
-    for (const line of unread) {
+    for (const line of UNREAD_FORMS) {
       const problems = deploy3Problems(productionLine(toml, line), BOTH, DEPLOY_2_SCRIPTS);
       expect(problems, line).toHaveLength(1);
       expect(problems[0], line).toContain('names AI_ENABLED in a form the deploy checks do not read');
@@ -112,15 +138,9 @@ describe('deploy 3 guard (owner: "npm run deploy:production refuses deploy 3 unt
   it('reads the watched variables as wrangler does, and refuses a quoted key with an escape (OPS4-ESCAPED-KEY)', () => {
     // TOML decodes escapes in a quoted key, and so does wrangler: this line is AI_ENABLED = "true" to `wrangler deploy`,
     // though the name is not on the line and the line reader sees no switch.
-    const escaped = withProductionLine(toml, '"AI_\\u0045NABLED" = "true"');
+    const escaped = withProductionLine(toml, ESCAPED_SWITCH);
     expect(tomlSectionString(escaped, 'env.production.vars', 'AI_ENABLED')).toBeNull();
-    expect(escapedTomlKey('"AI_\\u0045NABLED" = "true"')).toBe('AI_ENABLED');
-    // Refused whatever the shell says and whichever site deploy:production builds (deploy 2's state passed before).
-    for (const scripts of [pkg.scripts, DEPLOY_2_SCRIPTS]) {
-      for (const env of [{}, { [MIGRATION.name]: MIGRATION.value }, BOTH]) {
-        expect(deploy3Problems(escaped, env, scripts), JSON.stringify(env)).toEqual([expect.stringContaining('writes the key "AI_ENABLED" as a quoted string with an escape')]);
-      }
-    }
+    expect(escapedTomlKey(ESCAPED_SWITCH)).toBe('AI_ENABLED');
     // Each reader refuses it on its own: the line check, and wrangler's own reading of the file.
     expect(unreadVarProblems(escaped)).toEqual([expect.stringMatching(/^wrangler\.toml line \d+ writes the key "AI_ENABLED" as a quoted string with an escape/)]);
     expect(wranglerVarProblems(escaped)).toEqual([
@@ -135,10 +155,21 @@ describe('deploy 3 guard (owner: "npm run deploy:production refuses deploy 3 unt
     expect(header[0]).toContain('writes the key "production" as a quoted string with an escape');
     // A backslash in a value, or in a string that is not a key, is not a key.
     for (const line of ['PATTERN = "a\\\\.b"', 'LIST = ["a\\\\b", "c"]', 'X = "a\\" = b"', "Y = 'c:\\dir'"]) expect(escapedTomlKey(line), line).toBeNull();
-    // The real wrangler.toml passes, and so does deploy 2's state (its switch off, a site without "ai").
+    // The real wrangler.toml passes.
     expect(unreadVarProblems(toml)).toEqual([]);
     expect(wranglerVarProblems(toml)).toEqual([]);
     expect(wranglerVarProblems(toml, ['production', 'staging'])).toEqual([]);
+  });
+
+  it('the deploy 3 hold refuses a quoted key with an escape whatever the shell says, and passes the real wrangler.toml and deploy 2\'s state (OPS4-ESCAPED-KEY)', () => {
+    const escaped = withProductionLine(toml, ESCAPED_SWITCH);
+    // Refused whatever the shell says and whichever site deploy:production builds (deploy 2's state passed before).
+    for (const scripts of [pkg.scripts, DEPLOY_2_SCRIPTS]) {
+      for (const env of [{}, { [MIGRATION.name]: MIGRATION.value }, BOTH]) {
+        expect(deploy3Problems(escaped, env, scripts), JSON.stringify(env)).toEqual([expect.stringContaining('writes the key "AI_ENABLED" as a quoted string with an escape')]);
+      }
+    }
+    // The real wrangler.toml passes, and so does deploy 2's state (its switch off, a site without "ai").
     expect(deploy3Problems(toml, BOTH, pkg.scripts)).toEqual([]);
     expect(deploy3Problems(withProductionAi(toml, 'false'), {}, DEPLOY_2_SCRIPTS)).toEqual([]);
   });
@@ -146,27 +177,37 @@ describe('deploy 3 guard (owner: "npm run deploy:production refuses deploy 3 unt
   it('refuses a switch that only wrangler reads, a table header hidden in a multi-line string (OPS4-ESCAPED-KEY)', () => {
     // The line reader takes the header inside the string for a table, so it puts the switch under [vars]; wrangler reads
     // the string as a string and the switch under [env.production.vars]. No line check sees anything wrong.
-    const hidden = `[vars]\nX = "1"\n\n[env.staging.vars]\nAI_ENABLED = "true"\n\n[env.production.vars]\nNOTE = '''\n[vars]\n'''\nAI_ENABLED = "true"\n\n[env.production.ai]\nbinding = "AI"\n`;
-    expect(tomlSectionString(hidden, 'env.production.vars', 'AI_ENABLED')).toBeNull();
-    expect(unreadVarProblems(hidden)).toEqual([]);
-    const refusal = 'wrangler reads AI_ENABLED under [env.production.vars] as "true", but the deploy checks read no value: write it as AI_ENABLED = "value", on a line of its own under [env.production.vars].';
-    expect(deploy3Problems(hidden, {}, DEPLOY_2_SCRIPTS)).toEqual([refusal]);
-    expect(deploy3Problems(hidden, BOTH, pkg.scripts)).toEqual([refusal]);
+    expect(tomlSectionString(HIDDEN_SWITCH, 'env.production.vars', 'AI_ENABLED')).toBeNull();
+    expect(unreadVarProblems(HIDDEN_SWITCH)).toEqual([]);
+    expect(wranglerVarProblems(HIDDEN_SWITCH)).toEqual([HIDDEN_REFUSAL]);
     // Without the hidden header, the same file is deploy 3's switch, read by both.
-    const plain = hidden.replace("NOTE = '''\n[vars]\n'''\n", '');
+    const plain = HIDDEN_SWITCH.replace("NOTE = '''\n[vars]\n'''\n", '');
     expect(tomlSectionString(plain, 'env.production.vars', 'AI_ENABLED')).toBe('true');
+    expect(unreadVarProblems(plain)).toEqual([]);
+    expect(wranglerVarProblems(plain)).toEqual([]);
+  });
+
+  it('the deploy 3 hold refuses a switch hidden after a table header in a multi-line string, and holds the same file without it (OPS4-ESCAPED-KEY)', () => {
+    expect(deploy3Problems(HIDDEN_SWITCH, {}, DEPLOY_2_SCRIPTS)).toEqual([HIDDEN_REFUSAL]);
+    expect(deploy3Problems(HIDDEN_SWITCH, BOTH, pkg.scripts)).toEqual([HIDDEN_REFUSAL]);
+    const plain = HIDDEN_SWITCH.replace("NOTE = '''\n[vars]\n'''\n", '');
     expect(deploy3Problems(plain, {}, DEPLOY_2_SCRIPTS)).toHaveLength(2);
     expect(deploy3Problems(plain, BOTH, DEPLOY_2_SCRIPTS)).toEqual([]);
   });
 
   it('refuses when wrangler cannot be loaded or cannot read wrangler.toml', () => {
-    expect(deploy3Problems(toml, BOTH, pkg.scripts, NO_WRANGLER)).toEqual([expect.stringContaining('wrangler could not be loaded')]);
-    expect(deploy3Problems(withProductionAi(toml, 'false'), {}, DEPLOY_2_SCRIPTS, NO_WRANGLER)).toEqual([expect.stringContaining('wrangler could not be loaded')]);
     expect(wranglerConfigFileProblems(ROOT, NO_WRANGLER)).toEqual([expect.stringContaining('wrangler could not be loaded')]);
+    expect(wranglerVarProblems(toml, ['production'], NO_WRANGLER)).toEqual([expect.stringContaining('wrangler could not be loaded')]);
     // A file wrangler cannot parse: wrangler deploy would fail on it, and the checks do not take it for deploy 2.
-    expect(deploy3Problems(`${withProductionAi(toml, 'false')}\nBROKEN =\n`, {}, DEPLOY_2_SCRIPTS)).toEqual([expect.stringContaining('wrangler cannot read wrangler.toml (Invalid TOML document')]);
+    expect(wranglerVarProblems(`${withProductionAi(toml, 'false')}\nBROKEN =\n`)).toEqual([expect.stringContaining('wrangler cannot read wrangler.toml (Invalid TOML document')]);
     // Offline: wrangler asks the network for a newer version only when it shows its warnings (logWarningsWithUpgradeHint).
     expect(readFileSync(`${ROOT}/scripts/deploy3-guard.ts`, 'utf8')).toContain("wrangler.unstable_readConfig({ config: file, env: environment }, { hideWarnings: true })");
+  });
+
+  it('the deploy 3 hold refuses when wrangler cannot be loaded or cannot read wrangler.toml', () => {
+    expect(deploy3Problems(toml, BOTH, pkg.scripts, NO_WRANGLER)).toEqual([expect.stringContaining('wrangler could not be loaded')]);
+    expect(deploy3Problems(withProductionAi(toml, 'false'), {}, DEPLOY_2_SCRIPTS, NO_WRANGLER)).toEqual([expect.stringContaining('wrangler could not be loaded')]);
+    expect(deploy3Problems(`${withProductionAi(toml, 'false')}\nBROKEN =\n`, {}, DEPLOY_2_SCRIPTS)).toEqual([expect.stringContaining('wrangler cannot read wrangler.toml (Invalid TOML document')]);
   });
 
   it('refuses when wrangler deploy would read another file than wrangler.toml: a wrangler.json or .jsonc, or a redirect', () => {

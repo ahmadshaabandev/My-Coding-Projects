@@ -1319,7 +1319,8 @@ describe('held credits, a client that goes away, a reused QR background and a si
       expect(errors, name).toContain('503 ai_busy Not charged; try again after the Retry-After header (in seconds). Without details.reason: the daily spending limit for AI images is reached, until 00:00 UTC.');
       // Round 4: Retry-After is printed from AI.busyRetryAfterSeconds (it said "a few seconds").
       expect(errors, name).toContain(`details.reason credits_held: your account has the credits, but they are held by your other AI image requests (not a 402, as a held credit can come back). Usually those are images being made right now, and Retry-After is ${AI.busyRetryAfterSeconds} seconds.`);
-      expect(errors, name).toContain(`A request that stopped before it finished (its client went away and it could not finish in time, for example) holds its credit until at most ${holdMax} after it started; the message then names that time, and Retry-After lasts until it. details.held_until is when the first of the holds ends at the latest, and details.retry_after_seconds repeats Retry-After.`);
+      // Round 5 (MONEY-R4R-2): a cover stored before a charge that failed on our side keeps its credit held.
+      expect(errors, name).toContain(`A request that stopped before it finished (its client went away and it could not finish in time, or it stored a cover whose charge then failed on our side, for example) holds its credit until at most ${holdMax} after it started; the message then names that time, and Retry-After lasts until it. details.held_until is when the first of the holds ends at the latest, and details.retry_after_seconds repeats Retry-After.`);
       expect(errors, name).toContain(`details.reason cover_in_progress: another request is making the same cover (a signed cover URL or a batch), or has just failed to; Retry-After is ${AI.busyRetryAfterSeconds} seconds.`);
       expect(errors, name).toContain(`504 ai_timeout A call to the model (a drawing or a check) took longer than ${seconds} seconds. Not charged.`);
       expect(flat(docs), name).not.toMatch(/being made at that moment|try again when those are finished/);
@@ -1344,7 +1345,8 @@ describe('held credits, a client that goes away, a reused QR background and a si
       expect(signed, name).toContain(`If the request that makes it ends without a cover, the waiting views do not make it themselves: a refused cover is answered with the same refusal (422, without a new try), an account that cannot pay gets 402, and any other view gets 503 ai_busy with details.reason cover_in_progress and a Retry-After header of ${AI.busyRetryAfterSeconds} seconds, all uncharged.`);
       expect(signed, name).toContain('The next view after that makes the cover, and it is charged once.');
       // Round 4 (integrator): a charge that failed on our side (a D1 error in the take batch) leaves the same pending claim.
-      expect(signed, name).toContain(`if it was stopped while charging it, or its charge failed on our side, views get that 503 for up to ${holdMax} after that request started, and the next view then charges the cover once.`);
+      // Round 5 (MONEY-R4R-2): its credit stays held until then.
+      expect(signed, name).toContain(`if it was stopped while charging it, or its charge failed on our side, views get that 503 for up to ${holdMax} after that request started, and the credit it held stays held until then; the next view then charges the cover once.`);
       expect(signed, name).not.toContain('one of the waiting views makes it instead');
     }
   });
@@ -1435,7 +1437,8 @@ describe('held credits, a client that goes away, a reused QR background and a si
     // Round 4: Retry-After from AI.busyRetryAfterSeconds; the served-once-paid rule replaces "never served without its charge".
     expect(signed).toContain(`If the request that makes it ends without a cover, the waiting ones do not make it themselves: a refused cover is answered with the same 422, an account that cannot pay gets 402, and any other gets 503 ai_busy (details.reason cover_in_progress, Retry-After of ${AI.busyRetryAfterSeconds} seconds), all uncharged`);
     // Round 4 (integrator): a charge that failed on our side leaves the same pending claim.
-    expect(signed).toContain(`if it was stopped while charging it, or its charge failed on our side, requests get that 503 for up to ${holdMax} after it started, then the next one charges the cover once.`);
+    // Round 5 (MONEY-R4R-2): its credit stays held until then.
+    expect(signed).toContain(`if it was stopped while charging it, or its charge failed on our side, requests get that 503 for up to ${holdMax} after it started, and the credit it held stays held until then; then the next one charges the cover once.`);
   });
 
   it('the page script shows when held credits are free at the latest, in the visitor\'s own time (BUSY_REASONS)', () => {
@@ -1666,11 +1669,12 @@ describe('unpaid images, a stopped cover maker, reused backgrounds, held-until t
     expect(batches).toContain("'Paused: one of this job\\'s covers was still being made by an earlier attempt, or that attempt had just failed, for longer than this job waits for it.");
     for (const [name, site] of BUILDS) {
       const bulk = section(page(site, 'docs/ai-images.html'), 'batches');
-      expect(bulk, name).toContain('A cover that an earlier try stored but could not charge (an error on our side) is charged by the next try, once, without being drawn again.');
+      // Round 5 (MONEY-R4R-2): the credit that try held stays held for the cover.
+      expect(bulk, name).toContain('A cover that an earlier try stored but could not charge (an error on our side) is charged by the next try, once, without being drawn again; the credit that try held stays held for that cover until then.');
       expect(bulk, name).toContain(`A cover that another try is still making, or has just failed to (cover_in_progress, see Errors), does not fail either: it waits in the same way, without using one of its attempts, and when those tries run out it is queued again. A cover that has waited this way for longer than about ${bulkWait} pauses the batch: paused_no_credits with paused.reason cover_in_progress, and nothing charged for the covers not made yet. Resume it: that cover is then made, or charged once if it was made already.`);
     }
     const batchPath = pathBlock('/v1/ai/batches');
-    expect(batchPath).toContain('A cover that an earlier try stored but could not charge (an error on our side) is charged by the next try, once, without being drawn again.');
+    expect(batchPath).toContain('A cover that an earlier try stored but could not charge (an error on our side) is charged by the next try, once, without being drawn again; the credit that try held stays held for that cover until then.');
     expect(batchPath).toContain(`does not fail either: it waits in the same way, and after about ${bulkWait} pauses the batch (paused_no_credits, paused.reason cover_in_progress, resumable: that cover is then made, or charged once if it was made already).`);
     expect(block('AiBatch')).toContain('enum: [quota_exceeded, ai_credits_required, credits_held, cover_in_progress]');
     expect(block('AiBatch')).toContain('or cover_in_progress (one of its covers was still being made by an earlier try, or that try had just failed, for longer than the batch waits for it; resume it, and that cover is made, or charged once if it was made already).');
@@ -1680,5 +1684,20 @@ describe('unpaid images, a stopped cover maker, reused backgrounds, held-until t
     expect(words).toBe('Paused: one of the batch’s covers was still being made by an earlier try, or that try had just failed, for longer than the batch waits for it. 1 of 3 covers made. Nothing was charged for the covers not made yet. Resume the batch: that cover is then made, or charged once if it was made already; the covers already made are kept.');
     expect(bulkScript.batchStatusText({ ...paused, paused_reason: 'cover_in_progress' })).toBe(words);
     expect(words).not.toContain('no credits are left');
+  });
+
+  // Round 5 (MONEY-R4R-1, MONEY-R4R-2): an item about to fail whose cover was charged all the same (a take batch that
+  // committed and lost its answer) is done; a cover stored before a charge that failed on our side keeps its credit held.
+  it('say that a batch cover that was charged does not fail, and that a cover whose charge failed on our side keeps its credit held until it is charged (MONEY-R4R-1, MONEY-R4R-2)', () => {
+    // The code: itemFailed reads the cover before it fails the item, and newPresetCover keeps the hold on a take that failed without an answer.
+    expect(batches).toContain('const paid = cover ? await paidPresetCover(env, cover.userId, cover.id, ctx.now()) : null;');
+    expect(batches.indexOf('const paid = cover ? await paidPresetCover(')).toBeLessThan(batches.indexOf('  await failItem(env.DB, key, error, ctx.now());\n  return finished();\n}'));
+    expect(service).toContain('if (!isApiError(error)) hold?.keep();');
+    for (const [name, site] of BUILDS) {
+      const bulk = section(page(site, 'docs/ai-images.html'), 'batches');
+      expect(bulk, name).toContain('A cover that fails is not charged, and a cover that was charged does not fail: if a try took its credit and then failed on our side, that cover is done, charged once.');
+      expect(bulk, name).not.toContain('A cover that fails is not charged. ');
+    }
+    expect(pathBlock('/v1/ai/batches')).toContain('A cover that a try charged does not fail, also when that try then failed on our side: it is done, charged once.');
   });
 });
