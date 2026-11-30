@@ -24,13 +24,11 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
   "Invalid Whop signature.", the Whop sentence on `/terms`). GO-LIVE-WHOP check 4 passed: Whop's test
   `payment.succeeded` to the production webhook at 23:46:25 UTC answered 200
   `{"ok":true,"result":"ignored:unknown_plan"}`, so the secret's value matches Whop's (one
-  `webhook_events` row, no `error:` row). **Not shown:** that the webhook delivers on API version
-  `2026-11-25` (no `wrangler tail` ran during the test event and Workers Logs are off; the Whop
-  dashboard shows the webhook's version); that it subscribes to the eight events (only a
-  `payment.succeeded` test has arrived, and a Starter or Pro bought through our checkout starts only
-  from `membership.activated` or `membership.updated`: `applyMembershipOfPayment` leaves a payment
-  matched by its checkout metadata to them); and a real purchase: Ahmad's decision of 2026-11-29 is to
-  skip check 5 for now ("the first real customer will be the test"), so no Whop purchase has been made
+  `webhook_events` row, no `error:` row). Ahmad confirmed in Whop (2026-11-30, just after midnight
+  UTC) that the production webhook `hook_rtIroeI9K5hzY` is enabled, on API version `2026-11-25`, with
+  exactly the eight events and subaccount events off, and that the three live plans are Starter
+  $9/month, Pro $29/month and the top-up $8 one-time, USD, tax type Exclusive, all hidden from the
+  store page. **Not shown:** a real purchase: Ahmad's decision is to skip check 5 for now ("the first real customer will be the test"), so no Whop purchase has been made
   anywhere yet and the first one is a customer's. The way back is version
   `66f92e43-af32-40b0-b977-cb1c894711f9` (the code before go-live, with both Whop secrets), which has
   no Whop webhook route: GO-LIVE-WHOP "If something is wrong". Production first went live on
@@ -952,7 +950,9 @@ it if it is wrong.
   Then, by Ahmad the same evening: staging's webhook and API key deleted in Whop and its
   `WHOP_API_KEY` Worker secret removed (step 3; staging `checkout_open` false); Whop's test
   `payment.succeeded` to the production webhook answered 200 `ignored:unknown_plan` at 23:46:25 UTC
-  (check 4); the real purchase of check 5 skipped for now, his decision ("the first real customer will
+  (check 4); the webhook `hook_rtIroeI9K5hzY` read in Whop: enabled, API version `2026-11-25`, the
+  eight events, subaccount events off; the three plans read in Whop: $9/month, $29/month, $8
+  one-time, USD, tax-exclusive, hidden from the store page; the real purchase of check 5 skipped for now, his decision ("the first real customer will
   be the test"); the new privacy sentence approved ("keep the new wording"). Paddle unchanged;
   `AI_ENABLED` unchanged (`"false"`).
 
