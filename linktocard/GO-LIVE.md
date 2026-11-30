@@ -230,7 +230,11 @@ each sale (check the current rate on Paddle's pricing page).
 
 ## 6. Paddle live
 
-**State on 2026-11-30: production version `d04edfe7-8c3d-4b81-8029-df4df93da0d0`**, deployed 07:05:36
+**State on 2026-11-30, deploy 1 of the rollout: production version `a94fefcc-4dd2-4277-9b65-0ac75675277f`**, deployed 08:55:55 UTC
+from commit `c94badf`: cards from links, chart images and `/docs/integrations` (section 11). Its way
+back is `d04edfe7-8c3d-4b81-8029-df4df93da0d0`.
+
+**Before it: production version `d04edfe7-8c3d-4b81-8029-df4df93da0d0`**, deployed 07:05:36
 UTC from commit `dfdede5` ("an account it names" in privacy section 5); before it
 `50bb6bf1-b41c-4680-9dd1-0c18a94c59c6`, deployed 03:16:40 UTC from commit `ab8fa14` (privacy policy
 section 5: how long our Whop alerts stay in the support mailbox; the weekly step is in section 7);
@@ -556,7 +560,7 @@ back to `7ad2e85a-6eec-42a6-8b69-41cf25c0fd9a`, or `65d05a46-7193-40bf-9a84-c4c2
   bulk documents (`BATCH_ENABLED`), the PDF toolkit API (`PDF_TOOLKIT_ENABLED`) and email images
   (`EMAIL_FIELDS_ENABLED`), all `"false"` under `[env.production.vars]`, and their site features
   (`pdf`, `batch`, `toolkit`, `email`) left out of `deploy:production`.
-- **Deploy 1 of the tool rollout (prepared, not deployed):** your words of 2026-11-30, "Approved: turn
+- **Deploy 1 of the tool rollout (deployed 2026-11-30, version `a94fefcc-4dd2-4277-9b65-0ac75675277f`):** your words of 2026-11-30, "Approved: turn
   on all 12 staging tools in production, in three deploys". Deploy 1 is cards from links
   (`LINK_CARDS_ENABLED = "true"` under `[env.production.vars]`, site feature `linkcards`), chart images
   (`CHARTS_ENABLED = "true"`, site feature `charts`) and the Zapier, Make and n8n docs page (site
@@ -613,7 +617,7 @@ npx wrangler d1 migrations apply DB --env production --remote
       answering 503 `not_configured` before any key or session check; the Terms of `89270a7` plus the
       counterfeit rule, dated 27 November 2026, and the privacy policy of the same date, which names
       Cloudflare Web Analytics; the site's CSP that lets the Web Analytics script run. With deploy 1
-      of the rollout (prepared, not deployed): cards from links, chart images, `/docs/integrations`,
+      of the rollout (deployed 2026-11-30): cards from links, chart images, `/docs/integrations`,
       and the cards-from-links and chart maker blocks of the terms and the privacy policy. The two email starter templates do not: they answer 404
       everywhere while `EMAIL_FIELDS_ENABLED` is `"false"`, and the free playground never offers them. The bundle is about
       3.2 MB gzipped (README.md, "Deploying").
@@ -676,13 +680,13 @@ For each tool you approve, in one change:
 | --- | --- | --- | --- | --- |
 | Bulk documents | PDFs on in production (section 10), 11a | `BATCH_ENABLED` | `batch` | `/api/config` has `"batch": {"enabled": true, ...}`; one small batch |
 | PDF toolkit | PDFs on as well: its results are served under `/i/...pdf`, which answers 503 while `PDF_ENABLED` is off | `PDF_TOOLKIT_ENABLED` | `toolkit` | one merge, and its `url` opens |
-| Cards from links (deploy 1 of 2026-11-30; prepared, not deployed) | nothing | `LINK_CARDS_ENABLED` | `linkcards` | one card from your own page |
+| Cards from links (deploy 1 of 2026-11-30) | nothing | `LINK_CARDS_ENABLED` | `linkcards` | one card from your own page |
 | Email images | nothing | `EMAIL_FIELDS_ENABLED` | `email` | one open-field URL in a test email |
 | One-app preview pages and `/tools` | nothing; approved for production on 2026-11-27 | none | `previews` | the six pages load |
 | Merge PDF and Image to PDF (in the browser) | nothing; approved for production on 2026-11-27 | none | `localpdf` | both make a PDF from two files |
 | The docs pages of tools that are off, with their notice | nothing; approved for production on 2026-11-27 | none | `apidocs` | each opens with its notice |
-| Connectors page (deploy 1 of 2026-11-30; prepared, not deployed) | the connectors published (below) or still "being prepared" | none | `integrations` | the page's status line matches reality |
-| Chart images (deploy 1 of 2026-11-30; prepared, not deployed) | your OK (below) | `CHARTS_ENABLED` | `charts` | `/tools/chart-maker` draws a chart; one signed chart URL and one `POST /v1/charts` each answer, and their second request says `X-LTC-Credits-Used: 0` |
+| Connectors page (deploy 1 of 2026-11-30) | the connectors published (below) or still "being prepared" | none | `integrations` | the page's status line matches reality |
+| Chart images (deploy 1 of 2026-11-30) | your OK (below) | `CHARTS_ENABLED` | `charts` | `/tools/chart-maker` draws a chart; one signed chart URL and one `POST /v1/charts` each answer, and their second request says `X-LTC-Credits-Used: 0` |
 
 - **Connectors.** Publishing them is your work in your own accounts; the steps, the accounts each
   platform needs and what could not be tested here are in `integrations/README.md` ("Publishing:
@@ -690,7 +694,7 @@ For each tool you approve, in one change:
   switch the tool on first or leave the step out of that version. `/docs/integrations` says the
   connectors are being prepared for listing; when one is listed, change that text and the test in
   `tests/node/v3-docs-draft.test.ts` that forbids saying so.
-- **Chart images (built 2026-11-28; your OK of 2026-11-30, deploy 1; prepared, not deployed).** The
+- **Chart images (built 2026-11-28; your OK of 2026-11-30, deploy 1, deployed 2026-11-30).** The
   change is made, together with cards from links and the connectors page: `CHARTS_ENABLED = "true"`
   under `[env.production.vars]` in `wrangler.toml`; `charts` in `SITE_FEATURES=` of
   `deploy:production` (`previews,localpdf,apidocs,whop,linkcards,charts,integrations`); and the tests

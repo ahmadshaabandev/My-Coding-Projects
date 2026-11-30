@@ -8,7 +8,7 @@
 //   - the docs pages /docs/bulk, /docs/pdf-tools and /docs/email-images (apidocs), each opening with a
 //     notice that its API is not switched on yet;
 //   - deploy 1 of the owner's rollout ("Approved: turn on all 12 staging tools in production, in three
-//     deploys", 2026-11-30; prepared, not deployed yet): cards from links (linkcards: /docs/link-cards, now
+//     deploys", 2026-11-30, deployed that day): cards from links (linkcards: /docs/link-cards, now
 //     without its notice), chart images (charts: the four chart maker pages and /docs/charts) and the Zapier,
 //     Make and n8n docs page (integrations: /docs/integrations), with what those three features add to old
 //     pages (the list is pinned below; the legal text in tests/node/legal-pages.test.ts).

@@ -10,11 +10,12 @@ email images, connectors for Zapier, Make and n8n, and free funnel pages: built,
 staging since 2026-11-26, each behind its own switch (see "Build v3 tools" below). On 2026-11-27
 Ahmad approved only the free pages for production. On 2026-11-30 he approved all 12 staging tools for
 production, in three deploys; deploy 1 (cards from links, chart images and the Zapier, Make and n8n
-docs page) is prepared, not deployed, and every other v3 API stays off there until deploys 2 and 3.
+docs page) is live there since 2026-11-30 (Worker version `a94fefcc-4dd2-4277-9b65-0ac75675277f`), and every other v3 API stays off there
+until deploys 2 and 3.
 
 ## Status, stated plainly
 
-- **Deploy 1 of the tool rollout is prepared, not deployed** (Ahmad's words of 2026-11-30:
+- **Deploy 1 of the tool rollout is live in production since 2026-11-30** (Ahmad's words of 2026-11-30:
   "Approved: turn on all 12 staging tools in production, in three deploys"). Cards from links, chart
   images and the Zapier, Make and n8n docs page: `LINK_CARDS_ENABLED` and `CHARTS_ENABLED` are `"true"`
   in `[env.production.vars]`, and `npm run deploy:production` builds the site with
@@ -24,15 +25,22 @@ docs page) is prepared, not deployed, and every other v3 API stays off there unt
   for listing"); `/docs/link-cards` loses its notice and joins the sitemap and the docs navigation; the
   home page gains the "Cards from links", "Chart images" and "Zapier, Make and n8n" tiles; the docs, limits, pricing
   rules and `openapi.yaml` gain the routes of the two tools; and the terms and the privacy policy print
-  their existing cards-from-links and chart maker blocks. That legal text and its dates wait for
-  Ahmad's OK before the deploy (`site/content/terms.md` and `privacy.md` are unchanged by this step).
+  their existing cards-from-links and chart maker blocks, with the drafts Ahmad approved on 2026-11-30
+  (changelog); the terms and the privacy policy show 30 November 2026. Worker `linktocard-production`,
+  version `a94fefcc-4dd2-4277-9b65-0ac75675277f`, deployed 2026-11-30 at 08:55:55 UTC from branch commit `c94badf`
+  (staging `68662097-e4d6-4e7b-8d0d-656fe03ed686` at 08:55:25 UTC). `check:deploy --checkout open`
+  passed; on linktocard.com the six new pages answer 200, `/docs/link-cards` has no notice,
+  `/docs/integrations` names no npm package, the free chart maker's endpoint drew a 1200x600 PNG with
+  the Free mark, and `/tools/html-to-pdf`, `/tools/invoice-generator`, `/docs/pdf` and
+  `/tools/og-image-generator` still answer 404. The way back is `d04edfe7-8c3d-4b81-8029-df4df93da0d0`;
+  after it, every `/v1/link/...` and `/v1/chart/...` URL made since answers 503.
   `PDF_ENABLED`, `BATCH_ENABLED`, `PDF_TOOLKIT_ENABLED`, `EMAIL_FIELDS_ENABLED` and `AI_ENABLED` stay
   `"false"`. The invoice and certificate generators moved to deploy 2: they render PDFs with Browser
-  Run and share the `pdf` site feature and `PDF_ENABLED` with HTML to PDF. No Worker version yet: it
-  is recorded here after the deploy. Changelog, 2026-11-30.
+  Run and share the `pdf` site feature and `PDF_ENABLED` with HTML to PDF. Changelog, 2026-11-30.
 - **Production runs on https://linktocard.com and sells through Whop since 2026-11-29**
   (Ahmad's words: "Whop approved, go live"; [GO-LIVE-WHOP.md](GO-LIVE-WHOP.md)). Worker
-  `linktocard-production`, version `d04edfe7-8c3d-4b81-8029-df4df93da0d0`, deployed 2026-11-30 at
+  `linktocard-production`, version `a94fefcc-4dd2-4277-9b65-0ac75675277f` since deploy 1 of the rollout (above); before it,
+  version `d04edfe7-8c3d-4b81-8029-df4df93da0d0`, deployed 2026-11-30 at
   07:05:36 UTC from branch commit `dfdede5`: "an account it names" in that section 5 item (only
   `privacy.html` changed; `check:deploy --checkout open` passed; the live Worker's code carries the
   `error:` wording "it may not have been applied, check the record"). Before it, version
@@ -115,7 +123,7 @@ docs page) is prepared, not deployed, and every other v3 API stays off there unt
   2026-11-28). Its first screen lists every tool the build publishes, from `site/tools.catalog.ts`.
   Checked in headless Chromium only. Changelog, 2026-11-28.
 - **Chart images (API plus free chart maker) are on staging; production gets them with deploy 1 of
-  the rollout, prepared, not deployed** (owner decision of 2026-11-28; approved for production on
+  the rollout, deployed 2026-11-30** (owner decision of 2026-11-28; approved for production on
   2026-11-30). The Worker routes are on staging (`CHARTS_ENABLED` `"true"`); `CHARTS_ENABLED` is now
   `"true"` in `[env.production.vars]` too, which takes effect with the next production deploy. The
   site feature `charts` (four chart maker pages, `/docs/charts`, the home page tile) is in
@@ -154,7 +162,7 @@ docs page) is prepared, not deployed, and every other v3 API stays off there unt
   Its four Worker switches (`BATCH_ENABLED`,
   `PDF_TOOLKIT_ENABLED`, `LINK_CARDS_ENABLED`, `EMAIL_FIELDS_ENABLED`) are `"true"` locally and in the
   staging configuration and `"false"` in production, except `LINK_CARDS_ENABLED`, which deploy 1 of the
-  rollout sets to `"true"` there (prepared, not deployed). Production got its queue
+  rollout sets to `"true"` there (deployed 2026-11-30). Production got its queue
   (`linktocard-batch-production`, idle while `BATCH_ENABLED` is off) and migrations `0006`-`0008`
   on 2026-11-27, before that day's deploy (GO-LIVE.md section 11a).
 - **Production publishes only the approved free pages** (owner decision of 2026-11-27; deployed to
@@ -180,7 +188,7 @@ docs page) is prepared, not deployed, and every other v3 API stays off there unt
   production: the connectors stay unpublished (decision 6), and its "one HTTP request today" list
   names endpoints that are off there. `PDF_ENABLED`, `BATCH_ENABLED`, `PDF_TOOLKIT_ENABLED`, `EMAIL_FIELDS_ENABLED` and
   `LINK_CARDS_ENABLED` stayed `"false"` there; PDFs, bulk documents, the toolkit and email images wait
-  for deploy 2 of the rollout. Deploy 1 (first item of this list; prepared, not deployed) turns on
+  for deploy 2 of the rollout. Deploy 1 (first item of this list) turns on
   cards from links and chart images and publishes `/docs/integrations`, whose production build names
   only endpoints that are on there. The connectors are not published. `CHECKOUT_ENABLED` and Paddle
   are unchanged. `tests/node/production-site.test.ts` checks the production build page by page
@@ -198,7 +206,7 @@ docs page) is prepared, not deployed, and every other v3 API stays off there unt
   templates, and three free tools (`/tools/html-to-pdf`, `/tools/invoice-generator`,
   `/tools/certificate-generator`).
 - Build v3 tools (built; on locally and in the staging configuration, off in production except cards
-  from links, which deploy 1 of the rollout turns on there, prepared, not deployed; GO-LIVE.md
+  from links, which deploy 1 of the rollout turned on there on 2026-11-30; GO-LIVE.md
   section 11):
   - **Bulk documents** (`BATCH_ENABLED`, needs PDFs): `POST /v1/batches` makes one PDF per row through
     a Cloudflare Queue, `GET /v1/batches[/{id}]`, ZIP downloads in parts (`/zip?part=N`, at most
@@ -381,10 +389,10 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | `PDF_DAILY_BROWSER_MS_BUDGET` | Optional. Browser Run milliseconds per 24 hours above which the daily cron emails `SUPPORT_EMAIL` (once per UTC day). Unset: `PDF.dailyBrowserMsBudget` in `src/config.ts` |
 | `BATCH_ENABLED` | `"true"` turns bulk documents and the verification pages on (`/v1/batches`, `/api/batches`, `/v/...`, certificate revoking). Batches also need PDFs on and the `BATCH_QUEUE` binding; the verification pages and revoking do not. Off: 503 `not_configured` (also for the listings, status and ZIP downloads of finished batches; each document's `/i/...pdf` link keeps working), `/v/...` a 503 notice page, and queued rows fail uncharged. `wrangler queues pause-delivery` holds rows instead, for the queue's retention only (4 days by default): GO-LIVE.md 11c |
 | `PDF_TOOLKIT_ENABLED` | `"true"` turns `/v1/pdf-tools/*` on. Its stored results are served under `/i/...pdf`, which needs `PDF_ENABLED` too |
-| `LINK_CARDS_ENABLED` | `"true"` turns `POST /v1/cards/from-url` and `/v1/link/...` on. Off: every `/v1/link/...` URL answers 503, stored cards included, so pages that use one show no image. `"true"` locally, on staging and, since deploy 1 of the rollout (2026-11-30; prepared, not deployed), on production |
+| `LINK_CARDS_ENABLED` | `"true"` turns `POST /v1/cards/from-url` and `/v1/link/...` on. Off: every `/v1/link/...` URL answers 503, stored cards included, so pages that use one show no image. `"true"` locally, on staging and, since deploy 1 of the rollout (2026-11-30), on production |
 | `EMAIL_FIELDS_ENABLED` | `"true"` makes signed card URLs read `open` as the list of open fields, `/api/sign` accept `open`, and the email starters `email-banner` and `email-offer` usable. Off: `open` is an ordinary signed parameter (though `/api/sign` never signs it as data), and the email starters answer 404. Turning it off breaks the open-field images of emails already sent (403) once caches let the request through |
 | `AI_ENABLED` | `"true"` turns every AI image route on (`/api/tools/ai/*`, `/api/ai/*`, `/v1/ai/*`). Anything else: only new generations stop. Every route that generates, checks, uploads, starts or resumes work, or creates or changes a preset answers 503 `not_configured`; reading, deleting and downloading what was made keeps working, as do batch cancel and the QR report form, and a signed cover URL of a stored, paid cover is still served (GO-LIVE-AI.md, "Fast off"). `"true"` locally and on staging, `"false"` on production. `AI_PROVIDER` picks `workers-ai` (the `[ai]` binding) or `mock` (local and tests). `AI_DAILY_NEURON_BUDGET` and `AI_FREE_DAILY_NEURON_BUDGET` (optional) override the daily spend caps of `AI` in `src/config.ts`. The secret `WEB_RISK_API_KEY` (optional) adds Google Web Risk to the QR link check |
-| `CHARTS_ENABLED` | `"true"` turns the chart routes on: signed chart URLs (`GET /v1/chart/...`), `POST /v1/charts` and the free chart maker's endpoint (`POST /api/tools/chart`). Off: they answer 503 `not_configured`; a chart that is already stored keeps being served from `/i/...`. `"true"` locally, on staging and, since deploy 1 of the rollout (2026-11-30; prepared, not deployed), on production |
+| `CHARTS_ENABLED` | `"true"` turns the chart routes on: signed chart URLs (`GET /v1/chart/...`), `POST /v1/charts` and the free chart maker's endpoint (`POST /api/tools/chart`). Off: they answer 503 `not_configured`; a chart that is already stored keeps being served from `/i/...`. `"true"` locally, on staging and, since deploy 1 of the rollout (2026-11-30), on production |
 
 While a value the selected provider needs is empty (any Paddle variable; for Whop `WHOP_API_KEY` or a
 plan id), the site still works: the pricing page and dashboard show that checkout is not available
@@ -789,9 +797,9 @@ and reaches the site through `[[tokens]]` (`scripts/v3-site-tokens.ts`, `scripts
 | One-app link preview pages and `/tools` (approved for production on 2026-11-27) | none (they use `/api/tools/og-check`) | `previews` | |
 | Merge PDF and Image to PDF, in the browser (approved for production on 2026-11-27) | none (nothing reaches the Worker) | `localpdf` | |
 | The four docs pages above (bulk, PDF toolkit, link cards, email images) while their tool is off, with a notice (approved for production on 2026-11-27; `/docs/link-cards` loses it with deploy 1 of the rollout) | none | `apidocs` | |
-| Zapier, Make and n8n connectors (the docs page goes to production with deploy 1 of the rollout, 2026-11-30; prepared, not deployed; the connectors themselves are not published) | none | `integrations` (the page says "being prepared for listing") | `/docs/integrations`, `integrations/README.md` |
+| Zapier, Make and n8n connectors (the docs page goes to production with deploy 1 of the rollout, 2026-11-30; the connectors themselves are not published) | none | `integrations` (the page says "being prepared for listing") | `/docs/integrations`, `integrations/README.md` |
 | AI images: the OG image generator, bulk blog covers and AI QR code art (`/tools/og-image-generator`, `/tools/bulk-blog-covers`, `/tools/ai-qr-code-art`), `POST /v1/ai/covers`, `POST /v1/ai/qr`, presets, batches and signed cover URLs (build request of 2026-11-28; staging only; pages `noindex` until `SITE_AI_INDEX=on`) | `AI_ENABLED` | `ai` | `/docs/ai-images`, [GO-LIVE-AI.md](GO-LIVE-AI.md) |
-| Chart images: signed `/v1/chart/...` URLs, `POST /v1/charts`, and the free `/tools/chart-maker`, `/tools/pie-chart-maker`, `/tools/bar-graph-maker` and `/tools/line-graph-maker` (owner decision of 2026-11-28; on staging, and in production with deploy 1 of the rollout, 2026-11-30; prepared, not deployed) | `CHARTS_ENABLED` | `charts` | `/docs/charts` |
+| Chart images: signed `/v1/chart/...` URLs, `POST /v1/charts`, and the free `/tools/chart-maker`, `/tools/pie-chart-maker`, `/tools/bar-graph-maker` and `/tools/line-graph-maker` (owner decision of 2026-11-28; on staging, and in production with deploy 1 of the rollout, 2026-11-30) | `CHARTS_ENABLED` | `charts` | `/docs/charts` |
 
 - **Bulk documents.** Rows are checked with `validatePdfData` before anything is stored; each row is
   rendered and charged exactly like `POST /v1/pdf` (ledger source `batch`) by the queue consumer,
@@ -1057,7 +1065,7 @@ it if it is wrong.
 ## Changelog
 
 - **2026-11-30: Tool rollout, deploy 1: cards from links, chart images and the Zapier, Make and n8n
-  docs page in production; prepared, not deployed** (Ahmad's words: "Approved: turn on all 12 staging
+  docs page in production; deployed 2026-11-30** (Ahmad's words: "Approved: turn on all 12 staging
   tools in production, in three deploys"). Deploy 1 is the three tools that need neither Browser Run
   nor Workers AI. In `wrangler.toml` `[env.production.vars]`: `LINK_CARDS_ENABLED` `"false"` to
   `"true"` (`POST /v1/cards/from-url` and signed `/v1/link/...` URLs) and `CHARTS_ENABLED` `"false"` to
@@ -1098,8 +1106,12 @@ it if it is wrong.
   `whop-site` say what production now publishes. One sentence of `/docs/link-cards` names email images
   ("`open` (the open fields of email images) is not accepted on link URLs"), which stay off: allowed
   word for word in `production-site`. Checked before the commit: typecheck, `npm test` (Workers 2911
-  passed, 1 skipped; Node 918 passed), smoke (114 checks) and `check:golive`. Not deployed: the Worker
-  version is recorded here after the deploy.
+  passed, 1 skipped; Node 918 passed), smoke (114 checks) and `check:golive`. Deployed after Ahmad's OK of
+  the legal text (above): `npm run deploy:production` at 08:55:55 UTC from commit `c94badf`, Worker
+  version `a94fefcc-4dd2-4277-9b65-0ac75675277f`; staging `68662097-e4d6-4e7b-8d0d-656fe03ed686`. Before the deploy:
+  typecheck, `npm test` (Workers 2911 passed, 1 skipped; Node 919 passed), smoke (114 checks) and
+  `check:golive`; after it `check:deploy --checkout open` passed and the live checks in "Status" held.
+  The way back is `d04edfe7-8c3d-4b81-8029-df4df93da0d0`.
 
 - **2026-11-30: "an account it names", not "the account it names"** (Ahmad's words: "Yes, change
   'the account it names' to 'an account it names'"), in privacy policy section 5's item on our Whop

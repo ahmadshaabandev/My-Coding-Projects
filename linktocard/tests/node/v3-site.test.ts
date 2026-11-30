@@ -369,12 +369,13 @@ describe('README.md and GO-LIVE.md', () => {
       expect(goLive, name).toContain(`\`${name}\``);
       expect(readme, name).toContain(`| \`${name}\` |`);
     }
-    // README and GO-LIVE.md say which switches deploy 1 turns on, and that it is prepared, not deployed.
+    // README and GO-LIVE.md say which switches deploy 1 turned on, and that it is live since 2026-11-30, with its version.
     const flat = (doc: string): string => doc.replace(/\s+/g, ' ');
     expect([PRODUCTION_SWITCHES.LINK_CARDS_ENABLED, PRODUCTION_SWITCHES.CHARTS_ENABLED]).toEqual(['true', 'true']);
-    expect(flat(readme)).toContain('**Deploy 1 of the tool rollout is prepared, not deployed**');
+    expect(flat(readme)).toContain('**Deploy 1 of the tool rollout is live in production since 2026-11-30**');
+    expect(flat(readme)).toContain('version `a94fefcc-4dd2-4277-9b65-0ac75675277f`, deployed 2026-11-30 at 08:55:55 UTC');
     expect(flat(readme)).toContain('`LINK_CARDS_ENABLED` and `CHARTS_ENABLED` are `"true"` in `[env.production.vars]`');
-    expect(flat(goLive)).toContain('**Deploy 1 of the tool rollout (prepared, not deployed):**');
+    expect(flat(goLive)).toContain('**Deploy 1 of the tool rollout (deployed 2026-11-30, version `a94fefcc-4dd2-4277-9b65-0ac75675277f`):**');
     for (const name of ['LINK_CARDS_ENABLED', 'CHARTS_ENABLED']) expect(goLive, name).toContain(`\`${name} = "true"\``);
     // GO-LIVE section 11c names the site feature of every switch, with the deploy script it changes.
     for (const feature of ['batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations']) expect(goLive, feature).toContain(`| \`${feature}\` |`);
@@ -393,12 +394,13 @@ describe('README.md and GO-LIVE.md', () => {
     expect(entry).toContain('not deployed');
   });
 
-  it('keep a changelog entry for deploy 1 of the rollout (2026-11-30), with the owner\'s words, and say it is not deployed', () => {
+  it('keep a changelog entry for deploy 1 of the rollout (2026-11-30), with the owner\'s words, its version and its way back', () => {
     const start = readme.indexOf('- **2026-11-30: Tool rollout, deploy 1');
     expect(start).toBeGreaterThan(0);
     const entry = readme.slice(start, readme.indexOf('\n- **', start + 1)).replace(/\s+/g, ' ');
     expect(entry).toContain('"Approved: turn on all 12 staging tools in production, in three deploys"');
-    expect(entry).toContain('prepared, not deployed');
+    expect(entry.replace(/\s+/g, ' ')).toContain('Worker version `a94fefcc-4dd2-4277-9b65-0ac75675277f`');
+    expect(entry).toContain('The way back is `d04edfe7-8c3d-4b81-8029-df4df93da0d0`');
     for (const words of ['`LINK_CARDS_ENABLED`', '`CHARTS_ENABLED`', 'linkcards,charts,integrations', 'invoice', 'certificate', 'deploy 2', 'Browser Run']) expect(entry, words).toContain(words);
   });
 

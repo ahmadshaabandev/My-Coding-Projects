@@ -21,7 +21,7 @@
 //     legalUpdated stays 2026-11-25 and every build without "whop" keeps its own dates. Outside the whop
 //     feature's blocks production's text is the one pinned here, which is the text of production's
 //     Paddle build (a switch back, "whop" left out); tests/node/whop-site.test.ts checks the Whop wording.
-//   - Deploy 1 of the owner's rollout (2026-11-30; prepared, not deployed yet) publishes cards from links and the
+//   - Deploy 1 of the owner's rollout (2026-11-30, deployed that day) publishes cards from links and the
 //     chart maker in production: their blocks of the terms and the privacy policy (feature:linkcards,
 //     feature:charts), existing text that staging shows plus the owner's drafts approved on 2026-11-30 (the page's
 //     image in the cards-from-links row, the chart charge record, the two chart paragraphs of the terms), are now

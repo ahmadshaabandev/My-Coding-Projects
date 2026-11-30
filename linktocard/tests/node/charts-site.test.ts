@@ -2,7 +2,7 @@
 // maker pages, /docs/charts, the homepage tile, the /tools block, the counting rule, the rate-limit
 // rows, the privacy sentence and the OpenAPI paths. All of it is published only with the feature, so a
 // build without it has no trace of charts. The production build (package.json "deploy:production") has the
-// feature since deploy 1 of the owner's rollout (2026-11-30; prepared, not deployed yet), with
+// feature since deploy 1 of the owner's rollout (2026-11-30, deployed that day), with
 // CHARTS_ENABLED "true"; production's build without "charts" (a switch back) is checked to have no trace of
 // it, and tests/node/production-site.test.ts checks the production pages one by one. This file checks what the
 // pages say against the code: the documented signing example against src/charts/url.ts, the field
