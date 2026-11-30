@@ -530,9 +530,11 @@ describe('a payment or membership of our plans that was not applied emails SUPPO
     const email = onlyEmail();
     expect(email.subject).toBe('Link To Card (test): Whop membership.updated for the Starter plan ended ignored:other_subscription');
     expect(email.text).toContain(`Account: ${account.userId} (found by the webhook)`);
-    // A 2026-11-25 membership names no buyer: the account's email is said to be the account's, not the payer's.
+    // A 2026-11-25 membership names no buyer, and the account's email is not the payer's: no address at all, the account id names it.
     expect(email.text).toContain('Buyer email: not in the event');
-    expect(email.text).toContain(`Account email: ${account.email} (the account's email now; the payer may be someone else)`);
+    expect(email.text).not.toContain('Account email');
+    expect(email.text).not.toContain(account.email);
+    expect(email.html).not.toContain(account.email);
     expect(email.text).toContain('Refund it and cancel the membership in Whop, or apply it by hand.');
     expect((await userRow(account.userId)).paddle_subscription_id).toBe(account.membershipId);
   });
@@ -549,7 +551,7 @@ describe('a payment or membership of our plans that was not applied emails SUPPO
     expect(email.text).toContain(`Buyer email: ${account.email} (Whop's customer email in the event)`);
   });
 
-  it('the membership of a deleted account still renewing (ignored:no_user): the account our signed metadata names, and the unsigned ltc_email', async () => {
+  it('the membership of a deleted account still renewing (ignored:no_user): the account our signed metadata names, never the unsigned ltc_email', async () => {
     const account = await makeAccount();
     const metadata = await metadataFor(account, 'starter');
     await run(db, 'DELETE FROM users WHERE id = ?1', account.userId);
@@ -558,10 +560,10 @@ describe('a payment or membership of our plans that was not applied emails SUPPO
     expect(email.text).toContain(`Account: ${account.userId} (named by our signed checkout metadata; no such account here now, it may have been deleted)`);
     expect(email.text).toContain('No account here matches it: no checkout metadata of ours naming an account that is still here,');
     expect(email.text).toContain('Buyer email: not in the event');
-    // ltc_sig does not cover ltc_email: the email says so.
-    expect(email.text).toContain(
-      `Account email: ${account.email} (ltc_email of our checkout metadata, which its signature does not cover: the account's email when the checkout was created, unless it was changed)`,
-    );
+    // ltc_email is the account's address (and ltc_sig does not cover it): never in the alert.
+    expect(metadata.ltc_email).toBe(account.email);
+    expect(email.text).not.toContain(account.email);
+    expect(email.html).not.toContain(account.email);
     expect(email.text).not.toContain(metadata.ltc_sig);
   });
 
@@ -637,6 +639,30 @@ describe('a payment or membership of our plans that was not applied emails SUPPO
     const proEnds = (): Promise<number> =>
       run(db, "UPDATE users SET plan = 'free', paddle_subscription_id = ?1, subscription_status = 'expired', period_start = NULL, period_end = NULL, cancel_at = NULL, subscription_event_at = ?2 WHERE id = ?3", pro, now() + 5 * MINUTE, account.userId);
     await expectResult(membershipEvent(account, { fixture: membershipActivated, type: 'membership.activated', metadata: await metadataFor(account, 'starter') }), 'ignored:stale', racingEnv(GRANT, proEnds));
+    expect(onlyEmail().subject).toBe('Link To Card (test): Whop membership.activated for the Starter plan ended ignored:stale');
+    expect((await userRow(account.userId)).plan).toBe('free');
+  });
+
+  it('the same lost race when the re-read of the account then fails: still 200 ignored:stale, and it alerts', async () => {
+    const { account, pro } = await proJustEnded();
+    // After Pro's end lands, the database fails the handler's re-read of the account (findUser by id).
+    let armed = false;
+    const inner = WHOP.DB;
+    const rereadFails: Env = {
+      ...WHOP,
+      DB: {
+        prepare(sql: string): D1PreparedStatement {
+          if (armed && sql.includes('FROM users WHERE id = ?1')) throw new Error('D1 is unavailable');
+          return inner.prepare(sql);
+        },
+        batch: (statements: D1PreparedStatement[]) => inner.batch(statements),
+      } as unknown as D1Database,
+    };
+    const proEnds = async (): Promise<void> => {
+      await run(db, "UPDATE users SET plan = 'free', paddle_subscription_id = ?1, subscription_status = 'expired', period_start = NULL, period_end = NULL, cancel_at = NULL, subscription_event_at = ?2 WHERE id = ?3", pro, now() + 5 * MINUTE, account.userId);
+      armed = true;
+    };
+    await expectResult(membershipEvent(account, { fixture: membershipActivated, type: 'membership.activated', metadata: await metadataFor(account, 'starter') }), 'ignored:stale', racingEnv(GRANT, proEnds, rereadFails));
     expect(onlyEmail().subject).toBe('Link To Card (test): Whop membership.activated for the Starter plan ended ignored:stale');
     expect((await userRow(account.userId)).plan).toBe('free');
   });
@@ -933,12 +959,12 @@ describe('the rate limit: once per event id, a daily cap, and a failed send give
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const account = await makeAccount();
     const event = paymentEvent(account, { metadata: await metadataFor(account, 'topup'), email: null });
-    expect(await deliver(event, failingEnv('SELECT email FROM users WHERE id', 'D1 is unavailable', failingEnv(FAILING_RECORD)))).toMatchObject({ status: 500, body: ERROR_BODY });
+    expect(await deliver(event, failingEnv('SELECT id FROM users WHERE id', 'D1 is unavailable', failingEnv(FAILING_RECORD)))).toMatchObject({ status: 500, body: ERROR_BODY });
     const email = onlyEmail();
     expect(email.status).toBe(200);
     expect(email.text).toContain(`Account: ${account.userId} (named by our signed checkout metadata)`);
     expect(email.text).toContain('Buyer email: not in the event');
-    expect(email.text).toContain(`Account email: ${account.email} (ltc_email of our checkout metadata, which its signature does not cover`);
+    expect(email.text).not.toContain(account.email);
     expect(await alertsToday()).toBe(1);
   });
 

@@ -612,13 +612,13 @@ able to switch back. Staging only until Ahmad says "Whop approved, go live"
   it. Resend's idempotency key is `whop-alert-<ENVIRONMENT>-<webhook-id>` (with the id's SHA-256 when
   that would pass 256 characters). The email lists the environment, the event id and type, the result,
   the plan, the Whop payment, membership and user ids, our account id, the buyer's email when the
-  event has it, else the account's email (which may not be the payer's: the account's email now, or,
-  for an account that is gone, the `ltc_email` of our checkout metadata, which `ltc_sig` does not
-  cover), the time the event first arrived, and what to do; never the card (brand, last four, expiry,
-  BIN), billing or shipping address, phone, IP, `ltc_sig`, a header or a secret, and every secret value
-  of the Worker is cut out of the text. No migration, binding or dependency. The privacy policy says
-  so in Resend's row, and in section 5 that an alert is deleted once handled (site feature `whop`
-  only).
+  event has it (Whop's customer email; never the account's email, which may not be the payer's, nor
+  the `ltc_email` of our checkout metadata: the account id names the account), the time the event
+  first arrived, and what to do; never the card (brand, last four, expiry, BIN), billing or shipping
+  address, phone, IP, `ltc_sig`, a header or a secret, and every secret value of the Worker is cut out
+  of the text. No migration, binding or dependency. The privacy policy says so in Resend's row (site
+  feature `whop` only), in the sentence Ahmad approved on 2026-11-30; change the email's fields only
+  together with that sentence.
 - **Legal wording** (site feature `whop`): Whop processes the payments and is merchant of record only
   in its capacity as payment processor (Whop's seller terms, section 1); Ahmad is the seller and
   supplier and is named on the receipt (and, in Whop's "collects and remits" tax mode, Whop is also
@@ -1007,12 +1007,17 @@ it if it is wrong.
   rate-limit)"). What alerts and what does not, the rate limit (one email per event id, 20 per UTC day
   per environment; a send that fails in transit is tried once more) and what the email holds: "Billing
   provider switch", "Alert on a payment or membership that was not applied". The webhook's answers are
-  unchanged; so are its result strings. Privacy policy: one sentence in Resend's row of section 4 and
-  one line in section 5 (an alert in the support mailbox is deleted once the matter is handled), both
-  inside the `whop` block, so the default build and a Paddle build are unchanged; `updated.whop` of
-  `privacy.md` is now 2026-11-30, so the Whop build dates the privacy policy 30 November 2026 (the
-  terms and the refund policy keep 29 November 2026). Both texts wait for Ahmad's approval before they
-  reach production. No migration, binding or dependency. Not deployed by this commit.
+  unchanged; so are its result strings. Privacy policy: one sentence in Resend's row of section 4,
+  inside the `whop` block, so the default build and a Paddle build are unchanged. Ahmad approved it
+  word for word ("Approved. Use exactly that sentence in the Resend row, privacy date 30 November
+  2026"): "If a Whop payment or membership cannot be applied to an account, an alert with its Whop
+  references, the account ID if there is one, and the buyer's email address if known also passes
+  through Resend to our support mailbox. It never contains card details." So the email carries no
+  account email (the review had added one), and the review's proposed section 5 line on how long an
+  alert is kept was not approved and is not published: section 5 states no retention for these
+  alerts yet (GO-LIVE.md section 9). `updated.whop` of `privacy.md` is now 2026-11-30, so the Whop
+  build dates the privacy policy 30 November 2026 (the terms and the refund policy keep 29 November
+  2026). No migration, binding or dependency. Not deployed by this commit.
 
 - **2026-11-29: production sells through Whop.** `npm run deploy:production` at 23:35:56 UTC from
   commit `6dbce86`: Worker `linktocard-production` version `da9c04f6-e856-42ba-81ef-fac04278cf08`

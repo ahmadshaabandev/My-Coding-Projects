@@ -1025,7 +1025,12 @@ async function applyMembershipTo(env: Env, db: D1Database, data: Json, fields: M
   // A newer event of this account was applied between the read above and this write: judged against
   // the account as that write left it (by design when it was this membership's, or another plan is now in force).
   if (!granted) {
-    const current = await findUser(db, [['id', user.id]]);
+    // A failed re-read must not turn the answer into an error: it stays ignored:stale, and alerts (unknown which case it is).
+    const current = await findUser(db, [['id', user.id]]).then(
+      (row) => row,
+      () => undefined,
+    );
+    if (current === undefined) return ignored('stale');
     return current ? stale(current) : expected('stale');
   }
   return replaced === null ? ok() : ok(await cancelReplacedMembership(env, db, user.id, replaced, now));
@@ -1327,13 +1332,11 @@ export interface WhopAlertDetails {
   whopUserId: string | null;
   /** `exists`: false when only our metadata names the account and no such account is here (deleted?); null when not known. */
   account: { id: string; via: 'webhook' | 'metadata'; exists: boolean | null } | null;
-  /** Whop's customer email in the event: the buyer's. */
-  buyerEmail: string | null;
   /**
-   * When the event names no buyer: the account's email now (the payer may be someone else), or, when the
-   * account is not here, the ltc_email of our checkout metadata (which its signature does not cover).
+   * Whop's customer email in the event: the buyer's. The only email address an alert carries (the privacy
+   * policy's Resend row says so): never the account's, which may not be the payer's; the account id names it.
    */
-  accountEmail: { address: string; source: 'account' | 'metadata' } | null;
+  buyerEmail: string | null;
   /** When the event first arrived (webhook_events.received_at), so the email of every retry is the same. */
   receivedAt: number;
   /** This email took the day's last slot. */
@@ -1364,11 +1367,6 @@ const ALERT_REASONS: Record<string, string> = {
   'ignored:unknown_status': 'The membership has a status the Worker does not act on (it acts on active, trialing, past_due, canceled and expired, and the older canceling).',
   'ignored:malformed': "The event lacks a field the Worker needs (a membership's id, status or time, or a top-up payment's id).",
   'ignored:other_account': 'The event names another Whop business than WHOP_COMPANY_ID.',
-};
-
-const ACCOUNT_EMAIL_SOURCES: Record<NonNullable<WhopAlertDetails['accountEmail']>['source'], string> = {
-  account: "the account's email now; the payer may be someone else",
-  metadata: "ltc_email of our checkout metadata, which its signature does not cover: the account's email when the checkout was created, unless it was changed",
 };
 
 function accountLine(account: WhopAlertDetails['account']): string {
@@ -1408,7 +1406,6 @@ export function whopAlertEmail(details: WhopAlertDetails, env: Env): EmailConten
     ...(details.whopUserId ? [`Whop user: ${details.whopUserId}`] : []),
     accountLine(details.account),
     details.buyerEmail ? `Buyer email: ${details.buyerEmail} (Whop's customer email in the event)` : 'Buyer email: not in the event',
-    ...(details.accountEmail ? [`Account email: ${details.accountEmail.address} (${ACCOUNT_EMAIL_SOURCES[details.accountEmail.source]})`] : []),
     `Received: ${new Date(details.receivedAt).toISOString()} (UTC)`,
   ];
   const rowQuery = /^[A-Za-z0-9_-]+$/.test(eventId)
@@ -1455,15 +1452,8 @@ async function alertDetails(env: Env, input: WhopAlertInput, item: WhopItem, now
   const byWebhook = alertId(input.userId);
   const accountId = byWebhook ?? alertId(metadata?.userId);
   const buyerEmail = normalizeEmail(buyerEmailOf(data));
-  // The account's row: its email when the event names no buyer, and whether an account named only by our metadata is here.
-  const row = accountId && (!buyerEmail || !byWebhook) ? await read<{ email: string }>('SELECT email FROM users WHERE id = ?1', accountId) : undefined;
-  let accountEmail: WhopAlertDetails['accountEmail'] = null;
-  if (!buyerEmail) {
-    const fromAccount = normalizeEmail(row?.email);
-    const fromMetadata = metadata ? normalizeEmail(asRecord(data.metadata)?.ltc_email) : null;
-    if (fromAccount) accountEmail = { address: fromAccount, source: 'account' };
-    else if (fromMetadata) accountEmail = { address: fromMetadata, source: 'metadata' };
-  }
+  // Whether an account named only by our metadata is here (its id only: the alert names no account's email).
+  const row = accountId && !byWebhook ? await read<{ id: string }>('SELECT id FROM users WHERE id = ?1', accountId) : undefined;
   const received = (await read<{ received_at: number }>('SELECT received_at FROM webhook_events WHERE event_id = ?1', input.eventId))?.received_at;
   return {
     environment: env.ENVIRONMENT || 'unknown',
@@ -1477,7 +1467,6 @@ async function alertDetails(env: Env, input: WhopAlertInput, item: WhopItem, now
     whopUserId: alertId(whopUserIdOf(data)),
     account: accountId ? { id: accountId, via: byWebhook ? 'webhook' : 'metadata', exists: byWebhook ? true : row === undefined ? null : row !== null } : null,
     buyerEmail,
-    accountEmail,
     receivedAt: typeof received === 'number' ? received : now,
   };
 }
