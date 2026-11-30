@@ -709,6 +709,25 @@ export const AI = {
    */
   modelCreditHoldMs: AI_MODEL_CREDIT_HOLD_MS,
   /**
+   * How long Cloudflare lets a request's waitUntil work go on after its client went away (src/ai/service.ts
+   * untilSettled): the paid work of an AI image runs there, so a cover or QR code whose model call answered is
+   * still stored and charged. 30 s; part of modelRequestMs.
+   */
+  waitUntilGraceMs: WAIT_UNTIL_GRACE_MS,
+  /**
+   * How long a request for a cover with a fixed id (a signed cover view, a bulk item) that did not get the
+   * claim on that id waits for the request that has it (src/ai/service.ts waitForClaimedCover): as long as
+   * the holder may run, every attempt's two model calls (generation and check) at timeoutMs each, and 10 s to
+   * compose, store and charge the cover. 130 s with AI as it is.
+   */
+  claimWaitMs: (1 + AI_OUTPUT_CHECK_RETRIES) * 2 * AI_MODEL_TIMEOUT_MS + 10_000,
+  /**
+   * Retry-After, in seconds, of a 503 ai_busy that clears in a moment (src/ai/service.ts): credits_held while
+   * a hold may belong to a request still running (and the least Retry-After of one held by a request that
+   * stopped), and cover_in_progress (another request is making the same cover, or has just failed to).
+   */
+  busyRetryAfterSeconds: 10,
+  /**
    * Whether the Free plan's monthly allowance pays for AI images. false: only top-up credits do on
    * the Free plan (each image costs real money and Free accounts cost nothing to make); Starter and
    * Pro pay from their monthly allowance, then from top-ups. The owner's choice to confirm.

@@ -1028,12 +1028,45 @@ describe('what production publishes about held credits, slow or abandoned reques
     const yaml = readFileSync(join(production.dir, 'openapi.yaml'), 'utf8').replace(/\n\s+/g, ' ');
     expect(yaml).toContain(`Allow up to ${requestMax} for an answer.`);
     expect(yaml).toContain('details.held_until');
-    expect(yaml).toContain('enum: [quota_exceeded, ai_credits_required, credits_held]');
+    // Round 4: a batch also pauses for a cover still in progress (src/ai/batches.ts COVER_IN_PROGRESS).
+    expect(yaml).toContain('enum: [quota_exceeded, ai_credits_required, credits_held, cover_in_progress]');
     expect(yaml).toContain(`maxItems: ${AI.maxBulkItems}`);
     expect(yaml).not.toContain('held by its other AI images being made at that moment');
     // The QR FAQ no longer promises that the page can reuse the picture: it points to the API that can.
+    // Round 4 (nit-2): only for a code made through the API, whose answer carries the id; this page shows none.
     const qrFaq = flat(html(production, 'tools/ai-qr-code-art.html'));
-    expect(qrFaq).toContain('In that time, the QR code API can set another code on it, with its background_id.');
+    expect(qrFaq).toContain('This page does not show the picture’s id, so a picture drawn here is not used again. A code made through the QR code API comes with the id of its picture, its background_id, with which the API can set another code on that picture until it is deleted.');
+    expect(qrFaq).not.toContain('In that time, the QR code API can set another code on it');
     expect(qrFaq).not.toContain('so that you can make another code on it');
+  });
+});
+
+describe('what production publishes about unpaid images, a stopped cover maker, reused backgrounds and a batch waiting for a cover (review round 4)', () => {
+  // Since round 4 (the money lane) a cover or QR code is served from /i/ai/ and listed only once it is paid
+  // (src/ai/storage.ts servedSql), and a batch also waits for, then pauses on, a cover still in progress
+  // (src/ai/batches.ts COVER_IN_PROGRESS). The files deploy:production writes must say so, in production's words.
+  const minutes = (count: number): string => `${count} minute${count === 1 ? '' : 's'}`;
+  const flat = (page: string): string => text(page).replace(/ ([.,:;)])/g, '$1').replace(/\( /g, '(');
+
+  it('in /docs/ai-images, the cover page FAQ and openapi.yaml', () => {
+    const holdMax = minutes(Math.max(AI.modelCreditHoldMs, AI.creditHoldMs) / 60_000);
+    const bulkWait = minutes(AI.bulkHeldCreditsWaitMs / 60_000);
+    const hours = AI.backgroundTtlMs / 3_600_000;
+    const docs = flat(readFileSync(join(production.dir, 'docs/ai-images.html'), 'utf8'));
+    expect(docs).not.toContain('A cover is never served without its charge.');
+    expect(docs).toContain('A cover is served, from this URL and from its /i/ai/ address, only once it is paid for: until then its /i/ai/ address answers 404 and the AI images tab of your dashboard does not list it.');
+    expect(docs).toContain('A cover or QR code is served from its /i/ai/ address, and listed in the AI images tab of your dashboard, only once it is paid for.');
+    expect(docs).toContain(`views get that 503 until at most ${holdMax} after that request started, and the credit it held stays held until then; the next view after that makes the cover, and it is charged once.`);
+    expect(docs).toContain(`A cover that has waited this way for longer than about ${bulkWait} pauses the batch: paused_no_credits with paused.reason cover_in_progress`);
+    expect(docs).toContain(`background_id (the background it shows; you can send it again until ${hours} hours after that background was first drawn: a background that is reused keeps the expiry it was drawn with)`);
+    expect(docs).not.toMatch(/reusable for \d+ hours|free preview it came from/);
+    const coverFaq = flat(html(production, 'tools/og-image-generator.html'));
+    expect(coverFaq).toContain('This page does not show the background’s id, so a background drawn here is not used again.');
+    expect(coverFaq).not.toContain('In that time, the cover API can make another cover on it');
+    const yaml = readFileSync(join(production.dir, 'openapi.yaml'), 'utf8').replace(/\n\s+/g, ' ');
+    expect(yaml).not.toContain('A cover is never served without its charge.');
+    expect(yaml).toContain('A cover is served, here and at its /i/ai/ address, only once it is paid for: until then its /i/ai/ address answers 404 and the dashboard does not list it.');
+    expect(yaml).toContain('paused.reason cover_in_progress');
+    expect(yaml).not.toMatch(/reusable for \d+ hours|within \d+ hours to set another code/);
   });
 });

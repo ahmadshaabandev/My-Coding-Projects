@@ -12,14 +12,19 @@
 //     default), and pins those lines of the Worker.
 //   - Each of these reads wrangler.toml line by line, and refuses where wrangler itself reads another value of the variable
 //     (wranglerVarProblems of scripts/deploy3-guard.ts: a quoted key with an escape, a header hidden in a string), so
-//     the value checked is the value `wrangler deploy` uses (OPS4-ESCAPED-KEY).
+//     the value checked is the value `wrangler deploy` uses (OPS4-ESCAPED-KEY). check:golive runs those readers on their
+//     own (goLiveWranglerReadProblems), not only through the deploy 3 hold, so they stay when the commit that records
+//     deploy 3 takes the hold out, as GO-LIVE.md section 12 says in both places (OPS-R4-1).
+//   - The runbook's other fourth-review nits: one rule for the legal date (OPS-R4-2), a removal of deploy 2's copy that
+//     works (OPS-R4-3), and the paid check of step 9 says the account needs credits first (OPS-R4-4).
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AI } from '../../src/config';
-import { DEPLOY3_HOLD_HELP, goLiveDeploy3Problems, goLiveTurnstileProblems, wranglerVars } from '../../scripts/build-site';
+import { DEPLOY3_HOLD_HELP, goLiveDeploy3Problems, goLiveTurnstileProblems, goLiveWranglerReadProblems, wranglerVars } from '../../scripts/build-site';
 import { MIGRATION, OWNER_CONFIRMED, unreadVarProblems, wranglerVarProblems } from '../../scripts/deploy3-guard';
 import { DEPLOY_2_BUILD_ENV } from './helpers/production-switches';
 
@@ -195,8 +200,107 @@ describe("the runbook keeps the owner's deploy 3 decisions in its numbered order
     expect(flat(two)).toContain('If the deploy slips to another UTC day before step 5, do (a) again with the new day, then (b) and step 3 on the new commit.');
     // "The legal date" says the same; no step before 2 changes the date, and step 9 accepts no other day.
     expect(flat(section('**The legal date.**', 'In this order'))).toContain('So the first part of step 2, (a), sets `updated.ai` on both pages to the deploy day (UTC)');
-    expect(flat(step(9))).toContain('both say "Last updated: " with the deploy day, the day step 2 (a) set, exactly');
+    // (Fourth review, OPS-R4-2: this pin read "with the deploy day, the day step 2 (a) set, exactly"; step 9 now checks
+    // the step 2 (a) day alone, which step 2 keeps the day step 7 ran.)
+    expect(flat(step(9))).toContain('both say "Last updated: " with the day step 2 (a) set, exactly, which step 2 keeps the day step 7 ran (UTC)');
     expect(step(9)).not.toContain('(or the deploy day');
+  });
+
+  it('has one rule for the legal date when a deploy runs late in the UTC day: step 2 and step 9 agree (OPS-R4-2)', () => {
+    const two = flat(step(2));
+    const nine = flat(step(9));
+    // Step 2 keeps steps 5 to 7 on the day (a) set, and redoes (a) before step 5, never after it.
+    expect(two).toContain('Steps 5 to 7 run on the day (a) set: start step 5 only with at least an hour left before 00:00 UTC; with less, stop before step 5, and on the next UTC day do (a), (b) and step 3 again first.');
+    expect(two).toContain('From step 5 on, steps 6 and 7 follow at once and do not wait for a new date: if step 7 still ends after 00:00 UTC, the pages keep the day (a) set, and step 9 says what then.');
+    // Step 9 checks that day only, and does not tell the owner to stop after a deploy that crossed midnight.
+    expect(nine).not.toContain('only if deploy 3 went out that day');
+    expect(nine).toContain('Another date: the deployed commit is not the one of step 2 (b), so stop and tell Ahmad.');
+    expect(nine).toContain('If step 7 ended after 00:00 UTC (the one case step 2 leaves), the day (a) set is the day before the deploy day: the deploy stays, as its text is the approved one; tell Ahmad, who decides whether a later deploy moves the date.');
+  });
+
+  it("step 9's paid check says the owner's account needs images that pay for AI images first (OPS-R4-4)", () => {
+    const one = flat(step(1));
+    const nine = flat(step(9));
+    // The account step 1 (c) found, and the approved rule that Free plan images do not pay.
+    expect(one).toContain('one row in `users`, the Free plan, no top-up, no render');
+    expect(AI.freePlanAllowance).toBe(false);
+    const paid = nine.slice(nine.indexOf('- Yours, with your account'));
+    expect(paid.length).toBeGreaterThan(0);
+    for (const words of [
+      'It needs images that pay for AI images first: Free plan images do not (`AI.freePlanAllowance` is `false`), and step 1 (c) found your account on the Free plan with no top-up.',
+      'So buy one top-up on it first',
+      'through Whop with your own card (real money;',
+      'Without them, a cover answers 402 `ai_credits_required`: that is the approved rule, not a broken deploy, and no reason for step 10.',
+    ]) {
+      expect(paid, words).toContain(words);
+    }
+    // Only after that: the cover and the QR code.
+    expect(paid.indexOf('Then one full-size cover and one QR code with credits')).toBeGreaterThan(paid.indexOf('So buy one top-up on it first'));
+    expect(nine).toMatch(/^9\. \*\*Live checks\*\* \(read only, no account, nothing charged, but for the last one, yours\):/);
+  });
+
+  it("removes deploy 2's copy with a command that works once the one change is made in it (OPS-R4-3)", () => {
+    const another = section('**Another production deploy before deploy 3.**', 'The approved numbers');
+    const add = /`?(git worktree add --detach \/tmp\/ltc-deploy2 6779ffa)`?/.exec(another)?.[1];
+    const remove = /`(git worktree remove[^`]*\/tmp\/ltc-deploy2)`/.exec(another)?.[1];
+    expect(add).toBe('git worktree add --detach /tmp/ltc-deploy2 6779ffa');
+    expect(remove).toBeDefined();
+    // The runbook's two commands, on a scratch repository: the copy gets the one change in its tracked wrangler.toml
+    // and what `npm ci` installs (ignored), then the runbook's removal must remove it.
+    const dir = mkdtempSync(join(tmpdir(), 'ltc-worktree-test-'));
+    try {
+      const repo = join(dir, 'repo');
+      const copy = join(dir, 'ltc-deploy2');
+      mkdirSync(repo);
+      const git = (cwd: string, args: string[]): { status: number | null; output: string } => {
+        const result = spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=support@linktocard.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], {
+          cwd,
+          encoding: 'utf8',
+          env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
+        });
+        return { status: result.status, output: `${result.stdout}${result.stderr}` };
+      };
+      expect(git(repo, ['init', '-q']).status).toBe(0);
+      writeFileSync(join(repo, '.gitignore'), read('.gitignore'));
+      writeFileSync(join(repo, 'wrangler.toml'), '[env.production.vars]\nAI_ENABLED = "false"\n');
+      expect(git(repo, ['add', '.']).status).toBe(0);
+      expect(git(repo, ['commit', '-q', '-m', 'deploy 2']).status).toBe(0);
+      const run = (command: string): { status: number | null; output: string } => {
+        const args = command.replace('/tmp/ltc-deploy2', copy).replace(' 6779ffa', ' HEAD').split(' ').slice(1);
+        return git(repo, args);
+      };
+      expect(run(add!).status).toBe(0);
+      writeFileSync(join(copy, 'wrangler.toml'), '[env.production.vars]\nAI_ENABLED = "false"\nCHECKOUT_ENABLED = "false"\n');
+      mkdirSync(join(copy, 'node_modules', 'some-package'), { recursive: true });
+      writeFileSync(join(copy, 'node_modules', 'some-package', 'index.js'), '');
+      const removed = run(remove!);
+      expect(removed.status, removed.output).toBe(0);
+      expect(git(repo, ['worktree', 'list', '--porcelain']).output).not.toContain(copy);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('says the same in both places about what the commit that records deploy 3 takes out and keeps (OPS-R4-1)', () => {
+    const guard = flat(section('**The deploy 3 guard', '**Another production deploy before deploy 3.**'));
+    const after = flat(golive.slice(golive.indexOf('After the deploy: README.md')));
+    expect(after.length).toBeGreaterThan(200);
+    expect(guard).toContain('`check:golive` runs these checks of how the file is read on their own, not only through the hold: `goLiveWranglerReadProblems` (`unreadVarProblems` and `wranglerVarProblems` of `scripts/deploy3-guard.ts`) and `wranglerConfigFileProblems`.');
+    expect(guard).toContain('Once deploy 3 is live, the commit that records it takes the hold out and keeps these checks ("After the deploy", at the end of this section, lists both)');
+    // The closing checklist: the hold goes, the readers stay, with the budget test among their tests.
+    expect(after).toContain('the same commit takes the hold out and keeps the checks of how `wrangler.toml` is read');
+    expect(after).toContain('- Out: `tsx scripts/deploy3-guard.ts && ` at the start of `deploy:production`, the `goLiveDeploy3Problems` call and its output in `checkGoLive`');
+    expect(after).toContain('- Kept, with their tests: `goLiveWranglerReadProblems` (`unreadVarProblems` and `wranglerVarProblems`) and `wranglerConfigFileProblems`, which `checkGoLive` already runs on their own, `goLiveTurnstileProblems`');
+    expect(after).toContain('the budget test of `tests/node/deploy3-golive.test.ts` (`budgetProblems`)');
+    expect(after).not.toContain('with their tests.');
+    // And the code does what both say: checkGoLive runs the readers on their own, before and apart from the hold.
+    const build = read('scripts/build-site.ts');
+    const body = build.slice(build.indexOf('function checkGoLive(): number {'), build.indexOf('function main(argv: string[]): number {'));
+    expect(body).toContain('const wranglerRead = goLiveWranglerReadProblems(toml);');
+    expect(body).toContain('const configFile = wranglerConfigFileProblems(ROOT);');
+    expect(body).toContain('wranglerRead.length === 0 && deploy3.length === 0');
+    expect(body).toContain('for (const problem of wranglerRead) console.error(`  ${problem}`);');
+    expect(body.indexOf('goLiveWranglerReadProblems(toml)')).toBeLessThan(body.indexOf('goLiveDeploy3Problems(toml, process.env, scripts)'));
   });
 
   it('lists the accounts before step 4 and goes on only with the owner\'s own one (RUNBOOK-RECOUNT)', () => {
@@ -236,9 +340,26 @@ describe('check:golive refuses a Turnstile test site key in production (MONEY-3)
   it('reads a single-quoted key too, and check:golive refuses a key written in a form it cannot read (OPS-4)', () => {
     const key = TEST_KEYS[0]!;
     const withKey = setVar(toml, 'env.production.vars', 'TURNSTILE_SITE_KEY', key);
-    expect(goLiveTurnstileProblems(withKey.replace(`TURNSTILE_SITE_KEY = "${key}"`, `TURNSTILE_SITE_KEY = '${key}'`))).toHaveLength(1);
-    const escaped = withKey.replace(`TURNSTILE_SITE_KEY = "${key}"`, `TURNSTILE_SITE_KEY = "\\u0031${key.slice(1)}"`);
+    // Production's line, not staging's, which has the same key and comes first in the file (fourth review: a plain
+    // replace changed staging's line, so production kept its plain key and the single-quote case passed without it).
+    const production = withKey.indexOf('[env.production.vars]');
+    const productionKey = (line: string): string => {
+      const changed = `${withKey.slice(0, production)}${withKey.slice(production).replace(`TURNSTILE_SITE_KEY = "${key}"`, line)}`;
+      expect(changed).not.toBe(withKey);
+      expect(wranglerVars(changed, 'env.staging.vars').TURNSTILE_SITE_KEY).toBe(key);
+      return changed;
+    };
+    const single = productionKey(`TURNSTILE_SITE_KEY = '${key}'`);
+    expect(wranglerVars(single, 'env.production.vars').TURNSTILE_SITE_KEY).toBe(key);
+    expect(goLiveTurnstileProblems(single)).toHaveLength(1);
+    const escaped = productionKey(`TURNSTILE_SITE_KEY = "\\u0031${key.slice(1)}"`);
+    expect(wranglerVars(escaped, 'env.production.vars').TURNSTILE_SITE_KEY).toBeUndefined();
     expect(goLiveDeploy3Problems(escaped, BOTH, scripts)).toEqual([expect.stringContaining('names TURNSTILE_SITE_KEY in a form the deploy checks do not read')]);
+    // check:golive refuses it on its own too, without the hold (OPS-R4-1).
+    expect(goLiveWranglerReadProblems(escaped)).toEqual([
+      expect.stringContaining('names TURNSTILE_SITE_KEY in a form the deploy checks do not read'),
+      expect.stringContaining(`wrangler reads TURNSTILE_SITE_KEY under [env.production.vars] as "${key}", but the deploy checks read no value`),
+    ]);
   });
 
   it('check:golive refuses a test key that only wrangler reads: a quoted key with an escape (OPS4-ESCAPED-KEY)', () => {
@@ -254,6 +375,20 @@ describe('check:golive refuses a Turnstile test site key in production (MONEY-3)
     for (const build of [scripts, DEPLOY_2_SCRIPTS]) {
       expect(goLiveDeploy3Problems(escaped, BOTH, build)).toEqual([expect.stringContaining('writes the key "TURNSTILE_SITE_KEY" as a quoted string with an escape')]);
     }
+    // And on its own, without the hold, so that the commit that records deploy 3 can take the hold out (OPS-R4-1):
+    // the escaped line, and a key that only wrangler reads because the line reader takes a header in a string for a table.
+    expect(goLiveWranglerReadProblems(escaped)).toEqual([
+      expect.stringContaining('writes the key "TURNSTILE_SITE_KEY" as a quoted string with an escape'),
+      `wrangler reads TURNSTILE_SITE_KEY under [env.production.vars] as "${key}", but the deploy checks read no value: write it as TURNSTILE_SITE_KEY = "value", on a line of its own under [env.production.vars].`,
+    ]);
+    // (At the end of [env.production.vars]: the line reader puts the key under [vars], which sets none; wrangler does not.)
+    expect(toml.split('[env.production.ai]')).toHaveLength(2);
+    const hidden = toml.replace('[env.production.ai]', `NOTE = '''\n[vars]\n'''\nTURNSTILE_SITE_KEY = "${key}"\n\n[env.production.ai]`);
+    expect(goLiveTurnstileProblems(hidden)).toEqual([]);
+    expect(unreadVarProblems(hidden)).toEqual([]);
+    expect(goLiveWranglerReadProblems(hidden)).toEqual([expect.stringContaining(`wrangler reads TURNSTILE_SITE_KEY under [env.production.vars] as "${key}", but the deploy checks read no value`)]);
+    // The repository's file passes.
+    expect(goLiveWranglerReadProblems(toml)).toEqual([]);
   });
 
   it('lets a real widget key through, and no key at all (the free AI previews then fail closed)', () => {

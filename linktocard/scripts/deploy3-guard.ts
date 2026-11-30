@@ -21,7 +21,9 @@
  * refuses. It also refuses when `wrangler deploy` would read another file than wrangler.toml
  * (wranglerConfigFileProblems: a wrangler.json or wrangler.jsonc, which wrangler prefers, or a redirect).
  * It guards the npm script only: a bare `wrangler deploy --env production` does not run it.
- * Once deploy 3 is live, the commit that records it removes this script from deploy:production.
+ * Once deploy 3 is live, the commit that records it removes this script from deploy:production and the hold from
+ * check:golive. The module stays: check:golive reads wrangler.toml through its readers on their own
+ * (goLiveWranglerReadProblems and wranglerConfigFileProblems in scripts/build-site.ts; GO-LIVE.md section 12).
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';

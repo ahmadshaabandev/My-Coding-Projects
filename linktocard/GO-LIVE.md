@@ -921,11 +921,12 @@ would refuse, and it prints what to do instead. It also refuses a Cloudflare Tur
 `AI_ENABLED`, `TURNSTILE_SITE_KEY` or a daily AI budget (a quoted key with an escape, for example), where wrangler cannot
 be loaded (run `npm ci`) or cannot read the file, and where `wrangler deploy` would read another file than
 `wrangler.toml` (a `wrangler.json` or `wrangler.jsonc` here or in a directory above, which wrangler prefers).
-`tests/node/deploy3-guard.test.ts` and `tests/node/deploy3-golive.test.ts` pin them. They guard the npm scripts only: a
-bare `wrangler deploy --env production` runs neither. Once deploy 3 is live, the commit that records it takes the guard
-out of `deploy:production` and `goLiveDeploy3Problems` out of `check:golive`, but keeps `unreadVarProblems`,
-`wranglerVarProblems` and `wranglerConfigFileProblems` (`scripts/deploy3-guard.ts`) in `check:golive` as checks of their
-own: `goLiveTurnstileProblems` reads only the line form, so without them `check:golive` would no longer catch a
+`check:golive` runs these checks of how the file is read on their own, not only through the hold:
+`goLiveWranglerReadProblems` (`unreadVarProblems` and `wranglerVarProblems` of `scripts/deploy3-guard.ts`) and
+`wranglerConfigFileProblems`. `tests/node/deploy3-guard.test.ts` and `tests/node/deploy3-golive.test.ts` pin them. They
+guard the npm scripts only: a bare `wrangler deploy --env production` runs neither. Once deploy 3 is live, the commit
+that records it takes the hold out and keeps these checks ("After the deploy", at the end of this section, lists both):
+`goLiveTurnstileProblems` reads only the line form, so without them `check:golive` would no longer catch a
 `TURNSTILE_SITE_KEY` that wrangler reads otherwise.
 
 **Another production deploy before deploy 3.** Until deploy 3 is out, the branch's `npm run deploy:production` is
@@ -944,9 +945,12 @@ Make the one change in that copy (its `wrangler.toml`, and its `package.json` wh
 what the runbook of that change runs before its deploy (`npm test` in GO-LIVE-WHOP.md stage A, for example), and, with
 your OK, `npm run deploy:production` there. Its `check:golive` does not refuse a Turnstile test key, so a site key
 deployed from there must be the production widget's (not `1x`, `2x` or `3x` followed by zeros). Then make the same
-change on the branch, so that deploy 3 keeps it, and remove the copy: `git worktree remove /tmp/ltc-deploy2`. Where a
-whole earlier version (site and Worker) is enough, `npx wrangler rollback <full-version-id> --env production -m "<why>"`
-replaces all this, with no build (GO-LIVE-PAID.md, "Way back"). Never set the guard's two variables for anything but
+change on the branch, so that deploy 3 keeps it, and remove the copy: `git -C /tmp/ltc-deploy2 status --short` lists
+nothing but that change, which the branch has now, so `git worktree remove --force /tmp/ltc-deploy2` (without `--force`
+git refuses to remove a copy with a changed file; what `npm ci` and the build put there, which git ignores, goes with
+it). Where a whole earlier version (site and Worker) is enough,
+`npx wrangler rollback <full-version-id> --env production -m "<why>"` replaces all this, with no build (GO-LIVE-PAID.md,
+"Way back"). Never set the guard's two variables for anything but
 deploy 3.
 
 The approved numbers, where they live and what enforces them (nothing in `wrangler.toml` overrides them for
@@ -959,7 +963,7 @@ the Worker would ignore), and staging must keep 20,000 and 2,000.
 | Approved | In the code | Enforced by, and the test |
 | --- | --- | --- |
 | Workers AI | `AI_PROVIDER = "workers-ai"` and the `AI` binding of `[env.production.ai]`; the model and the check model in `AI` of `src/config.ts` | `src/ai/provider.ts` |
-| 1 credit per image | `AI.creditsPerImage` (1) | `src/ai/service.ts` charges it per cover, QR code, batch cover and first view of a signed cover URL; `tests/ai-covers.test.ts`, `tests/ai-turnstile-off.test.ts`. The credit is held before the first model call (`holdAiCredit`) and the charge takes it in the same batch, so with credits for one image, parallel requests make one image and the others answer without a model call: 402 once the credit is spent, 503 `ai_busy` (`credits_held`) while it is only held. The paid work runs in `waitUntil`, so a client that goes away after the model call still has its image stored and charged; a hold whose request called the model and whose Worker stopped before the charge lasts `AI.modelCreditHoldMs` (5 minutes from the request's start, longer than any request may still run: `AI.modelRequestMs`, 3 minutes), so the credit is not taken and cannot pay for another model call meanwhile; until it expires, the account's requests that need it answer 503 `credits_held` with `details.held_until`, and a bulk item waits for it and never fails for it (it pauses the job after `AI.bulkHeldCreditsWaitMs`, 10 minutes). A cover with a fixed id (signed cover URL, bulk item) is made by one request at a time (`claimCover`), and other views of it wait for that one but never make it themselves (only a bulk item does); `tests/ai-credit-hold.test.ts`, `tests/ai-stopped-requests.test.ts` |
+| 1 credit per image | `AI.creditsPerImage` (1) | `src/ai/service.ts` charges it per cover, QR code, batch cover and first view of a signed cover URL; `tests/ai-covers.test.ts`, `tests/ai-turnstile-off.test.ts`. The credit is held before the first model call (`holdAiCredit`) and the charge takes it in the same batch, so with credits for one image, parallel requests make one image and the others answer without a model call: 402 once the credit is spent, 503 `ai_busy` (`credits_held`) while it is only held. The paid work runs in `waitUntil`, so a client that goes away after the model call still has its image stored and charged; a hold whose request called the model and whose Worker stopped before the charge lasts `AI.modelCreditHoldMs` (5 minutes from the request's start, longer than any request may still run: `AI.modelRequestMs`, 3 minutes), so the credit is not taken and cannot pay for another model call meanwhile; until it expires, the account's requests that need it answer 503 `credits_held` with `details.held_until`, and a bulk item waits for it and never fails for it (it pauses the job after `AI.bulkHeldCreditsWaitMs`, 10 minutes). A cover with a fixed id (signed cover URL, bulk item) is made by one request at a time (`claimCover`), and other views of it wait for that one but never make it themselves (only a bulk item does); `tests/ai-credit-hold.test.ts`, `tests/ai-stopped-requests.test.ts`. An AI cover or QR code is served from `/i/ai/` and listed only once it is charged: the batch that takes its credit marks it (`markAsset` in `src/lib/quota.ts`, `servedSql` in `src/ai/storage.ts`), and a bulk delivery charges, with no model call, a cover that an earlier delivery stored but could not charge (`takeOverPendingBefore`); `tests/ai-unpaid-images.test.ts` |
 | Free plan images don't pay | `AI.freePlanAllowance` (`false`) | 402 `ai_credits_required` unless Starter, Pro or top-up images pay (`src/ai/service.ts` `holdAiCredit` before a model call, `assertCanPay` where none is called); `tests/ai-uploads-retry.test.ts`, `tests/ai-turnstile-off.test.ts`, `tests/ai-credit-hold.test.ts` |
 | 3 free previews per IP a day | `AI.freePreviewsPerIpPerDay` (3; and 1 per page, `AI.freePreviewsPerPagePerIpPerDay`) | `src/ai/limits.ts` `reserveFreePreview`, per IPv4 address or IPv6 /64 and UTC day, 429 after; `tests/ai-covers.test.ts` |
 | Free previews need Turnstile | both `TURNSTILE_SITE_KEY` and the secret `TURNSTILE_SECRET_KEY` | `src/ai/limits.ts` `assertTurnstile`: without both, every free preview answers 503 `not_configured` (`details.reason` `turnstile_not_configured`) before anything is counted or drawn; `tests/ai-turnstile-off.test.ts`. In production, Cloudflare's test values count as none (`freePreviewsReady`; `tests/ai-billed-output.test.ts`), and `check:golive` refuses a Turnstile test site key under `[env.production.vars]` (`tests/node/deploy3-golive.test.ts`). The site offers free previews only when built with `SITE_AI_FREE_PREVIEWS=on`; `deploy:production` sets `off` (`tests/node/production-site.test.ts`, `tests/node/ai-site.test.ts`) |
@@ -1055,7 +1059,10 @@ In this order, each step after the one before has passed:
    Turnstile test key, and holds deploy 3. Here it must fail on the deploy 3 hold alone: one "Go-live check FAILED: this
    deploy:production would ship deploy 3" with its `DEPLOY3_...` lines, and no other `FAILED` line. It passes in step 7.
    If the deploy slips to another UTC day before step 5, do (a) again with the new day, then (b) and step 3 on the new
-   commit. From step 5 on, steps 6 and 7 follow at once and do not wait for a new date.
+   commit. Steps 5 to 7 run on the day (a) set: start step 5 only with at least an hour left before 00:00 UTC; with
+   less, stop before step 5, and on the next UTC day do (a), (b) and step 3 again first. From step 5 on, steps 6 and 7
+   follow at once and do not wait for a new date: if step 7 still ends after 00:00 UTC, the pages keep the day (a) set,
+   and step 9 says what then.
 3. **Staging** (same code, every feature), then its check:
 
    ```sh
@@ -1124,7 +1131,7 @@ In this order, each step after the one before has passed:
 
    `NODE_USE_ENV_PROXY=1` lets Node use the HTTPS proxy of a Claude cloud session; on a machine without a proxy it
    changes nothing. It must end with `check:deploy OK (https://linktocard.com)`.
-9. **Live checks** (read only, no account, nothing charged):
+9. **Live checks** (read only, no account, nothing charged, but for the last one, yours):
    - `/tools/og-image-generator`, `/tools/bulk-blog-covers`, `/tools/ai-qr-code-art` and `/docs/ai-images` answer 200
      (404 before); none has `<meta name="robots" content="noindex">`, and all four are in
      `https://linktocard.com/sitemap.xml`.
@@ -1140,10 +1147,18 @@ In this order, each step after the one before has passed:
      account's usage is `GET /v1/usage`.
    - Legal: `/terms` has section 4b with draft 9 ("we do not promise that it can be protected by copyright") once;
      `/privacy` has draft 8 ("a batch and its items ... are kept until your account is deleted" and "kept for 400 days
-     from that count"); both say "Last updated: " with the deploy day, the day step 2 (a) set, exactly (30 November
-     2026 only if deploy 3 went out that day). Another date: stop and tell Ahmad.
-   - Yours, with your account (1 credit each): one full-size cover and one QR code with credits, the QR code scanned
-     with two phones. Then the queries of GO-LIVE-AI.md ("How often the safety check refuses") with `--env production`.
+     from that count"); both say "Last updated: " with the day step 2 (a) set, exactly, which step 2 keeps the day
+     step 7 ran (UTC): 30 November 2026 if (a) changed nothing. Another date: the deployed commit is not the one of
+     step 2 (b), so stop and tell Ahmad. If step 7 ended after 00:00 UTC (the one case step 2 leaves), the day (a) set
+     is the day before the deploy day: the deploy stays, as its text is the approved one; tell Ahmad, who decides
+     whether a later deploy moves the date.
+   - Yours, with your account (1 credit each). It needs images that pay for AI images first: Free plan images do not
+     (`AI.freePlanAllowance` is `false`), and step 1 (c) found your account on the Free plan with no top-up. So buy
+     one top-up on it first, signed in at `https://linktocard.com/pricing`, through Whop with your own card (real
+     money; production sells it already, so any time before this step), and wait until the dashboard shows its images.
+     Without them, a cover answers 402 `ai_credits_required`: that is the approved rule, not a broken deploy, and no
+     reason for step 10. Then one full-size cover and one QR code with credits, the QR code scanned with two phones.
+     Then the queries of GO-LIVE-AI.md ("How often the safety check refuses") with `--env production`.
 10. **The way back.** Once production holds any AI image, batch or report (the paid cover and QR code of step 9 are
     already some), the way back is the soft off: `AI_ENABLED = "false"` under `[env.production.vars]`, keeping `ai`, `SITE_AI_INDEX=on` and the other
     settings of `deploy:production`; the pin of `AI_ENABLED` in `tests/node/helpers/production-switches.ts` and whatever
@@ -1180,5 +1195,17 @@ In this order, each step after the one before has passed:
     next deploy does not switch it on again. While any exists, `ai` stays in `deploy:production`.
 
 After the deploy: README.md ("Status, stated plainly", the changelog, and your decisions of step 1), this section and
-section 6 get the date and the Worker version, and the same commit takes the guard out of `deploy:production` and
-`goLiveDeploy3Problems` out of `check:golive`, with their tests.
+section 6 get the date and the Worker version, and the same commit takes the hold out and keeps the checks of how
+`wrangler.toml` is read ("The deploy 3 guard", above):
+
+- Out: `tsx scripts/deploy3-guard.ts && ` at the start of `deploy:production`, the `goLiveDeploy3Problems` call and its
+  output in `checkGoLive` (`scripts/build-site.ts`), and the tests of the hold: those that call `deploy3Problems` or
+  `goLiveDeploy3Problems`, run the guard or `check:golive` with and without the `DEPLOY3_...` variables, or pin the
+  guard in `deploy:production`. The hold's code may go with them (`deploy3Problems`, `deploy3Headline`,
+  `DEPLOY3_HOLD_HELP`, the guard's command-line part).
+- Kept, with their tests: `goLiveWranglerReadProblems` (`unreadVarProblems` and `wranglerVarProblems`) and
+  `wranglerConfigFileProblems`, which `checkGoLive` already runs on their own, `goLiveTurnstileProblems`, and the readers
+  of `scripts/deploy3-guard.ts` they use. Their tests are those that call them, and the budget test of
+  `tests/node/deploy3-golive.test.ts` (`budgetProblems`), which reads `wrangler.toml` through `unreadVarProblems` and
+  `wranglerVarProblems`. After the commit, `check:golive` still refuses a quoted key with an escape and a
+  `wrangler.json`.

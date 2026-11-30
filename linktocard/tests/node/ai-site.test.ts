@@ -1191,13 +1191,14 @@ describe('free previews without Turnstile (deploy 3 goes out before the Turnstil
     // What is kept: production names the background drawn for the account, not a preview.
     const coverFaq = text(mainOf(page(production, 'tools/og-image-generator.html')));
     // Round 3 (SITE-N2): the page itself cannot reuse it; the API can, with background_id, which the docs document.
-    expect(coverFaq.replace(/ ([.,)])/g, '$1')).toContain(`A background drawn for your account is kept for ${AI.backgroundTtlMs / 3_600_000} hours and then deleted. In that time, the cover API can make another cover on it, with its background_id.`);
-    expect(page(production, 'tools/og-image-generator.html')).toContain('the <a href="/docs/ai-images#covers">cover API</a> can make another cover on it, with its <code>background_id</code>.');
+    // Round 4 (nit-2): only a picture made through the API, whose answer carries the id; the page shows no id.
+    expect(coverFaq.replace(/ ([.,)])/g, '$1')).toContain(`A background drawn for your account is kept for ${AI.backgroundTtlMs / 3_600_000} hours and then deleted. This page does not show the background’s id, so a background drawn here is not used again.`);
+    expect(page(production, 'tools/og-image-generator.html')).toContain('A cover made through the <a href="/docs/ai-images#covers">cover API</a> comes with the id of its background, its <code>background_id</code>, with which the API can make another cover on that background until it is deleted.');
     expect(coverFaq).not.toContain('so that you can make another cover on it');
     expect(coverFaq).not.toContain('A preview and the background behind it');
     const qrFaq = text(mainOf(page(production, 'tools/ai-qr-code-art.html')));
-    expect(qrFaq.replace(/ ([.,)])/g, '$1')).toContain(`A picture drawn for your account is kept for ${AI.backgroundTtlMs / 3_600_000} hours and then deleted. In that time, the QR code API can set another code on it, with its background_id.`);
-    expect(page(production, 'tools/ai-qr-code-art.html')).toContain('the <a href="/docs/ai-images#qr-codes">QR code API</a> can set another code on it, with its <code>background_id</code>.');
+    expect(qrFaq.replace(/ ([.,)])/g, '$1')).toContain(`A picture drawn for your account is kept for ${AI.backgroundTtlMs / 3_600_000} hours and then deleted. This page does not show the picture’s id, so a picture drawn here is not used again.`);
+    expect(page(production, 'tools/ai-qr-code-art.html')).toContain('A code made through the <a href="/docs/ai-images#qr-codes">QR code API</a> comes with the id of its picture, its <code>background_id</code>, with which the API can set another code on that picture until it is deleted.');
     expect(qrFaq).not.toContain('so that you can make another code on it');
     expect(qrFaq).not.toContain('A preview and the picture behind it');
     const docs = text(mainOf(page(production, 'docs/ai-images.html'))).replace(/ ([.,)])/g, '$1');
@@ -1316,9 +1317,10 @@ describe('held credits, a client that goes away, a reused QR background and a si
       const docs = page(site, 'docs/ai-images.html');
       const errors = section(docs, 'errors');
       expect(errors, name).toContain('503 ai_busy Not charged; try again after the Retry-After header (in seconds). Without details.reason: the daily spending limit for AI images is reached, until 00:00 UTC.');
-      expect(errors, name).toContain('details.reason credits_held: your account has the credits, but they are held by your other AI image requests (not a 402, as a held credit can come back). Usually those are images being made right now, and Retry-After is a few seconds.');
+      // Round 4: Retry-After is printed from AI.busyRetryAfterSeconds (it said "a few seconds").
+      expect(errors, name).toContain(`details.reason credits_held: your account has the credits, but they are held by your other AI image requests (not a 402, as a held credit can come back). Usually those are images being made right now, and Retry-After is ${AI.busyRetryAfterSeconds} seconds.`);
       expect(errors, name).toContain(`A request that stopped before it finished (its client went away and it could not finish in time, for example) holds its credit until at most ${holdMax} after it started; the message then names that time, and Retry-After lasts until it. details.held_until is when the first of the holds ends at the latest, and details.retry_after_seconds repeats Retry-After.`);
-      expect(errors, name).toContain('details.reason cover_in_progress: another request is making the same cover (a signed cover URL or a batch), or has just failed to; Retry-After is a few seconds.');
+      expect(errors, name).toContain(`details.reason cover_in_progress: another request is making the same cover (a signed cover URL or a batch), or has just failed to; Retry-After is ${AI.busyRetryAfterSeconds} seconds.`);
       expect(errors, name).toContain(`504 ai_timeout A call to the model (a drawing or a check) took longer than ${seconds} seconds. Not charged.`);
       expect(flat(docs), name).not.toMatch(/being made at that moment|try again when those are finished/);
 
@@ -1337,9 +1339,12 @@ describe('held credits, a client that goes away, a reused QR background and a si
     expect(service).toContain("'Another request is making this cover, or has just failed to. Try again in a few seconds. Nothing was charged.'");
     for (const [name, site] of BUILDS) {
       const signed = section(page(site, 'docs/ai-images.html'), 'signed-cover-urls');
-      expect(signed, name).toContain('If the request that makes it ends without a cover, the waiting views do not make it themselves: a refused cover is answered with the same refusal (422, without a new try), an account that cannot pay gets 402, and any other view gets 503 ai_busy with details.reason cover_in_progress and a Retry-After header of a few seconds, all uncharged.');
+      // Round 4: Retry-After from AI.busyRetryAfterSeconds; "A cover is never served without its charge." is replaced by
+      // what src/ai/storage.ts servedSql does (tested in the round 4 block below).
+      expect(signed, name).toContain(`If the request that makes it ends without a cover, the waiting views do not make it themselves: a refused cover is answered with the same refusal (422, without a new try), an account that cannot pay gets 402, and any other view gets 503 ai_busy with details.reason cover_in_progress and a Retry-After header of ${AI.busyRetryAfterSeconds} seconds, all uncharged.`);
       expect(signed, name).toContain('The next view after that makes the cover, and it is charged once.');
-      expect(signed, name).toContain(`if it was stopped while charging it, views get that 503 for up to ${holdMax}, and the next view then charges the cover once. A cover is never served without its charge.`);
+      // Round 4 (integrator): a charge that failed on our side (a D1 error in the take batch) leaves the same pending claim.
+      expect(signed, name).toContain(`if it was stopped while charging it, or its charge failed on our side, views get that 503 for up to ${holdMax} after that request started, and the next view then charges the cover once.`);
       expect(signed, name).not.toContain('one of the waiting views makes it instead');
     }
   });
@@ -1351,7 +1356,8 @@ describe('held credits, a client that goes away, a reused QR background and a si
     expect(paidQr).toContain("await reusableBackground(env, user, body.background_id, 'qr', now)");
     expect(paidQr).toContain('background_id: bg.row.id,');
     const reuse = `a QR background drawn for your account in the last ${backgroundHours} hours (the background_id of an earlier QR code’s answer): the code is then set on exactly that picture, which is not drawn again. It costs ${credits}, like any QR code.`;
-    const answer = `background_id (the picture the code is set on, reusable for ${backgroundHours} hours)`;
+    // Round 4 (nit-3): the answer's background_id is reusable until the picture's own expiry (tested in the round 4 block below).
+    const answer = `background_id (the picture the code is set on; you can send it again until ${backgroundHours} hours after that picture was first drawn`;
     const prod = section(page(production, 'docs/ai-images.html'), 'qr-codes');
     expect(prod).toContain(`background_id (optional) names ${reuse}`);
     expect(prod).toContain(answer);
@@ -1365,8 +1371,9 @@ describe('held credits, a client that goes away, a reused QR background and a si
       const api = page(site, 'docs/api.html');
       const row = flat(/<tr>\s*<td>503<\/td>\s*<td><code>ai_busy<\/code><\/td>[\s\S]*?<\/tr>/.exec(api)?.[0] ?? '');
       expect(row, name).toContain('No AI image could be made just now. Nothing was charged; try again after the Retry-After header (in seconds). Without details.reason, the daily spending limit for AI images is reached, until 00:00 UTC.');
-      expect(row, name).toContain(`With details.reason credits_held, your credits are held by your other AI image requests: usually images being made right now (Retry-After is a few seconds), or a request that stopped before it finished, which holds its credit until details.held_until, at most ${holdMax} after it started.`);
-      expect(row, name).toContain('With details.reason cover_in_progress, another request is making the same cover, or has just failed to (Retry-After is a few seconds).');
+      // Round 4: Retry-After from AI.busyRetryAfterSeconds (it said "a few seconds").
+      expect(row, name).toContain(`With details.reason credits_held, your credits are held by your other AI image requests: usually images being made right now (Retry-After is ${AI.busyRetryAfterSeconds} seconds), or a request that stopped before it finished, which holds its credit until details.held_until, at most ${holdMax} after it started.`);
+      expect(row, name).toContain(`With details.reason cover_in_progress, another request is making the same cover, or has just failed to (Retry-After is ${AI.busyRetryAfterSeconds} seconds).`);
       expect(row, name).toContain('See AI images.');
       expect(api, name).toContain('<a href="/docs/ai-images#errors">AI images</a>');
       expect(flat(api), name).toContain(`A call to the AI model took longer than ${seconds} seconds. Nothing was charged.`);
@@ -1401,7 +1408,8 @@ describe('held credits, a client that goes away, a reused QR background and a si
     expect(qr).toContain(`With background_id (a QR background of the account from the last ${backgroundHours} hours, named by the background_id of an earlier answer), the code is set on exactly that picture, which is not drawn again; it costs ${credits} all the same.`);
     expect(qr).toContain(`As for a cover, an answer can take up to ${requestMax}, and a request does not stop when its client disconnects or times out: if the code is made, it is stored and charged, and listed in the AI images tab of the dashboard.`);
     expect(block('AiQrRequest')).toContain(`description: A QR background of the account from the last ${backgroundHours} hours, named by the background_id of an earlier answer of this endpoint.`);
-    expect(block('AiQr')).toContain(`background_id: type: string description: The picture the code is set on; send it as background_id within ${backgroundHours} hours to set another code on it.`);
+    // Round 4 (nit-3): until the picture's own expiry, not 24 hours from the answer.
+    expect(block('AiQr')).toContain(`background_id: type: string description: The picture the code is set on. Send it as background_id until ${backgroundHours} hours after that picture was first drawn to set another code on it; a picture that is reused keeps the expiry it was drawn with.`);
 
     const batch = pathBlock('/v1/ai/batches');
     expect(batch).toContain(`is tried again after Retry-After (at least ${BATCH.retryDelaySeconds} seconds later), and when those tries run out is queued again for the time the hold ends at the latest.`);
@@ -1412,19 +1420,22 @@ describe('held credits, a client that goes away, a reused QR background and a si
     expect(request).toContain(`Up to ${AI.maxBulkItems} rows.`);
     expect(request).toContain(`maxItems: ${AI.maxBulkItems}`);
     expect(request).not.toContain('500');
-    expect(block('AiBatch')).toContain('enum: [quota_exceeded, ai_credits_required, credits_held]');
+    // Round 4: cover_in_progress joins them (src/ai/batches.ts COVER_IN_PROGRESS).
+    expect(block('AiBatch')).toContain('enum: [quota_exceeded, ai_credits_required, credits_held, cover_in_progress]');
 
     const busy = block('AiNotAvailable');
     expect(busy).toContain('Without details.reason, the daily spending limit for AI images is reached, until 00:00 UTC.');
     expect(busy).toContain('details.reason credits_held: the account has the credits, but they are held by its other AI image requests (details.usage, details.retry_after_seconds equal to Retry-After, and details.held_until, when the first of those holds ends at the latest)');
     expect(busy).toContain(`or a request that stopped before it finished, which holds its credit until at most ${holdMax} after it started (the message names the time, and Retry-After lasts until it).`);
-    expect(busy).toContain('details.reason cover_in_progress: another request is making the same cover (a signed cover URL or a batch item), or has just failed to; Retry-After of a few seconds.');
+    expect(busy).toContain(`details.reason cover_in_progress: another request is making the same cover (a signed cover URL or a batch item), or has just failed to; Retry-After of ${AI.busyRetryAfterSeconds} seconds.`);
     expect(busy).not.toMatch(/being made at that moment|try again when they are finished/);
     expect(block('AiTimeout')).toContain(`A call to the model (a drawing or a check) took longer than ${seconds} seconds. Never charged.`);
 
     const signed = pathBlock('/v1/ai/cover/{site_id}.png');
-    expect(signed).toContain('If the request that makes it ends without a cover, the waiting ones do not make it themselves: a refused cover is answered with the same 422, an account that cannot pay gets 402, and any other gets 503 ai_busy (details.reason cover_in_progress, Retry-After of a few seconds), all uncharged');
-    expect(signed).toContain(`if it was stopped while charging it, requests get that 503 for up to ${holdMax}, then the next one charges the cover once. A cover is never served without its charge.`);
+    // Round 4: Retry-After from AI.busyRetryAfterSeconds; the served-once-paid rule replaces "never served without its charge".
+    expect(signed).toContain(`If the request that makes it ends without a cover, the waiting ones do not make it themselves: a refused cover is answered with the same 422, an account that cannot pay gets 402, and any other gets 503 ai_busy (details.reason cover_in_progress, Retry-After of ${AI.busyRetryAfterSeconds} seconds), all uncharged`);
+    // Round 4 (integrator): a charge that failed on our side leaves the same pending claim.
+    expect(signed).toContain(`if it was stopped while charging it, or its charge failed on our side, requests get that 503 for up to ${holdMax} after it started, then the next one charges the cover once.`);
   });
 
   it('the page script shows when held credits are free at the latest, in the visitor\'s own time (BUSY_REASONS)', () => {
@@ -1456,5 +1467,218 @@ describe('held credits, a client that goes away, a reused QR background and a si
     expect(bulkScript.batchStatusText({ ...paused, paused: { reason: 'quota_exceeded' } })).toContain('Paused: no credits are left for AI images.');
     expect(bulkScript.batchStatusText({ ...paused, paused: { reason: 'ai_credits_required' } })).toContain('Paused: the Free plan’s monthly images do not pay for AI images.');
     expect(read('site/public/assets/js/dashboard/ai.js')).toMatch(/import \{[^}]*batchStatusText[^}]*\} from '\.\.\/ai-bulk\.js'/);
+  });
+});
+
+describe('unpaid images, a stopped cover maker, reused backgrounds, held-until times and a batch waiting for a cover (review round 4: MONEY-R4-2, nit-1 to nit-4)', () => {
+  // What src/ai/service.ts, src/ai/storage.ts, src/ai/signed-cover.ts and src/ai/batches.ts do since round 4 (the money
+  // lane): a cover or QR code is served from /i/ai/ and listed only once it is paid (servedSql); a bulk item whose cover
+  // an earlier try stored but could not charge is charged by the next try (takeOverPendingBefore), and one whose cover
+  // is still in progress waits, then pauses its job (paused.reason cover_in_progress); Retry-After, the claim wait and the
+  // waitUntil grace come from src/config.ts. Production (no free previews) and staging must both say so.
+  const tokens = aiSiteTokens();
+  const flat = (html: string): string => text(html).replace(/ ([.,:;)])/g, '$1').replace(/\( /g, '(').trim();
+  const section = (html: string, id: string): string => {
+    const start = html.indexOf(`<h2 id="${id}">`);
+    if (start < 0) throw new Error(`no section ${id}`);
+    const next = html.indexOf('<h2 ', start + 1);
+    return flat(html.slice(start, next < 0 ? html.indexOf('</main>') : next));
+  };
+  const holdMax = minutes(Math.max(AI.modelCreditHoldMs, AI.creditHoldMs) / 60_000);
+  const bulkWait = minutes(AI.bulkHeldCreditsWaitMs / 60_000);
+  const busy = AI.busyRetryAfterSeconds;
+  const claimWait = AI.claimWaitMs / 1000;
+  const grace = AI.waitUntilGraceMs / 1000;
+  const backgroundHours = hours(AI.backgroundTtlMs);
+  const service = read('src/ai/service.ts');
+  const storage = read('src/ai/storage.ts');
+  const signedCover = read('src/ai/signed-cover.ts');
+  const batches = read('src/ai/batches.ts');
+  const BUILDS: Array<[string, RenderedSite]> = [
+    ['staging', staging],
+    ['production', production],
+  ];
+  const yaml = production.openapi;
+  const one = (block: string): string => block.replace(/\n\s+/g, ' ');
+  const pathBlock = (path: string): string => {
+    const start = yaml.indexOf(`\n  ${path}:\n`);
+    if (start < 0) throw new Error(`no path ${path}`);
+    const next = /\n {2}\S/.exec(yaml.slice(start + 1));
+    return one(yaml.slice(start, next ? start + 1 + next.index : undefined));
+  };
+  const block = (name: string): string => {
+    const start = yaml.indexOf(`\n    ${name}:\n`);
+    if (start < 0) throw new Error(`no component ${name}`);
+    const next = /\n {4}\S/.exec(yaml.slice(start + 1));
+    return one(yaml.slice(start, next ? start + 1 + next.index : undefined));
+  };
+
+  it('print Retry-After, the claim wait and the waitUntil grace from src/config.ts through tokens, the numbers the code uses', () => {
+    expect(tokens['ai.busyRetrySeconds']).toBe(String(AI.busyRetryAfterSeconds));
+    expect(tokens['ai.claimWaitSeconds']).toBe(String(AI.claimWaitMs / 1000));
+    expect(tokens['ai.waitUntilGraceSeconds']).toBe(String(AI.waitUntilGraceMs / 1000));
+    // The code reads the same config values (src/ai/service.ts is Workers code, so it is read here, not imported).
+    expect(service).toContain('const CREDITS_HELD_RETRY_SECONDS = AI.busyRetryAfterSeconds;');
+    expect(service).toContain('const CLAIM_RETRY_SECONDS = AI.busyRetryAfterSeconds;');
+    expect(service).toContain('export const CLAIM_WAIT_MS = AI.claimWaitMs;');
+    expect(service).toContain("headers: { 'retry-after': String(CLAIM_RETRY_SECONDS) },");
+    expect(read('src/config.ts')).toContain('waitUntilGraceMs: WAIT_UNTIL_GRACE_MS,');
+    // A view waits for the maker no longer than the maker may run, and the grace is part of the longest request.
+    expect(AI.claimWaitMs).toBeLessThan(AI.modelRequestMs);
+    expect(AI.modelRequestMs).toBeGreaterThan(AI.waitUntilGraceMs);
+    for (const [name, site] of BUILDS) {
+      const docs = page(site, 'docs/ai-images.html');
+      const errors = section(docs, 'errors');
+      expect(errors, name).toContain(`Usually those are images being made right now, and Retry-After is ${busy} seconds.`);
+      expect(errors, name).toContain(`or has just failed to; Retry-After is ${busy} seconds.`);
+      expect(errors, name).not.toContain('a few seconds');
+      const signed = section(docs, 'signed-cover-urls');
+      expect(signed, name).toContain(`they wait for it, for as long as making it may take (up to ${claimWait} seconds), and get the same cover at no charge.`);
+      expect(signed, name).toContain(`a Retry-After header of ${busy} seconds`);
+      expect(signed, name).toContain(`the cover goes on being made for up to ${grace} seconds after that view has gone; if it is ready by then, it is stored and charged, and the next view is served it.`);
+      expect(signed, name).not.toMatch(/a few seconds|for a while after that view/);
+      expect(section(docs, 'covers'), name).toContain(`If the request cannot finish in the ${grace} seconds Cloudflare gives it after its client has gone, nothing is charged`);
+      const api = flat(page(site, 'docs/api.html'));
+      expect(api, name).toContain(`usually images being made right now (Retry-After is ${busy} seconds)`);
+      expect(api, name).toContain(`another request is making the same cover, or has just failed to (Retry-After is ${busy} seconds).`);
+    }
+    expect(block('AiNotAvailable')).toContain(`usually images being made right now, with a Retry-After of ${busy} seconds`);
+    expect(block('AiNotAvailable')).not.toContain('a few seconds');
+    const signedPath = pathBlock('/v1/ai/cover/{site_id}.png');
+    expect(signedPath).toContain(`they wait for it (up to ${claimWait} seconds) and get it at no charge.`);
+    expect(signedPath).toContain(`making it goes on for up to ${grace} seconds after that request has gone, and a cover ready by then is stored and charged, and served to the next request.`);
+    expect(signedPath).not.toContain('a few seconds');
+    expect(pathBlock('/v1/ai/covers')).toContain(`A request that could not finish in the ${grace} seconds after its client left charges nothing`);
+  });
+
+  it('say that a cover or QR code is served and listed only once it is paid, not that a cover is never served without its charge (MONEY-R4-2)', () => {
+    // The code: /i/ai/ (GET and HEAD, AI on or off), the dashboard's list and the ZIP read servedSql; a signed HEAD serves only a paid cover.
+    expect(storage).toContain("WHERE a.id = ?1 AND (a.expires_at IS NULL OR a.expires_at > ?2) AND ${servedSql('a', '?2')}`,");
+    expect(storage).toContain("AND (a.kind IN ('logo', 'reference') OR (a.kind IN ('cover', 'qr', 'qr_svg') AND ${servedSql('a', '?2')}))");
+    expect(storage).toContain("OR (${a}.kind = 'qr_svg' AND EXISTS (SELECT 1 FROM ai_assets p");
+    expect(storage).toContain("r.charged_to IN ('plan', 'topup')");
+    expect(signedCover).toContain("stored.kind === 'cover' && (paidBefore || (await isServedAsset(env.DB, stored.id, now)))");
+    expect(batches).toContain("WHERE i.batch_id = ?1 AND i.status = 'done' AND ${servedSql('a', '?3')} ORDER BY i.idx");
+    for (const [name, site] of BUILDS) {
+      const docs = page(site, 'docs/ai-images.html');
+      expect(flat(docs), name).not.toContain('A cover is never served without its charge.');
+      const signed = section(docs, 'signed-cover-urls');
+      expect(signed, name).toContain('A cover is served, from this URL and from its /i/ai/ address, only once it is paid for: until then its /i/ai/ address answers 404 and the AI images tab of your dashboard does not list it.');
+      expect(signed, name).toContain('A HEAD request never makes or charges a cover; for a cover that is stored but not paid for yet, it answers as for one not made yet (x-ltc-cache: miss).');
+      const counts = section(docs, 'what-counts');
+      expect(counts, name).toContain('A cover or QR code is served from its /i/ai/ address, and listed in the AI images tab of your dashboard, only once it is paid for. One whose charge did not complete (its request stopped, or failed on our side, after storing it) costs nothing: its address, and the SVG of a QR code, answer 404, and it is not listed. A signed cover is charged once by a later view (see Signed cover URLs), and a cover of a batch by the batch’s next try at it; it is served from then on.');
+      // Round 4 (integrator): not "by its next view": a view within the hold of a pending claim gets 503 cover_in_progress first.
+      expect(counts, name).not.toContain('charged once by its next view');
+      // While new AI images are paused, an unpaid cover or QR code stays offline too (servedSql applies whatever AI_ENABLED says).
+      const paused = section(docs, 'when-new-ai-images-are-paused');
+      expect(paused, name).toContain('Every image that is already online keeps its link under /i/ai/ and stays online for as long as it is kept (see What is kept); a cover or QR code whose charge did not complete stays offline (see What counts).');
+      expect(paused, name).not.toContain('Every image already made keeps its link');
+      expect(section(docs, 'what-is-kept'), name).toContain('One whose charge did not complete is not listed there (see What counts), so unless a later view or try charges it, it is kept until your account is deleted.');
+    }
+    const signedPath = pathBlock('/v1/ai/cover/{site_id}.png');
+    expect(signedPath).not.toContain('A cover is never served without its charge.');
+    expect(signedPath).toContain('A cover is served, here and at its /i/ai/ address, only once it is paid for: until then its /i/ai/ address answers 404 and the dashboard does not list it.');
+    expect(signedPath).toContain('HEAD answers the headers and never makes or charges a cover; for a cover that is stored but not paid for yet, it answers as for one not made yet (X-LTC-Cache miss).');
+  });
+
+  it('say what views of a signed cover get when its maker was stopped while drawing it: the 503 until at most the hold, then the next view makes it, charged once (nit-4)', () => {
+    // The code: the maker's claim on the cover id lasts AI.creditHoldMs from its start and is never released when its Worker
+    // is stopped; a view that does not get the claim waits CLAIM_WAIT_MS, then answers 503 cover_in_progress (takeOver false).
+    expect(service).toContain('return (await run(db, CLAIM_COVER_SQL, claimBucket(id), token, now + AI.creditHoldMs, now)) === 1 ? token : null;');
+    expect(service).toContain('if (claim === null) return waitForClaimedCover(env, background, job, now, takeOver);');
+    expect(signedCover).toContain('{ takeOver: false },');
+    // ... and the maker's credit hold (a model hold) lasts AI.modelCreditHoldMs from that same start; creditHoldText is the longer of the two.
+    expect(service).toContain('const HOLD_KINDS = { model: AI.modelCreditHoldMs, reuse: AI.creditHoldMs } as const;');
+    expect(service).toContain('const expiresAt = now + HOLD_KINDS[kind];');
+    expect(service).toContain('const hold = job.paidBefore ? null : await holdAiCredit(env, job.user, now, { callsModel: true });');
+    expect(tokens['ai.creditHoldText']).toBe(holdMax);
+    for (const [name, site] of BUILDS) {
+      const signed = section(page(site, 'docs/ai-images.html'), 'signed-cover-urls');
+      expect(signed, name).toContain(`If the request that makes it is stopped all the same, before it has stored the cover (while it draws or checks the background, for example), views get that 503 until at most ${holdMax} after that request started, and the credit it held stays held until then; the next view after that makes the cover, and it is charged once.`);
+    }
+    expect(pathBlock('/v1/ai/cover/{site_id}.png')).toContain(`If the request that makes it is stopped before it has stored the cover (while it draws or checks the background, for example), requests get that 503 until at most ${holdMax} after it started, and the credit it held stays held until then; the next one after that makes the cover, charged once.`);
+  });
+
+  it('say that a background_id can be sent again until the picture\'s own expiry, which reusing it does not extend (nit-3)', () => {
+    // The code: a background is stored with its expiry when it is drawn, and reusing one only reads it (liveAsset).
+    expect(service).toContain('expiresAt: now + spec.ttlMs,');
+    const reusable = service.slice(service.indexOf('async function reusableBackground('), service.indexOf('interface NewBackground'));
+    expect(reusable).toContain('const row = await liveAsset(env.DB, id, now);');
+    expect(reusable).not.toMatch(/UPDATE|expires_at|storeAsset/);
+    // The answer names the reused background's id (src/ai/service.ts paidCover and paidQr).
+    expect(service.slice(service.indexOf('async function paidQr('), service.indexOf('/* Uploads'))).toContain('background_id: bg.row.id,');
+    const cover = `background_id (the background it shows; you can send it again until ${backgroundHours} hours after that background was first drawn`;
+    const qr = `background_id (the picture the code is set on; you can send it again until ${backgroundHours} hours after that picture was first drawn`;
+    const prod = page(production, 'docs/ai-images.html');
+    expect(section(prod, 'covers')).toContain(`${cover}: a background that is reused keeps the expiry it was drawn with)`);
+    expect(section(prod, 'qr-codes')).toContain(`${qr}: a picture that is reused keeps the expiry it was drawn with)`);
+    const stage = page(staging, 'docs/ai-images.html');
+    expect(section(stage, 'covers')).toContain(`${cover}, or ${hours(AI.freePreviewTtlMs)} hours after the free preview it came from: a background that is reused keeps the expiry it was drawn with)`);
+    expect(section(stage, 'qr-codes')).toContain(`${qr}, or ${hours(AI.freePreviewTtlMs)} hours after the free QR preview it came from: a picture that is reused keeps the expiry it was drawn with)`);
+    for (const [name, site] of BUILDS) expect(flat(page(site, 'docs/ai-images.html')), name).not.toMatch(/reusable for \d+ hours/);
+    // openapi.yaml (one file for both builds, no free previews) names one expiry for both kinds of background.
+    expect(AI.freePreviewTtlMs).toBe(AI.backgroundTtlMs);
+    expect(block('AiCover')).toContain(`description: The background the cover shows. Send it as background_id until ${backgroundHours} hours after that background was first drawn; a background that is reused keeps the expiry it was drawn with.`);
+    expect(block('AiQr')).not.toMatch(/within \d+ hours/);
+    expect(block('AiCover')).not.toMatch(/reusable for \d+ hours/);
+  });
+
+  it('do not promise on the production cover and QR pages that a picture drawn there can be reused: only one made through the API, whose answer carries its id (nit-2)', () => {
+    // The page scripts send a background_id only from a free preview, and show none (src: site/public/assets/js).
+    for (const file of ['ai-cover.js', 'ai-qr.js']) expect(read(`site/public/assets/js/${file}`), file).not.toMatch(/textContent = [^;\n]*background_id/);
+    const coverFaq = flat(mainOf(page(production, 'tools/og-image-generator.html')));
+    expect(coverFaq).toContain(`A background drawn for your account is kept for ${backgroundHours} hours and then deleted. This page does not show the background’s id, so a background drawn here is not used again. A cover made through the cover API comes with the id of its background, its background_id, with which the API can make another cover on that background until it is deleted.`);
+    expect(coverFaq).not.toContain('In that time, the cover API can make another cover on it');
+    const qrFaq = flat(mainOf(page(production, 'tools/ai-qr-code-art.html')));
+    expect(qrFaq).toContain(`A picture drawn for your account is kept for ${backgroundHours} hours and then deleted. This page does not show the picture’s id, so a picture drawn here is not used again. A code made through the QR code API comes with the id of its picture, its background_id, with which the API can set another code on that picture until it is deleted.`);
+    expect(qrFaq).not.toContain('In that time, the QR code API can set another code on it');
+    // Staging's pages, with free previews, keep their own words (the preview's background is reused by the page itself).
+    expect(flat(mainOf(page(staging, 'tools/og-image-generator.html')))).toContain(`A preview and the background behind it are kept for ${hours(AI.freePreviewTtlMs)} hours and then deleted.`);
+    expect(flat(mainOf(page(staging, 'tools/ai-qr-code-art.html')))).toContain(`A preview and the picture behind it are kept for ${hours(AI.freePreviewTtlMs)} hours and then deleted.`);
+  });
+
+  it('show the held-until time rounded up to the minute, as the server\'s message does, so it is never before the hold ends (nit-1)', async () => {
+    // The server rounds up (utcMinute in src/ai/service.ts); the page must not show an earlier time.
+    expect(service).toContain('return new Date(Math.ceil(at / 60_000) * 60_000).toISOString().slice(11, 16);');
+    expect(script.heldUntilText('2026-11-30T16:22:40.000Z')).toBe(`Held until ${script.localTime('2026-11-30T16:23:00.000Z')} (your time) at the latest.`);
+    expect(script.heldUntilText('2026-11-30T16:22:00.000Z')).toBe(`Held until ${script.localTime('2026-11-30T16:22:00.000Z')} (your time) at the latest.`);
+    expect(script.heldUntilText('2026-11-30T16:22:00.001Z')).toBe(script.heldUntilText('2026-11-30T16:23:00.000Z'));
+    for (const value of [undefined, null, 42, '', 'not a time', 'NaN']) expect(script.heldUntilText(value), String(value)).toBe('');
+    // describeAiError in fixed time zones, in a Node process of its own (the zone is read when the process starts).
+    const { execFileSync } = await import('node:child_process');
+    const { pathToFileURL } = await import('node:url');
+    const server = 'Your remaining credits are held until 16:23 UTC by an AI image request that stopped before it finished. Nothing was charged; try again then.';
+    const body = { error: { code: 'ai_busy', message: server, details: { reason: 'credits_held', retry_after_seconds: 50, held_until: '2026-11-30T16:22:40.000Z' } } };
+    const program = `const m = await import(${JSON.stringify(pathToFileURL(join(JS, 'ai-tools.js')).href)}); process.stdout.write(m.describeAiError(503, ${JSON.stringify(body)}).message);`;
+    const inZone = (tz: string): string => execFileSync(process.execPath, ['--input-type=module', '-e', program], { env: { ...process.env, TZ: tz }, encoding: 'utf8' });
+    expect(inZone('Europe/London')).toBe(`${server} Held until 30 Nov, 16:23 (your time) at the latest.`);
+    expect(inZone('UTC')).toBe(`${server} Held until 30 Nov, 16:23 (your time) at the latest.`);
+    expect(inZone('Asia/Kolkata')).toBe(`${server} Held until 30 Nov, 21:53 (your time) at the latest.`);
+    expect(inZone('America/New_York')).toBe(`${server} Held until 30 Nov, 11:23 (your time) at the latest.`);
+  });
+
+  it('say that a batch waits for a cover still in progress, then pauses with cover_in_progress, and that a cover a try stored but could not charge is charged by the next try', () => {
+    // The code: on a message's last delivery, cover_in_progress is sent again like credits_held, and the job pauses with its own reason.
+    expect(batches).toContain("const COVER_IN_PROGRESS = 'cover_in_progress';");
+    expect(batches).toContain('if (lastDelivery && (isCreditsHeld(thrown) || isCoverInProgress(thrown))) return sendAgainLater(ctx, message, key, error, thrown);');
+    expect(batches).toContain('await pauseForCredits(env.DB, key, error, now, reason);');
+    expect(batches).toContain('takeOverPendingBefore: claimedAt,');
+    expect(batches).toContain("'Paused: one of this job\\'s covers was still being made by an earlier attempt, or that attempt had just failed, for longer than this job waits for it.");
+    for (const [name, site] of BUILDS) {
+      const bulk = section(page(site, 'docs/ai-images.html'), 'batches');
+      expect(bulk, name).toContain('A cover that an earlier try stored but could not charge (an error on our side) is charged by the next try, once, without being drawn again.');
+      expect(bulk, name).toContain(`A cover that another try is still making, or has just failed to (cover_in_progress, see Errors), does not fail either: it waits in the same way, without using one of its attempts, and when those tries run out it is queued again. A cover that has waited this way for longer than about ${bulkWait} pauses the batch: paused_no_credits with paused.reason cover_in_progress, and nothing charged for the covers not made yet. Resume it: that cover is then made, or charged once if it was made already.`);
+    }
+    const batchPath = pathBlock('/v1/ai/batches');
+    expect(batchPath).toContain('A cover that an earlier try stored but could not charge (an error on our side) is charged by the next try, once, without being drawn again.');
+    expect(batchPath).toContain(`does not fail either: it waits in the same way, and after about ${bulkWait} pauses the batch (paused_no_credits, paused.reason cover_in_progress, resumable: that cover is then made, or charged once if it was made already).`);
+    expect(block('AiBatch')).toContain('enum: [quota_exceeded, ai_credits_required, credits_held, cover_in_progress]');
+    expect(block('AiBatch')).toContain('or cover_in_progress (one of its covers was still being made by an earlier try, or that try had just failed, for longer than the batch waits for it; resume it, and that cover is made, or charged once if it was made already).');
+    // The bulk page and the dashboard (which imports batchStatusText) say why, not that no credits are left.
+    const paused = { status: 'paused_no_credits', total: 3, done: 1, failed: 0 };
+    const words = bulkScript.batchStatusText({ ...paused, paused: { reason: 'cover_in_progress' } });
+    expect(words).toBe('Paused: one of the batch’s covers was still being made by an earlier try, or that try had just failed, for longer than the batch waits for it. 1 of 3 covers made. Nothing was charged for the covers not made yet. Resume the batch: that cover is then made, or charged once if it was made already; the covers already made are kept.');
+    expect(bulkScript.batchStatusText({ ...paused, paused_reason: 'cover_in_progress' })).toBe(words);
+    expect(words).not.toContain('no credits are left');
   });
 });

@@ -84,6 +84,13 @@ export interface RenderCharge {
    * taken the hold stays; its holder releases it (releaseCreditHold).
    */
   releaseHold?: string;
+  /**
+   * AI images (src/ai/service.ts takeAiCredit): the image's ai_assets row, marked paid (charged_to
+   * 'plan' or 'topup', credits_used) in the batch that takes the image, guarded by the take's own
+   * condition like chargeRecord, so a stored AI image is marked paid if and only if it was taken.
+   * src/ai/storage.ts serves and lists an AI cover or QR code only when it is paid.
+   */
+  markAsset?: { id: string; credits: number };
 }
 
 /** A rendered PDF about to be stored; charged as one block of `units` images (pdfUnits(pages)). */
@@ -235,6 +242,11 @@ export function chargeRecordBucket(userId: string, imageKey: string): string {
   return `${CHARGE_RECORD_PREFIX}${userId}:${imageKey}`;
 }
 
+/** chargeRecordBucket in SQL, of the SQL expressions `userSql` and `keySql` (src/ai/storage.ts reads signed covers' records so). */
+export function chargeRecordBucketSql(userSql: string, keySql: string): string {
+  return `'${CHARGE_RECORD_PREFIX}' || ${userSql} || ':' || ${keySql}`;
+}
+
 /** Every charge record of one account lies strictly between these two (";" follows ":"; ids hold neither). */
 export function chargeRecordRange(userId: string): { from: string; to: string } {
   return { from: `${CHARGE_RECORD_PREFIX}${userId}:`, to: `${CHARGE_RECORD_PREFIX}${userId};` };
@@ -281,6 +293,18 @@ const RELEASE_HOLD_ALLOWANCE_SQL = `DELETE FROM tool_usage
   WHERE bucket = ?4 AND EXISTS (SELECT 1 FROM usage_periods WHERE ${ALLOWANCE_LEFT}) AND ${OUR_LEDGER_ROW('plan', '?5', '?6')}`;
 // Top-up batch: ?1 user, ?2 now (the claim time), ?3 the hold's bucket, ?4 cache key.
 const RELEASE_HOLD_TOPUP_SQL = `DELETE FROM tool_usage WHERE bucket = ?3 AND EXISTS (${NEXT_TOPUP}) AND ${OUR_LEDGER_ROW('topup', '?4', '?2')}`;
+
+/*
+ * The paid mark of an AI image (RenderCharge.markAsset): its ai_assets row says what paid for it in the
+ * batch that takes it, guarded by the take's condition and the row the batch labelled, like the
+ * charge record and the hold release, so the mark and the take apply together or not at all.
+ */
+// Allowance batch: ?1 user, ?2 period start, ?3 plan monthly images, ?4 asset id, ?5 credits, ?6 cache key, ?7 claim time.
+const MARK_ASSET_ALLOWANCE_SQL = `UPDATE ai_assets SET credits_used = ?5, charged_to = 'plan'
+  WHERE id = ?4 AND owner_id = ?1 AND EXISTS (SELECT 1 FROM usage_periods WHERE ${ALLOWANCE_LEFT}) AND ${OUR_LEDGER_ROW('plan', '?6', '?7')}`;
+// Top-up batch: ?1 user, ?2 now (the claim time), ?3 asset id, ?4 credits, ?5 cache key.
+const MARK_ASSET_TOPUP_SQL = `UPDATE ai_assets SET credits_used = ?4, charged_to = 'topup'
+  WHERE id = ?3 AND owner_id = ?1 AND EXISTS (${NEXT_TOPUP}) AND ${OUR_LEDGER_ROW('topup', '?5', '?2')}`;
 
 /*
  * PDFs: a block of ?4 images. In each batch the statements that label the ledger row and count
@@ -562,15 +586,18 @@ async function takeFromAllowance(
   now: number,
   record: RenderCharge['chargeRecord'],
   hold: RenderCharge['releaseHold'],
+  asset: RenderCharge['markAsset'],
 ): Promise<{ taken: AllowanceRow | null; counters: Counters }> {
   const recording = record ? [db.prepare(CHARGE_RECORD_ALLOWANCE_SQL).bind(userId, period.start, limit, record.bucket, now + record.ttlMs, now, cacheKey)] : [];
   const releasing = hold ? [db.prepare(RELEASE_HOLD_ALLOWANCE_SQL).bind(userId, period.start, limit, hold, cacheKey, now)] : [];
-  const take = 2 + recording.length + releasing.length;
+  const marking = asset ? [db.prepare(MARK_ASSET_ALLOWANCE_SQL).bind(userId, period.start, limit, asset.id, asset.credits, cacheKey, now)] : [];
+  const take = 2 + recording.length + releasing.length + marking.length;
   const results = await db.batch([
     db.prepare(OPEN_PERIOD_SQL).bind(userId, period.start, period.end),
     db.prepare(LABEL_LEDGER_PLAN_SQL).bind(userId, period.start, limit, cacheKey, now),
     ...recording,
     ...releasing,
+    ...marking,
     db.prepare(TAKE_FROM_ALLOWANCE_SQL).bind(userId, period.start, limit, cacheKey, now),
     countersStatement(db, userId, period, now),
   ]);
@@ -586,15 +613,18 @@ async function takeFromTopup(
   now: number,
   record: RenderCharge['chargeRecord'],
   hold: RenderCharge['releaseHold'],
+  asset: RenderCharge['markAsset'],
 ): Promise<{ taken: boolean; counters: Counters }> {
   const recording = record ? [db.prepare(CHARGE_RECORD_TOPUP_SQL).bind(userId, now, record.bucket, now + record.ttlMs, cacheKey)] : [];
   const releasing = hold ? [db.prepare(RELEASE_HOLD_TOPUP_SQL).bind(userId, now, hold, cacheKey)] : [];
-  const take = 2 + recording.length + releasing.length;
+  const marking = asset ? [db.prepare(MARK_ASSET_TOPUP_SQL).bind(userId, now, asset.id, asset.credits, cacheKey)] : [];
+  const take = 2 + recording.length + releasing.length + marking.length;
   const results = await db.batch([
     db.prepare(LABEL_LEDGER_TOPUP_SQL).bind(userId, now, cacheKey),
     db.prepare(COUNT_TOPUP_USE_SQL).bind(userId, now, cacheKey, period.start),
     ...recording,
     ...releasing,
+    ...marking,
     db.prepare(TAKE_FROM_TOPUP_SQL).bind(userId, now, cacheKey),
     countersStatement(db, userId, period, now),
   ]);
@@ -610,8 +640,8 @@ async function claimFlag(db: D1Database, sql: string, userId: string, period: Pe
  * Charges one image for a render that has just succeeded.
  *
  *   charged         one image was taken from the allowance or a top-up and the ledger row labelled
- *                   'plan' or 'topup' (and render.chargeRecord, when given, was written and
- *                   render.releaseHold deleted in the same batch)
+ *                   'plan' or 'topup' (and render.chargeRecord, when given, was written,
+ *                   render.releaseHold deleted and render.markAsset marked in the same batch)
  *   duplicate       an unexpired ledger row already covers this cache key (paid, or another
  *                   request's 'pending' claim), or another request took this claim over before
  *                   its take (options.takeOverPendingBefore): no charge, no record
@@ -638,7 +668,7 @@ export async function chargeRender(
 
   // fromAllowance false (AI images on the Free plan, src/ai/service.ts): only a top-up may pay.
   if (options.fromAllowance !== false) {
-    const allowance = await takeFromAllowance(db, user.id, period, PLANS[planId].monthlyImages, render.cacheKey, now, render.chargeRecord, render.releaseHold);
+    const allowance = await takeFromAllowance(db, user.id, period, PLANS[planId].monthlyImages, render.cacheKey, now, render.chargeRecord, render.releaseHold, render.markAsset);
     if (allowance.taken) {
       const { used, allowance: limit, notified_90: notified90, notified_100: notified100 } = allowance.taken;
       const crossed90 = notified90 < limit && used * 10 >= limit * 9 && (await claimFlag(db, CLAIM_NOTIFIED_90_SQL, user.id, period, limit));
@@ -650,7 +680,7 @@ export async function chargeRender(
     await run(db, OPEN_PERIOD_SQL, user.id, period.start, period.end);
   }
 
-  const topup = await takeFromTopup(db, user.id, period, render.cacheKey, now, render.chargeRecord, render.releaseHold);
+  const topup = await takeFromTopup(db, user.id, period, render.cacheKey, now, render.chargeRecord, render.releaseHold, render.markAsset);
   const usage = summarize(planId, period, topup.counters);
   if (topup.taken) return { status: 'charged', chargedTo: 'topup', usage, crossed90: false, crossed100: false };
 
@@ -1005,12 +1035,16 @@ export async function markTopupRefunded(db: D1Database, transactionId: string, n
   return changes === 1;
 }
 
-/** Stored images, newest first; `limit` is clamped to 1..100. Stored PDFs are not listed. */
+/**
+ * Stored images, newest first; `limit` is clamped to 1..100. Stored PDFs are not listed, nor an AI
+ * image whose charge has not completed (its row still 'pending'): /i/ai/ does not serve it
+ * (src/ai/storage.ts servedSql), and it is listed once it is charged. Every other image as before.
+ */
 export function listRecentRenders(db: D1Database, userId: string, limit: number): Promise<ImageRenderRow[]> {
   const capped = Math.min(Math.max(Math.trunc(limit) || 1, 1), MAX_RECENT_RENDERS);
   return all<ImageRenderRow>(
     db,
-    "SELECT * FROM renders WHERE user_id = ?1 AND format <> 'pdf' ORDER BY created_at DESC, cache_key LIMIT ?2",
+    "SELECT * FROM renders WHERE user_id = ?1 AND format <> 'pdf' AND NOT (charged_to = 'pending' AND r2_key LIKE 'ai/%') ORDER BY created_at DESC, cache_key LIMIT ?2",
     userId,
     capped,
   );

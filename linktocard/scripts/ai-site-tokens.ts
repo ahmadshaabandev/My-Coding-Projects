@@ -37,6 +37,12 @@ function wholeMinutes(ms: number, name: string): number {
   return minutes;
 }
 
+function wholeSeconds(ms: number, name: string): number {
+  const seconds = ms / 1000;
+  if (!Number.isInteger(seconds) || seconds < 1) throw new Error(`${name} must be whole seconds for the site, got ${ms} ms`);
+  return seconds;
+}
+
 function wholeKb(bytes: number, name: string): number {
   if (bytes % KB !== 0) throw new Error(`AI.uploads.${name} must be whole KB for the site, got ${bytes}`);
   return bytes / KB;
@@ -121,10 +127,20 @@ export function aiSiteTokens(): Record<string, string> {
     // The longest a credit hold lasts, counted from its request's start (src/ai/service.ts holdAiCredit): a request
     // that stopped before it finished holds the credit until then at the latest (503 credits_held, details.held_until).
     'ai.creditHoldText': plural(wholeMinutes(Math.max(AI.modelCreditHoldMs, AI.creditHoldMs), 'AI.modelCreditHoldMs and AI.creditHoldMs'), 'minute'),
-    // A bulk item that keeps getting credits_held waits this long after it was first sent again, then its job pauses
-    // (src/ai/batches.ts waitForHeldCredits, AI.bulkHeldCreditsWaitMs); each retry comes at least BATCH.retryDelaySeconds later.
+    // A bulk item that keeps getting credits_held or cover_in_progress waits this long after it was first sent again,
+    // then its job pauses (src/ai/batches.ts sendAgainLater, AI.bulkHeldCreditsWaitMs); each retry comes at least
+    // BATCH.retryDelaySeconds later.
     'ai.bulkHeldWaitText': plural(wholeMinutes(AI.bulkHeldCreditsWaitMs, 'AI.bulkHeldCreditsWaitMs'), 'minute'),
     'ai.batchRetrySeconds': String(BATCH.retryDelaySeconds),
+    // Retry-After of a 503 ai_busy that clears in a moment (AI.busyRetryAfterSeconds, src/ai/service.ts): credits_held
+    // while the request that holds the credit may still run, and cover_in_progress.
+    'ai.busyRetrySeconds': String(wholeSeconds(AI.busyRetryAfterSeconds * 1000, 'AI.busyRetryAfterSeconds x 1000')),
+    // How long a view of a signed cover URL waits for the request that is making that cover (AI.claimWaitMs,
+    // src/ai/service.ts waitForClaimedCover) before it answers 503 cover_in_progress.
+    'ai.claimWaitSeconds': String(wholeSeconds(AI.claimWaitMs, 'AI.claimWaitMs')),
+    // How long Cloudflare lets a request's work go on after its client went away (AI.waitUntilGraceMs, src/ai/service.ts
+    // untilSettled): an AI image ready by then is stored and charged.
+    'ai.waitUntilGraceSeconds': String(wholeSeconds(AI.waitUntilGraceMs, 'AI.waitUntilGraceMs')),
     // Unformatted, for the maxlength="..." and data-max-* attributes the page script reads.
     'ai.raw.maxPaletteColors': String(AI.maxPaletteColours),
     'ai.raw.maxTitleChars': String(AI.maxChars.title),

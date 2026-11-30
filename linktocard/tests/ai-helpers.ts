@@ -153,3 +153,95 @@ export async function addTopup(userId: string, images: number, now = Date.now())
 
 /** The path of an /i/ai/ URL the API answered with. */
 export const pathOf = (url: string): string => new URL(url).pathname;
+
+/*
+ * env.DB as a request that stopped or stalled at one statement would see it (tests of stopped AI requests:
+ * tests/ai-stopped-requests.test.ts). `matches(sql, values)` picks the statements; a batch() holding one of
+ * them is affected as a whole, as D1 runs a batch as one transaction.
+ */
+type Matcher = (sql: string, values: unknown[]) => boolean;
+
+/** Wraps `db` so that prepare(sql).bind(...values) returns `onMatch(statement)` for the matching statements. */
+function proxyDb(db: D1Database, matches: Matcher, onMatch: (bound: D1PreparedStatement) => D1PreparedStatement, onBatch: (statements: D1PreparedStatement[], run: () => Promise<D1Result[]>) => Promise<D1Result[]>): D1Database {
+  return new Proxy(db, {
+    get(target, prop) {
+      if (prop === 'prepare') {
+        return (sql: string) => {
+          const statement = target.prepare(sql);
+          return new Proxy(statement, {
+            get(real, name) {
+              if (name !== 'bind') {
+                const value = Reflect.get(real, name, real) as unknown;
+                return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(real) : value;
+              }
+              return (...values: unknown[]) => (matches(sql, values) ? onMatch(real.bind(...values)) : real.bind(...values));
+            },
+          });
+        };
+      }
+      if (prop === 'batch') return (statements: D1PreparedStatement[]) => onBatch(statements, () => target.batch(statements));
+      const value = Reflect.get(target, prop, target) as unknown;
+      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+    },
+  });
+}
+
+const stopped = (): Promise<never> => Promise.reject(new Error('D1_ERROR: the Worker stopped here (simulated)'));
+
+/** The matching statements fail when they run, as a Worker that stopped there leaves things: run/first/all reject, and a batch() holding one rejects as a whole. */
+export function failingDb(db: D1Database, matches: Matcher): D1Database {
+  const broken = new WeakSet<object>();
+  return proxyDb(
+    db,
+    matches,
+    () => {
+      const fake = { run: stopped, first: stopped, all: stopped, raw: stopped } as unknown as D1PreparedStatement;
+      broken.add(fake);
+      return fake;
+    },
+    (statements, run) => (statements.some((statement) => broken.has(statement)) ? stopped() : run()),
+  );
+}
+
+/** A batch() holding a matching statement commits, and then its answer is lost: it rejects as if D1 had failed. */
+export function lostAnswerDb(db: D1Database, matches: Matcher): D1Database {
+  const marked = new WeakSet<object>();
+  return proxyDb(
+    db,
+    matches,
+    (bound) => {
+      marked.add(bound);
+      return bound;
+    },
+    async (statements, run) => {
+      if (!statements.some((statement) => marked.has(statement))) return run();
+      await run();
+      return stopped();
+    },
+  );
+}
+
+/** A batch() holding a matching statement waits for release() before it runs; `reached` resolves when the first one gets there. */
+export function gatedDb(db: D1Database, matches: Matcher): { db: D1Database; reached: Promise<void>; release: () => void } {
+  const marked = new WeakSet<object>();
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  let reach!: () => void;
+  const reached = new Promise<void>((resolve) => (reach = resolve));
+  const gated = proxyDb(
+    db,
+    matches,
+    (bound) => {
+      marked.add(bound);
+      return bound;
+    },
+    async (statements, run) => {
+      if (statements.some((statement) => marked.has(statement))) {
+        reach();
+        await gate;
+      }
+      return run();
+    },
+  );
+  return { db: gated, reached, release };
+}

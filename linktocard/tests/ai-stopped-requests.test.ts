@@ -18,7 +18,7 @@ import { AI, BATCH, DAY_MS } from '../src/config';
 import { all, first, run } from '../src/db/client';
 import { chargeRender, type RenderCharge } from '../src/lib/quota';
 import type { AiBatchQueueMessage } from '../src/types';
-import { addTopup, mockOutbound, postAccount, resetAi } from './ai-helpers';
+import { addTopup, failingDb, mockOutbound, postAccount, resetAi } from './ai-helpers';
 import { consume, dash, items, makePreset, tool2Account, type Json, type Tool2Account } from './ai-bulk-helpers';
 import { call, createSite, createUser, errorOf, sessionCookieFor, setUsed, siteSecret, usageOf } from './app-helpers';
 
@@ -38,46 +38,6 @@ async function liveHolds(userId: string, at = Date.now()): Promise<{ bucket: str
 
 /** "14:05": the UTC minute by which a hold expiring at `at` is over. */
 const minuteAfter = (at: number): string => new Date(Math.ceil(at / 60_000) * 60_000).toISOString().slice(11, 16);
-
-/**
- * env.DB, except that statements for which `fails(sql, values)` is true fail when they run, as a Worker that
- * stopped at that point would leave things: run/first/all reject, and a batch() holding one rejects as a whole.
- */
-function failingDb(db: D1Database, fails: (sql: string, values: unknown[]) => boolean): D1Database {
-  const broken = new WeakSet<object>();
-  const stop = (): Promise<never> => Promise.reject(new Error('D1_ERROR: the Worker stopped here (simulated)'));
-  return new Proxy(db, {
-    get(target, prop) {
-      if (prop === 'prepare') {
-        return (sql: string) => {
-          const statement = target.prepare(sql);
-          return new Proxy(statement, {
-            get(real, name) {
-              if (name !== 'bind') {
-                const value = Reflect.get(real, name, real) as unknown;
-                return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(real) : value;
-              }
-              return (...values: unknown[]) => {
-                if (!fails(sql, values)) return real.bind(...values);
-                const fake = { run: stop, first: stop, all: stop, raw: stop };
-                broken.add(fake);
-                return fake;
-              };
-            },
-          });
-        };
-      }
-      if (prop === 'batch') {
-        return async (statements: D1PreparedStatement[]) => {
-          if (statements.some((statement) => broken.has(statement))) return stop();
-          return target.batch(statements);
-        };
-      }
-      const value = Reflect.get(target, prop, target) as unknown;
-      return typeof value === 'function' ? (value as (...args: unknown[]) => unknown).bind(target) : value;
-    },
-  });
-}
 
 /** The release of a credit hold (holdAiCredit's release(), a DELETE of its bucket): failing, the hold stays as a killed Worker leaves it. */
 const isHoldRelease = (sql: string, values: unknown[]): boolean => sql === 'DELETE FROM tool_usage WHERE bucket = ?1' && String(values[0]).startsWith('ai-hold:');

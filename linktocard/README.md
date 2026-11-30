@@ -39,7 +39,7 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30, held un
   rule of "What counts as an image?", ten `/v1/ai/...` paths in `openapi.yaml`, and the AI text of the terms (section
   4b) and the privacy policy with drafts 8 and 9, and in the privacy policy drafts 12 to 15 too (changelog), dated
   `updated.ai` 2026-11-30, so both still show 30 November 2026 (provisional: step 2 (a) of GO-LIVE.md section 12 sets
-  the deploy day, UTC). Drafts 16 and 17 (optional, of the third review) wait for Ahmad and are not applied. The approved numbers are the defaults of `AI` in `src/config.ts`, which
+  the deploy day, UTC). Drafts 16 and 17 (optional, of the third review) and drafts 18 and 19 (optional, of the fourth) wait for Ahmad and are not applied. The approved numbers are the defaults of `AI` in `src/config.ts`, which
   production does not override: `AI.creditsPerImage` 1, `AI.freePlanAllowance` `false`, `AI.freePreviewsPerIpPerDay` 3,
   `AI.dailyNeuronBudget` 200,000 estimated neurons a day (about $2.20 at $0.011 per 1,000; 503 `ai_busy` until 00:00
   UTC once reached), `AI.freeDailyNeuronBudget` 20,000 and `AI.maxImagesPerAccountPerDay` 100. Staging keeps its lower
@@ -54,15 +54,18 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30, held un
   answered with no usable image counts against the daily budgets; and before `0009_ai.sql` every AI route answers 503
   `not_configured` without calling the model. A credit held by a request that stopped before its charge is free again
   at most `AI.modelCreditHoldMs` (5 minutes) after that request started; until then the account's requests that need it
-  answer 503 `credits_held` with the time it is held until, and a bulk item waits for it instead of failing. Production's D1 has `0001`-`0008`; `0009_ai.sql` is not applied and is
+  answer 503 `credits_held` with the time it is held until, and a bulk item waits for it instead of failing. Since the
+  fourth review, an AI cover or QR code is served from `/i/ai/` and listed in the dashboard only once it is charged (the
+  batch that takes its credit marks it), and a bulk item whose earlier delivery stored its cover but could not charge it
+  is charged by the next delivery, once, with no model call. Production's D1 has `0001`-`0008`; `0009_ai.sql` is not applied and is
   applied once, right before the deploy (it only creates the six AI tables and their indexes; the running deploy-2
   Worker draws no image with them, but its "Report this QR code" route starts accepting reports, so the deploy follows
   at once). `npm run deploy:production` refuses deploy 3 (its guard, then `check:golive`, both reading `wrangler.toml`
   line by line and as wrangler itself does) until the shell carries
   Ahmad's two confirmations and the migration (`DEPLOY3_OWNER_CONFIRMED`, `DEPLOY3_MIGRATION`); any other production
   deploy before it is built from deploy 2's state (`6779ffa`). The runbook, command by command, with the live checks
-  and the way back, is GO-LIVE.md section 12. Checked locally after the third review's fixes: typecheck, `npm test`
-  (Workers 2984 passed, 1 skipped; Node 986 passed), smoke (114 checks), and `check:golive`, which refuses without the
+  and the way back, is GO-LIVE.md section 12. Checked locally after the fourth review's fixes: typecheck, `npm test`
+  (Workers 2998 passed, 1 skipped; Node 998 passed), smoke (114 checks), and `check:golive`, which refuses without the
   two variables and passes with them (changelog).
 
 - **Deploy 2 of the tool rollout is live in production since 2026-11-30** (Ahmad's words of 2026-11-30: "Deploy 2
@@ -1129,9 +1132,14 @@ storage.
   work 30 s after the client went away), the credit stays held, not taken, until `AI.modelCreditHoldMs` (5
   minutes) after the request started: longer than any request may still run (`AI.modelRequestMs`, 3 minutes),
   so it cannot pay for another model call meanwhile. Until then the account's requests that need that credit
-  answer 503 `credits_held` saying until when, and a bulk item waits for it and never fails for it. A ledger
+  answer 503 `credits_held` saying until when, and a bulk item waits for it and never fails for it (nor for a
+  cover that another attempt is still making, `cover_in_progress`). A ledger
   row says `pending` from a charge's claim until the batch that takes the image labels it `plan` or `topup`;
-  only those two say an image was paid for. An image that is refused, fails or does not pass the checks is
+  only those two say an image was paid for. The same batch marks the AI image paid (`markAsset`), and an AI
+  cover or QR code is served from `/i/ai/` and listed in the dashboard only once it is paid (`servedSql` in
+  `src/ai/storage.ts`): one whose charge did not complete costs nothing and is neither served nor listed; a
+  later view of a signed cover URL, or the next delivery of a bulk item, charges it once, and otherwise it is
+  kept, hidden, until the account is deleted. An image that is refused, fails or does not pass the checks is
   never charged.
 
 The numbers live in two files, `src/billing/plans.ts` and `src/config.ts`. The pricing
@@ -1290,6 +1298,122 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-11-30: Deploy 3 review fixes, round 4: a bulk cover whose charge failed is charged by the next delivery, an
+  AI cover or QR code is served and listed only once it is charged, the busy `Retry-After` and the waits come from
+  `src/config.ts`, four site nits, four runbook nits (prepared, not deployed).** A review of `efb1c5a` and `68511c3`
+  confirmed 1 finding (MONEY-R4-1). It also raised 5 nits on the code and the site and 4 on the runbook, and two of its
+  open questions are closed here too. Each is fixed here, or, for legal wording, left as a draft for Ahmad. Nothing is
+  deployed, nothing is migrated, and no legal page changed (`git diff 68511c3` of `terms.md`, `privacy.md` and
+  `refund.md` is empty).
+  - **MONEY-R4-1, a bulk item after a failed take batch** (confirmed, important). When the batch that takes a bulk
+    cover's credit failed (a D1 error), its ledger row stayed `pending`. Every later delivery got 503
+    `cover_in_progress` until that row was 5 minutes old, and the message's last delivery came before that and failed
+    the item for good ("another request is making this cover"); the cover stayed stored, uncharged and served. Now the
+    consumer passes the time its delivery claimed the item (`takeOverPendingBefore`, from `src/ai/batches.ts` to
+    `pendingCutoff` in `src/ai/service.ts`). While a delivery holds the item's claim, no other attempt at its cover id
+    is live, so a `pending` row an earlier delivery left is taken over at once, and the stored cover is charged once,
+    with no model call. A row claimed at or after that time is never taken over early. Backstop: on a message's last
+    delivery, an item that gets `cover_in_progress` is sent again as a new message (`sendAgainLater`, formerly
+    `waitForHeldCredits`) instead of failing; after `AI.bulkHeldCreditsWaitMs` (10 minutes) of such waits the job
+    pauses (`paused_no_credits`, `paused.reason` `cover_in_progress`, its own message, resumable). Signed cover URLs
+    keep the 5-minute rule. `tests/ai-unpaid-images.test.ts`, 5 tests: the take batch fails on delivery 1 and
+    deliveries 2 to 6 follow, and the item ends done and charged once, the job done; a duplicate delivery during a live
+    charge takes nothing over; an item claim that timed out mid-charge is still charged once in all; a claim made after
+    the delivery's is never taken over, and on the last delivery the item is sent again, not failed; past the bound the
+    job pauses, and once resumed the cover is charged once.
+  - **MONEY-R4-2, an uncharged cover or QR code was served and listed** (nit; with the open question on random-id
+    images). `servedSql` (`src/ai/storage.ts`) decides which AI images are served and listed:
+    - a free preview: always;
+    - a cover or QR code: only once paid (`charged_to` set; or its ledger row `plan` or `topup`; or, for a signed cover,
+      `paid_before` or a live charge record);
+    - a QR code's SVG: when its PNG is paid.
+
+    `/i/ai/` (GET and HEAD, `AI_ENABLED` on or off), `GET /api/ai/assets`, `ai_read_only` and the batch ZIP read it.
+    The recent renders hide AI ledger rows still `pending`. A signed cover's HEAD answers `miss` for a stored cover
+    that is not paid. The charge marks the image paid inside the batch that takes its credit (`RenderCharge.markAsset`,
+    `src/lib/quota.ts`) instead of in a write after it, so an image becomes servable exactly when it is charged. An
+    image whose charge did not complete costs nothing. One with a fixed id is charged by a later view or the next bulk
+    delivery; one with a random id stays hidden. Non-AI images are unchanged. `tests/ai-unpaid-images.test.ts`, 8
+    tests. Not changed: the daily cleanup deletes only images with an expiry, so an unpaid cover or QR code is kept,
+    hidden, until the account is deleted. **Draft 18** (optional, not approved, not applied) says so in section 5 of
+    the privacy policy, in the drafts file for Ahmad.
+  - **The busy `Retry-After` and the waits now live in `src/config.ts`** (open question). New `AI.busyRetryAfterSeconds`
+    (10), `AI.claimWaitMs` (130,000; `CLAIM_WAIT_MS` now equals it) and `AI.waitUntilGraceMs` (30,000), with the
+    same values and behaviour as before. New site tokens `ai.busyRetrySeconds`, `ai.claimWaitSeconds` and
+    `ai.waitUntilGraceSeconds` (`scripts/ai-site-tokens.ts`) print them in `/docs/ai-images` and `/docs/api`, which
+    said "a few seconds". `openapi.yaml` has them typed in, pinned against `AI` by `tests/node/ai-site.test.ts`.
+    `tests/ai-unpaid-images.test.ts` pins the values (1 test).
+  - **The docs of the above** (`/docs/ai-images`, `/docs/api`, `openapi.yaml`):
+    - a cover is served, from its signed URL and from its `/i/ai/` address, only once it is paid for;
+    - one whose charge did not complete answers 404, is not listed and costs nothing, and HEAD answers `miss` for it;
+    - a batch cover that an earlier try stored but could not charge is charged by the next try;
+    - a batch waits for a cover still in progress, then pauses with `cover_in_progress`.
+
+    `AiBatch` `paused.reason` gains `cover_in_progress`. `batchStatusText` (`ai-bulk.js`, used by the bulk page and the
+    dashboard) has its own text for it; before, it said "no credits are left".
+  - **nit-1.** `heldUntilText` (`ai-tools.js`) rounds `held_until` up to the minute, as the server's message does, so
+    "at the latest" is never before the hold ends. It is tested in child Node processes in four time zones.
+  - **nit-2.** The production cover and QR FAQs say that the page does not show the background's id. A cover or code
+    made through the API comes with its `background_id`.
+  - **nit-3.** A `background_id` can be sent again until `AI.backgroundTtlMs` (24 hours) after that picture was first
+    drawn, not after the answer that returned it (a reused one keeps its expiry): `/docs/ai-images`, and `AiCover` and
+    `AiQr` in `openapi.yaml`.
+  - **nit-4.** `/docs/ai-images` and `openapi.yaml` cover a signed cover whose maker was stopped while drawing it.
+    Views get the 503 until at most 5 minutes after the maker started, and its credit stays held until then; the next
+    view makes the cover, charged once.
+
+    The docs tests for these four nits and the items above: `tests/node/ai-site.test.ts` (7 new) and
+    `tests/node/production-site.test.ts` (1 new).
+  - **OPS-R4-1.** `check:golive` runs `goLiveWranglerReadProblems` (`unreadVarProblems` and `wranglerVarProblems`)
+    and `wranglerConfigFileProblems` on their own, with their own FAILED line, and no longer only through the deploy
+    3 hold; the output for the real `wrangler.toml` is unchanged. Both "The deploy 3 guard" and "After the deploy"
+    in GO-LIVE.md section 12 now say the same: the commit that records deploy 3 takes the hold out and keeps these
+    checks.
+  - **OPS-R4-2.** One rule for the legal date. Step 5 starts only with at least an hour left before 00:00 UTC (if not,
+    do (a), (b) and step 3 again the next day). Step 9 checks the day that step 2 (a) set, and says what to do if
+    step 7 ended after midnight.
+  - **OPS-R4-3.** The deploy 2 copy is removed with `git worktree remove --force`, after `git status --short` shows
+    only the one change. The command is tested in a scratch repository.
+  - **OPS-R4-4.** Step 9's paid check says to buy one top-up through Whop first (real money), as Free plan images do
+    not pay for AI images. Without it the answer is 402 `ai_credits_required`, which is not a broken deploy.
+
+    `tests/node/deploy3-golive.test.ts` has 4 new tests for these, and the OPS-4 Turnstile test now edits
+    production's line, not staging's.
+  - **Integrator.** Three docs sentences now match the code:
+    - The "What counts" bullet says a signed cover is charged "by a later view": within 5 minutes of a failed charge,
+      a view gets the 503 first.
+    - The signed-cover paragraph and `openapi.yaml` name a charge that failed on our side next to one that was stopped.
+    - "When new AI images are paused" says that an unpaid cover or QR code stays offline.
+
+    GO-LIVE.md's table of approved numbers names the served-once-charged rule and its test. **Draft 19** (optional,
+    not approved, not applied) would make the terms' "counts ... when it is made" and "the first view" exact for an
+    image whose count did not complete (an image is never counted twice either way); it is in the drafts file.
+  - **Existing pins updated on purpose:**
+    - `tests/node/ai-site.test.ts`: the round-3 "A cover is never served without its charge."; the "Retry-After is a
+      few seconds" pins (errors, signed cover, `/docs/api`, `AiNotAvailable`); "reusable for N hours" and `AiQr`
+      "within N hours"; the `AiBatch` enum; the SITE-R6 production FAQ sentences; the two "if it was stopped while
+      charging it" pins.
+    - `tests/node/production-site.test.ts`: the enum and the QR FAQ.
+    - `tests/node/deploy3-golive.test.ts`: the RUNBOOK-LEGAL-DATE step 9 wording.
+
+    `failingDb` moved to `tests/ai-helpers.ts` (with the new `gatedDb` and `lostAnswerDb`), and
+    `tests/ai-stopped-requests.test.ts` imports it from there, with the same behaviour.
+  - **Proven:** each behaviour fix has a test that fails without it. There were 51 scratch mutations (money 14, docs
+    25, ops 8, integrator 4), each restored byte for byte.
+  - **Checked locally:**
+    - typecheck;
+    - `npm test`: Workers 2998 passed, 1 skipped (107 files); Node 998 passed (45 files);
+    - smoke: 114 checks;
+    - `check:golive` exits 1 with no deploy 3 variable, and with `DEPLOY3_MIGRATION=0009_ai.sql` alone (one FAILED
+      line each, the hold), and 0 with both variables;
+    - `npx tsx scripts/deploy3-guard.ts` exits 1 without them.
+  - **Left open:**
+    - Unpaid covers and QR codes are kept, hidden, until the account is deleted. A bounded cleanup step would need no
+      migration.
+    - The hold length (`AI.modelCreditHoldMs`, 5 minutes) is as round 3 set it.
+    - Drafts 16 to 19 wait for Ahmad.
+    - The production pages have no control to reuse a background (a new feature).
+
 - **2026-11-30: Whop's rules on AI images confirmed (deploy 3 still prepared, not deployed).** Ahmad's words: "Whop confirmed in writing (support email, 30 Nov 2026): AI image tools are not on the prohibited or restricted list, they're fine to sell through our existing plans and credits, no prior approval is needed, and there's no AI-specific disclosure requirement beyond the ToS (no adult content, deepfakes or IP infringement). Whop doesn't issue formal sign-offs, so record this as the Whop confirmation in the runbook. The Whop blocker is cleared." Recorded in GO-LIVE.md section 12 step 1 (a), with how the tools keep the three ToS limits (the image
   check refuses nudity, faces, people and brand logos; the prompt takes no visitor text; uploaded logos are the
   customer's responsibility under the Terms), and in GO-LIVE-AI.md ("Whop"). The phone QR scan (step 1 (b)) still holds
@@ -1337,6 +1461,9 @@ it if it is wrong.
     require that label, so they apply together or not at all, and never for a row another request took over. Nothing
     reads `pending` as paid: a stopped charge's cover is not served free (503 `cover_in_progress` while the claim is
     young; an AI cover with a fixed id takes over a `pending` row older than `AI.creditHoldMs` and charges it once).
+    (Round 4 above, MONEY-R4-2 and MONEY-R4-1: this held for the signed cover URL only. The cover's `/i/ai/` address
+    still served such a cover and the dashboard listed it, uncharged, and a bulk item failed before the take-over came.
+    Round 4 fixed it: neither serves nor lists it until it is charged, and the next bulk delivery charges it at once.)
     Every other image treats a `pending` row as a duplicate until it expires, as before. `tests/ai-stopped-requests.test.ts`
     (3 cover tests, 3 `chargeRender` tests). `tests/email-charge-once.test.ts`: two assertions that pinned the
     mid-claim label `plan` now expect `pending`, on purpose. Integrator: the dashboard's recent renders said "Plan" for
@@ -1378,7 +1505,8 @@ it if it is wrong.
     The new `wranglerConfigFileProblems` refuses when `wrangler deploy` would read another file than `wrangler.toml`
     (a `wrangler.json` or `wrangler.jsonc`, here or above, or a deploy redirect). The guard and `check:golive` run
     them; the guard now needs `npm ci` and takes about 1.3 s. GO-LIVE.md section 12 says to keep them in
-    `check:golive` when deploy 3's record takes the guard out. `tests/node/deploy3-guard.test.ts` (4 tests) and
+    `check:golive` when deploy 3's record takes the guard out. (Round 4 above, OPS-R4-1: `check:golive` now runs
+    them on its own, not only through the hold.) `tests/node/deploy3-guard.test.ts` (4 tests) and
     `tests/node/deploy3-golive.test.ts` (an escaped Turnstile key; the budget test reads production and staging as
     wrangler does; the escaped-value case now expects a second, correct problem).
   - **RUNBOOK-MAILBOX-90D.** GO-LIVE.md section 7 has a weekly step that deletes the AI abuse-report emails
@@ -1388,6 +1516,7 @@ it if it is wrong.
   - **RUNBOOK-LEGAL-DATE.** Section 12 step 2 is now "The legal date, then the suites": (a) sets `updated.ai` on the
     terms and the privacy policy to the deploy day (UTC), updates the pins and commits; (b) runs the suites on that
     commit. A slip to another UTC day before step 5 repeats (a), (b) and step 3. Step 9 requires that day exactly.
+    (Round 4 above, OPS-R4-2: one rule for a deploy that runs late in the UTC day.)
   - **RUNBOOK-RECOUNT (nit).** Step 1 (c) lists the accounts (`SELECT id, email, created_at FROM users WHERE
     deletion_requested_at IS NULL`, read only, in Ahmad's terminal) before step 4, the first step that cannot be
     undone; it goes on only with exactly one row, Ahmad's own. No address is written into the runbook.
@@ -1402,6 +1531,8 @@ it if it is wrong.
     its take stays uncharged and is listed (pre-existing; a window of one or two D1 round trips). The production
     cover and QR pages have no control to reuse a background (a new feature). The 10 s `Retry-After` and
     `CLAIM_WAIT_MS` live in `src/ai/service.ts`, so the docs word them ("a few seconds") instead of printing them.
+    (Round 4 above: the first and the last are fixed. Such an image is no longer listed or served, and `src/config.ts`
+    holds those numbers, which the docs print.)
 
 - **2026-11-30: Deploy 3 legal drafts 12 to 15 in the privacy policy, abuse records kept 90 days, no email to
   account holders, the last two review nits (prepared, not deployed).** Ahmad's words of 2026-11-30: "Draft 13 as

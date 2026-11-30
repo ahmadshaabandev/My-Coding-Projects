@@ -241,10 +241,14 @@ export const BUSY_REASONS = {
 
 /**
  * The sentence a credits_held answer gets for its details.held_until (src/ai/service.ts creditsHeldError: when the
- * first of the account's holds ends at the latest), in the visitor's own time; '' without a valid time.
+ * first of the account's holds ends at the latest), in the visitor's own time; '' without a valid time. The time is
+ * rounded up to the minute, as the server's own message rounds it (utcMinute): localTime shows no seconds, so a time
+ * cut down to the minute would say "at the latest" up to 59 seconds before the hold ends.
  */
 export function heldUntilText(heldUntil) {
-  const when = typeof heldUntil === 'string' ? localTime(heldUntil) : '';
+  const at = typeof heldUntil === 'string' ? Date.parse(heldUntil) : Number.NaN;
+  if (!Number.isFinite(at)) return '';
+  const when = localTime(new Date(Math.ceil(at / 60_000) * 60_000).toISOString());
   return when ? `Held until ${when} (your time) at the latest.` : '';
 }
 

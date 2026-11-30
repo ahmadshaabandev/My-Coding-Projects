@@ -1835,8 +1835,8 @@ paths:
         if the cover is made, it is stored and charged although the answer never arrived. It is then
         listed in the AI images tab of the dashboard (no endpoint with an API key lists AI images),
         and sending the request again makes and charges another cover. A request that could not
-        finish after its client left charges nothing, but holds its credit until at most 5 minutes
-        after it started (503 ai_busy, details.reason credits_held).
+        finish in the 30 seconds after its client left charges nothing, but holds its credit until at
+        most 5 minutes after it started (503 ai_busy, details.reason credits_held).
       security:
         - apiKey: []
       requestBody:
@@ -2063,8 +2063,13 @@ paths:
         when those tries run out is queued again for the time the hold ends at the latest. A cover
         that has waited this way for longer than about 10 minutes pauses the batch instead
         (paused_no_credits, paused.reason credits_held, resumable; a held credit is free again at the
-        latest 5 minutes after the request that holds it started). A feed is fetched once by the
-        server (first 100 items); a CSV text or a list takes up to 100 items.
+        latest 5 minutes after the request that holds it started). A cover that an earlier try stored
+        but could not charge (an error on our side) is charged by the next try, once, without being
+        drawn again. A cover that another try is still making, or has just failed to (503 ai_busy,
+        details.reason cover_in_progress), does not fail either: it waits in the same way, and after
+        about 10 minutes pauses the batch (paused_no_credits, paused.reason cover_in_progress,
+        resumable: that cover is then made, or charged once if it was made already). A feed is
+        fetched once by the server (first 100 items); a CSV text or a list takes up to 100 items.
       security:
         - apiKey: []
       requestBody:
@@ -2230,21 +2235,28 @@ paths:
         a card URL (/docs/signed-urls#the-signed-message): the path, the sorted parameter names joined
         with ",", then one "name=value" line per parameter, joined with "\n". The first request makes
         the cover from the preset and charges 1 credit once; later requests are served from storage
-        and are not charged. HEAD answers the headers and never makes or charges a cover. While the
-        AI image tools are switched off, a cover already made and paid for is still served (GET and
-        HEAD); any other answers 503 not_configured, and nothing is made or charged.
+        and are not charged. HEAD answers the headers and never makes or charges a cover; for a cover
+        that is stored but not paid for yet, it answers as for one not made yet (X-LTC-Cache miss).
+        While the AI image tools are switched off, a cover already made and paid for is still served
+        (GET and HEAD); any other answers 503 not_configured, and nothing is made or charged.
 
-        Requests that come while the cover is being made call no model: they wait for it and get it
-        at no charge. If the request that makes it ends without a cover, the waiting ones do not make
-        it themselves: a refused cover is answered with the same 422, an account that cannot pay
-        gets 402, and any other gets 503 ai_busy (details.reason cover_in_progress, Retry-After of a
-        few seconds), all uncharged; so does one still waiting when the cover may no longer be under
-        way. The next request after that makes the cover, charged once. A request that gives up
-        while the cover is made does not stop it: it is stored and charged, and served to the next
-        request. If the request that made it was stopped after storing it but before charging it,
-        the next request charges it; if it was stopped while charging it, requests get that 503 for
-        up to 5 minutes, then the next one charges the cover once. A cover is never served without
-        its charge.
+        Requests that come while the cover is being made call no model: they wait for it (up to 130
+        seconds) and get it at no charge. If the request that makes it ends without a cover, the
+        waiting ones do not make it themselves: a refused cover is answered with the same 422, an
+        account that cannot pay gets 402, and any other gets 503 ai_busy (details.reason
+        cover_in_progress, Retry-After of 10 seconds), all uncharged; so does one still waiting when
+        the cover may no longer be under way. The next request after that makes the cover, charged
+        once. A request that gives up while the cover is made does not stop it: making it goes on for
+        up to 30 seconds after that request has gone, and a cover ready by then is stored and charged,
+        and served to the next request. If the request that makes it is stopped before it has stored
+        the cover (while it draws or checks the background, for example), requests get that 503 until
+        at most 5 minutes after it started, and the credit it held stays held until then; the next one
+        after that makes the cover, charged once. If the request that made it was stopped after
+        storing it but before charging it, the next request charges it; if it was stopped while
+        charging it, or its charge failed on our side, requests get that 503 for up to 5 minutes
+        after it started, then the next one charges the cover once. A cover is served, here and at
+        its /i/ai/ address, only once it is paid for: until then its /i/ai/ address answers 404 and
+        the dashboard does not list it.
       security: []
       parameters:
         - name: site_id
@@ -3818,7 +3830,7 @@ components:
           enum: [cover, header]
         background_id:
           type: string
-          description: The background the cover shows; reusable for 24 hours.
+          description: The background the cover shows. Send it as background_id until 24 hours after that background was first drawn; a background that is reused keeps the expiry it was drawn with.
         meta_tags:
           type: string
           description: og:image, og:image:width, og:image:height, og:image:alt, twitter:card and twitter:image, as HTML.
@@ -3877,7 +3889,7 @@ components:
           description: The text the code holds and was read back as (the normalised URL).
         background_id:
           type: string
-          description: The picture the code is set on; send it as background_id within 24 hours to set another code on it.
+          description: The picture the code is set on. Send it as background_id until 24 hours after that picture was first drawn to set another code on it; a picture that is reused keeps the expiry it was drawn with.
         credits_used:
           type: integer
           enum: [1]
@@ -4028,8 +4040,8 @@ components:
           properties:
             reason:
               type: string
-              enum: [quota_exceeded, ai_credits_required, credits_held]
-              description: The 402 code, quota_exceeded or ai_credits_required (no credit left that pays for the covers), or credits_held (the account's credits stayed held by its other AI image requests for longer than the batch waits for them; resume it).
+              enum: [quota_exceeded, ai_credits_required, credits_held, cover_in_progress]
+              description: The 402 code, quota_exceeded or ai_credits_required (no credit left that pays for the covers), or credits_held (the account's credits stayed held by its other AI image requests for longer than the batch waits for them; resume it), or cover_in_progress (one of its covers was still being made by an earlier try, or that try had just failed, for longer than the batch waits for it; resume it, and that cover is made, or charged once if it was made already).
             message:
               type: string
             resume_url:
@@ -4575,11 +4587,11 @@ components:
         images is reached, until 00:00 UTC. details.reason credits_held: the account has the credits,
         but they are held by its other AI image requests (details.usage, details.retry_after_seconds
         equal to Retry-After, and details.held_until, when the first of those holds ends at the
-        latest); usually images being made right now, with a Retry-After of a few seconds, or a
+        latest); usually images being made right now, with a Retry-After of 10 seconds, or a
         request that stopped before it finished, which holds its credit until at most 5 minutes after
         it started (the message names the time, and Retry-After lasts until it). details.reason
         cover_in_progress: another request is making the same cover (a signed cover URL or a batch
-        item), or has just failed to; Retry-After of a few seconds. Never charged.
+        item), or has just failed to; Retry-After of 10 seconds. Never charged.
       content:
         application/json:
           schema:

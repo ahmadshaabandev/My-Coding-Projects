@@ -63,7 +63,7 @@ import type { Env, SiteRow } from '../types';
 import type { CoverMark } from './compose';
 import { coverSettings, getPreset, isPresetId } from './presets';
 import { answerRememberedRefusal, assertCanPay, chargedInLedger, makePresetCover, planMark, storedPresetCover, textField } from './service';
-import { assetHeaders, liveAsset, type AiAssetRow } from './storage';
+import { assetHeaders, isServedAsset, liveAsset, type AiAssetRow } from './storage';
 
 export const COVER_PARAMS = ['preset', 'title', 'description'] as const;
 type CoverParam = (typeof COVER_PARAMS)[number];
@@ -219,9 +219,12 @@ export async function serveSignedCover(env: Env, background: Background, request
   const chargeRecord = { bucket: chargeRecordBucket(owner.id, keys.chargeKey), ttlMs: AI.signedCover.chargeMemoryDays * DAY_MS };
   if (request.method === 'HEAD') {
     // HEAD never generates or charges: it serves the stored cover's headers, or says what a GET would most likely say.
-    // It calls no model, so it only reads the credits (assertCanPay) and holds none.
+    // It calls no model, so it only reads the credits (assertCanPay) and holds none. A stored cover whose charge
+    // never completed is not served (src/ai/storage.ts servedSql): the GET charges it first, so HEAD answers as for one to make.
     const stored = await liveAsset(env.DB, keys.id, now);
-    if (stored && stored.owner_id === owner.id && stored.kind === 'cover') return serve(env, request, stored, 'hit', 0, now);
+    if (stored && stored.owner_id === owner.id && stored.kind === 'cover' && (paidBefore || (await isServedAsset(env.DB, stored.id, now)))) {
+      return serve(env, request, stored, 'hit', 0, now);
+    }
     if (!paidBefore) await assertCanPay(env, owner, now);
     const headers = imageHeaders({ format: 'png', etag: etagFor(keys.id), cacheControl: 'no-store', cache: 'miss' });
     headers.set('x-ltc-credits-used', '0');

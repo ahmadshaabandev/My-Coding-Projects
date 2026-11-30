@@ -238,8 +238,8 @@ export interface AiCreditHold {
   release(): Promise<void>;
 }
 
-/** Retry-After of the 503 that answers a request whose credits are held by the account's other AI images being made. */
-const CREDITS_HELD_RETRY_SECONDS = 10;
+/** Retry-After of the 503 that answers a request whose credits are held by the account's other AI images being made (AI.busyRetryAfterSeconds). */
+const CREDITS_HELD_RETRY_SECONDS = AI.busyRetryAfterSeconds;
 
 /** "14:05": the UTC time of `at`, rounded up to the minute (the credit is free by then). */
 function utcMinute(at: number): string {
@@ -373,8 +373,9 @@ interface ChargeOptions {
 }
 
 /**
- * Takes the credit of one stored image through the ledger (and writes `chargeRecord`, the charge-once
- * record of a signed cover, and deletes `hold`, in the same transaction). 'held_elsewhere': a ledger
+ * Takes the credit of one stored image through the ledger, and in the same transaction marks the
+ * image paid (charged_to, credits_used: what src/ai/storage.ts serves and lists by), writes
+ * `chargeRecord`, the charge-once record of a signed cover, and deletes `hold`. 'held_elsewhere': a ledger
  * row for this id exists already, so another attempt at a fixed id holds its charge; nothing was
  * taken and nothing is deleted. When nothing could be taken, the image (and `extra`, the SVG of a QR
  * code) is deleted again and 402 answers. Sends the 90% / 100% allowance notices like every charge.
@@ -398,6 +399,8 @@ async function takeAiCredit(env: Env, background: Background, user: UserRow, ass
       ttlMs: getPlan(user.plan).cacheDays * DAY_MS,
       ...(chargeRecord ? { chargeRecord } : {}),
       ...(hold ? { releaseHold: hold } : {}),
+      // Marked paid with the take, never after it: an image is served and listed only once it is paid.
+      markAsset: { id: asset.id, credits: AI.creditsPerImage },
     },
     now,
     { fromAllowance, ...(takeOverPendingBefore !== undefined ? { takeOverPendingBefore } : {}) },
@@ -407,7 +410,6 @@ async function takeAiCredit(env: Env, background: Background, user: UserRow, ass
     for (const row of [...extra, asset]) await deleteAsset(env, row);
     throw fromAllowance ? quotaExceededError(env, charge.usage) : aiCreditsRequiredError(env, charge.usage);
   }
-  await markCharged(env.DB, asset.id, AI.creditsPerImage, charge.chargedTo);
   const percent = charge.crossed100 ? 100 : charge.crossed90 ? 90 : null;
   if (percent !== null) background(sendQuotaEmail(env, user, percent, charge.usage));
   return { status: 'charged', usage: charge.usage };
@@ -719,6 +721,17 @@ export interface PresetCoverJob {
    * refusal answers it from memory instead of calling the model again.
    */
   refusalBucket?: string;
+  /**
+   * Bulk items only: when this delivery claimed the item (src/ai/batches.ts claimItem, the item's
+   * claimed_at). While a delivery holds the item's claim no other attempt at its cover id can be live:
+   * the claim is exclusive and outlasts the longest delivery (BATCH.claimTimeoutMinutes, the consumer's
+   * 15-minute wall clock), the next delivery comes only after this one released it or its claim timed
+   * out, and no signed cover URL or random-id cover can have a batch cover id (batchCoverId is keyed of
+   * its own). So a 'pending' ledger row of the cover claimed before this time belongs to an earlier
+   * delivery whose charge stopped before its take, and is taken over at once (pendingCutoff), not after
+   * LEDGER_PENDING_STALE_MS. A row claimed at this time or later is never taken over early.
+   */
+  takeOverPendingBefore?: number;
 }
 
 export interface PresetCover {
@@ -750,7 +763,17 @@ interface AssetLedger {
   created_at: number;
 }
 
-type PresetCoverKey = Pick<PresetCoverJob, 'user' | 'id' | 'chargeRecord' | 'paidBefore'>;
+type PresetCoverKey = Pick<PresetCoverJob, 'user' | 'id' | 'chargeRecord' | 'paidBefore' | 'takeOverPendingBefore'>;
+
+/**
+ * A 'pending' ledger row of the job's cover claimed before this time is unpaid, its charge stopped
+ * before its take, and the cover is charged by taking it over: LEDGER_PENDING_STALE_MS ago, or for a
+ * bulk item the time its delivery claimed the item, when that is later (PresetCoverJob.takeOverPendingBefore).
+ */
+function pendingCutoff(job: PresetCoverKey, now: number): number {
+  const stale = now - LEDGER_PENDING_STALE_MS;
+  return job.takeOverPendingBefore === undefined ? stale : Math.max(stale, job.takeOverPendingBefore);
+}
 
 /** Only a 'plan' or 'topup' ledger row says that an image was paid for. */
 const paidLabel = (ledger: AssetLedger | null): 'plan' | 'topup' | null => (ledger?.charged_to === 'plan' || ledger?.charged_to === 'topup' ? ledger.charged_to : null);
@@ -774,15 +797,15 @@ function heldBy(row: AiAssetRow, userId: string): string | undefined {
 
 /**
  * Takes the credit of a stored cover that no charge holds: its ledger row is missing, or 'pending'
- * and older than LEDGER_PENDING_STALE_MS (taken over). Deletes the hold of the request that stored
- * it in the same batch (heldBy). Another attempt holding the charge after all: heldCover, once.
+ * and claimed before pendingCutoff (taken over). Deletes the hold of the request that stored it in
+ * the same batch (heldBy). Another attempt holding the charge after all: heldCover, once.
  */
 async function chargeStoredCover(env: Env, background: Background, job: PresetCoverKey, row: AiAssetRow, now: number, wait: boolean): Promise<PresetCover | null> {
   const hold = heldBy(row, job.user.id);
   const charge = await takeAiCredit(env, background, job.user, row, 'ai-cover', now, {
     ...(job.chargeRecord ? { chargeRecord: job.chargeRecord } : {}),
     ...(hold ? { hold } : {}),
-    takeOverPendingBefore: now - LEDGER_PENDING_STALE_MS,
+    takeOverPendingBefore: pendingCutoff(job, now),
   });
   if (charge.status === 'held_elsewhere') {
     if (wait) return heldCover(env, background, job, row, now, false);
@@ -796,9 +819,8 @@ async function chargeStoredCover(env: Env, background: Background, job: PresetCo
  * taking the credit, or failing to (and then deletes the cover). Waits until the cover is marked
  * charged (served) or gone (null). Still unmarked after the wait: a paid ledger row ('plan' or
  * 'topup') marks it; no row, null (that charge failed and released it); a 'pending' row claimed
- * longer ago than LEDGER_PENDING_STALE_MS is unpaid, and the cover is charged here (when
- * `mayCharge`); a younger one may still be paid or released, so 503 ai_busy cover_in_progress,
- * never a cover served unpaid.
+ * before pendingCutoff is unpaid, and the cover is charged here (when `mayCharge`); a younger one
+ * may still be paid or released, so 503 ai_busy cover_in_progress, never a cover served unpaid.
  */
 async function heldCover(env: Env, background: Background, job: PresetCoverKey, row: AiAssetRow, now: number, mayCharge = true): Promise<PresetCover | null> {
   for (let poll = 0; poll < SETTLE_POLLS; poll++) {
@@ -811,7 +833,7 @@ async function heldCover(env: Env, background: Background, job: PresetCoverKey, 
   const paid = paidLabel(ledger);
   if (paid) return markedFromLedger(env, row, paid);
   if (!ledger) return null;
-  if (mayCharge && ledger.charged_to === 'pending' && ledger.created_at < now - LEDGER_PENDING_STALE_MS) return chargeStoredCover(env, background, job, row, now, false);
+  if (mayCharge && ledger.charged_to === 'pending' && ledger.created_at < pendingCutoff(job, now)) return chargeStoredCover(env, background, job, row, now, false);
   throw coverInProgressError();
 }
 
@@ -819,8 +841,9 @@ async function heldCover(env: Env, background: Background, job: PresetCoverKey, 
  * The stored cover of a fixed id, or null. One that an earlier attempt stored but did not charge is
  * charged now: a paid ledger row ('plan' or 'topup', written with the credit) only marks it; a
  * 'pending' row is another attempt's charge between its claim and its take (heldCover waits for it)
- * unless it is older than LEDGER_PENDING_STALE_MS; otherwise the credit is taken here, with the
- * stopped holder's hold (chargeStoredCover; 402 deletes the cover again).
+ * unless it was claimed before pendingCutoff (older than LEDGER_PENDING_STALE_MS, or, for a bulk
+ * item, before its delivery claimed the item); otherwise the credit is taken here, with the stopped
+ * holder's hold (chargeStoredCover; 402 deletes the cover again).
  */
 export async function storedPresetCover(env: Env, background: Background, job: PresetCoverKey, now: number): Promise<PresetCover | null> {
   const row = await liveAsset(env.DB, job.id, now);
@@ -830,7 +853,7 @@ export async function storedPresetCover(env: Env, background: Background, job: P
   const ledger = await first<AssetLedger>(env.DB, LEDGER_OF_ASSET_SQL, row.id, job.user.id);
   const paid = paidLabel(ledger);
   if (paid) return markedFromLedger(env, row, paid);
-  if (ledger?.charged_to === 'pending' && ledger.created_at >= now - LEDGER_PENDING_STALE_MS) return heldCover(env, background, job, row, now);
+  if (ledger?.charged_to === 'pending' && ledger.created_at >= pendingCutoff(job, now)) return heldCover(env, background, job, row, now);
   return chargeStoredCover(env, background, job, row, now, true);
 }
 
@@ -844,16 +867,16 @@ const CLAIM_COVER_SQL = `INSERT INTO tool_usage (bucket, count, expires_at) VALU
   ON CONFLICT (bucket) DO UPDATE SET count = excluded.count, expires_at = excluded.expires_at
   WHERE tool_usage.expires_at <= ?4`;
 /**
- * How long a request that did not get the claim waits for its holder at most: as long as the holder
- * may run, every attempt's two model calls (generation and check) at AI.timeoutMs each, and 10 s to
- * compose, store and charge the cover. 130 s with AI as it is.
+ * How long a request that did not get the claim waits for its holder at most (AI.claimWaitMs): as long
+ * as the holder may run, every attempt's two model calls (generation and check) at AI.timeoutMs each,
+ * and 10 s to compose, store and charge the cover. 130 s with AI as it is.
  */
-export const CLAIM_WAIT_MS = (1 + AI.outputCheck.retries) * 2 * AI.timeoutMs + 10_000;
+export const CLAIM_WAIT_MS = AI.claimWaitMs;
 /** Pauses between looks at the holder's cover: from 250 ms, growing to 2 s. */
 const CLAIM_POLL_FIRST_MS = 250;
 const CLAIM_POLL_LONGEST_MS = 2_000;
-/** Retry-After of the 503 that a request answers when it waited for the holder in vain. */
-const CLAIM_RETRY_SECONDS = 10;
+/** Retry-After of the 503 that a request answers when it waited for the holder in vain (AI.busyRetryAfterSeconds). */
+const CLAIM_RETRY_SECONDS = AI.busyRetryAfterSeconds;
 
 /** The remembered refusal of a signed cover (PresetCoverJob.refusalBucket): 422 as the refusal was, else nothing. */
 export async function answerRememberedRefusal(db: D1Database, bucket: string, now: number): Promise<void> {
@@ -1015,7 +1038,12 @@ async function newPresetCover(env: Env, background: Background, job: PresetCover
     throw error;
   }
   if (job.paidBefore) return { row: cover, creditsUsed: 0, creditsTaken: 0, usage: null, stored: false };
-  const charge = await takeAiCredit(env, background, user, cover, 'ai-cover', now, { ...(job.chargeRecord ? { chargeRecord: job.chargeRecord } : {}), ...(hold ? { hold: hold.bucket } : {}) });
+  const charge = await takeAiCredit(env, background, user, cover, 'ai-cover', now, {
+    ...(job.chargeRecord ? { chargeRecord: job.chargeRecord } : {}),
+    ...(hold ? { hold: hold.bucket } : {}),
+    // A bulk item: a pending row an earlier delivery left for this id is not a live charge (PresetCoverJob.takeOverPendingBefore).
+    ...(job.takeOverPendingBefore !== undefined ? { takeOverPendingBefore: job.takeOverPendingBefore } : {}),
+  });
   if (charge.status === 'held_elsewhere') {
     // Another attempt that found this cover stored is charging it: served once that charge holds.
     const held = await heldCover(env, background, job, cover, now, false);
