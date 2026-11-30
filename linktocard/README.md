@@ -26,7 +26,10 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
   `{"ok":true,"result":"ignored:unknown_plan"}`, so the secret's value matches Whop's (one
   `webhook_events` row, no `error:` row). **Not shown:** that the webhook delivers on API version
   `2026-11-25` (no `wrangler tail` ran during the test event and Workers Logs are off; the Whop
-  dashboard shows the webhook's version), and a real purchase: Ahmad's decision of 2026-11-29 is to
+  dashboard shows the webhook's version); that it subscribes to the eight events (only a
+  `payment.succeeded` test has arrived, and a Starter or Pro bought through our checkout starts only
+  from `membership.activated` or `membership.updated`: `applyMembershipOfPayment` leaves a payment
+  matched by its checkout metadata to them); and a real purchase: Ahmad's decision of 2026-11-29 is to
   skip check 5 for now ("the first real customer will be the test"), so no Whop purchase has been made
   anywhere yet and the first one is a customer's. The way back is version
   `66f92e43-af32-40b0-b977-cb1c894711f9` (the code before go-live, with both Whop secrets), which has
