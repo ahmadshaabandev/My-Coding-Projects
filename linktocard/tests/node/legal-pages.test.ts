@@ -29,7 +29,7 @@
 //     CHARTS_PRIVACY. The same approval changed "three fixed sizes" to "four fixed sizes" in every build (there are
 //     four card sizes), so the terms are dated 2026-11-30 (`updated`) everywhere, and the privacy policy's
 //     `updated.linkcards` and `updated.charts` are 2026-11-30.
-//   - Deploy 2 of the rollout (2026-11-30, prepared, not deployed) publishes PDF documents, bulk documents, the PDF toolkit
+//   - Deploy 2 of the rollout (2026-11-30, deployed that day) publishes PDF documents, bulk documents, the PDF toolkit
 //     and email images in production: the blocks of the terms and the privacy policy of those four features
 //     (feature:pdf, feature:batch, feature:toolkit, feature:email), existing text that staging shows, with the owner's
 //     drafts approved on 2026-11-30 ("Deploy 2 legal: approved, the existing text plus file drafts 1, 7 and 10": the

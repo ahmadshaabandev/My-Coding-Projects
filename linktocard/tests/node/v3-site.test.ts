@@ -383,12 +383,14 @@ describe('README.md and GO-LIVE.md', () => {
     for (const feature of ['batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations']) expect(goLive, feature).toContain(`| \`${feature}\` |`);
     expect(goLive).toContain('set `legalUpdated` to the launch day');
     expect(goLive).toContain('integrations/README.md');
-    // Deploy 2 (2026-11-30, prepared, not deployed) turns on PDFs, bulk documents, the toolkit and email images; AI stays off.
+    // Deploy 2 turned on PDFs, bulk documents, the toolkit and email images, and is live since 2026-11-30, with its version; AI stays off.
     expect([PRODUCTION_SWITCHES.PDF_ENABLED, PRODUCTION_SWITCHES.BATCH_ENABLED, PRODUCTION_SWITCHES.PDF_TOOLKIT_ENABLED, PRODUCTION_SWITCHES.EMAIL_FIELDS_ENABLED]).toEqual(['true', 'true', 'true', 'true']);
     expect(PRODUCTION_SWITCHES.AI_ENABLED).toBe('false');
     expect(production).toMatch(/^AI_ENABLED = "false"$/m);
-    expect(flat(readme)).toContain('**Deploy 2 of the tool rollout is prepared, not deployed**');
-    expect(flat(goLive)).toContain('**Deploy 2 of the tool rollout (prepared, not deployed):**');
+    expect(flat(readme)).toContain('**Deploy 2 of the tool rollout is live in production since 2026-11-30**');
+    expect(flat(readme)).toContain('version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`, deployed 2026-11-30 at 10:19:54 UTC');
+    expect(flat(goLive)).toContain('**Deploy 2 of the tool rollout (deployed 2026-11-30, version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`):**');
+    expect(flat(goLive)).toContain('**State on 2026-11-30, deploy 2 of the rollout: production version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`**');
     for (const name of ['PDF_ENABLED', 'BATCH_ENABLED', 'PDF_TOOLKIT_ENABLED', 'EMAIL_FIELDS_ENABLED']) expect(goLive, name).toContain(`\`${name} = "true"\``);
     // Owner decision of 2026-11-27: production publishes the free pages and the API docs, no API feature;
     // since go-live on 2026-11-29 it sells through Whop (site feature "whop", GO-LIVE-WHOP.md step 4),
@@ -416,7 +418,7 @@ describe('README.md and GO-LIVE.md', () => {
     for (const words of ['`LINK_CARDS_ENABLED`', '`CHARTS_ENABLED`', 'linkcards,charts,integrations', 'invoice', 'certificate', 'deploy 2', 'Browser Run']) expect(entry, words).toContain(words);
   });
 
-  it('keep a changelog entry for deploy 2 of the rollout (2026-11-30), with the owner\'s words, the cost per render, the caps and the checks on production', () => {
+  it('keep a changelog entry for deploy 2 of the rollout (2026-11-30), with the owner\'s words, the cost per render, the caps, the checks on production, its version and its way back', () => {
     const start = readme.indexOf('- **2026-11-30: Tool rollout, deploy 2');
     expect(start).toBeGreaterThan(0);
     expect(start).toBeLessThan(readme.indexOf('- **2026-11-30: Tool rollout, deploy 1'));
@@ -430,7 +432,9 @@ describe('README.md and GO-LIVE.md', () => {
       '0.23-1.2 s per PDF measured on staging',
       '$0.000006-$0.00003 per PDF',
       'about 61 s, or $0.0015',
-      'prepared, not deployed',
+      'deployed 2026-11-30',
+      'Worker version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`',
+      'The way back is `a94fefcc-4dd2-4277-9b65-0ac75675277f`',
       'returned 0 rows',
       'the one production account is a Free account',
       '`toolPdfsPerDay` 10',
@@ -439,13 +443,14 @@ describe('README.md and GO-LIVE.md', () => {
     for (const name of ['`PDF_ENABLED`', '`BATCH_ENABLED`', '`PDF_TOOLKIT_ENABLED`', '`EMAIL_FIELDS_ENABLED`']) expect(entry, name).toContain(name);
   });
 
-  it('keep a changelog entry for the owner decisions of 2026-11-27, and say what production waits for', () => {
+  it('keep a changelog entry for the owner decisions of 2026-11-27, and say what production waited for', () => {
     const entry = readme.slice(readme.indexOf('- **2026-11-27: Owner decisions after build v3**'), readme.indexOf('- **2026-11-26: Build v3 tools**'));
     expect(entry.length).toBeGreaterThan(200);
     expect(entry).toContain('Where AI was used:');
     expect(entry).toContain('SITE_FEATURES=previews,localpdf,apidocs SITE_PDF=off');
     expect(readme).toContain('**Production publishes only the approved free pages**');
-    expect(goLive).toContain('**Still off, waiting for your words "PDF approved, enable it":**');
+    expect(goLive).toContain('**Off until deploy 2 of the rollout (deployed 2026-11-30, below):**');
+    expect(goLive.replace(/\s+/g, ' ')).toContain('waiting for your words "PDF approved, enable it"');
     for (const migration of ['0006_pdf.sql', '0007_browser_usage_plan.sql', '0008_batches.sql']) expect(goLive, migration).toContain(migration);
   });
 });

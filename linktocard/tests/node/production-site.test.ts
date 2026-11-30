@@ -9,7 +9,7 @@
 //     deploys", 2026-11-30, deployed that day): cards from links (linkcards: /docs/link-cards, now
 //     without its notice), chart images (charts: the four chart maker pages and /docs/charts) and the Zapier,
 //     Make and n8n docs page (integrations: /docs/integrations);
-//   - deploy 2 of the same rollout (2026-11-30, prepared): PDF documents (pdf: /docs/pdf, HTML to PDF, the invoice
+//   - deploy 2 of the same rollout (2026-11-30, deployed that day): PDF documents (pdf: /docs/pdf, HTML to PDF, the invoice
 //     and certificate generators and three PDF guides), bulk documents (batch: /docs/bulk), the PDF toolkit API
 //     (toolkit: /docs/pdf-tools) and email images (email: /docs/email-images and its guide). The three docs pages
 //     production published with a "not switched on yet" notice since 2026-11-27 (apidocs) lose it;

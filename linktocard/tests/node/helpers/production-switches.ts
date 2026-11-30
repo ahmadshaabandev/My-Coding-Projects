@@ -8,7 +8,7 @@
  * integrations (cards from links, chart images, the Zapier, Make and n8n docs page); deployed 2026-11-30.
  * Deploy 2 sets PDF_ENABLED, BATCH_ENABLED, PDF_TOOLKIT_ENABLED and EMAIL_FIELDS_ENABLED to "true" and adds the site
  * features pdf, batch, toolkit and email with SITE_PDF=on (HTML to PDF, the invoice and certificate generators, the PDF
- * toolkit API, bulk documents, email images); prepared, not deployed yet. Deploy 3 (AI images) changes AI_ENABLED.
+ * toolkit API, bulk documents, email images); deployed 2026-11-30 (Worker 269d8f7f). Deploy 3 (AI images) changes AI_ENABLED.
  */
 import { FEATURE_FLAGS } from '../../../src/config';
 

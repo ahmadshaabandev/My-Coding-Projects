@@ -3,22 +3,21 @@
 Turn every link into a beautiful share card: an API and a signed-URL service that renders
 Open Graph images (PNG, JPEG, WebP) from HTML/CSS templates or five starter templates.
 It runs on Cloudflare Workers with Satori and resvg; card images never touch a browser.
-PDF documents from HTML templates are built too, printed by Cloudflare Browser Run; they are off in
-production until deploy 2 of the tool rollout, which is prepared and not deployed (see "PDF documents"
-below). Build v3 adds
+PDF documents from HTML templates are built too, printed by Cloudflare Browser Run; they are on in
+production since deploy 2 of the tool rollout, 2026-11-30 (see "PDF documents" below). Build v3 adds
 bulk documents with certificate verification, a PDF toolkit, cards from links, personalized
 email images, connectors for Zapier, Make and n8n, and free funnel pages: built, tested and on
 staging since 2026-11-26, each behind its own switch (see "Build v3 tools" below). On 2026-11-27
 Ahmad approved only the free pages for production. On 2026-11-30 he approved all 12 staging tools for
 production, in three deploys; deploy 1 (cards from links, chart images and the Zapier, Make and n8n
-docs page) is live there since 2026-11-30 (Worker version `a94fefcc-4dd2-4277-9b65-0ac75675277f`), and every other v3 API stays off there
-until deploys 2 and 3. Deploy 2 (HTML to PDF, the invoice and certificate generators, the PDF toolkit
-API, bulk documents and email images, with the free-use caps Ahmad approved on 2026-11-30) is prepared,
-not deployed; AI images wait for deploy 3.
+docs page) is live there since 2026-11-30 (Worker version `a94fefcc-4dd2-4277-9b65-0ac75675277f`), and deploy 2 (HTML to PDF,
+the invoice and certificate generators, the PDF toolkit API, bulk documents and email images, with the
+free-use caps Ahmad approved on 2026-11-30) is live there since the same day (Worker version
+`269d8f7f-bf0f-4d7c-9376-6b996659b5ea`); AI images wait for deploy 3.
 
 ## Status, stated plainly
 
-- **Deploy 2 of the tool rollout is prepared, not deployed** (Ahmad's words of 2026-11-30: "Deploy 2
+- **Deploy 2 of the tool rollout is live in production since 2026-11-30** (Ahmad's words of 2026-11-30: "Deploy 2
   caps: approved. 10 free PDFs a day per network plus a 20-minute daily free browser cap, failed renders
   on paid accounts 20 and 40. Free plan images keep paying for PDFs, so draft 11 is not needed." and
   "Deploy 2 legal: approved, the existing text plus file drafts 1, 7 and 10."). HTML to PDF, the invoice
@@ -42,13 +41,40 @@ not deployed; AI images wait for deploy 3.
   /64); free-tool and Free-plan renders stop (429) once their browser time of the last 24 hours passes
   20 minutes; failed renders are capped at 20 per account or site and 40 for an account's signed links
   per UTC day on every plan. Turnstile is prepared, not switched on (no site key, no secret; "Turnstile"
-  under "Secrets and configuration"): Ahmad's words, "deploy 2 may go out without it, relying on the
-  caps". `AI_ENABLED` stays `"false"`; `LINK_CARDS_ENABLED` and `CHARTS_ENABLED` stay `"true"`; nothing
+  under "Secrets and configuration"): deploy 2 went out without it, as Ahmad's words allowed ("deploy 2
+  may go out without it, relying on the caps"), and it waits for his site key. `AI_ENABLED` stays
+  `"false"`; `LINK_CARDS_ENABLED` and `CHARTS_ENABLED` stay `"true"`; nothing
   Whop or Paddle, no binding, no secret and no staging setting changes. Production already has what it
   needs: the `BROWSER` binding, the queue `linktocard-batch-production` and migrations `0006`-`0008`
   (2026-11-27). The `{{open}}` pre-check of GO-LIVE.md 11c ran on production on 2026-11-30 and returned
-  0 rows; the one production account is a Free account. After the deploy, the way back is deploy 1's
-  version `a94fefcc-4dd2-4277-9b65-0ac75675277f` (GO-LIVE-PAID.md, "If something is wrong").
+  0 rows; the one production account is a Free account. Worker `linktocard-production`,
+  version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`, deployed 2026-11-30 at 10:19:54 UTC from branch commit `d509abd`
+  with the site build above (52 pages; staging `cb70e5d1-085a-4918-9451-842d82dcacf5`). Before it:
+  typecheck, `npm test` (Workers 2920 passed, 1 skipped; Node 926 passed), smoke (114 checks) and
+  `check:golive` passed, and production's D1 has migrations `0001`-`0008` applied, with only
+  `0009_ai.sql` pending (deploy 3; not applied). On staging `check:deploy --checkout closed` passed,
+  a free HTML to PDF answered 200 `application/pdf` (1 page), and `/tools/html-to-pdf`,
+  `/tools/invoice-generator`, `/tools/certificate-generator`, `/docs/pdf`, `/docs/bulk`,
+  `/docs/pdf-tools` and `/docs/email-images` answered 200. On production
+  `check:deploy --checkout open` passed; on linktocard.com a free HTML to PDF answered 200
+  `application/pdf`, 1 page, 19,712 bytes, with "Made with Link To Card" in its text; those seven pages
+  and `/guides/personalized-email-images` answer 200 and none has a "Not switched on yet" notice;
+  `/tools/html-to-pdf` says "5 PDFs per hour and 10 per day"; the live terms say "make at most 5 PDFs
+  per hour and 10 per day from one network" and the live privacy policy has drafts 1, 7 and 10 word
+  for word; `GET /v/<unknown id>` answers 404 (503 while batches were off); `/v1/batches`,
+  `/v1/pdf-tools/merge` and `/v1/pdf` with a bad key answer 401 `invalid_api_key`, while
+  `/v1/ai/usage` still answers 503 `not_configured`; and `/tools/og-image-generator`,
+  `/tools/ai-qr-code` and `/docs/ai` still answer 404. **Not checked**, as each needs an API key of
+  Ahmad's account: a PDF through `POST /v1/pdf`, a real batch, a toolkit merge and an email-image URL
+  with `open`. Still open for Ahmad, as before the deploy ("PDF documents", "Free use, capped"): a
+  Free account that holds top-up images counts as Free for the free brake, and about 20 prints that
+  hit Browser Run's ~61 s timeout engage the brake for all free use for up to 24 hours. The way back
+  is `a94fefcc-4dd2-4277-9b65-0ac75675277f` (deploy 1; GO-LIVE-PAID.md, "If something is wrong");
+  after it, `/v1/pdf` (signed PDF links included), `POST /api/tools/pdf`, `/v1/batches`,
+  `/api/batches` and `/v1/pdf-tools/...` answer 503 `not_configured`, and so does every stored
+  `/i/...pdf` (toolkit results and batch documents included); `/v/...` answers its 503 notice page;
+  batch rows still queued fail, uncharged; the email starters answer 404; and the open-field images
+  (`open`) of emails sent since answer 403 once caches let the request through.
 - **Deploy 1 of the tool rollout is live in production since 2026-11-30** (Ahmad's words of 2026-11-30:
   "Approved: turn on all 12 staging tools in production, in three deploys"). Cards from links, chart
   images and the Zapier, Make and n8n docs page: `LINK_CARDS_ENABLED` and `CHARTS_ENABLED` are `"true"`
@@ -68,13 +94,14 @@ not deployed; AI images wait for deploy 3.
   the Free mark, and `/tools/html-to-pdf`, `/tools/invoice-generator`, `/docs/pdf` and
   `/tools/og-image-generator` still answer 404. The way back is `d04edfe7-8c3d-4b81-8029-df4df93da0d0`;
   after it, every `/v1/link/...` and `/v1/chart/...` URL made since answers 503.
-  `PDF_ENABLED`, `BATCH_ENABLED`, `PDF_TOOLKIT_ENABLED`, `EMAIL_FIELDS_ENABLED` and `AI_ENABLED` stay
-  `"false"` in the deployed Worker (deploy 2, above, sets the first four to `"true"`; prepared, not
-  deployed). The invoice and certificate generators moved to deploy 2: they render PDFs with Browser
-  Run and share the `pdf` site feature and `PDF_ENABLED` with HTML to PDF. Changelog, 2026-11-30.
+  `PDF_ENABLED`, `BATCH_ENABLED`, `PDF_TOOLKIT_ENABLED`, `EMAIL_FIELDS_ENABLED` and `AI_ENABLED` stayed
+  `"false"` in deploy 1 (deploy 2, above, set the first four to `"true"` on 2026-11-30). The invoice
+  and certificate generators moved to deploy 2: they render PDFs with Browser Run and share the `pdf`
+  site feature and `PDF_ENABLED` with HTML to PDF. Changelog, 2026-11-30.
 - **Production runs on https://linktocard.com and sells through Whop since 2026-11-29**
   (Ahmad's words: "Whop approved, go live"; [GO-LIVE-WHOP.md](GO-LIVE-WHOP.md)). Worker
-  `linktocard-production`, version `a94fefcc-4dd2-4277-9b65-0ac75675277f` since deploy 1 of the rollout (above); before it,
+  `linktocard-production`, version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea` since deploy 2 of the rollout (above); before it,
+  version `a94fefcc-4dd2-4277-9b65-0ac75675277f` (deploy 1, above); before that,
   version `d04edfe7-8c3d-4b81-8029-df4df93da0d0`, deployed 2026-11-30 at
   07:05:36 UTC from branch commit `dfdede5`: "an account it names" in that section 5 item (only
   `privacy.html` changed; `check:deploy --checkout open` passed; the live Worker's code carries the
@@ -195,10 +222,10 @@ not deployed; AI images wait for deploy 3.
   rendered; an email banner signed with `open=name` rendered for two names and a tampered signed
   value answered 403; the 13 new public pages answer 200. The connectors are not published.
   Its four Worker switches (`BATCH_ENABLED`,
-  `PDF_TOOLKIT_ENABLED`, `LINK_CARDS_ENABLED`, `EMAIL_FIELDS_ENABLED`) are `"true"` locally and in the
-  staging configuration and `"false"` in production, except `LINK_CARDS_ENABLED`, which deploy 1 of the
-  rollout sets to `"true"` there (deployed 2026-11-30). Production got its queue
-  (`linktocard-batch-production`, idle while `BATCH_ENABLED` is off) and migrations `0006`-`0008`
+  `PDF_TOOLKIT_ENABLED`, `LINK_CARDS_ENABLED`, `EMAIL_FIELDS_ENABLED`) are `"true"` locally, in the
+  staging configuration and, since the rollout, in production: `LINK_CARDS_ENABLED` with deploy 1 and
+  the other three with deploy 2 (both deployed 2026-11-30). Production got its queue
+  (`linktocard-batch-production`, idle while `BATCH_ENABLED` was off) and migrations `0006`-`0008`
   on 2026-11-27, before that day's deploy (GO-LIVE.md section 11a).
 - **Production publishes only the approved free pages** (owner decision of 2026-11-27; deployed to
   staging and then production on 2026-11-27, production Worker version `f0eb445e`; the audit fixes the
@@ -222,8 +249,8 @@ not deployed; AI images wait for deploy 3.
   and out of the sitemap and the docs navigation. `/docs/integrations` is not published in
   production: the connectors stay unpublished (decision 6), and its "one HTTP request today" list
   names endpoints that are off there. `PDF_ENABLED`, `BATCH_ENABLED`, `PDF_TOOLKIT_ENABLED`, `EMAIL_FIELDS_ENABLED` and
-  `LINK_CARDS_ENABLED` stayed `"false"` there; PDFs, bulk documents, the toolkit and email images wait
-  for deploy 2 of the rollout. Deploy 1 (first item of this list) turns on
+  `LINK_CARDS_ENABLED` stayed `"false"` there; PDFs, bulk documents, the toolkit and email images waited
+  for deploy 2 of the rollout (first item of this list, deployed 2026-11-30). Deploy 1 (second item of this list) turns on
   cards from links and chart images and publishes `/docs/integrations`, whose production build names
   only endpoints that are on there. The connectors are not published. `CHECKOUT_ENABLED` and Paddle
   are unchanged. `tests/node/production-site.test.ts` checks the production build page by page
@@ -236,14 +263,14 @@ not deployed; AI images wait for deploy 3.
   page's `og:image` tag. Rendered on the first request, stored, then served from cache.
 - `POST /v1/images`: render with an API key, returns a hosted image URL (or the bytes).
 - `GET /v1/usage`, `GET /v1/templates`.
-- PDF documents (built; switched on in the staging configuration but not deployed there yet;
-  off in production): `POST /v1/pdf`, signed
+- PDF documents (built; on staging, and in production since deploy 2 of the rollout, 2026-11-30):
+  `POST /v1/pdf`, signed
   `GET /v1/pdf/{siteId}/{template}.pdf` links, stored PDFs under `/i/...pdf`, five PDF starter
   templates, and three free tools (`/tools/html-to-pdf`, `/tools/invoice-generator`,
   `/tools/certificate-generator`).
-- Build v3 tools (built; on locally and in the staging configuration, off in production except cards
-  from links, which deploy 1 of the rollout turned on there on 2026-11-30; GO-LIVE.md
-  section 11):
+- Build v3 tools (built; on locally and in the staging configuration, and in production since the
+  rollout: cards from links with deploy 1, bulk documents, the PDF toolkit and email images with deploy
+  2, both on 2026-11-30; GO-LIVE.md section 11):
   - **Bulk documents** (`BATCH_ENABLED`, needs PDFs): `POST /v1/batches` makes one PDF per row through
     a Cloudflare Queue, `GET /v1/batches[/{id}]`, ZIP downloads in parts (`/zip?part=N`, at most
     `BATCH.zipPartMaxEntries` files and `BATCH.zipPartMaxBytes` each), cancel, and a dashboard
@@ -421,12 +448,12 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | `WHOP_ENVIRONMENT` | `production` or `sandbox`: Whop's API, checkout host and Orders page (anything else is production). `"sandbox"` locally, `"production"` on staging and production |
 | `WHOP_COMPANY_ID` | The Whop business (`biz_...`): sent with each checkout, and events of any other business are ignored. Empty locally |
 | `WHOP_PLAN_STARTER`, `WHOP_PLAN_PRO`, `WHOP_PLAN_TOPUP` | The three Whop plan ids (`plan_...`), public. Empty locally, so a Whop checkout stays closed there |
-| `PDF_ENABLED` | `"true"` turns the PDF endpoints on; they also need the `BROWSER` binding. Anything else: every PDF endpoint answers 503 and `/api/config` reports `pdf_enabled: false`. `"true"` locally and on staging; on production `"true"` with deploy 2 of the rollout (prepared, not deployed; `"false"` in the deployed Worker) |
+| `PDF_ENABLED` | `"true"` turns the PDF endpoints on; they also need the `BROWSER` binding. Anything else: every PDF endpoint answers 503 and `/api/config` reports `pdf_enabled: false`. `"true"` locally, on staging and, since deploy 2 of the rollout (2026-11-30), on production |
 | `PDF_DAILY_BROWSER_MS_BUDGET` | Optional. Browser Run milliseconds per 24 hours above which the daily cron emails `SUPPORT_EMAIL` (once per UTC day). Unset: `PDF.dailyBrowserMsBudget` in `src/config.ts` |
-| `BATCH_ENABLED` | `"true"` turns bulk documents and the verification pages on (`/v1/batches`, `/api/batches`, `/v/...`, certificate revoking). Batches also need PDFs on and the `BATCH_QUEUE` binding; the verification pages and revoking do not. Off: 503 `not_configured` (also for the listings, status and ZIP downloads of finished batches; each document's `/i/...pdf` link keeps working), `/v/...` a 503 notice page, and queued rows fail uncharged. `wrangler queues pause-delivery` holds rows instead, for the queue's retention only (4 days by default): GO-LIVE.md 11c. `"true"` locally and on staging; on production `"true"` with deploy 2 of the rollout (prepared, not deployed) |
-| `PDF_TOOLKIT_ENABLED` | `"true"` turns `/v1/pdf-tools/*` on. Its stored results are served under `/i/...pdf`, which needs `PDF_ENABLED` too. `"true"` locally and on staging; on production `"true"` with deploy 2 of the rollout (prepared, not deployed) |
+| `BATCH_ENABLED` | `"true"` turns bulk documents and the verification pages on (`/v1/batches`, `/api/batches`, `/v/...`, certificate revoking). Batches also need PDFs on and the `BATCH_QUEUE` binding; the verification pages and revoking do not. Off: 503 `not_configured` (also for the listings, status and ZIP downloads of finished batches; each document's `/i/...pdf` link keeps working), `/v/...` a 503 notice page, and queued rows fail uncharged. `wrangler queues pause-delivery` holds rows instead, for the queue's retention only (4 days by default): GO-LIVE.md 11c. `"true"` locally, on staging and, since deploy 2 of the rollout (2026-11-30), on production |
+| `PDF_TOOLKIT_ENABLED` | `"true"` turns `/v1/pdf-tools/*` on. Its stored results are served under `/i/...pdf`, which needs `PDF_ENABLED` too. `"true"` locally, on staging and, since deploy 2 of the rollout (2026-11-30), on production |
 | `LINK_CARDS_ENABLED` | `"true"` turns `POST /v1/cards/from-url` and `/v1/link/...` on. Off: every `/v1/link/...` URL answers 503, stored cards included, so pages that use one show no image. `"true"` locally, on staging and, since deploy 1 of the rollout (2026-11-30), on production |
-| `EMAIL_FIELDS_ENABLED` | `"true"` makes signed card URLs read `open` as the list of open fields, `/api/sign` accept `open`, and the email starters `email-banner` and `email-offer` usable. Off: `open` is an ordinary signed parameter (though `/api/sign` never signs it as data), and the email starters answer 404. Turning it off breaks the open-field images of emails already sent (403) once caches let the request through. `"true"` locally and on staging; on production `"true"` with deploy 2 of the rollout (prepared, not deployed) |
+| `EMAIL_FIELDS_ENABLED` | `"true"` makes signed card URLs read `open` as the list of open fields, `/api/sign` accept `open`, and the email starters `email-banner` and `email-offer` usable. Off: `open` is an ordinary signed parameter (though `/api/sign` never signs it as data), and the email starters answer 404. Turning it off breaks the open-field images of emails already sent (403) once caches let the request through. `"true"` locally, on staging and, since deploy 2 of the rollout (2026-11-30), on production |
 | `AI_ENABLED` | `"true"` turns every AI image route on (`/api/tools/ai/*`, `/api/ai/*`, `/v1/ai/*`). Anything else: only new generations stop. Every route that generates, checks, uploads, starts or resumes work, or creates or changes a preset answers 503 `not_configured`; reading, deleting and downloading what was made keeps working, as do batch cancel and the QR report form, and a signed cover URL of a stored, paid cover is still served (GO-LIVE-AI.md, "Fast off"). `"true"` locally and on staging, `"false"` on production. `AI_PROVIDER` picks `workers-ai` (the `[ai]` binding) or `mock` (local and tests). `AI_DAILY_NEURON_BUDGET` and `AI_FREE_DAILY_NEURON_BUDGET` (optional) override the daily spend caps of `AI` in `src/config.ts`. The secret `WEB_RISK_API_KEY` (optional) adds Google Web Risk to the QR link check |
 | `TURNSTILE_SITE_KEY` | The public site key of a Turnstile widget, read by the pages that show the check (`/api/config` and every `verification_required` answer carry it). Staging: Cloudflare's always-pass test key. Production: none yet ("Turnstile" below) |
 | `CHARTS_ENABLED` | `"true"` turns the chart routes on: signed chart URLs (`GET /v1/chart/...`), `POST /v1/charts` and the free chart maker's endpoint (`POST /api/tools/chart`). Off: they answer 503 `not_configured`; a chart that is already stored keeps being served from `/i/...`. `"true"` locally, on staging and, since deploy 1 of the rollout (2026-11-30), on production |
@@ -442,10 +469,11 @@ Cloudflare Turnstile, the check that tells people from bots, needs two values: t
 asks for a check only when the secret is set (`src/inspect/limits.ts`, `src/pdf/limits.ts`); every
 answer that asks carries the site key, which the page needs to show the widget. Production has neither
 today. Ahmad's words of 2026-11-30: "Turnstile: I'll get the widget created and send you the site key.
-Prepare deploy 2 to use it, but deploy 2 may go out without it, relying on the caps." What each state
+Prepare deploy 2 to use it, but deploy 2 may go out without it, relying on the caps." Deploy 2 went out
+without it on 2026-11-30, and it still waits for Ahmad's site key. What each state
 does in production (the AI pages, which also read the site key, are off there):
 
-- **Neither (today, and deploy 2 as prepared):** nobody is asked. The Open Graph checker and the five
+- **Neither (today, with deploy 2 live):** nobody is asked. The Open Graph checker and the five
   one-app preview pages allow `INSPECT.publicChecksPerHour` (20) uncached checks per network and hour;
   the free PDF tools and the dashboard's Bulk preview `PDF.toolPdfsPerHour` (5) PDFs per hour and
   `PDF.toolPdfsPerDay` (10) per UTC day, under the brake on free browser time.
@@ -497,7 +525,7 @@ deploy 2.
 `SITE_PDF` switches the PDF pages and blocks of the site (`feature: pdf` front matter,
 `<!-- feature:pdf -->` blocks): `on` builds them, `off` or unset leaves them out. Any other value
 stops the build. `npm run deploy:staging` builds with `on`, and `npm run deploy:production` with `on`
-since deploy 2 of the rollout (prepared, not deployed; `off` before). Each deploy script sets the value
+since deploy 2 of the rollout (deployed 2026-11-30; `off` before). Each deploy script sets the value
 itself, so a value left exported in the shell changes nothing.
 
 `SITE_FEATURES` is a comma list of the site features to publish, the same way: `pdf`, `batch`,
@@ -514,7 +542,7 @@ the build does not publish are printed as text. Approving a tool later (its feat
 notice and puts the page back in the navigation and the sitemap by itself. `deploy:staging` builds
 with every feature; `deploy:production` with `SITE_FEATURES=previews,localpdf,apidocs` from the owner
 decision of 2026-11-27, `whop` since go-live, `linkcards,charts,integrations` since deploy 1 and
-`pdf,batch,toolkit,email` with deploy 2 of the rollout (prepared): every feature but `ai`. With deploy 2
+`pdf,batch,toolkit,email` since deploy 2 of the rollout (2026-11-30): every feature but `ai`. With deploy 2
 no production docs page carries the notice any more; `apidocs` stays in the list for a tool switched
 off again. `charts` publishes the chart pages, the home page tile, the `/tools` block, the
 counting rule, the chart rows of the rate-limit table, the two OpenAPI paths and the privacy
@@ -779,10 +807,10 @@ able to switch back. Staging only until Ahmad says "Whop approved, go live"
 
 ## PDF documents
 
-Built and tested, and on staging. Off in the deployed production Worker (`PDF_ENABLED = "false"`,
-site built with `SITE_PDF=off`); deploy 2 of the tool rollout (prepared, not deployed) turns them on
-there with `PDF_ENABLED = "true"` and `SITE_PDF=on`, together with HTML to PDF and the invoice and
-certificate generators, and with the free-use caps Ahmad approved on 2026-11-30 (below). The staging
+Built and tested, and on staging. On in production since deploy 2 of the tool rollout (deployed
+2026-11-30, Worker version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`): `PDF_ENABLED = "true"` and
+`SITE_PDF=on`, together with HTML to PDF and the invoice and certificate generators, and with the
+free-use caps Ahmad approved on 2026-11-30 (below). The staging
 rollout and turning them on in production are GO-LIVE.md section 10.
 
 - **Free use, capped** (Ahmad, 2026-11-30: "Any use that costs us money must draw on the Whop plans or
@@ -890,10 +918,10 @@ and reaches the site through `[[tokens]]` (`scripts/v3-site-tokens.ts`, `scripts
 
 | Tool | Worker switch | Site feature | Docs |
 | --- | --- | --- | --- |
-| Bulk documents and certificate verification (in production with deploy 2 of the rollout, prepared, not deployed) | `BATCH_ENABLED` (and PDFs) | `batch` | `/docs/bulk` |
-| PDF toolkit (in production with deploy 2 of the rollout, prepared, not deployed) | `PDF_TOOLKIT_ENABLED` | `toolkit` | `/docs/pdf-tools` |
+| Bulk documents and certificate verification (in production with deploy 2 of the rollout, 2026-11-30) | `BATCH_ENABLED` (and PDFs) | `batch` | `/docs/bulk` |
+| PDF toolkit (in production with deploy 2 of the rollout, 2026-11-30) | `PDF_TOOLKIT_ENABLED` | `toolkit` | `/docs/pdf-tools` |
 | Cards from links | `LINK_CARDS_ENABLED` | `linkcards` | `/docs/link-cards` |
-| Personalized email images (in production with deploy 2 of the rollout, prepared, not deployed) | `EMAIL_FIELDS_ENABLED` | `email` | `/docs/email-images`, `/guides/personalized-email-images` |
+| Personalized email images (in production with deploy 2 of the rollout, 2026-11-30) | `EMAIL_FIELDS_ENABLED` | `email` | `/docs/email-images`, `/guides/personalized-email-images` |
 | One-app link preview pages and `/tools` (approved for production on 2026-11-27) | none (they use `/api/tools/og-check`) | `previews` | |
 | Merge PDF and Image to PDF, in the browser (approved for production on 2026-11-27) | none (nothing reaches the Worker) | `localpdf` | |
 | The four docs pages above (bulk, PDF toolkit, link cards, email images) while their tool is off, with a notice (approved for production on 2026-11-27; `/docs/link-cards` loses it with deploy 1 of the rollout, the other three with deploy 2) | none | `apidocs` | |
@@ -1165,8 +1193,8 @@ it if it is wrong.
 ## Changelog
 
 - **2026-11-30: Tool rollout, deploy 2: HTML to PDF, the invoice and certificate generators, the PDF
-  toolkit API, bulk documents and email images in production, with hard caps on free use; prepared,
-  not deployed.** Ahmad's words: "Any use that costs us money must draw on the Whop plans or credits
+  toolkit API, bulk documents and email images in production, with hard caps on free use; deployed
+  2026-11-30.** Ahmad's words: "Any use that costs us money must draw on the Whop plans or credits
   (Starter, Pro, top-up). Give free users only a small free allowance with a hard daily cap." Then:
   "Deploy 2 caps: approved. 10 free PDFs a day per network plus a 20-minute daily free browser cap,
   failed renders on paid accounts 20 and 40. Free plan images keep paying for PDFs, so draft 11 is not
@@ -1226,9 +1254,10 @@ it if it is wrong.
     shows 30 November 2026 on both and 29 November on the refund policy, which is unchanged;
     `legalUpdated` stays 2026-11-25.
   - **Turnstile, prepared, not switched on:** production has no `TURNSTILE_SITE_KEY` and no
-    `TURNSTILE_SECRET_KEY`. Checked in the code: with neither (deploy 2 as prepared) nobody is asked;
-    with only the site key deployed nothing changes for visitors (the Worker asks only when the secret
-    is set, and the AI pages that read the key are off); with both, the checker and the preview pages
+    `TURNSTILE_SECRET_KEY`, and deploy 2 went out without them. Checked in the code: with neither
+    (deploy 2 as deployed) nobody is asked; with only the site key deployed nothing changes for
+    visitors (the Worker asks only when the secret is set, and the AI pages that read the key are
+    off); with both, the checker and the preview pages
     ask from the 6th check in an hour and the free PDF tools and the Bulk preview from the 3rd PDF. The
     one-line change and its order are in "Turnstile" and GO-LIVE-PAID.md step 2.
   - **Checked against production before the deploy:** the `{{open}}` pre-check of GO-LIVE.md 11c ran
@@ -1248,7 +1277,7 @@ it if it is wrong.
     stays counted in both, Turnstile's give-back leaves the day alone, and the day's row expires at
     00:00 UTC. Checked before the commit:
     typecheck, `npm test` (Workers 2918 passed, 1 skipped; Node 926 passed), smoke (114 checks) and
-    `check:golive`. Not deployed yet: the Worker version and the way back are recorded here after the deploy.
+    `check:golive`.
   - **Review fixes (2026-11-30, before the deploy):** a request that the hour's atomic count refuses
     looks at the day again, so when the PDF that took the hour's last place also took the day's, the
     answer is the day's (Retry-After to 00:00 UTC) instead of the hour's; the counts do not change. New
@@ -1263,7 +1292,18 @@ it if it is wrong.
     a few you may be asked to confirm you are a person" (true once the Turnstile secret is set), and
     top-up holders on the Free plan under the brake (above, "Free use, capped"), for Ahmad to decide.
     Checked: typecheck, `npm test` (Workers 2920 passed, 1 skipped; Node 926 passed), smoke (114
-    checks) and `check:golive`. Still not deployed.
+    checks) and `check:golive`.
+  - **Deployed:** `npm run deploy:production` at 10:19:54 UTC from commit `d509abd`, Worker version
+    `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`; staging `cb70e5d1-085a-4918-9451-842d82dcacf5`. Before the
+    deploy: typecheck, `npm test` (Workers 101 files, 2920 passed, 1 skipped; Node 43 files, 926
+    passed), smoke (114 checks) and `check:golive`; production's D1 has migrations `0001`-`0008`
+    applied, and only `0009_ai.sql` is pending (deploy 3; not applied). On staging
+    `check:deploy --checkout closed` passed and a free HTML to PDF answered a 1-page PDF; after the
+    production deploy `npm run check:deploy -- https://linktocard.com --checkout open` passed and the
+    live checks in "Status" held. Not checked, as each needs an API key of Ahmad's account: a PDF
+    through `POST /v1/pdf`, a real batch, a toolkit merge and an email-image URL with `open`. Left for
+    Ahmad, as before: top-up holders on the Free plan under the free brake, and timeouts that engage
+    it ("Free use, capped"). The way back is `a94fefcc-4dd2-4277-9b65-0ac75675277f` (deploy 1).
 
 - **2026-11-30: Tool rollout, deploy 1: cards from links, chart images and the Zapier, Make and n8n
   docs page in production; deployed 2026-11-30** (Ahmad's words: "Approved: turn on all 12 staging
