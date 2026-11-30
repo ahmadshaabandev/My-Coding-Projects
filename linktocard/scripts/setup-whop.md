@@ -303,10 +303,11 @@ live events to staging: delete it in the live business once staging uses the san
   also refund on its own (fraud, a payment error, a dispute alert), so a refund can arrive without you.
 - **Alerts.** A payment or membership of one of the three plans that the Worker ignored or could not
   process (a `webhook_events` result that starts `ignored:` or `error:`, apart from the ones that
-  normal flows produce, such as `ignored:stale`: README.md "Billing provider switch") emails
-  `SUPPORT_EMAIL`, once per event and at most 20 a UTC day. It names the event, the reason, the Whop
-  payment, membership and user ids, the account and the buyer's email where known, and never card or
-  billing details. Find the payment or membership in the Whop dashboard by those ids, then grant what
+  normal flows produce, such as `ignored:topup_membership` or the late `ignored:stale` event of a
+  membership the account holds: README.md "Billing provider switch") emails `SUPPORT_EMAIL`, once per
+  event and at most 20 a UTC day. It names the event, the reason, the Whop payment, membership and
+  user ids, the account, and the buyer's email from the event or else the account's email (the payer
+  may be someone else), and never card or billing details. Find the payment or membership in the Whop dashboard by those ids, then grant what
   was bought by hand or refund it; an `error:` is retried by Whop, so look at its row first (the email
   gives the query). Refunds and disputes send no alert, and neither do Whop's test events (section 4):
   their plan ids are placeholders.

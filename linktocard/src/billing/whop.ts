@@ -917,7 +917,10 @@ async function applyMembership(env: Env, db: D1Database, event: WhopEvent, now: 
   const fields = readMembership(env, event.data, event.timestamp);
   if ('result' in fields) return fields;
   const resolved = await resolveUser(env, db, event.data, fields.membershipId, fields.variantId);
-  if (!resolved) return { result: 'ignored:no_user' };
+  // By design when the membership has ended: the end of a membership no account holds (an account deleted
+  // after its period-end cancel, GO-LIVE.md section 8) can neither charge nor be served. One still in force
+  // or renewing that reaches no account is a buyer charged and not served: alert.
+  if (!resolved) return ENDED_STATUSES.includes(fields.status) ? { result: 'ignored:no_user', expected: true } : { result: 'ignored:no_user' };
   return applyMembershipTo(env, db, event.data, fields, resolved, now);
 }
 
@@ -956,11 +959,22 @@ async function applyMembershipTo(env: Env, db: D1Database, data: Json, fields: M
   const expected = (reason: string): ApplyResult => ({ ...ignored(reason), expected: true });
   // The period-end flag of this membership itself: one that ends with its period renews no more.
   const endsWithPeriod = data.cancel_at_period_end === true || status === 'canceling';
+  /**
+   * ignored:stale against the account as it is (`current`). By design (not alerted) when a normal flow
+   * explains it: an older event of the membership the account holds, of a membership that has ended or
+   * ends with its period, or of any membership while another plan is in force (the late events of the
+   * Starter an upgrade replaced). Otherwise a renewing membership the account does not hold was not
+   * applied while nothing is in force, for example a Starter bought after Pro's cancel took effect whose
+   * events are older than Pro's end, applied first: alert.
+   */
+  const stale = (current: BillingUser): ApplyResult =>
+    current.paddle_subscription_id === membershipId || !ENTITLED_STATUSES.includes(status) || endsWithPeriod || subscriptionInForce(current, now)
+      ? expected('stale')
+      : ignored('stale');
 
   // Whop does not deliver in order. As for Paddle the guard spans memberships: a late
   // "active" event of a membership the account has since replaced must not bring it back.
-  // By design: an older event delivered late, or one of a membership the account has since left.
-  if (user.subscription_event_at !== null && orderTime < user.subscription_event_at) return expected('stale');
+  if (user.subscription_event_at !== null && orderTime < user.subscription_event_at) return stale(user);
 
   const isCurrent = user.paddle_subscription_id === membershipId;
   // The older status `canceling` (an active membership set to end with its period) is stored as
@@ -1008,8 +1022,12 @@ async function applyMembershipTo(env: Env, db: D1Database, data: Json, fields: M
     period.start !== null && period.end !== null ? { start: period.start, end: period.end } : null,
     cancelAt,
   );
-  // By design: a newer event of this account was applied between the read above and this write.
-  if (!granted) return expected('stale');
+  // A newer event of this account was applied between the read above and this write: judged against
+  // the account as that write left it (by design when it was this membership's, or another plan is now in force).
+  if (!granted) {
+    const current = await findUser(db, [['id', user.id]]);
+    return current ? stale(current) : expected('stale');
+  }
   return replaced === null ? ok() : ok(await cancelReplacedMembership(env, db, user.id, replaced, now));
 }
 
@@ -1249,7 +1267,10 @@ export async function runWhopPendingCancels(env: Env, now: number): Promise<Whop
  * Rate limit, in tool_usage (no migration): one claim per event id, kept longer than Whop retries
  * (so a retried error: alerts once), and at most WHOP_ALERTS_PER_DAY emails per UTC day per environment
  * (each environment has its own database); the email that reaches the cap says that later ones are
- * suppressed. A send that fails releases the event's claim and gives back its slot of the day.
+ * suppressed. A send that fails in transit is tried once more with the same Idempotency-Key. When it
+ * still fails, or anything fails between the claim and the send, the event's claim and its slot of the
+ * day are given back together, so Whop's next retry of an error: can alert; an ignored: is not retried
+ * by Whop, so that alert is only logged.
  *
  * The email is an allowlist of fields, never the payload: no card or billing details, address, phone,
  * IP, metadata signature or header, and every secret of the Worker is cut out of what it says.
@@ -1261,6 +1282,16 @@ const ALERT_EVENT_TYPES: readonly string[] = [PAYMENT_SUCCEEDED, PAYMENT_FAILED,
 export const WHOP_ALERTS_PER_DAY = 20;
 /** How long the claim of an event id is kept: longer than Whop retries a delivery (about 3 days). */
 export const WHOP_ALERT_CLAIM_MS = 5 * DAY_MS;
+/**
+ * The pause before the one more try of a send that failed in transit. Worst case 10 s + 2 s + 10 s
+ * (sendEmail's timeout) and a few statements: inside the 30 s that waitUntil allows after the answer.
+ * An object, so the tests can shorten it.
+ */
+export const whopAlertRetry = { delayMs: 2_000 };
+
+/** sendEmail's errors worth that one more try: a network failure or timeout, a 429 or a 5xx. Never not_configured, a validation error or a quota. */
+const TRANSIENT_SEND_ERRORS: readonly string[] = ['network_error', 'rate_limit_exceeded', 'application_error', 'internal_server_error', 'concurrent_idempotent_requests'];
+const transientSendError = (error: string): boolean => TRANSIENT_SEND_ERRORS.includes(error) || /^http_(429|5\d\d)$/.test(error);
 
 export interface WhopAlertInput {
   /** The delivery's webhook-id (the event id the route records). */
@@ -1294,8 +1325,16 @@ export interface WhopAlertDetails {
   paymentId: string | null;
   membershipId: string | null;
   whopUserId: string | null;
-  account: { id: string; via: 'webhook' | 'metadata' } | null;
-  buyerEmail: { address: string; source: 'payload' | 'account' | 'metadata' } | null;
+  /** `exists`: false when only our metadata names the account and no such account is here (deleted?); null when not known. */
+  account: { id: string; via: 'webhook' | 'metadata'; exists: boolean | null } | null;
+  /** Whop's customer email in the event: the buyer's. */
+  buyerEmail: string | null;
+  /**
+   * When the event names no buyer: the account's email now (the payer may be someone else), or, when the
+   * account is not here, the ltc_email of our checkout metadata (which its signature does not cover).
+   */
+  accountEmail: { address: string; source: 'account' | 'metadata' } | null;
+  /** When the event first arrived (webhook_events.received_at), so the email of every retry is the same. */
   receivedAt: number;
   /** This email took the day's last slot. */
   capReached: boolean;
@@ -1317,13 +1356,28 @@ function secretValues(env: Env): string[] {
 
 const ALERT_REASONS: Record<string, string> = {
   'ignored:no_user':
-    'No account here matches it: no valid checkout metadata of ours, no account holding its membership or Whop user, and (in production, for an event without our metadata) no account with the buyer\'s email.',
+    'No account here matches it: no checkout metadata of ours naming an account that is still here, no account holding its membership or Whop user, and (in production, for an event without our metadata) no account with the buyer\'s email.',
   'ignored:other_subscription':
     'The account has another plan in force, and this membership was not bought to replace it (a second membership of the same plan, or a lower plan while a higher one runs), so it was not applied. Refund it and cancel the membership in Whop, or apply it by hand.',
+  'ignored:stale':
+    "An older event of a renewing membership the account does not hold, while the account has nothing in force: the account's last applied event is newer (often the end of its previous plan, delivered or stamped later), so this plan was not applied. Apply it by hand, or refund it.",
   'ignored:unknown_status': 'The membership has a status the Worker does not act on (it acts on active, trialing, past_due, canceled and expired, and the older canceling).',
   'ignored:malformed': "The event lacks a field the Worker needs (a membership's id, status or time, or a top-up payment's id).",
   'ignored:other_account': 'The event names another Whop business than WHOP_COMPANY_ID.',
 };
+
+const ACCOUNT_EMAIL_SOURCES: Record<NonNullable<WhopAlertDetails['accountEmail']>['source'], string> = {
+  account: "the account's email now; the payer may be someone else",
+  metadata: "ltc_email of our checkout metadata, which its signature does not cover: the account's email when the checkout was created, unless it was changed",
+};
+
+function accountLine(account: WhopAlertDetails['account']): string {
+  if (!account) return 'Account: none found';
+  if (account.via === 'webhook') return `Account: ${account.id} (found by the webhook)`;
+  return account.exists === false
+    ? `Account: ${account.id} (named by our signed checkout metadata; no such account here now, it may have been deleted)`
+    : `Account: ${account.id} (named by our signed checkout metadata)`;
+}
 
 const SUBJECT_PREFIX = 'Link To Card';
 
@@ -1352,12 +1406,9 @@ export function whopAlertEmail(details: WhopAlertDetails, env: Env): EmailConten
     ...(details.paymentId ? [`Whop payment: ${details.paymentId}`] : []),
     ...(details.membershipId ? [`Whop membership: ${details.membershipId}`] : []),
     ...(details.whopUserId ? [`Whop user: ${details.whopUserId}`] : []),
-    details.account
-      ? `Account: ${details.account.id} (${details.account.via === 'webhook' ? 'found by the webhook' : 'named by our signed checkout metadata'})`
-      : 'Account: none found',
-    details.buyerEmail
-      ? `Buyer email: ${details.buyerEmail.address} (${{ payload: "Whop's customer email in the event", account: "the account's email", metadata: "ltc_email of our signed checkout metadata: the account's email when the checkout started" }[details.buyerEmail.source]})`
-      : 'Buyer email: not in the event',
+    accountLine(details.account),
+    details.buyerEmail ? `Buyer email: ${details.buyerEmail} (Whop's customer email in the event)` : 'Buyer email: not in the event',
+    ...(details.accountEmail ? [`Account email: ${details.accountEmail.address} (${ACCOUNT_EMAIL_SOURCES[details.accountEmail.source]})`] : []),
     `Received: ${new Date(details.receivedAt).toISOString()} (UTC)`,
   ];
   const rowQuery = /^[A-Za-z0-9_-]+$/.test(eventId)
@@ -1384,26 +1435,36 @@ export function whopAlertEmail(details: WhopAlertDetails, env: Env): EmailConten
   };
 }
 
-/** The email's fields from the event, the handler's account and our own records; never the raw payload. */
-async function alertDetails(env: Env, input: WhopAlertInput, item: WhopItem, now: number, capReached: boolean): Promise<WhopAlertDetails> {
+/**
+ * The email's fields from the event, the handler's account and our own records; never the raw payload.
+ * Its reads are best effort: an alert still goes out when the database fails them (an error: result is
+ * often the database failing), without what they would have added.
+ */
+async function alertDetails(env: Env, input: WhopAlertInput, item: WhopItem, now: number): Promise<Omit<WhopAlertDetails, 'capReached'>> {
   const { data, type } = input.event;
   const planId = readWhopVariantId(data) ?? '';
   const payment = type === PAYMENT_SUCCEEDED || type === PAYMENT_FAILED;
+  const read = async <T>(sql: string, ...params: unknown[]): Promise<T | null | undefined> => {
+    try {
+      return await first<T>(env.DB, sql, ...params);
+    } catch {
+      return undefined;
+    }
+  };
   const metadata = await verifiedCheckoutMetadata(env, data.metadata, planId);
-  const accountId = alertId(input.userId) ?? alertId(metadata?.userId);
-  const account = accountId ? { id: accountId, via: alertId(input.userId) ? ('webhook' as const) : ('metadata' as const) } : null;
-  let buyerEmail: WhopAlertDetails['buyerEmail'] = null;
-  const fromPayload = normalizeEmail(buyerEmailOf(data));
-  if (fromPayload) buyerEmail = { address: fromPayload, source: 'payload' };
-  if (!buyerEmail && account) {
-    const row = await first<{ email: string }>(env.DB, 'SELECT email FROM users WHERE id = ?1', account.id);
-    const address = normalizeEmail(row?.email);
-    if (address) buyerEmail = { address, source: 'account' };
+  const byWebhook = alertId(input.userId);
+  const accountId = byWebhook ?? alertId(metadata?.userId);
+  const buyerEmail = normalizeEmail(buyerEmailOf(data));
+  // The account's row: its email when the event names no buyer, and whether an account named only by our metadata is here.
+  const row = accountId && (!buyerEmail || !byWebhook) ? await read<{ email: string }>('SELECT email FROM users WHERE id = ?1', accountId) : undefined;
+  let accountEmail: WhopAlertDetails['accountEmail'] = null;
+  if (!buyerEmail) {
+    const fromAccount = normalizeEmail(row?.email);
+    const fromMetadata = metadata ? normalizeEmail(asRecord(data.metadata)?.ltc_email) : null;
+    if (fromAccount) accountEmail = { address: fromAccount, source: 'account' };
+    else if (fromMetadata) accountEmail = { address: fromMetadata, source: 'metadata' };
   }
-  if (!buyerEmail && metadata) {
-    const address = normalizeEmail(asRecord(data.metadata)?.ltc_email);
-    if (address) buyerEmail = { address, source: 'metadata' };
-  }
+  const received = (await read<{ received_at: number }>('SELECT received_at FROM webhook_events WHERE event_id = ?1', input.eventId))?.received_at;
   return {
     environment: env.ENVIRONMENT || 'unknown',
     eventId: input.eventId.slice(0, 255),
@@ -1414,10 +1475,10 @@ async function alertDetails(env: Env, input: WhopAlertInput, item: WhopItem, now
     paymentId: payment ? alertId(data.id) : null,
     membershipId: alertId(payment ? paymentMembershipIdOf(data) : data.id),
     whopUserId: alertId(whopUserIdOf(data)),
-    account,
+    account: accountId ? { id: accountId, via: byWebhook ? 'webhook' : 'metadata', exists: byWebhook ? true : row === undefined ? null : row !== null } : null,
     buyerEmail,
-    receivedAt: now,
-    capReached,
+    accountEmail,
+    receivedAt: typeof received === 'number' ? received : now,
   };
 }
 
@@ -1427,40 +1488,71 @@ const ALERT_SLOT_SQL = `INSERT INTO tool_usage (bucket, count, expires_at) SELEC
   RETURNING count`;
 
 /**
+ * Gives back an alert's slot of the day (`today`, when it took one) and its event claim, in one
+ * transaction: never one without the other. Tried twice; never throws.
+ */
+async function releaseAlert(db: D1Database, claim: string, today: string | null, label: string): Promise<void> {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const statements = [db.prepare('DELETE FROM tool_usage WHERE bucket = ?1').bind(claim)];
+      if (today !== null) statements.unshift(db.prepare('UPDATE tool_usage SET count = MAX(0, count - 1) WHERE bucket = ?1').bind(today));
+      await db.batch(statements);
+      return;
+    } catch (error) {
+      if (attempt === 2) console.error(`${label}: its claim could not be released, so no retry of it alerts for 5 days: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+}
+
+/**
  * Emails the owner about one delivery's result when an alert is due (whopAlertItem), under the rate
- * limit above. Called by the route after the result is recorded, in waitUntil; whatever it throws is
- * the caller's to log. Logs name the event id, never an email address.
+ * limit above. Called by the route after the result is recorded, in waitUntil. Once the event is claimed
+ * it never throws: a failure after the claim gives it back (releaseAlert). Logs name the event id, never
+ * an email address.
  */
 export async function alertWhopOutcome(env: Env, input: WhopAlertInput, now: number): Promise<WhopAlertOutcome> {
   const item = whopAlertItem(env, input);
   if (!item) return 'not_due';
   const kind = input.result.startsWith('error:') ? 'error:' : input.result;
+  const label = `whop alert for ${input.eventId} (${input.event.type}, ${kind})`;
   const to = env.SUPPORT_EMAIL?.trim() ?? '';
   if (!to) {
-    console.error(`whop alert for ${input.eventId} (${input.event.type}, ${kind}) not sent: SUPPORT_EMAIL is not set`);
+    console.error(`${label} not sent: SUPPORT_EMAIL is not set`);
     return 'no_recipient';
   }
+  // Everything that reads is done before the claim: between the claim and the send only the day's slot is written.
+  const details = await alertDetails(env, input, item, now);
+  const idempotencyKey = await alertIdempotencyKey(details.environment, input.eventId);
   const claim = `whop-alert:event:${input.eventId}`;
   if ((await run(env.DB, 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, 1, ?2) ON CONFLICT (bucket) DO NOTHING', claim, now + WHOP_ALERT_CLAIM_MS)) !== 1) return 'duplicate';
 
   const day = Math.floor(now / DAY_MS);
   const today = `whop-alert:day:${day}`;
-  const slot = (await first<{ count: number }>(env.DB, ALERT_SLOT_SQL, today, (day + 2) * DAY_MS, WHOP_ALERTS_PER_DAY))?.count ?? null;
-  if (slot === null) {
-    // Released: an error: event retried on a later day may still alert then.
-    await run(env.DB, 'DELETE FROM tool_usage WHERE bucket = ?1', claim);
-    console.warn(`whop alert for ${input.eventId} (${input.event.type}, ${kind}) suppressed: ${WHOP_ALERTS_PER_DAY} alerts were sent today (UTC)`);
-    return 'capped';
+  // Null until the slot is known to be taken: a failed upsert gives back the claim only.
+  let slot: number | null = null;
+  try {
+    slot = (await first<{ count: number }>(env.DB, ALERT_SLOT_SQL, today, (day + 2) * DAY_MS, WHOP_ALERTS_PER_DAY))?.count ?? null;
+    if (slot === null) {
+      // Released: an error: event retried on a later day may still alert then.
+      console.warn(`${label} suppressed: ${WHOP_ALERTS_PER_DAY} alerts were sent today (UTC)`);
+      await releaseAlert(env.DB, claim, null, label);
+      return 'capped';
+    }
+    // Built once: a second try carries the same body under the same key, so Resend sends it at most once.
+    const message = { to, ...whopAlertEmail({ ...details, capReached: slot >= WHOP_ALERTS_PER_DAY }, env), idempotencyKey };
+    let sent = await sendEmail(env, message);
+    if (!sent.ok && transientSendError(sent.error)) {
+      console.warn(`${label}: the send failed (${sent.error}), trying once more`);
+      await new Promise((resolve) => setTimeout(resolve, whopAlertRetry.delayMs));
+      sent = await sendEmail(env, message);
+    }
+    if (sent.ok) return 'sent';
+    console.error(`${label} not sent: ${sent.error}`);
+  } catch (error) {
+    console.error(`${label} failed: ${error instanceof Error ? error.message : String(error)}`);
   }
-  const details = await alertDetails(env, input, item, now, slot >= WHOP_ALERTS_PER_DAY);
-  const sent = await sendEmail(env, { to, ...whopAlertEmail(details, env), idempotencyKey: await alertIdempotencyKey(details.environment, input.eventId) });
-  if (!sent.ok) {
-    console.error(`whop alert for ${input.eventId} (${input.event.type}, ${kind}) not sent: ${sent.error}`);
-    await run(env.DB, 'DELETE FROM tool_usage WHERE bucket = ?1', claim);
-    await run(env.DB, 'UPDATE tool_usage SET count = MAX(0, count - 1) WHERE bucket = ?1', today);
-    return 'failed';
-  }
-  return 'sent';
+  await releaseAlert(env.DB, claim, slot === null ? null : today, label);
+  return 'failed';
 }
 
 /** Resend's key for one environment and event: the event id as is, or its SHA-256 when the key would pass Resend's 256 characters. */

@@ -12,9 +12,10 @@
 import { createExecutionContext, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { WHOP_ALERTS_PER_DAY, WHOP_ALERT_CLAIM_MS, signWhopCheckoutMetadata, type WhopCheckoutMetadata, type WhopItem } from '../src/billing/whop';
+import { WHOP_ALERTS_PER_DAY, WHOP_ALERT_CLAIM_MS, signWhopCheckoutMetadata, whopAlertRetry, type WhopCheckoutMetadata, type WhopItem } from '../src/billing/whop';
 import { DAY_MS } from '../src/config';
 import { first, getUserById, run } from '../src/db/client';
+import { runCleanup } from '../src/lib/cleanup';
 import { whopWebhookRouter } from '../src/routes/webhooks/whop';
 import type { Env, UserRow } from '../src/types';
 import { call, requestUrl, whopHeaders } from './app-helpers';
@@ -89,8 +90,11 @@ interface Apis {
 
 let apis: Apis;
 let day = 0;
+/** The pause before the one more try of a send, as the Worker has it; the tests make it 0. */
+const RETRY_DELAY_MS = whopAlertRetry.delayMs;
 
 beforeEach(() => {
+  whopAlertRetry.delayMs = 0;
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(BASE + ++day * DAY_MS);
   apis = { emails: [], whop: [], resend: () => Response.json({ id: 'em_alert' }), membership: (id) => Response.json({ id }, { status: 404 }) };
@@ -116,6 +120,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  whopAlertRetry.delayMs = RETRY_DELAY_MS;
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
@@ -168,16 +173,24 @@ const SENTINEL = {
   ip: 'SENTINEL-ip-address',
   userAgent: 'SENTINEL-user-agent',
   name: 'SENTINEL-buyer-name',
+  clientSecret: 'SENTINEL-client-secret',
+  shipping: 'SENTINEL-shipping-address-line1',
+  recoveryUrl: 'https://whop.com/SENTINEL-recovery-url',
+  manageUrl: 'https://whop.com/SENTINEL-manage-url',
+  licenseKey: 'SENTINEL-license-key',
 };
 
-/** The details a payment carries that no alert may repeat: card, billing address, phone, IP. */
+/** The details a payment carries that no alert may repeat: card, billing and shipping address, phone, IP, client secret, recovery link. */
 function withPaymentSentinels(data: Record<string, unknown>): void {
   const instrument = (data.payment_instrument ?? {}) as Record<string, unknown>;
   instrument.card = { brand: SENTINEL.brand, last4: SENTINEL.last4, exp_month: SENTINEL.expMonth, exp_year: SENTINEL.expYear, issuer_identification_number: SENTINEL.bin };
   instrument.display_name = SENTINEL.display;
   data.payment_instrument = instrument;
   data.billing_address = { line1: SENTINEL.address, city: SENTINEL.city, postal_code: 'SENTINEL-postal-code', country: 'SENTINEL-country' };
+  data.shipping_address = { line1: SENTINEL.shipping, city: SENTINEL.city };
   data.customer_phone = SENTINEL.phone;
+  data.client_secret = SENTINEL.clientSecret;
+  data.recovery_url = SENTINEL.recoveryUrl;
   data.ip_address = SENTINEL.ip;
   data.user_agent = SENTINEL.userAgent;
   const user = data.user as Record<string, unknown> | null | undefined;
@@ -256,6 +269,8 @@ function membershipEvent(account: Account, changes: MembershipChanges = {}): Who
     current_period_start: iso(start),
     current_period_end: iso(changes.periodEnd ?? start + 30 * DAY_MS),
     phone_number: SENTINEL.phone,
+    manage_url: SENTINEL.manageUrl,
+    license_key: SENTINEL.licenseKey,
     ...(changes.metadata ? { metadata: changes.metadata } : {}),
   });
   return event;
@@ -339,6 +354,62 @@ function failingEnv(fragment: string, message = 'D1 is unavailable', bindings: E
 const FAILING_RECORD = 'UPDATE webhook_events SET processed_at';
 const ERROR_BODY = { error: { code: 'internal_error', message: 'The event could not be processed. Whop will retry it.' } };
 
+/** `bindings` whose database fails the first `times` statements containing `fragment`, then lets them through. */
+function flakyEnv(fragment: string, times: number, bindings: Env = WHOP): Env {
+  const inner = bindings.DB;
+  let left = times;
+  const broken = {
+    prepare(sql: string): D1PreparedStatement {
+      if (sql.includes(fragment) && left > 0) {
+        left--;
+        throw new Error('D1 is unavailable');
+      }
+      return inner.prepare(sql);
+    },
+    batch: (statements: D1PreparedStatement[]) => inner.batch(statements),
+  };
+  return { ...bindings, DB: broken as unknown as D1Database };
+}
+
+/**
+ * `bindings` whose database runs `concurrently` (another delivery's write) once, just before the first
+ * statement containing `fragment` executes: the write lands between the handler's read and its own write.
+ */
+function racingEnv(fragment: string, concurrently: () => Promise<unknown>, bindings: Env = WHOP): Env {
+  const inner = bindings.DB;
+  let pending = true;
+  const race = async (): Promise<void> => {
+    if (!pending) return;
+    pending = false;
+    await concurrently();
+  };
+  const real = new WeakMap<object, D1PreparedStatement>();
+  const wrap = (statement: D1PreparedStatement): D1PreparedStatement => {
+    const wrapper = {
+      bind: (...values: unknown[]) => wrap(statement.bind(...values)),
+      run: async () => (await race(), statement.run()),
+      all: async () => (await race(), statement.all()),
+      first: async () => (await race(), statement.first()),
+    };
+    real.set(wrapper, statement);
+    return wrapper as unknown as D1PreparedStatement;
+  };
+  const racing = {
+    prepare: (sql: string): D1PreparedStatement => (sql.includes(fragment) ? wrap(inner.prepare(sql)) : inner.prepare(sql)),
+    batch: async (statements: D1PreparedStatement[]) => {
+      if (statements.some((statement) => real.has(statement))) await race();
+      return inner.batch(statements.map((statement) => real.get(statement) ?? statement));
+    },
+  };
+  return { ...bindings, DB: racing as unknown as D1Database };
+}
+/** grantPlan's UPDATE (src/billing/entitlements.ts) and revokePlan's. */
+const GRANT = 'subscription_event_at <= ?9)';
+const REVOKE = 'AND (paddle_subscription_id IS NULL OR paddle_subscription_id = ?2)';
+/** The alert's day-slot upsert and the release of its claim (src/billing/whop.ts "Alerts"). */
+const ALERT_SLOT = 'SELECT ?1, 1, ?2 WHERE 1 <= ?3';
+const ALERT_RELEASE = 'DELETE FROM tool_usage WHERE bucket = ?1';
+
 const claimOf = (eventId: string): Promise<{ count: number; expires_at: number } | null> =>
   first<{ count: number; expires_at: number }>(db, 'SELECT count, expires_at FROM tool_usage WHERE bucket = ?1', `whop-alert:event:${eventId}`);
 const alertsToday = async (): Promise<number> =>
@@ -350,6 +421,23 @@ async function starterAccount(): Promise<{ account: Account; metadata: WhopCheck
   const metadata = await metadataFor(account, 'starter');
   await expectResult(membershipEvent(account, { fixture: membershipActivated, metadata }), 'ok');
   return { account, metadata };
+}
+
+/**
+ * A Pro membership set to end with its period, whose cancel has taken effect (cancel_at 10 minutes ago)
+ * while Whop's end of it has not arrived yet: the dashboard sells this account a Starter now
+ * (README.md "Billing provider switch": a downgrade is "cancel Pro, then buy Starter when it ends").
+ */
+async function proJustEnded(): Promise<{ account: Account; pro: string; proMetadata: WhopCheckoutMetadata }> {
+  const account = await makeAccount();
+  const pro = nextId('mem');
+  const proMetadata = await metadataFor(account, 'pro');
+  const ended = now() - 10 * MINUTE;
+  await expectResult(
+    membershipEvent(account, { item: 'pro', membershipId: pro, metadata: proMetadata, cancelAtPeriodEnd: true, at: now() - 20 * MINUTE, periodStart: ended - 30 * DAY_MS, periodEnd: ended }),
+    'ok',
+  );
+  return { account, pro, proMetadata };
 }
 
 /** A payment.failed nobody here can be matched to: the cheapest harmful outcome. */
@@ -442,7 +530,9 @@ describe('a payment or membership of our plans that was not applied emails SUPPO
     const email = onlyEmail();
     expect(email.subject).toBe('Link To Card (test): Whop membership.updated for the Starter plan ended ignored:other_subscription');
     expect(email.text).toContain(`Account: ${account.userId} (found by the webhook)`);
-    expect(email.text).toContain(`Buyer email: ${account.email} (the account's email)`);
+    // A 2026-11-25 membership names no buyer: the account's email is said to be the account's, not the payer's.
+    expect(email.text).toContain('Buyer email: not in the event');
+    expect(email.text).toContain(`Account email: ${account.email} (the account's email now; the payer may be someone else)`);
     expect(email.text).toContain('Refund it and cancel the membership in Whop, or apply it by hand.');
     expect((await userRow(account.userId)).paddle_subscription_id).toBe(account.membershipId);
   });
@@ -459,14 +549,19 @@ describe('a payment or membership of our plans that was not applied emails SUPPO
     expect(email.text).toContain(`Buyer email: ${account.email} (Whop's customer email in the event)`);
   });
 
-  it('the membership of a deleted account still renewing (ignored:no_user): the account and email of our signed metadata', async () => {
+  it('the membership of a deleted account still renewing (ignored:no_user): the account our signed metadata names, and the unsigned ltc_email', async () => {
     const account = await makeAccount();
     const metadata = await metadataFor(account, 'starter');
     await run(db, 'DELETE FROM users WHERE id = ?1', account.userId);
     await expectResult(membershipEvent(account, { metadata }), 'ignored:no_user');
     const email = onlyEmail();
-    expect(email.text).toContain(`Account: ${account.userId} (named by our signed checkout metadata)`);
-    expect(email.text).toContain(`Buyer email: ${account.email} (ltc_email of our signed checkout metadata: the account's email when the checkout started)`);
+    expect(email.text).toContain(`Account: ${account.userId} (named by our signed checkout metadata; no such account here now, it may have been deleted)`);
+    expect(email.text).toContain('No account here matches it: no checkout metadata of ours naming an account that is still here,');
+    expect(email.text).toContain('Buyer email: not in the event');
+    // ltc_sig does not cover ltc_email: the email says so.
+    expect(email.text).toContain(
+      `Account email: ${account.email} (ltc_email of our checkout metadata, which its signature does not cover: the account's email when the checkout was created, unless it was changed)`,
+    );
     expect(email.text).not.toContain(metadata.ltc_sig);
   });
 
@@ -512,6 +607,38 @@ describe('a payment or membership of our plans that was not applied emails SUPPO
     expect(email.text).toContain('Whop retries the delivery, about 12 times over about 3 days: a retry may still apply it');
     expect(email.text).toContain('look at its row first, a retry may have applied it');
     expect(email.idempotencyKey).toBe(`whop-alert-test-${event.id}`);
+  });
+
+  it("a Starter bought once Pro's cancel took effect, whose events are older than Pro's end, applied first (ignored:stale)", async () => {
+    const { account, pro, proMetadata } = await proJustEnded();
+    // Whop stamps Pro's end later than the new Starter's events, and it is applied first.
+    await expectResult(membershipEvent(account, { type: 'membership.deactivated', item: 'pro', membershipId: pro, metadata: proMetadata, status: 'expired', cancelAtPeriodEnd: true, at: now() + 5 * MINUTE }), 'ok');
+    const metadata = await metadataFor(account, 'starter');
+    await expectResult(membershipEvent(account, { fixture: membershipActivated, type: 'membership.activated', metadata }), 'ignored:stale');
+    await expectResult(membershipEvent(account, { metadata }), 'ignored:stale');
+    // Its payment, found by our metadata, applies nothing itself.
+    await expectResult(
+      paymentEvent(account, { item: 'starter', membershipId: account.membershipId, metadata, billingReason: 'subscription_create', configurationId: nextId('ch') }),
+      'ok:subscription_payment',
+    );
+    expect((await userRow(account.userId)).plan).toBe('free');
+    expect(apis.emails.map((email) => email.subject)).toEqual([
+      'Link To Card (test): Whop membership.activated for the Starter plan ended ignored:stale',
+      'Link To Card (test): Whop membership.updated for the Starter plan ended ignored:stale',
+    ]);
+    expect(apis.emails[0]?.text).toContain('An older event of a renewing membership the account does not hold, while the account has nothing in force');
+    expect(apis.emails[0]?.text).toContain(`Whop membership: ${account.membershipId}`);
+    expect(apis.emails[0]?.text).toContain(`Account: ${account.userId} (found by the webhook)`);
+  });
+
+  it("the same Starter while Pro's end is applied concurrently: its grant loses the race (ignored:stale)", async () => {
+    const { account, pro } = await proJustEnded();
+    // revokePlan of Pro's end, stamped 5 minutes after the Starter's event, lands between the Starter's read and its grant.
+    const proEnds = (): Promise<number> =>
+      run(db, "UPDATE users SET plan = 'free', paddle_subscription_id = ?1, subscription_status = 'expired', period_start = NULL, period_end = NULL, cancel_at = NULL, subscription_event_at = ?2 WHERE id = ?3", pro, now() + 5 * MINUTE, account.userId);
+    await expectResult(membershipEvent(account, { fixture: membershipActivated, type: 'membership.activated', metadata: await metadataFor(account, 'starter') }), 'ignored:stale', racingEnv(GRANT, proEnds));
+    expect(onlyEmail().subject).toBe('Link To Card (test): Whop membership.activated for the Starter plan ended ignored:stale');
+    expect((await userRow(account.userId)).plan).toBe('free');
   });
 });
 
@@ -599,6 +726,38 @@ describe('the normal flows send no alert', () => {
     expect((await userRow(account.userId)).plan).toBe('free');
   });
 
+  it("an account deleted after its period-end cancel (GO-LIVE.md section 8), then its membership's end (ignored:no_user)", async () => {
+    const { account, metadata } = await starterAccount();
+    // The owner cancels the membership in the Whop dashboard at period end, then marks the account.
+    await expectResult(membershipEvent(account, { metadata, cancelAtPeriodEnd: true, at: now() + MINUTE }), 'ok');
+    expect(
+      await run(db, "UPDATE users SET suspended_at = ?1, suspended_reason = 'deletion requested', deletion_requested_at = ?1 WHERE id = ?2", now(), account.userId),
+    ).toBe(1);
+    await runCleanup(env, now() + DAY_MS);
+    expect(await getUserById(db, account.userId)).toBeNull();
+    // A month later Whop ends the membership: no account holds it, and it can neither charge nor be served.
+    await expectResult(membershipEvent(account, { metadata, status: 'canceled', cancelAtPeriodEnd: true, at: now() + 29 * DAY_MS }), 'ignored:no_user');
+    await expectResult(membershipEvent(account, { type: 'membership.deactivated', metadata, status: 'expired', at: now() + 29 * DAY_MS + MINUTE }), 'ignored:no_user');
+  });
+
+  it('an event that loses the write race to a newer event of the same membership (ignored:stale, grantPlan and revokePlan refused)', async () => {
+    const { account, metadata } = await starterAccount();
+    const newerAt = (at: number) => (): Promise<number> => run(db, 'UPDATE users SET subscription_event_at = ?1 WHERE id = ?2', at, account.userId);
+    await expectResult(membershipEvent(account, { metadata, at: now() + MINUTE }), 'ignored:stale', racingEnv(GRANT, newerAt(now() + 2 * MINUTE)));
+    await expectResult(membershipEvent(account, { metadata, status: 'canceled', at: now() + 3 * MINUTE }), 'ignored:stale', racingEnv(REVOKE, newerAt(now() + 4 * MINUTE)));
+    expect(await userRow(account.userId)).toMatchObject({ plan: 'starter', paddle_subscription_id: account.membershipId });
+  });
+
+  it("a Starter bought once Pro's cancel took effect, with its events newer than Pro's end: applied, nothing to alert", async () => {
+    const { account, pro, proMetadata } = await proJustEnded();
+    await expectResult(membershipEvent(account, { type: 'membership.deactivated', item: 'pro', membershipId: pro, metadata: proMetadata, status: 'expired', cancelAtPeriodEnd: true }), 'ok');
+    const metadata = await metadataFor(account, 'starter');
+    await expectResult(membershipEvent(account, { fixture: membershipActivated, type: 'membership.activated', metadata, at: now() + MINUTE }), 'ok');
+    // Pro's own older events, delivered late, stay ignored: it has ended.
+    await expectResult(membershipEvent(account, { item: 'pro', membershipId: pro, metadata: proMetadata, cancelAtPeriodEnd: true, at: now() - 15 * MINUTE }), 'ignored:stale');
+    expect(await userRow(account.userId)).toMatchObject({ plan: 'starter', paddle_subscription_id: account.membershipId });
+  });
+
   it("Whop's dashboard test events: their placeholder plan is none of ours, whatever they end with", async () => {
     // As Whop sends them to this business (production's at 23:46:25 UTC ended ignored:unknown_plan), and untouched.
     for (const bindings of [WHOP, PRODUCTION]) {
@@ -682,7 +841,8 @@ describe('the rate limit: once per event id, a daily cap, and a failed send give
     expect(log.mock.calls.flat().join(' ')).toContain(`whop alert for ${event.id} (payment.succeeded, error:) not sent:`);
     apis.resend = () => Response.json({ id: 'em_alert' });
     expect(await deliver(event, broken)).toMatchObject({ status: 500, body: ERROR_BODY });
-    expect(apis.emails.map((email) => email.status)).toEqual([500, 0, 0, 200]);
+    // Each failure is a transient one: tried twice, with the same key.
+    expect(apis.emails.map((email) => email.status)).toEqual([500, 500, 0, 0, 0, 0, 200]);
     expect(new Set(apis.emails.map((email) => email.idempotencyKey))).toEqual(new Set([`whop-alert-test-${event.id}`]));
     expect(await alertsToday()).toBe(1);
     // The next retry finds the top-up credited by the first attempt: nothing more is sent.
@@ -698,6 +858,125 @@ describe('the rate limit: once per event id, a daily cap, and a failed send give
     const answers = await Promise.all([deliver(event, broken), deliver(event, broken)]);
     expect(answers.map((answer) => answer.status)).toEqual([500, 500]);
     expect(sent()).toHaveLength(1);
+  });
+
+  it('a send that fails in transit (a 5xx, a 429, the network, a timeout) is tried once more, with the same key and body', async () => {
+    expect(RETRY_DELAY_MS).toBe(2_000);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const transient: Array<() => Response | Promise<Response>> = [
+      () => Response.json({ statusCode: 500, name: 'internal_server_error', message: 'Something went wrong' }, { status: 500 }),
+      () => Response.json({ statusCode: 429, name: 'rate_limit_exceeded', message: 'Too many requests' }, { status: 429 }),
+      () => new Response('Bad gateway', { status: 502 }),
+      () => Promise.reject(new TypeError('Network connection lost.')),
+      () => Promise.reject(new DOMException('The operation timed out.', 'TimeoutError')),
+    ];
+    for (const failure of transient) {
+      apis.emails = [];
+      let calls = 0;
+      apis.resend = () => (++calls === 1 ? failure() : Response.json({ id: 'em_alert' }));
+      // A paid top-up nobody matches: answered 200, so Whop never sends it again.
+      const event = paymentEvent(stranger(), { email: 'buyer@example.org' });
+      await expectResult(event, 'ignored:no_user');
+      const [first, second] = apis.emails;
+      expect(apis.emails).toHaveLength(2);
+      expect(second?.status).toBe(200);
+      expect({ subject: second?.subject, text: second?.text, html: second?.html, key: second?.idempotencyKey }).toEqual({ subject: first?.subject, text: first?.text, html: first?.html, key: first?.idempotencyKey });
+      expect(await claimOf(event.id)).not.toBeNull();
+      expect(warn.mock.calls.flat().join(' ')).toContain(`whop alert for ${event.id} (payment.succeeded, ignored:no_user): the send failed (`);
+    }
+    expect(await alertsToday()).toBe(transient.length);
+  });
+
+  it('when the second try fails too, an ignored: alert gives its claim and slot back and is only logged; a refused send is tried once', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    apis.resend = () => Response.json({ statusCode: 500, name: 'application_error', message: 'Something went wrong' }, { status: 500 });
+    const event = unmatchedFailure();
+    await expectResult(event, 'ignored:no_user');
+    expect(apis.emails.map((email) => email.status)).toEqual([500, 500]);
+    expect(await claimOf(event.id)).toBeNull();
+    expect(await alertsToday()).toBe(0);
+    expect(log.mock.calls.flat().join(' ')).toContain(`whop alert for ${event.id} (payment.failed, ignored:no_user) not sent: application_error`);
+
+    // Resend refused the message itself: another try would be refused too.
+    apis.emails = [];
+    apis.resend = () => Response.json({ statusCode: 422, name: 'validation_error', message: 'Invalid `to` field.' }, { status: 422 });
+    await expectResult(unmatchedFailure(), 'ignored:no_user');
+    expect(apis.emails.map((email) => email.status)).toEqual([422]);
+    // No RESEND_API_KEY: nothing reaches Resend, and nothing is tried again.
+    apis.emails = [];
+    await expectResult(unmatchedFailure(), 'ignored:no_user', { ...WHOP, RESEND_API_KEY: '' });
+    expect(apis.emails).toEqual([]);
+    expect(await alertsToday()).toBe(0);
+  });
+
+  it('a failure between the claim and the send gives the claim back, so the next retry of the error: alerts', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const account = await makeAccount();
+    const event = paymentEvent(account, { metadata: await metadataFor(account, 'topup'), email: null });
+    // The day's slot cannot be taken: nothing is sent, and neither the claim nor a slot is kept.
+    expect(await deliver(event, failingEnv(ALERT_SLOT, 'D1 is unavailable', failingEnv(FAILING_RECORD)))).toMatchObject({ status: 500, body: ERROR_BODY });
+    expect(apis.emails).toEqual([]);
+    expect(await claimOf(event.id)).toBeNull();
+    expect(await alertsToday()).toBe(0);
+    expect(log.mock.calls.flat().join(' ')).toContain(`whop alert for ${event.id} (payment.succeeded, error:) failed: D1 is unavailable`);
+
+    expect(await deliver(event, failingEnv(FAILING_RECORD))).toMatchObject({ status: 500, body: ERROR_BODY });
+    expect(sent()).toHaveLength(1);
+    expect(await claimOf(event.id)).not.toBeNull();
+    expect(await alertsToday()).toBe(1);
+  });
+
+  it("the account's row failing to read does not hold the alert back: it goes out without what that read adds", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const account = await makeAccount();
+    const event = paymentEvent(account, { metadata: await metadataFor(account, 'topup'), email: null });
+    expect(await deliver(event, failingEnv('SELECT email FROM users WHERE id', 'D1 is unavailable', failingEnv(FAILING_RECORD)))).toMatchObject({ status: 500, body: ERROR_BODY });
+    const email = onlyEmail();
+    expect(email.status).toBe(200);
+    expect(email.text).toContain(`Account: ${account.userId} (named by our signed checkout metadata)`);
+    expect(email.text).toContain('Buyer email: not in the event');
+    expect(email.text).toContain(`Account email: ${account.email} (ltc_email of our checkout metadata, which its signature does not cover`);
+    expect(await alertsToday()).toBe(1);
+  });
+
+  it('a release that fails is tried again; the slot and the claim always go back together', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const account = await makeAccount();
+    apis.resend = () => Response.json({ statusCode: 500, name: 'application_error', message: 'Something went wrong' }, { status: 500 });
+    const event = paymentEvent(account, { metadata: await metadataFor(account, 'topup') });
+    expect(await deliver(event, flakyEnv(ALERT_RELEASE, 1, failingEnv(FAILING_RECORD)))).toMatchObject({ status: 500, body: ERROR_BODY });
+    expect(await claimOf(event.id)).toBeNull();
+    expect(await alertsToday()).toBe(0);
+    // Failing twice, the release leaves both: the claim and its slot, never one of them.
+    const other = paymentEvent(account, { metadata: await metadataFor(account, 'topup') });
+    expect(await deliver(other, flakyEnv(ALERT_RELEASE, 2, failingEnv(FAILING_RECORD)))).toMatchObject({ status: 500, body: ERROR_BODY });
+    expect(await claimOf(other.id)).not.toBeNull();
+    expect(await alertsToday()).toBe(1);
+    expect(log.mock.calls.flat().join(' ')).toContain(`whop alert for ${other.id} (payment.succeeded, error:): its claim could not be released, so no retry of it alerts for 5 days`);
+    // The first event's next retry alerts.
+    apis.resend = () => Response.json({ id: 'em_alert' });
+    expect(await deliver(event, failingEnv(FAILING_RECORD))).toMatchObject({ status: 500, body: ERROR_BODY });
+    expect(sent()).toHaveLength(1);
+  });
+
+  it("every retry's email is the same, so Resend can match it to its key: Received is when the event first arrived", async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const account = await makeAccount();
+    const event = paymentEvent(account, { metadata: await metadataFor(account, 'topup') });
+    const firstArrival = iso(now());
+    apis.resend = () => Response.json({ statusCode: 422, name: 'validation_error', message: 'Invalid `to` field.' }, { status: 422 });
+    expect(await deliver(event, failingEnv(FAILING_RECORD))).toMatchObject({ status: 500, body: ERROR_BODY });
+    // Whop's next retry, half an hour later (the same UTC day).
+    vi.setSystemTime(now() + 30 * MINUTE);
+    apis.resend = () => Response.json({ id: 'em_alert' });
+    expect(await deliver(event, failingEnv(FAILING_RECORD))).toMatchObject({ status: 500, body: ERROR_BODY });
+    expect(apis.emails.map((email) => email.status)).toEqual([422, 200]);
+    expect(apis.emails[1]?.text).toBe(apis.emails[0]?.text);
+    expect(apis.emails[1]?.text).toContain(`Received: ${firstArrival} (UTC)`);
   });
 });
 

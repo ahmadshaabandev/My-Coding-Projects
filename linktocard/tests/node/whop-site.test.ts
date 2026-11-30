@@ -103,7 +103,9 @@ const PAYMENT_DETAILS =
   "We never receive your full card number. Whop's payment notifications to us can include some payment details, such as the card type, its last four digits and expiry date, and the billing address you gave Whop; we do not store them. Your payment details are held by Whop and the payment processors it uses.";
 /** Privacy section 4, Resend's row (Whop text since 2026-11-30): the owner's alert on a Whop payment or membership not applied (src/billing/whop.ts "Alerts"). */
 const WHOP_ALERT_SENTENCE =
-  "When a payment or membership that Whop reports to us for a plan or top-up cannot be processed or applied to an account, an alert about it to our support mailbox can also pass through Resend: it names the buyer's email address and account ID where we have them, and Whop's IDs for the payment, membership and buyer, but no card or billing details.";
+  "When a payment or membership that Whop reports to us for a plan or top-up cannot be processed or applied to an account, an alert about it to our support mailbox can also pass through Resend: it names the buyer's or the account's email address and the account ID where we have them, and Whop's IDs for the payment, membership and buyer, but no card or billing details.";
+/** Privacy section 5 (Whop text since 2026-11-30): how long those alerts are kept. */
+const WHOP_ALERT_RETENTION = 'Alerts about a payment or membership we could not apply (in our support mailbox): deleted once the matter is handled.';
 
 /** What Whop is not (spec §0 F11): none of it may be said of Whop anywhere. */
 const UNTRUE_OF_WHOP: readonly RegExp[] = [
@@ -356,6 +358,12 @@ describe('the staging site names Whop, in words that are true of Whop', () => {
       expect(privacy).toContain('Messages sent with the contact form also pass through Resend on their way to our support mailbox.');
       expect(privacy).not.toContain('an alert about it to our support mailbox');
     }
+  });
+
+  it('privacy: section 5 says how long those alerts are kept, only in a build with whop', () => {
+    // Once the account is deleted, an alert in the support mailbox can be the only copy of its billing status.
+    for (const site of [production, staging]) expect(text(mainOf(page(site, 'privacy.html')))).toContain(WHOP_ALERT_RETENTION);
+    for (const site of [paddleProduction, plain]) expect(text(mainOf(page(site, 'privacy.html')))).not.toContain('Alerts about a payment or membership');
   });
 });
 

@@ -341,6 +341,10 @@ npx wrangler d1 execute DB --env production --remote --command "UPDATE users SET
       records, whose verification pages answer 404 from then on. Its rows of PDF browser time stay, without the account id, until they
       age out (`PDF.browserUsageRetentionDays`). An account
       with more than 6,000 stored images takes one more day per 6,000.
+- [ ] With Whop, delete any alert in the support mailbox that names the account's id or email
+      (the privacy policy says an alert is deleted once the matter is handled). The end of its
+      membership (canceled or expired), when Whop reports it later, sends no alert: no account
+      holds it any more.
 - [ ] Confirm the next day that the row is gone, then reply to the customer:
       `npx wrangler d1 execute DB --env production --remote --command "SELECT COUNT(*) FROM users WHERE email = lower(trim('customer@example.com'))"`
 - [ ] Copies already cached at Cloudflare's edge or in browsers expire within 24 hours. Paddle
@@ -354,7 +358,8 @@ npx wrangler d1 execute DB --env production --remote --command "UPDATE users SET
       Resend, Paddle; Whop instead of Paddle in a site build with the `whop` feature). Whoever
       hosts the `support@linktocard.com` mailbox also receives personal data (contact-form
       messages, support email and, with Whop, the alerts on a payment or membership that was not
-      applied, which name the buyer's email). Delete an alert once it is handled. Once you have chosen it, add it to
+      applied, which name the buyer's or the account's email). Delete an alert once it is handled
+      (privacy policy section 5 says so). Once you have chosen it, add it to
       `site/content/privacy.md` and rebuild. If it is Cloudflare Email Routing forwarding to your
       own mailbox, name your mailbox provider too.
 

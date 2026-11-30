@@ -106,7 +106,7 @@ We use <!-- feature:no-webrisk -->three<!-- /feature:no-webrisk --><!-- feature:
 | Company | What it does | What it receives |
 | --- | --- | --- |
 | **Cloudflare** | Hosting, database (D1), object storage (R2) and network; Turnstile, the check that tells people from bots, if a free tool on the website shows it; Web Analytics, the cookieless statistics of this website | Everything stored in or passing through the service: account data, templates, uploaded fonts, rendered images, checker results, and request data such as IP addresses. When Turnstile is shown, the data its widget collects in your browser to tell a person from a bot. |
-| **Resend** | Email delivery | Your email address and the content of the emails we send you, such as sign-in links and usage warnings. Messages sent with the contact form also pass through Resend on their way to our support mailbox.<!-- feature:whop --> When a payment or membership that Whop reports to us for a plan or top-up cannot be processed or applied to an account, an alert about it to our support mailbox can also pass through Resend: it names the buyer's email address and account ID where we have them, and Whop's IDs for the payment, membership and buyer, but no card or billing details.<!-- /feature:whop --> |
+| **Resend** | Email delivery | Your email address and the content of the emails we send you, such as sign-in links and usage warnings. Messages sent with the contact form also pass through Resend on their way to our support mailbox.<!-- feature:whop --> When a payment or membership that Whop reports to us for a plan or top-up cannot be processed or applied to an account, an alert about it to our support mailbox can also pass through Resend: it names the buyer's or the account's email address and the account ID where we have them, and Whop's IDs for the payment, membership and buyer, but no card or billing details.<!-- /feature:whop --> |
 <!-- feature:no-whop -->
 | **Paddle** | Payments, as our reseller and Merchant of Record | The details you enter at checkout, including payment details. Paddle decides how to handle payment data in its own right, as an independent controller; see [Paddle's privacy notice](https://www.paddle.com/legal/privacy). |
 <!-- /feature:no-whop -->
@@ -186,6 +186,9 @@ We may also disclose data if the law requires it, or if it is needed to protect 
 - **Sign-in links:** valid for a few minutes, and usable once.
 - **Sessions:** 30 days, or until you sign out.
 - **Logs and security data,** including IP addresses: kept only for a short time, as needed for rate limiting, troubleshooting and security.
+<!-- feature:whop -->
+- **Alerts about a payment or membership we could not apply** (in our support mailbox): deleted once the matter is handled.
+<!-- /feature:whop -->
 - **Billing records:** <!-- feature:no-whop -->Paddle<!-- /feature:no-whop --><!-- feature:whop -->Whop<!-- /feature:whop --> keeps purchase records for as long as its own obligations and the law require. We keep the billing status linked to your account while the account exists, and afterwards only where the law requires it.
 
 Deleted data may remain in backups and caches for a short time before it is overwritten.
