@@ -14,8 +14,8 @@ docs page) is live there since 2026-11-30 (Worker version `a94fefcc-4dd2-4277-9b
 the invoice and certificate generators, the PDF toolkit API, bulk documents and email images, with the
 free-use caps Ahmad approved on 2026-11-30) is live there since the same day (Worker version
 `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`). Deploy 3 (the AI image tools: the OG image generator, bulk blog covers and AI
-QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30, held until Ahmad confirms Whop's rules on AI
-images and does the phone QR scan.
+QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30, held until Ahmad does the phone QR scan
+(Whop's rules on AI images: confirmed by Ahmad in writing on 2026-11-30, GO-LIVE.md section 12 step 1 (a)).
 
 ## Status, stated plainly
 
@@ -23,7 +23,8 @@ images and does the phone QR scan.
   (Workers AI, 1 credit per image, Free plan images don't pay, 3 previews per IP per day, $2.20 daily global cap, 100
   per account per day). Lower the staging AI cap. Drafts 8 and 9 approved. AI pages may be indexed. I allow migration
   0009_ai.sql to be applied once, at deploy 3 only. Do not deploy 3 until I confirm Whop's rules on AI images and do
-  the phone QR scan."). The AI image tools: the OG image generator, bulk blog covers and AI QR code art
+  the phone QR scan."). Whop's rules: confirmed in writing on 2026-11-30 (GO-LIVE.md section 12, step 1 (a)); the phone
+  QR scan remains. The AI image tools: the OG image generator, bulk blog covers and AI QR code art
   (`/tools/og-image-generator`, `/tools/bulk-blog-covers`, `/tools/ai-qr-code-art`), `/docs/ai-images`, the dashboard's
   AI images tab and the `/v1/ai/...` API. In the repository, not in production: `AI_ENABLED` is `"true"` in
   `[env.production.vars]` (`AI_PROVIDER = "workers-ai"` and the `AI` binding were there already), and
@@ -1288,6 +1289,12 @@ it if it is wrong.
   facts on the one-app preview pages beyond the sources their code comments cite.
 
 ## Changelog
+
+- **2026-11-30: Whop's rules on AI images confirmed (deploy 3 still prepared, not deployed).** Ahmad's words: "Whop confirmed in writing (support email, 30 Nov 2026): AI image tools are not on the prohibited or restricted list, they're fine to sell through our existing plans and credits, no prior approval is needed, and there's no AI-specific disclosure requirement beyond the ToS (no adult content, deepfakes or IP infringement). Whop doesn't issue formal sign-offs, so record this as the Whop confirmation in the runbook. The Whop blocker is cleared." Recorded in GO-LIVE.md section 12 step 1 (a), with how the tools keep the three ToS limits (the image
+  check refuses nudity, faces, people and brand logos; the prompt takes no visitor text; uploaded logos are the
+  customer's responsibility under the Terms), and in GO-LIVE-AI.md ("Whop"). The phone QR scan (step 1 (b)) still holds
+  deploy 3, and the guard is unchanged: `DEPLOY3_OWNER_CONFIRMED=whop-ai-rules,phone-qr-scan` is set only after the scan.
+  Docs only; no code, test or legal page changed.
 
 - **2026-11-30: Deploy 3 review fixes, round 3: a stopped request's credit hold lasts 5 minutes and says until when,
   bulk covers never fail for held credits, signed-cover views do not take over, ledger claims are `pending`, the docs

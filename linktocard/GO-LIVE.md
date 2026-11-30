@@ -238,8 +238,8 @@ each sale (check the current rate on Paddle's pricing page).
 ## 6. Paddle live
 
 **Next: deploy 3 of the rollout (the AI image tools), prepared on 2026-11-30, not deployed and not migrated**
-(section 12). It waits for your confirmation of Whop's rules on AI images and your phone QR scan; `0009_ai.sql` is
-applied once, right before it. Its way back is `269d8f7f-bf0f-4d7c-9376-6b996659b5ea` (deploy 2, below).
+(section 12). It waits for your phone QR scan (Whop's rules on AI images: confirmed in writing on 2026-11-30,
+section 12 step 1 (a)); `0009_ai.sql` is applied once, right before it. Its way back is `269d8f7f-bf0f-4d7c-9376-6b996659b5ea` (deploy 2, below).
 
 **State on 2026-11-30, deploy 2 of the rollout: production version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`**, deployed 10:19:54 UTC
 from commit `d509abd`: PDF documents with HTML to PDF and the invoice and certificate generators, bulk
@@ -702,7 +702,8 @@ back to `7ad2e85a-6eec-42a6-8b69-41cf25c0fd9a`, or `65d05a46-7193-40bf-9a84-c4c2
 - **Deploy 3 of the rollout (prepared 2026-11-30, not deployed):** the AI image tools, built on 2026-11-28 and on
   staging since then. Your words of 2026-11-30 approve their numbers, drafts 8 and 9, indexing and migration
   `0009_ai.sql` "once, at deploy 3 only", and hold the deploy until you confirm Whop's rules on AI images and do the
-  phone QR scan. The change is made: `AI_ENABLED = "true"` under `[env.production.vars]`, and `ai` in `SITE_FEATURES=`
+  phone QR scan. Whop's rules: confirmed in writing on 2026-11-30 (section 12, step 1 (a)); the phone QR scan
+  remains. The change is made: `AI_ENABLED = "true"` under `[env.production.vars]`, and `ai` in `SITE_FEATURES=`
   of `deploy:production` with `SITE_AI_INDEX=on` and `SITE_WEB_RISK=off`. The runbook, in order, is section 12; the
   checklist of the tools themselves is [GO-LIVE-AI.md](GO-LIVE-AI.md).
 - **Unchanged:** Paddle, the webhook and `CHECKOUT_ENABLED`.
@@ -888,6 +889,8 @@ For each tool you approve, in one change:
 1 credit per image, Free plan images don't pay, 3 previews per IP per day, $2.20 daily global cap, 100 per account per
 day). Lower the staging AI cap. Drafts 8 and 9 approved. AI pages may be indexed. I allow migration 0009_ai.sql to be
 applied once, at deploy 3 only. Do not deploy 3 until I confirm Whop's rules on AI images and do the phone QR scan."
+Whop's rules on AI images: confirmed in writing on 2026-11-30 (step 1 (a)). The phone QR scan remains (step 1 (b)), and
+so does the guard: `DEPLOY3_OWNER_CONFIRMED` still needs both, so it is set only after the scan (step 6).
 Deploy 3 is the OG image generator, bulk blog covers and AI QR code art (`/tools/og-image-generator`,
 `/tools/bulk-blog-covers`, `/tools/ai-qr-code-art`), `/docs/ai-images` and the `/v1/ai/...` API. The change is in the
 repository: `AI_ENABLED = "true"` under `[env.production.vars]` (`AI_PROVIDER = "workers-ai"` and `[env.production.ai]`
@@ -1005,8 +1008,14 @@ pages show. No email to account holders goes out (step 1 (c)).
 
 In this order, each step after the one before has passed:
 
-1. **Your decisions** (yours, in writing; without (a) and (b), stop). (a) Whop's rules on AI images: that Whop allows
-   selling AI image generation as these tools do it (backgrounds only; no people, faces or likenesses), in writing.
+1. **Your decisions** (yours, in writing; without (a) and (b), stop). (a) Whop's rules on AI images: **confirmed on
+   2026-11-30**, in your words: "Whop confirmed in writing (support email, 30 Nov 2026): AI image tools are not on the prohibited or restricted list, they're fine to sell through our existing plans and credits, no prior approval is needed, and there's no AI-specific disclosure requirement beyond the ToS (no adult content, deepfakes or IP infringement). Whop doesn't issue formal sign-offs, so record this as the Whop confirmation in the runbook. The Whop blocker is cleared." This is the Whop
+   confirmation: a support email, not a formal sign-off, which Whop does not issue. Its three ToS limits and how the
+   tools keep them: no adult content (the image check refuses nudity, in generated backgrounds and in uploads); no
+   deepfakes (the prompt is built from fixed style, motif and colour lists, with no text a visitor typed; the check
+   refuses faces, people and bodies); no IP infringement (the check refuses brand logos in generated backgrounds; a logo
+   the customer uploads is theirs to have rights to, Terms section 4 and "You are responsible for your content"). If
+   Whop's rules change before deploy 3, this confirmation no longer holds: stop and ask again.
    (b) The phone QR scan of [GO-LIVE-AI.md](GO-LIVE-AI.md) ("Real phones"): every code opens exactly its URL, on an
    iPhone and an Android phone, printed and on screen. (c) The email to account holders: **decided on 2026-11-30**,
    in your words: "Skip the account-holder email if the only production account is mine". Production's only account is
