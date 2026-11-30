@@ -1,6 +1,11 @@
 ---
 title: AI images
+<!-- feature:ai-free-previews -->
 description: "Covers, newsletter headers and QR codes on backgrounds drawn by an AI model: POST /v1/ai/covers, POST /v1/ai/qr, brand presets, batches, signed cover URLs, what counts as a credit, the free preview, limits, errors, content rules and what is kept."
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+description: "Covers, newsletter headers and QR codes on backgrounds drawn by an AI model: POST /v1/ai/covers, POST /v1/ai/qr, brand presets, batches, signed cover URLs, what counts as a credit, limits, errors, content rules and what is kept."
+<!-- /feature:no-ai-free-previews -->
 layout: doc
 order: 3.8
 nav: AI images
@@ -12,7 +17,12 @@ The AI image tools make three kinds of picture: an Open Graph cover for a page, 
 
 There are four ways to use them:
 
+<!-- feature:ai-free-previews -->
 - the free pages, with a preview that needs no account: the [OG image generator](/tools/og-image-generator), [bulk blog covers](/tools/bulk-blog-covers) and [AI QR code art](/tools/ai-qr-code-art);
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+- the pages, signed in: the [OG image generator](/tools/og-image-generator), [bulk blog covers](/tools/bulk-blog-covers) and [AI QR code art](/tools/ai-qr-code-art), where every image costs [[ai.creditsPerImageText]] like one made through the API;
+<!-- /feature:no-ai-free-previews -->
 - **`POST /v1/ai/covers`** and **`POST /v1/ai/qr`** with an API key, one image per request;
 - **`POST /v1/ai/batches`**, a cover for every item of a feed, a CSV file or a list;
 - a **signed cover URL** (`GET /v1/ai/cover/...`) that you put in a meta tag: the cover is made the first time it is opened.
@@ -38,7 +48,12 @@ Reference images, which a model may follow for the look of a background, are exp
 
 ## Covers
 
+<!-- feature:ai-free-previews -->
 `POST /v1/ai/covers` with an API key makes one cover or newsletter header, stores it and answers with its URL and the meta tags to paste. The dashboard and the free page use `POST /api/ai/covers` with your session, with the same fields.
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+`POST /v1/ai/covers` with an API key makes one cover or newsletter header, stores it and answers with its URL and the meta tags to paste. The dashboard and the [OG image generator](/tools/og-image-generator) page use `POST /api/ai/covers` with your session, with the same fields.
+<!-- /feature:no-ai-free-previews -->
 
 ```bash
 curl [[site.url]]/v1/ai/covers \
@@ -56,13 +71,19 @@ curl [[site.url]]/v1/ai/covers \
 | `palette`, `motif`, `layout` | | As above. |
 | `preset_id` | | A brand preset: its style, colours, motif rule, layout, size and logo are used, and the fields of the request override them. |
 | `logo_id` | | A logo you uploaded while signed in to the website (you confirm that it is yours or that you may use it), drawn on top by our renderer. It is never sent to the model that draws the background; the checking model looks at it once, when it is uploaded. [[ai.uploadNeedsText]] An upload is kept for [[ai.uploadHours]] hours unless a brand preset keeps it. |
+<!-- feature:ai-free-previews -->
 | `background_id` | | The background of a free preview made in the last [[ai.previewHours]] hours, or one drawn for your account in the last [[ai.backgroundHours]] hours, so the cover shows exactly that background. Without it a new background is drawn. |
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+| `background_id` | | A background drawn for your account in the last [[ai.backgroundHours]] hours, so the cover shows exactly that background. Without it a new background is drawn. |
+<!-- /feature:no-ai-free-previews -->
 | `size` | | `cover` ([[ai.coverWidth]] x [[ai.coverHeight]], the default) or `header` ([[ai.headerWidth]] x [[ai.headerHeight]], for newsletters). |
 
 The answer has `id`, `url` (the PNG), `width`, `height`, `size`, `background_id` (the background it shows, reusable for [[ai.backgroundHours]] hours), `credits_used` (always [[ai.creditsPerImage]]), `meta_tags`, `created_at` and `usage`. `meta_tags` holds `og:image`, `og:image:width`, `og:image:height`, `og:image:alt`, `twitter:card` and `twitter:image`, ready to paste into the page&rsquo;s `<head>`.
 
 A new background for the same text is a new request: it costs [[ai.creditsPerImageText]] again.
 
+<!-- feature:ai-free-previews -->
 ## The free preview
 
 The free pages make a preview without an account, after a Cloudflare Turnstile check that the visitor is a person. Previews are a feature of the website, not of the API. While a site cannot ask for that check, because its Turnstile widget is not set up yet, it makes no free preview: the pages say so, and a free preview answers 503 `not_configured` with `details.reason` `turnstile_not_configured`. Full-size images made with credits, on the pages, in the dashboard or through the API, never need the check.
@@ -72,6 +93,7 @@ The free pages make a preview without an account, after a Cloudflare Turnstile c
 - A preview and the full-size background behind it are kept for [[ai.previewHours]] hours. Making the full-size cover from it, with its `background_id`, reuses that exact background.
 - When the day&rsquo;s spending limit for free previews is reached, they answer 503 `ai_busy` until 00:00 UTC.
 
+<!-- /feature:ai-free-previews -->
 ## Brand presets
 
 A brand preset holds a name, a style, colours, a motif rule (`auto` or one motif), a layout, a size (`cover` or `header`), and optionally a logo and reference images. You make and change presets in the dashboard&rsquo;s AI images tab or on the [bulk blog covers](/tools/bulk-blog-covers) page, or with an API key:
@@ -114,7 +136,7 @@ A signed cover URL makes a cover from a preset the first time someone opens it, 
 [[site.url]]/v1/ai/cover/YOUR_SITE_ID.png?preset=YOUR_PRESET_ID&title=Hello+world&description=A+first+post&sig=...
 ```
 
-It is signed with your site secret exactly like a card URL: see [the signed message](/docs/signed-urls#the-signed-message). The URL takes `preset`, `title`, `description` (optional) and `sig`, and nothing else. A signed cover is made and charged once; later views are served from storage and cost nothing. If you delete the cover, the next view makes a new one and charges it. A `HEAD` request never makes or charges a cover.
+It is signed with your site secret exactly like a card URL: see [the signed message](/docs/signed-urls#the-signed-message). The URL takes `preset`, `title`, `description` (optional) and `sig`, and nothing else. A signed cover is made and charged once; later views are served from storage and cost nothing. If you delete the cover, the next view makes a new one and charges it. Views that come while the cover is being made (link previews often fetch an image several times at once) make nothing: they wait for it and get the same cover at no charge, or answer 503 `ai_busy` with a `Retry-After` header if it is not ready in time. A `HEAD` request never makes or charges a cover.
 
 ## QR codes
 
@@ -124,7 +146,12 @@ It is signed with your site secret exactly like a card URL: see [the signed mess
 { "url": "https://example.com/menu", "style": "watercolor", "palette": ["#2a9d8f"] }
 ```
 
+<!-- feature:ai-free-previews -->
 `motif` (optional, `auto` by default) chooses what is drawn around the plate. `background_id` may name the background of a free QR preview. The answer has `id`, `png_url` (a [[ai.qrFullPx]] x [[ai.qrFullPx]] PNG), `svg_url` (the QR code and its plate alone, as SVG), `width`, `height`, `verified` (always `true`), `attempt` (which drawing passed the read-back check), `encoded_url` (the text the code holds), `credits_used` (always [[ai.creditsPerImage]]), `created_at` and `usage`.
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+`motif` (optional, `auto` by default) chooses what is drawn around the plate. The answer has `id`, `png_url` (a [[ai.qrFullPx]] x [[ai.qrFullPx]] PNG), `svg_url` (the QR code and its plate alone, as SVG), `width`, `height`, `verified` (always `true`), `attempt` (which drawing passed the read-back check), `encoded_url` (the text the code holds), `credits_used` (always [[ai.creditsPerImage]]), `created_at` and `usage`.
+<!-- /feature:no-ai-free-previews -->
 
 - **The code is real and plain.** It is made by an ordinary QR library with error correction level [[ai.qrErrorCorrection]], and drawn on a solid light plate with a quiet border of [[ai.qrQuietZoneModules]] modules, its dark squares at a contrast of at least [[ai.qrMinContrast]]:1 against the plate, at least [[ai.qrMinWidthPercent]]% of the image width. The AI model draws only the picture around the plate, and never sees the link.
 - **It is read back before you get it.** Our server draws the image and decodes it, at full size and at one third of the size; the decoded text must equal your link exactly. If it does not, the code is made larger, then plain black on white. A code that still does not read back is never returned or charged. No check covers every phone camera, printer and screen, so scan it with your own phones before you print.
@@ -139,7 +166,12 @@ A credit here is one image of your allowance, the same unit as a card image.
 
 - Each full-size AI image costs [[ai.creditsPerImageText]]: a cover, a newsletter header, a QR code, a new background for the same text, each finished cover of a batch, and the first view of a signed cover URL.
 - [[ai.paidByText]]
+<!-- feature:ai-free-previews -->
 - Previews are free. A refused, flagged or failed request, a timeout, and a QR code that does not read back are never charged.
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+- A refused, flagged or failed request, a timeout, and a QR code that does not read back are never charged.
+<!-- /feature:no-ai-free-previews -->
 - On the [[plan.free.name]] plan, a full-size AI image carries the corner mark, like every image made on that plan.
 
 ## Limits
@@ -152,7 +184,9 @@ A credit here is one image of your allowance, the same unit as a card image.
 | AI images per account | [[ai.maxImagesPerAccountPerDay]] per UTC day, every background drawn counted, redrawn ones included |
 | Logo uploads per account | [[ai.maxUploadsPerAccountPerDay]] per UTC day, refused ones included |
 | QR code link | [[ai.maxUrlChars]] characters |
+<!-- feature:ai-free-previews -->
 | Free previews | [[ai.freePreviewsPerDay]] per network per UTC day, [[ai.freePreviewsPerPageText]] per page or QR link |
+<!-- /feature:ai-free-previews -->
 | Time to draw one background | [[ai.timeoutSeconds]] seconds; then 504, not charged |
 
 Our side also has a daily spending limit for AI images. When it is reached, new AI images answer 503 `ai_busy` until 00:00 UTC, and nothing is charged.
@@ -166,16 +200,28 @@ Every error has the usual body, `{ "error": { "code", "message", "docs", "detail
 | 400 | `invalid_request` | A field is missing or not allowed: an unknown style or motif, a colour that is not `#rrggbb`, too many colours. The message names the field. |
 | 402 | `quota_exceeded` | No credits are left for this image. |
 | 402 | `ai_credits_required` | Only the monthly images of the [[plan.free.name]] plan are left, and they do not pay for AI images. A top-up does. Also for a logo upload from such an account. |
+<!-- feature:ai-free-previews -->
 | 403 | `turnstile_failed` | The free page&rsquo;s check that you are a person did not pass. Website only. |
+<!-- /feature:ai-free-previews -->
 | 404 | `not_found` | A `background_id`, `logo_id`, `preset_id` or batch that is not on your account, or no longer kept. |
 | 422 | `content_flagged` | Cloudflare Workers AI refused to make the picture. Not charged. |
 | 422 | `unclean_output` | The background failed the check twice. Not charged; try another style or motif. |
 | 422 | `upload_refused` | A logo or reference image is too large, not PNG or JPEG, or failed the check. |
 | 422 | `url_refused` | The QR link is refused; `details.reason` says why. |
+<!-- feature:ai-free-previews -->
 | 429 | `rate_limited` | Too many requests, or the free previews of the day are used up. |
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+| 429 | `rate_limited` | Too many requests. |
+<!-- /feature:no-ai-free-previews -->
 | 502 | `ai_unavailable` | The AI model answered with an error. Not charged; try again. |
-| 503 | `ai_busy` | The daily spending limit for AI images is reached. Not charged; try again after 00:00 UTC. |
+| 503 | `ai_busy` | The daily spending limit for AI images is reached. Not charged; try again after 00:00 UTC. A signed cover URL also answers it, with `Retry-After` and `details.reason` `cover_in_progress`, while another request is still making the same cover. |
+<!-- feature:ai-free-previews -->
 | 503 | `not_configured` | The AI image tools are not switched on, or are paused: see [When new AI images are paused](#when-new-ai-images-are-paused). On the website, a free preview also answers it while the site cannot ask for the check that you are a person (`details.reason` `turnstile_not_configured`, see [The free preview](#the-free-preview)). |
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+| 503 | `not_configured` | The AI image tools are not switched on, or are paused: see [When new AI images are paused](#when-new-ai-images-are-paused). |
+<!-- /feature:no-ai-free-previews -->
 | 504 | `ai_timeout` | The model took longer than [[ai.timeoutSeconds]] seconds. Not charged. |
 
 ## When new AI images are paused
@@ -185,7 +231,12 @@ We can pause the AI image tools on our side. Then only new AI images stop; what 
 - Every image already made keeps its link under `/i/ai/` and stays online for as long as it is kept (see [What is kept](#what-is-kept)).
 - A signed cover URL whose cover was already made and paid for keeps showing that cover, to `GET` and `HEAD`, at no charge. Any other signed cover URL answers 503 `not_configured`: no cover is made or charged. After a change of plan, the cover keeps the mark it was made with until new AI images are back.
 - These keep working, with an API key under `/v1/ai/` or with your session under `/api/ai/`: `GET /v1/ai/presets`, `GET` and `DELETE /v1/ai/presets/{id}`, `GET /v1/ai/batches`, `GET /v1/ai/batches/{id}`, `GET /v1/ai/batches/{id}/zip` and `POST /v1/ai/batches/{id}/cancel`; and, with your session, `GET /api/ai/assets` and `DELETE /api/ai/assets/{id}`. The form that reports a QR code keeps working too.
+<!-- feature:ai-free-previews -->
 - These answer 503 `not_configured`: everything that would make, check or upload an image (the free previews, covers, QR codes, logo uploads, new batches and `resume`), and creating or changing a preset (`POST` and `PATCH`). The covers of a running batch that were not made yet fail, uncharged; a batch paused for credits stays paused.
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+- These answer 503 `not_configured`: everything that would make, check or upload an image (covers, QR codes, logo uploads, new batches and `resume`), and creating or changing a preset (`POST` and `PATCH`). The covers of a running batch that were not made yet fail, uncharged; a batch paused for credits stays paused.
+<!-- /feature:no-ai-free-previews -->
 - The dashboard&rsquo;s AI images tab says &ldquo;New AI images are paused.&rdquo; and shows your recent AI images, with Copy link and Delete, and your finished batches with their ZIP.
 
 ## Content rules

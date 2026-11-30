@@ -1,6 +1,11 @@
 ---
 title: OG image generator - an AI background with your title on top
+<!-- feature:ai-free-previews -->
 description: Make an Open Graph image for a page. An AI model draws a background in the style and colours you choose, and your title, description and site name are set on it as real text. Free preview without an account.
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+description: Make an Open Graph image for a page. An AI model draws a background in the style and colours you choose, and your title, description and site name are set on it as real text. Each image needs an account and costs [[ai.creditsPerImageText]].
+<!-- /feature:no-ai-free-previews -->
 scripts: ai-cover
 styles: ai-tools
 feature: ai
@@ -18,13 +23,25 @@ noindex: no-ai-index
 <section class="section page-top tool-top">
 <div class="container">
 <div class="section-head">
+<!-- feature:ai-free-previews -->
 <p class="eyebrow">Free preview, then credits</p>
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+<p class="eyebrow">[[ai.creditsPerImageText]] per cover</p>
+<!-- /feature:no-ai-free-previews -->
 <h1>OG image generator.</h1>
+<!-- feature:ai-free-previews -->
 <p>Choose a style and up to [[ai.maxPaletteColors]] colours. An AI model draws a background picture, and our card renderer sets your title, description and site name on it as real text. The preview is free and needs no account. The full-size [[ai.coverWidth]] &times; [[ai.coverHeight]] image costs [[ai.creditsPerImageText]].</p>
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+<p>Choose a style and up to [[ai.maxPaletteColors]] colours. An AI model draws a background picture, and our card renderer sets your title, description and site name on it as real text. Making the image needs an account: the [[ai.coverWidth]] &times; [[ai.coverHeight]] image costs [[ai.creditsPerImageText]]. [[ai.paidByText]]</p>
+<!-- /feature:no-ai-free-previews -->
 </div>
 <noscript><p class="alert alert-warn">This tool needs JavaScript: it sends your choices to our server and shows the image the server makes. The <a href="/docs/ai-images">AI images API</a> makes the same covers from your own code.</p></noscript>
 <p class="alert alert-info" id="ai-off" hidden>The AI image tools are not switched on here yet.</p>
+<!-- feature:ai-free-previews -->
 <p class="alert alert-info" id="ai-no-free" hidden>Free previews are not available here yet: each one needs the check that you are a person, which is not set up on this site yet. Signed in, you can still make the full-size cover, for [[ai.creditsPerImageText]].</p>
+<!-- /feature:ai-free-previews -->
 <form class="card card-pop ai-form" id="ai-form" novalidate data-max-palette="[[ai.raw.maxPaletteColors]]">
 <p class="alert alert-info" id="ai-from-check" hidden></p>
 <div class="ai-fields">
@@ -51,11 +68,21 @@ noindex: no-ai-index
 <label class="check field-wide" data-ai-signed-in hidden><input type="checkbox" name="rights" value="yes"> The logo is mine, or I may use it.</label>
 </div>
 <div class="alert alert-info tool-verify" id="ai-verify">
+<!-- feature:ai-free-previews -->
 <p>A quick check that you are a person comes before each free preview.</p>
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+<p>A quick check that you are a person comes before each preview.</p>
+<!-- /feature:no-ai-free-previews -->
 <div class="tool-widget" id="ai-widget" data-ai-turnstile></div>
 </div>
 <div class="cluster ai-actions">
+<!-- feature:ai-free-previews -->
 <button class="btn btn-primary" id="ai-submit" type="submit">Make a free preview</button>
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+<button class="btn btn-primary" id="ai-submit" type="submit">Make a preview</button>
+<!-- /feature:no-ai-free-previews -->
 </div>
 <p class="alert alert-danger" id="ai-error" role="alert" hidden></p>
 </form>
@@ -106,8 +133,13 @@ noindex: no-ai-index
 <div class="prose">
 <h3>What you get</h3>
 <ul>
+<!-- feature:ai-free-previews -->
 <li><strong>Free preview:</strong> [[ai.previewWidth]] &times; [[ai.previewHeight]] PNG with a small corner mark, kept for [[ai.previewHours]] hours. No account.</li>
 <li><strong>Full size:</strong> [[ai.coverWidth]] &times; [[ai.coverHeight]] PNG, made from the background you previewed, with the meta tags to paste: <code>og:image</code>, its width, height and alt text, <code>twitter:card</code> and <code>twitter:image</code>.</li>
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+<li><strong>The cover:</strong> [[ai.coverWidth]] &times; [[ai.coverHeight]] PNG, for [[ai.creditsPerImageText]], with the meta tags to paste: <code>og:image</code>, its width, height and alt text, <code>twitter:card</code> and <code>twitter:image</code>. It needs an account.</li>
+<!-- /feature:no-ai-free-previews -->
 <li>On the [[plan.free.name]] plan the full-size image carries the corner mark, like every image made on that plan. Starter and Pro images have no mark.</li>
 <li>Many pages at once: <a href="/tools/bulk-blog-covers">bulk blog covers</a> makes one cover for every post of a feed or a CSV file.</li>
 </ul>
@@ -151,12 +183,14 @@ noindex: no-ai-index
 [[> ai-faq-text]]
 [[> ai-faq-background]]
 [[> ai-faq-people]]
+<!-- feature:ai-free-previews -->
 <details class="faq-item">
 <summary>What is the free preview?</summary>
 <div>
 <p>A [[ai.previewWidth]] &times; [[ai.previewHeight]] PNG with a small corner mark, made after a quick check that you are a person. From one network you can make [[ai.freePreviewsPerPageText]] per page a day, and at most [[ai.freePreviewsPerDay]] previews a day in all. It is kept for [[ai.previewHours]] hours, together with the full-size background behind it, so that the full-size image you then make shows the same background.</p>
 </div>
 </details>
+<!-- /feature:ai-free-previews -->
 [[> ai-faq-credits]]
 <details class="faq-item">
 <summary>What is kept, and for how long?</summary>

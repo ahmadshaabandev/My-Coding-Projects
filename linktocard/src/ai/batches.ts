@@ -16,7 +16,9 @@
  *   retry     only our side or the model failing (ai_unavailable, ai_timeout, internal errors) is
  *             retried, by the queue settings of bulk documents (BATCH: maxRowAttempts, the growing
  *             delay, never on a message's last delivery); the daily budget or the account's daily cap
- *             (ai_busy, rate_limited) waits for its Retry-After without using up an attempt. A refused
+ *             (ai_busy, rate_limited) waits for its Retry-After without using up an attempt, and so does
+ *             an item whose cover another delivery is still making (ai_busy, reason cover_in_progress:
+ *             makePresetCover never makes one cover id twice at once). A refused
  *             or unclean image fails the item at once. A failed item is never charged
  *   finish    done | partial | failed once no item is queued or running; the owner gets one email
  *   download  the finished covers as one ZIP (src/lib/zip.ts), read from R2 one at a time

@@ -7,8 +7,10 @@
  * src/ai/signed-cover.ts serves from R2), and so does REPORT_WHILE_OFF, the "Report this QR code"
  * form of the QR codes that stay online. Every other path and method answers 503 not_configured,
  * before the limits, the account and the body: the free previews, covers, QR codes, uploads, batch
- * starts and resumes, and preset changes. While off, a database without the AI tables (production
- * before migration 0009_ai.sql) also answers 503 not_configured on the paths that keep working.
+ * starts and resumes, and preset changes. A database without the AI tables (production before
+ * migration 0009_ai.sql) answers 503 not_configured, on or off, on every path here: the services
+ * check the tables before a free preview is counted, before a credit is held and before any model
+ * call (src/ai/storage.ts assertAiTables), and any other "no such table" error becomes that 503 too.
  *
  *   POST /api/tools/ai/cover-preview   free cover preview (public, same-origin, Turnstile)  aiToolRouter
  *   POST /api/tools/ai/qr-preview      free QR preview (public, same-origin, Turnstile)
@@ -93,26 +95,26 @@ export function servedWhileOff(method: string, path: string): boolean {
 export const REPORT_WHILE_OFF = ['POST', '/api/tools/ai/report'] as const;
 
 /**
- * A path that keeps working while off, run: on a database without the AI tables (a deployment that
- * never had AI on, before migration 0009_ai.sql) it answers 503 not_configured as before, not 500.
+ * Runs a path of these routers: on a database without the AI tables (a deployment before migration
+ * 0009_ai.sql) a "no such table" error answers 503 not_configured, not 500, on or off.
  */
-const runWhileOff: MiddlewareHandler<AppEnv> = async (c, next) => {
+const runWithTables: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
   if (c.error && isMissingTableError(c.error)) c.res = errorResponse(featureNotConfigured('ai'), c.env.APP_URL);
 };
 
 /** The kill switch of the free tools: first on each of their paths, before anything is read or counted. */
 const aiToolSwitch: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (featureEnabled(c.env, 'ai')) return next();
+  if (featureEnabled(c.env, 'ai')) return runWithTables(c, next);
   if (c.req.method !== REPORT_WHILE_OFF[0] || c.req.path !== REPORT_WHILE_OFF[1]) throw featureNotConfigured('ai');
-  await runWhileOff(c, next);
+  await runWithTables(c, next);
 };
 
 /** The kill switch of the account routes: WHILE_OFF passes (each route checks its own access), the rest answers 503. */
 const aiEnabledOrServedWhileOff: MiddlewareHandler<AppEnv> = async (c, next) => {
-  if (featureEnabled(c.env, 'ai')) return next();
+  if (featureEnabled(c.env, 'ai')) return runWithTables(c, next);
   if (!servedWhileOff(c.req.method, c.req.path)) throw featureNotConfigured('ai');
-  await runWhileOff(c, next);
+  await runWithTables(c, next);
 };
 
 // aiToolRouter shares /api/tools with the other free tools: only its own paths are switched.

@@ -5,8 +5,10 @@
  *   SITE_PDF=on npm run build:site         the same, with the PDF pages and blocks (staging)
  *   SITE_FEATURES=pdf,toolkit npm run build:site   the same, with any list of features (FEATURES)
  *   npm run build:site -- --tokens         print every [[token]] and partial
- *   npm run build:site -- --check-golive   exit 1 while placeholders remain, or while the production
- *                                          billing provider and its site wording disagree (goLiveBillingProblems)
+ *   npm run build:site -- --check-golive   exit 1 while placeholders remain, while the production
+ *                                          billing provider and its site wording disagree (goLiveBillingProblems),
+ *                                          while deploy 3 is held (goLiveDeploy3Problems), or while production
+ *                                          has a Turnstile test site key (goLiveTurnstileProblems)
  *
  * No framework and no bundler: token expansion, marked and four small layouts.
  * Every number on the site comes from src/billing/plans.ts and src/config.ts,
@@ -18,9 +20,21 @@
  * name only known features; anything else stops the build, so a typo cannot silently publish
  * the wrong site. "batch" and "toolkit" need "pdf" (their documents are PDFs, and their legal text
  * builds on that of PDFs), and "localpdf" needs "toolkit" or "apidocs" (siteFeatures()).
- *   - Build settings (SETTINGS: ai-index from SITE_AI_INDEX, webrisk from SITE_WEB_RISK) are "on" or off
- *     like SITE_PDF, take effect only together with the "ai" feature, and switch blocks and front matter
- *     like a feature: <!-- feature:webrisk --> ... <!-- /feature:webrisk -->, `updated.webrisk: ...`.
+ *   - Build settings (SETTINGS: ai-index from SITE_AI_INDEX, webrisk from SITE_WEB_RISK, ai-free-previews
+ *     from SITE_AI_FREE_PREVIEWS) are "on" or off like SITE_PDF, take effect only together with the "ai"
+ *     feature, and switch blocks and front matter like a feature: <!-- feature:webrisk --> ...
+ *     <!-- /feature:webrisk -->, `updated.webrisk: ...`. Each is off when unset. deploy:staging sets
+ *     SITE_AI_FREE_PREVIEWS=on (staging has its Turnstile keys); deploy:production sets all three itself.
+ *     npm run build:site, npm run dev and npm test build without "ai" unless SITE_FEATURES is exported, so
+ *     the settings change nothing there; a local build with "ai" and without SITE_AI_FREE_PREVIEWS=on prints
+ *     the wording without free previews. The tests in tests/node build each deployment with the settings
+ *     of its package.json script.
+ *   - Since a setting is off in every build without "ai", a no-ai-free-previews block in a page that every
+ *     build publishes would print in those builds too. Wording for "ai on, free previews off" there goes in
+ *     a partial (site/partials/ai-cover-cta.html, ...) that the page includes inside its feature:ai block:
+ *     a partial's own blocks are applied when it is loaded, so its no-ai-free-previews block holds only
+ *     where the page's feature:ai block keeps the include. The AI pages themselves (`feature: ai` in front
+ *     matter) use both kinds of block directly, front matter lines included.
  *   - `noindex: true` in front matter keeps a page out of sitemap.xml and marks it noindex in every
  *     build; `noindex: <switch>` does so in the builds where that switch holds, so the AI tool pages
  *     and /docs/ai-images carry `noindex: no-ai-index` (noindex until SITE_AI_INDEX=on).
@@ -78,6 +92,7 @@ import { PDF_TEMPLATES, type PdfStarterTemplate } from '../src/pdf/templates';
 import { STARTER_TEMPLATES as RENDER_TEMPLATES } from '../src/render/templates';
 import { aiPartials, aiSiteTokens } from './ai-site-tokens';
 import { chartsSiteTokens } from './charts-site-tokens';
+import { deploy3Problems } from './deploy3-guard';
 import { emailSiteTokens } from './email-site-tokens';
 import { previewsSiteTokens } from './previews-site-tokens';
 import { toolPartials } from './tools-site';
@@ -277,7 +292,7 @@ export type SiteFeatures = Record<Feature, boolean>;
 
 /**
  * Build settings that are not features, each read from its environment variable: "on" turns it on,
- * "off" or unset leaves it off, anything else stops the build. Both belong to the AI tools and count
+ * "off" or unset leaves it off, anything else stops the build. All three belong to the AI tools and count
  * only in a build with the "ai" feature (siteSettings()), so a value left exported in the shell
  * changes nothing in a build without them.
  *   ai-index  SITE_AI_INDEX: the three AI tool pages and /docs/ai-images are indexed and listed in
@@ -286,8 +301,17 @@ export type SiteFeatures = Record<Feature, boolean>;
  *   webrisk   SITE_WEB_RISK: the privacy policy says that QR code destinations are also checked with
  *             Google Web Risk (its feature:webrisk blocks). Turn it on only when the Worker has
  *             WEB_RISK_API_KEY, which is what makes the Worker ask Web Risk.
+ *   ai-free-previews  SITE_AI_FREE_PREVIEWS: the site offers free AI previews without an account (the
+ *             feature:ai-free-previews blocks), and the three AI tools are labelled "Free + credits" on the
+ *             home page (site/tools.catalog.ts `freeNeeds`). Turn it on only when the Worker has both
+ *             TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY: without them every free preview answers 503
+ *             (src/ai/limits.ts freePreviewsReady). Off (the default): every AI image is described as
+ *             needing an account and a credit (the feature:no-ai-free-previews blocks), and the AI tools
+ *             are labelled "Credits", so the "Free only" chip leaves them out. On the pages, the browser
+ *             scripts also follow GET /api/config ai.free_previews, for a deployment built with it on
+ *             whose Turnstile keys are missing.
  */
-export const SETTINGS = { 'ai-index': 'SITE_AI_INDEX', webrisk: 'SITE_WEB_RISK' } as const;
+export const SETTINGS = { 'ai-index': 'SITE_AI_INDEX', webrisk: 'SITE_WEB_RISK', 'ai-free-previews': 'SITE_AI_FREE_PREVIEWS' } as const;
 export type Setting = keyof typeof SETTINGS;
 export type SiteSettings = Record<Setting, boolean>;
 /** Everything a feature block, an `updated.<x>` date or a `noindex: <x>` can name. */
@@ -1650,6 +1674,49 @@ export function goLiveBillingProblems(toml: string, scripts: Readonly<Record<str
   return problems;
 }
 
+// ------------------------------------------------------------------ deploy 3 hold and the Turnstile site key
+
+/**
+ * Why production may not be deployed as it stands, as far as deploy 3 goes (empty when it may). While
+ * [env.production.vars] sets AI_ENABLED = "true", deploy:production ships deploy 3 (the AI image tools). The owner's
+ * words of 2026-11-30 hold it until he confirms Whop's rules on AI images and does the phone QR scan, and its AI
+ * routes need migration 0009_ai.sql applied to production's D1 first (GO-LIVE.md section 12). The shell says both
+ * are done with DEPLOY3_OWNER_CONFIRMED=whop-ai-rules,phone-qr-scan and DEPLOY3_MIGRATION=0009_ai.sql.
+ * The test is deploy3Problems of scripts/deploy3-guard.ts, which deploy:production runs before `--check-golive`:
+ * checking it here as well means `npm run check:golive` never passes a deploy that the guard would refuse.
+ * Once deploy 3 is live, the commit that records it takes both checks out.
+ */
+export function goLiveDeploy3Problems(toml: string, env: Readonly<Record<string, string | undefined>>): string[] {
+  return deploy3Problems(toml, env);
+}
+
+/** What `--check-golive` prints after the problems of goLiveDeploy3Problems: when to set the variables, and the other way. */
+export const DEPLOY3_HOLD_HELP: readonly string[] = [
+  'GO-LIVE.md section 12: set DEPLOY3_OWNER_CONFIRMED only after the owner has confirmed both in writing (step 1), and DEPLOY3_MIGRATION only once 0009_ai.sql is applied to production\'s D1 (step 5); then deploy at once (step 7).',
+  'Until deploy 3 is out, another production deploy is built from deploy 2\'s state: a git worktree at 6779ffa (the last deploy-2 commit) plus the one change, deployed from there, or `npx wrangler rollback` where that is enough (GO-LIVE.md section 12, "Another production deploy before deploy 3").',
+];
+
+/**
+ * Cloudflare's Turnstile test site keys (1x00000000000000000000AA, 2x00000000000000000000AB, 1x00000000000000000000BB,
+ * 2x00000000000000000000BB, 3x00000000000000000000FF): their widget checks nobody. Their tokens pass with the
+ * always-pass test secret, which would let every visitor through the free tools' checks and the free AI previews,
+ * and fail with a real secret, which would stop every visitor. Staging uses one; production never may.
+ */
+const TURNSTILE_TEST_SITE_KEY = /^[123]x0+[A-Za-z]{2}$/;
+
+/**
+ * Why production may not be deployed as it stands, as far as Turnstile goes (empty when it may): a test site key as
+ * TURNSTILE_SITE_KEY under [env.production.vars]. No key at all is fine: the free AI previews then fail closed
+ * (src/ai/limits.ts freePreviewsReady). The secret is not in wrangler.toml, so it cannot be checked here.
+ */
+export function goLiveTurnstileProblems(toml: string): string[] {
+  const key = (wranglerVars(toml, 'env.production.vars').TURNSTILE_SITE_KEY ?? '').trim();
+  if (!TURNSTILE_TEST_SITE_KEY.test(key)) return [];
+  return [
+    `TURNSTILE_SITE_KEY in [env.production.vars] is "${key}", one of Cloudflare's Turnstile test site keys, which check nobody. Put the site key of the production widget for linktocard.com there (GO-LIVE.md section 9b).`,
+  ];
+}
+
 // ------------------------------------------------------------------ command line
 
 function printTokens(): void {
@@ -1663,8 +1730,11 @@ function printTokens(): void {
 function checkGoLive(): number {
   const placeholders = findPlaceholders(renderSite());
   const scripts = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {};
-  const billing = goLiveBillingProblems(readFileSync(join(ROOT, 'wrangler.toml'), 'utf8'), scripts);
-  if (placeholders.length === 0 && billing.length === 0) {
+  const toml = readFileSync(join(ROOT, 'wrangler.toml'), 'utf8');
+  const billing = goLiveBillingProblems(toml, scripts);
+  const deploy3 = goLiveDeploy3Problems(toml, process.env);
+  const turnstile = goLiveTurnstileProblems(toml);
+  if (placeholders.length === 0 && billing.length === 0 && deploy3.length === 0 && turnstile.length === 0) {
     console.log('Go-live check passed: no placeholders remain on the site.');
     return 0;
   }
@@ -1679,6 +1749,15 @@ function checkGoLive(): number {
     console.error(`Go-live check FAILED: the production billing provider and the site disagree (${billing.length} problem(s)).`);
     for (const problem of billing) console.error(`  ${problem}`);
     console.error('See GO-LIVE-WHOP.md: wrangler.toml [env.production.vars] and package.json deploy:production change together.');
+  }
+  if (deploy3.length > 0) {
+    console.error('Go-live check FAILED: this deploy:production would ship deploy 3, the AI image tools (AI_ENABLED = "true" under [env.production.vars]), before its conditions are met.');
+    for (const problem of deploy3) console.error(`  ${problem}`);
+    for (const line of DEPLOY3_HOLD_HELP) console.error(line);
+  }
+  if (turnstile.length > 0) {
+    console.error('Go-live check FAILED: production would get a Turnstile test key.');
+    for (const problem of turnstile) console.error(`  ${problem}`);
   }
   return 1;
 }

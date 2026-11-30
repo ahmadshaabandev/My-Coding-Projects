@@ -543,9 +543,9 @@ Every error has the same shape, with an HTTP status that matches the code:
 | 403 | `forbidden` | A dashboard request was refused (for example one sent from another site), or `GET /v1/inspect` or a card from a link was given an address that is not on the public internet. |
 <!-- /feature:linkcards -->
 | 403 | `verification_required` | A free tool on the website asks for a quick human check before more requests this hour. `details.site_key` names the widget. Not returned by the endpoints on this page. |
-<!-- feature:ai -->
+<!-- feature:ai-free-previews -->
 | 403 | `turnstile_failed` | The check that the visitor is a person failed on a free AI image page. Not returned by the endpoints on this page. |
-<!-- /feature:ai -->
+<!-- /feature:ai-free-previews -->
 | 404 | `not_found` | Unknown path, site, template or image, or an image whose cache period has ended. |
 <!-- feature:no-batch -->
 | 409 | `conflict` | A per-account maximum is reached or the item already exists. Returned by the dashboard, for example for more than [[limit.maxSites]] sites or [[limit.maxApiKeys]] API keys. |

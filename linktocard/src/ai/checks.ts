@@ -10,6 +10,12 @@
  * ends the request with no second generation. None of these is ever charged: credits are taken only
  * for a finished image (src/ai/service.ts).
  *
+ * What counts against the budgets is what Cloudflare may bill: a call that answered, whatever it
+ * answered (an image the provider cannot use is a BilledModelError, src/ai/provider.ts), and a call
+ * that ran out of time count their estimate; a refused (3030) call or one that failed before it ran
+ * counts nothing. Once a generation of the request has answered, any error after it is thrown as a
+ * BilledModelError, so a free preview is not given back for it (src/ai/service.ts RELEASING).
+ *
  * The log of the check: every generated image, refused first image, passed retry and refused retry
  * is counted per UTC day and kind in D1 (src/ai/budget.ts countCheckEvent, GO-LIVE-AI.md has the
  * query), and each refusal writes one structured console line ({ event: "ai_check_refused", kind,
@@ -24,7 +30,8 @@ import type { Background } from '../lib/http';
 import type { Env } from '../types';
 import { countCheckEvent, releaseAccountImage, reserveAccountImage, reserveBudget, settleSpend, type CheckKind, type SpendScope } from './budget';
 import { buildPrompt, type PromptSpec } from './prompt';
-import { checkerFor, estimateNeurons, providerFor, withModelTimeout, type AiImageMime, type CheckVerdict, type GeneratedImage } from './provider';
+import { BilledModelError, checkerFor, estimateNeurons, isBilled, providerFor, withModelTimeout, type AiImageMime, type CheckVerdict, type GeneratedImage } from './provider';
+import { assertAiTables } from './storage';
 
 export interface BackgroundJob {
   scope: SpendScope;
@@ -64,7 +71,19 @@ function randomSeed(): number {
   return crypto.getRandomValues(new Uint32Array(1))[0]! & 0x7fffffff;
 }
 
+/** `error` as a BilledModelError (same code, message, details and headers): it came after a billed model call. */
+function asBilled(error: unknown): unknown {
+  if (!(error instanceof ApiError) || isBilled(error)) return error;
+  return new BilledModelError(error.code, error.message, { ...(error.details ? { details: error.details } : {}), ...(error.headers ? { headers: error.headers } : {}) });
+}
+
+/** True for a model call error that Cloudflare may still bill: a timeout, or a call that answered unusably. */
+function mayBeBilled(error: unknown): boolean {
+  return isBilled(error) || (error instanceof ApiError && error.code === 'ai_timeout');
+}
+
 export async function generateCheckedBackground(env: Env, background: Background, job: BackgroundJob, now: number): Promise<CheckedBackground> {
+  await assertAiTables(env.DB);
   const provider = providerFor(env);
   const checker = AI.outputCheck.enabled ? checkerFor(env) : null;
   const model = AI_MODELS[AI.model];
@@ -75,45 +94,65 @@ export async function generateCheckedBackground(env: Env, background: Background
   const kind = checkKindOf(job);
   const attempts = 1 + AI.outputCheck.retries;
   let neurons = 0;
-  // The only way round this loop again is the check refusing the image: every error leaves it by throwing.
-  for (let attempt = 1; attempt <= attempts; attempt++) {
-    // Reserved before the call (both model calls of the attempt), so parallel requests cannot overrun the budget.
-    const reserved = await reserveBudget(env, background, job.scope, callEstimate, now);
-    let spent = 0;
-    try {
-      if (job.userId !== null) await reserveAccountImage(env.DB, job.userId, now);
-      let image: GeneratedImage;
+  // Set once a generation of this request answered: every error after that comes after a billed call.
+  let billed = false;
+  try {
+    // The only way round this loop again is the check refusing the image: every error leaves it by throwing.
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      // Reserved before the call (both model calls of the attempt), so parallel requests cannot overrun the budget.
+      const reserved = await reserveBudget(env, background, job.scope, callEstimate, now);
+      let spent = 0;
       try {
-        image = await withModelTimeout((signal) =>
-          provider.generate({ prompt, width: job.width, height: job.height, seed: randomSeed(), refs: refs.map((ref) => ref.bytes), refSizes: refs.map(({ width, height }) => ({ width, height })) }, signal),
-        );
-      } catch (error) {
-        if (job.userId !== null) await releaseAccountImage(env.DB, job.userId, now);
-        // A call that ran out of time may still be billed: count its estimate. A refused (3030) call was billed 0.
-        if (error instanceof ApiError && error.code === 'ai_timeout') spent = reserved;
-        throw error;
-      }
-      neurons += image.estimatedNeurons;
-      spent += Math.ceil(image.estimatedNeurons);
-      await countCheckEvent(env.DB, kind, 'generated', now);
+        if (job.userId !== null) await reserveAccountImage(env.DB, job.userId, now);
+        let image: GeneratedImage;
+        try {
+          image = await withModelTimeout((signal) =>
+            provider.generate({ prompt, width: job.width, height: job.height, seed: randomSeed(), refs: refs.map((ref) => ref.bytes), refSizes: refs.map(({ width, height }) => ({ width, height })) }, signal),
+          );
+        } catch (error) {
+          if (isBilled(error)) {
+            // The call answered, so it is billed: its estimate counts, and so does the account's image.
+            billed = true;
+            spent = reserved;
+            throw error;
+          }
+          if (job.userId !== null) await releaseAccountImage(env.DB, job.userId, now);
+          // A call that ran out of time may still be billed: count its estimate. A refused (3030) call was billed 0.
+          if (mayBeBilled(error)) spent = reserved;
+          throw error;
+        }
+        billed = true;
+        neurons += image.estimatedNeurons;
+        spent += Math.ceil(image.estimatedNeurons);
+        await countCheckEvent(env.DB, kind, 'generated', now);
 
-      if (!checker) return { image, attempts: attempt, neurons };
-      const verdict = await withModelTimeout((signal) => checker.inspect({ bytes: image.bytes, mime: image.mime }, signal));
-      neurons += verdict.estimatedNeurons;
-      spent += Math.ceil(verdict.estimatedNeurons);
-      if (!rejected(verdict, AI.outputCheck.rejectWhen)) {
-        if (attempt > 1) await countCheckEvent(env.DB, kind, 'retry_passed', now);
-        return { image, attempts: attempt, neurons };
+        if (!checker) return { image, attempts: attempt, neurons };
+        let verdict: CheckVerdict;
+        try {
+          verdict = await withModelTimeout((signal) => checker.inspect({ bytes: image.bytes, mime: image.mime }, signal));
+        } catch (error) {
+          // A check that ran out of time may still be billed, like a generation: count its estimate.
+          if (mayBeBilled(error)) spent += Math.ceil(AI.outputCheck.estimatedNeurons);
+          throw error;
+        }
+        neurons += verdict.estimatedNeurons;
+        spent += Math.ceil(verdict.estimatedNeurons);
+        if (!rejected(verdict, AI.outputCheck.rejectWhen)) {
+          if (attempt > 1) await countCheckEvent(env.DB, kind, 'retry_passed', now);
+          return { image, attempts: attempt, neurons };
+        }
+        // The flags that were not ruled out (every one, when the answer did not parse).
+        const flags = AI.outputCheck.rejectWhen.filter((flag) => !verdict.readable || verdict.flags[flag] !== false);
+        console.log({ event: 'ai_check_refused', kind, attempt, flags });
+        await countCheckEvent(env.DB, kind, attempt < attempts ? 'first_refused' : 'retry_refused', now);
+      } finally {
+        await settleSpend(env, background, job.scope, reserved, spent, now);
       }
-      // The flags that were not ruled out (every one, when the answer did not parse).
-      const flags = AI.outputCheck.rejectWhen.filter((flag) => !verdict.readable || verdict.flags[flag] !== false);
-      console.log({ event: 'ai_check_refused', kind, attempt, flags });
-      await countCheckEvent(env.DB, kind, attempt < attempts ? 'first_refused' : 'retry_refused', now);
-    } finally {
-      await settleSpend(env, background, job.scope, reserved, spent, now);
     }
+    throw uncleanError();
+  } catch (error) {
+    throw billed ? asBilled(error) : error;
   }
-  throw uncleanError();
 }
 
 /* ------------------------------------------------------------------ */
@@ -181,6 +220,7 @@ export function assertUploadShape(bytes: Uint8Array, purpose: UploadPurpose): Im
 /** The image check of an upload (account scope of the budget). Throws 422 upload_refused when it shows what the purpose forbids. */
 export async function checkUpload(env: Env, background: Background, image: { bytes: Uint8Array; mime: AiImageMime }, purpose: UploadPurpose, now: number): Promise<void> {
   if (!AI.outputCheck.enabled) return;
+  await assertAiTables(env.DB);
   const checker = checkerFor(env);
   const reserved = await reserveBudget(env, background, 'account', AI.outputCheck.estimatedNeurons, now);
   let spent = 0;
@@ -188,6 +228,10 @@ export async function checkUpload(env: Env, background: Background, image: { byt
   try {
     verdict = await withModelTimeout((signal) => checker.inspect(image, signal));
     spent = Math.ceil(verdict.estimatedNeurons);
+  } catch (error) {
+    // A check that ran out of time may still be billed: count its estimate.
+    if (mayBeBilled(error)) spent = reserved;
+    throw error;
   } finally {
     await settleSpend(env, background, 'account', reserved, spent, now);
   }

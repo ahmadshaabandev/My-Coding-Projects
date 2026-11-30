@@ -22,10 +22,13 @@ export const toolPagePath = (href: string): string => href.replace(/[?#].*$/, ''
 /**
  * The tools this build lists: every site feature of the entry is on, and the page its tile goes to
  * is published as launched. `launched` holds the URL of each page whose own feature is on; a docs
- * page built only through "apidocs", under its "not switched on yet" notice, is not in it.
+ * page built only through "apidocs", under its "not switched on yet" notice, is not in it. `features`
+ * also holds the build settings: a tool whose `freeNeeds` setting is off comes back labelled "credits".
  */
 export function publishedTools(features: Readonly<Record<string, boolean>>, launched: ReadonlySet<string>): Tool[] {
-  return TOOLS.filter((tool) => tool.features.every((feature) => features[feature] === true) && launched.has(toolPagePath(tool.href)));
+  return TOOLS.filter((tool) => tool.features.every((feature) => features[feature] === true) && launched.has(toolPagePath(tool.href))).map((tool) =>
+    tool.freeNeeds !== undefined && features[tool.freeNeeds] !== true ? { ...tool, label: 'credits' } : tool,
+  );
 }
 
 const categoryOf = (tool: Tool): (typeof TOOL_CATEGORIES)[number] => {

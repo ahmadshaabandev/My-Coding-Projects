@@ -73,6 +73,13 @@ export interface RenderCharge {
    * the image was taken; see CHARGE_RECORD_* below.
    */
   chargeRecord?: { bucket: string; ttlMs: number };
+  /**
+   * The bucket of a credit hold (holdCredits below) that this charge settles: deleted in the batch
+   * that takes the image, guarded by the take's own condition like chargeRecord, so the image is
+   * never counted twice (held and taken) or not at all (released and not yet taken). When nothing is
+   * taken the hold stays; its holder releases it (releaseCreditHold).
+   */
+  releaseHold?: string;
 }
 
 /** A rendered PDF about to be stored; charged as one block of `units` images (pdfUnits(pages)). */
@@ -225,6 +232,31 @@ const CHARGE_RECORD_TOPUP_SQL = `INSERT INTO tool_usage (bucket, count, expires_
   SELECT ?3, 1, ?4 WHERE EXISTS (${NEXT_TOPUP})
   ON CONFLICT (bucket) DO UPDATE SET count = excluded.count, expires_at = excluded.expires_at
   WHERE tool_usage.expires_at <= ?2`;
+
+/*
+ * Credit holds (AI images, src/ai/service.ts holdAiCredit): before a request spends money on an image
+ * it will charge for, it holds the credits that will pay for it. A hold is one tool_usage row of the
+ * account (count = the credits held, expires_at = when it stops counting), inserted by ONE statement
+ * only while every live hold of the account, this one included, fits in what the charge could take
+ * now: the allowance left (when it pays) plus the usable top-ups. Parallel requests therefore cannot
+ * all pass with credits for one. The charge deletes the hold in the batch that takes the image
+ * (RELEASE_HOLD_*, guarded by the take's condition); a request that charges nothing deletes it itself.
+ *
+ * ?1 user, ?2 now, ?3 period start, ?4 the hold's bucket, ?5 credits, ?6 its expiry, ?7 and ?8 the
+ * account's holds lie strictly between these, ?9 1 when the monthly allowance pays (0: top-ups
+ * only), ?10 the plan's monthly images.
+ */
+const HOLD_CREDITS_SQL = `INSERT INTO tool_usage (bucket, count, expires_at)
+  SELECT ?4, ?5, ?6
+  WHERE COALESCE((SELECT SUM(count) FROM tool_usage WHERE bucket > ?7 AND bucket < ?8 AND expires_at > ?2), 0) + ?5
+    <= ?9 * MAX(0, MAX(0, ?10 + COALESCE((SELECT allowance_adjust FROM usage_periods WHERE user_id = ?1 AND period_start = ?3), 0))
+                   - COALESCE((SELECT used FROM usage_periods WHERE user_id = ?1 AND period_start = ?3), 0))
+     + COALESCE((SELECT SUM(remaining) FROM topups WHERE ${USABLE_TOPUP}), 0)`;
+// Allowance batch: ?1 user, ?2 period start, ?3 plan monthly images, ?4 the hold's bucket.
+const RELEASE_HOLD_ALLOWANCE_SQL = `DELETE FROM tool_usage
+  WHERE bucket = ?4 AND EXISTS (SELECT 1 FROM usage_periods WHERE user_id = ?1 AND period_start = ?2 AND used < MAX(0, ?3 + allowance_adjust))`;
+// Top-up batch: ?1 user, ?2 now, ?3 the hold's bucket.
+const RELEASE_HOLD_TOPUP_SQL = `DELETE FROM tool_usage WHERE bucket = ?3 AND EXISTS (${NEXT_TOPUP})`;
 
 /*
  * PDFs: a block of ?4 images. In each batch the statements that label the ledger row and count
@@ -396,6 +428,42 @@ export async function getUsage(db: D1Database, user: QuotaUser, now: number): Pr
   return summarize(planId, period, countersFrom([result], 0));
 }
 
+export interface CreditHold {
+  /** The hold's own tool_usage bucket: unique per request, strictly between range.from and range.to. */
+  bucket: string;
+  /** Every hold of the account lies strictly between these two. */
+  range: { from: string; to: string };
+  /** Credits held. */
+  units: number;
+  /** When the hold stops counting, if nothing deletes it before. */
+  expiresAt: number;
+  /** false: only top-ups may pay (AI images on the Free plan), as chargeRender's option. */
+  fromAllowance: boolean;
+}
+
+/**
+ * Holds `hold.units` credits of the account until a charge with releaseHold takes them or
+ * releaseCreditHold gives them back (HOLD_CREDITS_SQL: one statement, so parallel holds and charges
+ * are decided one after the other). held false: the live holds and this one do not fit in what the
+ * account could pay now, and nothing was held. The usage is read in the same batch.
+ */
+export async function holdCredits(db: D1Database, user: QuotaUser, hold: CreditHold, now: number): Promise<{ held: boolean; usage: UsageSummary }> {
+  const planId = await planInForce(db, user, now);
+  const period = currentPeriod(user, now);
+  const results = await db.batch([
+    db
+      .prepare(HOLD_CREDITS_SQL)
+      .bind(user.id, now, period.start, hold.bucket, hold.units, hold.expiresAt, hold.range.from, hold.range.to, hold.fromAllowance ? 1 : 0, PLANS[planId].monthlyImages),
+    countersStatement(db, user.id, period, now),
+  ]);
+  return { held: results[0]?.meta.changes === 1, usage: summarize(planId, period, countersFrom(results, 1)) };
+}
+
+/** Gives a credit hold back (nothing happens when a charge already took it). */
+export async function releaseCreditHold(db: D1Database, bucket: string): Promise<void> {
+  await run(db, 'DELETE FROM tool_usage WHERE bucket = ?1', bucket);
+}
+
 /** Cheap pre-check before spending CPU on a render. chargeRender remains the authority. */
 export async function hasQuota(db: D1Database, user: QuotaUser, now: number): Promise<boolean> {
   return (await getUsage(db, user, now)).total_remaining > 0;
@@ -465,12 +533,15 @@ async function takeFromAllowance(
   limit: number,
   now: number,
   record: RenderCharge['chargeRecord'],
+  hold: RenderCharge['releaseHold'],
 ): Promise<{ taken: AllowanceRow | null; counters: Counters }> {
   const recording = record ? [db.prepare(CHARGE_RECORD_ALLOWANCE_SQL).bind(userId, period.start, limit, record.bucket, now + record.ttlMs, now)] : [];
-  const take = 1 + recording.length;
+  const releasing = hold ? [db.prepare(RELEASE_HOLD_ALLOWANCE_SQL).bind(userId, period.start, limit, hold)] : [];
+  const take = 1 + recording.length + releasing.length;
   const results = await db.batch([
     db.prepare(OPEN_PERIOD_SQL).bind(userId, period.start, period.end),
     ...recording,
+    ...releasing,
     db.prepare(TAKE_FROM_ALLOWANCE_SQL).bind(userId, period.start, limit),
     countersStatement(db, userId, period, now),
   ]);
@@ -484,13 +555,16 @@ async function takeFromTopup(
   cacheKey: string,
   now: number,
   record: RenderCharge['chargeRecord'],
+  hold: RenderCharge['releaseHold'],
 ): Promise<{ taken: boolean; counters: Counters }> {
   const recording = record ? [db.prepare(CHARGE_RECORD_TOPUP_SQL).bind(userId, now, record.bucket, now + record.ttlMs)] : [];
-  const take = 2 + recording.length;
+  const releasing = hold ? [db.prepare(RELEASE_HOLD_TOPUP_SQL).bind(userId, now, hold)] : [];
+  const take = 2 + recording.length + releasing.length;
   const results = await db.batch([
     db.prepare(LABEL_LEDGER_TOPUP_SQL).bind(userId, now, cacheKey),
     db.prepare(COUNT_TOPUP_USE_SQL).bind(userId, now, period.start),
     ...recording,
+    ...releasing,
     db.prepare(TAKE_FROM_TOPUP_SQL).bind(userId, now),
     countersStatement(db, userId, period, now),
   ]);
@@ -506,7 +580,7 @@ async function claimFlag(db: D1Database, sql: string, userId: string, period: Pe
  * Charges one image for a render that has just succeeded.
  *
  *   charged         one image was taken from the allowance or a top-up (and render.chargeRecord,
- *                   when given, was written in the same batch)
+ *                   when given, was written and render.releaseHold deleted in the same batch)
  *   duplicate       an unexpired ledger row already covers this cache key: no charge, no record
  *   quota_exceeded  nothing left; the ledger row was released again, no record
  *
@@ -527,7 +601,7 @@ export async function chargeRender(
 
   // fromAllowance false (AI images on the Free plan, src/ai/service.ts): only a top-up may pay.
   if (options.fromAllowance !== false) {
-    const allowance = await takeFromAllowance(db, user.id, period, PLANS[planId].monthlyImages, now, render.chargeRecord);
+    const allowance = await takeFromAllowance(db, user.id, period, PLANS[planId].monthlyImages, now, render.chargeRecord, render.releaseHold);
     if (allowance.taken) {
       const { used, allowance: limit, notified_90: notified90, notified_100: notified100 } = allowance.taken;
       const crossed90 = notified90 < limit && used * 10 >= limit * 9 && (await claimFlag(db, CLAIM_NOTIFIED_90_SQL, user.id, period, limit));
@@ -539,7 +613,7 @@ export async function chargeRender(
     await run(db, OPEN_PERIOD_SQL, user.id, period.start, period.end);
   }
 
-  const topup = await takeFromTopup(db, user.id, period, render.cacheKey, now, render.chargeRecord);
+  const topup = await takeFromTopup(db, user.id, period, render.cacheKey, now, render.chargeRecord, render.releaseHold);
   const usage = summarize(planId, period, topup.counters);
   if (topup.taken) return { status: 'charged', chargedTo: 'topup', usage, crossed90: false, crossed100: false };
 

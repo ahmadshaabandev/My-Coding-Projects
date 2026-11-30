@@ -659,6 +659,16 @@ export const AI = {
   /* Credits: 1 per final cover, regenerated cover or paid QR code. */
   creditsPerImage: 1,
   /**
+   * How long a credit hold lasts (src/ai/service.ts holdAiCredit). A request that will charge an AI
+   * image holds creditsPerImage of the account's credits from before its first model call until its
+   * charge takes them, so parallel requests cannot all pass the credit check and each call the model
+   * with one credit to pay for one image. The claim on a fixed cover id (signed cover URLs, bulk
+   * items) lasts as long. A hold or claim left by a Worker that stopped mid-request stops counting
+   * after this, and the daily cleanup deletes it. It must be longer than the slowest request: 2
+   * attempts x 2 model calls x timeoutMs (30 s) = 120 s, plus composing and storing the image.
+   */
+  creditHoldMs: 300_000,
+  /**
    * Whether the Free plan's monthly allowance pays for AI images. false: only top-up credits do on
    * the Free plan (each image costs real money and Free accounts cost nothing to make); Starter and
    * Pro pay from their monthly allowance, then from top-ups. The owner's choice to confirm.

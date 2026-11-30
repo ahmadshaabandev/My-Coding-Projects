@@ -15,13 +15,14 @@
 //     production published with a "not switched on yet" notice since 2026-11-27 (apidocs) lose it;
 //   - deploy 3 of the same rollout (2026-11-30, prepared, not deployed): the AI image tools (ai: the OG image
 //     generator, bulk blog covers, AI QR code art and /docs/ai-images), indexed (SITE_AI_INDEX=on: "AI pages may be
-//     indexed"), on staging since 2026-11-28 (tests/node/ai-site.test.ts);
+//     indexed"), on staging since 2026-11-28 (tests/node/ai-site.test.ts), without free previews
+//     (SITE_AI_FREE_PREVIEWS=off: it goes out before the Turnstile keys, so every AI image needs an account and a credit);
 // with what those features add to old pages (the list is pinned below; the legal text in
 // tests/node/legal-pages.test.ts).
 // Nothing else may change: apart from the features of deploys 1, 2 and 3, every old page reads as before except the
 // footer's tool links and the pricing page's two free-tool lines, and no link is broken. With deploy 3 production
-// publishes every site feature, so it is the staging site, page for page, but for the four AI pages, which it
-// lets search engines index. The production Worker switches (wrangler.toml) are checked to be off for every API
+// publishes every site feature, so it is the staging site, page for page, as staging prints it without free AI previews,
+// but for the four AI pages, which it lets search engines index; no page of it offers a free AI preview. The production Worker switches (wrangler.toml) are checked to be off for every API
 // whose site feature is off, and on for every API whose site feature is on. Production as deploy 1 left it
 // (DEPLOY_1_BUILD_ENV) is built too, for what deploy 2 changes, and as deploy 2 left it (DEPLOY_2_BUILD_ENV), for
 // what deploy 3 changes: before deploy 3 the AI image tools left no trace (no page said they were available).
@@ -31,7 +32,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PDF } from '../../src/config';
+import { AI, PDF } from '../../src/config';
+import { aiSiteTokens } from '../../scripts/ai-site-tokens';
 import { FEATURES, FOOTER_ASSET, LOCAL_PDF_BUNDLE, buildSite, type Feature, type RenderedSite } from '../../scripts/build-site';
 import { DEPLOY_1_BUILD_ENV, DEPLOY_2_BUILD_ENV, DEPLOY_2_SITE_FEATURES, DEPLOY_3_SITE_FEATURES, PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES } from './helpers/production-switches';
 
@@ -138,13 +140,15 @@ const DEPLOY_3_CHANGED_OLD_PAGES = [
   'docs/quickstart.html',
   'docs/signed-urls.html',
   'index.html',
+  'pricing.html',
   'privacy.html',
   'terms.html',
   'tools/og-checker.html',
 ];
 /**
  * The pages of production as deploy 2 left it that deploy 3 changes: those above, every docs page (its navigation
- * lists /docs/ai-images), /tools (its "AI images" block) and the five one-app preview checkers ("Generate a cover").
+ * lists /docs/ai-images) and the five one-app preview checkers ("Generate a cover"). /tools does not change: it lists
+ * free tools, and without free previews (SITE_AI_FREE_PREVIEWS=off) the AI image tools are not among them.
  */
 const DEPLOY_3_CHANGED_PRODUCTION_PAGES = [
   'compare/bannerbear.html',
@@ -164,9 +168,9 @@ const DEPLOY_3_CHANGED_PRODUCTION_PAGES = [
   'docs/quickstart.html',
   'docs/signed-urls.html',
   'index.html',
+  'pricing.html',
   'privacy.html',
   'terms.html',
-  'tools.html',
   'tools/discord-embed-preview.html',
   'tools/linkedin-post-preview.html',
   'tools/og-checker.html',
@@ -197,6 +201,38 @@ const API_SWITCHES: Readonly<Record<string, string>> = {
   charts: 'CHARTS_ENABLED',
   ai: 'AI_ENABLED',
 };
+
+/**
+ * What staging's pages say about the free AI preview (SITE_AI_FREE_PREVIEWS=on), each where it says it. Production
+ * goes out without the Turnstile keys, so it makes no free preview: none of it may be in its pages, in the visible text
+ * or in a meta description.
+ */
+const FREE_PREVIEW_CLAIMS: Readonly<Record<string, readonly string[]>> = {
+  'tools/og-image-generator.html': ['Free preview without an account.', 'Free preview, then credits', 'The preview is free and needs no account.', 'Free preview:', 'What is the free preview?', 'Make a free preview', 'Previews are free.'],
+  'tools/ai-qr-code-art.html': ['Free preview without an account.', 'Free preview, then credits', 'Free preview:', 'What is the free preview?', 'Make a free preview', 'Previews are free.'],
+  'tools/bulk-blog-covers.html': ['Free preview, then credits', 'Is there a free preview?', 'a free preview, after a quick check', 'Previews are free.'],
+  'tools/og-checker.html': ['The preview is free.'],
+  'tools/x-card-validator.html': ['The preview is free.'],
+  'tools/linkedin-post-preview.html': ['The preview is free.'],
+  'tools/slack-link-preview.html': ['The preview is free.'],
+  'tools/discord-embed-preview.html': ['The preview is free.'],
+  'tools/whatsapp-link-preview.html': ['The preview is free.'],
+  'tools.html': ['Free previews; full-size images use credits.'],
+  'docs/ai-images.html': ['the free pages, with a preview that needs no account', 'the free preview,', 'The free preview', 'Previews are free.', 'free previews of the day'],
+  'docs/api.html': ['failed on a free AI image page'],
+};
+/**
+ * The privacy policy's sentences about free AI previews: they say what is kept when someone makes one, and are true
+ * without one too. Legal wording changes only through the drafts of GO-LIVE.md (draft 12 rewords the last one); they are
+ * pinned here word for word, so that no other free-preview sentence reaches production unseen.
+ */
+const PRIVACY_FREE_PREVIEW_SENTENCES = [
+  'Free AI previews and reports : a count of free previews per IP address (IPv6: per /64 network) and per page or QR link, and a count of abuse reports per IP address or network, for the current day (UTC) Created when you make a free preview or send a report on an AI tool page.',
+  'Counts of free AI previews and of abuse reports per IP address or network: until the end of the next day (UTC); the daily clean-up then deletes them.',
+  'The AI image pages set no cookie either, and show the Turnstile check described below before each free preview.',
+];
+/** The words of a free AI preview, of a free AI page or of an AI image without an account. */
+const FREE_PREVIEW_WORDS = /free (AI )?previews?|previews? (is|are) free|free AI image page|free page|needs? no account|without an account|no account\./i;
 
 /**
  * Words that say the AI image tools are there. They were off in production until deploy 3 (AI_ENABLED "false", site
@@ -312,6 +348,7 @@ let beforeDeploy2: Built;
 let beforeDeploy3: Built;
 let oldPaddle: Built;
 let staging: Built;
+let stagingWithoutFreePreviews: Built;
 beforeAll(() => {
   production = build('production', buildEnv('deploy:production'));
   // The old production site as it sells through Whop: every feature off but "whop". The byte comparisons use it.
@@ -320,7 +357,7 @@ beforeAll(() => {
   oldDeploy1 = build('old-production-deploy-1', { SITE_FEATURES: ['whop', ...DEPLOY_1_FEATURES].join(','), SITE_PDF: 'off' });
   oldDeploys = build('old-production-deploys-1-2', { SITE_FEATURES: ['whop', ...DEPLOY_1_FEATURES, ...DEPLOY_2_SITE_FEATURES].join(','), SITE_PDF: 'on' });
   // ... and with those of deploys 1, 2 and 3 (the AI pages indexed, as production builds them).
-  oldDeploys3 = build('old-production-deploys-1-3', { SITE_FEATURES: ['whop', ...DEPLOY_1_FEATURES, ...DEPLOY_2_SITE_FEATURES, ...DEPLOY_3_SITE_FEATURES].join(','), SITE_PDF: 'on', SITE_AI_INDEX: 'on' });
+  oldDeploys3 = build('old-production-deploys-1-3', { SITE_FEATURES: ['whop', ...DEPLOY_1_FEATURES, ...DEPLOY_2_SITE_FEATURES, ...DEPLOY_3_SITE_FEATURES].join(','), SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_AI_FREE_PREVIEWS: 'off' });
   // Production as it was deployed before deploy 1 (the production Worker of 2026-11-30, README.md "Status, stated plainly").
   beforeDeploy1 = build('production-before-deploy-1', { SITE_FEATURES: 'previews,localpdf,apidocs,whop', SITE_PDF: 'off' });
   // Production as deploy 1 left it (Worker a94fefcc, 2026-11-30): what deploy 2 changes.
@@ -331,6 +368,8 @@ beforeAll(() => {
   // looked for against it, so that the Whop text (in `old` too) earns no exemption: it is checked like new text.
   oldPaddle = build('old-production-paddle', { SITE_FEATURES: '', SITE_PDF: 'off' });
   staging = build('staging', buildEnv('deploy:staging'));
+  // Staging as it would print without free AI previews: production's wording, page for page.
+  stagingWithoutFreePreviews = build('staging-without-free-previews', { ...buildEnv('deploy:staging'), SITE_AI_FREE_PREVIEWS: 'off' });
 });
 
 const pagesOf = (built: Built): string[] => built.site.pages.map((page) => page.outPath).sort();
@@ -343,14 +382,16 @@ const html = (built: Built, outPath: string): string => {
 describe('the production build', () => {
   it('is built with previews, localpdf, apidocs and whop, plus deploy 1\'s linkcards, charts and integrations, deploy 2\'s pdf, batch, toolkit and email and deploy 3\'s ai with SITE_AI_INDEX=on: every feature', () => {
     expect(buildEnv('deploy:production')).toEqual(PRODUCTION_BUILD_ENV);
-    expect(PRODUCTION_BUILD_ENV).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off' });
+    expect(PRODUCTION_BUILD_ENV).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off', SITE_AI_FREE_PREVIEWS: 'off' });
     expect(DEPLOY_2_BUILD_ENV).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email', SITE_PDF: 'on' });
     expect(DEPLOY_1_BUILD_ENV).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations', SITE_PDF: 'off' });
     const on = FEATURES.filter((feature) => production.site.features[feature]);
     expect(on).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop']);
-    // Deploy 3 adds the AI images, and lets search engines index their pages ("AI pages may be indexed"); Web Risk stays off.
+    // Deploy 3 adds the AI images, and lets search engines index their pages ("AI pages may be indexed"); Web Risk stays
+    // off, and so do free AI previews (no Turnstile keys yet).
     expect(FEATURES.filter((feature) => !production.site.features[feature])).toEqual([]);
-    expect(production.site.settings).toEqual({ 'ai-index': true, webrisk: false });
+    expect(production.site.settings).toEqual({ 'ai-index': true, webrisk: false, 'ai-free-previews': false });
+    expect(staging.site.settings['ai-free-previews']).toBe(true);
     expect(FEATURES.filter((feature) => !beforeDeploy3.site.features[feature])).toEqual(['ai']);
     expect(FEATURES.filter((feature) => !beforeDeploy2.site.features[feature])).toEqual(['pdf', 'batch', 'toolkit', 'email', 'ai']);
     // The old site it is compared with below sells through Whop as well; the one before go-live has no feature.
@@ -583,7 +624,8 @@ describe('the production build', () => {
     // The AI text in the pages that every build has: the docs index and navigation (/docs/ai-images), the API, limits,
     // signed-URL and framework docs, the home page's tiles and its "no AI" sentence, the dashboard's AI images tab, the
     // Open Graph checker's "Generate a cover", the comparison with Bannerbear, and the terms and privacy blocks of "ai"
-    // with drafts 8 and 9 (pinned in tests/node/legal-pages.test.ts). The footer and the pricing page do not change.
+    // with drafts 8 and 9 (pinned in tests/node/legal-pages.test.ts), and the AI rule of the counting rules (the pricing
+    // page, the home page, /docs/api and /docs/limits). The footer does not change.
     const changed = pagesOf(old).filter((outPath) => withoutFooter(html(oldDeploys, outPath)) !== withoutFooter(html(oldDeploys3, outPath)));
     expect(changed).toEqual(DEPLOY_3_CHANGED_OLD_PAGES);
     const paths = (built: Built): string[] => [...readFileSync(join(built.dir, 'openapi.yaml'), 'utf8').matchAll(/^ {2}(\/[^:\s]+):$/gm)].map((match) => match[1]!);
@@ -606,19 +648,23 @@ describe('the production build', () => {
     expect(pagesOf(beforeDeploy3).filter((outPath) => html(beforeDeploy3, outPath) !== html(production, outPath))).toEqual(DEPLOY_3_CHANGED_PRODUCTION_PAGES);
   });
 
-  it('is, with deploy 3, the staging site page for page, but for the four AI pages, which it lets search engines index', () => {
+  it('is, with deploy 3, the staging site page for page without free previews, but for the four AI pages, which it lets search engines index', () => {
     expect(pagesOf(production)).toEqual(pagesOf(staging));
     expect(production.files).toEqual(staging.files);
     const robots = '<meta name="robots" content="noindex">\n';
     for (const outPath of pagesOf(production)) {
       if (outPath in DEPLOY_3_PAGES) {
         // Staging builds without SITE_AI_INDEX: its AI pages carry noindex, production's do not.
-        expect(html(staging, outPath), outPath).toContain(robots);
-        expect(html(production, outPath), outPath).toBe(html(staging, outPath).replace(robots, ''));
+        expect(html(stagingWithoutFreePreviews, outPath), outPath).toContain(robots);
+        expect(html(production, outPath), outPath).toBe(html(stagingWithoutFreePreviews, outPath).replace(robots, ''));
       } else {
-        expect(html(production, outPath), outPath).toBe(html(staging, outPath));
+        expect(html(production, outPath), outPath).toBe(html(stagingWithoutFreePreviews, outPath));
       }
     }
+    // SITE_AI_FREE_PREVIEWS changes exactly the pages that speak of the free preview, and the home page's AI tiles.
+    expect(pagesOf(staging).filter((outPath) => html(staging, outPath) !== html(stagingWithoutFreePreviews, outPath))).toEqual(
+      [...Object.keys(FREE_PREVIEW_CLAIMS), 'index.html'].sort(),
+    );
     const urls = (built: Built): string[] => [...built.site.sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]!);
     const url = (page: string): string => `${production.site.config.url}/${page.replace(/\.html$/, '')}`;
     expect(urls(production).filter((entry) => !urls(staging).includes(entry)).sort()).toEqual(Object.keys(DEPLOY_3_PAGES).map(url).sort());
@@ -672,15 +718,18 @@ describe('the production build', () => {
     expect(broken).toEqual([]);
   });
 
-  it('has, with deploy 3, no switched-off tool and no page with a notice; its hub lists the AI image tools', () => {
+  it('has, with deploy 3, no switched-off tool and no page with a notice; its home page and docs link the AI image tools', () => {
     expect([...production.html]).toHaveLength(
       pagesOf(old).length + FREE_PAGES.length + Object.keys(DEPLOY_1_PAGES).length + Object.keys(DEPLOY_2_PAGES).length + Object.keys(DEPLOY_3_PAGES).length,
     );
     // Every API whose site feature production publishes is on (the switches test above), and it publishes every feature.
     expect(Object.values(PRODUCTION_SWITCHES).every((value) => value === 'true')).toBe(true);
     for (const [outPath, page] of production.html) expect(page, outPath).not.toContain('id="not-switched-on"');
-    // The pages of the AI image tools are linked: the hub, the home page's tiles and the docs navigation.
-    expect(html(production, 'tools.html')).toContain('href="/tools/og-image-generator"');
+    // The pages of the AI image tools are linked: the home page's tiles and the docs navigation. The hub of free tools
+    // does not list them while they have no free preview (SITE_AI_FREE_PREVIEWS=off), but staging's does.
+    expect(html(production, 'index.html')).toContain('href="/tools/og-image-generator"');
+    expect(html(production, 'tools.html')).not.toContain('href="/tools/og-image-generator"');
+    expect(html(staging, 'tools.html')).toContain('href="/tools/og-image-generator"');
     expect(docsNavOf(html(production, 'docs.html'))).toContain('href="/docs/ai-images"');
     for (const outPath of Object.keys(DEPLOY_3_PAGES).filter((page) => page.startsWith('tools/'))) expect(html(production, outPath), outPath).toContain('data-ai-tool=');
   });
@@ -727,8 +776,10 @@ describe('the production build', () => {
       '/tools/image-to-pdf',
     ]);
     expect(hubOf(beforeDeploy2)).toEqual(['/tools/og-checker', ...previews, '/#playground', ...charts, '/tools/merge-pdf', '/tools/image-to-pdf']);
-    // Deploy 3 adds the three AI image tools to the hub, after the chart makers.
-    expect(hubOf(production)).toEqual([
+    // Deploy 3 leaves the hub of free tools as it was: without free previews the AI image tools are not free. Staging,
+    // with free previews, lists them after the chart makers.
+    expect(hubOf(production)).toEqual(hubOf(beforeDeploy3));
+    expect(hubOf(staging)).toEqual([
       '/tools/og-checker',
       ...previews,
       '/#playground',
@@ -867,5 +918,88 @@ describe('the production build', () => {
     for (const href of ['/tools', '/tools/merge-pdf', '/tools/image-to-pdf', '/tools/html-to-pdf', '/tools/invoice-generator', '/tools/certificate-generator']) expect(asset).toContain(`<a href="${href}">`);
     // Kept out of search results (site/public/_headers).
     expect(read('site/public/_headers')).toMatch(/^\/assets\/partials\/\*\n {2}X-Robots-Tag: noindex$/m);
+  });
+});
+
+describe('free AI previews in production (SITE_AI_FREE_PREVIEWS=off, review SITE-1)', () => {
+  // Deploy 3 goes out without TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY: every free preview would answer 503
+  // (src/ai/limits.ts freePreviewsReady), so no page may say that one exists, or that an AI image needs no account.
+  const metaOf = (page: string): string => [...page.matchAll(/<meta (?:name|property)="(?:description|og:description|twitter:description)" content="([^"]*)"/g)].map((match) => unescapeHtml(match[1]!)).join(' ');
+
+  it('says nowhere that a free AI preview exists or that an AI image needs no account', () => {
+    const found: string[] = [];
+    for (const [outPath, page] of production.html) {
+      let visible = `${text(page)} ${metaOf(page)}`;
+      for (const claim of FREE_PREVIEW_CLAIMS[outPath] ?? []) if (visible.includes(claim)) found.push(`${outPath}: ${claim}`);
+      if (outPath === 'privacy.html') {
+        for (const sentence of PRIVACY_FREE_PREVIEW_SENTENCES) {
+          expect(visible, sentence).toContain(sentence);
+          visible = visible.replace(sentence, '');
+        }
+      }
+      // The AI pages, and any sentence elsewhere that names AI, previews of AI images or covers. A block ends a sentence too.
+      // (The privacy policy is read without the sentences pinned above, which span its table cells.)
+      const blocks = outPath === 'privacy.html' ? visible : `${text(page.replace(/<\/(p|dd|dt|li|td|th|h[1-6]|summary|button|a)>/g, '$& \u00b6 '))} \u00b6 ${metaOf(page)}`;
+      const sentences = blocks.split(/(?<=[.!?])\s+|\s\u00b6\s/).filter((sentence) => FREE_PREVIEW_WORDS.test(sentence));
+      const aiPage = outPath in DEPLOY_3_PAGES;
+      for (const sentence of sentences) if (aiPage || /\bAI\b|cover|QR/.test(sentence)) found.push(`${outPath}: ${sentence.trim()}`);
+    }
+    expect(found).toEqual([]);
+  });
+
+  it('nor does openapi.yaml: its AI paths and schemas name no free preview', () => {
+    const lines = production.site.openapi.split('\n').filter((line) => /free (AI |QR )?previews?|free AI pages?/i.test(line));
+    expect(lines).toEqual([]);
+    expect(production.site.openapi).toContain('/v1/ai/covers');
+  });
+
+  it('prints each of those claims in the staging build, which has free previews', () => {
+    for (const [outPath, claims] of Object.entries(FREE_PREVIEW_CLAIMS)) {
+      const page = html(staging, outPath);
+      const visible = `${text(page)} ${metaOf(page)}`;
+      for (const claim of claims) expect(visible, `${outPath}: ${claim}`).toContain(claim);
+    }
+  });
+
+  it('says instead that every AI image needs an account and a credit, paid from the images that pay for AI images', () => {
+    const credit = `${AI.creditsPerImage} credit${AI.creditsPerImage === 1 ? '' : 's'}`;
+    const paidBy = aiSiteTokens()['ai.paidByText']!;
+    for (const outPath of ['tools/og-image-generator.html', 'tools/bulk-blog-covers.html', 'tools/ai-qr-code-art.html']) {
+      const visible = text(html(production, outPath));
+      expect(visible, outPath).toContain(paidBy);
+      expect(visible, outPath).toMatch(new RegExp(`needs an account(, and each (finished cover|one) costs| and costs|: the [0-9]+ × [0-9]+ image costs) ${credit}`));
+      // No notice about free previews that this build never offers.
+      expect(html(production, outPath), outPath).not.toContain('id="ai-no-free"');
+    }
+    expect(paidBy).toContain('do not pay for AI images');
+    expect(metaOf(html(production, 'tools/og-image-generator.html'))).toContain(`Each image needs an account and costs ${credit}.`);
+    expect(metaOf(html(production, 'tools/ai-qr-code-art.html'))).toContain(`Each code needs an account and costs ${credit}.`);
+    for (const outPath of Object.keys(FREE_PREVIEW_CLAIMS).filter((page) => page.startsWith('tools/') && !(page in DEPLOY_3_PAGES))) {
+      expect(text(html(production, outPath)), outPath).toContain(`with the page’s title set on top as real text. It needs an account and costs ${credit}.`);
+    }
+    expect(text(html(production, 'docs/ai-images.html'))).toContain(`where every image costs ${credit} like one made through the API`);
+  });
+
+  it('labels the AI image tools "Credits" on the home page, so that "Free only" leaves them out', () => {
+    const home = html(production, 'index.html');
+    const tile = (page: string, id: string): string => new RegExp(`<a class="tool-tile"[^>]*data-tool="${id}"[^>]*>[\\s\\S]*?</a>`).exec(page)?.[0] ?? '';
+    const freeCount = (page: string): number => Number(/data-filter="free"[^>]*>Free only <span class="tool-chip-n">(\d+)/.exec(page)?.[1]);
+    for (const id of ['og-image-generator', 'bulk-blog-covers', 'ai-qr-code-art']) {
+      expect(tile(home, id), id).not.toContain('data-free');
+      expect(tile(home, id), id).toContain('data-label="credits"');
+      expect(tile(html(staging, 'index.html'), id), id).toContain('data-free');
+      expect(tile(html(staging, 'index.html'), id), id).toContain('data-label="both"');
+    }
+    expect(freeCount(home)).toBe((home.match(/<a class="tool-tile"[^>]* data-free /g) ?? []).length);
+    expect(freeCount(home)).toBe(freeCount(html(beforeDeploy3, 'index.html')));
+    expect(freeCount(html(staging, 'index.html'))).toBe(freeCount(home) + 3);
+  });
+
+  it('publishes the cover link script that follows GET /api/config ai.free_previews', () => {
+    const script = readFileSync(join(production.dir, 'assets/js/og-checker.js'), 'utf8');
+    expect(script).toContain('export async function matchCoverCta(box, load = loadAiConfig)');
+    expect(script).toContain('if (href !== null) void matchCoverCta(box);');
+    // As deploy 2 left it, without "ai", the script is published as it was.
+    expect(readFileSync(join(beforeDeploy3.dir, 'assets/js/og-checker.js'), 'utf8')).not.toContain('matchCoverCta');
   });
 });

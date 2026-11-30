@@ -9,7 +9,8 @@
  * Deploy 2 sets PDF_ENABLED, BATCH_ENABLED, PDF_TOOLKIT_ENABLED and EMAIL_FIELDS_ENABLED to "true" and adds the site
  * features pdf, batch, toolkit and email with SITE_PDF=on (HTML to PDF, the invoice and certificate generators, the PDF
  * toolkit API, bulk documents, email images); deployed 2026-11-30 (Worker 269d8f7f). Deploy 3 sets AI_ENABLED to "true"
- * and adds the site feature ai with SITE_AI_INDEX=on (the OG image generator, bulk blog covers and AI QR code art;
+ * and adds the site feature ai with SITE_AI_INDEX=on and SITE_AI_FREE_PREVIEWS=off (the OG image generator, bulk blog
+ * covers and AI QR code art, every image with an account and a credit until the Turnstile keys are set;
  * "Deploy 3: numbers approved ... AI pages may be indexed.", 2026-11-30); prepared, not deployed: migration 0009_ai.sql
  * is applied to production right before it (GO-LIVE.md section 12).
  */
@@ -31,10 +32,18 @@ export const PRODUCTION_SITE_FEATURES = ['previews', 'localpdf', 'apidocs', 'who
 
 /**
  * The site build of "deploy:production", as the variables it sets in front of `npm run build:site`. Since deploy 3 it
- * sets both build settings of "ai" itself (SITE_AI_INDEX=on: "AI pages may be indexed"; SITE_WEB_RISK=off: the Worker
- * has no WEB_RISK_API_KEY), so a value left exported in the shell changes nothing in production's build.
+ * sets the three build settings of "ai" itself (SITE_AI_INDEX=on: "AI pages may be indexed"; SITE_WEB_RISK=off: the
+ * Worker has no WEB_RISK_API_KEY; SITE_AI_FREE_PREVIEWS=off: deploy 3 goes out without the Turnstile keys, so the
+ * Worker makes no free AI preview and the site may not offer one), so a value left exported in the shell changes
+ * nothing in production's build.
  */
-export const PRODUCTION_BUILD_ENV = { SITE_FEATURES: PRODUCTION_SITE_FEATURES.join(','), SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off' } as const;
+export const PRODUCTION_BUILD_ENV = {
+  SITE_FEATURES: PRODUCTION_SITE_FEATURES.join(','),
+  SITE_PDF: 'on',
+  SITE_AI_INDEX: 'on',
+  SITE_WEB_RISK: 'off',
+  SITE_AI_FREE_PREVIEWS: 'off',
+} as const;
 
 /** The site feature deploy 3 of the rollout adds to "deploy:production", with the build setting SITE_AI_INDEX=on. */
 export const DEPLOY_3_SITE_FEATURES = ['ai'] as const;

@@ -149,7 +149,10 @@ domain.
 > fails. Section 11 has the details.
 >
 > One exception, by your words of 2026-11-30: `0009_ai.sql` (the AI tables) is applied once, at deploy 3 only, right
-> before it (section 12). Since the deploy 3 commit, the next production deploy is deploy 3.
+> before it (section 12, step 5). `migrations apply` applies every pending file, and on 2026-11-30 `0009_ai.sql` is the
+> only one, so no other deploy runs it before deploy 3. Since the deploy 3 commit, the branch's
+> `npm run deploy:production` is deploy 3, held by its guard; any other production deploy before it is built from
+> deploy 2's state (section 12, "Another production deploy before deploy 3").
 
 **Done on 2026-11-23**, with checkout off until live Paddle is approved:
 
@@ -399,10 +402,15 @@ npx wrangler d1 execute DB --env production --remote --command "UPDATE users SET
 - [ ] The privacy policy names the outside companies that process personal data (Cloudflare,
       Resend, Paddle; Whop instead of Paddle in a site build with the `whop` feature). Whoever
       hosts the `support@linktocard.com` mailbox also receives personal data (contact-form
-      messages, support email and, with Whop, the alerts on a payment or membership that was not
-      applied, which can name the buyer's email). Privacy policy section 5 says how long our Whop
+      messages, support email, with Whop the alerts on a payment or membership that was not
+      applied, which can name the buyer's email, and, once `0009_ai.sql` is applied (section 12,
+      step 5), the AI abuse reports sent with the "Report this QR code" form: the reported link or
+      image address, what the report says and, as reply-to, the reporter's email if given;
+      `reportAbuse` in `src/ai/service.ts`). Privacy policy section 5 says how long our Whop
       alerts stay there (approved by Ahmad on 2026-11-30); section 7 has the weekly step that keeps
-      it true. Once you have chosen the mailbox host, add it to
+      it true. The privacy policy does not yet say that the AI abuse reports pass through Resend to
+      the mailbox, or how long they stay there: drafts 13 and 14, open before deploy 3 (section 12,
+      step 1 (d)). Once you have chosen the mailbox host, add it to
       `site/content/privacy.md` and rebuild. If it is Cloudflare Email Routing forwarding to your
       own mailbox, name your mailbox provider too. Checked 2026-11-30 through the Cloudflare API:
       the MX records of `linktocard.com` are `route1/2/3.mx.cloudflare.net`, so Cloudflare Email
@@ -418,16 +426,22 @@ visitors are asked to confirm they are human from the 6th check in an hour.
 Prepared, not switched on (2026-11-30): production has neither key, and deploy 2 of the tool rollout
 went out without them on 2026-11-30, as Ahmad's words allowed; the site key is still to come from
 him. The free AI previews of deploy 3 (section 12) need it on every preview: until both keys are set they
-are refused (503 `not_configured`) and the AI pages say so; paid AI images do not need it. The steps, what visitors see after each, and the way back are in GO-LIVE-PAID.md, "Step 2 in
+are refused (503 `not_configured`), and production's AI pages offer none (`SITE_AI_FREE_PREVIEWS=off`); paid AI
+images do not need it. The steps, what visitors see after each, and the way back are in GO-LIVE-PAID.md, "Step 2 in
 detail", and README.md, "Turnstile". The order matters: the site key deployed first, the secret only
 after.
 
 - [ ] Cloudflare dashboard > Turnstile > Add widget: hostname `linktocard.com`, mode Managed.
 - [ ] Put the site key (public) in `wrangler.toml` under `[env.production.vars]` as
-      `TURNSTILE_SITE_KEY = "..."`, apply pending migrations (the note at the top of section 4),
-      then `npm run deploy:production`. The site's Content-Security-Policy already allows
+      `TURNSTILE_SITE_KEY = "..."`, apply pending migrations (the note at the top of section 4; before
+      deploy 3 there is none to apply, as `0009_ai.sql` waits for deploy 3), then `npm run deploy:production`. The site's Content-Security-Policy already allows
       `https://challenges.cloudflare.com`. Visitors see no change yet. Since the deploy 3 commit (section 12)
-      that deploy is deploy 3: if the key comes before it, it goes into deploy 3's change.
+      the branch's `npm run deploy:production` is deploy 3, held by its guard: if the key comes before deploy 3,
+      it is deployed from deploy 2's state (section 12, "Another production deploy before deploy 3") and goes
+      on the branch in the same change, or it waits for deploy 3's change. `check:golive` refuses Cloudflare's
+      test site keys (`1x00000000000000000000AA` and the like) under `[env.production.vars]`. The free AI
+      previews also need `SITE_AI_FREE_PREVIEWS=on` in `deploy:production`, after the secret (section 12,
+      "Free previews, later").
 - [ ] Only then set the secret key: `npx wrangler secret put TURNSTILE_SECRET_KEY --env production`
       (Ahmad, outside the chat). From then on the checks are asked for.
 
@@ -821,8 +835,11 @@ For each tool you approve, in one change:
   `npx wrangler d1 execute DB --env production --remote --command "SELECT id, user_id FROM templates WHERE deleted_at IS NULL AND (html LIKE '%{{open}}%' OR html LIKE '%{{ open }}%')"`,
   and tell their owners to rename the parameter first. Ran on production on 2026-11-30, before deploy
   2: 0 rows (the one production account is a Free account).
-- **Stopping a tool:** its switch to `"false"` and a deploy. What that does to things customers
-  already have, not only to new requests:
+- **Stopping a tool:** its switch to `"false"` and a deploy. Until deploy 3 is out, that deploy is built
+  from deploy 2's state (a git worktree at `6779ffa` plus the one change), or is a `wrangler rollback` where
+  that is enough, never the branch's `npm run deploy:production`, which is deploy 3 (section 12, "Another
+  production deploy before deploy 3"). What stopping a tool does to things customers already have, not only
+  to new requests:
   - **Bulk documents** (`BATCH_ENABLED`): rows still queued fail with `not_configured`, uncharged.
     `GET /v1/batches`, a batch's status and its ZIP downloads answer 503, finished and paid batches
     included; each document's own `/i/...pdf` link keeps working while `PDF_ENABLED` is on.
@@ -855,44 +872,92 @@ Deploy 3 is the OG image generator, bulk blog covers and AI QR code art (`/tools
 `/tools/bulk-blog-covers`, `/tools/ai-qr-code-art`), `/docs/ai-images` and the `/v1/ai/...` API. The change is in the
 repository: `AI_ENABLED = "true"` under `[env.production.vars]` (`AI_PROVIDER = "workers-ai"` and `[env.production.ai]`
 were there already), and `deploy:production` builds
-`SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off`
-(the four AI pages indexed and in `sitemap.xml`; no Web Risk text, as the Worker has no `WEB_RISK_API_KEY`). So **from
-this commit on, `npm run deploy:production` is deploy 3**: no other production deploy goes out before it. The terms and
-the privacy policy print their AI text with drafts 8 and 9, dated `updated.ai: 2026-11-30`.
+`SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off`
+(the four AI pages indexed and in `sitemap.xml`; no Web Risk text, as the Worker has no `WEB_RISK_API_KEY`; no free AI
+preview on the pages, as production has no Turnstile yet). So **from this commit on, `npm run deploy:production` is
+deploy 3**: no other production deploy goes out before it, and the guard below refuses it until steps 1 to 6. The
+terms and the privacy policy print their AI text with drafts 8 and 9, dated `updated.ai: 2026-11-30`.
 
 **The deploy 3 guard (your words of 2026-11-30: "land the pre-deploy guard first, so npm run deploy:production refuses
-deploy 3 until I confirm").** `deploy:production` runs `scripts/deploy3-guard.ts` first. While `[env.production.vars]`
-sets `AI_ENABLED = "true"`, it stops with exit 1, before `check:golive`, the build and `wrangler deploy`, unless the shell
-sets both `DEPLOY3_OWNER_CONFIRMED=whop-ai-rules,phone-qr-scan` (set only after you confirm Whop's rules on AI images and
-the phone QR scan, in writing) and `DEPLOY3_MIGRATION=0009_ai.sql` (set only once `0009_ai.sql` is applied to
-production's D1). `tests/node/deploy3-guard.test.ts` pins it. It guards the npm script only: a bare
-`wrangler deploy --env production` does not run it. Until deploy 3 is out, any other production deploy (an emergency
-switch-off, or the Turnstile site key if it comes first) is built from deploy 2's state: a git worktree at `6779ffa`
-plus that one change, or `wrangler rollback` where that is enough. Once deploy 3 is live, the commit that records it
-takes the guard out of `deploy:production`.
+deploy 3 until I confirm").** `deploy:production` runs `scripts/deploy3-guard.ts` first, then `check:golive`, and both
+hold deploy 3. While `[env.production.vars]` sets `AI_ENABLED = "true"`, each stops with exit 1, before the build and
+`wrangler deploy`, unless the shell sets both `DEPLOY3_OWNER_CONFIRMED=whop-ai-rules,phone-qr-scan` (set only after you
+confirm Whop's rules on AI images and the phone QR scan, in writing: step 1) and `DEPLOY3_MIGRATION=0009_ai.sql` (set
+only once `0009_ai.sql` is applied to production's D1: steps 5 and 6). `check:golive` runs the guard's own test
+(`goLiveDeploy3Problems` in `scripts/build-site.ts`), so `npm run check:golive` never passes a deploy that the guard
+would refuse, and it prints what to do instead. It also refuses a Cloudflare Turnstile test site key (staging's
+`1x00000000000000000000AA` and the like) under `[env.production.vars]` (`goLiveTurnstileProblems`).
+`tests/node/deploy3-guard.test.ts` and `tests/node/deploy3-golive.test.ts` pin them. They guard the npm scripts only: a
+bare `wrangler deploy --env production` runs neither. Once deploy 3 is live, the commit that records it takes the guard
+out of `deploy:production` and `goLiveDeploy3Problems` out of `check:golive`.
+
+**Another production deploy before deploy 3.** Until deploy 3 is out, the branch's `npm run deploy:production` is
+deploy 3, and it is refused. Any other production deploy (a switch-off from GO-LIVE-PAID.md or GO-LIVE-WHOP.md, a tool
+stopped as in 11c, or the Turnstile site key if it comes first) is built from deploy 2's state instead: commit
+`6779ffa`, the last deploy-2 commit (`AI_ENABLED = "false"` in production, and a `deploy:production` with no guard that
+builds no `ai`), plus that one change. From anywhere in this repository:
+
+```sh
+git worktree add --detach /tmp/ltc-deploy2 6779ffa
+cd /tmp/ltc-deploy2/linktocard
+npm ci
+```
+
+Make the one change in that copy (its `wrangler.toml`, and its `package.json` where the change needs it), run there
+what the runbook of that change runs before its deploy (`npm test` in GO-LIVE-WHOP.md stage A, for example), and, with
+your OK, `npm run deploy:production` there. Its `check:golive` does not refuse a Turnstile test key, so a site key
+deployed from there must be the production widget's (not `1x`, `2x` or `3x` followed by zeros). Then make the same
+change on the branch, so that deploy 3 keeps it, and remove the copy: `git worktree remove /tmp/ltc-deploy2`. Where a
+whole earlier version (site and Worker) is enough, `npx wrangler rollback <full-version-id> --env production -m "<why>"`
+replaces all this, with no build (GO-LIVE-PAID.md, "Way back"). Never set the guard's two variables for anything but
+deploy 3.
 
 The approved numbers, where they live and what enforces them (nothing in `wrangler.toml` overrides them for
-production; staging keeps its lower budgets, `AI_DAILY_NEURON_BUDGET = "20000"` and `AI_FREE_DAILY_NEURON_BUDGET = "2000"`):
+production; staging keeps its lower budgets, `AI_DAILY_NEURON_BUDGET = "20000"` and `AI_FREE_DAILY_NEURON_BUDGET = "2000"`).
+The tests in the last column check the defaults and how the code enforces them; `tests/ai-turnstile-off.test.ts` runs
+the Worker with production's variables as the test writes them, not as `wrangler.toml` has them.
+`tests/node/deploy3-golive.test.ts` reads `wrangler.toml` itself: production may set no budget above the defaults (or one
+the Worker would ignore), and staging must keep 20,000 and 2,000.
 
 | Approved | In the code | Enforced by, and the test |
 | --- | --- | --- |
 | Workers AI | `AI_PROVIDER = "workers-ai"` and the `AI` binding of `[env.production.ai]`; the model and the check model in `AI` of `src/config.ts` | `src/ai/provider.ts` |
-| 1 credit per image | `AI.creditsPerImage` (1) | `src/ai/service.ts` charges it per cover, QR code, batch cover and first view of a signed cover URL; `tests/ai-covers.test.ts`, `tests/ai-turnstile-off.test.ts` |
-| Free plan images don't pay | `AI.freePlanAllowance` (`false`) | 402 `ai_credits_required` unless Starter, Pro or top-up images pay (`src/ai/service.ts` `assertCanPay`); `tests/ai-uploads-retry.test.ts`, `tests/ai-turnstile-off.test.ts` |
+| 1 credit per image | `AI.creditsPerImage` (1) | `src/ai/service.ts` charges it per cover, QR code, batch cover and first view of a signed cover URL; `tests/ai-covers.test.ts`, `tests/ai-turnstile-off.test.ts`. The credit is held before the first model call (`holdAiCredit`, a hold lasts at most `AI.creditHoldMs`) and the charge takes it in the same batch, so with credits for one image, parallel requests make one image and the others answer 402 without a model call; a cover with a fixed id (signed cover URL, bulk item) is made by one request at a time (`claimCover`), and other views of it wait for that one; `tests/ai-credit-hold.test.ts` |
+| Free plan images don't pay | `AI.freePlanAllowance` (`false`) | 402 `ai_credits_required` unless Starter, Pro or top-up images pay (`src/ai/service.ts` `holdAiCredit` before a model call, `assertCanPay` where none is called); `tests/ai-uploads-retry.test.ts`, `tests/ai-turnstile-off.test.ts`, `tests/ai-credit-hold.test.ts` |
 | 3 free previews per IP a day | `AI.freePreviewsPerIpPerDay` (3; and 1 per page, `AI.freePreviewsPerPagePerIpPerDay`) | `src/ai/limits.ts` `reserveFreePreview`, per IPv4 address or IPv6 /64 and UTC day, 429 after; `tests/ai-covers.test.ts` |
-| Free previews need Turnstile | both `TURNSTILE_SITE_KEY` and the secret `TURNSTILE_SECRET_KEY` | `src/ai/limits.ts` `assertTurnstile`: without both, every free preview answers 503 `not_configured` (`details.reason` `turnstile_not_configured`) before anything is counted or drawn; `tests/ai-turnstile-off.test.ts` |
-| $2.20 daily global cap | `AI.dailyNeuronBudget` (200,000 estimated neurons a day, about $2.20 at $0.011 per 1,000) | `src/ai/budget.ts` `reserveBudget`: 503 `ai_busy` until 00:00 UTC, nothing charged; `tests/ai-covers.test.ts` ("spend cap") |
-| Free previews' share | `AI.freeDailyNeuronBudget` (20,000) | the same, for the free previews only |
-| 100 per account per day | `AI.maxImagesPerAccountPerDay` (100, retries counted) | `src/ai/budget.ts` `reserveAccountImage`, 429; `tests/ai-covers.test.ts` |
+| Free previews need Turnstile | both `TURNSTILE_SITE_KEY` and the secret `TURNSTILE_SECRET_KEY` | `src/ai/limits.ts` `assertTurnstile`: without both, every free preview answers 503 `not_configured` (`details.reason` `turnstile_not_configured`) before anything is counted or drawn; `tests/ai-turnstile-off.test.ts`. In production, Cloudflare's test values count as none (`freePreviewsReady`; `tests/ai-billed-output.test.ts`), and `check:golive` refuses a Turnstile test site key under `[env.production.vars]` (`tests/node/deploy3-golive.test.ts`). The site offers free previews only when built with `SITE_AI_FREE_PREVIEWS=on`; `deploy:production` sets `off` (`tests/node/production-site.test.ts`, `tests/node/ai-site.test.ts`) |
+| $2.20 daily global cap | `AI.dailyNeuronBudget` (200,000 estimated neurons a day, about $2.20 at $0.011 per 1,000) | `src/ai/budget.ts` `reserveBudget`: 503 `ai_busy` until 00:00 UTC, nothing charged; `tests/ai-covers.test.ts` ("spend cap"). Every model call that may be billed counts its estimate: one that answered, an answer with no usable image included (`BilledModelError` in `src/ai/provider.ts`), and one that ran out of time (`src/ai/checks.ts`; `tests/ai-billed-output.test.ts`). `AI_DAILY_NEURON_BUDGET` in `wrangler.toml`: `tests/node/deploy3-golive.test.ts` |
+| Free previews' share | `AI.freeDailyNeuronBudget` (20,000) | the same, for the free previews only; `AI_FREE_DAILY_NEURON_BUDGET` in `wrangler.toml`: `tests/node/deploy3-golive.test.ts` |
+| 100 per account per day | `AI.maxImagesPerAccountPerDay` (100, retries counted) | `src/ai/budget.ts` `reserveAccountImage`, 429; `tests/ai-covers.test.ts`. A generation that answered with no usable image stays counted (`tests/ai-billed-output.test.ts`) |
 
 **Turnstile is not set up in production** (no site key, no secret; section 9b). Deploy 3 may still go out: the free
-previews fail closed. `/api/config` then says `"free_previews": false`, each AI tool page says "Free previews are not
-available here yet: each one needs the check that you are a person, which is not set up on this site yet." and offers
-the full-size image with credits (signed in) or the sign-in (signed out), and `POST /api/tools/ai/cover-preview` and
-`/api/tools/ai/qr-preview` answer 503 `not_configured`. Paid images with credits never ask for Turnstile. Once the
-site key is deployed and the secret set (README.md, "Turnstile"), the free previews work with the check, with no other
-change. If your site key arrives before deploy 3, put its line under `[env.production.vars]` in the same change; the
-secret still comes only after the deploy.
+previews fail closed. `/api/config` then says `"free_previews": false`, and `POST /api/tools/ai/cover-preview` and
+`/api/tools/ai/qr-preview` answer 503 `not_configured`. `deploy:production` builds the site with
+`SITE_AI_FREE_PREVIEWS=off`, so the AI pages and the pages that point to them offer no free preview: each image needs an
+account and a credit. Signed in, the cover and QR pages make the full-size image with credits; signed out, they lead to
+the sign-in. Paid images with credits never ask for Turnstile. If your site key arrives before deploy 3, it is deployed
+from deploy 2's state ("Another production deploy before deploy 3") and goes on the branch in the same change, or it
+waits for deploy 3's change; either way the secret comes only after the site key is deployed.
+
+**Free previews, later.** They come with Turnstile, in this order: the site key first, the secret only after
+(GO-LIVE-PAID.md, "Step 2 in detail", says why), and the pages last.
+
+- The site key: `TURNSTILE_SITE_KEY = "<the site key you send>"` under `[env.production.vars]`, the key of the
+  production widget for `linktocard.com` (`check:golive` refuses Cloudflare's test keys); `npm test`, your OK,
+  `npm run deploy:production` (before deploy 3: from deploy 2's state, above). `/api/config` shows the key, still with
+  `"free_previews": false`.
+- The secret: you run `npx wrangler secret put TURNSTILE_SECRET_KEY --env production`. With deploy 3 in production,
+  `/api/config` then says `"free_previews": true` (up to 5 minutes later) and the Worker makes free previews, each after
+  the check. The pages' script offers them; their text still describes paid images only.
+- The pages: `SITE_AI_FREE_PREVIEWS=off` to `on` in `deploy:production`, with the pins `npm test` names
+  (`PRODUCTION_BUILD_ENV` in `tests/node/helpers/production-switches.ts` and the script in
+  `tests/node/site-features.test.ts` among them); your OK, `npm run deploy:production`. The AI pages, `/tools`, the home
+  page and the checkers' cover link then offer the free preview. Not before the secret: the pages would offer free
+  previews that the Worker refuses. If both keys are set before deploy 3, this goes into deploy 3's change.
+- The check: `https://linktocard.com/api/config` has `"free_previews": true`; signed out, one free preview on
+  `/tools/og-image-generator` and one on `/tools/ai-qr-code-art`, each after the Turnstile check.
+
+Draft 12 (step 1, optional) is the privacy policy's Turnstile sentence for the time before this.
 
 **The legal date.** `updated.ai: 2026-11-30` in the front matter of `site/content/terms.md` and
 `site/content/privacy.md` is provisional: it is the day you approved drafts 8 and 9. If deploy 3 goes out on a later day
@@ -900,15 +965,33 @@ secret still comes only after the deploy.
 `tests/node/legal-pages.test.ts` (the `updated.ai` lines of the front matter, and "Last updated" of the terms and the
 privacy policy in production, on staging and in production's Paddle build), `tests/node/ai-site.test.ts` (`updated.ai`),
 `tests/node/whop-site.test.ts` and `tests/node/charts-site.test.ts` (the privacy policy's "Last updated" in production).
-`npm test` names the ones of the day.
+`npm test` names the ones of the day. An email to account holders (step 1 (c)) names that same day as the day the change
+takes effect.
 
 In this order, each step after the one before has passed:
 
-1. **Your two confirmations** (yours; without both, stop). (a) Whop's rules on AI images: that Whop allows selling AI
-   image generation as these tools do it (backgrounds only; no people, faces or likenesses), in writing.
+1. **Your decisions** (yours, in writing; without (a) and (b), stop). (a) Whop's rules on AI images: that Whop allows
+   selling AI image generation as these tools do it (backgrounds only; no people, faces or likenesses), in writing.
    (b) The phone QR scan of [GO-LIVE-AI.md](GO-LIVE-AI.md) ("Real phones"): every code opens exactly its URL, on an
-   iPhone and an Android phone, printed and on screen. Why first: both are your conditions for deploy 3, and the
-   migration of step 3 is allowed once, at deploy 3 only.
+   iPhone and an Android phone, printed and on screen. (c) The email to account holders: privacy section 11 and terms
+   section 12 promise an email to account holders before a significant change takes effect, and deploy 3 adds new uses
+   of data (Workers AI drawing and checking each image, the log of refused QR links and reports, batches kept until the
+   account is deleted) and terms section 4b. You decide whether that calls for the email before deploy 3; count the
+   recipients first (read only):
+   `npx wrangler d1 execute DB --env production --remote --command "SELECT COUNT(*) AS n FROM users WHERE deletion_requested_at IS NULL"`.
+   If yes, it goes out before step 7, and the day it says the change takes effect is the `updated.ai` date of the terms
+   and the privacy policy ("The legal date"). Your decision, either way, is recorded in README.md's changelog.
+   (d) The legal drafts still open, drafts 12 to 15 of deploy 3's review (2026-11-30; none is in the legal pages).
+   Needed: draft 13, the privacy policy's Resend row says that a report sent with the "Report this QR code" form passes
+   through Resend to our support mailbox (the reported address, what the report says, and the reporter's email if
+   given), and draft 14, section 5 says how long that copy is kept in the mailbox (you pick the period). Without them
+   the privacy policy does not cover that email (`reportAbuse` in `src/ai/service.ts`), which the route can send from
+   step 5 on. Optional: draft 12, the cookies section's Turnstile sentence for the time before Turnstile is set up
+   ("Free previews, later"), and draft 15, that a refused QR link keeps the signed-in account's id. Approved drafts go
+   into `site/content/privacy.md` word for word, in their own change before step 2, with the pins of
+   `tests/node/legal-pages.test.ts`. Why first: (a) and (b) are your conditions for deploy 3, the migration of step 5 is
+   allowed once, at deploy 3 only, and (c) and (d) change what goes out with it. `DEPLOY3_OWNER_CONFIRMED` (step 6)
+   stands for (a) and (b) only.
 2. **The suites** (engineer), on the commit to deploy:
 
    ```sh
@@ -920,9 +1003,20 @@ In this order, each step after the one before has passed:
 
    Why: `npm test` builds the production site exactly as `deploy:production` will and checks it page by page
    (`tests/node/production-site.test.ts`), with the Workers tests of the fail-closed free previews; `smoke` runs the
-   Worker in `wrangler dev`; `check:golive` is the first step of `deploy:production` and stops it on a placeholder or a
-   billing mismatch, so it should pass here first.
-3. **Read only: what production's database still needs.**
+   Worker in `wrangler dev`. `check:golive` stops `deploy:production` on a placeholder, a billing mismatch or a
+   Turnstile test key, and holds deploy 3. Here it must fail on the deploy 3 hold alone: one "Go-live check FAILED: this
+   deploy:production would ship deploy 3" with its `DEPLOY3_...` lines, and no other `FAILED` line. It passes in step 7.
+3. **Staging** (same code, every feature), then its check:
+
+   ```sh
+   npm run deploy:staging
+   npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev --checkout closed
+   ```
+
+   Why: the last run of this exact commit on Cloudflare before production, before anything changes in production's
+   database: if staging fails, deploy 3 waits and production is not migrated. Staging's checkout stays closed (its Whop
+   API key is removed, GO-LIVE-WHOP.md step 3).
+4. **Read only: what production's database still needs.**
 
    ```sh
    npx wrangler d1 migrations list DB --env production --remote
@@ -930,42 +1024,49 @@ In this order, each step after the one before has passed:
 
    It must list exactly one migration, `0009_ai.sql`. Anything else: stop and ask. Optional, also read only, for the
    record: `npx wrangler d1 time-travel info DB --env production` prints the bookmark of the database as it is now.
-4. **Apply `0009_ai.sql`, once.**
+5. **Apply `0009_ai.sql`, once.**
 
    ```sh
    npx wrangler d1 migrations apply DB --env production --remote
    ```
 
    Wrangler asks for a yes before it applies to the remote database, and records the migration, so running it again
-   applies nothing; `npx wrangler d1 migrations list DB --env production --remote` then lists none. Why now, before the
-   deploy: the AI routes of deploy 3 store every image in these tables, so the code must not run without them. Why it
-   is safe for the deploy-2 Worker that is still running: `0009_ai.sql` only creates six new tables (`ai_assets`,
-   `ai_presets`, `ai_batches`, `ai_batch_items`, `ai_url_blocklist`, `ai_abuse_log`) and six indexes on those new
-   tables. It has no `ALTER`, `DROP`, `INSERT`, `UPDATE` or `DELETE`, and no index on a table that exists; its foreign
-   keys point at `users (id)` but declaring them changes nothing in `users`. The only moment it holds the database is
-   the instant it takes to create six empty tables, as any write does. With `AI_ENABLED` `"false"` the running code
-   uses the new tables in three places only, all fine with empty tables: the daily cleanup's AI part (today it logs
-   "ai_assets is missing: apply migration 0009_ai.sql" and skips), `GET /api/me` (`ai_read_only`, false with no AI
-   image) and the AI routes that keep working while off (`GET /api/ai/assets` and the like, which answer empty lists
-   instead of 503). An account deletion cascades into the empty tables.
-5. **Staging** (same code, every feature), then its check:
+   applies nothing; `npx wrangler d1 migrations list DB --env production --remote` then lists none. Why now, right
+   before the deploy: the AI routes of deploy 3 store every image in these tables, so the code must not run without
+   them (if it did, each AI route would answer 503 `not_configured` before any model call, credit hold or free-preview
+   count: `assertAiTables` in `src/ai/storage.ts`, `tests/ai-migration-lag.test.ts`). Why it is safe for the deploy-2 Worker that is still running: `0009_ai.sql` only creates six new tables
+   (`ai_assets`, `ai_presets`, `ai_batches`, `ai_batch_items`, `ai_url_blocklist`, `ai_abuse_log`) and six indexes on
+   those new tables. It has no `ALTER`, `DROP`, `INSERT`, `UPDATE` or `DELETE`, and no index on a table that exists; its
+   foreign keys point at `users (id)` but declaring them changes nothing in `users`. The only moment it holds the
+   database is the instant it takes to create six empty tables, as any write does. With `AI_ENABLED` `"false"` the
+   running code uses the new tables in four places: the daily cleanup's AI part (today it logs "ai_assets is missing:
+   apply migration 0009_ai.sql" and skips), `GET /api/me` (`ai_read_only`, false with no AI image), the AI routes that
+   keep working while off (`GET /api/ai/assets` and the like, which answer empty lists instead of 503), and the public
+   "Report this QR code" route, `POST /api/tools/ai/report`. From now on that route accepts reports (202 instead of
+   503): it stores each in `ai_abuse_log` (the reported address, the reason and the reporter's email if given) and
+   emails it to the support mailbox, while deploy 2's site has no page with the form and its privacy policy no AI text.
+   It needs a same-origin request, so only a hand-made one reaches it; still, steps 6 and 7 follow at once. An account
+   deletion cascades into the new tables.
+6. **The guard's two variables**, in the shell that runs step 7, now that both are true:
 
    ```sh
-   npm run deploy:staging
-   npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev --checkout closed
+   export DEPLOY3_OWNER_CONFIRMED=whop-ai-rules,phone-qr-scan
+   export DEPLOY3_MIGRATION=0009_ai.sql
    ```
 
-   Why: the last run of this exact commit on Cloudflare before production; staging's checkout stays closed (its Whop
-   API key is removed, GO-LIVE-WHOP.md step 3).
-6. **Production**, with your OK:
+   `DEPLOY3_OWNER_CONFIRMED` only after step 1 (a) and (b), `DEPLOY3_MIGRATION` only after step 5. Not in a profile or a
+   file: they are for this one deploy.
+7. **Production**, at once, with your OK:
 
    ```sh
    npm run deploy:production
    ```
 
-   It runs `check:golive`, builds the site with `ai` and `SITE_AI_INDEX=on`, and deploys. Write down the
-   `Current Version ID` it prints (also `npx wrangler deployments status --env production`).
-7. **The check:**
+   It runs the guard and `check:golive` (both pass now), builds the site with `ai`, `SITE_AI_INDEX=on` and
+   `SITE_AI_FREE_PREVIEWS=off`, and deploys. Write down the `Current Version ID` it prints (also
+   `npx wrangler deployments status --env production`). Then close that shell, or
+   `unset DEPLOY3_OWNER_CONFIRMED DEPLOY3_MIGRATION`.
+8. **The check:**
 
    ```sh
    NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open
@@ -973,7 +1074,7 @@ In this order, each step after the one before has passed:
 
    `NODE_USE_ENV_PROXY=1` lets Node use the HTTPS proxy of a Claude cloud session; on a machine without a proxy it
    changes nothing. It must end with `check:deploy OK (https://linktocard.com)`.
-8. **Live checks** (read only, no account, nothing charged):
+9. **Live checks** (read only, no account, nothing charged):
    - `/tools/og-image-generator`, `/tools/bulk-blog-covers`, `/tools/ai-qr-code-art` and `/docs/ai-images` answer 200
      (404 before); none has `<meta name="robots" content="noindex">`, and all four are in
      `https://linktocard.com/sitemap.xml`.
@@ -983,7 +1084,7 @@ In this order, each step after the one before has passed:
      with the headers `origin: https://linktocard.com` and `content-type: application/json` and the body
      `{"title":"Test","style":"geometric","turnstile_token":"x"}` answers 503 `not_configured` with
      `"details": {"reason": "turnstile_not_configured"}`. No image is drawn and nothing is counted. In a browser, the
-     tool pages show the notice and no check.
+     tool pages offer no free preview and show no check: each image needs an account and a credit.
    - The API is on: `POST /v1/ai/covers` with `Authorization: Bearer ltc_invalid` and the body `{}` answers 401
      `invalid_api_key` (503 `not_configured` before). `/v1/ai/usage` is no route: it answers 404 now (503 before); the
      account's usage is `GET /v1/usage`.
@@ -992,18 +1093,39 @@ In this order, each step after the one before has passed:
      from that count"); both say "Last updated: 30 November 2026" (or the deploy day, see "The legal date").
    - Yours, with your account (1 credit each): one full-size cover and one QR code with credits, the QR code scanned
      with two phones. Then the queries of GO-LIVE-AI.md ("How often the safety check refuses") with `--env production`.
-9. **The way back.** `npx wrangler rollback 269d8f7f-bf0f-4d7c-9376-6b996659b5ea --env production -m "<why>"` brings
-   back deploy 2 (site and Worker). It does not undo `0009_ai.sql`, and need not: the tables stay and do no harm
-   (step 4). What a rollback does, read from the code (`src/routes/ai.ts`, `tests/ai-switch-off.test.ts`): deploy 2
-   has `AI_ENABLED = "false"`, so every AI route that would generate, check or upload answers 503 `not_configured`
-   (the free previews, covers, QR codes, uploads, batch starts and `resume`, preset changes); what was made stays:
-   images under `/i/ai/`, signed cover URLs of covers already paid for, and the account routes that read, delete,
-   cancel or download (they find the tables). Queued batch covers fail, uncharged. The site is deploy 2's again: the
-   four AI pages answer 404, and the terms and the privacy policy lose their AI text (still dated 30 November 2026).
-   Nothing else breaks. Then put `wrangler.toml` (`AI_ENABLED = "false"`), `package.json` (`deploy:production`
-   without `ai`, `SITE_AI_INDEX` and `SITE_WEB_RISK`) and the pinned tests back, so the next deploy does not switch it
-   on again. The softer way: `AI_ENABLED` back to `"false"` and `npm run deploy:production` (GO-LIVE-AI.md,
-   "Fast off").
+10. **The way back.** Once production holds any AI image, batch or report (the paid cover and QR code of step 9 are
+    already some), the way back is the soft off: `AI_ENABLED = "false"` under `[env.production.vars]`, keeping `ai`, `SITE_AI_INDEX=on` and the other
+    settings of `deploy:production`; the pin of `AI_ENABLED` in `tests/node/helpers/production-switches.ts` and whatever
+    else `npm test` names; your OK; `npm run deploy:production` (GO-LIVE-AI.md, "Fast off"; the guard lets it through,
+    as `AI_ENABLED` is not `"true"`). New AI images stop (503 `not_configured`) and nothing is charged; what was made
+    stays reachable; the site keeps the approved AI text of the terms and the privacy policy, which describes the AI data
+    production still holds, and the dashboard's AI images tab, read-only ("New AI images are paused.": Copy link,
+    Delete, finished batches with their ZIP); the "Report this QR code" form keeps working.
 
-After the deploy: README.md ("Status, stated plainly", the changelog), this section and section 6 get the date and the
-Worker version.
+    `npx wrangler rollback 269d8f7f-bf0f-4d7c-9376-6b996659b5ea --env production -m "<why>"` brings back deploy 2, site
+    and Worker. Use it only for a Worker that is broken, and follow it at once with the soft-off deploy above, from a
+    commit without the fault: a fault outside the AI routes stays with `AI_ENABLED = "false"`, so fix it first, the
+    same day. It does not undo `0009_ai.sql`, and need not: the tables stay (step 5). What it does, read from the code
+    (`src/routes/ai.ts`, `tests/ai-switch-off.test.ts`): deploy 2 has `AI_ENABLED = "false"`, so every AI route that
+    would generate, check or upload answers 503 `not_configured` (the free previews, covers, QR codes, uploads, batch
+    starts and `resume`, preset changes); what was made stays: images under `/i/ai/`, signed cover URLs of covers
+    already paid for, and the account routes that read, delete, cancel or download (they find the tables). Queued batch
+    covers fail, uncharged. Until the soft-off deploy, the site is deploy 2's, and that breaks three things:
+    - The terms lose section 4b and the privacy policy its AI text (still dated 30 November 2026), while production
+      keeps full-size AI images until they are deleted, batches and their items until the account is deleted, signed
+      cover records for `AI.signedCover.chargeMemoryDays` days, and refused QR links and reports, with the reporter's
+      email, for `AI.abuse.retentionDays` days. The privacy policy then leaves out data that production holds.
+    - The dashboard has no AI images tab, so customers cannot see or delete the AI images they paid for in the page;
+      only the API and their `/i/ai/` links reach them.
+    - The four AI pages answer 404, but the "Report this QR code" route (`POST /api/tools/ai/report`) still accepts
+      reports, stores them and emails them to the support mailbox, with no page and no privacy text for it.
+
+    Only while production holds no AI image, batch or report (this read-only query answers 0, 0 and 0:
+    `npx wrangler d1 execute DB --env production --remote --command "SELECT (SELECT COUNT(*) FROM ai_assets) AS images, (SELECT COUNT(*) FROM ai_batches) AS batches, (SELECT COUNT(*) FROM ai_abuse_log) AS log"`)
+    may a rollback stay: then put `wrangler.toml` (`AI_ENABLED = "false"`), `package.json` (`deploy:production` without
+    `ai`, `SITE_AI_INDEX`, `SITE_WEB_RISK` and `SITE_AI_FREE_PREVIEWS`) and the pinned tests back to deploy 2's, so the
+    next deploy does not switch it on again. While any exists, `ai` stays in `deploy:production`.
+
+After the deploy: README.md ("Status, stated plainly", the changelog, and your decisions of step 1), this section and
+section 6 get the date and the Worker version, and the same commit takes the guard out of `deploy:production` and
+`goLiveDeploy3Problems` out of `check:golive`, with their tests.

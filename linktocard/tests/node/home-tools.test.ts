@@ -21,8 +21,9 @@ function deployEnv(script: 'deploy:staging' | 'deploy:production'): Record<strin
   const features = /\bSITE_FEATURES=([a-z,]+)/.exec(command)?.[1];
   const pdf = /\bSITE_PDF=(on|off)\b/.exec(command)?.[1];
   if (features === undefined || pdf === undefined) throw new Error(`package.json "${script}" no longer sets SITE_FEATURES and SITE_PDF`);
-  // The build settings of "ai" (SITE_AI_INDEX, SITE_WEB_RISK), where the script sets them: deploy:production since deploy 3.
-  const settings = Object.fromEntries([...command.matchAll(/\b(SITE_AI_INDEX|SITE_WEB_RISK)=(on|off)\b/g)].map((match) => [match[1]!, match[2]!]));
+  // The build settings of "ai" (SITE_AI_INDEX, SITE_WEB_RISK, SITE_AI_FREE_PREVIEWS), where the script sets them:
+  // deploy:production since deploy 3, and SITE_AI_FREE_PREVIEWS=on in deploy:staging.
+  const settings = Object.fromEntries([...command.matchAll(/\b(SITE_AI_INDEX|SITE_WEB_RISK|SITE_AI_FREE_PREVIEWS)=(on|off)\b/g)].map((match) => [match[1]!, match[2]!]));
   return { SITE_FEATURES: features, SITE_PDF: pdf, ...settings };
 }
 
@@ -259,10 +260,36 @@ describe('the home page of the production build', () => {
   it('is built with the features of package.json "deploy:production"', () => {
     // "whop" (GO-LIVE-WHOP.md step 4) changes the pricing cards' billing lines, not the tool grid. Deploy 1 of the
     // rollout (2026-11-30) adds linkcards, charts and integrations; deploy 2 (2026-11-30) pdf, batch, toolkit and email;
-    // deploy 3 (prepared, not deployed) ai, with SITE_AI_INDEX=on: every feature.
+    // deploy 3 (prepared, not deployed) ai, with SITE_AI_INDEX=on and SITE_AI_FREE_PREVIEWS=off: every feature.
     expect(featuresOf(production)).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop']);
     expect(featuresOf(beforeDeploy3)).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'whop']);
-    expect(production.settings).toEqual({ 'ai-index': true, webrisk: false });
+    expect(production.settings).toEqual({ 'ai-index': true, webrisk: false, 'ai-free-previews': false });
+    expect(staging.settings['ai-free-previews']).toBe(true);
+  });
+
+  it('labels the AI image tools "Credits" and leaves them out of "Free only" while it makes no free preview', () => {
+    // Deploy 3 goes out without the Turnstile keys (SITE_AI_FREE_PREVIEWS=off): the AI image tools have no free page.
+    const AI_TOOLS = ['og-image-generator', 'bulk-blog-covers', 'ai-qr-code-art'];
+    const label = (site: RenderedSite, id: string): Tile | undefined => tiles(home(site)).find((tile) => tile.id === id);
+    for (const id of AI_TOOLS) {
+      expect(TOOLS.find((tool) => tool.id === id)?.freeNeeds, id).toBe('ai-free-previews');
+      expect(label(production, id), id).toMatchObject({ label: TOOL_LABELS.credits.text, shortLabel: TOOL_LABELS.credits.short, free: false });
+      expect(label(production, id)?.search, id).not.toContain('free');
+      expect(label(staging, id), id).toMatchObject({ label: TOOL_LABELS.both.text, shortLabel: TOOL_LABELS.both.short, free: true });
+    }
+    // Every other tile is labelled as on staging, so "Free only" counts three tools fewer.
+    const others = (site: RenderedSite): Tile[] => tiles(home(site)).filter((tile) => !AI_TOOLS.includes(tile.id));
+    expect(others(production).map((tile) => [tile.id, tile.label, tile.free])).toEqual(others(staging).map((tile) => [tile.id, tile.label, tile.free]));
+    const freeCount = (site: RenderedSite): number => Number(/data-filter="free"[^>]*>Free only <span class="tool-chip-n">(\d+)/.exec(home(site))?.[1]);
+    expect(freeCount(production)).toBe(tiles(home(production)).filter((tile) => tile.free).length);
+    expect(freeCount(staging) - freeCount(production)).toBe(AI_TOOLS.length);
+    // The legend says that the Free plan's monthly images do not pay for AI images; staging's legend is as before.
+    const legend = stripTags(/<p class="tools-legend tools-legend-wide">(.*?)<\/p>/.exec(home(production))?.[1] ?? '').replace(/\s+/g, ' ');
+    expect(legend).toContain(`Needs an account and uses the images of your plan: ${PLANS.free.name} includes ${formatCount(PLANS.free.monthlyImages)} a month, not for AI images.`);
+    const narrow = stripTags(/<p class="tools-legend tools-legend-narrow">(.*?)<\/p>/.exec(home(production))?.[1] ?? '').replace(/\s+/g, ' ');
+    expect(narrow).toContain(`credits, ${formatCount(PLANS.free.monthlyImages)} a month on ${PLANS.free.name}, not for AI images`);
+    expect(home(staging)).not.toContain('not for AI images');
+    expect(home(beforeDeploy3)).not.toContain('not for AI images');
   });
 
   it('lists every tool of staging since deploy 3, the three AI image tools in the Images column', () => {

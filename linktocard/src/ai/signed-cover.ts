@@ -16,10 +16,15 @@
  * preset and title are required, description is optional, and nothing else is accepted. The
  * signature is verified before anything else is read: the preset, the text, the account's credits.
  *
- * Generated once and charged once, by the charge-once rule of charts (src/charts/service.ts):
+ * Made by one request at a time and charged once, by the charge-once rule of charts (src/charts/service.ts):
  *   - the cover's id is a keyed hash of account, site, preset id, title, description and the plan's
- *     mark: the first request makes it and stores it for good; every later request is served from
- *     R2 and costs nothing (x-ltc-credits-used: 0)
+ *     mark: the first request claims that id, holds a credit before the model is called, makes the
+ *     cover, stores it for good and charges it (src/ai/service.ts makePresetCover); every later
+ *     request is served from R2 and costs nothing (x-ltc-credits-used: 0)
+ *   - views that come while the cover is being made (crawlers often fetch an og:image several times
+ *     at once) call no model: they wait for that request and are served its cover without a charge;
+ *     when it failed, or is still at work after CLAIM_WAIT_MS (20 seconds), they answer 402 if the
+ *     account cannot pay, else 503 ai_busy with Retry-After, and a later view tries again
  *   - the charge record (src/lib/quota.ts chargeRecordBucket) is keyed WITHOUT the mark and written
  *     in the transaction that takes the credit; when the mark changes (Free to a paid plan, or back),
  *     the cover is made again in the new mark without a new charge for AI.signedCover.chargeMemoryDays
@@ -203,6 +208,7 @@ export async function serveSignedCover(env: Env, background: Background, request
   const chargeRecord = { bucket: chargeRecordBucket(owner.id, keys.chargeKey), ttlMs: AI.signedCover.chargeMemoryDays * DAY_MS };
   if (request.method === 'HEAD') {
     // HEAD never generates or charges: it serves the stored cover's headers, or says what a GET would most likely say.
+    // It calls no model, so it only reads the credits (assertCanPay) and holds none.
     const stored = await liveAsset(env.DB, keys.id, now);
     if (stored && stored.owner_id === owner.id && stored.kind === 'cover') return serve(env, request, stored, 'hit', 0, now);
     if (!paidBefore) await assertCanPay(env, owner, now);

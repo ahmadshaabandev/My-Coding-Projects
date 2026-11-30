@@ -28,26 +28,37 @@ images and does the phone QR scan.
   AI images tab and the `/v1/ai/...` API. In the repository, not in production: `AI_ENABLED` is `"true"` in
   `[env.production.vars]` (`AI_PROVIDER = "workers-ai"` and the `AI` binding were there already), and
   `npm run deploy:production` builds
-  `SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off`:
+  `SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off`:
   every site feature, so production's site is staging's page for page, except that its four AI pages are indexed
-  (no `noindex`, in `sitemap.xml`). Against deploy 2's build that adds the four pages and 17 files (the AI scripts and
-  stylesheets, the dashboard's AI tab and ten example images), the three AI tiles of the home page and the AI block of
-  `/tools`, `/docs/ai-images` in the docs navigation, "Generate a cover" on the six link preview checkers, ten
-  `/v1/ai/...` paths in `openapi.yaml`, and the AI text of the terms (section 4b) and the privacy policy with drafts 8
-  and 9 (changelog), dated `updated.ai` 2026-11-30, so both still show 30 November 2026 (provisional: the deploy day,
-  UTC, if later; GO-LIVE.md section 12). The approved numbers are the defaults of `AI` in `src/config.ts`, which
+  (no `noindex`, in `sitemap.xml`) and that it offers no free AI preview (`SITE_AI_FREE_PREVIEWS=off`: the AI pages,
+  `/docs/ai-images` and the checkers' cover link say that each AI image needs an account and a credit, `/tools` has no
+  AI block, and the home page labels the three AI tools "credits"). Against deploy 2's build that adds the four pages
+  and 17 files (the AI scripts and stylesheets, the dashboard's AI tab and ten example images), the three AI tiles of
+  the home page, `/docs/ai-images` in the docs navigation, "Generate a cover" on the six link preview checkers, the AI
+  rule of "What counts as an image?", ten `/v1/ai/...` paths in `openapi.yaml`, and the AI text of the terms (section
+  4b) and the privacy policy with drafts 8 and 9 (changelog), dated `updated.ai` 2026-11-30, so both still show
+  30 November 2026 (provisional: the deploy day, UTC, if later; GO-LIVE.md section 12). The approved numbers are the defaults of `AI` in `src/config.ts`, which
   production does not override: `AI.creditsPerImage` 1, `AI.freePlanAllowance` `false`, `AI.freePreviewsPerIpPerDay` 3,
   `AI.dailyNeuronBudget` 200,000 estimated neurons a day (about $2.20 at $0.011 per 1,000; 503 `ai_busy` until 00:00
   UTC once reached), `AI.freeDailyNeuronBudget` 20,000 and `AI.maxImagesPerAccountPerDay` 100. Staging keeps its lower
   budgets (20,000 and 2,000). **Turnstile is still not set up in production, so the free AI previews fail closed:**
   each answers 503 `not_configured` (`details.reason` `turnstile_not_configured`) before anything is counted or
-  drawn, `/api/config` says `"free_previews": false`, and the three tool pages say "Free previews are not available
-  here yet" and offer the full-size image with credits (signed in) or the sign-in; paid images never need the check
-  (`src/ai/limits.ts`, `tests/ai-turnstile-off.test.ts`). Production's D1 has `0001`-`0008`; `0009_ai.sql` is not
-  applied and is applied once, right before the deploy (it only creates the six AI tables and their indexes, so the
-  running deploy-2 Worker is not affected). The runbook, command by command, with the live checks and the way back
-  (`269d8f7f-bf0f-4d7c-9376-6b996659b5ea`), is GO-LIVE.md section 12. Checked locally: typecheck, `npm test` (Workers
-  2928 passed, 1 skipped; Node 935 passed), smoke (114 checks) and `check:golive` passed (changelog).
+  drawn, `/api/config` says `"free_previews": false`, and production's pages offer no free preview: the cover and QR
+  pages make the full-size image with credits (signed in) or lead to the sign-in; paid images never need the check
+  (`src/ai/limits.ts`, `tests/ai-turnstile-off.test.ts`). In production the Worker counts Cloudflare's Turnstile test
+  values as none, and `check:golive` refuses a test site key there. Since the review of deploy 3 (changelog), a paid
+  AI image holds its credit before the first model call, so parallel requests with credits for one image make one
+  image; a cover with a fixed id (signed cover URL, bulk item) is made by one request at a time; a model call that
+  answered with no usable image counts against the daily budgets; and before `0009_ai.sql` every AI route answers 503
+  `not_configured` without calling the model. Production's D1 has `0001`-`0008`; `0009_ai.sql` is not applied and is
+  applied once, right before the deploy (it only creates the six AI tables and their indexes; the running deploy-2
+  Worker draws no image with them, but its "Report this QR code" route starts accepting reports, so the deploy follows
+  at once). `npm run deploy:production` refuses deploy 3 (its guard, then `check:golive`) until the shell carries
+  Ahmad's two confirmations and the migration (`DEPLOY3_OWNER_CONFIRMED`, `DEPLOY3_MIGRATION`); any other production
+  deploy before it is built from deploy 2's state (`6779ffa`). The runbook, command by command, with the live checks
+  and the way back, is GO-LIVE.md section 12. Checked locally: typecheck, `npm test` (Workers 2956 passed, 1
+  skipped; Node 959 passed), smoke (114 checks), and `check:golive`, which refuses without the two variables and passes with
+  them (changelog).
 
 - **Deploy 2 of the tool rollout is live in production since 2026-11-30** (Ahmad's words of 2026-11-30: "Deploy 2
   caps: approved. 10 free PDFs a day per network plus a 20-minute daily free browser cap, failed renders
@@ -413,7 +424,14 @@ npm run smoke       # the whole product over HTTP against a real `wrangler dev`
   `src/config.ts`, the OpenAPI paths, the page script's request builders against the contract, the
   pages' wording without Turnstile, and that `GO-LIVE-AI.md` names only commands, files and variables
   that exist); in `workerd`, `tests/ai-turnstile-off.test.ts` (deploy 3 before the Turnstile keys: the free
-  previews fail closed with 503 `not_configured`, paid images work without the check, the approved numbers).
+  previews fail closed with 503 `not_configured`, paid images work without the check, the approved numbers as the
+  defaults of `AI`); in Node, `tests/node/deploy3-golive.test.ts` (the daily AI budgets in `wrangler.toml`: production
+  sets none above the defaults, staging keeps 20,000 and 2,000; `check:golive` holds deploy 3 and refuses a Turnstile
+  test site key in production) and `tests/node/deploy3-guard.test.ts` (the deploy 3 guard); in `workerd`,
+  `tests/ai-credit-hold.test.ts` (the credit held before the model call: parallel paid covers, QR codes, signed cover
+  views and bulk items with credits for fewer images than requests), `tests/ai-billed-output.test.ts` (unusable model
+  answers and timed-out checks counted against the budgets, Turnstile test values in production) and
+  `tests/ai-migration-lag.test.ts` (AI on before `0009_ai.sql`: 503 `not_configured`, no model call).
 - Chart images: `tests/charts-*.test.ts` in `workerd`; in Node, `tests/node/charts-site.test.ts` (the
   chart pages in each build, the documented Node signer against `src/charts/url.ts`, the field tables
   against `src/charts/spec.ts`, the chart maker's helpers, the OpenAPI numbers against `CHARTS`). The
@@ -490,8 +508,8 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | `PDF_TOOLKIT_ENABLED` | `"true"` turns `/v1/pdf-tools/*` on. Its stored results are served under `/i/...pdf`, which needs `PDF_ENABLED` too. `"true"` locally, on staging and, since deploy 2 of the rollout (2026-11-30), on production |
 | `LINK_CARDS_ENABLED` | `"true"` turns `POST /v1/cards/from-url` and `/v1/link/...` on. Off: every `/v1/link/...` URL answers 503, stored cards included, so pages that use one show no image. `"true"` locally, on staging and, since deploy 1 of the rollout (2026-11-30), on production |
 | `EMAIL_FIELDS_ENABLED` | `"true"` makes signed card URLs read `open` as the list of open fields, `/api/sign` accept `open`, and the email starters `email-banner` and `email-offer` usable. Off: `open` is an ordinary signed parameter (though `/api/sign` never signs it as data), and the email starters answer 404. Turning it off breaks the open-field images of emails already sent (403) once caches let the request through. `"true"` locally, on staging and, since deploy 2 of the rollout (2026-11-30), on production |
-| `AI_ENABLED` | `"true"` turns every AI image route on (`/api/tools/ai/*`, `/api/ai/*`, `/v1/ai/*`). Anything else: only new generations stop. Every route that generates, checks, uploads, starts or resumes work, or creates or changes a preset answers 503 `not_configured`; reading, deleting and downloading what was made keeps working, as do batch cancel and the QR report form, and a signed cover URL of a stored, paid cover is still served (GO-LIVE-AI.md, "Fast off"). `"true"` locally and on staging; in production `"true"` since deploy 3 of the rollout (prepared, not deployed: the running production Worker has `"false"` until then; GO-LIVE.md section 12). `AI_PROVIDER` picks `workers-ai` (the `[ai]` binding) or `mock` (local and tests). `AI_DAILY_NEURON_BUDGET` and `AI_FREE_DAILY_NEURON_BUDGET` (optional) override the daily spend caps of `AI` in `src/config.ts`: staging sets 20,000 and 2,000; production sets neither, so the approved 200,000 and 20,000 apply. The free previews need both Turnstile values (`TURNSTILE_SITE_KEY` and the secret `TURNSTILE_SECRET_KEY`): without either, each answers 503 `not_configured` and `/api/config` says `"free_previews": false`. The secret `WEB_RISK_API_KEY` (optional) adds Google Web Risk to the QR link check |
-| `TURNSTILE_SITE_KEY` | The public site key of a Turnstile widget, read by the pages that show the check (`/api/config` and every `verification_required` answer carry it). Staging: Cloudflare's always-pass test key. Production: none yet ("Turnstile" below), so the free AI previews of deploy 3 are refused there until it and the secret are set |
+| `AI_ENABLED` | `"true"` turns every AI image route on (`/api/tools/ai/*`, `/api/ai/*`, `/v1/ai/*`). Anything else: only new generations stop. Every route that generates, checks, uploads, starts or resumes work, or creates or changes a preset answers 503 `not_configured`; reading, deleting and downloading what was made keeps working, as do batch cancel and the QR report form, and a signed cover URL of a stored, paid cover is still served (GO-LIVE-AI.md, "Fast off"). `"true"` locally and on staging; in production `"true"` since deploy 3 of the rollout (prepared, not deployed: the running production Worker has `"false"` until then; GO-LIVE.md section 12). `AI_PROVIDER` picks `workers-ai` (the `[ai]` binding) or `mock` (local and tests). `AI_DAILY_NEURON_BUDGET` and `AI_FREE_DAILY_NEURON_BUDGET` (optional) override the daily spend caps of `AI` in `src/config.ts`: staging sets 20,000 and 2,000; production sets neither, so the approved 200,000 and 20,000 apply. The free previews need both Turnstile values (`TURNSTILE_SITE_KEY` and the secret `TURNSTILE_SECRET_KEY`): without either, each answers 503 `not_configured` and `/api/config` says `"free_previews": false`; in production, Cloudflare's test values count as none. A database without the tables of `0009_ai.sql` makes every AI route answer 503 `not_configured`, before any model call. The secret `WEB_RISK_API_KEY` (optional) adds Google Web Risk to the QR link check |
+| `TURNSTILE_SITE_KEY` | The public site key of a Turnstile widget, read by the pages that show the check (`/api/config` and every `verification_required` answer carry it). Staging: Cloudflare's always-pass test key. Production: none yet ("Turnstile" below), so the free AI previews of deploy 3 are refused there until it and the secret are set. Never a test key in production: `check:golive` refuses one under `[env.production.vars]`, and the Worker counts Cloudflare's test values as none there |
 | `CHARTS_ENABLED` | `"true"` turns the chart routes on: signed chart URLs (`GET /v1/chart/...`), `POST /v1/charts` and the free chart maker's endpoint (`POST /api/tools/chart`). Off: they answer 503 `not_configured`; a chart that is already stored keeps being served from `/i/...`. `"true"` locally, on staging and, since deploy 1 of the rollout (2026-11-30), on production |
 
 While a value the selected provider needs is empty (any Paddle variable; for Whop `WHOP_API_KEY` or a
@@ -514,14 +532,17 @@ does in production, with the AI image tools of deploy 3 (prepared, not deployed)
   the free PDF tools and the dashboard's Bulk preview `PDF.toolPdfsPerHour` (5) PDFs per hour and
   `PDF.toolPdfsPerDay` (10) per UTC day, under the brake on free browser time. The free AI previews
   (deploy 3) fail closed: each answers 503 `not_configured` (`details.reason` `turnstile_not_configured`),
-  `/api/config` says `"free_previews": false`, and the AI tool pages say so and offer the full-size image
-  with credits, which needs no check (`src/ai/limits.ts`).
+  `/api/config` says `"free_previews": false`, and production's AI pages, built with
+  `SITE_AI_FREE_PREVIEWS=off`, offer no free preview, only the full-size image with credits, which needs
+  no check (`src/ai/limits.ts`). Cloudflare's test values count as none in production.
 - **The site key deployed, no secret yet:** nothing changes for visitors. `/api/config` shows
   `"turnstile_site_key"`, but no page loads the widget until an answer asks for the check, and none
   does without the secret. The free AI previews stay refused, as above.
 - **Both:** the checker and the preview pages ask from the 6th uncached check in an hour
   (`INSPECT.turnstileAfterChecks`), the free PDF tools and the Bulk preview from the 3rd PDF in an hour
-  (`PDF.toolTurnstileAfterPdfs`), and every free AI preview asks for it (`"free_previews": true`). The
+  (`PDF.toolTurnstileAfterPdfs`), and every free AI preview asks for it (`"free_previews": true`); the AI
+  pages offer free previews once a deploy builds them with `SITE_AI_FREE_PREVIEWS=on` (GO-LIVE.md section
+  12, "Free previews, later"). The
   widget loads from `challenges.cloudflare.com`, which the site's
   Content-Security-Policy already allows; the privacy policy already names Turnstile ("if a free tool
   on the website shows it"). The hourly and daily caps stay as they are.
@@ -584,20 +605,21 @@ notice and puts the page back in the navigation and the sitemap by itself. `depl
 with every feature; `deploy:production` with `SITE_FEATURES=previews,localpdf,apidocs` from the owner
 decision of 2026-11-27, `whop` since go-live, `linkcards,charts,integrations` since deploy 1 and
 `pdf,batch,toolkit,email` since deploy 2 of the rollout (2026-11-30): every feature but `ai`, which deploy 3 adds
-(prepared, not deployed), with `SITE_AI_INDEX=on SITE_WEB_RISK=off`. With deploy 2
+(prepared, not deployed), with `SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off`. With deploy 2
 no production docs page carries the notice any more; `apidocs` stays in the list for a tool switched
 off again. `charts` publishes the chart pages, the home page tile, the `/tools` block, the
 counting rule, the chart rows of the rate-limit table, the two OpenAPI paths and the privacy
 policy's chart maker line; it has no `unlaunched` page, so a build without it has no trace of charts.
 `ai` publishes the three AI image tool pages (`/tools/og-image-generator`, `/tools/bulk-blog-covers`,
-`/tools/ai-qr-code-art`), `/docs/ai-images`, their tiles and `/tools` block, the AI rows of the API
+`/tools/ai-qr-code-art`), `/docs/ai-images`, their tiles and `/tools` block (the block only with
+`SITE_AI_FREE_PREVIEWS=on`), the AI rule of the counting rules, the AI rows of the API
 reference's error table and of `openapi.yaml`, and the AI text of the terms (section 4b) and the
 privacy policy; it has no `unlaunched` page either, so a build without it has no trace of the AI
 tools (`tests/node/production-site.test.ts`).
 
-Two build settings belong to `ai` and count only in a build that has it (a value left exported in
-the shell changes nothing in production's build). Each is `on`, or `off`/unset (the default); any
-other value stops the build.
+Three build settings belong to `ai` and count only in a build that has it (a value left exported in
+the shell changes nothing in a build without `ai`, and the deploy scripts set each one they use). Each
+is `on`, or `off`/unset (the default); any other value stops the build.
 - `SITE_AI_INDEX=on` lets search engines index the three AI tool pages and `/docs/ai-images` and
   lists them in `sitemap.xml`. Off, they carry `<meta name="robots" content="noindex">` and stay out of the
   sitemap (their front matter `noindex: no-ai-index`; `noindex: <switch>` works for any feature or
@@ -607,7 +629,19 @@ other value stops the build.
   that QR links are also sent to Google Web Risk and name Google as a fourth outside company. Turn it
   on only together with the Worker secret `WEB_RISK_API_KEY`, which is what makes the Worker ask Web
   Risk. `deploy:production` sets `SITE_WEB_RISK=off` itself (production has no such secret), so a value left
-  exported in the shell cannot print the Web Risk text there. Settings switch blocks and `updated.<x>` dates like features; blocks still do not nest.
+  exported in the shell cannot print the Web Risk text there.
+- `SITE_AI_FREE_PREVIEWS=on` builds the `<!-- feature:ai-free-previews -->` blocks: the AI pages, `/docs/ai-images`,
+  the checkers' "Generate a cover" link and the API reference offer the free preview, `/tools` lists the AI tools,
+  and the home page labels them "both" (a free page plus credits; `freeNeeds` in `site/tools.catalog.ts`). Off, the
+  `<!-- feature:no-ai-free-previews -->` blocks say instead that each AI image needs an account and a credit, the
+  home page labels the AI tools "credits" (out of the "Free only" chip) and its legend adds that the Free plan's
+  images do not pay for AI images. Turn it on only when the Worker has both Turnstile values, which is what makes
+  free previews work (`src/ai/limits.ts`). `deploy:staging` sets `on` (staging has the test keys);
+  `deploy:production` sets `off` until Turnstile is set up in production (GO-LIVE.md section 12, "Free previews,
+  later"). The page scripts also follow `/api/config` `ai.free_previews` at run time. On a page every build
+  publishes, wording for the off state goes in a partial included inside the page's `feature:ai` block
+  (`site/partials/ai-cover-cta.html`), since the off block alone would also print in builds without `ai`.
+Settings switch blocks and `updated.<x>` dates like features; blocks still do not nest.
 A page can load a stylesheet of its own with `styles: <name>` in its front matter
 (`/assets/css/<name>.css`, linked at the start of the page's body, because `site/layouts/base.html`
 is copied by the verification page), as the chart pages load `chart-maker.css`. The terms and the privacy policy carry each feature's text in its own block, so a
@@ -1079,6 +1113,11 @@ storage.
   file; `fields`: nothing), every request; a card from a link one image like any card; an email
   image one image per distinct set of open values, counted once: after its stored copy expires it is
   rendered again without counting for `EMAIL_FIELDS.chargeMemoryDays` (400 days) from that count.
+- AI images (where switched on): `AI.creditsPerImage` (1) per cover, newsletter header, QR code, new
+  background for the same text, finished batch cover and first view of a signed cover URL. On the Free
+  plan only top-up images pay for them (`AI.freePlanAllowance` `false`). The credit is held before the
+  first model call and taken with the hold in one batch, so parallel requests never make more images
+  than the account can pay for; an image that is refused, fails or does not pass the checks is never charged.
 
 The numbers live in two files, `src/billing/plans.ts` and `src/config.ts`. The pricing
 page, the docs limits page and the Paddle catalog instructions are generated from or
@@ -1236,6 +1275,94 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-11-30: Deploy 3 review fixes: credit held before AI calls, billed outputs counted, free-preview wording
+  follows Turnstile, golive guard, runbook (prepared, not deployed).** A review of deploy 3's commit in three lenses
+  (money, legal, deploy) confirmed 15 findings; each is fixed here, or, for legal wording, left as a draft for Ahmad.
+  Nothing is deployed, nothing is migrated, and no legal page changed.
+  - **MONEY-1, the credit held before the model call** (blocking). The credit was checked before the model call and
+    taken after it, so with 1 credit left, parallel requests each passed the check and each paid for a generation
+    that only one of them could charge. Now `holdAiCredit` (`src/ai/service.ts`) holds `AI.creditsPerImage` before the
+    first model call, also when a background is reused: one conditional `INSERT` into `tool_usage` (`ai-hold:{account}:...`,
+    `HOLD_CREDITS_SQL` in `src/lib/quota.ts`) that succeeds only while every live hold of the account, this one
+    included, fits in what a charge could take now (the allowance left when it pays, plus usable top-ups). The charge
+    deletes the hold in the batch that takes the credit, under the take's own condition; every other ending releases
+    it, and a hold left by a stopped Worker stops counting after `AI.creditHoldMs` (5 minutes) and goes with the daily
+    cleanup. A refused hold answers the same 402 as before (`quota_exceeded`, or `ai_credits_required` where only
+    top-ups pay). `assertCanPay` stays only where no model is called (`HEAD` of a signed cover, starting or resuming a
+    batch). A cover with a fixed id (signed cover URLs, bulk items) is also claimed before anything is made
+    (`claimCover`, `ai-making:{id}`): other requests for it call no model, wait for the holder's cover and get it at
+    no charge, or answer 402 when the account cannot pay, or 503 `ai_busy` (`details.reason` `cover_in_progress`,
+    `Retry-After`); a bulk item that gets that 503 is retried later without using an attempt. Left out: a charge
+    that is not an AI image (a card, chart or PDF) does not look at holds, so one that takes the last credit while
+    an AI image is being made makes that image's charge fail (402), at most one generation per credit spent that way.
+  - **MONEY-2, billed outputs counted.** A model call that answered with no image, an image that is not base64, or
+    one that is neither JPEG nor PNG was billed by Cloudflare but counted nowhere. It is now a `BilledModelError`
+    (`src/ai/provider.ts`, still 502 `ai_unavailable`, no credit taken): its estimate counts against the daily budgets,
+    the account's daily image stays counted, and a free preview is not given back for it. A check call that runs out
+    of time after a good generation counts its estimate too, and so does a timed-out upload check.
+  - **MONEY-3, Turnstile test values.** In production, `freePreviewsReady` (`src/ai/limits.ts`) counts Cloudflare's
+    test site keys and secrets as none, and `check:golive` refuses a test site key under `[env.production.vars]`
+    (`goLiveTurnstileProblems`).
+  - **DS-4, before the migration.** `assertAiTables` (`src/ai/storage.ts`) reads the six tables of `0009_ai.sql` once
+    per isolate before a free preview is checked or counted, before a credit hold and before every model call; without
+    them every AI route answers 503 `not_configured`, on or off, and any other "no such table" error on the AI routers
+    becomes that 503 too (`src/routes/ai.ts`), not 500.
+  - **SITE-1, free-preview wording follows Turnstile** (blocking). Production's build said in many places that the
+    AI previews are free and need no account, but deploy 3 goes out without Turnstile, when no free preview exists.
+    New build setting `SITE_AI_FREE_PREVIEWS` (`scripts/build-site.ts`; README "Build-time settings for the site"):
+    `deploy:staging` sets `on`, `deploy:production` `off`. Off, the three AI pages, `/docs/ai-images`, the API
+    reference's `turnstile_failed` row, the credits FAQ, the checkers' "Generate a cover" link
+    (`site/partials/ai-cover-cta.html`) and the home page say that each AI image needs an account and a credit;
+    `/tools` lists no AI tool; the AI tiles are labelled "credits" (`freeNeeds` in `site/tools.catalog.ts`), and the
+    home page's legend adds that the Free plan's images do not pay for AI images. The checkers' cover link also
+    follows `/api/config` at run time (`matchCoverCta` in `og-checker.js`). Builds without `ai` are unchanged byte for
+    byte.
+  - **SITE-2:** the bulk blog covers FAQ "What is kept" matches draft 8 (a job and its items, with the links and the
+    feed address, are kept until the account is deleted). **SITE-3:** "What counts as an image?" (pricing, home page,
+    API reference, limits) has an AI rule: an AI image counts 1 image, paid from Starter and Pro monthly images or
+    top-ups (the Free plan's monthly images do not pay), and a refused or failed one counts nothing.
+  - **DS-1, emergency deploys before deploy 3.** `check:golive` runs the guard's own test (`goLiveDeploy3Problems`),
+    so it refuses while `AI_ENABLED` is `"true"` in production unless the shell sets `DEPLOY3_OWNER_CONFIRMED` and
+    `DEPLOY3_MIGRATION`, and prints what to do instead. GO-LIVE.md section 12 ("Another production deploy before
+    deploy 3"), GO-LIVE-PAID.md, GO-LIVE-WHOP.md and section 11c say that any other production deploy before deploy 3
+    is built from deploy 2's state, a git worktree at `6779ffa` plus the one change, or is a rollback; sections 4 and
+    9b no longer tell anyone to apply pending migrations before another deploy.
+  - **DS-2, the way back.** Once production holds any AI image, batch or report, the way back is the soft off
+    (`AI_ENABLED` `"false"`, keeping `ai` and the AI legal text and the read-only dashboard tab); the rollback to
+    deploy 2 is only for a broken Worker, followed at once by the soft off, and its three consequences are written out
+    (GO-LIVE.md section 12 step 10, GO-LIVE-AI.md "Fast off" and "A bad deploy").
+  - **DS-3:** `tests/node/deploy3-golive.test.ts` reads `wrangler.toml` the way `src/ai/budget.ts` does: production may
+    set no budget above 200,000 and 20,000 (or one the Worker ignores), staging keeps 20,000 and 2,000. The docs that
+    said `tests/ai-turnstile-off.test.ts` read `wrangler.toml` were corrected.
+  - **DS-5, DS-6:** section 12 runs staging before the production migration, then the read-only migration list,
+    `0009_ai.sql`, the guard's variables and the deploy at once; step 5 names the "Report this QR code" route, which
+    deploy 2's Worker opens as soon as the tables exist.
+  - **RUNBOOK-1:** section 12 step 1 (c): Ahmad decides in writing whether privacy section 11 and terms section 12
+    call for an email to account holders before deploy 3 (after a read-only count of the recipients); if yes, the
+    effective day is `updated.ai`, and the decision goes into this changelog.
+  - **LEGAL-1, LEGAL-2:** new legal wording only as drafts for Ahmad, not in the legal pages: draft 13 (a "Report
+    this QR code" report passes through Resend to the support mailbox) and draft 14 (how long it stays there) are
+    needed before deploy 3; draft 15 (a refused QR link keeps the signed-in account's id) and draft 12 (the cookies
+    section's Turnstile sentence) are optional (GO-LIVE.md section 12 step 1 (d)). Section 9 says the support mailbox
+    receives AI abuse reports.
+  - **Docs:** `/docs/ai-images` and `openapi.yaml` document the 503 `ai_busy` of a signed cover that another request
+    is still making. README (status, tests, switch rows, Turnstile, build settings, "How images are counted"),
+    GO-LIVE.md section 12 (the numbers table, the runbook), GO-LIVE-AI.md, GO-LIVE-PAID.md, GO-LIVE-WHOP.md.
+  - **Tests:** new in `workerd`: `tests/ai-credit-hold.test.ts`, `tests/ai-billed-output.test.ts`,
+    `tests/ai-migration-lag.test.ts`; new in Node: `tests/node/deploy3-golive.test.ts`; the production pins of
+    `production-site`, `ai-site`, `home-tools`, `site-features`, `site`, `whop-site`, `charts-site` and
+    `helpers/production-switches.ts` under `tests/node/` updated for `SITE_AI_FREE_PREVIEWS=off`.
+  - **Checked** (2026-11-30, not deployed): typecheck; `npm test` (Workers 105 files, 2956 passed, 1 skipped; Node 45 files, 959
+    passed); smoke (114 checks); `check:golive` exits 1 without the two variables and with `DEPLOY3_MIGRATION=0009_ai.sql`
+    alone (the owner's confirmation is missing), and 0 with both. The site built with `deploy:production`'s settings
+    (build only) has the same 3,855 files as deploy 3's commit; 17 of them changed (the three AI pages, the six
+    checkers, `/tools`, the home page, pricing, `/docs/ai-images`, `/docs/api`, `/docs/limits`, `openapi.yaml`,
+    `og-checker.js`), none of them legal. It offers no free AI preview anywhere but in the approved privacy text (draft
+    12 is the owner's to approve), has drafts 8 and 9 once each, "Last updated: 30 November 2026" on the terms and the
+    privacy policy, and no unresolved `[[...]]` token; staging's build keeps the free-preview wording.
+    `site/content/terms.md`, `privacy.md` and `refund.md` are unchanged since deploy 3's commit. Not checked: anything
+    on Cloudflare (no deploy, no migration), the pages in a browser.
+
 - **2026-11-30: Tool rollout, deploy 3: the OG image generator, bulk blog covers and AI QR code art in production
   (prepared, not deployed).** Ahmad's words: "Deploy 3: numbers approved (Workers AI, 1 credit per image, Free plan
   images don't pay, 3 previews per IP per day, $2.20 daily global cap, 100 per account per day). Lower the staging AI
@@ -1253,7 +1380,10 @@ it if it is wrong.
     `creditsPerImage` 1, `freePlanAllowance` `false` (402 `ai_credits_required` unless Starter, Pro or top-up images
     pay), `freePreviewsPerIpPerDay` 3 (and 1 per page), `dailyNeuronBudget` 200,000 estimated neurons a day (about
     $2.20; 503 `ai_busy` until 00:00 UTC once reached), `freeDailyNeuronBudget` 20,000 and `maxImagesPerAccountPerDay`
-    100. `tests/ai-turnstile-off.test.ts` checks them with production's variables.
+    100. `tests/ai-turnstile-off.test.ts` checks these defaults, and the Worker's answers with production's variables
+    as the test writes them (AI on, no Turnstile value, no budget variable); it does not read `wrangler.toml`.
+    `tests/node/deploy3-golive.test.ts` (added after the review) reads it: production sets no budget above the defaults,
+    and staging keeps 20,000 and 2,000.
   - **Free previews fail closed without Turnstile** (`src/ai/limits.ts`). Production has no Turnstile yet, and every
     free AI preview needs a passed check. Before, a preview without a token answered 403 `turnstile_failed`, asking for
     a check the page could not show, and one with the pages' placeholder token 503 "Free AI previews are not set up on

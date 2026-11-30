@@ -39,6 +39,7 @@ import {
   publishedPublicFile,
   rateLimitScope,
   renderSite,
+  SETTINGS,
   siteFeatures,
   WHOP_CHECKOUT_RATE_LIMIT_SCOPE,
   wranglerVars,
@@ -143,8 +144,8 @@ describe('which build names which provider', () => {
   it('is the "whop" site feature, published by deploy:staging and deploy:production', () => {
     expect(FEATURES).toContain('whop');
     expect(stagingEnv.SITE_FEATURES?.split(',')).toContain('whop');
-    expect(productionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off' });
-    expect(paddleProductionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,linkcards,charts,integrations,pdf,batch,toolkit,email,ai', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off' });
+    expect(productionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off', SITE_AI_FREE_PREVIEWS: 'off' });
+    expect(paddleProductionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,linkcards,charts,integrations,pdf,batch,toolkit,email,ai', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off', SITE_AI_FREE_PREVIEWS: 'off' });
     expect(pkg.scripts['build:site']).not.toContain('SITE_FEATURES');
     expect(staging.features.whop).toBe(true);
     expect(production.features.whop).toBe(true);
@@ -718,6 +719,8 @@ const JS_DIR = join(ROOT, 'site/public/assets/js');
 const scripts = (dir = JS_DIR, prefix = 'assets/js/'): string[] =>
   readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? scripts(join(dir, name), `${prefix}${name}/`) : name.endsWith('.js') ? [`${prefix}${name}`] : []));
 const MARKER = /^[ \t]*\/\/[ \t]*\/?feature:whop[ \t]*$/;
+/** A marker line of any feature or build setting. */
+const ANY_MARKER = /^[ \t]*\/\/[ \t]*\/?feature:[a-z][a-z0-9-]*[ \t]*$/;
 /** The repository copy without its whop blocks, worked out line by line (not with the build's own code). */
 const withoutBlocks = (source: string): string => {
   const kept: string[] = [];
@@ -736,14 +739,17 @@ describe("the browser scripts' feature blocks", () => {
   it('are in the six scripts that sell, and only add whole lines: without "whop" a script is its copy minus those lines', () => {
     const blocked = scripts().filter((file) => hasScriptBlocks(file) && read(`site/public/${file}`).includes('feature:whop'));
     expect(blocked.sort()).toEqual(['assets/js/checkout.js', 'assets/js/dashboard.js', 'assets/js/dashboard/billing.js', 'assets/js/dashboard/helpers.js', 'assets/js/pricing.js', 'assets/js/site.js']);
+    // Other features' blocks (og-checker.js has "ai" ones) are held on, so that only "whop" makes the difference.
+    const allOn = Object.fromEntries([...FEATURES, ...Object.keys(SETTINGS)].map((name) => [name, true]));
+    const withoutMarkers = (text: string): string => text.split('\n').filter((line) => !ANY_MARKER.test(line)).join('\n');
     for (const file of scripts().filter(hasScriptBlocks)) {
       const data = readFileSync(join(ROOT, 'site/public', file));
       const source = data.toString('utf8');
-      const off = publishedPublicFile(file, data, { whop: false });
-      const on = publishedPublicFile(file, data, { whop: true });
-      expect(off.toString('utf8'), file).toBe(withoutBlocks(source));
+      const off = publishedPublicFile(file, data, { ...allOn, whop: false });
+      const on = publishedPublicFile(file, data, allOn);
+      expect(off.toString('utf8'), file).toBe(withoutMarkers(withoutBlocks(source)));
       expect(off.toString('utf8'), file).not.toMatch(/whop/i);
-      expect(on.toString('utf8'), file).toBe(source.split('\n').filter((line) => !MARKER.test(line)).join('\n'));
+      expect(on.toString('utf8'), file).toBe(withoutMarkers(source));
       expect(on.toString('utf8'), file).not.toMatch(/^[ \t]*\/\/[ \t]*\/?feature\s*:/m);
       parses(off.toString('utf8'), `${file} without whop`);
       parses(on.toString('utf8'), `${file} with whop`);

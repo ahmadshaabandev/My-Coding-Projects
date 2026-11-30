@@ -14,6 +14,7 @@ import { HTTP_CACHE } from '../config';
 import { all, first, isMissingTableError, run } from '../db/client';
 import { toHex } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
+import { featureNotConfigured } from '../lib/features';
 import { etagFor, imageHeaders, imageMaxAge } from '../lib/http';
 import { chargeRecordBucket } from '../lib/quota';
 import type { Env } from '../types';
@@ -146,6 +147,29 @@ export async function storeAsset(env: Pick<Env, 'DB' | 'BUCKET'>, asset: NewAsse
 /** Marks a stored asset as paid (after the ledger took the credit). */
 export async function markCharged(db: D1Database, id: string, credits: number, chargedTo: 'plan' | 'topup'): Promise<void> {
   await run(db, 'UPDATE ai_assets SET credits_used = ?2, charged_to = ?3 WHERE id = ?1', id, credits, chargedTo);
+}
+
+/** Fails to compile on a database that lacks any table of migration 0009_ai.sql; reads no row. */
+const AI_TABLES_SQL = 'SELECT 1 FROM ai_assets, ai_presets, ai_batches, ai_batch_items, ai_url_blocklist, ai_abuse_log WHERE 0';
+/** Databases (bindings) whose AI tables this isolate has seen: the check runs until it first passes. */
+const tablesSeen = new WeakSet<D1Database>();
+
+/**
+ * 503 not_configured unless the database has the AI tables (migration 0009_ai.sql). Called before a
+ * free preview is checked or counted, before a credit hold and before every model call, so code
+ * deployed before the migration spends nothing and charges nothing. Remembered per isolate and
+ * database binding once it passes; a failure is never remembered.
+ */
+export async function assertAiTables(db: D1Database): Promise<void> {
+  if (tablesSeen.has(db)) return;
+  try {
+    await db.prepare(AI_TABLES_SQL).all();
+  } catch (error) {
+    if (!isMissingTableError(error)) throw error;
+    console.error('the AI tables are missing: apply migration 0009_ai.sql');
+    throw featureNotConfigured('ai');
+  }
+  tablesSeen.add(db);
 }
 
 /** The row of an unexpired asset, or null (unknown id, expired). */

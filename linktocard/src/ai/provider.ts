@@ -10,8 +10,11 @@
  *
  * Errors are ApiErrors and nothing is charged for them: Workers AI's 3030 ("Your output has been
  * flagged") is 422 content_flagged, a call still running after AI.timeoutMs is 504 ai_timeout, any
- * other failure is 502 ai_unavailable. The model's bytes are never served: callers store them in
- * R2 first (src/ai/storage.ts).
+ * other failure is 502 ai_unavailable. A call that answered with something the provider cannot use
+ * (no image, an image that is not base64, or one that is neither JPEG nor PNG) is 502 ai_unavailable
+ * too, but thrown as a BilledModelError: Cloudflare bills a call that answered, so its neurons count
+ * against the daily budgets (src/ai/checks.ts). The model's bytes are never served: callers store them in R2 first
+ * (src/ai/storage.ts).
  */
 import { AI, AI_MODELS, type AiModel, type AiModelId } from '../config';
 import { ApiError } from '../lib/errors';
@@ -85,6 +88,25 @@ export function timeoutError(): ApiError {
 
 export function unavailableError(): ApiError {
   return new ApiError('ai_unavailable', 'The image model is not available right now. Nothing was charged; try again in a minute.');
+}
+
+/**
+ * An error after a model call that Cloudflare may bill: the call answered (with something that could
+ * not be used), or the error came after a generation that answered. The response is the one its code
+ * gives, and no credit is taken, but the neurons count as spent (src/ai/checks.ts), the account's
+ * daily image stays counted, and a free preview is not given back for it (src/ai/service.ts RELEASING).
+ */
+export class BilledModelError extends ApiError {
+  readonly billed = true;
+}
+
+export function isBilled(error: unknown): error is BilledModelError {
+  return error instanceof BilledModelError;
+}
+
+/** The model answered, but not with an image this provider can use. */
+export function unusableOutputError(): BilledModelError {
+  return new BilledModelError('ai_unavailable', 'The image model did not answer with an image we can use. Nothing was charged; try again in a minute.');
 }
 
 /** Workers AI's own refusal: error code 3030 "Your output has been flagged". */
@@ -177,10 +199,23 @@ export class WorkersAiProvider implements ImageProvider {
       { multipart: { body: serialised.body, contentType: serialised.headers.get('content-type') ?? 'multipart/form-data' } },
       { signal },
     )) as { image?: unknown } | null;
-    if (!output || typeof output.image !== 'string') throw new Error('Workers AI answered without an image.');
-    const bytes = decodeBase64(output.image);
+    // From here on the call has run, and Cloudflare bills it whatever it answered.
+    if (!output || typeof output.image !== 'string') {
+      console.error('[ai] Workers AI answered without an image');
+      throw unusableOutputError();
+    }
+    let bytes: Uint8Array;
+    try {
+      bytes = decodeBase64(output.image);
+    } catch {
+      console.error('[ai] Workers AI answered with an image that is not base64');
+      throw unusableOutputError();
+    }
     const mime = sniffMime(bytes);
-    if (!mime) throw new Error('Workers AI answered with an image that is neither JPEG nor PNG.');
+    if (!mime) {
+      console.error('[ai] Workers AI answered with an image that is neither JPEG nor PNG');
+      throw unusableOutputError();
+    }
     return {
       bytes,
       mime,

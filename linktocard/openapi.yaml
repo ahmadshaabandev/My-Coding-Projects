@@ -1820,8 +1820,8 @@ paths:
       operationId: createAiCover
       summary: Make one AI cover or newsletter header, with its meta tags.
       description: |
-        Draws a background from style, palette, motif and layout (or reuses the background of a free
-        preview named by background_id), checks it, sets the text on it with the card renderer, stores
+        Draws a background from style, palette, motif and layout (or reuses an earlier background
+        named by background_id), checks it, sets the text on it with the card renderer, stores
         the PNG until it is deleted, and answers with its URL and the meta tags to paste. Costs 1
         credit: from the monthly images of Starter and Pro, or from top-up images on any plan; the
         monthly images of the Free plan do not pay for AI images (402 ai_credits_required). On the
@@ -3488,7 +3488,7 @@ components:
         # feature:ai
         AI images: ai_credits_required 402, turnstile_failed 403, content_flagged 422,
         unclean_output 422, upload_refused 422, url_refused 422, ai_unavailable 502,
-        ai_busy 503, ai_timeout 504. turnstile_failed is returned only by the free AI pages.
+        ai_busy 503, ai_timeout 504. turnstile_failed is never returned by these endpoints.
         # /feature:ai
         unauthorized is returned only by the dashboard's own endpoints, verification_required
         only by the free tools on the website, and gone is reserved.
@@ -3756,7 +3756,7 @@ components:
           description: A logo uploaded in the dashboard, drawn on top. Never sent to the model.
         background_id:
           type: string
-          description: The background of a free preview of the last 24 hours, reused as it is.
+          description: A background of the last 24 hours, named by the background_id of an earlier answer, reused as it is.
         size:
           type: string
           enum: [cover, header]
@@ -3813,7 +3813,7 @@ components:
           default: auto
         background_id:
           type: string
-          description: The background of a free QR preview of the last 24 hours.
+          description: A background of the last 24 hours, named by the background_id of an earlier answer.
     AiQr:
       type: object
       required: [id, png_url, svg_url, verified, credits_used]
@@ -4533,7 +4533,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     AiNotAvailable:
-      description: not_configured (the AI image tools are switched off on this deployment), or ai_busy (the daily spending limit for AI images is reached; try again after 00:00 UTC). Never charged.
+      description: not_configured (the AI image tools are switched off on this deployment), or ai_busy (the daily spending limit for AI images is reached, try again after 00:00 UTC; or, for a signed cover URL, another request is still making the same cover, details.reason cover_in_progress, try again after Retry-After). Never charged.
       content:
         application/json:
           schema:

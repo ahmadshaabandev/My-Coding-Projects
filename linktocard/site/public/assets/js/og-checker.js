@@ -118,6 +118,46 @@ export function coverText(result) {
 
 let coverResult = null;
 
+// feature:ai
+/**
+ * The words of the cover link where this deployment makes no free AI preview, exactly as a build without
+ * free previews prints them (site/partials/ai-cover-cta.html, SITE_AI_FREE_PREVIEWS off).
+ */
+export function coverPaidText(creditsPerImage) {
+  const credits = Number.isInteger(creditsPerImage) && creditsPerImage > 0 ? creditsPerImage : 1;
+  return `The page has no image that works as a preview. Make one: a background drawn by an AI model, with the page’s title set on top as real text. It needs an account and costs ${credits} credit${credits === 1 ? '' : 's'}.`;
+}
+
+let aiConfigRequest = null;
+
+/** The "ai" block of GET /api/config, asked for once per page; null when it cannot be read. */
+function loadAiConfig() {
+  aiConfigRequest ??= fetch('/api/config', { headers: { accept: 'application/json' }, credentials: 'same-origin' })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((body) => body?.ai ?? null)
+    .catch(() => null);
+  return aiConfigRequest;
+}
+
+/**
+ * Makes a shown cover link true for this deployment. A build with free previews says "The preview is free.",
+ * but the Worker makes none while it lacks its Turnstile keys (GET /api/config ai.free_previews false): then
+ * the words say that the cover needs an account and a credit, as the tool pages do (ai-tools.js
+ * freePreviewsOn). While the AI image tools are switched off (ai.enabled false), the link goes. A config that
+ * cannot be read changes nothing.
+ */
+export async function matchCoverCta(box, load = loadAiConfig) {
+  const ai = await load();
+  if (!ai) return;
+  if (ai.enabled === false) {
+    box.hidden = true;
+    return;
+  }
+  const words = box.querySelector('.muted');
+  if (ai.free_previews === false && words) words.textContent = coverPaidText(ai.credits_per_image);
+}
+
+// /feature:ai
 /** Shows or hides the cover link of a page for a result. Does nothing where the build has none. */
 export function showCoverCta(result, root = document) {
   const box = root.querySelector('[data-cover-cta]');
@@ -128,6 +168,9 @@ export function showCoverCta(result, root = document) {
   box.hidden = href === null;
   coverResult = href === null ? null : result;
   if (href !== null) link.setAttribute('href', href);
+  // feature:ai
+  if (href !== null) void matchCoverCta(box);
+  // /feature:ai
   if (link.dataset.bound) return;
   link.dataset.bound = 'true';
   link.addEventListener('click', () => {

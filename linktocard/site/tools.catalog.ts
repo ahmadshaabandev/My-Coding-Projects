@@ -20,9 +20,14 @@
  *   label       What it costs, from TOOL_LABELS. It must be true:
  *                 "free"    works at no cost without an account;
  *                 "credits" needs an account and uses the images of its plan (the Free plan
- *                           includes a monthly allowance);
+ *                           includes a monthly allowance, which does not pay for AI images: the
+ *                           home page's legend says so in a build with "ai" and without free previews);
  *                 "both"    a free page without an account, plus an API or automated version
  *                           that uses credits.
+ *   freeNeeds   Optional. A build setting (scripts/build-site.ts SETTINGS) without which the tool has
+ *               no free page: in a build where it is off, the tile is labelled "credits" instead of
+ *               its label, so the "Free only" chip leaves it out. The three AI image tools name
+ *               "ai-free-previews": their free preview exists only with SITE_AI_FREE_PREVIEWS=on.
  *   features    The site features (scripts/build-site.ts FEATURES) that must ALL be published
  *               for the tile to appear; [] for a tool every build has. Use the feature of the
  *               page the tile links to.
@@ -45,7 +50,7 @@
  *   - tests/node/home-tools.test.ts checks every entry: each page under /tools/ has exactly one
  *     tile (its href, or one of its `pages`), each href resolves, the labels come from TOOL_LABELS.
  */
-import type { Feature } from '../scripts/build-site';
+import type { Feature, Setting } from '../scripts/build-site';
 import type { ToolIconId } from './tool-icons';
 
 /** The filter chips above the grid, in order. A chip covers every column that names it. */
@@ -88,6 +93,7 @@ export interface Tool {
   category: ToolCategoryId;
   label: ToolLabelId;
   features: readonly Feature[];
+  freeNeeds?: Setting;
   keywords: string;
   icon: ToolIconId;
   pages?: readonly string[];
@@ -224,6 +230,7 @@ export const TOOLS: readonly Tool[] = [
     category: 'images',
     label: 'both',
     features: ['ai'],
+    freeNeeds: 'ai-free-previews',
     keywords: 'ai og image generator open graph image cover social card background fix my preview flux',
     icon: 'ai-card',
   },
@@ -236,6 +243,7 @@ export const TOOLS: readonly Tool[] = [
     category: 'images',
     label: 'both',
     features: ['ai'],
+    freeNeeds: 'ai-free-previews',
     keywords: 'ai blog cover banner newsletter header rss atom feed csv batch preset brand',
     icon: 'covers',
   },
@@ -248,6 +256,7 @@ export const TOOLS: readonly Tool[] = [
     category: 'images',
     label: 'both',
     features: ['ai'],
+    freeNeeds: 'ai-free-previews',
     keywords: 'ai qr code generator artistic qr code art custom background scan',
     icon: 'qr',
   },

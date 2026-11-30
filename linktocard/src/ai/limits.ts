@@ -16,24 +16,36 @@ import { bumpCounter, limitsDisabled, verifyTurnstile } from '../inspect/limits'
 import type { Env } from '../types';
 
 /**
+ * Cloudflare's documented Turnstile test values: site keys such as 1x00000000000000000000AA and
+ * 3x00000000000000000000FF, secrets such as 1x0000000000000000000000000000000AA. With them every
+ * check passes (or fails) whatever the visitor does, so they are for staging and tests only.
+ */
+const TURNSTILE_TEST_VALUE = /^[123]x0+[A-Za-z]{2}$/;
+
+/**
  * Whether this deployment can make free previews: it needs both Turnstile values, the secret
  * TURNSTILE_SECRET_KEY (to check a token) and the variable TURNSTILE_SITE_KEY (for the pages to show
- * the check). Under wrangler dev and in tests, without a secret, any token passes. GET /api/config
- * reports it as ai.free_previews, so the pages can say so before anyone tries.
+ * the check). Under wrangler dev and in tests, without a secret, any token passes. In production,
+ * Cloudflare's test values count as missing: the always-pass test secret would let any token through.
+ * GET /api/config reports it as ai.free_previews, so the pages can say so before anyone tries.
  */
 export function freePreviewsReady(env: Pick<Env, 'ENVIRONMENT' | 'TURNSTILE_SECRET_KEY' | 'TURNSTILE_SITE_KEY'>): boolean {
   if (isLocalEnvironment(env)) return true;
-  return Boolean(env.TURNSTILE_SECRET_KEY?.trim()) && Boolean(env.TURNSTILE_SITE_KEY?.trim());
+  const secret = env.TURNSTILE_SECRET_KEY?.trim() ?? '';
+  const siteKey = env.TURNSTILE_SITE_KEY?.trim() ?? '';
+  if (secret === '' || siteKey === '') return false;
+  if (env.ENVIRONMENT === 'production' && (TURNSTILE_TEST_VALUE.test(secret) || TURNSTILE_TEST_VALUE.test(siteKey))) return false;
+  return true;
 }
 
 /** details.reason of the 503 a free preview answers while freePreviewsReady is false. */
 export const FREE_PREVIEWS_OFF_REASON = 'turnstile_not_configured';
 
 /**
- * Free previews fail closed: while this deployment lacks either Turnstile value (freePreviewsReady),
- * every free preview answers 503 not_configured, whatever the token, before anything is checked,
- * counted or drawn. Then 403 turnstile_failed unless Cloudflare accepts the token. The account routes
- * (credits) never ask for Turnstile.
+ * Free previews fail closed: while this deployment lacks either Turnstile value, or has Cloudflare's
+ * test values in production (freePreviewsReady), every free preview answers 503 not_configured,
+ * whatever the token, before anything is checked, counted or drawn. Then 403 turnstile_failed unless
+ * Cloudflare accepts the token. The account routes (credits) never ask for Turnstile.
  */
 export async function assertTurnstile(env: Env, token: unknown, remoteIp: string | null, fetchImpl?: typeof fetch): Promise<void> {
   if (!freePreviewsReady(env)) {

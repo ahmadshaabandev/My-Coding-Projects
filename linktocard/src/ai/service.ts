@@ -19,19 +19,28 @@
  * that was refused, flagged, unclean, failed or timed out. A Free account's images carry the Free
  * corner mark, like every Free render.
  *
+ * Before its first model call, a request that will charge an image holds the credit that will pay
+ * for it (holdAiCredit), and the charge takes the held credit in one batch. With credits for one
+ * image, parallel requests therefore make one image, not one each that only one of them can pay for.
+ * A cover with a fixed id (signed cover URLs, bulk items) is also claimed before anything is made
+ * (claimCover): a second request for the same id waits for the first one instead of making its own.
+ * Before any of this, and before a free preview is checked or counted, the AI tables must exist
+ * (src/ai/storage.ts assertAiTables).
+ *
  * No text of a request reaches the model: the prompt is buildPrompt of enums and colours
  * (src/ai/prompt.ts). Title, description and site name are drawn by Satori (src/ai/compose.ts).
  */
 import { effectivePlanId, getPlan } from '../billing/plans';
 import { quotaRemedy } from '../billing/offers';
 import { AI, AI_COVER_SIZES, DAY_MS, type AiCoverSize, type AiLayout, type AiMotif, type AiStyle } from '../config';
-import { first, normalizeEmail } from '../db/client';
+import { first, normalizeEmail, run } from '../db/client';
 import { checkForPreview } from '../cards/playground-from-check';
+import { toHex } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
 import { sendEmail } from '../lib/email';
 import { assertKnownFields, codePointLength, iso, usageJson, type Background, type JsonObject } from '../lib/http';
 import { planWatermark, quotaExceededError, sendQuotaEmail } from '../lib/images';
-import { chargeRender, getUsage } from '../lib/quota';
+import { chargeRender, getUsage, holdCredits, releaseCreditHold } from '../lib/quota';
 import { bumpCounter, limitsDisabled } from '../inspect/limits';
 import { createEmojiLoader } from '../render/emoji';
 import type { Env, UsageSummary, UserRow } from '../types';
@@ -40,8 +49,9 @@ import { generateCheckedBackground, assertUploadShape, checkUpload, type UploadP
 import { composeCover, type CoverMark, type PixelImage } from './compose';
 import { parseLayout, parseMotif, parsePalette, parseStyle, resolveMotif } from './prompt';
 import { reserveFreePreview, assertTurnstile, freePreviewsReady } from './limits';
+import { isBilled } from './provider';
 import { composeVerifiedQr, qrLayerSvg, qrMatrix } from './qr';
-import { aiAssetUrl, aiAttemptR2Key, assetBytes, deleteAsset, liveAsset, markCharged, storeAsset, type AiAssetRow } from './storage';
+import { aiAssetUrl, aiAttemptR2Key, assertAiTables, assetBytes, deleteAsset, liveAsset, markCharged, storeAsset, type AiAssetRow } from './storage';
 import { checkQrTarget, logAbuse } from './url-safety';
 
 const COVER_PREVIEW_FIELDS = ['check_id', 'url', 'title', 'description', 'site_name', 'style', 'palette', 'motif', 'layout', 'turnstile_token'] as const;
@@ -54,6 +64,8 @@ const REPORT_FIELDS = ['url_or_id', 'reason', 'email'] as const;
  * Errors that cost us nothing and are not the visitor's doing: the free preview is given back.
  * Not given back after neurons were spent on an image that was then refused or could not be
  * drawn (unclean_output, render_failed, url_refused): a loop of those would empty the free budget.
+ * Nor for any of these codes when the error is a BilledModelError (src/ai/provider.ts): a model call
+ * that answered, or an error after a generation that answered, was billed.
  */
 const RELEASING: readonly string[] = ['ai_busy', 'ai_unavailable', 'ai_timeout', 'content_flagged', 'not_configured'];
 
@@ -184,13 +196,55 @@ export function aiCreditsRequiredError(env: Env, usage: UsageSummary): ApiError 
   );
 }
 
-/** Before any model call: 402 unless the account can pay one AI image now. */
+/**
+ * 402 unless the account can pay one AI image now. It only reads, and holds nothing: for answers that
+ * call no model (HEAD of a signed cover, starting or resuming a bulk job). Before a model call that
+ * will charge, holdAiCredit holds the credit instead.
+ */
 export async function assertCanPay(env: Env, user: UserRow, now: number): Promise<void> {
   const usage = await getUsage(env.DB, user, now);
   const allowance = allowancePaysAi(user, now);
   const available = (allowance ? usage.remaining : 0) + usage.topup_remaining;
   if (available >= AI.creditsPerImage) return;
   throw allowance ? quotaExceededError(env, usage) : aiCreditsRequiredError(env, usage);
+}
+
+/** Every credit hold of one account lies strictly between these two (";" follows ":"; ids hold neither). */
+export function aiHoldRange(userId: string): { from: string; to: string } {
+  return { from: `ai-hold:${userId}:`, to: `ai-hold:${userId};` };
+}
+
+export interface AiCreditHold {
+  /** Its tool_usage bucket, ai-hold:{account}:{random}: the charge deletes it in the batch that takes the credit. */
+  bucket: string;
+  /** Gives the hold back when no charge took it. Never throws: a hold that stays stops counting after AI.creditHoldMs. */
+  release(): Promise<void>;
+}
+
+/**
+ * Before the first model call of a request that will charge an AI image: holds AI.creditsPerImage of
+ * the account's credits for AI.creditHoldMs (src/lib/quota.ts holdCredits), or throws the 402 the
+ * charge would give, as assertCanPay does (quota_exceeded, or ai_credits_required when only top-ups
+ * may pay). Holds of parallel requests and the charges that take them are decided one at a time
+ * against the credits, so with credits for n images at most n requests reach the model. The charge
+ * deletes the hold in the batch that takes the credit (takeAiCredit's `hold`); the caller calls
+ * release() in a finally for every other ending.
+ *
+ * Left out: a charge that is not an AI image (a card, chart or PDF) does not look at holds, so one
+ * that takes the last credit while an AI image is being made makes that image's charge fail (402,
+ * the image deleted). That costs one generation per credit spent elsewhere at that moment.
+ */
+export async function holdAiCredit(env: Env, user: UserRow, now: number): Promise<AiCreditHold> {
+  await assertAiTables(env.DB);
+  const fromAllowance = allowancePaysAi(user, now);
+  const { from } = aiHoldRange(user.id);
+  const bucket = `${from}${toHex(crypto.getRandomValues(new Uint8Array(12)))}`;
+  const { held, usage } = await holdCredits(env.DB, user, { bucket, range: aiHoldRange(user.id), units: AI.creditsPerImage, expiresAt: now + AI.creditHoldMs, fromAllowance }, now);
+  if (!held) throw fromAllowance ? quotaExceededError(env, usage) : aiCreditsRequiredError(env, usage);
+  return {
+    bucket,
+    release: () => releaseCreditHold(env.DB, bucket).catch((error: unknown) => console.error('An AI credit hold was not released; it stops counting by itself:', error)),
+  };
 }
 
 /**
@@ -220,23 +274,24 @@ export async function chargedInLedger(db: D1Database, row: Pick<AiAssetRow, 'id'
 
 type AiCharge = { status: 'charged'; usage: UsageSummary } | { status: 'held_elsewhere' };
 
+interface ChargeOptions {
+  /** Further stored files of the image (the SVG of a QR code): deleted with it when nothing is taken. */
+  extra?: AiAssetRow[];
+  /** The charge-once record of a signed cover, written in the transaction that takes the credit. */
+  chargeRecord?: { bucket: string; ttlMs: number };
+  /** The bucket of this request's credit hold (holdAiCredit), deleted in the transaction that takes the credit. */
+  hold?: string;
+}
+
 /**
  * Takes the credit of one stored image through the ledger (and writes `chargeRecord`, the charge-once
- * record of a signed cover, in the same transaction). 'held_elsewhere': a ledger row for this id
- * exists already, so another attempt at a fixed id holds its charge; nothing was taken and nothing is
- * deleted. When nothing could be taken, the image (and `extra`, the SVG of a QR code) is deleted
- * again and 402 answers. Sends the 90% / 100% allowance notices like every charge.
+ * record of a signed cover, and deletes `hold`, in the same transaction). 'held_elsewhere': a ledger
+ * row for this id exists already, so another attempt at a fixed id holds its charge; nothing was
+ * taken and nothing is deleted. When nothing could be taken, the image (and `extra`, the SVG of a QR
+ * code) is deleted again and 402 answers. Sends the 90% / 100% allowance notices like every charge.
  */
-async function takeAiCredit(
-  env: Env,
-  background: Background,
-  user: UserRow,
-  asset: AiAssetRow,
-  template: string,
-  now: number,
-  extra: AiAssetRow[],
-  chargeRecord?: { bucket: string; ttlMs: number },
-): Promise<AiCharge> {
+async function takeAiCredit(env: Env, background: Background, user: UserRow, asset: AiAssetRow, template: string, now: number, options: ChargeOptions = {}): Promise<AiCharge> {
+  const { extra = [], chargeRecord, hold } = options;
   const fromAllowance = allowancePaysAi(user, now);
   const charge = await chargeRender(
     env.DB,
@@ -253,6 +308,7 @@ async function takeAiCredit(
       r2Key: asset.r2_key,
       ttlMs: getPlan(user.plan).cacheDays * DAY_MS,
       ...(chargeRecord ? { chargeRecord } : {}),
+      ...(hold ? { releaseHold: hold } : {}),
     },
     now,
     { fromAllowance },
@@ -269,10 +325,10 @@ async function takeAiCredit(
 }
 
 /** takeAiCredit for an image with a random id, which no other attempt can hold: anything but a charge deletes it again. */
-async function chargeAiImage(env: Env, background: Background, user: UserRow, asset: AiAssetRow, template: string, now: number, extra: AiAssetRow[] = []): Promise<UsageSummary> {
-  const charge = await takeAiCredit(env, background, user, asset, template, now, extra);
+async function chargeAiImage(env: Env, background: Background, user: UserRow, asset: AiAssetRow, template: string, now: number, options: ChargeOptions = {}): Promise<UsageSummary> {
+  const charge = await takeAiCredit(env, background, user, asset, template, now, options);
   if (charge.status === 'charged') return charge.usage;
-  for (const row of [...extra, asset]) await deleteAsset(env, row);
+  for (const row of [...(options.extra ?? []), asset]) await deleteAsset(env, row);
   throw new ApiError('internal_error', 'The image could not be charged. Nothing was charged; try again.');
 }
 
@@ -378,7 +434,7 @@ async function underReservation<T>(release: () => Promise<void>, work: () => Pro
   try {
     return await work();
   } catch (error) {
-    if (error instanceof ApiError && RELEASING.includes(error.code)) await release().catch(() => undefined);
+    if (error instanceof ApiError && RELEASING.includes(error.code) && !isBilled(error)) await release().catch(() => undefined);
     throw error;
   }
 }
@@ -396,6 +452,7 @@ export async function createCoverPreview(env: Env, background: Background, body:
   const layout = parseLayout(body.layout);
   if (body.check_id === undefined) coverText(body, {});
   const urlPage = body.check_id === undefined ? pageKey(body.url) : null;
+  await assertAiTables(env.DB);
   await assertTurnstile(env, body.turnstile_token, client.remoteIp);
   const fromCheck = body.check_id !== undefined ? await textFromCheck(env.DB, body.check_id, now) : null;
   const text = coverText(body, fromCheck?.text ?? {});
@@ -474,37 +531,42 @@ export async function createCover(env: Env, background: Background, user: UserRo
   const palette = parsePalette(body.palette ?? presetPalette(preset));
   const motif = parseMotif(body.motif ?? preset?.motif);
 
-  await assertCanPay(env, user, now);
-  const bg = reuse
-    ? await reusableBackground(env, user, body.background_id, 'cover', now)
-    : await newBackground(
-        env,
-        background,
-        { tool: 'cover', scope: 'account', user, style: style!, motif: resolveMotif(motif, text.title), layout, palette, ...AI.coverSizes[size].generate, ttlMs: AI.backgroundTtlMs },
-        now,
-      );
+  // Held before the model call, and also when a background is reused, so every paid cover is decided the same way.
+  const hold = await holdAiCredit(env, user, now);
+  try {
+    const bg = reuse
+      ? await reusableBackground(env, user, body.background_id, 'cover', now)
+      : await newBackground(
+          env,
+          background,
+          { tool: 'cover', scope: 'account', user, style: style!, motif: resolveMotif(motif, text.title), layout, palette, ...AI.coverSizes[size].generate, ttlMs: AI.backgroundTtlMs },
+          now,
+        );
 
-  const composed = await composeCover({ size, layout, text, background: bg.image, logo, mark: planMark(user) }, { loadEmoji: createEmojiLoader(env.ASSETS) });
-  const cover = await storeAsset(
-    env,
-    { ownerId: user.id, kind: 'cover', mime: 'image/png', width: composed.width, height: composed.height, parentId: bg.row.id, meta: { tool: 'cover', size, layout, reused_background: reuse }, expiresAt: null },
-    composed.bytes,
-    now,
-  );
-  const usage = await chargeAiImage(env, background, user, cover, 'ai-cover', now);
-  const url = aiAssetUrl(env, cover.id, 'image/png');
-  return {
-    id: cover.id,
-    url,
-    width: cover.width,
-    height: cover.height,
-    size,
-    background_id: bg.row.id,
-    credits_used: AI.creditsPerImage,
-    meta_tags: coverMetaTags(url, cover.width, cover.height, text.title.slice(0, AI.maxChars.alt)),
-    created_at: iso(now),
-    usage: usageJson(usage),
-  };
+    const composed = await composeCover({ size, layout, text, background: bg.image, logo, mark: planMark(user) }, { loadEmoji: createEmojiLoader(env.ASSETS) });
+    const cover = await storeAsset(
+      env,
+      { ownerId: user.id, kind: 'cover', mime: 'image/png', width: composed.width, height: composed.height, parentId: bg.row.id, meta: { tool: 'cover', size, layout, reused_background: reuse }, expiresAt: null },
+      composed.bytes,
+      now,
+    );
+    const usage = await chargeAiImage(env, background, user, cover, 'ai-cover', now, { hold: hold.bucket });
+    const url = aiAssetUrl(env, cover.id, 'image/png');
+    return {
+      id: cover.id,
+      url,
+      width: cover.width,
+      height: cover.height,
+      size,
+      background_id: bg.row.id,
+      credits_used: AI.creditsPerImage,
+      meta_tags: coverMetaTags(url, cover.width, cover.height, text.title.slice(0, AI.maxChars.alt)),
+      created_at: iso(now),
+      usage: usageJson(usage),
+    };
+  } finally {
+    await hold.release();
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -592,23 +654,110 @@ export async function storedPresetCover(env: Env, background: Background, job: P
     return { row: { ...row, credits_used: AI.creditsPerImage, charged_to: ledger.charged_to }, creditsUsed: AI.creditsPerImage, creditsTaken: 0, usage: null, stored: true };
   }
   if (ledger?.charged_to === 'plan') return heldCover(env, row, now);
-  const charge = await takeAiCredit(env, background, job.user, row, 'ai-cover', now, [], job.chargeRecord);
+  const charge = await takeAiCredit(env, background, job.user, row, 'ai-cover', now, job.chargeRecord ? { chargeRecord: job.chargeRecord } : {});
   if (charge.status === 'held_elsewhere') return heldCover(env, row, now);
   return { row: { ...row, credits_used: AI.creditsPerImage }, creditsUsed: AI.creditsPerImage, creditsTaken: AI.creditsPerImage, usage: charge.usage, stored: true };
 }
 
+/*
+ * The claim on a fixed cover id: tool_usage row ai-making:{id}, whose count is the holder's token. Only
+ * the request that holds it makes the cover; it lasts AI.creditHoldMs, so a claim left by a Worker that
+ * stopped mid-request is taken over once it expired.
+ */
+const claimBucket = (id: string): string => `ai-making:${id}`;
+const CLAIM_COVER_SQL = `INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3)
+  ON CONFLICT (bucket) DO UPDATE SET count = excluded.count, expires_at = excluded.expires_at
+  WHERE tool_usage.expires_at <= ?4`;
+/** How often, and for how long at most, a request that did not get the claim looks for the cover its holder makes. */
+const CLAIM_POLL_MS = 250;
+const CLAIM_WAIT_MS = 20_000;
+/** Retry-After of the 503 that a request answers when it waited for the holder in vain. */
+const CLAIM_RETRY_SECONDS = 10;
+
+/** Claims the making of cover `id`: the token that releases the claim, or null while another request holds it. */
+async function claimCover(db: D1Database, id: string, now: number): Promise<number | null> {
+  const token = (crypto.getRandomValues(new Uint32Array(1))[0]! & 0x7fffffff) + 1;
+  return (await run(db, CLAIM_COVER_SQL, claimBucket(id), token, now + AI.creditHoldMs, now)) === 1 ? token : null;
+}
+
+async function releaseCoverClaim(db: D1Database, id: string, token: number): Promise<void> {
+  await run(db, 'DELETE FROM tool_usage WHERE bucket = ?1 AND count = ?2', claimBucket(id), token).catch((error: unknown) =>
+    console.error('The claim on an AI cover id was not released; it expires by itself:', error),
+  );
+}
+
+async function coverClaimed(db: D1Database, id: string, now: number): Promise<boolean> {
+  return (await first<{ live: number }>(db, 'SELECT 1 AS live FROM tool_usage WHERE bucket = ?1 AND expires_at > ?2', claimBucket(id), now)) !== null;
+}
+
+/** 503 ai_busy (details.reason cover_in_progress): another request is making this cover, or just failed to. */
+function coverInProgressError(): ApiError {
+  return new ApiError('ai_busy', 'This cover is being made by another request right now. Try again in a few seconds. Nothing was charged.', {
+    headers: { 'retry-after': String(CLAIM_RETRY_SECONDS) },
+    details: { reason: 'cover_in_progress' },
+  });
+}
+
+/**
+ * Another request holds the claim on this cover id: waits for its cover, and never calls the model.
+ * Answers the cover once its holder stored and charged it (or stored it, when it was paid before),
+ * with nothing taken by this request. When the holder stopped without one: a cover it stored but did
+ * not charge is charged here (storedPresetCover); otherwise the 402 an account that cannot pay gets,
+ * or 503 ai_busy with Retry-After. Also 503 when the holder is still at work after CLAIM_WAIT_MS.
+ */
+async function waitForClaimedCover(env: Env, background: Background, job: PresetCoverJob, now: number): Promise<PresetCover> {
+  const deadline = Date.now() + CLAIM_WAIT_MS;
+  while (Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, CLAIM_POLL_MS));
+    const row = await liveAsset(env.DB, job.id, now);
+    if (row && row.owner_id === job.user.id && row.kind === 'cover' && (row.charged_to !== null || job.paidBefore)) {
+      return { row, creditsUsed: row.credits_used, creditsTaken: 0, usage: null, stored: true };
+    }
+    if (await coverClaimed(env.DB, job.id, now)) continue;
+    const stored = await storedPresetCover(env, background, job, now);
+    if (stored) return stored;
+    if (!job.paidBefore) await assertCanPay(env, job.user, now);
+    break;
+  }
+  throw coverInProgressError();
+}
+
 /**
  * A cover from a preset's settings (bulk items, signed cover URLs) under a fixed id: the stored one
- * if there is one, else checked for credits (unless paid before), a new background, the cover
- * composed (Free mark on the Free plan), stored at once and then charged 1 credit. Two attempts at
- * once: the one whose row insert loses drops its own object and answers the winner's cover.
+ * if there is one. Otherwise the id is claimed (claimCover); a request that does not get the claim
+ * waits for the one that has it (waitForClaimedCover) and makes nothing. The holder holds a credit
+ * (unless paid before), makes a new background, composes the cover (Free mark on the Free plan),
+ * stores it and charges 1 credit, then releases the claim and the hold.
  * Throws the errors of createCover: 402, 422 content_flagged | unclean_output, 503 ai_busy, ...
  */
 export async function makePresetCover(env: Env, background: Background, job: PresetCoverJob, now: number): Promise<PresetCover> {
   const found = await storedPresetCover(env, background, job, now);
   if (found) return found;
+  const claim = await claimCover(env.DB, job.id, now);
+  if (claim === null) return waitForClaimedCover(env, background, job, now);
+  try {
+    // Made by a holder whose claim ended between the look above and this claim.
+    const made = await storedPresetCover(env, background, job, now);
+    if (made) return made;
+    const hold = job.paidBefore ? null : await holdAiCredit(env, job.user, now);
+    try {
+      return await newPresetCover(env, background, job, hold, now);
+    } finally {
+      await hold?.release();
+    }
+  } finally {
+    await releaseCoverClaim(env.DB, job.id, claim);
+  }
+}
+
+/**
+ * makePresetCover's work under the claim: a new background, the cover composed, stored at once and
+ * charged (taking `hold`). Should another attempt have stored this id first all the same (a claim
+ * taken over after it expired), the one whose row insert loses drops its own object and answers the
+ * winner's cover.
+ */
+async function newPresetCover(env: Env, background: Background, job: PresetCoverJob, hold: AiCreditHold | null, now: number): Promise<PresetCover> {
   const { user, settings, text } = job;
-  if (!job.paidBefore) await assertCanPay(env, user, now);
   const logo = await accountLogo(env, user, settings.logoId ?? undefined, now);
   const bg = await newBackground(
     env,
@@ -643,7 +792,7 @@ export async function makePresetCover(env: Env, background: Background, job: Pre
     throw error;
   }
   if (job.paidBefore) return { row: cover, creditsUsed: 0, creditsTaken: 0, usage: null, stored: false };
-  const charge = await takeAiCredit(env, background, user, cover, 'ai-cover', now, [], job.chargeRecord);
+  const charge = await takeAiCredit(env, background, user, cover, 'ai-cover', now, { ...(job.chargeRecord ? { chargeRecord: job.chargeRecord } : {}), ...(hold ? { hold: hold.bucket } : {}) });
   if (charge.status === 'held_elsewhere') {
     // Another attempt that found this cover stored is charging it: served once that charge holds.
     const held = await heldCover(env, cover, now);
@@ -663,6 +812,7 @@ export async function createQrPreview(env: Env, background: Background, body: Js
   const style = parseStyle(body.style);
   const palette = parsePalette(body.palette);
   const motif = resolveMotif(parseMotif(body.motif), '');
+  await assertAiTables(env.DB);
   // The token first: the URL checks below ask outside resolvers, which an anonymous caller must not drive.
   await assertTurnstile(env, body.turnstile_token, client.remoteIp);
   const text = await checkQrTarget(env, body.url, null, now);
@@ -701,54 +851,60 @@ export async function createQr(env: Env, background: Background, user: UserRow, 
   const reuse = body.background_id !== undefined;
   const style = reuse && body.style === undefined ? null : parseStyle(body.style);
   const motif = resolveMotif(parseMotif(body.motif), '');
+  await assertAiTables(env.DB);
   const text = await checkQrTarget(env, body.url, user.id, now);
   const matrix = qrMatrix(text);
 
-  await assertCanPay(env, user, now);
-  const bg = reuse
-    ? await reusableBackground(env, user, body.background_id, 'qr', now)
-    : await newBackground(env, background, { tool: 'qr', scope: 'account', user, style: style!, motif, layout: 'center', palette: parsePalette(body.palette), ...AI.qrBackground, ttlMs: AI.backgroundTtlMs }, now);
-  // A reused background keeps the palette it was made with unless the request names one.
-  const palette = body.palette !== undefined ? parsePalette(body.palette) : reuse ? parsePalette(metaOf(bg.row).palette ?? []) : parsePalette(undefined);
+  // Held before the model call, and also when a background is reused, as for covers.
+  const hold = await holdAiCredit(env, user, now);
+  try {
+    const bg = reuse
+      ? await reusableBackground(env, user, body.background_id, 'qr', now)
+      : await newBackground(env, background, { tool: 'qr', scope: 'account', user, style: style!, motif, layout: 'center', palette: parsePalette(body.palette), ...AI.qrBackground, ttlMs: AI.backgroundTtlMs }, now);
+    // A reused background keeps the palette it was made with unless the request names one.
+    const palette = body.palette !== undefined ? parsePalette(body.palette) : reuse ? parsePalette(metaOf(bg.row).palette ?? []) : parsePalette(undefined);
 
-  const verified = await composeVerifiedQr(text, bg.image, { side: AI.qrPaidSide, palette, mark: planMark(user) });
-  const png = await storeAsset(
-    env,
-    {
-      ownerId: user.id,
-      kind: 'qr',
-      mime: 'image/png',
+    const verified = await composeVerifiedQr(text, bg.image, { side: AI.qrPaidSide, palette, mark: planMark(user) });
+    const png = await storeAsset(
+      env,
+      {
+        ownerId: user.id,
+        kind: 'qr',
+        mime: 'image/png',
+        width: verified.side,
+        height: verified.side,
+        parentId: bg.row.id,
+        meta: { tool: 'qr', attempt: verified.attempt, step: verified.composition.step.name, module_fraction: Math.round(verified.composition.moduleFraction * 1000) / 1000 },
+        expiresAt: null,
+      },
+      verified.png,
+      now,
+    );
+    const svgText = qrLayerSvg(matrix, verified.composition.colours);
+    const svg = await storeAsset(
+      env,
+      { ownerId: user.id, kind: 'qr_svg', mime: 'image/svg+xml', width: matrix.size + 2 * AI.qr.quietZoneModules + 2, height: matrix.size + 2 * AI.qr.quietZoneModules + 2, parentId: png.id, meta: { tool: 'qr' }, expiresAt: null },
+      new TextEncoder().encode(svgText),
+      now,
+    );
+    const usage = await chargeAiImage(env, background, user, png, 'ai-qr', now, { extra: [svg], hold: hold.bucket });
+    return {
+      id: png.id,
+      png_url: aiAssetUrl(env, png.id, 'image/png'),
+      svg_url: aiAssetUrl(env, svg.id, 'image/svg+xml'),
       width: verified.side,
       height: verified.side,
-      parentId: bg.row.id,
-      meta: { tool: 'qr', attempt: verified.attempt, step: verified.composition.step.name, module_fraction: Math.round(verified.composition.moduleFraction * 1000) / 1000 },
-      expiresAt: null,
-    },
-    verified.png,
-    now,
-  );
-  const svgText = qrLayerSvg(matrix, verified.composition.colours);
-  const svg = await storeAsset(
-    env,
-    { ownerId: user.id, kind: 'qr_svg', mime: 'image/svg+xml', width: matrix.size + 2 * AI.qr.quietZoneModules + 2, height: matrix.size + 2 * AI.qr.quietZoneModules + 2, parentId: png.id, meta: { tool: 'qr' }, expiresAt: null },
-    new TextEncoder().encode(svgText),
-    now,
-  );
-  const usage = await chargeAiImage(env, background, user, png, 'ai-qr', now, [svg]);
-  return {
-    id: png.id,
-    png_url: aiAssetUrl(env, png.id, 'image/png'),
-    svg_url: aiAssetUrl(env, svg.id, 'image/svg+xml'),
-    width: verified.side,
-    height: verified.side,
-    verified: true,
-    attempt: verified.attempt,
-    encoded_url: text,
-    background_id: bg.row.id,
-    credits_used: AI.creditsPerImage,
-    created_at: iso(now),
-    usage: usageJson(usage),
-  };
+      verified: true,
+      attempt: verified.attempt,
+      encoded_url: text,
+      background_id: bg.row.id,
+      credits_used: AI.creditsPerImage,
+      created_at: iso(now),
+      usage: usageJson(usage),
+    };
+  } finally {
+    await hold.release();
+  }
 }
 
 /* ------------------------------------------------------------------ */
@@ -766,6 +922,7 @@ export async function createUpload(env: Env, background: Background, user: UserR
   }
   const file = form.get('file');
   if (typeof file === 'string' || file === null) throw invalid('"file" must be the image file (PNG or JPEG).', 'file');
+  await assertAiTables(env.DB);
   // Before anything is checked or counted: an account that cannot pay for AI images has no use for an upload.
   await assertMayUpload(env, user, now);
   const bytes = new Uint8Array(await file.arrayBuffer());

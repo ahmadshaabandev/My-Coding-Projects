@@ -19,13 +19,25 @@ noindex: no-ai-index
 <section class="section page-top tool-top">
 <div class="container">
 <div class="section-head">
+<!-- feature:ai-free-previews -->
 <p class="eyebrow">Free preview, then credits</p>
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+<p class="eyebrow">[[ai.creditsPerImageText]] per cover</p>
+<!-- /feature:no-ai-free-previews -->
 <h1>Bulk blog covers.</h1>
+<!-- feature:ai-free-previews -->
 <p>Save your style once as a brand preset. Then give it your blog&rsquo;s feed, a CSV file or a list, and get a cover for every post: [[ai.coverWidth]] &times; [[ai.coverHeight]] for link previews, or [[ai.headerWidth]] &times; [[ai.headerHeight]] for newsletter headers. An AI model draws each background, and our card renderer sets each title on it as real text. Each finished cover costs [[ai.creditsPerImageText]].</p>
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+<p>Save your style once as a brand preset. Then give it your blog&rsquo;s feed, a CSV file or a list, and get a cover for every post: [[ai.coverWidth]] &times; [[ai.coverHeight]] for link previews, or [[ai.headerWidth]] &times; [[ai.headerHeight]] for newsletter headers. An AI model draws each background, and our card renderer sets each title on it as real text. Making the covers needs an account, and each finished cover costs [[ai.creditsPerImageText]]. [[ai.paidByText]]</p>
+<!-- /feature:no-ai-free-previews -->
 </div>
 <noscript><p class="alert alert-warn">This tool needs JavaScript. The <a href="/docs/ai-images#batches">batches API</a> does the same from your own code.</p></noscript>
 <p class="alert alert-info" id="ai-off" hidden>The AI image tools are not switched on here yet.</p>
+<!-- feature:ai-free-previews -->
 <p class="alert alert-info" id="ai-no-free" hidden>Free previews are not available here yet: each one needs the check that you are a person, which is not set up on this site yet. Signed in, you can still make the covers: each finished cover costs [[ai.creditsPerImageText]].</p>
+<!-- /feature:ai-free-previews -->
 <form class="card card-pop ai-form" id="ai-form" novalidate data-max-palette="[[ai.raw.maxPaletteColors]]">
 <fieldset class="ai-step">
 <legend class="label">1. Brand preset</legend>
@@ -58,7 +70,12 @@ noindex: no-ai-index
 </div>
 </fieldset>
 <div class="alert alert-info tool-verify" id="ai-verify">
+<!-- feature:ai-free-previews -->
 <p>Try the preset on one title first: a free preview, after a quick check that you are a person.</p>
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+<p>Try the preset on one title first: a preview, after a quick check that you are a person.</p>
+<!-- /feature:no-ai-free-previews -->
 <label class="field"><span class="label">Title to try</span><input class="input" name="preview_title" maxlength="[[ai.raw.maxTitleChars]]" autocomplete="off" aria-describedby="ai-try-hint"><span class="hint" id="ai-try-hint">The first title of your CSV file, or any title you type.</span></label>
 <div class="tool-widget" id="ai-widget" data-ai-turnstile></div>
 </div>
@@ -148,17 +165,19 @@ noindex: no-ai-index
 [[> ai-faq-text]]
 [[> ai-faq-background]]
 [[> ai-faq-people]]
+<!-- feature:ai-free-previews -->
 <details class="faq-item">
 <summary>Is there a free preview?</summary>
 <div>
 <p>Yes, of one title with your preset: a [[ai.previewWidth]] &times; [[ai.previewHeight]] PNG with a small corner mark, after a quick check that you are a person, kept for [[ai.previewHours]] hours. It counts toward the [[ai.freePreviewsPerDay]] free previews a day from one network. The covers of a job are not free.</p>
 </div>
 </details>
+<!-- /feature:ai-free-previews -->
 [[> ai-faq-credits]]
 <details class="faq-item">
 <summary>What is kept, and for how long?</summary>
 <div>
-<p>The covers are kept until you delete them or your account is deleted. A preset, with its logo and reference images, is kept until you delete it or your account. The feed is read once. The titles and descriptions of a job are kept with the job.</p>
+<p>The covers are kept until you delete them or your account is deleted. A preset, with its logo and reference images, is kept until you delete it or your account. A job and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted. The feed is read once.</p>
 </div>
 </details>
 <details class="faq-item">
