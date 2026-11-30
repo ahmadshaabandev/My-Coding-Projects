@@ -230,15 +230,17 @@ each sale (check the current rate on Paddle's pricing page).
 
 ## 6. Paddle live
 
-**State on 2026-11-30: production version `50bb6bf1-b41c-4680-9dd1-0c18a94c59c6`**, deployed 03:16:40
-UTC from commit `ab8fa14` (privacy policy section 5: how long our Whop alerts stay in the support
-mailbox; the weekly step is in section 7); before it `140cd4a6-5e36-489d-a9c5-0bafb99b1d67`, deployed
+**State on 2026-11-30: production version `d04edfe7-8c3d-4b81-8029-df4df93da0d0`**, deployed 07:05:36
+UTC from commit `dfdede5` ("an account it names" in privacy section 5); before it
+`50bb6bf1-b41c-4680-9dd1-0c18a94c59c6`, deployed 03:16:40 UTC from commit `ab8fa14` (privacy policy
+section 5: how long our Whop alerts stay in the support mailbox; the weekly step is in section 7);
+before it `140cd4a6-5e36-489d-a9c5-0bafb99b1d67`, deployed
 03:04:09 UTC from commit `d576177` (an `error:` alert says the event may not have been applied, check
 the record); before it `74355272-98f7-4c83-a884-8683a920da8e`, deployed 02:30:26 UTC from commit
 `2bdfcc6`: the go-live code below plus the email alert on a Whop payment or membership that was not
 applied, and its sentence in the privacy policy (dated 30 November 2026). `check:deploy --checkout
-open` passed after each. The way back is `140cd4a6-5e36-489d-a9c5-0bafb99b1d67` (privacy policy
-without the retention item), then `74355272-98f7-4c83-a884-8683a920da8e` (the alert's first
+open` passed after each. The way back is `50bb6bf1-b41c-4680-9dd1-0c18a94c59c6` ("the account it
+names"), then `140cd4a6-5e36-489d-a9c5-0bafb99b1d67` (privacy policy without the retention item), then `74355272-98f7-4c83-a884-8683a920da8e` (the alert's first
 wording), then `da9c04f6-e856-42ba-81ef-fac04278cf08` (Whop route kept, no alert); the older versions
 below remove the Whop route.
 
