@@ -307,7 +307,10 @@ Left to do, in order:
 - [ ] Look at the `webhook_events` table weekly at first:
       `npx wrangler d1 execute DB --env production --remote --command "SELECT result, COUNT(*) FROM webhook_events GROUP BY result"`.
       `error:...` rows mean a webhook failed. `ignored:no_user` on a paid top-up means a
-      customer paid and was not credited: fix it by hand and refund or credit them.
+      customer paid and was not credited: fix it by hand and refund or credit them. While
+      production sells through Whop, such a Whop payment or membership also emails
+      `SUPPORT_EMAIL` (at most 20 a UTC day; README.md "Billing provider switch"), which does not
+      replace this look: refunds, disputes and Paddle send no such email.
 - [ ] Changing a price id later orphans existing subscribers on the old price. Add a new
       price only together with a code change.
 
@@ -350,7 +353,8 @@ npx wrangler d1 execute DB --env production --remote --command "UPDATE users SET
 - [ ] The privacy policy names the outside companies that process personal data (Cloudflare,
       Resend, Paddle; Whop instead of Paddle in a site build with the `whop` feature). Whoever
       hosts the `support@linktocard.com` mailbox also receives personal data (contact-form
-      messages and support email). Once you have chosen it, add it to
+      messages, support email and, with Whop, the alerts on a payment or membership that was not
+      applied, which name the buyer's email). Delete an alert once it is handled. Once you have chosen it, add it to
       `site/content/privacy.md` and rebuild. If it is Cloudflare Email Routing forwarding to your
       own mailbox, name your mailbox provider too.
 

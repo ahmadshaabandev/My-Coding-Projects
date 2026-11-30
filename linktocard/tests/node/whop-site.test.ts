@@ -101,6 +101,9 @@ const PADDLE_MOR = 'Our order process is conducted by our online reseller Paddle
 /** Privacy section 2: what of the payment reaches us (Whop's payment notifications) and what we keep of it (nothing). */
 const PAYMENT_DETAILS =
   "We never receive your full card number. Whop's payment notifications to us can include some payment details, such as the card type, its last four digits and expiry date, and the billing address you gave Whop; we do not store them. Your payment details are held by Whop and the payment processors it uses.";
+/** Privacy section 4, Resend's row (Whop text since 2026-11-30): the owner's alert on a Whop payment or membership not applied (src/billing/whop.ts "Alerts"). */
+const WHOP_ALERT_SENTENCE =
+  "When a payment or membership that Whop reports to us for a plan or top-up cannot be processed or applied to an account, an alert about it to our support mailbox can also pass through Resend: it names the buyer's email address and account ID where we have them, and Whop's IDs for the payment, membership and buyer, but no card or billing details.";
 
 /** What Whop is not (spec §0 F11): none of it may be said of Whop anywhere. */
 const UNTRUE_OF_WHOP: readonly RegExp[] = [
@@ -333,15 +336,25 @@ describe('the staging site names Whop, in words that are true of Whop', () => {
     expect(text(mainOf(page(paddleProduction, 'docs/limits.html')))).not.toContain(WHOP_CHECKOUT_RATE_LIMIT_SCOPE);
   });
 
-  it('dates the three legal pages 29 November 2026 on staging and production, the day their Whop text went live, and nowhere else', () => {
+  it('dates the legal pages on staging and production from their Whop text (29 November 2026, the day it went live; the privacy policy 30 November 2026, for the Whop alert), and nowhere else', () => {
     // `updated.whop` dates the Whop wording (GO-LIVE-WHOP.md step 4); legalUpdated (site/site.config.json) is left
     // as it was, so a build without "whop" (the default build, production's Paddle build) keeps its dates.
     expect((JSON.parse(read('site/site.config.json')) as { legalUpdated: string }).legalUpdated).toBe('2026-11-25');
-    for (const file of ['terms', 'privacy', 'refund']) {
-      expect(read(`site/content/${file}.md`).split(/^---$/m)[1], file).toMatch(/^updated\.whop: 2026-11-29$/m);
-      expect(text(mainOf(page(staging, `${file}.html`))), file).toContain('Last updated: 29 November 2026');
-      expect(text(mainOf(page(production, `${file}.html`))), file).toContain('Last updated: 29 November 2026');
-      for (const site of [paddleProduction, plain]) expect(text(mainOf(page(site, `${file}.html`))), file).not.toContain('29 November 2026');
+    for (const [file, iso, long] of [['terms', '2026-11-29', '29 November 2026'], ['privacy', '2026-11-30', '30 November 2026'], ['refund', '2026-11-29', '29 November 2026']] as const) {
+      expect(read(`site/content/${file}.md`).split(/^---$/m)[1], file).toMatch(new RegExp(`^updated\\.whop: ${iso}$`, 'm'));
+      expect(text(mainOf(page(staging, `${file}.html`))), file).toContain(`Last updated: ${long}`);
+      expect(text(mainOf(page(production, `${file}.html`))), file).toContain(`Last updated: ${long}`);
+      for (const site of [paddleProduction, plain]) expect(text(mainOf(page(site, `${file}.html`))), file).not.toContain(long);
+    }
+  });
+
+  it("privacy: Resend's row names the Whop alert to our support mailbox, only in a build with whop", () => {
+    // src/billing/whop.ts "Alerts": the buyer's email, the account id and Whop's ids pass through Resend, never card or billing details.
+    for (const site of [production, staging]) expect(text(mainOf(page(site, 'privacy.html')))).toContain(`Messages sent with the contact form also pass through Resend on their way to our support mailbox. ${WHOP_ALERT_SENTENCE}`);
+    for (const site of [paddleProduction, plain]) {
+      const privacy = text(mainOf(page(site, 'privacy.html')));
+      expect(privacy).toContain('Messages sent with the contact form also pass through Resend on their way to our support mailbox.');
+      expect(privacy).not.toContain('an alert about it to our support mailbox');
     }
   });
 });
@@ -505,7 +518,9 @@ describe("the owner's Whop checklists say what the site and the code need", () =
     expect(step4).toContain('their Whop text carries its own, `updated.whop: 2026-11-29` in their front matter');
     expect(step4).toContain('`legalUpdated` in `site/site.config.json` stays as it is');
     expect(step4).not.toContain('`legalUpdated` to that day');
-    for (const file of ['terms', 'privacy', 'refund']) expect(read(`site/content/${file}.md`).split(/^---$/m)[1], file).toMatch(/^updated\.whop: 2026-11-29$/m);
+    // The privacy policy's Whop text is dated 2026-11-30 since the sentence about the Whop alert (README.md changelog).
+    for (const file of ['terms', 'refund']) expect(read(`site/content/${file}.md`).split(/^---$/m)[1], file).toMatch(/^updated\.whop: 2026-11-29$/m);
+    expect(read('site/content/privacy.md').split(/^---$/m)[1]).toMatch(/^updated\.whop: 2026-11-30$/m);
   });
 
   it('step 4 deploys only with both Whop secrets set, and records the version id the deploy prints', () => {

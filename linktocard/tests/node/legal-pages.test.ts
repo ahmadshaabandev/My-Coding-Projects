@@ -261,13 +261,15 @@ describe('Cloudflare Web Analytics (owner decision of 2026-11-27)', () => {
 });
 
 describe('"Last updated"', () => {
-  it('is 29 November 2026 on all three pages in production and on staging, from the Whop text; a build without it keeps 28, 27 and 25 November', () => {
-    // The Whop wording (feature "whop", in production since go-live, GO-LIVE-WHOP.md step 4) is dated 29 November 2026
-    // with `updated.whop` on all three pages. legalUpdated is unchanged (2026-11-25), so a build without "whop" (the
+  it('is 29 November 2026 on the terms and the refund policy and 30 November 2026 on the privacy policy in production and on staging, from the Whop text; a build without it keeps 28, 27 and 25 November', () => {
+    // The Whop wording (feature "whop", in production since go-live, GO-LIVE-WHOP.md step 4) is dated with `updated.whop`:
+    // 29 November 2026 on the terms and the refund policy, 30 November 2026 on the privacy policy, whose Whop text gained
+    // the sentence about the Whop alert then. legalUpdated is unchanged (2026-11-25), so a build without "whop" (the
     // default build, production's Paddle build of a switch back) shows each page's own date, as production did before.
+    const whopDates: Record<string, string> = { 'terms.html': '29 November 2026', 'privacy.html': '30 November 2026', 'refund.html': '29 November 2026' };
     for (const site of [production, staging]) {
       expect(site.features.whop).toBe(true);
-      for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), page).toEqual(['29 November 2026']);
+      for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), page).toEqual([whopDates[page]]);
     }
     for (const site of [renderSite({ env: paddleProductionEnv(), now: NOW }), renderSite({ env: {}, now: NOW })]) {
       expect(site.features.whop).toBe(false);
@@ -291,7 +293,7 @@ describe('"Last updated"', () => {
     // of all three (feature "whop"), in production since go-live.
     const featureDatesOf: Record<string, string[]> = {
       terms: ['updated.ai: 2026-11-28', 'updated.whop: 2026-11-29'],
-      privacy: ['updated.charts: 2026-11-28', 'updated.ai: 2026-11-28', 'updated.whop: 2026-11-29'],
+      privacy: ['updated.charts: 2026-11-28', 'updated.ai: 2026-11-28', 'updated.whop: 2026-11-30'],
       refund: ['updated.whop: 2026-11-29'],
     };
     for (const page of ['terms', 'privacy', 'refund']) expect(featureDates(read(`site/content/${page}.md`)), page).toEqual(featureDatesOf[page]);

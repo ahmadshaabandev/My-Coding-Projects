@@ -22,15 +22,21 @@
  *
  * Responses are built here instead of thrown so the router answers the same
  * way no matter what error handler the app it is mounted on has.
+ *
+ * Once the result is recorded, an ignored: or error: result of a payment or membership event of
+ * one of our plans emails the owner (alertWhopOutcome, src/billing/whop.ts "Alerts"), in waitUntil:
+ * it never changes or delays the answer, and whatever it meets is caught and logged.
  */
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import {
   WHOP_API_VERSION_DATE,
+  alertWhopOutcome,
   applyWhopEvent,
   parseWhopEvent,
   parseWhopTime,
   verifyWhopSignature,
   whopWebhookSecrets,
+  type WhopAlertInput,
   type WhopEvent,
 } from '../../billing/whop';
 import { first, run } from '../../db/client';
@@ -67,6 +73,30 @@ async function claimEvent(db: D1Database, eventId: string, event: WhopEvent, now
   if (inserted === 1) return true;
   const existing = await first<{ processed_at: number | null }>(db, 'SELECT processed_at FROM webhook_events WHERE event_id = ?1', eventId);
   return existing === null || existing.processed_at === null;
+}
+
+/**
+ * Runs the owner's alert for this delivery after the response, in the request's waitUntil. It cannot
+ * throw into the handler or hold the response: it starts on a later microtask, and every failure is
+ * caught and logged with the event id. Without an ExecutionContext (the router called directly, as
+ * unit tests do) nothing is sent: work that outlives a response needs waitUntil.
+ */
+function alertAfterResponse(c: Context<AppEnv>, input: WhopAlertInput, now: number): void {
+  try {
+    // Hono's getter throws when the request came without one.
+    const ctx = c.executionCtx;
+    const env = c.env;
+    ctx.waitUntil(
+      Promise.resolve()
+        .then(() => alertWhopOutcome(env, input, now))
+        .then(
+          () => undefined,
+          (error: unknown) => console.error(`whop alert for ${input.eventId} (${input.event.type}) failed: ${error instanceof Error ? error.message : String(error)}`),
+        ),
+    );
+  } catch {
+    // No ExecutionContext: nothing is sent. Nothing here may reach the response.
+  }
 }
 
 whopWebhookRouter.post('/whop', async (c) => {
@@ -118,6 +148,7 @@ whopWebhookRouter.post('/whop', async (c) => {
       outcome.result.slice(0, RESULT_MAX_CHARS),
       eventId,
     );
+    alertAfterResponse(c, { eventId, event, result: outcome.result, userId: outcome.userId ?? null, expected: outcome.expected === true }, now);
     return c.json({ ok: true, result: outcome.result });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -129,6 +160,7 @@ whopWebhookRouter.post('/whop', async (c) => {
       `error:${message}`.slice(0, RESULT_MAX_CHARS),
       eventId,
     ).catch(() => 0);
+    alertAfterResponse(c, { eventId, event, result: `error:${message}`.slice(0, RESULT_MAX_CHARS), userId: null, expected: false }, now);
     return fail('internal_error', 'The event could not be processed. Whop will retry it.');
   }
 });

@@ -24,6 +24,12 @@ export interface ApplyResult {
   /** 'ok' or 'ignored:<reason>'; stored in webhook_events.result. */
   result: string;
   userId?: string;
+  /**
+   * Whop only, never stored or answered: set at the return sites of an `ignored:` result that a
+   * normal flow produces by design (a late event of an older membership, the membership of a
+   * top-up), so the owner is not alerted about it (src/billing/whop.ts, "Alerts").
+   */
+  expected?: true;
 }
 
 /* ------------------------------------------------------------------ */

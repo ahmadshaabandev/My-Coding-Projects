@@ -236,7 +236,9 @@ npm run smoke       # the whole product over HTTP against a real `wrangler dev`
   vector, idempotency, every event in the 2026-11-25 shape the pinned webhook delivers, and the main
   paths in the older shapes, from `tests/fixtures/whop/`) and
   `tests/whop-checkout.test.ts` (`/api/billing/checkout`, `/api/config`, `/api/me`, the portal and
-  change-plan with Whop's API mocked) in `workerd`; in Node, `tests/node/whop-site.test.ts` (the
+  change-plan with Whop's API mocked) and `tests/whop-alert.test.ts` (the owner's alert on a payment or
+  membership that was not applied: which results alert, the normal flows that send nothing, the rate
+  limit, the unchanged webhook answer and what the email may contain) in `workerd`; in Node, `tests/node/whop-site.test.ts` (the
   `whop` site feature in each build, and `BILLING_PROVIDER` of each environment matching its build).
   The site build is tested with the PDF switch both off and on (`SITE_PDF`), and with each
   build v3 feature (`SITE_FEATURES`).
@@ -301,7 +303,7 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | Name | What it is | Where it comes from |
 | --- | --- | --- |
 | `SIGNING_MASTER_SECRET` | Master key. Every site's signing secret is derived from it. Changing it breaks every signed URL of every customer. | You generate it: `openssl rand -base64 48`. Keep a copy in a password manager. Use a different one per environment. |
-| `RESEND_API_KEY` | Sends sign-in links, quota warnings and contact-form mail. | Resend dashboard, API Keys |
+| `RESEND_API_KEY` | Sends sign-in links, quota warnings and contact-form mail, and the Worker's alerts to `SUPPORT_EMAIL`. | Resend dashboard, API Keys |
 | `PADDLE_API_KEY` | Server-side Paddle API: customer portal sessions and plan changes. | Paddle dashboard, Developer Tools, Authentication. Sandbox key on staging, live key on production. |
 | `PADDLE_WEBHOOK_SECRET` | Verifies webhook signatures. Several values may be separated by commas while rotating. | Paddle dashboard, Developer Tools, Notifications, the destination's secret key |
 | `WHOP_API_KEY` | Server-side Whop API: creates each checkout, reads a membership's billing page, ends a replaced Starter membership at its period's end. Permissions `checkout_configuration:create`, `checkout_configuration:delete`, `member:basic:read` and `member:manage` only, never `payment:manage`. | Whop dashboard, Developer, Account API Keys (`scripts/setup-whop.md` section 5). One key per environment; a sandbox key with `WHOP_ENVIRONMENT = "sandbox"`. |
@@ -313,7 +315,7 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | --- | --- |
 | `ENVIRONMENT` | `development`, `staging` or `production` |
 | `APP_URL` | Public origin of this deployment, no trailing slash. Sign-in links, image URLs and the same-origin check use it. |
-| `SUPPORT_EMAIL` | Shown in error messages and emails; receives the contact form |
+| `SUPPORT_EMAIL` | Shown in error messages and emails; receives the contact form and the Worker's alerts to the owner, among them the Whop alert on a payment or membership that was not applied ("Billing provider switch"). Empty: no alert is sent (one log line each) |
 | `MAIL_FROM` | Sender of outgoing email. Its domain must be verified in Resend. |
 | `PADDLE_ENV` | `sandbox` or `production` |
 | `PADDLE_CLIENT_TOKEN` | Paddle.js client-side token. Public by design. |
@@ -560,6 +562,37 @@ able to switch back. Staging only until Ahmad says "Whop approved, go live"
   cancel Pro, then buy Starter when it ends. `/api/billing/change-plan` answers 409 for a Whop
   membership, pointing to the checkout or the cancellation (on a Paddle deployment: cancel on Whop
   first).
+- **Alert on a payment or membership that was not applied** (`alertWhopOutcome`, `src/billing/whop.ts`;
+  owner's request of 2026-11-30). An `ignored:` result answers Whop 200, so Whop never sends it again,
+  and an `error:` result is retried for about 3 days; neither told anyone, so a buyer could be charged
+  and not served without a word. Now a `payment.succeeded`, `payment.failed` or membership event whose
+  plan id is one of the three (`WHOP_PLAN_STARTER`, `WHOP_PLAN_PRO`, `WHOP_PLAN_TOPUP`) and whose result
+  starts `ignored:` or `error:` emails `SUPPORT_EMAIL` through Resend. It runs after the result is
+  recorded, in the request's `waitUntil`: the webhook's status, body and timing are what they were, and
+  a failed alert is only logged, with the event id (never an email address). Refunds and disputes never
+  alert, and neither does an event of any other plan id: that skips Whop's dashboard test events, whose
+  placeholder plan ids end `ignored:unknown_plan` (or `ignored:no_user` for a test `payment.failed`).
+  Not alerted, because a normal flow produces them by design (the handler marks them where it returns
+  them): `ignored:stale` (an older event delivered late, or one that lost to a newer one),
+  `ignored:topup_membership` (every top-up makes a membership of the top-up plan),
+  `ignored:other_subscription` of a membership that has ended or is set to end with its period (the
+  Starter that an upgrade replaced, whose cancel the Worker requested), `ignored:already_credited` (the
+  top-up of that payment exists already) and `ignored:refunded_before_credit` (the buyer has the money
+  back). Alerted: `ignored:no_user`, `ignored:malformed`, `ignored:unknown_status`,
+  `ignored:other_account`, `ignored:other_subscription` of a membership that keeps renewing (a second
+  plan next to one in force, or a replaced Starter whose cancel did not hold: refund it by hand), and
+  every `error:`. At most one email per event id (a `tool_usage` row `whop-alert:event:<webhook-id>`,
+  kept 5 days, longer than Whop's retries, so a retried `error:` alerts once) and at most 20 per UTC
+  day per environment (`whop-alert:day:<n>`); the 20th says that later alerts that day are suppressed
+  and to run GO-LIVE-WHOP.md check 6. A send that fails releases the event's claim and its slot, so
+  the next retry of an `error:` can alert. Resend's idempotency key is
+  `whop-alert-<ENVIRONMENT>-<webhook-id>` (with the id's SHA-256 when that would pass 256 characters). The email lists the environment, the event id and type,
+  the result, the plan, the Whop payment, membership and user ids, our account id and the buyer's
+  email where known (and where each came from: the event, the account, or the `ltc_email` of our
+  signed checkout metadata), the time received, and what to do; never the card (brand, last four,
+  expiry, BIN), billing address, phone, IP, `ltc_sig`, a header or a secret, and every secret value
+  of the Worker is cut out of the text. No migration, binding or dependency. The privacy policy says
+  so in Resend's row (site feature `whop` only).
 - **Legal wording** (site feature `whop`): Whop processes the payments and is merchant of record only
   in its capacity as payment processor (Whop's seller terms, section 1); Ahmad is the seller and
   supplier and is named on the receipt (and, in Whop's "collects and remits" tax mode, Whop is also
@@ -941,6 +974,18 @@ it if it is wrong.
   facts on the one-app preview pages beyond the sources their code comments cite.
 
 ## Changelog
+
+- **2026-11-30: an email alert when a Whop payment or membership is not applied** (owner's words:
+  "Yes, build the alert: email SUPPORT_EMAIL whenever a Whop payment or membership event for one of
+  our plans ends in ignored: or error: (skip dashboard test events with placeholder plan ids,
+  rate-limit)"). What alerts and what does not, the rate limit (one email per event id, 20 per UTC day
+  per environment) and what the email holds: "Billing provider switch", "Alert on a payment or
+  membership that was not applied". The webhook's answers are unchanged. Privacy policy: one sentence
+  in Resend's row of section 4, inside the `whop` block, so the default build and a Paddle build are
+  unchanged; `updated.whop` of `privacy.md` is now 2026-11-30, so the Whop build dates the privacy
+  policy 30 November 2026 (the terms and the refund policy keep 29 November 2026). The sentence waits
+  for Ahmad's approval before it reaches production. No migration, binding or dependency. Not
+  deployed by this commit.
 
 - **2026-11-29: production sells through Whop.** `npm run deploy:production` at 23:35:56 UTC from
   commit `6dbce86`: Worker `linktocard-production` version `da9c04f6-e856-42ba-81ef-fac04278cf08`
