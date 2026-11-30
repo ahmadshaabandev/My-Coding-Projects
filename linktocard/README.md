@@ -14,7 +14,11 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
 
 - **Production runs on https://linktocard.com and sells through Whop since 2026-11-29**
   (Ahmad's words: "Whop approved, go live"; [GO-LIVE-WHOP.md](GO-LIVE-WHOP.md)). Worker
-  `linktocard-production`, version `140cd4a6-5e36-489d-a9c5-0bafb99b1d67`, deployed 2026-11-30 at
+  `linktocard-production`, version `50bb6bf1-b41c-4680-9dd1-0c18a94c59c6`, deployed 2026-11-30 at
+  03:16:40 UTC from branch commit `ab8fa14`: privacy policy section 5 now says how long our Whop alerts
+  stay in the support mailbox (only `privacy.html` changed; `check:deploy --checkout open` passed and
+  the live `/privacy` shows the item, dated 30 November 2026). Before it, version
+  `140cd4a6-5e36-489d-a9c5-0bafb99b1d67`, deployed 2026-11-30 at
   03:04:09 UTC from branch commit `d576177`: an `error:` alert now says the event may not have been
   applied and to check the record (changelog); no site file changed, and `check:deploy --checkout
   open` passed. Before it, version `74355272-98f7-4c83-a884-8683a920da8e`, deployed 2026-11-30 at
@@ -40,7 +44,8 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
   exactly the eight events and subaccount events off, and that the three live plans are Starter
   $9/month, Pro $29/month and the top-up $8 one-time, USD, tax type Exclusive, all hidden from the
   store page. **Not shown:** a real purchase: Ahmad's decision is to skip check 5 for now ("the first real customer will be the test"), so no Whop purchase has been made
-  anywhere yet and the first one is a customer's. The way back from the new wording is version
+  anywhere yet and the first one is a customer's. The way back from the retention item is version
+  `140cd4a6-5e36-489d-a9c5-0bafb99b1d67` (same code, privacy policy without it); from the new wording,
   `74355272-98f7-4c83-a884-8683a920da8e` (the alert with its first wording, the same site); from the
   alert altogether, `da9c04f6-e856-42ba-81ef-fac04278cf08` (go-live, with the Whop webhook route and no
   alert; its privacy policy is the 29 November text). Before go-live is version
@@ -54,8 +59,9 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
   GO-LIVE.md section 6.
 - **Staging runs on Cloudflare** at https://linktocard-staging.names-on-base.workers.dev. Until
   2026-11-29 it sold through the Paddle sandbox; it now runs the same Whop code as production
-  (version `0565ddf9-9663-47d4-8fb1-7ad488f61a9f`, commit `d576177`, deployed 2026-11-30,
-  `check:deploy --checkout closed` passed; before it `78065dfa-0b4c-4bc4-84c4-97798c7830be` from
+  (version `8930f969-516d-4fa7-b69d-2467dbaecdf3`, commit `ab8fa14`, deployed 2026-11-30,
+  `check:deploy --checkout closed` passed; before it `0565ddf9-9663-47d4-8fb1-7ad488f61a9f` from
+  `d576177`, `78065dfa-0b4c-4bc4-84c4-97798c7830be` from
   `2bdfcc6` and `eb6e1397-0e7a-4477-afc6-1f0142d6a3d6` from `6dbce86`). Staging has no Whop webhook, so it sends no alert. GO-LIVE-WHOP step 3 is done: staging's webhook and API key are deleted in the live Whop
   business and its `WHOP_API_KEY` Worker secret is removed (2026-11-29), so staging's `/api/config`
   says `"checkout_open": false` and its plan buttons say "Coming soon"; `WHOP_WEBHOOK_SECRET` stays.
@@ -1030,7 +1036,11 @@ it if it is wrong.
   the alert subjects, delete handled alerts, alerts naming a deleted account and alerts older than
   80 days, with replies or forwards that quote them, and empty Trash; section 8 (account deletion)
   and section 9 point to it. `updated.whop` of `privacy.md` stays 2026-11-30 (published that day);
-  the default and Paddle builds are unchanged. Test: `tests/node/whop-site.test.ts`.
+  the default and Paddle builds are unchanged. Test: `tests/node/whop-site.test.ts`. Deployed from
+  commit `ab8fa14` after `npm test` (Workers 2911 passed, 1 skipped; Node 911 passed), smoke (114
+  checks) and `check:golive`: staging `8930f969-516d-4fa7-b69d-2467dbaecdf3`, production
+  `50bb6bf1-b41c-4680-9dd1-0c18a94c59c6` at 03:16:40 UTC (`check:deploy --checkout open` passed,
+  `/privacy` live with the item). The way back is `140cd4a6-5e36-489d-a9c5-0bafb99b1d67`.
 
 - **2026-11-30: an `error:` alert says the event may not have been applied** (Ahmad's words: "fix the
   alert wording for the case where the event was applied but saving the result failed. Make it say
