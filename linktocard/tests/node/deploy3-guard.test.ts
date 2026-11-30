@@ -1,8 +1,22 @@
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { MIGRATION, OWNER_CONFIRMED, deploy3Headline, deploy3Problems, productionSiteFeatures, tomlSectionString, tomlTableName, unreadVarProblems } from '../../scripts/deploy3-guard';
+import {
+  MIGRATION,
+  OWNER_CONFIRMED,
+  deploy3Headline,
+  deploy3Problems,
+  escapedTomlKey,
+  productionSiteFeatures,
+  tomlSectionString,
+  tomlTableName,
+  unreadVarProblems,
+  wranglerConfigFileProblems,
+  wranglerVarProblems,
+} from '../../scripts/deploy3-guard';
 import { DEPLOY_2_BUILD_ENV } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -19,6 +33,14 @@ const withProductionAi = (text: string, value: string): string => {
   expect(at).toBeGreaterThan(start);
   return `${text.slice(0, at)}AI_ENABLED = "${value}"${text.slice(text.indexOf('\n', at))}`;
 };
+/** `text` with the AI_ENABLED line of [env.production.vars] replaced by `line`. */
+const withProductionLine = (text: string, line: string): string => {
+  const changed = text.replace(/(\[env\.production\.vars\][\s\S]*?)AI_ENABLED = "true"/, (_, before: string) => `${before}${line}`);
+  expect(changed).not.toBe(text);
+  return changed;
+};
+/** A module that is not installed: wrangler as it is when `npm ci` has not run. */
+const NO_WRANGLER = 'wrangler-not-installed-for-this-test';
 
 describe('deploy 3 guard (owner: "npm run deploy:production refuses deploy 3 until I confirm")', () => {
   it('deploy:production runs the guard before anything else', () => {
@@ -87,6 +109,96 @@ describe('deploy 3 guard (owner: "npm run deploy:production refuses deploy 3 unt
     expect(deploy3Problems(inline, BOTH, DEPLOY_2_SCRIPTS)).toEqual([expect.stringContaining('names AI_ENABLED in a form the deploy checks do not read')]);
   });
 
+  it('reads the watched variables as wrangler does, and refuses a quoted key with an escape (OPS4-ESCAPED-KEY)', () => {
+    // TOML decodes escapes in a quoted key, and so does wrangler: this line is AI_ENABLED = "true" to `wrangler deploy`,
+    // though the name is not on the line and the line reader sees no switch.
+    const escaped = withProductionLine(toml, '"AI_\\u0045NABLED" = "true"');
+    expect(tomlSectionString(escaped, 'env.production.vars', 'AI_ENABLED')).toBeNull();
+    expect(escapedTomlKey('"AI_\\u0045NABLED" = "true"')).toBe('AI_ENABLED');
+    // Refused whatever the shell says and whichever site deploy:production builds (deploy 2's state passed before).
+    for (const scripts of [pkg.scripts, DEPLOY_2_SCRIPTS]) {
+      for (const env of [{}, { [MIGRATION.name]: MIGRATION.value }, BOTH]) {
+        expect(deploy3Problems(escaped, env, scripts), JSON.stringify(env)).toEqual([expect.stringContaining('writes the key "AI_ENABLED" as a quoted string with an escape')]);
+      }
+    }
+    // Each reader refuses it on its own: the line check, and wrangler's own reading of the file.
+    expect(unreadVarProblems(escaped)).toEqual([expect.stringMatching(/^wrangler\.toml line \d+ writes the key "AI_ENABLED" as a quoted string with an escape/)]);
+    expect(wranglerVarProblems(escaped)).toEqual([
+      'wrangler reads AI_ENABLED under [env.production.vars] as "true", but the deploy checks read no value: write it as AI_ENABLED = "value", on a line of its own under [env.production.vars].',
+    ]);
+    // Other escapes, an escaped table name, an inline table and a key the checks do not watch: all refused.
+    for (const line of ['"AI_\\U00000045NABLED" = "true"', '"AI\\x5fENABLED" = "true"', 'NOTE = { "AI_\\u0045NABLED" = "true" }', '"OTHER_\\u0041" = "x"']) {
+      expect(unreadVarProblems(withProductionLine(toml, line)), line).toEqual([expect.stringContaining('as a quoted string with an escape')]);
+    }
+    // (The lines under that header then belong to no table the checks know, so they are refused as well.)
+    const header = unreadVarProblems(toml.replace('[env.production.vars]', '[env."produc\\u0074ion".vars]'));
+    expect(header[0]).toContain('writes the key "production" as a quoted string with an escape');
+    // A backslash in a value, or in a string that is not a key, is not a key.
+    for (const line of ['PATTERN = "a\\\\.b"', 'LIST = ["a\\\\b", "c"]', 'X = "a\\" = b"', "Y = 'c:\\dir'"]) expect(escapedTomlKey(line), line).toBeNull();
+    // The real wrangler.toml passes, and so does deploy 2's state (its switch off, a site without "ai").
+    expect(unreadVarProblems(toml)).toEqual([]);
+    expect(wranglerVarProblems(toml)).toEqual([]);
+    expect(wranglerVarProblems(toml, ['production', 'staging'])).toEqual([]);
+    expect(deploy3Problems(toml, BOTH, pkg.scripts)).toEqual([]);
+    expect(deploy3Problems(withProductionAi(toml, 'false'), {}, DEPLOY_2_SCRIPTS)).toEqual([]);
+  });
+
+  it('refuses a switch that only wrangler reads, a table header hidden in a multi-line string (OPS4-ESCAPED-KEY)', () => {
+    // The line reader takes the header inside the string for a table, so it puts the switch under [vars]; wrangler reads
+    // the string as a string and the switch under [env.production.vars]. No line check sees anything wrong.
+    const hidden = `[vars]\nX = "1"\n\n[env.staging.vars]\nAI_ENABLED = "true"\n\n[env.production.vars]\nNOTE = '''\n[vars]\n'''\nAI_ENABLED = "true"\n\n[env.production.ai]\nbinding = "AI"\n`;
+    expect(tomlSectionString(hidden, 'env.production.vars', 'AI_ENABLED')).toBeNull();
+    expect(unreadVarProblems(hidden)).toEqual([]);
+    const refusal = 'wrangler reads AI_ENABLED under [env.production.vars] as "true", but the deploy checks read no value: write it as AI_ENABLED = "value", on a line of its own under [env.production.vars].';
+    expect(deploy3Problems(hidden, {}, DEPLOY_2_SCRIPTS)).toEqual([refusal]);
+    expect(deploy3Problems(hidden, BOTH, pkg.scripts)).toEqual([refusal]);
+    // Without the hidden header, the same file is deploy 3's switch, read by both.
+    const plain = hidden.replace("NOTE = '''\n[vars]\n'''\n", '');
+    expect(tomlSectionString(plain, 'env.production.vars', 'AI_ENABLED')).toBe('true');
+    expect(deploy3Problems(plain, {}, DEPLOY_2_SCRIPTS)).toHaveLength(2);
+    expect(deploy3Problems(plain, BOTH, DEPLOY_2_SCRIPTS)).toEqual([]);
+  });
+
+  it('refuses when wrangler cannot be loaded or cannot read wrangler.toml', () => {
+    expect(deploy3Problems(toml, BOTH, pkg.scripts, NO_WRANGLER)).toEqual([expect.stringContaining('wrangler could not be loaded')]);
+    expect(deploy3Problems(withProductionAi(toml, 'false'), {}, DEPLOY_2_SCRIPTS, NO_WRANGLER)).toEqual([expect.stringContaining('wrangler could not be loaded')]);
+    expect(wranglerConfigFileProblems(ROOT, NO_WRANGLER)).toEqual([expect.stringContaining('wrangler could not be loaded')]);
+    // A file wrangler cannot parse: wrangler deploy would fail on it, and the checks do not take it for deploy 2.
+    expect(deploy3Problems(`${withProductionAi(toml, 'false')}\nBROKEN =\n`, {}, DEPLOY_2_SCRIPTS)).toEqual([expect.stringContaining('wrangler cannot read wrangler.toml (Invalid TOML document')]);
+    // Offline: wrangler asks the network for a newer version only when it shows its warnings (logWarningsWithUpgradeHint).
+    expect(readFileSync(`${ROOT}/scripts/deploy3-guard.ts`, 'utf8')).toContain("wrangler.unstable_readConfig({ config: file, env: environment }, { hideWarnings: true })");
+  });
+
+  it('refuses when wrangler deploy would read another file than wrangler.toml: a wrangler.json or .jsonc, or a redirect', () => {
+    expect(wranglerConfigFileProblems(ROOT)).toEqual([]);
+    const dir = mkdtempSync(join(tmpdir(), 'ltc-guard-test-'));
+    try {
+      const app = join(dir, 'app');
+      mkdirSync(app);
+      writeFileSync(join(app, 'wrangler.toml'), toml);
+      expect(wranglerConfigFileProblems(app)).toEqual([]);
+      // Wrangler prefers wrangler.jsonc to wrangler.toml in the same directory.
+      writeFileSync(join(app, 'wrangler.jsonc'), '{ "name": "x", "env": { "production": { "vars": { "AI_ENABLED": "true" } } } }');
+      expect(wranglerConfigFileProblems(app)).toEqual([expect.stringContaining(`wrangler deploy would read ${join(app, 'wrangler.jsonc')}, not ${join(app, 'wrangler.toml')}`)]);
+      rmSync(join(app, 'wrangler.jsonc'));
+      // And a wrangler.json in any directory above to a wrangler.toml here.
+      writeFileSync(join(dir, 'wrangler.json'), '{}');
+      expect(wranglerConfigFileProblems(app)).toEqual([expect.stringContaining(`wrangler deploy would read ${join(dir, 'wrangler.json')}`)]);
+      rmSync(join(dir, 'wrangler.json'));
+      // A deploy redirect, as a build tool writes it.
+      mkdirSync(join(app, '.wrangler', 'deploy'), { recursive: true });
+      mkdirSync(join(app, 'dist'));
+      writeFileSync(join(app, 'dist', 'wrangler.json'), '{}');
+      writeFileSync(join(app, '.wrangler', 'deploy', 'config.json'), '{ "configPath": "../../dist/wrangler.json" }');
+      expect(wranglerConfigFileProblems(app)).toEqual([expect.stringContaining(`wrangler deploy would read ${join(app, 'dist', 'wrangler.json')}`)]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    // Both commands that deploy:production runs first ask it, for this repository.
+    expect(readFileSync(`${ROOT}/scripts/deploy3-guard.ts`, 'utf8')).toContain('const configFile = wranglerConfigFileProblems(root);');
+    expect(readFileSync(`${ROOT}/scripts/build-site.ts`, 'utf8')).toContain('const configFile = wranglerConfigFileProblems(ROOT);');
+  });
+
   it('refuses when the production section or the site build cannot be found', () => {
     expect(deploy3Problems('[vars]\nAI_ENABLED = "false"\n', BOTH, pkg.scripts)).toHaveLength(1);
     expect(deploy3Problems(toml, BOTH, { 'deploy:production': 'wrangler deploy --env production' })).toHaveLength(1);
@@ -103,6 +215,9 @@ describe('deploy 3 guard (owner: "npm run deploy:production refuses deploy 3 unt
       }
     };
     expect(run({})).toBe(1);
+    // It loads wrangler and reads wrangler.toml through it, offline; about 1.5 s on its own (OPS4-ESCAPED-KEY).
+    const started = Date.now();
     expect(run(BOTH)).toBe(0);
+    expect(Date.now() - started).toBeLessThan(15_000);
   });
 });

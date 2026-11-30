@@ -72,8 +72,12 @@ export function batchStatusText(batch) {
     case 'running':
       return `Making the covers: ${count}${failures}.`;
     case 'paused':
-    case 'paused_no_credits':
-      return `Paused: ${(batch.paused?.reason ?? batch.paused_reason) === 'ai_credits_required' ? 'the Free plan’s monthly images do not pay for AI images' : 'no credits are left for AI images'}. ${count}${failures}. Add credits, then resume the batch; the covers already made are kept.`;
+    case 'paused_no_credits': {
+      const reason = batch.paused?.reason ?? batch.paused_reason;
+      // The credits are there, held by the account's other AI image requests for longer than the batch waits (src/ai/batches.ts).
+      if (reason === 'credits_held') return `Paused: your credits stayed held by your other AI image requests for longer than the batch waits for them. ${count}${failures}. Nothing was charged for the covers not made yet. Resume the batch in a few minutes; the covers already made are kept.`;
+      return `Paused: ${reason === 'ai_credits_required' ? 'the Free plan’s monthly images do not pay for AI images' : 'no credits are left for AI images'}. ${count}${failures}. Add credits, then resume the batch; the covers already made are kept.`;
+    }
     case 'done':
       return `Finished: ${count}.`;
     case 'partial':

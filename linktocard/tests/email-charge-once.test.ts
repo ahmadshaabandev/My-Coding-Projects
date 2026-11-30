@@ -478,10 +478,10 @@ describe('the charge record exists only for an image that was taken', () => {
       }),
     };
 
-    // A: the first open of Maya renders, claims the ledger row (charged_to 'plan', nothing taken yet) and waits.
+    // A: the first open of Maya renders, claims the ledger row (charged_to 'pending', nothing taken yet) and waits.
     const first = open(`${path}Maya`, paused);
     await reachedTake;
-    expect(await emailRowOf(user.id)).toEqual({ charged_to: 'plan' });
+    expect(await emailRowOf(user.id)).toEqual({ charged_to: 'pending' });
     expect((await usageOf(user.id)).used).toBe(allowance - 1);
 
     // B: a twin open. The ledger row covers it, so it is served at no charge, and it remembers nothing.
@@ -535,7 +535,8 @@ describe('the charge record exists only for an image that was taken', () => {
     const failed = await open(`${path}Maya`, { ...env, DB: dbFailingTake(env.DB) });
     expect(failed.status).toBe(500);
     expect((await usageOf(user.id)).used).toBe(0);
-    expect(await emailRowOf(user.id)).toEqual({ charged_to: 'plan' });
+    // Unpaid, and labelled so: the take batch labels the row 'plan' or 'topup' only with the take (src/lib/quota.ts).
+    expect(await emailRowOf(user.id)).toEqual({ charged_to: 'pending' });
 
     // The row is kept on purpose (src/lib/quota.ts): the next open is a duplicate, free, and remembers nothing.
     const next = await open(`${path}Maya`);

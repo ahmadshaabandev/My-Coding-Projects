@@ -291,8 +291,10 @@ export function sizeOption(size) {
 /**
  * Counted against, in words. 'none' is a ledger row that moved no counter: a card rendered again
  * at no charge because it was paid for before (an email image whose stored copy expired).
+ * 'pending' is a charge's claim before its take (src/lib/quota.ts chargeRender): nothing is counted
+ * yet, and a charge that stopped there never counted.
  */
-const COUNTED = { plan: 'Plan', topup: 'Top-up', none: 'Not counted (paid before)' };
+const COUNTED = { plan: 'Plan', topup: 'Top-up', none: 'Not counted (paid before)', pending: 'Not counted' };
 
 /**
  * The size presets a template can be signed and previewed at, as ids in the order of `sizes`

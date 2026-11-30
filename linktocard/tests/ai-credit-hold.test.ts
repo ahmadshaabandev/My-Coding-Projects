@@ -3,8 +3,9 @@
 // so parallel requests with credits for one image make one image, not one each that only one can pay
 // for. A request whose credits are only held by the others answers 503 ai_busy (credits_held), not the
 // 402 of an account with no credits. A fixed cover id (signed cover URLs, bulk items) is claimed
-// first: a second request for it waits, never calls the model while the first one works, and makes
-// the cover itself only if the first one ended without it. The paid work runs in waitUntil, so a
+// first: a second request for it waits, never calls the model while the first one works, and (in the
+// bulk consumer only, never a signed-cover view) makes the cover itself if the first one ended without
+// it. The paid work runs in waitUntil, so a
 // client that goes away after the model call still gets its cover stored and charged. The mock
 // provider counts the model calls.
 import { SELF } from 'cloudflare:test';
@@ -230,13 +231,25 @@ describe('a hold left behind (a Worker that stopped mid-request)', () => {
     expect(response.status).toBe(200);
   });
 
+  it('a hold of a request that calls the model lasts AI.modelCreditHoldMs: from the longest such request (generation and check per attempt, the waitUntil grace), not a day', () => {
+    // The bound of the engineer's design: (1 + retries) x 2 x timeoutMs (each attempt's generation and check) + the 30 s
+    // Cloudflare gives waitUntil work after the client left; the hold adds a margin and is whole minutes, at most 15.
+    const longestModelWork = (1 + AI.outputCheck.retries) * 2 * AI.timeoutMs + 30_000;
+    expect(AI.modelRequestMs).toBeGreaterThanOrEqual(longestModelWork);
+    expect(AI.modelCreditHoldMs).toBeGreaterThanOrEqual(AI.modelRequestMs);
+    expect(AI.modelCreditHoldMs).toBeGreaterThanOrEqual(longestModelWork);
+    expect(AI.modelCreditHoldMs).toBeLessThanOrEqual(15 * 60_000);
+    expect(AI.modelCreditHoldMs % 60_000).toBe(0);
+    // A request that may still be running is never mistaken for one that stopped: its hold outlasts it.
+    expect(AI.modelCreditHoldMs).toBeGreaterThan(CLAIM_WAIT_MS);
+  });
+
   it('with a model call: it counts for AI.modelCreditHoldMs, so the credit cannot pay for a second model call meanwhile, and is never taken', async () => {
-    expect(AI.modelCreditHoldMs).toBeGreaterThan(AI.creditHoldMs);
     const user = await createUser('free');
     await addTopup(user.id, 1);
     const cookie = await sessionCookieFor(user.id);
-    // A request that reached the model longer ago than AI.creditHoldMs, and whose Worker stopped before its charge.
-    const takenAt = Date.now() - AI.creditHoldMs - 1;
+    // A request that reached the model longer ago than any request runs (AI.modelRequestMs), and whose Worker stopped before its charge.
+    const takenAt = Date.now() - AI.modelRequestMs - 1000;
     await holdAiCredit(env, user, takenAt, { callsModel: true });
     expect((await holdRows(user.id)).map((row) => row.expires_at)).toEqual([takenAt + AI.modelCreditHoldMs]);
     const blocked = await postAccount({ cookie }, 'covers', { title: 'Still held', style: 'geometric' });
@@ -463,18 +476,36 @@ describe('signed cover URLs: first views at once', () => {
     expect(await all(env.DB, "SELECT bucket FROM tool_usage WHERE bucket LIKE 'ai-making:%'")).toEqual([]);
   });
 
-  it('views that wait for a request whose model was unavailable: one of them makes the cover, one more model call in all, and every one of them gets it', async () => {
+  it('views that wait for a request whose model was unavailable do not make the cover themselves: 503 cover_in_progress, no model call; the next view makes it', async () => {
     const { account, path } = await signedSetup('pro');
+    // The first view claims the cover id and stops just before its credit hold; its generation then fails.
+    const gated = gatedDb(env.DB, isHoldBatch);
+    const firstView = call(path, {}, { ...account.bindings, DB: gated.db });
+    await gated.reached;
     mockAi.failNextGenerate.push('error');
-    const responses = await Promise.all(Array.from({ length: 4 }, () => call(path, {}, account.bindings)));
-    expect(statuses(responses)).toEqual([...ok(3), 502]);
-    expect((await errorOf(responses.find((r) => r.status === 502)!)).code).toBe('ai_unavailable');
-    expect(mockAi.generateCalls).toBe(2);
-    expect((await usageOf(account.user.id)).used).toBe(1);
-    expect(responses.map((r) => Number(r.headers.get('x-ltc-credits-used') ?? 0)).reduce((a, b) => a + b, 0)).toBe(1);
-    expect(await coverRows(account.user.id)).toBe(1);
+    const waiting = Promise.all(Array.from({ length: 3 }, () => call(path, {}, account.bindings)));
+    setTimeout(gated.release, 600);
+    const responses = [await firstView, ...(await waiting)];
+    expect(responses.map((r) => r.status)).toEqual([502, 503, 503, 503]);
+    expect((await errorOf(responses[0]!)).code).toBe('ai_unavailable');
+    for (const response of responses.slice(1)) {
+      // A waiting view's waitUntil time is mostly used up: a model call it started could be cut off unpaid.
+      const error = await errorOf(response);
+      expect(error.code).toBe('ai_busy');
+      expect(error.details?.reason).toBe('cover_in_progress');
+      expect(response.headers.get('retry-after')).toBe('10');
+    }
+    expect(mockAi.generateCalls).toBe(1);
+    expect((await usageOf(account.user.id)).used).toBe(0);
     expect(await all(env.DB, "SELECT bucket FROM tool_usage WHERE bucket LIKE 'ai-making:%'")).toEqual([]);
     expect(await holdRows(account.user.id)).toEqual([]);
+    // A fresh view claims the id and makes the cover: one more model call, charged once.
+    const next = await call(path, {}, account.bindings);
+    expect(next.status).toBe(200);
+    expect(next.headers.get('x-ltc-credits-used')).toBe('1');
+    expect(mockAi.generateCalls).toBe(2);
+    expect((await usageOf(account.user.id)).used).toBe(1);
+    expect(await coverRows(account.user.id)).toBe(1);
   });
 
   it(`views wait as long as the first one may run (CLAIM_WAIT_MS, ${CLAIM_WAIT_MS / 1000} s): a first view slower than 20 s is waited for, with one generation`, async () => {

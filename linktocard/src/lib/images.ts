@@ -611,8 +611,8 @@ async function renderAndCharge(env: Env, background: Background, request: ImageJ
   // duplicate: the ledger already covers this card (a concurrent request, or an
   // earlier charge whose object never reached R2). Serve it without charging and
   // make sure the object exists, expiring together with the ledger row. It never
-  // writes a charge record: an image row says 'plan' from its
-  // claim, before anything is taken, so the row is no proof that it was paid.
+  // writes a charge record: an image row says 'pending' from its claim until the
+  // batch that takes the image labels it, so the row is no proof that it was paid.
   const ledger = await first<{ created_at: number; expires_at: number }>(
     env.DB,
     'SELECT created_at, expires_at FROM renders WHERE cache_key = ?1 AND user_id = ?2',

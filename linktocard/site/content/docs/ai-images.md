@@ -83,6 +83,8 @@ The answer has `id`, `url` (the PNG), `width`, `height`, `size`, `background_id`
 
 A new background for the same text is a new request: it costs [[ai.creditsPerImageText]] again.
 
+An answer can take up to [[ai.requestMaxText]]: a background that fails the check is drawn once more, and each drawing and each check may take up to [[ai.timeoutSeconds]] seconds. Let your HTTP client wait that long. A request does not stop when its client disconnects or times out: it goes on working on our side, and if the cover is made, it is stored and charged [[ai.creditsPerImageText]], although the answer never reached you. You find it in the AI images tab of your dashboard (an API key cannot list AI images). Sending the request again makes and charges another cover. If the request cannot finish in the short time Cloudflare gives it after its client has gone, nothing is charged, but its credit stays held until at most [[ai.creditHoldText]] after the request started (`credits_held`, see [Errors](#errors)).
+
 <!-- feature:ai-free-previews -->
 ## The free preview
 
@@ -127,7 +129,9 @@ A logo saved in a preset is kept until no preset of your account uses it. Changi
 
 The dashboard&rsquo;s AI images tab shows the same, and we email you when a batch has finished. The feed is fetched by our server in the same way as the Open Graph checker fetches a page.
 
-Each finished cover costs [[ai.creditsPerImageText]], taken when it is stored. When the credits run out, the batch pauses with the status `paused_no_credits` and a `paused` object that says why; no cover is made or charged without a credit. Add credits, then resume it. While your last credits are only held by other AI images being made at that moment (they may still fail and give them back), the batch does not pause: its next covers wait and are tried again a little later. A cover that fails is not charged.
+Each finished cover costs [[ai.creditsPerImageText]], taken when it is stored. When the credits run out, the batch pauses with the status `paused_no_credits` and a `paused` object that says why (`paused.reason` `quota_exceeded` or `ai_credits_required`); no cover is made or charged without a credit. Add credits, then resume it. A cover that fails is not charged.
+
+When your account has the credits but they are held by its other AI image requests (`credits_held`, see [Errors](#errors)), the batch does not pause at once, and no cover fails for it. The cover waits without using one of its attempts: it is tried again after the answer&rsquo;s `Retry-After`, at least [[ai.batchRetrySeconds]] seconds later, and when those tries run out it is queued again for the time the hold ends at the latest. A cover that has waited this way for longer than about [[ai.bulkHeldWaitText]] pauses the batch instead: `paused_no_credits` with `paused.reason` `credits_held`, and nothing charged for the covers not made yet. Resume it then: a held credit is free again at the latest [[ai.creditHoldText]] after the request that holds it started.
 
 ## Signed cover URLs
 
@@ -137,7 +141,7 @@ A signed cover URL makes a cover from a preset the first time someone opens it, 
 [[site.url]]/v1/ai/cover/YOUR_SITE_ID.png?preset=YOUR_PRESET_ID&title=Hello+world&description=A+first+post&sig=...
 ```
 
-It is signed with your site secret exactly like a card URL: see [the signed message](/docs/signed-urls#the-signed-message). The URL takes `preset`, `title`, `description` (optional) and `sig`, and nothing else. A signed cover is made and charged once; later views are served from storage and cost nothing. If you delete the cover, the next view makes a new one and charges it. Views that come while the cover is being made (link previews often fetch an image several times at once) make nothing while it is made: they wait for it, for as long as making it may take, and get the same cover at no charge. If it could not be made, one of the waiting views makes it instead (a refused cover is answered with its refusal, without a new try), and the others wait for that one. A view still waiting after that answers 503 `ai_busy` with a `Retry-After` header. A view that gives up before the cover is ready (a crawler that stops waiting) does not by itself stop it: the cover goes on being made for a while after that view has gone, is stored and charged when it is ready, and the next view is served it. A `HEAD` request never makes or charges a cover.
+It is signed with your site secret exactly like a card URL: see [the signed message](/docs/signed-urls#the-signed-message). The URL takes `preset`, `title`, `description` (optional) and `sig`, and nothing else. A signed cover is made and charged once; later views are served from storage and cost nothing. If you delete the cover, the next view makes a new one and charges it. Views that come while the cover is being made (link previews often fetch an image several times at once) make nothing while it is made: they wait for it, for as long as making it may take, and get the same cover at no charge. If the request that makes it ends without a cover, the waiting views do not make it themselves: a refused cover is answered with the same refusal (422, without a new try), an account that cannot pay gets 402, and any other view gets 503 `ai_busy` with `details.reason` `cover_in_progress` and a `Retry-After` header of a few seconds, all uncharged. A view that has waited as long as making the cover may take, and still finds it unfinished, gets the same 503 answer. The next view after that makes the cover, and it is charged once. A view that gives up before the cover is ready (a crawler that stops waiting) does not by itself stop it: the cover goes on being made for a while after that view has gone, is stored and charged when it is ready, and the next view is served it. If the request that made it was stopped after storing the cover but before charging it, the next view charges it and is served it; if it was stopped while charging it, views get that 503 for up to [[ai.creditHoldText]], and the next view then charges the cover once. A cover is never served without its charge. A `HEAD` request never makes or charges a cover.
 
 ## QR codes
 
@@ -147,12 +151,16 @@ It is signed with your site secret exactly like a card URL: see [the signed mess
 { "url": "https://example.com/menu", "style": "watercolor", "palette": ["#2a9d8f"] }
 ```
 
+`motif` (optional, `auto` by default) chooses what is drawn around the plate.
 <!-- feature:ai-free-previews -->
-`motif` (optional, `auto` by default) chooses what is drawn around the plate. `background_id` may name the background of a free QR preview. The answer has `id`, `png_url` (a [[ai.qrFullPx]] x [[ai.qrFullPx]] PNG), `svg_url` (the QR code and its plate alone, as SVG), `width`, `height`, `verified` (always `true`), `attempt` (which drawing passed the read-back check), `encoded_url` (the text the code holds), `credits_used` (always [[ai.creditsPerImage]]), `created_at` and `usage`.
+`background_id` (optional) names the background of a free QR preview, or a QR background drawn for your account in the last [[ai.backgroundHours]] hours (the `background_id` of an earlier QR code&rsquo;s answer): the code is then set on exactly that picture, which is not drawn again. It costs [[ai.creditsPerImageText]], like any QR code.
 <!-- /feature:ai-free-previews -->
 <!-- feature:no-ai-free-previews -->
-`motif` (optional, `auto` by default) chooses what is drawn around the plate. The answer has `id`, `png_url` (a [[ai.qrFullPx]] x [[ai.qrFullPx]] PNG), `svg_url` (the QR code and its plate alone, as SVG), `width`, `height`, `verified` (always `true`), `attempt` (which drawing passed the read-back check), `encoded_url` (the text the code holds), `credits_used` (always [[ai.creditsPerImage]]), `created_at` and `usage`.
+`background_id` (optional) names a QR background drawn for your account in the last [[ai.backgroundHours]] hours (the `background_id` of an earlier QR code&rsquo;s answer): the code is then set on exactly that picture, which is not drawn again. It costs [[ai.creditsPerImageText]], like any QR code.
 <!-- /feature:no-ai-free-previews -->
+The answer has `id`, `png_url` (a [[ai.qrFullPx]] x [[ai.qrFullPx]] PNG), `svg_url` (the QR code and its plate alone, as SVG), `width`, `height`, `verified` (always `true`), `attempt` (which drawing passed the read-back check), `encoded_url` (the text the code holds), `background_id` (the picture the code is set on, reusable for [[ai.backgroundHours]] hours), `credits_used` (always [[ai.creditsPerImage]]), `created_at` and `usage`.
+
+As for a cover, an answer can take up to [[ai.requestMaxText]], and a request does not stop when its client disconnects or times out: if the code is made, it is stored and charged [[ai.creditsPerImageText]], and you find it in the AI images tab of your dashboard. Sending the request again makes and charges another code.
 
 - **The code is real and plain.** It is made by an ordinary QR library with error correction level [[ai.qrErrorCorrection]], and drawn on a solid light plate with a quiet border of [[ai.qrQuietZoneModules]] modules, its dark squares at a contrast of at least [[ai.qrMinContrast]]:1 against the plate, at least [[ai.qrMinWidthPercent]]% of the image width. The AI model draws only the picture around the plate, and never sees the link.
 - **It is read back before you get it.** Our server draws the image and decodes it, at full size and at one third of the size; the decoded text must equal your link exactly. If it does not, the code is made larger, then plain black on white. A code that still does not read back is never returned or charged. No check covers every phone camera, printer and screen, so scan it with your own phones before you print.
@@ -168,11 +176,12 @@ A credit here is one image of your allowance, the same unit as a card image.
 - Each full-size AI image costs [[ai.creditsPerImageText]]: a cover, a newsletter header, a QR code, a new background for the same text, each finished cover of a batch, and the first view of a signed cover URL.
 - [[ai.paidByText]]
 <!-- feature:ai-free-previews -->
-- Previews are free. A refused, flagged or failed request, a timeout, and a QR code that does not read back are never charged.
+- Previews are free. A refused, flagged or failed request, one that answers 504 because the model took too long, and a QR code that does not read back are never charged.
 <!-- /feature:ai-free-previews -->
 <!-- feature:no-ai-free-previews -->
-- A refused, flagged or failed request, a timeout, and a QR code that does not read back are never charged.
+- A refused, flagged or failed request, one that answers 504 because the model took too long, and a QR code that does not read back are never charged.
 <!-- /feature:no-ai-free-previews -->
+- A request whose client disconnects or times out before the answer is not one of these: it goes on working, and if its image is made, it is charged [[ai.creditsPerImageText]] and listed in the AI images tab of your dashboard. A request can take up to [[ai.requestMaxText]]; let your client wait that long rather than send it again.
 - On the [[plan.free.name]] plan, a full-size AI image carries the corner mark, like every image made on that plan.
 
 ## Limits
@@ -188,7 +197,8 @@ A credit here is one image of your allowance, the same unit as a card image.
 <!-- feature:ai-free-previews -->
 | Free previews | [[ai.freePreviewsPerDay]] per network per UTC day, [[ai.freePreviewsPerPageText]] per page or QR link |
 <!-- /feature:ai-free-previews -->
-| Time to draw one background | [[ai.timeoutSeconds]] seconds; then 504, not charged |
+| One call to the model (a drawing or a check) | [[ai.timeoutSeconds]] seconds; a longer call ends the request with 504, not charged |
+| One request, until its answer | Up to [[ai.requestMaxText]]: a background that fails the check is drawn once more, and each drawing is checked |
 
 Our side also has a daily spending limit for AI images. When it is reached, new AI images answer 503 `ai_busy` until 00:00 UTC, and nothing is charged.
 
@@ -216,14 +226,14 @@ Every error has the usual body, `{ "error": { "code", "message", "docs", "detail
 | 429 | `rate_limited` | Too many requests. |
 <!-- /feature:no-ai-free-previews -->
 | 502 | `ai_unavailable` | The AI model answered with an error. Not charged; try again. |
-| 503 | `ai_busy` | The daily spending limit for AI images is reached. Not charged; try again after 00:00 UTC. Also, with `Retry-After`: `details.reason` `credits_held` when your account has the credits, but they are held by your other AI images being made at that moment (try again when those are finished; it is not a 402, as they may still fail and give the credits back); and, for a signed cover URL, `details.reason` `cover_in_progress` while another request is making the same cover, or has just failed to. |
+| 503 | `ai_busy` | Not charged; try again after the `Retry-After` header (in seconds). Without `details.reason`: the daily spending limit for AI images is reached, until 00:00 UTC. `details.reason` `credits_held`: your account has the credits, but they are held by your other AI image requests (not a 402, as a held credit can come back). Usually those are images being made right now, and `Retry-After` is a few seconds. A request that stopped before it finished (its client went away and it could not finish in time, for example) holds its credit until at most [[ai.creditHoldText]] after it started; the message then names that time, and `Retry-After` lasts until it. `details.held_until` is when the first of the holds ends at the latest, and `details.retry_after_seconds` repeats `Retry-After`. `details.reason` `cover_in_progress`: another request is making the same cover (a signed cover URL or a batch), or has just failed to; `Retry-After` is a few seconds. |
 <!-- feature:ai-free-previews -->
 | 503 | `not_configured` | The AI image tools are not switched on, or are paused: see [When new AI images are paused](#when-new-ai-images-are-paused). On the website, a free preview also answers it while the site cannot ask for the check that you are a person (`details.reason` `turnstile_not_configured`, see [The free preview](#the-free-preview)). |
 <!-- /feature:ai-free-previews -->
 <!-- feature:no-ai-free-previews -->
 | 503 | `not_configured` | The AI image tools are not switched on, or are paused: see [When new AI images are paused](#when-new-ai-images-are-paused). |
 <!-- /feature:no-ai-free-previews -->
-| 504 | `ai_timeout` | The model took longer than [[ai.timeoutSeconds]] seconds. Not charged. |
+| 504 | `ai_timeout` | A call to the model (a drawing or a check) took longer than [[ai.timeoutSeconds]] seconds. Not charged. |
 
 ## When new AI images are paused
 

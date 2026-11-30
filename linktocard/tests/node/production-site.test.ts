@@ -1003,3 +1003,37 @@ describe('free AI previews in production (SITE_AI_FREE_PREVIEWS=off, review SITE
     expect(readFileSync(join(beforeDeploy3.dir, 'assets/js/og-checker.js'), 'utf8')).not.toContain('matchCoverCta');
   });
 });
+
+describe('what production publishes about held credits, slow or abandoned requests and reused QR backgrounds (review round 3)', () => {
+  // The files deploy:production writes (docs, the published openapi.yaml), read back from its output directory: they
+  // must say what the Worker does since round 3, in production's own words (no free preview), with config's numbers.
+  const minutes = (count: number): string => `${count} minute${count === 1 ? '' : 's'}`;
+  const flat = (page: string): string => text(page).replace(/ ([.,:;)])/g, '$1').replace(/\( /g, '(');
+
+  it('in /docs/ai-images, /docs/api and openapi.yaml', () => {
+    const holdMax = minutes(Math.max(AI.modelCreditHoldMs, AI.creditHoldMs) / 60_000);
+    const requestMax = minutes(Math.ceil(AI.modelRequestMs / 60_000));
+    const docs = flat(readFileSync(join(production.dir, 'docs/ai-images.html'), 'utf8'));
+    expect(docs).toContain(`An answer can take up to ${requestMax}`);
+    expect(docs).toContain('A request does not stop when its client disconnects or times out');
+    expect(docs).toContain('You find it in the AI images tab of your dashboard');
+    expect(docs).toContain(`holds its credit until at most ${holdMax} after it started`);
+    expect(docs).toContain('paused.reason credits_held');
+    expect(docs).toContain(`background_id (optional) names a QR background drawn for your account in the last ${AI.backgroundTtlMs / 3_600_000} hours`);
+    expect(docs).toContain('the waiting views do not make it themselves');
+    expect(docs).not.toMatch(/being made at that moment|Time to draw one background|one of the waiting views makes it instead/);
+    const api = flat(readFileSync(join(production.dir, 'docs/api.html'), 'utf8'));
+    expect(api).toContain('With details.reason credits_held, your credits are held by your other AI image requests');
+    expect(api).toContain('With details.reason cover_in_progress, another request is making the same cover');
+    const yaml = readFileSync(join(production.dir, 'openapi.yaml'), 'utf8').replace(/\n\s+/g, ' ');
+    expect(yaml).toContain(`Allow up to ${requestMax} for an answer.`);
+    expect(yaml).toContain('details.held_until');
+    expect(yaml).toContain('enum: [quota_exceeded, ai_credits_required, credits_held]');
+    expect(yaml).toContain(`maxItems: ${AI.maxBulkItems}`);
+    expect(yaml).not.toContain('held by its other AI images being made at that moment');
+    // The QR FAQ no longer promises that the page can reuse the picture: it points to the API that can.
+    const qrFaq = flat(html(production, 'tools/ai-qr-code-art.html'));
+    expect(qrFaq).toContain('In that time, the QR code API can set another code on it, with its background_id.');
+    expect(qrFaq).not.toContain('so that you can make another code on it');
+  });
+});

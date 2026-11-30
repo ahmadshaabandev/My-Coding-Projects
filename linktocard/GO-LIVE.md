@@ -358,6 +358,21 @@ Left to do, in order:
       support mailbox once the matter is handled or an account it names is deleted, and at the
       latest 90 days after the alert was sent". Nothing in the code deletes mail, so this step is
       what keeps that sentence true; a week's slack under 80 days stays within the 90.
+- [ ] Every week, with the AI image tools: clear the AI abuse reports out of the same mailbox. The
+      "Report this QR code" form emails each report to `SUPPORT_EMAIL` with the subject
+      `Link To Card: AI image abuse report` (`reportAbuse` in `src/ai/service.ts`), with the reported
+      link or image address, what the report says and, as reply-to, the reporter's email if given.
+      Staging sends them already (`0009_ai.sql` applied, `AI_ENABLED = "true"`) and production does
+      from section 12, step 5 on, both to `support@linktocard.com` under that one subject, so the
+      search finds staging's and production's alike. Delete each report once its matter is handled
+      (for a harmful link, its host in `ai_url_blocklist`: GO-LIVE-AI.md, "If something is wrong"),
+      and every report older than 80 days, together with any reply or forward that quotes one; then
+      empty the mailbox's Trash. Privacy policy section 5 promises it (draft 14, approved by Ahmad on
+      2026-11-30): "Abuse reports in our support mailbox: deleted once the matter is handled, and at
+      the latest 90 days after the report". Nothing in the code deletes mail (the daily cleanup
+      deletes only the database copy in `ai_abuse_log`, after `AI.abuse.retentionDays` days), so this
+      step is what keeps that sentence true. Deleting at 80 days, once a week, keeps every report
+      under the 90 of `AI.abuse.retentionDays`; if that number changes, keep this one 10 under it.
 - [ ] Changing a price id later orphans existing subscribers on the old price. Add a new
       price only together with a code change.
 
@@ -411,9 +426,11 @@ npx wrangler d1 execute DB --env production --remote --command "UPDATE users SET
       image address, what the report says and, as reply-to, the reporter's email if given;
       `reportAbuse` in `src/ai/service.ts`). Privacy policy section 5 says how long our Whop
       alerts stay there (approved by Ahmad on 2026-11-30); section 7 has the weekly step that keeps
-      it true. The privacy policy does not yet say that the AI abuse reports pass through Resend to
-      the mailbox, or how long they stay there: drafts 13 and 14, open before deploy 3 (section 12,
-      step 1 (d)). Once you have chosen the mailbox host, add it to
+      it true. That the AI abuse reports pass through Resend to the mailbox, and how long they stay
+      there, are drafts 13 and 14: approved by Ahmad on 2026-11-30 and in `site/content/privacy.md`
+      (section 12, step 1 (d)), printed in production from deploy 3 on. The mailbox copy of each
+      report is deleted by section 7's weekly step for the abuse reports, which keeps draft 14 true.
+      Once you have chosen the mailbox host, add it to
       `site/content/privacy.md` and rebuild. If it is Cloudflare Email Routing forwarding to your
       own mailbox, name your mailbox provider too. Checked 2026-11-30 through the Cloudflare API:
       the MX records of `linktocard.com` are `route1/2/3.mx.cloudflare.net`, so Cloudflare Email
@@ -880,7 +897,8 @@ were there already), and `deploy:production` builds
 preview on the pages, as production has no Turnstile yet). So **from this commit on, `npm run deploy:production` is
 deploy 3**: no other deploy of this branch goes out before it (another production deploy is built from deploy 2's
 state, "Another production deploy before deploy 3" below), and the guard below refuses it until steps 1 to 6. The
-terms and the privacy policy print their AI text with drafts 8 and 9, dated `updated.ai: 2026-11-30`.
+terms and the privacy policy print their AI text with drafts 8 and 9, and the privacy policy with drafts 12 to 15 too
+(step 1 (d)), dated `updated.ai`: 2026-11-30 until step 2 sets the deploy day ("The legal date").
 
 **The deploy 3 guard (your words of 2026-11-30: "land the pre-deploy guard first, so npm run deploy:production refuses
 deploy 3 until I confirm").** `deploy:production` runs `scripts/deploy3-guard.ts` first, then `check:golive`, and both
@@ -894,10 +912,18 @@ policy), both refuse unless the shell sets `DEPLOY3_MIGRATION=0009_ai.sql`, what
 your confirmation and before the migration. `check:golive` runs the guard's own test
 (`goLiveDeploy3Problems` in `scripts/build-site.ts`), so `npm run check:golive` never passes a deploy that the guard
 would refuse, and it prints what to do instead. It also refuses a Cloudflare Turnstile test site key (staging's
-`1x00000000000000000000AA` and the like) under `[env.production.vars]` (`goLiveTurnstileProblems`).
+`1x00000000000000000000AA` and the like) under `[env.production.vars]` (`goLiveTurnstileProblems`). Both read
+`wrangler.toml` line by line and also as wrangler itself reads it for `--env production` (wrangler's own
+`unstable_readConfig`, on this machine, with no network and no login), and refuse where the two disagree on
+`AI_ENABLED`, `TURNSTILE_SITE_KEY` or a daily AI budget (a quoted key with an escape, for example), where wrangler cannot
+be loaded (run `npm ci`) or cannot read the file, and where `wrangler deploy` would read another file than
+`wrangler.toml` (a `wrangler.json` or `wrangler.jsonc` here or in a directory above, which wrangler prefers).
 `tests/node/deploy3-guard.test.ts` and `tests/node/deploy3-golive.test.ts` pin them. They guard the npm scripts only: a
 bare `wrangler deploy --env production` runs neither. Once deploy 3 is live, the commit that records it takes the guard
-out of `deploy:production` and `goLiveDeploy3Problems` out of `check:golive`.
+out of `deploy:production` and `goLiveDeploy3Problems` out of `check:golive`, but keeps `unreadVarProblems`,
+`wranglerVarProblems` and `wranglerConfigFileProblems` (`scripts/deploy3-guard.ts`) in `check:golive` as checks of their
+own: `goLiveTurnstileProblems` reads only the line form, so without them `check:golive` would no longer catch a
+`TURNSTILE_SITE_KEY` that wrangler reads otherwise.
 
 **Another production deploy before deploy 3.** Until deploy 3 is out, the branch's `npm run deploy:production` is
 deploy 3, and it is refused. Any other production deploy (a switch-off from GO-LIVE-PAID.md or GO-LIVE-WHOP.md, a tool
@@ -930,7 +956,7 @@ the Worker would ignore), and staging must keep 20,000 and 2,000.
 | Approved | In the code | Enforced by, and the test |
 | --- | --- | --- |
 | Workers AI | `AI_PROVIDER = "workers-ai"` and the `AI` binding of `[env.production.ai]`; the model and the check model in `AI` of `src/config.ts` | `src/ai/provider.ts` |
-| 1 credit per image | `AI.creditsPerImage` (1) | `src/ai/service.ts` charges it per cover, QR code, batch cover and first view of a signed cover URL; `tests/ai-covers.test.ts`, `tests/ai-turnstile-off.test.ts`. The credit is held before the first model call (`holdAiCredit`) and the charge takes it in the same batch, so with credits for one image, parallel requests make one image and the others answer without a model call: 402 once the credit is spent, 503 `ai_busy` (`credits_held`) while it is only held. The paid work runs in `waitUntil`, so a client that goes away after the model call still has its image stored and charged; a hold whose request called the model and whose Worker stopped before the charge lasts `AI.modelCreditHoldMs` (a day), so the credit cannot pay for another model call meanwhile. A cover with a fixed id (signed cover URL, bulk item) is made by one request at a time (`claimCover`), and other views of it wait for that one; `tests/ai-credit-hold.test.ts` |
+| 1 credit per image | `AI.creditsPerImage` (1) | `src/ai/service.ts` charges it per cover, QR code, batch cover and first view of a signed cover URL; `tests/ai-covers.test.ts`, `tests/ai-turnstile-off.test.ts`. The credit is held before the first model call (`holdAiCredit`) and the charge takes it in the same batch, so with credits for one image, parallel requests make one image and the others answer without a model call: 402 once the credit is spent, 503 `ai_busy` (`credits_held`) while it is only held. The paid work runs in `waitUntil`, so a client that goes away after the model call still has its image stored and charged; a hold whose request called the model and whose Worker stopped before the charge lasts `AI.modelCreditHoldMs` (5 minutes from the request's start, longer than any request may still run: `AI.modelRequestMs`, 3 minutes), so the credit is not taken and cannot pay for another model call meanwhile; until it expires, the account's requests that need it answer 503 `credits_held` with `details.held_until`, and a bulk item waits for it and never fails for it (it pauses the job after `AI.bulkHeldCreditsWaitMs`, 10 minutes). A cover with a fixed id (signed cover URL, bulk item) is made by one request at a time (`claimCover`), and other views of it wait for that one but never make it themselves (only a bulk item does); `tests/ai-credit-hold.test.ts`, `tests/ai-stopped-requests.test.ts` |
 | Free plan images don't pay | `AI.freePlanAllowance` (`false`) | 402 `ai_credits_required` unless Starter, Pro or top-up images pay (`src/ai/service.ts` `holdAiCredit` before a model call, `assertCanPay` where none is called); `tests/ai-uploads-retry.test.ts`, `tests/ai-turnstile-off.test.ts`, `tests/ai-credit-hold.test.ts` |
 | 3 free previews per IP a day | `AI.freePreviewsPerIpPerDay` (3; and 1 per page, `AI.freePreviewsPerPagePerIpPerDay`) | `src/ai/limits.ts` `reserveFreePreview`, per IPv4 address or IPv6 /64 and UTC day, 429 after; `tests/ai-covers.test.ts` |
 | Free previews need Turnstile | both `TURNSTILE_SITE_KEY` and the secret `TURNSTILE_SECRET_KEY` | `src/ai/limits.ts` `assertTurnstile`: without both, every free preview answers 503 `not_configured` (`details.reason` `turnstile_not_configured`) before anything is counted or drawn; `tests/ai-turnstile-off.test.ts`. In production, Cloudflare's test values count as none (`freePreviewsReady`; `tests/ai-billed-output.test.ts`), and `check:golive` refuses a Turnstile test site key under `[env.production.vars]` (`tests/node/deploy3-golive.test.ts`). The site offers free previews only when built with `SITE_AI_FREE_PREVIEWS=on`; `deploy:production` sets `off` (`tests/node/production-site.test.ts`, `tests/node/ai-site.test.ts`) |
@@ -968,13 +994,14 @@ waits for deploy 3's change; either way the secret comes only after the site key
 Draft 12 (approved on 2026-11-30, step 1 (d)) is the privacy policy's Turnstile sentence for the time before this.
 
 **The legal date.** `updated.ai: 2026-11-30` in the front matter of `site/content/terms.md` and
-`site/content/privacy.md` is provisional: it is the day you approved drafts 8 and 9, and 12 to 15. Your words of 2026-11-30: "Use the actual
-deploy day as the date." If deploy 3 goes out on a later day (UTC), set `updated.ai` on both pages to that day before
-the deploy, and update the pins that name the date:
+`site/content/privacy.md` is provisional: it is the day you approved drafts 8 and 9, and 12 to 15. Your words of
+2026-11-30: "Use the actual deploy day as the date." So the first part of step 2, (a), sets `updated.ai` on both pages
+to the deploy day (UTC) and updates the pins that name the date, and its suites, (b), run on that commit:
 `tests/node/legal-pages.test.ts` (the `updated.ai` lines of the front matter, and "Last updated" of the terms and the
 privacy policy in production, on staging and in production's Paddle build), `tests/node/ai-site.test.ts` (`updated.ai`),
 `tests/node/whop-site.test.ts` and `tests/node/charts-site.test.ts` (the privacy policy's "Last updated" in production).
-`npm test` names the ones of the day. No email to account holders goes out (step 1 (c)).
+`npm test` names the ones of the day. If deploy 3 goes out on 2026-11-30, nothing changes. Step 9 checks the date the
+pages show. No email to account holders goes out (step 1 (c)).
 
 In this order, each step after the one before has passed:
 
@@ -984,19 +1011,27 @@ In this order, each step after the one before has passed:
    iPhone and an Android phone, printed and on screen. (c) The email to account holders: **decided on 2026-11-30**,
    in your words: "Skip the account-holder email if the only production account is mine". Production's only account is
    yours (checked read only on 2026-11-30: one row in `users`, the Free plan, no top-up, no render), so no email goes
-   out. Before step 7, count again (read only):
-   `npx wrangler d1 execute DB --env production --remote --command "SELECT COUNT(*) AS n FROM users WHERE deletion_requested_at IS NULL"`.
-   If it is more than 1, or the one account is not yours, stop: you are told first ("If it belongs to anyone else, tell
-   me first"). (d) The legal drafts of deploy 3's review: **approved on 2026-11-30 and in `site/content/privacy.md`**,
+   out. Before step 4, before anything that cannot be undone, you list the accounts again, read only, in your own
+   terminal (it prints their email addresses):
+   `npx wrangler d1 execute DB --env production --remote --command "SELECT id, email, created_at FROM users WHERE deletion_requested_at IS NULL"`.
+   Go on only if it prints exactly one row and that row is your own account (the address you sign in with). Any other
+   row, or none: stop before step 4, and the email to account holders is decided again first ("If it belongs to anyone
+   else, tell me first").
+   (d) The legal drafts of deploy 3's review: **approved on 2026-11-30 and in `site/content/privacy.md`**,
    word for word: draft 13 (the Resend row: a "Report this QR code" report passes through Resend to our support
    mailbox), draft 14 with 90 days (section 5: the mailbox copy of an abuse report is deleted once handled, at the
    latest `AI.abuse.retentionDays` days after the report; `AI.abuse.retentionDays` in `src/config.ts` is 90, so the
-   database copy and the refused QR links are deleted after 90 days too), draft 15 (a refused QR link keeps the
-   signed-in account's ID, removed when the account is deleted) and draft 12 (the cookies section's Turnstile
-   sentence). They are pinned in `tests/node/legal-pages.test.ts`. Why first: (a) and (b) are your conditions for
-   deploy 3, the migration of step 5 is allowed once, at deploy 3 only, and (c) and (d) decide what goes out with it.
+   database copy and the refused QR links are deleted after 90 days too; nothing in the code deletes mail, so the
+   mailbox copy is deleted by section 7's weekly step for the abuse reports, which holds from step 5 on), draft 15
+   (a refused QR link keeps the signed-in account's ID, removed when the account is deleted) and draft 12 (the cookies
+   section's Turnstile sentence). They are pinned in `tests/node/legal-pages.test.ts`. Why first: (a) and (b) are your
+   conditions for deploy 3, the migration of step 5 is allowed once, at deploy 3 only, and (c) and (d) decide what goes
+   out with it.
    `DEPLOY3_OWNER_CONFIRMED` (step 6) stands for (a) and (b) only.
-2. **The suites** (engineer), on the commit to deploy:
+2. **The legal date, then the suites** (engineer). (a) Your words: "Use the actual deploy day as the date." The deploy
+   day is the UTC day steps 2 to 7 run on, so start early in it. Set `updated.ai` in the front matter of
+   `site/content/terms.md` and `site/content/privacy.md` to that day, update the pins "The legal date" lists, and
+   commit; on 2026-11-30 there is nothing to change. (b) Then, on that commit, which is the commit to deploy:
 
    ```sh
    npm run typecheck
@@ -1010,6 +1045,8 @@ In this order, each step after the one before has passed:
    Worker in `wrangler dev`. `check:golive` stops `deploy:production` on a placeholder, a billing mismatch or a
    Turnstile test key, and holds deploy 3. Here it must fail on the deploy 3 hold alone: one "Go-live check FAILED: this
    deploy:production would ship deploy 3" with its `DEPLOY3_...` lines, and no other `FAILED` line. It passes in step 7.
+   If the deploy slips to another UTC day before step 5, do (a) again with the new day, then (b) and step 3 on the new
+   commit. From step 5 on, steps 6 and 7 follow at once and do not wait for a new date.
 3. **Staging** (same code, every feature), then its check:
 
    ```sh
@@ -1094,7 +1131,8 @@ In this order, each step after the one before has passed:
      account's usage is `GET /v1/usage`.
    - Legal: `/terms` has section 4b with draft 9 ("we do not promise that it can be protected by copyright") once;
      `/privacy` has draft 8 ("a batch and its items ... are kept until your account is deleted" and "kept for 400 days
-     from that count"); both say "Last updated: 30 November 2026" (or the deploy day, see "The legal date").
+     from that count"); both say "Last updated: " with the deploy day, the day step 2 (a) set, exactly (30 November
+     2026 only if deploy 3 went out that day). Another date: stop and tell Ahmad.
    - Yours, with your account (1 credit each): one full-size cover and one QR code with credits, the QR code scanned
      with two phones. Then the queries of GO-LIVE-AI.md ("How often the safety check refuses") with `--env production`.
 10. **The way back.** Once production holds any AI image, batch or report (the paid cover and QR code of step 9 are

@@ -10,6 +10,9 @@
 //     src/config.ts (200,000 and 20,000 estimated neurons a day, about $2.20), and staging keeps its lower 20,000 and
 //     2,000 (DS-3). It reads them as the Worker does (src/ai/budget.ts neuronBudgets: a positive whole number, else the
 //     default), and pins those lines of the Worker.
+//   - Each of these reads wrangler.toml line by line, and refuses where wrangler itself reads another value of the variable
+//     (wranglerVarProblems of scripts/deploy3-guard.ts: a quoted key with an escape, a header hidden in a string), so
+//     the value checked is the value `wrangler deploy` uses (OPS4-ESCAPED-KEY).
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -17,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AI } from '../../src/config';
 import { DEPLOY3_HOLD_HELP, goLiveDeploy3Problems, goLiveTurnstileProblems, wranglerVars } from '../../scripts/build-site';
-import { MIGRATION, OWNER_CONFIRMED, unreadVarProblems } from '../../scripts/deploy3-guard';
+import { MIGRATION, OWNER_CONFIRMED, unreadVarProblems, wranglerVarProblems } from '../../scripts/deploy3-guard';
 import { DEPLOY_2_BUILD_ENV } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -145,6 +148,78 @@ describe('check:golive holds deploy 3 until the owner confirms and 0009_ai.sql i
   });
 });
 
+describe("the runbook keeps the owner's deploy 3 decisions in its numbered order (third review)", () => {
+  const golive = read('GO-LIVE.md');
+  const flat = (text: string): string => text.replace(/\s+/g, ' ');
+  const section = (start: string, end: string): string => {
+    const from = golive.indexOf(start);
+    const to = golive.indexOf(end, from + 1);
+    expect(from, start).toBeGreaterThanOrEqual(0);
+    expect(to, end).toBeGreaterThan(from);
+    return golive.slice(from, to);
+  };
+  const twelve = golive.slice(golive.indexOf('## 12. '));
+  /** Step `n` of section 12's numbered order, up to the next step. */
+  const step = (n: number): string => {
+    const from = twelve.search(new RegExp(`^${n}\\. \\*\\*`, 'm'));
+    const to = twelve.slice(from + 1).search(new RegExp(`^${n + 1}\\. \\*\\*`, 'm'));
+    expect(from, `step ${n}`).toBeGreaterThanOrEqual(0);
+    return twelve.slice(from, to < 0 ? undefined : from + 1 + to);
+  };
+
+  it('deletes the AI abuse reports from the support mailbox every week, which keeps draft 14 true (RUNBOOK-MAILBOX-90D)', () => {
+    // The subject reportAbuse sends, read from the code, so the runbook's search finds what the Worker sends.
+    const subject = /subject: '(Link To Card: AI image abuse report)'/.exec(read('src/ai/service.ts'))?.[1];
+    expect(subject).toBe('Link To Card: AI image abuse report');
+    const seven = section('## 7. After launch', '## 8. ');
+    const weekly = flat(seven.slice(seven.indexOf('- [ ] Every week, with the AI image tools'), seven.indexOf('- [ ] Changing a price id')));
+    for (const words of [`\`${subject}\``, 'Staging sends them already', 'section 12, step 5 on', 'once its matter is handled', 'every report older than 80 days', 'any reply or forward that quotes one', "empty the mailbox's Trash", '"Abuse reports in our support mailbox: deleted once the matter is handled, and at the latest 90 days after the report"', 'Nothing in the code deletes mail', '`AI.abuse.retentionDays`']) {
+      expect(weekly, words).toContain(words);
+    }
+    // Section 12 step 1 (d) and GO-LIVE-AI.md point at it.
+    expect(flat(step(1))).toContain("the mailbox copy is deleted by section 7's weekly step for the abuse reports");
+    const wrong = flat(read('GO-LIVE-AI.md').split('## If something is wrong')[1]!.split('## ')[0]!);
+    expect(wrong).toContain(`subject \`${subject}\`): delete it once its matter is handled, and any older than 80 days, with its replies and forwards, then empty the Trash (GO-LIVE.md section 7`);
+  });
+
+  it('sets the legal date to the deploy day in step 2, before the suites, and step 9 checks it exactly (RUNBOOK-LEGAL-DATE)', () => {
+    const two = step(2);
+    expect(two).toMatch(/^2\. \*\*The legal date, then the suites\*\*/);
+    const words = '"Use the actual deploy day as the date."';
+    expect(flat(two)).toContain(words);
+    // (a) the date and its pins, committed, then (b) the suites on that commit.
+    const date = flat(two).indexOf('Set `updated.ai` in the front matter of `site/content/terms.md` and `site/content/privacy.md` to that day, update the pins "The legal date" lists, and commit');
+    const suites = two.indexOf('npm test');
+    expect(date).toBeGreaterThan(0);
+    expect(suites).toBeGreaterThan(two.indexOf('(b) Then, on that commit'));
+    expect(flat(two)).toContain('If the deploy slips to another UTC day before step 5, do (a) again with the new day, then (b) and step 3 on the new commit.');
+    // "The legal date" says the same; no step before 2 changes the date, and step 9 accepts no other day.
+    expect(flat(section('**The legal date.**', 'In this order'))).toContain('So the first part of step 2, (a), sets `updated.ai` on both pages to the deploy day (UTC)');
+    expect(flat(step(9))).toContain('both say "Last updated: " with the deploy day, the day step 2 (a) set, exactly');
+    expect(step(9)).not.toContain('(or the deploy day');
+  });
+
+  it('lists the accounts before step 4 and goes on only with the owner\'s own one (RUNBOOK-RECOUNT)', () => {
+    const one = flat(step(1));
+    expect(one).toContain('Before step 4, before anything that cannot be undone, you list the accounts again, read only, in your own terminal');
+    expect(one).toContain('`npx wrangler d1 execute DB --env production --remote --command "SELECT id, email, created_at FROM users WHERE deletion_requested_at IS NULL"`');
+    expect(one).toContain('Go on only if it prints exactly one row and that row is your own account');
+    expect(one).not.toContain('Before step 7');
+    expect(one).not.toContain('SELECT COUNT(*) AS n FROM users WHERE deletion_requested_at IS NULL');
+    // No email address in section 12 but the support mailbox's.
+    expect([...twelve.matchAll(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g)].map((match) => match[0]).filter((address) => address !== 'support@linktocard.com')).toEqual([]);
+  });
+
+  it('says drafts 12 to 15 are approved and in the privacy policy, in section 9 and in section 12 (RUNBOOK-SEC9-STALE)', () => {
+    const nine = flat(section('## 9. Privacy policy upkeep', '## 9b. '));
+    expect(nine).not.toContain('open before deploy 3');
+    expect(nine).not.toContain('does not yet say');
+    expect(nine).toContain('are drafts 13 and 14: approved by Ahmad on 2026-11-30 and in `site/content/privacy.md`');
+    expect(nine).toContain("deleted by section 7's weekly step for the abuse reports, which keeps draft 14 true");
+    expect(flat(twelve.slice(0, twelve.indexOf('**The deploy 3 guard')))).toContain('print their AI text with drafts 8 and 9, and the privacy policy with drafts 12 to 15 too (step 1 (d))');
+  });
+});
+
 describe('check:golive refuses a Turnstile test site key in production (MONEY-3)', () => {
   // Cloudflare's documented test site keys: always pass (visible, invisible), always block (visible, invisible), always ask.
   const TEST_KEYS = ['1x00000000000000000000AA', '1x00000000000000000000BB', '2x00000000000000000000AB', '2x00000000000000000000BB', '3x00000000000000000000FF'];
@@ -164,6 +239,21 @@ describe('check:golive refuses a Turnstile test site key in production (MONEY-3)
     expect(goLiveTurnstileProblems(withKey.replace(`TURNSTILE_SITE_KEY = "${key}"`, `TURNSTILE_SITE_KEY = '${key}'`))).toHaveLength(1);
     const escaped = withKey.replace(`TURNSTILE_SITE_KEY = "${key}"`, `TURNSTILE_SITE_KEY = "\\u0031${key.slice(1)}"`);
     expect(goLiveDeploy3Problems(escaped, BOTH, scripts)).toEqual([expect.stringContaining('names TURNSTILE_SITE_KEY in a form the deploy checks do not read')]);
+  });
+
+  it('check:golive refuses a test key that only wrangler reads: a quoted key with an escape (OPS4-ESCAPED-KEY)', () => {
+    const key = TEST_KEYS[0]!;
+    const escaped = setVar(toml, 'env.production.vars', 'AI_ENABLED', 'true').replace('[env.production.vars]', `[env.production.vars]\n"TURNSTILE_SITE_\\u004BEY" = "${key}"`);
+    // The line reader sees no key, so the Turnstile check alone would let it through; wrangler deploys it.
+    expect(wranglerVars(escaped, 'env.production.vars').TURNSTILE_SITE_KEY).toBeUndefined();
+    expect(goLiveTurnstileProblems(escaped)).toEqual([]);
+    expect(wranglerVarProblems(escaped)).toEqual([
+      `wrangler reads TURNSTILE_SITE_KEY under [env.production.vars] as "${key}", but the deploy checks read no value: write it as TURNSTILE_SITE_KEY = "value", on a line of its own under [env.production.vars].`,
+    ]);
+    // check:golive runs goLiveDeploy3Problems, which refuses it with both deploy 3 variables set, and on deploy 2's build.
+    for (const build of [scripts, DEPLOY_2_SCRIPTS]) {
+      expect(goLiveDeploy3Problems(escaped, BOTH, build)).toEqual([expect.stringContaining('writes the key "TURNSTILE_SITE_KEY" as a quoted string with an escape')]);
+    }
   });
 
   it('lets a real widget key through, and no key at all (the free AI previews then fail closed)', () => {
@@ -198,8 +288,9 @@ describe("wrangler.toml keeps the approved daily AI spend caps (DS-3; Ahmad's nu
    * Worker would ignore is wrong too; staging's are exactly the lower 20,000 and 2,000.
    */
   function budgetProblems(text: string): string[] {
-    // A budget written in a form wranglerVars does not read is refused, not taken as unset (OPS-4).
-    const problems: string[] = unreadVarProblems(text).filter((problem) => problem.includes('NEURON_BUDGET'));
+    // A budget written in a form wranglerVars does not read is refused, not taken as unset (OPS-4), and so is one that
+    // wrangler reads otherwise, in production or on staging (OPS4-ESCAPED-KEY).
+    const problems: string[] = [...unreadVarProblems(text), ...wranglerVarProblems(text, ['production', 'staging'])].filter((problem) => problem.includes('NEURON_BUDGET'));
     const production = wranglerVars(text, 'env.production.vars');
     const staging = wranglerVars(text, 'env.staging.vars');
     const defaults = { all: AI.dailyNeuronBudget, free: AI.freeDailyNeuronBudget };
@@ -245,9 +336,22 @@ describe("wrangler.toml keeps the approved daily AI spend caps (DS-3; Ahmad's nu
     // A TOML literal string is read as the Worker reads it; a basic string with an escape is refused (OPS-4).
     const raised = production('AI_DAILY_NEURON_BUDGET', '2000000');
     expect(budgetProblems(raised.replace('AI_DAILY_NEURON_BUDGET = "2000000"', "AI_DAILY_NEURON_BUDGET = '2000000'"))).toEqual(['production AI_DAILY_NEURON_BUDGET "2000000" is above AI.dailyNeuronBudget (200000)']);
+    // Since OPS4-ESCAPED-KEY wrangler's own reading says it too: the escape hides 2,000,000 from the line reader only.
     expect(budgetProblems(raised.replace('AI_DAILY_NEURON_BUDGET = "2000000"', 'AI_DAILY_NEURON_BUDGET = "\\u0032000000"'))).toEqual([
       expect.stringContaining('names AI_DAILY_NEURON_BUDGET in a form the deploy checks do not read'),
+      expect.stringContaining('wrangler reads AI_DAILY_NEURON_BUDGET under [env.production.vars] as "2000000", but the deploy checks read no value'),
     ]);
+    // A raised budget that only wrangler reads: a quoted key with an escape, or a header hidden in a multi-line string,
+    // which puts the line reader under [vars] while wrangler stays in [env.production.vars] (OPS4-ESCAPED-KEY).
+    const escaped = toml.replace('[env.production.vars]', '[env.production.vars]\n"AI_\\u0044AILY_NEURON_BUDGET" = "2000000"');
+    expect(wranglerVars(escaped, 'env.production.vars').AI_DAILY_NEURON_BUDGET).toBeUndefined();
+    expect(budgetProblems(escaped)).toEqual([
+      expect.stringContaining('writes the key "AI_DAILY_NEURON_BUDGET" as a quoted string with an escape'),
+      'wrangler reads AI_DAILY_NEURON_BUDGET under [env.production.vars] as "2000000", but the deploy checks read no value: write it as AI_DAILY_NEURON_BUDGET = "value", on a line of its own under [env.production.vars].',
+    ]);
+    const hidden = toml.replace('[env.production.vars]', "[env.production.vars]\nNOTE = '''\n[vars]\n'''\nAI_FREE_DAILY_NEURON_BUDGET = \"200000\"\n[env.production.vars.unused]");
+    expect(unreadVarProblems(hidden).filter((problem) => problem.includes('NEURON_BUDGET'))).toEqual([]);
+    expect(budgetProblems(hidden)).toEqual([expect.stringContaining('wrangler reads AI_FREE_DAILY_NEURON_BUDGET under [env.production.vars] as "200000", but the deploy checks read no value')]);
     // Lowering production's budgets, or setting them to the defaults, is allowed.
     expect(budgetProblems(production('AI_FREE_DAILY_NEURON_BUDGET', '5000', production('AI_DAILY_NEURON_BUDGET', '100000')))).toEqual([]);
     expect(budgetProblems(production('AI_FREE_DAILY_NEURON_BUDGET', '20000', production('AI_DAILY_NEURON_BUDGET', '200000')))).toEqual([]);

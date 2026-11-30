@@ -640,12 +640,29 @@ export const AI_COVER_SIZES = {
 } as const;
 export type AiCoverSize = keyof typeof AI_COVER_SIZES;
 
+/*
+ * AI.timeoutMs and AI.outputCheck.retries, named here so that AI.modelRequestMs and AI.modelCreditHoldMs
+ * below are derived from them, and WAIT_UNTIL_GRACE_MS: how long Cloudflare lets waitUntil work go on
+ * after the client of the request went away (src/ai/service.ts untilSettled).
+ */
+const AI_MODEL_TIMEOUT_MS = 30_000;
+const AI_OUTPUT_CHECK_RETRIES = 1;
+const WAIT_UNTIL_GRACE_MS = 30_000;
+/** The URL checks before a credit hold (resolver and Web Risk, 3 s each), composing, storing and charging the image. */
+const AI_FINISH_MS = 30_000;
+/** AI.modelRequestMs: every attempt's generation and output check at the timeout each, the waitUntil grace, finishing. */
+const AI_MODEL_REQUEST_MS = (1 + AI_OUTPUT_CHECK_RETRIES) * 2 * AI_MODEL_TIMEOUT_MS + WAIT_UNTIL_GRACE_MS + AI_FINISH_MS;
+/** Margin of a model hold over AI.modelRequestMs, for D1, R2 or the Worker's CPU being slower than usual. */
+const AI_MODEL_HOLD_MARGIN_MS = 120_000;
+/** AI.modelCreditHoldMs: AI.modelRequestMs and the margin, rounded up to whole minutes. */
+const AI_MODEL_CREDIT_HOLD_MS = Math.ceil((AI_MODEL_REQUEST_MS + AI_MODEL_HOLD_MARGIN_MS) / 60_000) * 60_000;
+
 export const AI = {
   /** The provider and model in production use; AI_PROVIDER ("workers-ai" or "mock") picks the provider. */
   provider: 'workers-ai:flux-2-klein-4b',
   model: 'flux-2-klein-4b' satisfies AiModelId,
   /** One model call (generation or check); a call still running after this answers 504 ai_timeout, never charged. */
-  timeoutMs: 30_000,
+  timeoutMs: AI_MODEL_TIMEOUT_MS,
 
   /* Sizes */
   coverSizes: AI_COVER_SIZES,
@@ -671,13 +688,26 @@ export const AI = {
    */
   creditHoldMs: 300_000,
   /**
-   * How long a credit hold of a request that calls the model lasts. Such a hold ends only through
-   * the charge or its request's own release: if its Worker stopped before either (killed, or still
-   * at work 30 s after the client went away), the model may have run unpaid, so the credit stays
-   * held, not taken, for a day, and the daily cleanup deletes the hold after that. With credits for
-   * n images, at most n such model calls a day can go unpaid this way.
+   * The longest a request that calls the model can still be running, counted from its start (the time
+   * its credit hold's expiry is counted from): every attempt's generation and output check at
+   * timeoutMs each, (1 + outputCheck.retries) x 2 x 30 s = 120 s; the 30 s Cloudflare gives waitUntil
+   * work after the client went away; and 30 s for the URL checks before the hold, composing, storing
+   * and charging. 180 s with AI as it is. A live hold younger than this may belong to a request that is
+   * still running; an older one belongs to a request that stopped before it finished, and the 503
+   * credits_held then says until when it holds the credit (src/ai/service.ts creditsHeldError).
    */
-  modelCreditHoldMs: DAY_MS,
+  modelRequestMs: AI_MODEL_REQUEST_MS,
+  /**
+   * How long a credit hold of a request that calls the model lasts: modelRequestMs plus a margin of
+   * 2 minutes (AI_MODEL_HOLD_MARGIN_MS: D1, R2 or the CPU slower than usual), rounded up to whole
+   * minutes. 5 minutes with AI as it is. Such a hold ends through the charge or its request's own
+   * release; it outlasts every request that may still be running, so parallel requests cannot both
+   * reach the model on one credit. It is not longer: if its Worker stopped before the charge (killed,
+   * or still at work 30 s after the client went away), that model call goes unpaid whatever the hold
+   * length, and a longer hold would only keep the account's credit behind a "still being made" answer.
+   * What such calls can cost is capped by the daily neuron budget and maxImagesPerAccountPerDay.
+   */
+  modelCreditHoldMs: AI_MODEL_CREDIT_HOLD_MS,
   /**
    * Whether the Free plan's monthly allowance pays for AI images. false: only top-up credits do on
    * the Free plan (each image costs real money and Free accounts cost nothing to make); Starter and
@@ -799,7 +829,7 @@ export const AI = {
      * this check refuses the image; Workers AI's own refusal (3030, content_flagged), an error or a timeout of
      * either model ends the request at once (owner's decision of 2026-11-28: keep the single retry).
      */
-    retries: 1,
+    retries: AI_OUTPUT_CHECK_RETRIES,
     maxTokens: 200,
     question:
       'Inspect this image. Answer with JSON only, no prose: {"readable_text": true|false, "human_face": true|false, "person_or_body": true|false, "brand_logo": true|false, "document_or_form": true|false, "nudity": true|false}. readable_text is true if any readable letters, words or numbers appear.',
@@ -887,6 +917,14 @@ export const AI = {
   maxFeedItems: 100,
   /** Unfinished bulk jobs (queued, running or paused) per account at once. */
   maxActiveBatchesPerAccount: 2,
+  /**
+   * How long, after it was first sent again, a bulk item waits for credits held by the account's other
+   * AI images before its job pauses (paused_no_credits, reason credits_held; src/ai/batches.ts
+   * waitForHeldCredits): two holds of a request that calls the model (modelCreditHoldMs), so a hold
+   * left by a request that stopped (it ends by itself) is always waited out, and holds that other
+   * requests keep taking do not keep the job waiting for ever. 10 minutes with AI as it is.
+   */
+  bulkHeldCreditsWaitMs: 2 * AI_MODEL_CREDIT_HOLD_MS,
   /** Largest JSON body of POST /api/ai/batches and /v1/ai/batches (a CSV of AI.maxBulkItems rows fits). */
   maxBatchRequestBytes: 2 * 1024 * 1024,
   /** A link of a bulk item (not fetched; shown with its cover), in characters. */

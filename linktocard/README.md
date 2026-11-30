@@ -36,8 +36,9 @@ images and does the phone QR scan.
   and 17 files (the AI scripts and stylesheets, the dashboard's AI tab and ten example images), the three AI tiles of
   the home page, `/docs/ai-images` in the docs navigation, "Generate a cover" on the six link preview checkers, the AI
   rule of "What counts as an image?", ten `/v1/ai/...` paths in `openapi.yaml`, and the AI text of the terms (section
-  4b) and the privacy policy with drafts 8 and 9 (changelog), dated `updated.ai` 2026-11-30, so both still show
-  30 November 2026 (provisional: the deploy day, UTC, if later; GO-LIVE.md section 12). The approved numbers are the defaults of `AI` in `src/config.ts`, which
+  4b) and the privacy policy with drafts 8 and 9, and in the privacy policy drafts 12 to 15 too (changelog), dated
+  `updated.ai` 2026-11-30, so both still show 30 November 2026 (provisional: step 2 (a) of GO-LIVE.md section 12 sets
+  the deploy day, UTC). Drafts 16 and 17 (optional, of the third review) wait for Ahmad and are not applied. The approved numbers are the defaults of `AI` in `src/config.ts`, which
   production does not override: `AI.creditsPerImage` 1, `AI.freePlanAllowance` `false`, `AI.freePreviewsPerIpPerDay` 3,
   `AI.dailyNeuronBudget` 200,000 estimated neurons a day (about $2.20 at $0.011 per 1,000; 503 `ai_busy` until 00:00
   UTC once reached), `AI.freeDailyNeuronBudget` 20,000 and `AI.maxImagesPerAccountPerDay` 100. Staging keeps its lower
@@ -50,15 +51,18 @@ images and does the phone QR scan.
   AI image holds its credit before the first model call, so parallel requests with credits for one image make one
   image; a cover with a fixed id (signed cover URL, bulk item) is made by one request at a time; a model call that
   answered with no usable image counts against the daily budgets; and before `0009_ai.sql` every AI route answers 503
-  `not_configured` without calling the model. Production's D1 has `0001`-`0008`; `0009_ai.sql` is not applied and is
+  `not_configured` without calling the model. A credit held by a request that stopped before its charge is free again
+  at most `AI.modelCreditHoldMs` (5 minutes) after that request started; until then the account's requests that need it
+  answer 503 `credits_held` with the time it is held until, and a bulk item waits for it instead of failing. Production's D1 has `0001`-`0008`; `0009_ai.sql` is not applied and is
   applied once, right before the deploy (it only creates the six AI tables and their indexes; the running deploy-2
   Worker draws no image with them, but its "Report this QR code" route starts accepting reports, so the deploy follows
-  at once). `npm run deploy:production` refuses deploy 3 (its guard, then `check:golive`) until the shell carries
+  at once). `npm run deploy:production` refuses deploy 3 (its guard, then `check:golive`, both reading `wrangler.toml`
+  line by line and as wrangler itself does) until the shell carries
   Ahmad's two confirmations and the migration (`DEPLOY3_OWNER_CONFIRMED`, `DEPLOY3_MIGRATION`); any other production
   deploy before it is built from deploy 2's state (`6779ffa`). The runbook, command by command, with the live checks
-  and the way back, is GO-LIVE.md section 12. Checked locally: typecheck, `npm test` (Workers 2956 passed, 1
-  skipped; Node 959 passed), smoke (114 checks), and `check:golive`, which refuses without the two variables and passes with
-  them (changelog).
+  and the way back, is GO-LIVE.md section 12. Checked locally after the third review's fixes: typecheck, `npm test`
+  (Workers 2984 passed, 1 skipped; Node 986 passed), smoke (114 checks), and `check:golive`, which refuses without the
+  two variables and passes with them (changelog).
 
 - **Deploy 2 of the tool rollout is live in production since 2026-11-30** (Ahmad's words of 2026-11-30: "Deploy 2
   caps: approved. 10 free PDFs a day per network plus a 20-minute daily free browser cap, failed renders
@@ -1119,11 +1123,15 @@ storage.
   first model call and taken with the hold in one batch, so parallel requests never reach the model more
   often than the account can pay for (a request whose credits are only held by the others answers 503
   `ai_busy`, `credits_held`, not 402). The paid work runs in `waitUntil`, so a client that goes away after
-  the model call still has its image stored and charged. A hold whose request called the model ends only
+  the model call still has its image stored and charged. A hold whose request called the model ends
   through the charge or the request's own release; if its Worker stopped before either (killed, or still at
-  work 30 s after the client went away), the credit stays held, not taken, for `AI.modelCreditHoldMs` (a
-  day), so it cannot pay for another model call meanwhile. An image that is refused, fails or does not pass
-  the checks is never charged.
+  work 30 s after the client went away), the credit stays held, not taken, until `AI.modelCreditHoldMs` (5
+  minutes) after the request started: longer than any request may still run (`AI.modelRequestMs`, 3 minutes),
+  so it cannot pay for another model call meanwhile. Until then the account's requests that need that credit
+  answer 503 `credits_held` saying until when, and a bulk item waits for it and never fails for it. A ledger
+  row says `pending` from a charge's claim until the batch that takes the image labels it `plan` or `topup`;
+  only those two say an image was paid for. An image that is refused, fails or does not pass the checks is
+  never charged.
 
 The numbers live in two files, `src/billing/plans.ts` and `src/config.ts`. The pricing
 page, the docs limits page and the Paddle catalog instructions are generated from or
@@ -1281,6 +1289,113 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-11-30: Deploy 3 review fixes, round 3: a stopped request's credit hold lasts 5 minutes and says until when,
+  bulk covers never fail for held credits, signed-cover views do not take over, ledger claims are `pending`, the docs
+  say what a client that goes away pays, the guard reads `wrangler.toml` as wrangler does, four runbook fixes (prepared,
+  not deployed).** A review of `cba86cb` confirmed 7 findings and raised 8 nits; each is fixed here, or, for legal
+  wording, left as a draft for Ahmad. Nothing is deployed, nothing is migrated, and no legal page changed
+  (`git diff cba86cb` of `terms.md`, `privacy.md` and `refund.md` is empty).
+  - **The hold length.** `AI.modelCreditHoldMs` (`src/config.ts`) is 5 minutes, not a day. New `AI.modelRequestMs`,
+    the longest a request that calls the model can still run: (1 + `AI.outputCheck.retries`) x 2 x `AI.timeoutMs` =
+    120 s of model calls, plus the 30 s Cloudflare gives `waitUntil` after the client leaves, plus 30 s for the URL
+    checks, composing, storing and charging = 180 s. The hold is that plus a 2-minute margin, rounded up to whole
+    minutes. A longer hold could not stop a stopped request's model call from going unpaid; it only kept the
+    account's credit behind a "still being made" answer for a day. What such calls can cost stays capped by the daily
+    neuron budget and `AI.maxImagesPerAccountPerDay`. `tests/ai-credit-hold.test.ts` bounds it (at least the longest
+    request, whole minutes, at most 15 minutes); the old assertion that pinned the day is replaced.
+  - **MONEY-R3-2, a stopped request's hold is answered as one.** A hold's bucket names its kind
+    (`ai-hold:{account}:model:...` or `:reuse:...`), so `creditsHeldError` (`src/ai/service.ts`) knows when each live
+    hold began. If one is younger than `AI.modelRequestMs`, its request may still run: `Retry-After: 10` and "still
+    being made", as before. If all are older, the answer says "held until HH:MM UTC by an AI image request that
+    stopped before it finished", and `Retry-After` lasts until the first one expires. `details.held_until` and
+    `details.retry_after_seconds` are new. `tests/ai-stopped-requests.test.ts` (4 tests).
+  - **MONEY-R3-1, bulk covers never fail for held credits.** On a message's last delivery, an item that gets
+    `credits_held` goes back to queued, with no attempt used, and is sent again as a new queue message delayed until
+    `details.held_until` (at least `BATCH.retryDelaySeconds`); the message carries `heldResends` and `heldSince`
+    (`src/ai/batches.ts`, `waitForHeldCredits`). Once an item would wait more than `AI.bulkHeldCreditsWaitMs`
+    (10 minutes) after it was first sent again, or the send fails, the job pauses instead: `paused_no_credits`,
+    `paused.reason` `credits_held`, with its own message, resumable. `tests/ai-stopped-requests.test.ts` (4 tests: a
+    stale hold on delivery 6, the delay, the bound and resume, a 2-item job that ends done).
+  - **MONEY-R3-3, signed-cover views do not take over.** `makePresetCover(..., { takeOver })`: `false` for a signed
+    cover view, whose `waitUntil` time the wait has used up, `true` for the bulk consumer (15-minute wall clock). A
+    view whose maker ended without a cover answers the remembered 422, else 402 if the account cannot pay, else 503
+    `ai_busy` `cover_in_progress` (`Retry-After: 10`), and calls no model; the next view makes it, charged once. The
+    test of `tests/ai-credit-hold.test.ts` that pinned the take-over by views is rewritten (3 waiting views get the
+    503, 1 model call, then a fresh view makes the cover).
+  - **MONEY-R3-4 (nit).** A preset cover's meta records its maker's hold (`credit_hold`). A request that charges a
+    cover its stopped maker stored deletes that hold in the same batch, so one image no longer keeps a second credit
+    held. `tests/ai-stopped-requests.test.ts`.
+  - **MONEY-R3-5 (nit), `pending` ledger claims.** `chargeRender` (`src/lib/quota.ts`) claims the ledger row `pending`;
+    the take batch labels it `plan` or `topup`, and the take, the count, the charge record and the hold release each
+    require that label, so they apply together or not at all, and never for a row another request took over. Nothing
+    reads `pending` as paid: a stopped charge's cover is not served free (503 `cover_in_progress` while the claim is
+    young; an AI cover with a fixed id takes over a `pending` row older than `AI.creditHoldMs` and charges it once).
+    Every other image treats a `pending` row as a duplicate until it expires, as before. `tests/ai-stopped-requests.test.ts`
+    (3 cover tests, 3 `chargeRender` tests). `tests/email-charge-once.test.ts`: two assertions that pinned the
+    mid-claim label `plan` now expect `pending`, on purpose. Integrator: the dashboard's recent renders said "Plan" for
+    a `pending` row and now say "Not counted" (`site/public/assets/js/dashboard/helpers.js`,
+    `tests/node/dashboard.test.ts`); two comments that said a claimed row reads `plan` are corrected
+    (`src/lib/images.ts`, `src/lib/open-fields.ts`).
+  - **SITE-H1, held credits in the docs.** `/docs/ai-images` (Errors, Batches), `/docs/api`, `openapi.yaml`
+    (`AiNotAvailable`, `/v1/ai/batches`, `AiBatch` `paused.reason` now an enum) say what the code above does: usually
+    images being made (a few seconds), or a stopped request that holds its credit until at most 5 minutes after it
+    started, with `held_until`; a batch waits, then pauses with `credits_held`. The pages' `credits_held` error
+    ("Your credits are held by your other AI image requests.", plus the held-until time in the visitor's own time,
+    `heldUntilText` in `ai-tools.js`) and the bulk page and dashboard (`batchStatusText` in `ai-bulk.js`) say so too.
+  - **SITE-H2, a client that goes away.** `/docs/ai-images` (Covers, QR codes, What counts, Limits), the "What costs
+    a credit?" FAQ of the three tool pages and `openapi.yaml`: an answer can take up to 3 minutes; a request whose
+    client disconnects or times out goes on, and if its image is made it is stored, charged and listed in the
+    dashboard's AI images tab (an API key cannot list it), so sending it again charges again; only a 504 is never
+    charged, and the limit of 30 seconds is per model call.
+  - **SITE-N1 (nit):** `/docs/api`'s 503 `ai_busy` row covers the daily limit, `credits_held` and
+    `cover_in_progress`, each with its `Retry-After`. **SITE-N2 (nit):** `background_id` of a QR code is documented in
+    the request and the answer in production too (`/docs/ai-images`, `openapi.yaml`), and the production cover and QR
+    FAQs point to the API for reusing a background instead of promising it on the page. Also: `openapi.yaml` said a
+    batch takes 500 items; it is `AI.maxBulkItems`, 100.
+  - New site tokens (`scripts/ai-site-tokens.ts`): `ai.requestMaxText` (`AI.modelRequestMs`, rounded up to minutes),
+    `ai.creditHoldText`, `ai.bulkHeldWaitText` and `ai.batchRetrySeconds`. `openapi.yaml` takes no tokens; its numbers
+    are pinned against `src/config.ts` by `tests/node/ai-site.test.ts`. Tests in `tests/node/ai-site.test.ts` and
+    `tests/node/production-site.test.ts`, on the staging and production builds; three existing pins of the old wording
+    were updated on purpose (the old `credits_held` title, "a timeout ... never charged" with "30 seconds; then 504",
+    and the production FAQ sentences "so that you can make another code/cover on it").
+  - **SITE-N3 (nit): Draft 16** (optional, not approved, not applied): privacy section 2 says a refused QR link keeps
+    the account ID "if you were signed in"; an API key request keeps it too. **Draft 17** (optional, not approved, not
+    applied): a sentence in the terms' AI paragraph that a request whose answer never arrived still counts if its
+    image is made. Both are in the drafts file for Ahmad.
+  - **OPS4-ESCAPED-KEY (nit).** `"AI_ENABLED" = "true"` (a quoted key with an escape) under `[env.production.vars]` is
+    read by wrangler as the switch on, but the line reader missed it, so the guard passed with `DEPLOY3_MIGRATION`
+    alone. `unreadVarProblems` (`scripts/deploy3-guard.ts`) now refuses any line whose quoted key, key part or header
+    has an escape. The new `wranglerVarProblems` reads a temporary copy of the file with wrangler's own
+    `unstable_readConfig` for `--env production` (local, no network, no login, `hideWarnings`) and refuses where it
+    reads another value of `AI_ENABLED`, `TURNSTILE_SITE_KEY` or a daily AI budget, or cannot load or read the file.
+    The new `wranglerConfigFileProblems` refuses when `wrangler deploy` would read another file than `wrangler.toml`
+    (a `wrangler.json` or `wrangler.jsonc`, here or above, or a deploy redirect). The guard and `check:golive` run
+    them; the guard now needs `npm ci` and takes about 1.3 s. GO-LIVE.md section 12 says to keep them in
+    `check:golive` when deploy 3's record takes the guard out. `tests/node/deploy3-guard.test.ts` (4 tests) and
+    `tests/node/deploy3-golive.test.ts` (an escaped Turnstile key; the budget test reads production and staging as
+    wrangler does; the escaped-value case now expects a second, correct problem).
+  - **RUNBOOK-MAILBOX-90D.** GO-LIVE.md section 7 has a weekly step that deletes the AI abuse-report emails
+    (subject `Link To Card: AI image abuse report`, staging's and production's alike) once handled, and any older
+    than 80 days, with replies and forwards, then empties Trash: nothing in the code deletes mail, and draft 14
+    promises 90 days. Section 12 step 1 (d) and GO-LIVE-AI.md point at it.
+  - **RUNBOOK-LEGAL-DATE.** Section 12 step 2 is now "The legal date, then the suites": (a) sets `updated.ai` on the
+    terms and the privacy policy to the deploy day (UTC), updates the pins and commits; (b) runs the suites on that
+    commit. A slip to another UTC day before step 5 repeats (a), (b) and step 3. Step 9 requires that day exactly.
+  - **RUNBOOK-RECOUNT (nit).** Step 1 (c) lists the accounts (`SELECT id, email, created_at FROM users WHERE
+    deletion_requested_at IS NULL`, read only, in Ahmad's terminal) before step 4, the first step that cannot be
+    undone; it goes on only with exactly one row, Ahmad's own. No address is written into the runbook.
+    **RUNBOOK-SEC9-STALE (nit).** Section 9 and the section 12 intro say drafts 12 to 15 are approved and in
+    `privacy.md`. GO-LIVE.md's AI table no longer says the hold lasts a day.
+  - Proven: each behaviour fix has a test that fails without it: 30 scratch mutations (money 9, site 11, ops 8 and
+    the runbooks at `cba86cb` 1, integrator 1), each restored byte for byte.
+  - Checked locally: typecheck; `npm test` (Workers 2984 passed, 1 skipped; Node 986 passed); smoke (114 checks); `check:golive`
+    exits 1 with no deploy 3 variable and with `DEPLOY3_MIGRATION=0009_ai.sql` alone, and 0 with both variables;
+    `npx tsx scripts/deploy3-guard.ts` exits 1 without them.
+  - Left open: a cover or QR code with a random id (`POST .../covers|qr`) whose Worker stops between storing it and
+    its take stays uncharged and is listed (pre-existing; a window of one or two D1 round trips). The production
+    cover and QR pages have no control to reuse a background (a new feature). The 10 s `Retry-After` and
+    `CLAIM_WAIT_MS` live in `src/ai/service.ts`, so the docs word them ("a few seconds") instead of printing them.
+
 - **2026-11-30: Deploy 3 legal drafts 12 to 15 in the privacy policy, abuse records kept 90 days, no email to
   account holders, the last two review nits (prepared, not deployed).** Ahmad's words of 2026-11-30: "Draft 13 as
   written. Draft 14 with 90 days instead of 365, and set the database copy of abuse reports to 90 days as well, so the
@@ -1302,9 +1417,11 @@ it if it is wrong.
     five approved sentences in production, 90 days, and none of them in deploy 2's build.
   - **No email to account holders.** Production's only account is Ahmad's own (checked read only on 2026-11-30: one
     row in `users`, the Free plan, no top-up, no render), so privacy section 11 and terms section 12 call for no email.
-    GO-LIVE.md section 12 step 1 (c) counts again before the deploy; any other account goes to Ahmad first.
+    GO-LIVE.md section 12 step 1 (c) counts again before the deploy; any other account goes to Ahmad first. (Round 3
+    above: before step 4, Ahmad lists the accounts read only; exactly one row, his own, or stop.)
   - **The legal date** stays `updated.ai: 2026-11-30` for now; if deploy 3 goes out on a later day (UTC), that day
     replaces it on the terms and the privacy policy before the deploy (GO-LIVE.md section 12, "The legal date").
+    (Round 3 above: step 2 (a) sets it, before the suites run on that commit, and step 9 requires that day.)
   - **OPS-4** (second review, nit; the fix lane never received it): the guard, `check:golive` and the budget test read
     only `"double-quoted"` values, so `AI_ENABLED = 'true'` (a TOML literal string, which wrangler reads as "true") got
     past the guard. `tomlSectionString` (`scripts/deploy3-guard.ts`) and `wranglerVars` (`scripts/build-site.ts`) now
@@ -1312,7 +1429,9 @@ it if it is wrong.
     spaces, quotes and comments TOML allows; `unreadVarProblems` makes the guard and `check:golive` refuse any line that
     names `AI_ENABLED`, `TURNSTILE_SITE_KEY`, `AI_DAILY_NEURON_BUDGET` or `AI_FREE_DAILY_NEURON_BUDGET` in a form they do
     not read (an escape such as `\u0075`, a multi-line or non-string value, a quoted or dotted key, an inline table, a
-    second assignment). Tests in `tests/node/deploy3-guard.test.ts` and `tests/node/deploy3-golive.test.ts`.
+    second assignment). Tests in `tests/node/deploy3-guard.test.ts` and `tests/node/deploy3-golive.test.ts`. (Round 3
+    above, OPS4-ESCAPED-KEY: a quoted key with an escape, such as `"AI_ENABLED"`, still got past; now refused, and
+    both checks also read the file as wrangler does.)
   - **OPS-3** (second review, nit): GO-LIVE-AI.md points to section 12 step 9 for the free-preview 503 (step 8 is
     `check:deploy`); GO-LIVE.md and GO-LIVE-PAID.md say that the branch's next production deploy is deploy 3 and that
     any other production deploy is built from deploy 2's state, instead of "no other production deploy".
@@ -1331,7 +1450,7 @@ it if it is wrong.
     taken, so it cannot pay for another model call meanwhile; the daily cleanup deletes it after that. A hold of a
     request without a model call (a reused background) keeps `AI.creditHoldMs`. `tests/ai-credit-hold.test.ts` aborts
     `POST /api/ai/covers`, `POST /api/ai/qr` and a signed cover's first view after the generation: one model call per
-    credit, then 402.
+    credit, then 402. (Round 3 above shortened the day: such a hold lasts 5 minutes from its request's start.)
   - **HOLD-2:** a signed cover's first view cut short no longer blocks the URL for 5 minutes: its work finishes, and
     the next view is served the stored cover with no model call.
   - **REG-1, SITE-R3, HOLD-3, held credits.** When the hold is refused but the usage read in the same batch shows the
@@ -1339,7 +1458,8 @@ it if it is wrong.
     them back): `holdAiCredit` answers 503 `ai_busy` with `details.reason` `credits_held`, the usage and
     `Retry-After: 10`, not the 402 that says the allowance is used up or to buy a top-up. The bulk consumer waits it
     out like the daily budget, without using an attempt, so a job no longer pauses with "no credits left" while it can
-    pay. The pages show it in their own words (`BUSY_REASONS` in `ai-tools.js`); `/docs/ai-images` and `openapi.yaml`
+    pay. (Round 3 above: on a message's last delivery the item failed after all; now it is sent again, and after 10
+    minutes the job pauses, resumable.) The pages show it in their own words (`BUSY_REASONS` in `ai-tools.js`); `/docs/ai-images` and `openapi.yaml`
     list it.
   - **REG-2, SITE-R5, signed-cover views at once.** Views waiting for the request that makes a signed cover wait as
     long as it may run (`CLAIM_WAIT_MS`, derived from `AI`: 2 attempts x 2 model calls x 30 s + 10 s = 130 s, polling
@@ -1347,7 +1467,8 @@ it if it is wrong.
     id first, so still one model call at a time per cover) and the others wait for that one; a refusal is remembered
     under the claim and answered from memory, with no new model call. The 503 that is left says "Another request is
     making this cover, or has just failed to." (`/docs/ai-images`, `openapi.yaml`, the header of
-    `src/ai/signed-cover.ts`).
+    `src/ai/signed-cover.ts`). (Round 3 above, MONEY-R3-3: a waiting view no longer makes it, as its `waitUntil` time
+    is mostly used up; it answers 503 `cover_in_progress` and the next view makes it. Only a bulk item takes over.)
   - **SITE-R1:** signed out on production's bulk covers page, "Make the covers" no longer says "the preview needs
     none" (`signInProblem` in `ai-bulk.js`). **SITE-R2:** the cover page opened from a check, without free previews,
     asks for the title instead of "Leave the title empty", and its error names no free preview (`checkNote`,
@@ -1383,7 +1504,7 @@ it if it is wrong.
     included, fits in what a charge could take now (the allowance left when it pays, plus usable top-ups). The charge
     deletes the hold in the batch that takes the credit, under the take's own condition; every other ending releases
     it, and a hold left by a stopped Worker stops counting after `AI.creditHoldMs` (5 minutes) and goes with the daily
-    cleanup. (Round 2 below: the work now runs in `waitUntil`, and a hold whose request called the model lasts a day.) A refused hold answers the same 402 as before (`quota_exceeded`, or `ai_credits_required` where only
+    cleanup. (Round 2 below: the work now runs in `waitUntil`, and a hold whose request called the model lasts a day; round 3 shortened that to 5 minutes.) A refused hold answers the same 402 as before (`quota_exceeded`, or `ai_credits_required` where only
     top-ups pay). `assertCanPay` stays only where no model is called (`HEAD` of a signed cover, starting or resuming a
     batch). A cover with a fixed id (signed cover URLs, bulk items) is also claimed before anything is made
     (`claimCover`, `ai-making:{id}`): other requests for it call no model, wait for the holder's cover and get it at

@@ -64,8 +64,9 @@ tags:
       Covers, newsletter headers and QR codes on a background drawn by an AI model (Black Forest Labs'
       FLUX.2 [klein], run by Cloudflare Workers AI). The model draws the background only, from a prompt
       written by the server from enums and colours; no text of the request reaches it. Each full-size
-      image costs 1 credit; refused, flagged and failed requests are never charged. Human
-      documentation: https://linktocard.com/docs/ai-images
+      image costs 1 credit; refused, flagged and failed requests are never charged. A request does not
+      stop when its client disconnects or times out: if its image is made, it is stored and charged.
+      Allow up to 3 minutes for an answer. Human documentation: https://linktocard.com/docs/ai-images
   # /feature:ai
 paths:
   /v1/images:
@@ -1827,6 +1828,15 @@ paths:
         monthly images of the Free plan do not pay for AI images (402 ai_credits_required). On the
         Free plan the image carries the corner mark. Refused, flagged and failed requests are never
         charged.
+
+        An answer can take up to 3 minutes: a background that fails the check is drawn once more,
+        and each drawing and each check may take up to 30 seconds (a longer call answers 504
+        ai_timeout, not charged). A request does not stop when its client disconnects or times out:
+        if the cover is made, it is stored and charged although the answer never arrived. It is then
+        listed in the AI images tab of the dashboard (no endpoint with an API key lists AI images),
+        and sending the request again makes and charges another cover. A request that could not
+        finish after its client left charges nothing, but holds its credit until at most 5 minutes
+        after it started (503 ai_busy, details.reason credits_held).
       security:
         - apiKey: []
       requestBody:
@@ -1875,7 +1885,13 @@ paths:
         background. The image is rendered and decoded at full size and at one third of the size; the
         decoded text must equal the URL exactly, otherwise the code is made larger, then black on
         white. A code that does not read back is never returned or charged. Static: the URL itself is
-        in the code. Costs 1 credit, like a cover.
+        in the code. Costs 1 credit, like a cover. With background_id (a QR background of the account
+        from the last 24 hours, named by the background_id of an earlier answer), the code is set on
+        exactly that picture, which is not drawn again; it costs 1 credit all the same.
+
+        As for a cover, an answer can take up to 3 minutes, and a request does not stop when its
+        client disconnects or times out: if the code is made, it is stored and charged, and listed in
+        the AI images tab of the dashboard. Sending the request again makes and charges another code.
       security:
         - apiKey: []
       requestBody:
@@ -2040,9 +2056,15 @@ paths:
       description: |
         One cover per item, made one by one through the queue. Each finished cover costs 1 credit,
         taken when it is stored. When the credits run out the batch pauses (status
-        paused_no_credits, with paused.message and paused.resume_url); POST .../resume runs it again.
-        A feed is fetched once by the server (first 100 items); a CSV text or a list takes up to 500
-        items.
+        paused_no_credits, with paused.reason, paused.message and paused.resume_url); POST .../resume
+        runs it again. When the account has the credits but they are held by its other AI image
+        requests (503 ai_busy, details.reason credits_held), no cover fails for it: the cover waits
+        without using an attempt, is tried again after Retry-After (at least 30 seconds later), and
+        when those tries run out is queued again for the time the hold ends at the latest. A cover
+        that has waited this way for longer than about 10 minutes pauses the batch instead
+        (paused_no_credits, paused.reason credits_held, resumable; a held credit is free again at the
+        latest 5 minutes after the request that holds it started). A feed is fetched once by the
+        server (first 100 items); a CSV text or a list takes up to 100 items.
       security:
         - apiKey: []
       requestBody:
@@ -2211,6 +2233,18 @@ paths:
         and are not charged. HEAD answers the headers and never makes or charges a cover. While the
         AI image tools are switched off, a cover already made and paid for is still served (GET and
         HEAD); any other answers 503 not_configured, and nothing is made or charged.
+
+        Requests that come while the cover is being made call no model: they wait for it and get it
+        at no charge. If the request that makes it ends without a cover, the waiting ones do not make
+        it themselves: a refused cover is answered with the same 422, an account that cannot pay
+        gets 402, and any other gets 503 ai_busy (details.reason cover_in_progress, Retry-After of a
+        few seconds), all uncharged; so does one still waiting when the cover may no longer be under
+        way. The next request after that makes the cover, charged once. A request that gives up
+        while the cover is made does not stop it: it is stored and charged, and served to the next
+        request. If the request that made it was stopped after storing it but before charging it,
+        the next request charges it; if it was stopped while charging it, requests get that 503 for
+        up to 5 minutes, then the next one charges the cover once. A cover is never served without
+        its charge.
       security: []
       parameters:
         - name: site_id
@@ -3813,7 +3847,7 @@ components:
           default: auto
         background_id:
           type: string
-          description: A background of the last 24 hours, named by the background_id of an earlier answer.
+          description: A QR background of the account from the last 24 hours, named by the background_id of an earlier answer of this endpoint. The code is set on exactly that picture, which is not drawn again; it costs 1 credit all the same.
     AiQr:
       type: object
       required: [id, png_url, svg_url, verified, credits_used]
@@ -3843,6 +3877,7 @@ components:
           description: The text the code holds and was read back as (the normalised URL).
         background_id:
           type: string
+          description: The picture the code is set on; send it as background_id within 24 hours to set another code on it.
         credits_used:
           type: integer
           enum: [1]
@@ -3966,14 +4001,14 @@ components:
               properties:
                 csv:
                   type: string
-                  description: CSV text with the columns title, then optionally description and url. Up to 500 rows.
+                  description: CSV text with the columns title, then optionally description and url. Up to 100 rows.
             - type: object
               additionalProperties: false
               required: [items]
               properties:
                 items:
                   type: array
-                  maxItems: 500
+                  maxItems: 100
                   items:
                     $ref: "#/components/schemas/AiBatchItem"
     AiBatch:
@@ -3993,7 +4028,8 @@ components:
           properties:
             reason:
               type: string
-              description: The 402 code, quota_exceeded or ai_credits_required.
+              enum: [quota_exceeded, ai_credits_required, credits_held]
+              description: The 402 code, quota_exceeded or ai_credits_required (no credit left that pays for the covers), or credits_held (the account's credits stayed held by its other AI image requests for longer than the batch waits for them; resume it).
             message:
               type: string
             resume_url:
@@ -4533,13 +4569,23 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     AiNotAvailable:
-      description: not_configured (the AI image tools are switched off on this deployment), or ai_busy (the daily spending limit for AI images is reached, try again after 00:00 UTC; or, with Retry-After, details.reason credits_held, the account's credits are held by its other AI images being made at that moment, try again when they are finished; or, for a signed cover URL, details.reason cover_in_progress, another request is making the same cover or has just failed to). Never charged.
+      description: |
+        not_configured (the AI image tools are switched off on this deployment), or ai_busy: try again
+        after the Retry-After header (seconds). Without details.reason, the daily spending limit for AI
+        images is reached, until 00:00 UTC. details.reason credits_held: the account has the credits,
+        but they are held by its other AI image requests (details.usage, details.retry_after_seconds
+        equal to Retry-After, and details.held_until, when the first of those holds ends at the
+        latest); usually images being made right now, with a Retry-After of a few seconds, or a
+        request that stopped before it finished, which holds its credit until at most 5 minutes after
+        it started (the message names the time, and Retry-After lasts until it). details.reason
+        cover_in_progress: another request is making the same cover (a signed cover URL or a batch
+        item), or has just failed to; Retry-After of a few seconds. Never charged.
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
     AiTimeout:
-      description: ai_timeout. The model took longer than 30 seconds. Never charged.
+      description: ai_timeout. A call to the model (a drawing or a check) took longer than 30 seconds. Never charged.
       content:
         application/json:
           schema:

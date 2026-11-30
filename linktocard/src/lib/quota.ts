@@ -11,14 +11,18 @@
  * conditional statement or one atomic db.batch(), and a charge runs in this
  * order:
  *
- *   1. claim the ledger row for the cache key   (stops double charging)
- *   2. take one image from the allowance, else from a top-up   (atomic)
+ *   1. claim the ledger row for the cache key, unpaid ('pending')   (stops double charging)
+ *   2. take one image from the allowance, else from a top-up, and label the
+ *      row 'plan' or 'topup' in the same batch   (atomic)
  *   3. if nothing was left, release the ledger row
  *
- * A crash or D1 error after step 1 leaves a ledger row with no counter change:
- * the customer keeps a cached image they were never charged for. That is the
- * deliberate direction of failure - this module can under-count in rare
- * failures but can never over-count.
+ * A crash or D1 error after step 1 leaves a 'pending' ledger row with no counter
+ * change: the customer keeps a cached image they were never charged for. That is
+ * the deliberate direction of failure - this module can under-count in rare
+ * failures but can never over-count. Only a 'plan' or 'topup' row says that an
+ * image was paid for; a 'pending' row never does (AI images, src/ai/service.ts,
+ * charge an image whose pending row is older than any live charge, taking that
+ * row over: chargeRender's takeOverPendingBefore).
  *
  * PDFs (chargePdf) follow the same three steps with one difference: a PDF counts
  * as pdfUnits(pages) images (src/config.ts) and is charged as ONE block. The
@@ -144,27 +148,45 @@ const COUNTERS_SQL = `SELECT
   COALESCE((SELECT allowance_adjust FROM usage_periods WHERE user_id = ?1 AND period_start = ?3), 0) AS adjust,
   COALESCE((SELECT SUM(remaining) FROM topups WHERE ${USABLE_TOPUP}), 0) AS topup_remaining`;
 
-// Inserts the ledger row, or takes over an expired one. Returns no row when an
-// unexpired row exists, i.e. when this cached image has already been paid for.
+// Inserts the ledger row unpaid ('pending'), or takes over an expired one, or (only when ?14 is
+// not NULL) a 'pending' one claimed before ?14, whose claimant stopped before its take. Returns no
+// row when another unexpired row exists: this cached image has already been paid for, or another
+// request is charging it right now.
 const CLAIM_LEDGER_SQL = `INSERT INTO renders
     (cache_key, user_id, site_id, source, template, width, height, format, bytes, r2_key, charged_to, period_start, created_at, expires_at)
-  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'plan', ?11, ?12, ?13)
+  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, 'pending', ?11, ?12, ?13)
   ON CONFLICT (cache_key) DO UPDATE SET
     user_id = excluded.user_id, site_id = excluded.site_id, source = excluded.source, template = excluded.template,
     width = excluded.width, height = excluded.height, format = excluded.format, bytes = excluded.bytes,
     r2_key = excluded.r2_key, charged_to = excluded.charged_to, period_start = excluded.period_start,
     created_at = excluded.created_at, expires_at = excluded.expires_at
   WHERE renders.expires_at <= excluded.created_at
+     OR (renders.charged_to = 'pending' AND renders.created_at < ?14)
   RETURNING cache_key`;
 
-const RELEASE_LEDGER_SQL = 'DELETE FROM renders WHERE cache_key = ?1 AND user_id = ?2 AND created_at = ?3';
+// Only this claim's own row, still unpaid: a row another request took over (CLAIM_LEDGER_SQL's ?14) is not ours.
+const RELEASE_LEDGER_SQL = "DELETE FROM renders WHERE cache_key = ?1 AND user_id = ?2 AND created_at = ?3 AND charged_to = 'pending'";
 
 const OPEN_PERIOD_SQL =
   'INSERT INTO usage_periods (user_id, period_start, period_end) VALUES (?1, ?2, ?3) ON CONFLICT (user_id, period_start) DO NOTHING';
 
-// ?3 is the plan's monthly images; the period's allowance adds allowance_adjust.
+/**
+ * The image's ledger row as this charge claimed it (cache key `key`, claim time `at`, account ?1),
+ * with the label `label`. Every counting statement of the take batches requires its row labelled
+ * by the statement before it in the same batch, so a take never counts for a row that another
+ * request took over, and the label, the count and the take apply together or not at all.
+ */
+const OUR_LEDGER_ROW = (label: 'plan' | 'topup', key: string, at: string): string =>
+  `EXISTS (SELECT 1 FROM renders WHERE cache_key = ${key} AND user_id = ?1 AND created_at = ${at} AND charged_to = '${label}')`;
+
+// Allowance batch: ?1 user, ?2 period start, ?3 plan monthly images (the period's allowance adds
+// allowance_adjust), ?4 cache key, ?5 claim time. The label runs first, under the take's condition.
+const ALLOWANCE_LEFT = 'user_id = ?1 AND period_start = ?2 AND used < MAX(0, ?3 + allowance_adjust)';
+const LABEL_LEDGER_PLAN_SQL = `UPDATE renders SET charged_to = 'plan'
+  WHERE cache_key = ?4 AND user_id = ?1 AND created_at = ?5 AND charged_to = 'pending'
+    AND EXISTS (SELECT 1 FROM usage_periods WHERE ${ALLOWANCE_LEFT})`;
 const TAKE_FROM_ALLOWANCE_SQL = `UPDATE usage_periods SET used = used + 1
-  WHERE user_id = ?1 AND period_start = ?2 AND used < MAX(0, ?3 + allowance_adjust)
+  WHERE ${ALLOWANCE_LEFT} AND ${OUR_LEDGER_ROW('plan', '?4', '?5')}
   RETURNING used, MAX(0, ?3 + allowance_adjust) AS allowance, notified_90, notified_100`;
 
 // notified_* hold the allowance (?3) the notice was sent for, 0 = not sent. A
@@ -182,22 +204,24 @@ const SETTLE_ENDED_PLAN_SQL = `UPDATE users SET
     plan = 'free', subscription_status = 'canceled', period_start = NULL, period_end = NULL, cancel_at = NULL
   WHERE id = ?1 AND plan <> 'free' AND cancel_at IS NOT NULL AND cancel_at <= ?2`;
 
-// The three top-up statements run in one batch. The first two are guarded by the
-// same "a usable top-up exists" test that the third acts on, and run before it
-// changes anything, so inside the batch either all three apply or none does.
-const LABEL_LEDGER_TOPUP_SQL = `UPDATE renders SET charged_to = 'topup' WHERE cache_key = ?3 AND EXISTS (${NEXT_TOPUP})`;
-const COUNT_TOPUP_USE_SQL = `UPDATE usage_periods SET topup_used = topup_used + 1 WHERE user_id = ?1 AND period_start = ?3 AND EXISTS (${NEXT_TOPUP})`;
-const TAKE_FROM_TOPUP_SQL = `UPDATE topups SET remaining = remaining - 1 WHERE id = (${NEXT_TOPUP})`;
+// The three top-up statements run in one batch: ?1 user, ?2 now (the claim time), ?3 cache key,
+// ?4 period start. The label is guarded by the same "a usable top-up exists" test that the take
+// acts on, and the count and the take also require the row it labelled (OUR_LEDGER_ROW); all of
+// them run before the take changes anything, so inside the batch either all three apply or none does.
+const LABEL_LEDGER_TOPUP_SQL = `UPDATE renders SET charged_to = 'topup'
+  WHERE cache_key = ?3 AND user_id = ?1 AND created_at = ?2 AND charged_to = 'pending' AND EXISTS (${NEXT_TOPUP})`;
+const COUNT_TOPUP_USE_SQL = `UPDATE usage_periods SET topup_used = topup_used + 1
+  WHERE user_id = ?1 AND period_start = ?4 AND EXISTS (${NEXT_TOPUP}) AND ${OUR_LEDGER_ROW('topup', '?3', '?2')}`;
+const TAKE_FROM_TOPUP_SQL = `UPDATE topups SET remaining = remaining - 1 WHERE id = (${NEXT_TOPUP}) AND ${OUR_LEDGER_ROW('topup', '?3', '?2')}`;
 
 /*
  * Charge once (email images, and charts: src/charts/service.ts): the record that an image was paid for. An image's ledger row says
- * 'plan' from its claim, before anything is taken, and is deleted again when nothing was left, so
- * the row is no proof of payment and the record is never written from it. It is written only here,
- * inside the batch that takes the image: placed before the take and guarded by exactly the take's
- * condition, like LABEL_LEDGER_TOPUP_SQL and COUNT_TOPUP_USE_SQL, so inside the batch (one
- * transaction) the record and the take apply together or not at all. An unexpired record is kept
- * as it is (its time is the first charge); an expired one the cleanup has not removed yet is
- * replaced.
+ * 'pending' from its claim, before anything is taken, and is deleted again when nothing was left;
+ * the record is never written from a ledger row. It is written only here, inside the batch that
+ * takes the image: placed before the take and guarded by exactly the take's condition (and the row
+ * the batch labelled), like COUNT_TOPUP_USE_SQL, so inside the batch (one transaction) the record and
+ * the take apply together or not at all. An unexpired record is kept as it is (its time is the first
+ * charge); an expired one the cleanup has not removed yet is replaced.
  */
 const CHARGE_RECORD_PREFIX = 'emailpaid:';
 
@@ -222,14 +246,14 @@ export async function hasChargeRecord(db: D1Database, userId: string, imageKey: 
   return row !== null;
 }
 
-// Allowance batch: ?1 user, ?2 period start, ?3 plan monthly images, ?4 bucket, ?5 record expiry, ?6 now.
+// Allowance batch: ?1 user, ?2 period start, ?3 plan monthly images, ?4 bucket, ?5 record expiry, ?6 now (the claim time), ?7 cache key.
 const CHARGE_RECORD_ALLOWANCE_SQL = `INSERT INTO tool_usage (bucket, count, expires_at)
-  SELECT ?4, 1, ?5 WHERE EXISTS (SELECT 1 FROM usage_periods WHERE user_id = ?1 AND period_start = ?2 AND used < MAX(0, ?3 + allowance_adjust))
+  SELECT ?4, 1, ?5 WHERE EXISTS (SELECT 1 FROM usage_periods WHERE ${ALLOWANCE_LEFT}) AND ${OUR_LEDGER_ROW('plan', '?7', '?6')}
   ON CONFLICT (bucket) DO UPDATE SET count = excluded.count, expires_at = excluded.expires_at
   WHERE tool_usage.expires_at <= ?6`;
-// Top-up batch: ?1 user, ?2 now, ?3 bucket, ?4 record expiry.
+// Top-up batch: ?1 user, ?2 now (the claim time), ?3 bucket, ?4 record expiry, ?5 cache key.
 const CHARGE_RECORD_TOPUP_SQL = `INSERT INTO tool_usage (bucket, count, expires_at)
-  SELECT ?3, 1, ?4 WHERE EXISTS (${NEXT_TOPUP})
+  SELECT ?3, 1, ?4 WHERE EXISTS (${NEXT_TOPUP}) AND ${OUR_LEDGER_ROW('topup', '?5', '?2')}
   ON CONFLICT (bucket) DO UPDATE SET count = excluded.count, expires_at = excluded.expires_at
   WHERE tool_usage.expires_at <= ?2`;
 
@@ -252,11 +276,11 @@ const HOLD_CREDITS_SQL = `INSERT INTO tool_usage (bucket, count, expires_at)
     <= ?9 * MAX(0, MAX(0, ?10 + COALESCE((SELECT allowance_adjust FROM usage_periods WHERE user_id = ?1 AND period_start = ?3), 0))
                    - COALESCE((SELECT used FROM usage_periods WHERE user_id = ?1 AND period_start = ?3), 0))
      + COALESCE((SELECT SUM(remaining) FROM topups WHERE ${USABLE_TOPUP}), 0)`;
-// Allowance batch: ?1 user, ?2 period start, ?3 plan monthly images, ?4 the hold's bucket.
+// Allowance batch: ?1 user, ?2 period start, ?3 plan monthly images, ?4 the hold's bucket, ?5 cache key, ?6 claim time.
 const RELEASE_HOLD_ALLOWANCE_SQL = `DELETE FROM tool_usage
-  WHERE bucket = ?4 AND EXISTS (SELECT 1 FROM usage_periods WHERE user_id = ?1 AND period_start = ?2 AND used < MAX(0, ?3 + allowance_adjust))`;
-// Top-up batch: ?1 user, ?2 now, ?3 the hold's bucket.
-const RELEASE_HOLD_TOPUP_SQL = `DELETE FROM tool_usage WHERE bucket = ?3 AND EXISTS (${NEXT_TOPUP})`;
+  WHERE bucket = ?4 AND EXISTS (SELECT 1 FROM usage_periods WHERE ${ALLOWANCE_LEFT}) AND ${OUR_LEDGER_ROW('plan', '?5', '?6')}`;
+// Top-up batch: ?1 user, ?2 now (the claim time), ?3 the hold's bucket, ?4 cache key.
+const RELEASE_HOLD_TOPUP_SQL = `DELETE FROM tool_usage WHERE bucket = ?3 AND EXISTS (${NEXT_TOPUP}) AND ${OUR_LEDGER_ROW('topup', '?4', '?2')}`;
 
 /*
  * PDFs: a block of ?4 images. In each batch the statements that label the ledger row and count
@@ -505,7 +529,8 @@ type LedgerEntry = Pick<RenderCharge, 'cacheKey' | 'siteId' | 'template' | 'byte
   format: RenderRow['format'];
 };
 
-async function claimLedgerRow(db: D1Database, userId: string, period: Period, render: LedgerEntry, now: number): Promise<boolean> {
+/** Claims the ledger row 'pending' (CLAIM_LEDGER_SQL); `takeOverPendingBefore` null takes over no pending row. */
+async function claimLedgerRow(db: D1Database, userId: string, period: Period, render: LedgerEntry, now: number, takeOverPendingBefore: number | null): Promise<boolean> {
   const claimed = await first<{ cache_key: string }>(
     db,
     CLAIM_LEDGER_SQL,
@@ -522,32 +547,37 @@ async function claimLedgerRow(db: D1Database, userId: string, period: Period, re
     period.start,
     now,
     now + render.ttlMs,
+    takeOverPendingBefore,
   );
   return claimed !== null;
 }
 
+/** `now` is the claim time: the claimed row's created_at. */
 async function takeFromAllowance(
   db: D1Database,
   userId: string,
   period: Period,
   limit: number,
+  cacheKey: string,
   now: number,
   record: RenderCharge['chargeRecord'],
   hold: RenderCharge['releaseHold'],
 ): Promise<{ taken: AllowanceRow | null; counters: Counters }> {
-  const recording = record ? [db.prepare(CHARGE_RECORD_ALLOWANCE_SQL).bind(userId, period.start, limit, record.bucket, now + record.ttlMs, now)] : [];
-  const releasing = hold ? [db.prepare(RELEASE_HOLD_ALLOWANCE_SQL).bind(userId, period.start, limit, hold)] : [];
-  const take = 1 + recording.length + releasing.length;
+  const recording = record ? [db.prepare(CHARGE_RECORD_ALLOWANCE_SQL).bind(userId, period.start, limit, record.bucket, now + record.ttlMs, now, cacheKey)] : [];
+  const releasing = hold ? [db.prepare(RELEASE_HOLD_ALLOWANCE_SQL).bind(userId, period.start, limit, hold, cacheKey, now)] : [];
+  const take = 2 + recording.length + releasing.length;
   const results = await db.batch([
     db.prepare(OPEN_PERIOD_SQL).bind(userId, period.start, period.end),
+    db.prepare(LABEL_LEDGER_PLAN_SQL).bind(userId, period.start, limit, cacheKey, now),
     ...recording,
     ...releasing,
-    db.prepare(TAKE_FROM_ALLOWANCE_SQL).bind(userId, period.start, limit),
+    db.prepare(TAKE_FROM_ALLOWANCE_SQL).bind(userId, period.start, limit, cacheKey, now),
     countersStatement(db, userId, period, now),
   ]);
   return { taken: rowsOf<AllowanceRow>(results, take)[0] ?? null, counters: countersFrom(results, take + 1) };
 }
 
+/** `now` is the claim time: the claimed row's created_at. */
 async function takeFromTopup(
   db: D1Database,
   userId: string,
@@ -557,15 +587,15 @@ async function takeFromTopup(
   record: RenderCharge['chargeRecord'],
   hold: RenderCharge['releaseHold'],
 ): Promise<{ taken: boolean; counters: Counters }> {
-  const recording = record ? [db.prepare(CHARGE_RECORD_TOPUP_SQL).bind(userId, now, record.bucket, now + record.ttlMs)] : [];
-  const releasing = hold ? [db.prepare(RELEASE_HOLD_TOPUP_SQL).bind(userId, now, hold)] : [];
+  const recording = record ? [db.prepare(CHARGE_RECORD_TOPUP_SQL).bind(userId, now, record.bucket, now + record.ttlMs, cacheKey)] : [];
+  const releasing = hold ? [db.prepare(RELEASE_HOLD_TOPUP_SQL).bind(userId, now, hold, cacheKey)] : [];
   const take = 2 + recording.length + releasing.length;
   const results = await db.batch([
     db.prepare(LABEL_LEDGER_TOPUP_SQL).bind(userId, now, cacheKey),
-    db.prepare(COUNT_TOPUP_USE_SQL).bind(userId, now, period.start),
+    db.prepare(COUNT_TOPUP_USE_SQL).bind(userId, now, cacheKey, period.start),
     ...recording,
     ...releasing,
-    db.prepare(TAKE_FROM_TOPUP_SQL).bind(userId, now),
+    db.prepare(TAKE_FROM_TOPUP_SQL).bind(userId, now, cacheKey),
     countersStatement(db, userId, period, now),
   ]);
   return { taken: results[take]?.meta.changes === 1, counters: countersFrom(results, take + 1) };
@@ -579,29 +609,36 @@ async function claimFlag(db: D1Database, sql: string, userId: string, period: Pe
 /**
  * Charges one image for a render that has just succeeded.
  *
- *   charged         one image was taken from the allowance or a top-up (and render.chargeRecord,
- *                   when given, was written and render.releaseHold deleted in the same batch)
- *   duplicate       an unexpired ledger row already covers this cache key: no charge, no record
+ *   charged         one image was taken from the allowance or a top-up and the ledger row labelled
+ *                   'plan' or 'topup' (and render.chargeRecord, when given, was written and
+ *                   render.releaseHold deleted in the same batch)
+ *   duplicate       an unexpired ledger row already covers this cache key (paid, or another
+ *                   request's 'pending' claim), or another request took this claim over before
+ *                   its take (options.takeOverPendingBefore): no charge, no record
  *   quota_exceeded  nothing left; the ledger row was released again, no record
  *
  * If D1 fails after the ledger row is claimed the error propagates and the row
- * is intentionally left in place: we cannot know whether the charge committed,
- * and removing the row could charge the customer twice for one image.
+ * is intentionally left in place, 'pending': we cannot know whether the charge
+ * committed, and removing the row could charge the customer twice for one image.
+ *
+ * options.takeOverPendingBefore (AI images with a fixed id, src/ai/service.ts): a 'pending' row
+ * claimed before this time belongs to a charge that stopped before its take, and is taken over.
+ * Without it (every other image) a pending row is a duplicate until it expires, as before.
  */
 export async function chargeRender(
   db: D1Database,
   user: QuotaUser,
   render: RenderCharge,
   now: number,
-  options: { fromAllowance?: boolean } = {},
+  options: { fromAllowance?: boolean; takeOverPendingBefore?: number } = {},
 ): Promise<ChargeResult> {
   const planId = await planInForce(db, user, now);
   const period = currentPeriod(user, now);
-  if (!(await claimLedgerRow(db, user.id, period, render, now))) return { status: 'duplicate' };
+  if (!(await claimLedgerRow(db, user.id, period, render, now, options.takeOverPendingBefore ?? null))) return { status: 'duplicate' };
 
   // fromAllowance false (AI images on the Free plan, src/ai/service.ts): only a top-up may pay.
   if (options.fromAllowance !== false) {
-    const allowance = await takeFromAllowance(db, user.id, period, PLANS[planId].monthlyImages, now, render.chargeRecord, render.releaseHold);
+    const allowance = await takeFromAllowance(db, user.id, period, PLANS[planId].monthlyImages, render.cacheKey, now, render.chargeRecord, render.releaseHold);
     if (allowance.taken) {
       const { used, allowance: limit, notified_90: notified90, notified_100: notified100 } = allowance.taken;
       const crossed90 = notified90 < limit && used * 10 >= limit * 9 && (await claimFlag(db, CLAIM_NOTIFIED_90_SQL, user.id, period, limit));
@@ -617,7 +654,9 @@ export async function chargeRender(
   const usage = summarize(planId, period, topup.counters);
   if (topup.taken) return { status: 'charged', chargedTo: 'topup', usage, crossed90: false, crossed100: false };
 
-  await run(db, RELEASE_LEDGER_SQL, render.cacheKey, user.id, now);
+  // Nothing taken. The row is still this claim's (released: nothing was left), or another request
+  // took it over (only with takeOverPendingBefore) and is charging the image itself.
+  if ((await run(db, RELEASE_LEDGER_SQL, render.cacheKey, user.id, now)) === 0) return { status: 'duplicate' };
   return { status: 'quota_exceeded', usage };
 }
 

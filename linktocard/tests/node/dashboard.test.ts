@@ -223,6 +223,16 @@ describe('formatting', () => {
     expect(counted).not.toBe('Top-up');
     expect(counted).toBe('Not counted (paid before)');
   });
+
+  it('never says a pending ledger row (a charge stopped between its claim and its take) counted against the plan (review round 3, MONEY-R3-5)', () => {
+    // chargeRender (src/lib/quota.ts) claims the row 'pending' and labels it 'plan' or 'topup' only in the batch that
+    // takes the image; GET /api/renders answers charged_to 'pending' for a charge that stopped in between.
+    const stopped: Render = { template: 'blog', source: 'api', width: 1200, height: 630, format: 'png', bytes: 30000, charged_to: 'pending' };
+    const counted = helpers.renderSummary(stopped, { blog: 'Blog post' }).counted;
+    expect(counted).not.toBe('Plan');
+    expect(counted).not.toBe('Top-up');
+    expect(counted).toBe('Not counted');
+  });
 });
 
 describe('usage and billing', () => {

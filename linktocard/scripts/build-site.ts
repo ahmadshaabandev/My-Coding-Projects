@@ -92,7 +92,7 @@ import { PDF_TEMPLATES, type PdfStarterTemplate } from '../src/pdf/templates';
 import { STARTER_TEMPLATES as RENDER_TEMPLATES } from '../src/render/templates';
 import { aiPartials, aiSiteTokens } from './ai-site-tokens';
 import { chartsSiteTokens } from './charts-site-tokens';
-import { deploy3Headline, deploy3Problems, tomlStringAssignment, tomlTableName } from './deploy3-guard';
+import { deploy3Headline, deploy3Problems, tomlStringAssignment, tomlTableName, wranglerConfigFileProblems } from './deploy3-guard';
 import { emailSiteTokens } from './email-site-tokens';
 import { previewsSiteTokens } from './previews-site-tokens';
 import { toolPartials } from './tools-site';
@@ -1611,7 +1611,9 @@ export function findPlaceholders(site: RenderedSite): Placeholder[] {
  * The `NAME = "value"` (or `NAME = 'value'`) lines of one table of wrangler.toml, by its header without
  * brackets: "vars" (local development and the tests), "env.staging.vars" or "env.production.vars". Only one-line
  * string values are read (tomlStringAssignment of scripts/deploy3-guard.ts); comment lines and other keys are
- * skipped. The variables the deploy 3 checks need are refused in any other form (unreadVarProblems there).
+ * skipped. The variables the deploy 3 checks need are refused in any other form (unreadVarProblems there), and
+ * wherever wrangler itself reads another value of them for production (wranglerVarProblems there), so for those
+ * variables this line reader and `wrangler deploy --env production` agree whenever check:golive passes.
  * Throws when the table is missing.
  */
 export function wranglerVars(toml: string, table: string): Record<string, string> {
@@ -1686,8 +1688,11 @@ export function goLiveBillingProblems(toml: string, scripts: Readonly<Record<str
  * deploy:production builds the site feature "ai" with the switch off, it still publishes deploy 3's site (the AI
  * pages, indexed, and the AI legal text), so DEPLOY3_MIGRATION is needed for that too.
  * The test is deploy3Problems of scripts/deploy3-guard.ts, which deploy:production runs before `--check-golive`:
- * checking it here as well means `npm run check:golive` never passes a deploy that the guard would refuse.
- * Once deploy 3 is live, the commit that records it takes both checks out.
+ * checking it here as well means `npm run check:golive` never passes a deploy that the guard would refuse. It
+ * reads AI_ENABLED and TURNSTILE_SITE_KEY as wrangler does too (wranglerVarProblems), so goLiveTurnstileProblems,
+ * which reads the line form, never passes a key that wrangler would read otherwise.
+ * Once deploy 3 is live, the commit that records it takes both checks out, but keeps unreadVarProblems, wranglerVarProblems
+ * and wranglerConfigFileProblems in check:golive as checks of their own (GO-LIVE.md section 12).
  */
 export function goLiveDeploy3Problems(toml: string, env: Readonly<Record<string, string | undefined>>, scripts: Readonly<Record<string, string>>): string[] {
   return deploy3Problems(toml, env, scripts);
@@ -1734,10 +1739,11 @@ function checkGoLive(): number {
   const placeholders = findPlaceholders(renderSite());
   const scripts = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {};
   const toml = readFileSync(join(ROOT, 'wrangler.toml'), 'utf8');
+  const configFile = wranglerConfigFileProblems(ROOT);
   const billing = goLiveBillingProblems(toml, scripts);
   const deploy3 = goLiveDeploy3Problems(toml, process.env, scripts);
   const turnstile = goLiveTurnstileProblems(toml);
-  if (placeholders.length === 0 && billing.length === 0 && deploy3.length === 0 && turnstile.length === 0) {
+  if (configFile.length === 0 && placeholders.length === 0 && billing.length === 0 && deploy3.length === 0 && turnstile.length === 0) {
     console.log('Go-live check passed: no placeholders remain on the site.');
     return 0;
   }
@@ -1747,6 +1753,10 @@ function checkGoLive(): number {
       console.error(`  ${value}  (shown on ${pages.length} page(s)${pages.length ? `: ${pages.slice(0, 4).join(', ')}${pages.length > 4 ? ', ...' : ''}` : ''})`);
     }
     console.error('Set the real values in site/site.config.json (or SITE_LEGAL_NAME / SITE_LEGAL_ADDRESS) and rebuild.');
+  }
+  if (configFile.length > 0) {
+    console.error('Go-live check FAILED: wrangler deploy would not read wrangler.toml, the file this check reads.');
+    for (const problem of configFile) console.error(`  ${problem}`);
   }
   if (billing.length > 0) {
     console.error(`Go-live check FAILED: the production billing provider and the site disagree (${billing.length} problem(s)).`);

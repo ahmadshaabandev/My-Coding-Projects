@@ -24,13 +24,18 @@
  *   - views that come while the cover is being made (crawlers often fetch an og:image several times
  *     at once) call no model while that request works: they wait for it, as long as it may run
  *     (CLAIM_WAIT_MS of src/ai/service.ts, from AI: 130 seconds now), and get its cover at no charge.
- *     When it ended without a cover, one of them makes the cover (it claims the id first, so still
- *     one model call at a time) and the others wait for that one; a refusal is answered from memory
- *     (below) without a model call. A view still waiting after that answers 402 if the account cannot
- *     pay, else 503 ai_busy with Retry-After, and a later view tries again
+ *     When it ended without a cover, a refusal is answered from memory (below) without a model call;
+ *     otherwise a waiting view does not make the cover itself (its waitUntil time is mostly used up by
+ *     then, so a model call it started could be cut off unpaid): it answers 402 if the account cannot
+ *     pay, else 503 ai_busy (cover_in_progress) with Retry-After, as does a view still waiting after
+ *     CLAIM_WAIT_MS. The next view claims the id and makes the cover (one model call at a time)
  *   - the paid work runs in waitUntil: a crawler that gives up before the cover is made does not stop
  *     it (Cloudflare allows it about 30 seconds more), so the cover is stored and charged, and the next
- *     view is served it
+ *     view is served it. When the Worker is stopped all the same: a cover it stored but did not charge
+ *     is charged by the next view, which also deletes the stopped request's credit hold in the same
+ *     batch (its bucket is in the cover's meta); a charge it had only claimed ('pending' ledger row) is
+ *     waited for (503 cover_in_progress) until it is older than AI.creditHoldMs, then taken over and
+ *     charged; with no cover stored, its claim and hold lapse (AI.creditHoldMs, AI.modelCreditHoldMs)
  *   - the charge record (src/lib/quota.ts chargeRecordBucket) is keyed WITHOUT the mark and written
  *     in the transaction that takes the credit; when the mark changes (Free to a paid plan, or back),
  *     the cover is made again in the new mark without a new charge for AI.signedCover.chargeMemoryDays
@@ -249,6 +254,8 @@ export async function serveSignedCover(env: Env, background: Background, request
       refusalBucket,
     },
     now,
+    // A view never takes over a claim after its wait: its waitUntil time is mostly used up by then.
+    { takeOver: false },
   );
   return serve(env, request, made.row, made.stored ? 'hit' : 'miss', made.creditsTaken, now);
 }

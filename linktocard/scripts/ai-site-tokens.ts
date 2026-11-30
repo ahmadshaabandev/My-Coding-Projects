@@ -8,10 +8,11 @@
  * scripts/build-site.ts merges them into its own tokens, like the other *-site-tokens.ts files.
  */
 import { PLANS, PLAN_ORDER, formatCount } from '../src/billing/plans';
-import { AI, AI_MOTIFS, AI_STYLES } from '../src/config';
+import { AI, AI_MOTIFS, AI_STYLES, BATCH } from '../src/config';
 
 const KB = 1024;
 const HOUR_MS = 3_600_000;
+const MINUTE_MS = 60_000;
 
 const escapeHtml = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -28,6 +29,12 @@ function wholeHours(ms: number, name: string): number {
   const hours = ms / HOUR_MS;
   if (!Number.isInteger(hours) || hours < 1) throw new Error(`AI.${name} must be whole hours for the site, got ${ms} ms`);
   return hours;
+}
+
+function wholeMinutes(ms: number, name: string): number {
+  const minutes = ms / MINUTE_MS;
+  if (!Number.isInteger(minutes) || minutes < 1) throw new Error(`${name} must be whole minutes for the site, got ${ms} ms`);
+  return minutes;
 }
 
 function wholeKb(bytes: number, name: string): number {
@@ -108,6 +115,16 @@ export function aiSiteTokens(): Record<string, string> {
     'ai.abuseRetentionDays': String(AI.abuse.retentionDays),
     // How long the charge of a signed cover URL is remembered (the privacy policy, section 5).
     'ai.signedCoverChargeDays': String(AI.signedCover.chargeMemoryDays),
+    // The longest a paid AI request can take (AI.modelRequestMs: every drawing and check at AI.timeoutMs, finishing),
+    // rounded up to whole minutes: how long a client should wait for the answer (/docs/ai-images, Covers and QR codes).
+    'ai.requestMaxText': plural(Math.ceil(AI.modelRequestMs / MINUTE_MS), 'minute'),
+    // The longest a credit hold lasts, counted from its request's start (src/ai/service.ts holdAiCredit): a request
+    // that stopped before it finished holds the credit until then at the latest (503 credits_held, details.held_until).
+    'ai.creditHoldText': plural(wholeMinutes(Math.max(AI.modelCreditHoldMs, AI.creditHoldMs), 'AI.modelCreditHoldMs and AI.creditHoldMs'), 'minute'),
+    // A bulk item that keeps getting credits_held waits this long after it was first sent again, then its job pauses
+    // (src/ai/batches.ts waitForHeldCredits, AI.bulkHeldCreditsWaitMs); each retry comes at least BATCH.retryDelaySeconds later.
+    'ai.bulkHeldWaitText': plural(wholeMinutes(AI.bulkHeldCreditsWaitMs, 'AI.bulkHeldCreditsWaitMs'), 'minute'),
+    'ai.batchRetrySeconds': String(BATCH.retryDelaySeconds),
     // Unformatted, for the maxlength="..." and data-max-* attributes the page script reads.
     'ai.raw.maxPaletteColors': String(AI.maxPaletteColours),
     'ai.raw.maxTitleChars': String(AI.maxChars.title),

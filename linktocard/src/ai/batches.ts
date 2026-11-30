@@ -13,16 +13,19 @@
  *   pause     an item that finds no credit (402 quota_exceeded / ai_credits_required) goes back to
  *             queued uncharged and the job becomes 'paused_no_credits'; messages of a paused job are
  *             acked without work. resumeAiBatch queues every unfinished item again. An item whose
- *             credits are only held by the account's other AI images being made (503 ai_busy, reason
- *             credits_held: they may still fail and give them back) does not pause the job: it waits
+ *             credits are only held by the account's other AI images (503 ai_busy, reason
+ *             credits_held: they may still fail and give them back) does not pause the job and never
+ *             fails: it waits (waitForHeldCredits below), and only an item still waiting after
+ *             HELD_CREDITS_WAIT_MS pauses the job (paused_reason credits_held), resumable
  *   retry     only our side or the model failing (ai_unavailable, ai_timeout, internal errors) is
  *             retried, by the queue settings of bulk documents (BATCH: maxRowAttempts, the growing
  *             delay, never on a message's last delivery); the daily budget or the account's daily cap
  *             (ai_busy, rate_limited) waits for its Retry-After without using up an attempt, and so do
  *             an item whose credits are held (above) and an item whose cover another delivery is
  *             still making (ai_busy, reason cover_in_progress: makePresetCover never makes one cover
- *             id twice at once). A refused or unclean image fails the item at once. A failed item is
- *             never charged
+ *             id twice at once). On a message's last delivery an item whose credits are held is sent
+ *             again as a new message instead (its delivery count starts again). A refused or unclean
+ *             image fails the item at once. A failed item is never charged
  *   finish    done | partial | failed once no item is queued or running; the owner gets one email
  *   download  the finished covers as one ZIP (src/lib/zip.ts), read from R2 one at a time
  *
@@ -437,6 +440,12 @@ export async function batchCountsOf(db: D1Database, batchId: string): Promise<It
 }
 
 const PAUSED_MESSAGE = 'Paused: the account has no credits left for AI images. Add credits (a top-up, or a Starter or Pro plan), then resume the job. Covers already made are kept.';
+/** paused_reason credits_held (waitForHeldCredits): the credits are there, held by the account's other AI images. */
+const PAUSED_FOR_HELD_CREDITS_MESSAGE = `Paused: the account's remaining credits stayed held by its other AI images for longer than this job waits for them. Nothing was charged for the covers not made yet, and covers already made are kept. Resume the job: held credits are free again at the latest ${AI.modelCreditHoldMs / 60_000} minutes after the request that holds them started.`;
+
+function pausedMessage(reason: string | null): string {
+  return reason === HELD_CREDITS ? PAUSED_FOR_HELD_CREDITS_MESSAGE : PAUSED_MESSAGE;
+}
 
 /** The JSON of a job; `prefix` is the surface that answered (/api/ai/batches or /v1/ai/batches). */
 export function aiBatchJson(env: Pick<Env, 'APP_URL'>, prefix: string, batch: AiBatchRow, counts: ItemCounts, items: AiBatchItemRow[] | null): Record<string, unknown> {
@@ -447,7 +456,7 @@ export function aiBatchJson(env: Pick<Env, 'APP_URL'>, prefix: string, batch: Ai
   return {
     id: batch.id,
     status: batch.status,
-    paused: batch.status === 'paused_no_credits' ? { reason: batch.paused_reason, message: PAUSED_MESSAGE, resume_url: `${base}/resume` } : null,
+    paused: batch.status === 'paused_no_credits' ? { reason: batch.paused_reason, message: pausedMessage(batch.paused_reason), resume_url: `${base}/resume` } : null,
     preset_id: batch.preset_id,
     preset: { name: preset.name, style: preset.style, palette: preset.palette, motif: preset.motif, layout: preset.layout, size, width: dimensions.width, height: dimensions.height, logo: preset.logo_id !== null },
     site_name: preset.site_name,
@@ -677,10 +686,10 @@ function releaseItem(db: D1Database, key: ItemKey, error: ItemError, uncount: bo
   );
 }
 
-/** The item waits uncharged and the job pauses until the owner resumes it. */
-function pauseForCredits(db: D1Database, key: ItemKey, error: ItemError, now: number): Promise<boolean> {
+/** The item waits uncharged and the job pauses until the owner resumes it; `reason` is its paused_reason (the error code, or HELD_CREDITS). */
+function pauseForCredits(db: D1Database, key: ItemKey, error: ItemError, now: number, reason: string = error.code): Promise<boolean> {
   return releaseItem(db, key, error, true, now, [
-    db.prepare("UPDATE ai_batches SET status = 'paused_no_credits', paused_reason = ?2 WHERE id = ?1 AND status IN ('queued', 'running')").bind(key.batchId, error.code),
+    db.prepare("UPDATE ai_batches SET status = 'paused_no_credits', paused_reason = ?2 WHERE id = ?1 AND status IN ('queued', 'running')").bind(key.batchId, reason),
   ]);
 }
 
@@ -737,6 +746,44 @@ export function isAiBatchMessage(body: unknown): body is AiBatchQueueMessage {
   return kind === 'ai-cover' && isAiBatchId(batchId) && Number.isSafeInteger(item) && item! >= 0;
 }
 
+/**
+ * An 'ai-cover' message that the consumer sent again itself, for an item whose credits are held by
+ * the account's other AI images (waitForHeldCredits). ai_batch_items has no column to count these
+ * waits in (each one has a meaning the job's JSON and counters read, and 0009_ai.sql is fixed), so
+ * the message carries them.
+ */
+export interface AiHeldCreditsMessage extends AiBatchQueueMessage {
+  /** How many times the item was sent again for held credits. */
+  heldResends: number;
+  /** When it was first sent again for them (epoch ms): the waits end HELD_CREDITS_WAIT_MS after this. */
+  heldSince: number;
+}
+
+/** paused_reason of a job that waited too long for credits held by the account's other AI images. */
+const HELD_CREDITS = 'credits_held';
+/** How long, after it was first sent again, an item waits for held credits before its job pauses (AI.bulkHeldCreditsWaitMs). */
+export const HELD_CREDITS_WAIT_MS = AI.bulkHeldCreditsWaitMs;
+
+/** The waits a message carries (AiHeldCreditsMessage); none for a message the job's own enqueue sent. */
+function heldWaitsOf(message: AiBatchQueueMessage): { resends: number; since: number | null } {
+  const { heldResends, heldSince } = message as Partial<AiHeldCreditsMessage>;
+  return {
+    resends: Number.isSafeInteger(heldResends) && heldResends! > 0 ? heldResends! : 0,
+    since: Number.isSafeInteger(heldSince) && heldSince! > 0 ? heldSince! : null,
+  };
+}
+
+function isCreditsHeld(thrown: unknown): thrown is ApiError {
+  return isApiError(thrown) && thrown.code === 'ai_busy' && thrown.details?.reason === HELD_CREDITS;
+}
+
+/** details.held_until of a credits_held answer (src/ai/service.ts creditsHeldError): when the first blocking hold expires, or null. */
+function heldUntilOf(thrown: ApiError): number | null {
+  const at = thrown.details?.held_until;
+  const ms = typeof at === 'string' ? Date.parse(at) : Number.NaN;
+  return Number.isFinite(ms) ? ms : null;
+}
+
 /** The id of an item's cover: secret-keyed, so it cannot be guessed from the job id. */
 export async function batchCoverId(env: Pick<Env, 'SIGNING_MASTER_SECRET'>, batchId: string, index: number): Promise<string> {
   if (!env.SIGNING_MASTER_SECRET) throw new ApiError('not_configured', 'AI covers cannot be stored on this deployment (no signing key).');
@@ -789,9 +836,11 @@ export async function handleAiBatchMessage(message: AiBatchQueueMessage, ctx: Ai
         meta: { batch_id: batch.id, item: item.idx },
       },
       ctx.now(),
+      // The consumer's invocation has a 15-minute wall clock: an item that waited for another delivery's claim in vain makes the cover itself.
+      { takeOver: true },
     );
   } catch (thrown) {
-    return itemFailed(ctx, key, item, thrown, finished);
+    return itemFailed(ctx, message, key, item, thrown, finished);
   }
   if (!(await completeItem(env.DB, key, made.row.id, made.creditsUsed, ctx.now()))) {
     console.error(`AI batch ${batch.id} item ${item.idx}: claim ${key.attempt} was lost before the item was marked done`);
@@ -799,24 +848,67 @@ export async function handleAiBatchMessage(message: AiBatchQueueMessage, ctx: Ai
   return finished();
 }
 
-async function itemFailed(ctx: AiBatchContext, key: ItemKey, item: AiBatchItemRow, thrown: unknown, finished: () => Promise<AiBatchOutcome>): Promise<AiBatchOutcome> {
+async function itemFailed(
+  ctx: AiBatchContext,
+  message: AiBatchQueueMessage,
+  key: ItemKey,
+  item: AiBatchItemRow,
+  thrown: unknown,
+  finished: () => Promise<AiBatchOutcome>,
+): Promise<AiBatchOutcome> {
   const { env, settings } = ctx;
   const { cause, error, retryAfterSeconds } = classify(thrown);
   if (cause === 'quota') {
     await pauseForCredits(env.DB, key, error, ctx.now());
     return { kind: 'ack' };
   }
-  if (cause === 'busy' && !isLastDelivery(ctx.messageAttempts, settings)) {
+  const lastDelivery = isLastDelivery(ctx.messageAttempts, settings);
+  if (cause === 'busy' && !lastDelivery) {
     // A limit that resets at 00:00 UTC, credits held by images being made, or a cover being made:
     // wait it out without using up one of the item's attempts.
     if (await releaseItem(env.DB, key, error, true, ctx.now())) return { kind: 'retry', delaySeconds: clampDelay(Math.max(settings.retryDelaySeconds, retryAfterSeconds ?? 0)) };
   }
+  // Held credits are still there: never a reason to fail the item, also on the message's last delivery.
+  if (lastDelivery && isCreditsHeld(thrown)) return waitForHeldCredits(ctx, message, key, error, thrown);
   if (cause === 'provider') {
     const decision = retryDecision('provider', item.attempts, ctx.messageAttempts, settings, retryAfterSeconds);
     if (decision.retry && (await releaseItem(env.DB, key, error, false, ctx.now()))) return { kind: 'retry', delaySeconds: decision.delaySeconds };
   }
   await failItem(env.DB, key, error, ctx.now());
   return finished();
+}
+
+/**
+ * An item whose credits are held by the account's other AI images (503 ai_busy credits_held), on its
+ * message's last delivery, where a retry() would end the message: the item goes back to queued
+ * uncharged, without using an attempt, and is sent again as a new message (BATCH_QUEUE, its own
+ * delivery count) delayed until the first of those holds expires at the latest (details.held_until),
+ * at least BATCH.retryDelaySeconds. An item that would still be waiting HELD_CREDITS_WAIT_MS after it
+ * was first sent again, or whose message cannot be sent, pauses the job instead (paused_no_credits,
+ * paused_reason credits_held), which the owner resumes. Either way the item is not failed.
+ */
+async function waitForHeldCredits(ctx: AiBatchContext, message: AiBatchQueueMessage, key: ItemKey, error: ItemError, thrown: ApiError): Promise<AiBatchOutcome> {
+  const { env, settings } = ctx;
+  const now = ctx.now();
+  const waits = heldWaitsOf(message);
+  const since = waits.since ?? now;
+  const heldUntil = heldUntilOf(thrown);
+  const delaySeconds = clampDelay(Math.max(settings.retryDelaySeconds, heldUntil === null ? 0 : (heldUntil - now) / 1000));
+  if (now + delaySeconds * 1000 - since > HELD_CREDITS_WAIT_MS) {
+    await pauseForCredits(env.DB, key, error, now, HELD_CREDITS);
+    return { kind: 'ack' };
+  }
+  const again: AiHeldCreditsMessage = { kind: 'ai-cover', batchId: key.batchId, item: key.index, heldResends: waits.resends + 1, heldSince: since };
+  try {
+    await queueOf(env).send(again, { delaySeconds });
+  } catch (sendError) {
+    console.error(`AI batch ${key.batchId} item ${key.index}: could not be sent again to wait for held credits; the job pauses`, sendError);
+    await pauseForCredits(env.DB, key, error, now, HELD_CREDITS);
+    return { kind: 'ack' };
+  }
+  // Sent first: the new message comes at least retryDelaySeconds later, after this release.
+  await releaseItem(env.DB, key, error, true, now);
+  return { kind: 'ack' };
 }
 
 /**

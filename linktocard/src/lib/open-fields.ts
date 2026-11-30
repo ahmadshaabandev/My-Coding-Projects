@@ -493,8 +493,8 @@ export function openFieldsCapError(limit: number, now: number): ApiError {
  * EMAIL_FIELDS.chargeMemoryDays from the charge (the bucket holds the account id and the cache
  * key, a one-way hash; no text of the card). The row is written only inside the D1 batch that
  * takes the image (src/lib/quota.ts CHARGE_RECORD_*, from RenderCharge.chargeRecord), so it exists
- * if and only if the image was taken; never from a ledger row, which says 'plan' from its claim,
- * before anything is taken. Expired rows go with the daily cleanup of tool_usage,
+ * if and only if the image was taken; never from a ledger row, which says 'pending' from its claim
+ * until the batch that takes the image labels it. Expired rows go with the daily cleanup of tool_usage,
  * an account's rows with the account (src/lib/cleanup.ts). Re-renders still take one of the site's
  * unique renders of the day (reserveOpenFieldRender), so the CPU they cost stays capped.
  */

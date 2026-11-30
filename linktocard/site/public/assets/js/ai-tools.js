@@ -229,13 +229,24 @@ const ERRORS = {
 
 /**
  * details.reason of a 503 ai_busy that is not the daily limit (src/ai/service.ts): [title, fallback message].
- * credits_held: the account can pay, but its credits are held by its other AI images being made right now.
- * cover_in_progress: another request is making the same signed cover.
+ * credits_held: the account can pay, but its credits are held by its other AI image requests: usually images
+ *   being made right now, or a request that stopped before it finished, whose hold lasts until a time the answer
+ *   gives (details.held_until, shown in the visitor's own time by heldUntilText).
+ * cover_in_progress: another request is making the same cover (a signed cover URL or a batch item).
  */
 export const BUSY_REASONS = {
-  credits_held: ['Your credits are held by AI images being made right now.', 'Nothing was charged. Try again when they are finished.'],
+  credits_held: ['Your credits are held by your other AI image requests.', 'Usually these are AI images being made right now. Nothing was charged. Try again in a few seconds.'],
   cover_in_progress: ['This cover is being made by another request.', 'Nothing was charged. Try again in a few seconds.'],
 };
+
+/**
+ * The sentence a credits_held answer gets for its details.held_until (src/ai/service.ts creditsHeldError: when the
+ * first of the account's holds ends at the latest), in the visitor's own time; '' without a valid time.
+ */
+export function heldUntilText(heldUntil) {
+  const when = typeof heldUntil === 'string' ? localTime(heldUntil) : '';
+  return when ? `Held until ${when} (your time) at the latest.` : '';
+}
 
 /** details.reason of the 503 not_configured a free preview answers while the deployment has no Turnstile (src/ai/limits.ts). */
 export const FREE_PREVIEWS_OFF_REASON = 'turnstile_not_configured';
@@ -275,11 +286,16 @@ export function describeAiError(status, body, { retryAfter = null } = {}) {
     problem.message = (reason && URL_REASONS[reason]) || server || known[1];
   }
   if (code === 'upload_refused' && typeof details.reason === 'string') problem.reason = details.reason;
-  // Not the daily limit: credits held by images being made, or a cover another request is making.
+  // Not the daily limit: credits held by other AI image requests, or a cover another request is making.
   if (code === 'ai_busy' && typeof details.reason === 'string' && BUSY_REASONS[details.reason]) {
     problem.reason = details.reason;
     problem.title = BUSY_REASONS[details.reason][0];
     problem.message = server ?? BUSY_REASONS[details.reason][1];
+    const held = details.reason === 'credits_held' ? heldUntilText(details.held_until) : '';
+    if (held) {
+      problem.heldUntil = details.held_until;
+      problem.message = `${problem.message} ${held}`;
+    }
   }
   if (code === 'turnstile_failed') problem.siteKey = typeof details.site_key === 'string' ? details.site_key : null;
   // The tools are on, but this deployment cannot check people yet, so it makes no free preview (src/ai/limits.ts).
