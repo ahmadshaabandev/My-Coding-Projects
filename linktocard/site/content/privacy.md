@@ -187,7 +187,7 @@ We may also disclose data if the law requires it, or if it is needed to protect 
 - **Sessions:** 30 days, or until you sign out.
 - **Logs and security data,** including IP addresses: kept only for a short time, as needed for rate limiting, troubleshooting and security.
 <!-- feature:whop -->
-- **Our alerts about Whop payments and memberships:** deleted from our support mailbox once the matter is handled or the account it names is deleted, and at the latest 90 days after the alert was sent.
+- **Our alerts about Whop payments and memberships:** deleted from our support mailbox once the matter is handled or an account it names is deleted, and at the latest 90 days after the alert was sent.
 <!-- /feature:whop -->
 - **Billing records:** <!-- feature:no-whop -->Paddle<!-- /feature:no-whop --><!-- feature:whop -->Whop<!-- /feature:whop --> keeps purchase records for as long as its own obligations and the law require. We keep the billing status linked to your account while the account exists, and afterwards only where the law requires it.
 

@@ -640,7 +640,7 @@ able to switch back. Staging only until Ahmad says "Whop approved, go live"
   of the text. No migration, binding or dependency. The privacy policy says so in Resend's row (site
   feature `whop` only), in the sentence Ahmad approved on 2026-11-30; change the email's fields only
   together with that sentence. Its section 5 says how long our Whop alerts (these and the
-  pending-cancel alarm) stay in the support mailbox: deleted once the matter is handled or the
+  pending-cancel alarm) stay in the support mailbox: deleted once the matter is handled or an
   account it names is deleted, and at the latest 90 days after the alert was sent. Nothing in the
   code deletes mail: GO-LIVE.md section 7 has the weekly step that keeps that true.
 - **Legal wording** (site feature `whop`): Whop processes the payments and is merchant of record only
@@ -1024,6 +1024,11 @@ it if it is wrong.
   facts on the one-app preview pages beyond the sources their code comments cite.
 
 ## Changelog
+
+- **2026-11-30: "an account it names", not "the account it names"** (Ahmad's words: "Yes, change
+  'the account it names' to 'an account it names'"), in privacy policy section 5's item on our Whop
+  alerts: a pending-cancel alarm can name several accounts, and each one's deletion removes the alarm.
+  Same in GO-LIVE.md sections 7 and 8 and the README. `updated.whop` stays 2026-11-30.
 
 - **2026-11-30: privacy policy section 5 says how long our Whop alerts are kept** (Ahmad's words:
   "Approved retention sentence with the wider label; add the section 7 step"). One item inside the

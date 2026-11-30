@@ -330,7 +330,7 @@ Left to do, in order:
       Delete each alert once its matter is handled, every alert that names a deleted account,
       and every alert older than 80 days, together with any reply or forward that quotes one;
       then empty the mailbox's Trash. Privacy policy section 5 promises it: "deleted from our
-      support mailbox once the matter is handled or the account it names is deleted, and at the
+      support mailbox once the matter is handled or an account it names is deleted, and at the
       latest 90 days after the alert was sent". Nothing in the code deletes mail, so this step is
       what keeps that sentence true; a week's slack under 80 days stays within the 90.
 - [ ] Changing a price id later orphans existing subscribers on the old price. Add a new
@@ -364,7 +364,7 @@ npx wrangler d1 execute DB --env production --remote --command "UPDATE users SET
       age out (`PDF.browserUsageRetentionDays`). An account
       with more than 6,000 stored images takes one more day per 6,000.
 - [ ] With Whop, delete any alert in the support mailbox that names the account's id, the
-      pending-cancel alarm included (privacy policy section 5: an alert is deleted when the
+      pending-cancel alarm included (privacy policy section 5: an alert is deleted when an
       account it names is deleted; section 7 has the weekly sweep).
       The end of its membership (canceled or expired), when Whop reports it later, sends no alert:
       no account holds it any more.

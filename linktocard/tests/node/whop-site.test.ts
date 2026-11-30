@@ -106,7 +106,7 @@ const WHOP_ALERT_SENTENCE =
   "If a Whop payment or membership cannot be applied to an account, an alert with its Whop references, the account ID if there is one, and the buyer's email address if known also passes through Resend to our support mailbox. It never contains card details.";
 /** Privacy section 5 (Whop text, approved by Ahmad on 2026-11-30): how long those alerts, and the pending-cancel alarm, stay in the support mailbox (GO-LIVE.md section 7). */
 const WHOP_ALERT_RETENTION =
-  'Our alerts about Whop payments and memberships: deleted from our support mailbox once the matter is handled or the account it names is deleted, and at the latest 90 days after the alert was sent.';
+  'Our alerts about Whop payments and memberships: deleted from our support mailbox once the matter is handled or an account it names is deleted, and at the latest 90 days after the alert was sent.';
 
 /** What Whop is not (spec §0 F11): none of it may be said of Whop anywhere. */
 const UNTRUE_OF_WHOP: readonly RegExp[] = [
