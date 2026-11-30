@@ -25,6 +25,13 @@ import { all, isMissingTableError, run } from '../db/client';
 import type { Env } from '../types';
 import { emailChargeRange } from './open-fields';
 
+/**
+ * The bindings the cleanup reads: DB and BUCKET, and in the Worker (src/index.ts scheduled) all of Env. The signing
+ * key derives bulk cover ids, and the others send the "finished" email of a bulk cover job the sweep finished
+ * (src/ai/batches.ts failStaleAiItems: no key, no stored cover; no APP_URL, no email).
+ */
+type CleanupEnv = Pick<Env, 'DB' | 'BUCKET'> & Partial<Env>;
+
 export const CLEANUP_LIMITS = {
   /** Rows touched by any single statement. */
   rowsPerStatement: 500,
@@ -306,7 +313,7 @@ async function deleteOldBrowserUsage(db: D1Database, now: number, limit: number)
   return deleted;
 }
 
-export async function runCleanup(env: Pick<Env, 'DB' | 'BUCKET'>, now: number): Promise<CleanupReport> {
+export async function runCleanup(env: CleanupEnv, now: number): Promise<CleanupReport> {
   const limit = CLEANUP_LIMITS.rowsPerStatement;
   // Sign-in tokens are kept a day, well past the hour in which they feed the per-address
   // and per-client caps. Several statements per run, until a short one shows the end.
@@ -364,17 +371,18 @@ export async function runCleanup(env: Pick<Env, 'DB' | 'BUCKET'>, now: number): 
 
 /**
  * AI images: bulk cover items whose queue message can no longer arrive (src/ai/batches.ts
- * failStaleAiItems: failed uncharged, their jobs finished), expired uploads, backgrounds and free
+ * failStaleAiItems: jobs idle for BATCH.staleAfterDays; failed uncharged, their jobs finished with the
+ * "finished" email, or done when their cover is paid), expired uploads, backgrounds and free
  * previews with their objects (bounded passes,
  * src/ai/storage.ts deleteExpiredAiAssets), and abuse log rows past AI.abuse.retentionDays.
  * A database without migration 0009 has none.
  */
-async function cleanAi(env: Pick<Env, 'DB' | 'BUCKET'>, now: number, limit: number): Promise<{ assets: number; abuseLog: number; staleItems: number }> {
+async function cleanAi(env: CleanupEnv, now: number, limit: number): Promise<{ assets: number; abuseLog: number; staleItems: number }> {
   let assets = 0;
   let abuseLog = 0;
   let staleItems = 0;
   try {
-    staleItems = await failStaleAiItems(env.DB, now - AI_BATCH_STALE_MS, now, CLEANUP_LIMITS.staleBatchesPerRun);
+    staleItems = await failStaleAiItems(env, now - AI_BATCH_STALE_MS, now, CLEANUP_LIMITS.staleBatchesPerRun);
     while (assets < CLEANUP_LIMITS.aiAssetDeletesPerRun) {
       const step = Math.min(limit, CLEANUP_LIMITS.aiAssetDeletesPerRun - assets);
       const deleted = await deleteExpiredAiAssets(env, now, step);

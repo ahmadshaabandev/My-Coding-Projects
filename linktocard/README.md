@@ -57,15 +57,17 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30, held un
   answer 503 `credits_held` with the time it is held until, and a bulk item waits for it instead of failing. Since the
   fourth review, an AI cover or QR code is served from `/i/ai/` and listed in the dashboard only once it is charged (the
   batch that takes its credit marks it), and a bulk item whose earlier delivery stored its cover but could not charge it
-  is charged by the next delivery, once, with no model call. Production's D1 has `0001`-`0008`; `0009_ai.sql` is not applied and is
+  is charged by the next delivery, once, with no model call. Since round 6 of the fixes, a bulk item whose cover was
+  charged is never failed or cancelled: it ends done and counted in its job's `credits_used`, whatever happens to the
+  job (a pause, a resume, a cancel, new AI images paused, an account being deleted, the daily sweep). Production's D1 has `0001`-`0008`; `0009_ai.sql` is not applied and is
   applied once, right before the deploy (it only creates the six AI tables and their indexes; the running deploy-2
   Worker draws no image with them, but its "Report this QR code" route starts accepting reports, so the deploy follows
   at once). `npm run deploy:production` refuses deploy 3 (its guard, then `check:golive`, both reading `wrangler.toml`
   line by line and as wrangler itself does) until the shell carries
   Ahmad's two confirmations and the migration (`DEPLOY3_OWNER_CONFIRMED`, `DEPLOY3_MIGRATION`); any other production
   deploy before it is built from deploy 2's state (`6779ffa`). The runbook, command by command, with the live checks
-  and the way back, is GO-LIVE.md section 12. Checked locally after the fourth review's fixes: typecheck, `npm test`
-  (Workers 2998 passed, 1 skipped; Node 998 passed), smoke (114 checks), and `check:golive`, which refuses without the
+  and the way back, is GO-LIVE.md section 12. Checked locally after round 6 of the review fixes: typecheck, `npm test`
+  (Workers 3033 passed, 1 skipped; Node 1009 passed), smoke (114 checks), and `check:golive`, which refuses without the
   two variables and passes with them (changelog).
 
 - **Deploy 2 of the tool rollout is live in production since 2026-11-30** (Ahmad's words of 2026-11-30: "Deploy 2
@@ -1298,9 +1300,133 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-11-30: Deploy 3 review fixes, round 6: a bulk item whose cover was charged is done on every path, kept by the
+  statements that write items; the daily sweep of AI jobs goes by their last activity; a cancelled job ends; every
+  bulk job that ends on its own sends its email (prepared, not deployed).**
+  The recheck of round 5's fix for MONEY-R4R-1 reproduced the same defect on three more paths. Each time, a take batch
+  committed and its answer was lost. The item whose cover was charged was then reported failed or cancelled, with
+  "Nothing was charged" and `credits_used` 0: (A) by the kill switch, (B) in a job that paused and was then cancelled,
+  where it also stayed queued with that text while paused, and (C) for an account being deleted or suspended. Round 5's
+  "two D1 failures in a row" corner was still open as well. A census of every statement that writes AI batch items or
+  jobs at `3490947`, and of every sentence that describes them, found more of the same (one D1 failure in the write
+  that marks an item done after a good charge was enough, P1; a failed queue send at resume, P3; a try that fails in a
+  job cancelled meanwhile, P4) and a few docs claims that were not true. All are fixed here. Nothing is deployed and
+  nothing is migrated. No legal page changed (`git diff 68511c3` of `terms.md`, `privacy.md` and `refund.md` is empty),
+  and no legal wording needed a draft: the terms' "each finished cover of a batch counts when it is made" and "requests
+  that are refused or fail are not counted" are now true on every path.
+  - **The rule, where items are written** (`src/ai/batches.ts`). A bulk item whose cover is paid (`charged_to` set, or
+    its ledger row `plan` or `topup`) ends done with that charge. It is never failed or cancelled, and it is counted in
+    the job's `credits_used` and included in its ZIP. An item whose cover is not paid is never shown as charged.
+    - Every `batch()` that writes an item's status already ended with `bookkeeping()`. That function now requires the
+      items the write touched and runs `SETTLE_PAID_SQL` first. It sets each such item that is not done, and whose
+      cover is paid, to done with that cover and its credit. It charges nothing.
+    - "Paid" is `servedSql`, the same rule that serves, lists and zips AI images, so done and served cannot disagree.
+    - It runs in the same transaction as the write, so no reader sees a paid item failed, cancelled or queued.
+    - A new caller cannot skip it, because the argument is required.
+    - Which items each writer passes: `finishItem` (complete, fail, release, pause; so also the kill switch and an
+      account that is gone) passes the item. `cancelAiBatch`, `resumeAiBatch`, a failed queue send (`enqueueItems`)
+      and the daily sweep pass every item of the job.
+    - The cover ids come from `batchCoverId`. Without a signing key there are none, and no cover can be stored.
+    - Running items are settled too: a holder still at work would mark the item done with that same cover.
+    - A delivery that makes nothing settles its item as well: in a paused or cancelled job (`waiting`), for an item
+      already failed or cancelled (`finished`), and, new from the integrator, one that finds the item's claim still
+      held (`held`, `settleItem`), also on the message's last delivery.
+    - `itemFailed` still reads `paidPresetCover` before it fails an item, which also marks a cover paid only by its
+      ledger row. It is no longer what keeps the rule.
+    - `resumeAiBatch` now takes a `Background`. An item it settles gets no message, and should that finish the job,
+      the owner gets the "finished" email.
+  - **What A, B and C report now.**
+    - A, the kill switch: the item is done, charged once, and the job is done with `credits_used` 1. It is served,
+      listed and zipped with AI on and off.
+    - B, a pause and then a cancel: while paused, the paid item is done and counted, and the other item waits,
+      uncharged. After the cancel, the job is `cancelled` with `credits_used` 1 and a ZIP with that cover. With new AI
+      images paused, the resume answers 503 and the cancel keeps that cover done and in the ZIP.
+    - C, an account being deleted or suspended: the item is done and the job is done with `credits_used` 1, until the
+      daily cleanup purges the account. The purge deletes the R2 objects first, then the account's rows, and the job,
+      its items and its AI images go with them (cascade), so nothing reports anything after it.
+  - **An item left claimed with its cover paid.** The take loses its answer and the item's next write fails too
+    (round 5's corner), or the charge goes through and the one write that marks the item done fails (one D1 failure
+    is enough; the census's P1).
+    - Its next delivery settles it, also when it finds the claim still held (before, it waited for the claim to time
+      out, and on the message's last delivery it acked and left the item `running`), and also in a paused job, where
+      the delivery only acks.
+    - So do a resume, a cancel, and the daily sweep. The sweep makes such an item done instead of failing it as a lost
+      message.
+    - A paused job's item still running is now looked at by the sweep too, once the job is idle: it is queued again,
+      as a resume would do, or done when its cover is paid. Before, a paused job was never swept.
+  - **The sweep goes by a job's last activity** (the round-4 reviewer's note; verified real). `failStaleAiItems`
+    selected jobs by `created_at`. So a job paused for longer than `BATCH.staleAfterDays` and then resumed had its
+    freshly queued items failed by the next cleanup as "queue message was lost".
+    - Now a job is swept only when none of its items was written after the cutoff.
+    - A resume sets `updated_at` on the items it queues again.
+    - Each statement checks the item's own `updated_at`, so an item written after the job was read is left alone.
+    - `failStaleAiItems` takes the bindings instead of `DB` alone, and so does the cleanup (`DB` and `BUCKET`, and in
+      the Worker all of them).
+  - **A cancelled job ends** (the integrator; the census's P4, pre-existing). A try that failed on our side, waited
+    for credits or a cover, or found no credit, in a job cancelled while it ran, put its item back to queued. Every
+    later delivery of a cancelled job only acks, so the job stayed unfinished: it counted against
+    `AI.maxActiveBatchesPerAccount` (the next new job answered 409), the dashboard offers no Cancel for it, and only
+    the sweep ended it. Now `releaseItem` cancels the item, uncharged, when its job is cancelled, and the job finishes
+    in the same batch. A paid cover still makes it done.
+  - **The "finished" email for every job that ends on its own** (the integrator; the census's docs nit). A job that the
+    daily sweep finished, or that finished at its creation because none of its messages could be sent, got no email,
+    while `/docs/ai-images` said "we email you when a batch has finished". `failStaleAiItems` now sends it for each job
+    it finishes, when it has the Worker's bindings (`APP_URL`; a test that passes only `DB` and `BUCKET` sends none),
+    and `createAiBatch` takes a `Background` and sends it too. It is sent once per job (`notified_at`), as before. A
+    cancelled job gets none, and the page now says so.
+  - **Docs, each sentence pinned** (`tests/node/ai-site.test.ts`, 2 new tests).
+    - `/docs/ai-images`: cancel keeps a charged cover done, and a cover being made when you cancel is finished, charged
+      if it is made, cancelled or failed, uncharged, if not; the paid-cover rule holds when the batch is paused,
+      resumed or cancelled, or new AI images are paused; "When new AI images are paused" says a cover a try already
+      charged is done; "we email you when a batch has finished, unless you cancelled it"; the credit a failed take
+      kept stays held for its cover at most `AI.modelCreditHoldMs` after that try started (it said "until then").
+    - `openapi.yaml`: the same for `/v1/ai/batches`, a description for `.../cancel`, and one for
+      `AiBatch.credits_used`.
+    - GO-LIVE-AI.md "Fast off" and GO-LIVE.md's table of approved numbers say the same.
+    - Pins updated on purpose: two of round 5 ("that cover is done, charged once" became "ends done", because an item
+      whose writes all failed shows `running` until it is settled), and two more of round 5 ("stays held for that
+      cover until then" gained its bound).
+  - **Tests:** `tests/ai-paid-items.test.ts`, 29 tests. A, B and C are reproduced from the recheck, and each again
+    through two D1 failures. The other tests cover a resume, a resume that finishes the job, a resume whose queue send
+    fails, a claim lost during the charge (also with its completing write failing), the sweep (round 5's corner, a
+    paid ledger row without its mark, a paused job), and the sweep by activity. The integrator's 9 cover the census:
+    a held claim after one failed write (a later delivery and the last one), a held claim whose cover is not paid yet
+    (it settles nothing and waits), a try that fails in a cancelled job (unpaid: cancelled, the job ends, two new jobs
+    are accepted; paid: done), the owner deleting the listed cover of the paid item of a paused job and resuming (2
+    credits for 2 items, P5), the cancel with new AI images paused, the sweep's email, and the email of a job whose
+    messages could not be sent. For every path there is also an unpaid item, which still fails or is cancelled
+    uncharged and unserved.
+  - **Proven:** each new test fails under a scratch mutation of the code it covers, and each was restored byte for
+    byte (sha256). The fixer ran 16 code mutations: one per writer, the unpaid case, the ledger-only credit, the sweep
+    by activity, and the resume email. The settle of a failed queue send is covered by the resume's own settle, so it
+    fails only together with it. The integrator ran 9 more: no settle when the claim is held, a held claim that always
+    acks, a release that queues in a cancelled job, a release without the settle (twice, and once with the cancel's
+    settle removed too), no email from the sweep, an email from bindings without `APP_URL`, no email at creation.
+    There were 12 docs mutations (7 and 5).
+  - **Checked locally:** typecheck; `npm test`: Workers 3033 passed, 1 skipped (108 files; round 5 had 3004 in 107), Node 1009
+    passed (45 files; round 5 had 1007); smoke: 114 checks; `check:golive` exits 1 with no deploy 3 variable and
+    with `DEPLOY3_MIGRATION=0009_ai.sql` alone (one FAILED line, the hold), and 0 with both variables;
+    `npx tsx scripts/deploy3-guard.ts` exits 1 without them.
+  - **Left open:**
+    - Until it is settled, an item whose write after its charge failed shows `running` with `credits_used` 0. Its
+      next delivery settles it; when that write failed on the message's last delivery, a resume, a cancel or the sweep
+      does, at the latest after `BATCH.staleAfterDays` of inactivity.
+    - In that window the cover is listed. An owner who deletes it before the item is settled gets the item made and
+      charged again by the next delivery that claims it: a second image, each charged once. Without a failed write the
+      census's P5 is closed: the delivery that charges a cover settles its item, so a later delete leaves it done.
+    - A claim lost while its holder still runs, whose charge then commits and whose completing write also fails, on
+      the message's last delivery, would leave a cancelled or failed item with a paid cover. This is not reachable in
+      practice: one delivery's work ends long before its claim's `BATCH.claimTimeoutMinutes`.
+    - Pre-existing, not changed: a cover or QR code with a random id whose take loses its answer is charged, served and
+      listed while its request answers 500 (round 5).
+    - Drafts 16 to 19 wait for Ahmad.
+
 - **2026-11-30: Deploy 3 review fixes, round 5: a bulk cover whose charge went through is never failed as uncharged,
   a failed take keeps its credit held for the stored cover, the deploy 3 hold's tests split from the readers' (prepared,
-  not deployed).** A re-review of `3ec32a6` confirmed 1 finding (MONEY-R4R-1, pre-existing) and raised 2 nits
+  not deployed).** (Round 6 found the first claim held on `itemFailed`'s path only: the kill switch, an account that is
+  gone, a cancel, a failed queue send at resume and the daily sweep could still report a charged item uncharged, and
+  one failed write after a good charge left an item claimed. Round 6 fixes them.) A re-review of `3ec32a6` confirmed
+  1 finding (MONEY-R4R-1, pre-existing) and raised 2 nits
   (MONEY-R4R-2, OPS-R5-1); all three are fixed here. Nothing is deployed, nothing is migrated, and no legal page changed
   (`git diff 3ec32a6` of `terms.md`, `privacy.md` and `refund.md` is empty); no legal wording needed a new draft.
   - **MONEY-R4R-1, a bulk item failed while its cover was charged** (confirmed, important). When the batch that takes a
@@ -1350,7 +1476,9 @@ it if it is wrong.
       above covers bulk items only.
     - Two D1 failures in a row (the take's lost answer, then the read before failing the item) leave the item claimed;
       the message is retried, or on its last delivery the daily cleanup fails it after `BATCH.staleAfterDays` as a lost
-      message, uncharged in its words while its cover may be paid (`failStaleAiItems` does not read covers).
+      message, uncharged in its words while its cover may be paid (`failStaleAiItems` does not read covers). Round 6
+      found it wider (one failed write after a good charge was enough, and `BATCH.staleAfterDays` counted from the
+      job's creation) and fixes it.
     - Drafts 16 to 19 wait for Ahmad; the production pages have no control to reuse a background.
 
 - **2026-11-30: Deploy 3 review fixes, round 4: a bulk cover whose charge failed is charged by the next delivery, an

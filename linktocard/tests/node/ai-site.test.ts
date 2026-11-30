@@ -1669,12 +1669,13 @@ describe('unpaid images, a stopped cover maker, reused backgrounds, held-until t
     expect(batches).toContain("'Paused: one of this job\\'s covers was still being made by an earlier attempt, or that attempt had just failed, for longer than this job waits for it.");
     for (const [name, site] of BUILDS) {
       const bulk = section(page(site, 'docs/ai-images.html'), 'batches');
-      // Round 5 (MONEY-R4R-2): the credit that try held stays held for the cover.
-      expect(bulk, name).toContain('A cover that an earlier try stored but could not charge (an error on our side) is charged by the next try, once, without being drawn again; the credit that try held stays held for that cover until then.');
+      // Round 5 (MONEY-R4R-2): the credit that try held stays held for the cover. Round 6 (integrator) updated this pin
+      // on purpose: the hold lasts at most AI.modelCreditHoldMs from that try's start, so "until then" alone was too much.
+      expect(bulk, name).toContain(`A cover that an earlier try stored but could not charge (an error on our side) is charged by the next try, once, without being drawn again; the credit that try held stays held for that cover until then, at most ${holdMax} after that try started.`);
       expect(bulk, name).toContain(`A cover that another try is still making, or has just failed to (cover_in_progress, see Errors), does not fail either: it waits in the same way, without using one of its attempts, and when those tries run out it is queued again. A cover that has waited this way for longer than about ${bulkWait} pauses the batch: paused_no_credits with paused.reason cover_in_progress, and nothing charged for the covers not made yet. Resume it: that cover is then made, or charged once if it was made already.`);
     }
     const batchPath = pathBlock('/v1/ai/batches');
-    expect(batchPath).toContain('A cover that an earlier try stored but could not charge (an error on our side) is charged by the next try, once, without being drawn again; the credit that try held stays held for that cover until then.');
+    expect(batchPath).toContain(`A cover that an earlier try stored but could not charge (an error on our side) is charged by the next try, once, without being drawn again; the credit that try held stays held for that cover until then, at most ${holdMax} after that try started.`);
     expect(batchPath).toContain(`does not fail either: it waits in the same way, and after about ${bulkWait} pauses the batch (paused_no_credits, paused.reason cover_in_progress, resumable: that cover is then made, or charged once if it was made already).`);
     expect(block('AiBatch')).toContain('enum: [quota_exceeded, ai_credits_required, credits_held, cover_in_progress]');
     expect(block('AiBatch')).toContain('or cover_in_progress (one of its covers was still being made by an earlier try, or that try had just failed, for longer than the batch waits for it; resume it, and that cover is made, or charged once if it was made already).');
@@ -1695,9 +1696,70 @@ describe('unpaid images, a stopped cover maker, reused backgrounds, held-until t
     expect(service).toContain('if (!isApiError(error)) hold?.keep();');
     for (const [name, site] of BUILDS) {
       const bulk = section(page(site, 'docs/ai-images.html'), 'batches');
-      expect(bulk, name).toContain('A cover that fails is not charged, and a cover that was charged does not fail: if a try took its credit and then failed on our side, that cover is done, charged once.');
+      // Round 6 updated this pin on purpose: "ends done" (a cover whose try also failed to write it is settled by its next delivery, a resume, a cancel or the daily sweep).
+      expect(bulk, name).toContain('A cover that fails is not charged, and a cover that was charged does not fail: if a try took its credit and then failed on our side, that cover ends done, charged once.');
       expect(bulk, name).not.toContain('A cover that fails is not charged. ');
     }
-    expect(pathBlock('/v1/ai/batches')).toContain('A cover that a try charged does not fail, also when that try then failed on our side: it is done, charged once.');
+    expect(pathBlock('/v1/ai/batches')).toContain('A cover that a try charged does not fail, also when that try then failed on our side: it ends done, charged once.');
+  });
+
+  // Round 6 (the recheck of MONEY-R4R-1): the paid-cover rule is kept where items are written (src/ai/batches.ts
+  // bookkeeping and SETTLE_PAID_SQL), so a charged cover is never failed or cancelled on any path: the kill switch, an
+  // account that is gone, a pause, a resume, a cancel, the daily sweep; and the sweep goes by a job's last activity.
+  it('say that a charged batch cover is never failed or cancelled, whatever happens to the batch, and that a failed or cancelled one was not charged (round 6)', () => {
+    // The code: every bookkeeping() starts with the rule, it reads the rule that serves and zips AI images, and every
+    // writer passes the items it wrote; the daily sweep selects by the items' last write.
+    expect(batches).toContain('...(covers.length > 0 ? [db.prepare(SETTLE_PAID_SQL).bind(batchId, JSON.stringify(covers), now, AI.creditsPerImage)] : []),');
+    expect(batches).toContain("AND (a.expires_at IS NULL OR a.expires_at > ?3) AND ${servedSql('a', '?3')})");
+    expect(batches).toContain("WHERE batch_id = ?1 AND status IN ('queued', 'running', 'failed', 'cancelled') AND idx IN (SELECT idx FROM paid)");
+    expect(batches).toContain('...bookkeeping(db, key.batchId, now, key.cover === null ? [] : [[key.index, key.cover]]),');
+    expect(batches.match(/\.\.\.bookkeeping\(env\.DB, id, now, covers\),/g)).toHaveLength(2);
+    expect(batches).toContain('AND NOT EXISTS (SELECT 1 FROM ai_batch_items i WHERE i.batch_id = b.id AND i.updated_at > ?1)');
+    expect(batches).not.toContain('function bookkeeping(db: D1Database, batchId: string, now: number): D1PreparedStatement[]');
+    expect(read('src/lib/cleanup.ts')).toContain('staleItems = await failStaleAiItems(env, now - AI_BATCH_STALE_MS, now, CLEANUP_LIMITS.staleBatchesPerRun);');
+    for (const [name, site] of BUILDS) {
+      const docs = page(site, 'docs/ai-images.html');
+      const bulk = section(docs, 'batches');
+      expect(bulk, name).toContain('POST /v1/ai/batches/{id}/cancel cancels the items that have not started. The covers already made are kept, and a cover that was already charged is done, not cancelled.');
+      expect(bulk, name).toContain('The same holds when the batch is then paused, resumed or cancelled, or new AI images are paused (see When new AI images are paused): a cover that was charged is never failed or cancelled, and once done it is counted in the batch’s credits_used and included in its ZIP. A cover that failed or was cancelled was not charged.');
+      expect(bulk, name).not.toContain('that cover is done, charged once.');
+      const paused = section(docs, 'when-new-ai-images-are-paused');
+      expect(paused, name).toContain('The covers of a running batch that were not made yet fail, uncharged, and a cover that a try already charged is done, charged once; a batch paused for credits stays paused.');
+      expect(paused, name).not.toContain('were not made yet fail, uncharged;');
+    }
+    const batchPath = pathBlock('/v1/ai/batches');
+    expect(batchPath).toContain('The same holds when the batch is then paused, resumed or cancelled, or new AI images are paused: a cover that was charged is never failed or cancelled, and once done it is counted in credits_used and included in the ZIP; a cover that failed or was cancelled was not charged.');
+    expect(pathBlock('/v1/ai/batches/{batch_id}/cancel')).toContain('Items still queued are cancelled and nothing is charged for them. The covers already made are kept, and a cover that was already charged is done, not cancelled. A cover being made at that moment is charged and kept if it is made.');
+    expect(block('AiBatch')).toContain("description: The credits of the batch's done items, the only ones charged. A cover that was charged is never a failed or cancelled item, also in a paused or cancelled batch.");
+    // The runbooks say the same.
+    expect(read('GO-LIVE-AI.md')).toContain('queued batch items fail uncharged (one whose cover a try already charged is done, charged once: the paid-cover rule of `src/ai/batches.ts`), a batch paused for credits stays paused.');
+    expect(read('GO-LIVE.md')).toContain('a bulk item whose cover was charged is never failed or cancelled and ends done, counted in the job\'s `credits_used`: every batch that writes an item\'s status runs the paid-cover rule in the same transaction (`SETTLE_PAID_SQL` in `bookkeeping`, `src/ai/batches.ts`');
+    expect(read('GO-LIVE.md')).not.toContain('a bulk item whose cover was charged is never failed (`paidPresetCover`');
+  });
+
+  // Round 6, the integrator (the census of item writers at 3490947): a delivery that finds the claim held settles the
+  // item too; a try that fails in a cancelled job cancels its item, so the job finishes; every job that finishes on
+  // its own, also at its creation or by the daily sweep, gets the "finished" email; and a kept credit hold lasts at most
+  // AI.modelCreditHoldMs from its try's start.
+  it('say when the "finished" email comes, what a cancel does to a cover being made, and how long a kept credit hold lasts (round 6, integrator)', () => {
+    expect(batches).toContain("if (await settleItem(ctx, message.batchId, message.item, claimedAt)) return { kind: 'ack' };");
+    expect(batches).toContain("SET status = CASE WHEN EXISTS (SELECT 1 FROM ai_batches WHERE id = ?1 AND status = 'cancelled') THEN 'cancelled' ELSE 'queued' END, claimed_at = NULL, attempts = attempts - ?6");
+    expect(batches).toContain('  await enqueueItems(env, id, items.map((_, index) => index), now);\n  await notifyIfFinished(env, background, id, now);');
+    expect(batches).toContain('if (mailable) await notifyIfFinished(env, (work) => emails.push(work), job.id, now);');
+    expect(batches).toContain("`UPDATE ai_batches SET notified_at = ?2 WHERE id = ?1 AND notified_at IS NULL AND finished_at IS NOT NULL AND status IN ('done', 'partial', 'failed') RETURNING *`");
+    expect(read('src/routes/ai.ts')).toContain('const batch = await createAiBatch(c.env, backgroundFor(c), c.var.user, body, Date.now());');
+    expect(read('src/index.ts')).toContain('runCleanup(env, now)');
+    expect(AI.modelCreditHoldMs).toBeGreaterThanOrEqual(AI.creditHoldMs);
+    for (const [name, site] of BUILDS) {
+      const bulk = section(page(site, 'docs/ai-images.html'), 'batches');
+      expect(bulk, name).toContain('The dashboard’s AI images tab shows the same, and we email you when a batch has finished, unless you cancelled it.');
+      expect(bulk, name).not.toContain('we email you when a batch has finished.');
+      expect(bulk, name).toContain('A cover that is being made when you cancel is finished: charged if it is made, and cancelled or failed, uncharged, if not.');
+      expect(bulk, name).toContain(`the credit that try held stays held for that cover until then, at most ${holdMax} after that try started.`);
+      expect(bulk, name).not.toContain('stays held for that cover until then.');
+    }
+    expect(pathBlock('/v1/ai/batches')).toContain(`the credit that try held stays held for that cover until then, at most ${holdMax} after that try started.`);
+    expect(pathBlock('/v1/ai/batches')).not.toContain('stays held for that cover until then.');
+    expect(pathBlock('/v1/ai/batches/{batch_id}/cancel')).toContain('A cover being made at that moment is charged and kept if it is made. If it is not, it is cancelled or failed, uncharged, and the batch then finishes.');
   });
 });

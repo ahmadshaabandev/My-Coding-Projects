@@ -313,7 +313,7 @@ function registerTool2(router: Hono<AppEnv>, prefix: string, read: Guard, write:
   router.post('/batches', write, async (c) => {
     await accountBurst(c);
     const body = await readJsonObject(c.req.raw, AI.maxBatchRequestBytes);
-    const batch = await createAiBatch(c.env, c.var.user, body, Date.now());
+    const batch = await createAiBatch(c.env, backgroundFor(c), c.var.user, body, Date.now());
     return c.json(await batchBody(c, batch, true), 202);
   });
 
@@ -332,7 +332,7 @@ function registerTool2(router: Hono<AppEnv>, prefix: string, read: Guard, write:
   router.get('/batches/:id/zip', read, async (c) => aiBatchZipResponse(c.env, await findBatch(c), Date.now()));
 
   router.post('/batches/:id/resume', write, async (c) => {
-    const batch = await resumeAiBatch(c.env, c.var.user, (await findBatch(c)).id, Date.now());
+    const batch = await resumeAiBatch(c.env, backgroundFor(c), c.var.user, (await findBatch(c)).id, Date.now());
     return c.json(await batchBody(c, batch, false), 202);
   });
 

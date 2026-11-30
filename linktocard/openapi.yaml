@@ -2065,9 +2065,13 @@ paths:
         (paused_no_credits, paused.reason credits_held, resumable; a held credit is free again at the
         latest 5 minutes after the request that holds it started). A cover that an earlier try stored
         but could not charge (an error on our side) is charged by the next try, once, without being
-        drawn again; the credit that try held stays held for that cover until then. A cover that a
-        try charged does not fail, also when that try then failed on our side: it is done, charged
-        once. A cover that another try is still making, or has just failed to (503 ai_busy,
+        drawn again; the credit that try held stays held for that cover until then, at most 5
+        minutes after that try started. A cover that a try charged does not fail, also when that
+        try then failed on our side: it ends done, charged once. The same holds when the batch is
+        then paused, resumed or cancelled, or new AI images are paused: a cover that was charged is
+        never failed or cancelled, and once done it is counted in credits_used and included in the
+        ZIP; a cover that failed or was cancelled was not charged. A cover that another try is
+        still making, or has just failed to (503 ai_busy,
         details.reason cover_in_progress), does not fail either: it waits in the same way, and after
         about 10 minutes pauses the batch (paused_no_credits, paused.reason cover_in_progress,
         resumable: that cover is then made, or charged once if it was made already). A feed is
@@ -2208,6 +2212,7 @@ paths:
       tags: [AI images]
       operationId: cancelAiBatch
       summary: Cancel the items of a batch that have not started. Finished covers are kept.
+      description: Items still queued are cancelled and nothing is charged for them. The covers already made are kept, and a cover that was already charged is done, not cancelled. A cover being made at that moment is charged and kept if it is made. If it is not, it is cancelled or failed, uncharged, and the batch then finishes. Cancelling a finished batch changes nothing.
       security:
         - apiKey: []
       parameters:
@@ -4084,6 +4089,7 @@ components:
               type: integer
         credits_used:
           type: integer
+          description: The credits of the batch's done items, the only ones charged. A cover that was charged is never a failed or cancelled item, also in a paused or cancelled batch.
         created_at:
           type: string
           format: date-time

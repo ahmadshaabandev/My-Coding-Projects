@@ -26,11 +26,24 @@
  *             still making (ai_busy, reason cover_in_progress: makePresetCover never makes one cover
  *             id twice at once). On a message's last delivery such an item (credits held, or its cover
  *             in progress) is sent again as a new message instead (its delivery count starts again).
- *             A refused or unclean image fails the item at once. A failed item is never charged:
- *             an item about to fail whose cover is paid all the same (a take batch that committed and
- *             lost its answer, on the item's last attempt or the message's last delivery) is done
- *             with that charge instead (itemFailed)
- *   finish    done | partial | failed once no item is queued or running; the owner gets one email
+ *             A refused or unclean image fails the item at once.
+ *   paid      an item whose cover is paid (charged_to set, or a 'plan' or 'topup' ledger row) is done
+ *             with that charge, never failed, cancelled or left queued as uncharged, and an item whose
+ *             cover is not paid is never shown as charged. The statements that write items keep this,
+ *             not their callers: every batch() that writes an item's status ends with bookkeeping(),
+ *             which first runs SETTLE_PAID_SQL for the items it wrote (a fail, a release, a pause, the
+ *             kill switch, an account that is gone, a resume, a cancel, a queue send that failed, the
+ *             daily sweep; a claim only takes a queued item or one whose claim timed out)
+ *             and then counts credits_used from the items. A take batch that commits and loses its
+ *             answer leaves the item claimed and its cover paid; the item's next write settles it,
+ *             and should that write fail too (or the one that marks it done after a good charge), its
+ *             next delivery does (also one that finds the claim still held, or the job paused or
+ *             cancelled, and makes nothing), or a resume, a cancel or the daily sweep
+ *   cancel    the items not started are cancelled; an item being made finishes, and one whose try
+ *             then fails is cancelled (or failed) uncharged instead of queued again, so the job ends
+ *   finish    done | partial | failed once no item is queued or running; the owner gets one email,
+ *             also for a job that finished at its creation (no message could be sent) or by the
+ *             daily sweep; a cancelled job gets none
  *   download  the finished covers as one ZIP (src/lib/zip.ts), read from R2 one at a time
  *
  * A cover's id is derived from the job and the item (batchCoverId), so an attempt that runs again
@@ -349,6 +362,8 @@ async function enqueueItems(env: Env, batchId: string, indexes: readonly number[
     } catch (error) {
       console.error(`queueing AI batch ${batchId} failed after ${start} of ${indexes.length} items:`, error);
       const unsent = indexes.slice(start);
+      // After a resume, an unsent item's cover may be paid already (by a try before the pause): done, not failed.
+      const covers = await coverIdsOf(env, batchId, unsent);
       await env.DB.batch([
         env.DB
           .prepare(
@@ -356,7 +371,7 @@ async function enqueueItems(env: Env, batchId: string, indexes: readonly number[
              WHERE batch_id = ?1 AND status = 'queued' AND idx IN (SELECT value FROM json_each(?5))`,
           )
           .bind(batchId, ENQUEUE_FAILED.code, ENQUEUE_FAILED.message, now, JSON.stringify(unsent)),
-        ...bookkeeping(env.DB, batchId, now),
+        ...bookkeeping(env.DB, batchId, now, covers),
       ]);
       return;
     }
@@ -367,9 +382,10 @@ async function enqueueItems(env: Env, batchId: string, indexes: readonly number[
  * POST .../ai/batches: { preset_id, source: { rss_url } | { csv } | { items }, site_name? }.
  * Everything is checked before anything is stored: the preset, every item, that the account can
  * pay at least one cover (402 otherwise), then the feed is fetched. 409 conflict at the cap of
- * unfinished jobs. Answers the stored job.
+ * unfinished jobs. Answers the stored job. A job none of whose messages could be sent has finished
+ * (failed, uncharged), and the owner gets the "finished" email as from the consumer.
  */
-export async function createAiBatch(env: Env, user: UserRow, body: JsonObject, now: number): Promise<AiBatchRow> {
+export async function createAiBatch(env: Env, background: Background, user: UserRow, body: JsonObject, now: number): Promise<AiBatchRow> {
   assertKnownFields(body, BATCH_FIELDS);
   queueOf(env);
   if (body.preset_id === undefined) throw invalid('"preset_id" is required: the brand preset every cover is made from.', { field: 'preset_id' });
@@ -401,6 +417,7 @@ export async function createAiBatch(env: Env, user: UserRow, body: JsonObject, n
   ]);
   if ((inserted?.meta.changes ?? 0) !== 1) throw activeCapError();
   await enqueueItems(env, id, items.map((_, index) => index), now);
+  await notifyIfFinished(env, background, id, now);
   return (await getAiBatch(env.DB, user.id, id))!;
 }
 
@@ -505,6 +522,42 @@ export function aiBatchJson(env: Pick<Env, 'APP_URL'>, prefix: string, batch: Ai
 /* Bookkeeping                                                         */
 /* ------------------------------------------------------------------ */
 
+/** An item of a job and its cover's id (batchCoverId). */
+export type CoverIds = readonly (readonly [index: number, coverId: string])[];
+
+/**
+ * The paid-cover rule of bulk items, kept by the statements that write them rather than by their
+ * callers: an item whose cover is paid is done with that cover and its charge. Every item named in
+ * ?2 (JSON of CoverIds) that is not done while its cover is paid (servedSql, the
+ * rule that serves, lists and zips AI images: charged_to set, or a 'plan' or 'topup' ledger row) is
+ * set done, with the cover as its asset and its credits (the cover's mark, or AI.creditsPerImage, ?4,
+ * for a paid ledger row whose mark is missing), and its error cleared. It charges nothing: the credit
+ * was taken by the batch that marked the cover. An item still running is settled too: a holder of
+ * its claim that is still at work has nothing left to do but mark it done with that same cover (its
+ * write then changes nothing, finishItem answers false). An item whose cover is not paid is never
+ * touched.
+ */
+const SETTLE_PAID_SQL = `WITH paid AS (
+    SELECT json_extract(c.value, '$[0]') AS idx, a.id AS asset_id, CASE WHEN a.charged_to IS NOT NULL THEN a.credits_used ELSE ?4 END AS credits
+    FROM json_each(?2) c JOIN ai_assets a ON a.id = json_extract(c.value, '$[1]')
+    WHERE a.kind = 'cover' AND a.owner_id = (SELECT user_id FROM ai_batches WHERE id = ?1)
+      AND (a.expires_at IS NULL OR a.expires_at > ?3) AND ${servedSql('a', '?3')})
+  UPDATE ai_batch_items SET status = 'done', claimed_at = NULL,
+    asset_id = (SELECT asset_id FROM paid WHERE paid.idx = ai_batch_items.idx),
+    credits_used = (SELECT credits FROM paid WHERE paid.idx = ai_batch_items.idx),
+    error_code = NULL, error_message = NULL, updated_at = ?3
+  WHERE batch_id = ?1 AND status IN ('queued', 'running', 'failed', 'cancelled') AND idx IN (SELECT idx FROM paid)`;
+
+/** The cover ids of these items of a job; none without a signing key, where no item can store a cover (batchCoverId). */
+async function coverIdsOf(env: Partial<Pick<Env, 'SIGNING_MASTER_SECRET'>>, batchId: string, indexes: readonly number[]): Promise<CoverIds> {
+  const secret = env.SIGNING_MASTER_SECRET;
+  if (!secret) return [];
+  return Promise.all(indexes.map(async (index) => [index, await batchCoverId({ SIGNING_MASTER_SECRET: secret }, batchId, index)] as const));
+}
+
+/** Every item of a job of `total` items. */
+const everyItem = (total: number): number[] => Array.from({ length: total }, (_, index) => index);
+
 /** The job's counters, from its items. */
 const COUNTERS_SQL = `UPDATE ai_batches SET
     done = (SELECT COUNT(*) FROM ai_batch_items WHERE batch_id = ?1 AND status = 'done'),
@@ -528,8 +581,20 @@ const FINALIZE_SQL = `UPDATE ai_batches SET
   WHERE id = ?1 AND finished_at IS NULL AND status IN ('queued', 'running', 'cancelled')
     AND NOT EXISTS (SELECT 1 FROM ai_batch_items i WHERE i.batch_id = ?1 AND i.status IN ('queued', 'running'))`;
 
-function bookkeeping(db: D1Database, batchId: string, now: number): D1PreparedStatement[] {
-  return [db.prepare(COUNTERS_SQL).bind(batchId), db.prepare(FINALIZE_SQL).bind(batchId, now)];
+/**
+ * The statements that end every batch() writing an AI batch item's status: the paid-cover rule
+ * (SETTLE_PAID_SQL) for `covers`, the items that batch may have written, then the job's counters
+ * (done, failed, credits_used: the sum of its items', so a settled item counts) and its final status.
+ * They run in the same transaction as the write, so no reader sees a paid item failed, cancelled or
+ * queued, and an item's cover is paid either before its write (settled here) or by the batch that
+ * takes its credit under the item's claim, whose holder writes the item next.
+ */
+function bookkeeping(db: D1Database, batchId: string, now: number, covers: CoverIds): D1PreparedStatement[] {
+  return [
+    ...(covers.length > 0 ? [db.prepare(SETTLE_PAID_SQL).bind(batchId, JSON.stringify(covers), now, AI.creditsPerImage)] : []),
+    db.prepare(COUNTERS_SQL).bind(batchId),
+    db.prepare(FINALIZE_SQL).bind(batchId, now),
+  ];
 }
 
 /** Sends the "finished" email once per job (claimed by notified_at), in the background. */
@@ -568,35 +633,48 @@ function notFound(): ApiError {
 
 /**
  * A job paused for credits runs again: 402 while the account still cannot pay one cover, 409 for a
- * job that is not paused. Every unfinished item (and one whose claim timed out) is queued again.
+ * job that is not paused. Every unfinished item (and one whose claim timed out) is queued again, with
+ * updated_at set to now: that is when its new message was sent, which failStaleAiItems goes by. One
+ * whose cover is paid (a try whose take committed and whose Worker then stopped) is done instead
+ * (SETTLE_PAID_SQL, for every item), and gets no message; should that finish the job, the owner gets
+ * the "finished" email as from the consumer.
  */
-export async function resumeAiBatch(env: Env, user: UserRow, id: string, now: number): Promise<AiBatchRow> {
+export async function resumeAiBatch(env: Env, background: Background, user: UserRow, id: string, now: number): Promise<AiBatchRow> {
   const batch = await getAiBatch(env.DB, user.id, id);
   if (!batch) throw notFound();
   if (batch.status !== 'paused_no_credits') throw new ApiError('conflict', `Only a job paused for credits can be resumed. This one is ${batch.status.replace(/_/g, ' ')}.`, { details: { status: batch.status } });
   queueOf(env);
   await assertCanPay(env, user, now);
+  const covers = await coverIdsOf(env, id, everyItem(batch.total));
   const [resumed] = await env.DB.batch([
     env.DB.prepare("UPDATE ai_batches SET status = 'running', paused_reason = NULL WHERE id = ?1 AND user_id = ?2 AND status = 'paused_no_credits'").bind(id, user.id),
     env.DB
       .prepare(
         `UPDATE ai_batch_items SET status = 'queued', claimed_at = NULL, updated_at = ?3
-         WHERE batch_id = ?1 AND status = 'running' AND claimed_at <= ?2 AND EXISTS (SELECT 1 FROM ai_batches WHERE id = ?1 AND status = 'running')`,
+         WHERE batch_id = ?1 AND (status = 'queued' OR (status = 'running' AND claimed_at <= ?2)) AND EXISTS (SELECT 1 FROM ai_batches WHERE id = ?1 AND status = 'running')`,
       )
       .bind(id, now - BATCH.claimTimeoutMinutes * 60_000, now),
+    ...bookkeeping(env.DB, id, now, covers),
   ]);
   if ((resumed?.meta.changes ?? 0) === 1) {
     const queued = await all<{ idx: number }>(env.DB, "SELECT idx FROM ai_batch_items WHERE batch_id = ?1 AND status = 'queued' ORDER BY idx", id);
     await enqueueItems(env, id, queued.map((row) => row.idx), now);
+    await notifyIfFinished(env, background, id, now);
   }
   return (await getAiBatch(env.DB, user.id, id))!;
 }
 
-/** Cancels the items not started (and any whose claim timed out); items being made finish and are charged. */
+/**
+ * Cancels the items not started (and any whose claim timed out); items being made finish, and are
+ * charged when they are made; one whose try fails ends uncharged, failed or cancelled (releaseItem). An item
+ * whose cover is paid is done, not cancelled (SETTLE_PAID_SQL, for every item: a try whose take
+ * committed and whose Worker then stopped left it claimed, and its claim timed out).
+ */
 export async function cancelAiBatch(env: Env, user: UserRow, id: string, now: number): Promise<AiBatchRow> {
   const batch = await getAiBatch(env.DB, user.id, id);
   if (!batch) throw notFound();
   if (batch.finished_at === null) {
+    const covers = await coverIdsOf(env, id, everyItem(batch.total));
     await env.DB.batch([
       env.DB.prepare("UPDATE ai_batches SET status = 'cancelled', paused_reason = NULL WHERE id = ?1 AND user_id = ?2 AND finished_at IS NULL AND status IN ('queued', 'running', 'paused_no_credits')").bind(id, user.id),
       env.DB
@@ -605,7 +683,7 @@ export async function cancelAiBatch(env: Env, user: UserRow, id: string, now: nu
            WHERE batch_id = ?1 AND (status = 'queued' OR (status = 'running' AND claimed_at <= ?3)) AND EXISTS (SELECT 1 FROM ai_batches WHERE id = ?1 AND status = 'cancelled')`,
         )
         .bind(id, now, now - BATCH.claimTimeoutMinutes * 60_000),
-      ...bookkeeping(env.DB, id, now),
+      ...bookkeeping(env.DB, id, now, covers),
     ]);
   }
   return (await getAiBatch(env.DB, user.id, id))!;
@@ -625,16 +703,18 @@ interface ItemKey {
   index: number;
   /** The claim's number (the item's attempts after the claim): only its holder may finish the item. */
   attempt: number;
+  /** The item's cover id (batchCoverId), for the paid-cover rule of every write (bookkeeping); null without a signing key. */
+  cover: string | null;
 }
 
 type ItemClaim =
   | { kind: 'claimed'; batch: AiBatchRow; item: AiBatchItemRow }
   /** Done, failed or cancelled. */
-  | { kind: 'finished' }
+  | { kind: 'finished'; batch: AiBatchRow; item: AiBatchItemRow }
   /** Being made under a claim that has not timed out. */
   | { kind: 'held'; claimedAt: number }
-  /** Queued in a job that is paused or cancelled: nothing to do until it is resumed. */
-  | { kind: 'waiting' }
+  /** Queued, or still running, in a job that is paused or cancelled: nothing to make until it is resumed. */
+  | { kind: 'waiting'; batch: AiBatchRow; item: AiBatchItemRow }
   | { kind: 'missing' };
 
 async function claimItem(db: D1Database, batchId: string, index: number, now: number, timeoutMs: number): Promise<ItemClaim> {
@@ -659,17 +739,21 @@ async function claimItem(db: D1Database, batchId: string, index: number, now: nu
   const batch = (batchResult?.results as AiBatchRow[] | undefined)?.[0];
   if (!item || !batch) return { kind: 'missing' };
   if ((claimed?.meta.changes ?? 0) === 1) return { kind: 'claimed', batch, item };
-  if (item.status === 'done' || item.status === 'failed' || item.status === 'cancelled') return { kind: 'finished' };
-  if (batch.status !== 'queued' && batch.status !== 'running') return { kind: 'waiting' };
+  if (item.status === 'done' || item.status === 'failed' || item.status === 'cancelled') return { kind: 'finished', batch, item };
+  if (batch.status !== 'queued' && batch.status !== 'running') return { kind: 'waiting', batch, item };
   return { kind: 'held', claimedAt: item.claimed_at ?? now };
 }
 
-/** Runs a finish of one claimed item and the job's bookkeeping; false when the claim was no longer held. */
+/**
+ * Runs a finish of one claimed item and the job's bookkeeping, with the paid-cover rule for that item:
+ * a fail, a release or a pause of an item whose cover is paid ends it done in the same batch. False
+ * when the claim was no longer held.
+ */
 async function finishItem(db: D1Database, key: ItemKey, sql: string, params: unknown[], now: number, extra: D1PreparedStatement[] = []): Promise<boolean> {
   const [changed] = await db.batch([
     db.prepare(`${sql} WHERE batch_id = ?1 AND idx = ?2 AND status = 'running' AND attempts = ?3`).bind(key.batchId, key.index, key.attempt, ...params),
     ...extra,
-    ...bookkeeping(db, key.batchId, now),
+    ...bookkeeping(db, key.batchId, now, key.cover === null ? [] : [[key.index, key.cover]]),
   ]);
   return (changed?.meta.changes ?? 0) === 1;
 }
@@ -688,12 +772,17 @@ function failItem(db: D1Database, key: ItemKey, error: ItemError, now: number): 
   return finishItem(db, key, "UPDATE ai_batch_items SET status = 'failed', claimed_at = NULL, error_code = ?4, error_message = ?5, updated_at = ?6", [error.code, error.message, now], now);
 }
 
-/** Back to queued, with the reason as its last error; `uncount` gives the claim back (a wait, not a failed attempt). */
+/**
+ * Back to queued, with the reason as its last error; `uncount` gives the claim back (a wait, not a failed attempt).
+ * In a job cancelled while this item was being made, it is cancelled instead, uncharged: every later delivery of a
+ * cancelled job only acks, so a queued item would keep the job unfinished (and counted against
+ * AI.maxActiveBatchesPerAccount) until the daily sweep. Its cover, when paid, still makes it done (bookkeeping).
+ */
 function releaseItem(db: D1Database, key: ItemKey, error: ItemError, uncount: boolean, now: number, extra: D1PreparedStatement[] = []): Promise<boolean> {
   return finishItem(
     db,
     key,
-    "UPDATE ai_batch_items SET status = 'queued', claimed_at = NULL, attempts = attempts - ?6, error_code = ?4, error_message = ?5, updated_at = ?7",
+    "UPDATE ai_batch_items SET status = CASE WHEN EXISTS (SELECT 1 FROM ai_batches WHERE id = ?1 AND status = 'cancelled') THEN 'cancelled' ELSE 'queued' END, claimed_at = NULL, attempts = attempts - ?6, error_code = ?4, error_message = ?5, updated_at = ?7",
     [error.code, error.message, uncount ? 1 : 0, now],
     now,
     extra,
@@ -821,18 +910,33 @@ export async function handleAiBatchMessage(message: AiBatchQueueMessage, ctx: Ai
   const timeoutMs = settings.claimTimeoutMinutes * 60_000;
   const claimedAt = ctx.now();
   const claim = await claimItem(env.DB, message.batchId, message.item, claimedAt, timeoutMs);
-  if (claim.kind === 'missing' || claim.kind === 'finished' || claim.kind === 'waiting') return { kind: 'ack' };
+  if (claim.kind === 'missing') return { kind: 'ack' };
+  if (claim.kind === 'finished' || claim.kind === 'waiting') {
+    // Nothing to make. An item still running in a paused or cancelled job, or failed or cancelled already: the
+    // delivery before this one may have charged its cover and then failed to write the item (two D1 failures in a
+    // row), or charged it after its claim was lost. The paid-cover rule settles it now (done, counted).
+    if (claim.item.status !== 'done' && claim.item.status !== 'queued') await settleItem(ctx, claim.batch.id, claim.item.idx, claimedAt);
+    return { kind: 'ack' };
+  }
   if (claim.kind === 'held') {
+    // Being made under a claim that has not timed out. Its holder may have charged the cover and then failed to write
+    // the item (one D1 error in completeItem's batch is enough) or stopped: the paid-cover rule settles it now, also
+    // on the message's last delivery, instead of leaving it running until a resume, a cancel or the daily sweep. A
+    // holder still at work has nothing left to do but mark it done with that same cover. An unpaid one waits.
+    if (await settleItem(ctx, message.batchId, message.item, claimedAt)) return { kind: 'ack' };
     if (isLastDelivery(ctx.messageAttempts, settings)) return { kind: 'ack' };
     return { kind: 'retry', delaySeconds: clampDelay((claim.claimedAt + timeoutMs - claimedAt) / 1000 + 1) };
   }
   const { batch, item } = claim;
-  const key: ItemKey = { batchId: batch.id, index: item.idx, attempt: item.attempts };
+  // Without a signing key no cover can be stored (batchCoverId throws), so none is paid; the try below fails the item.
+  const coverId = await batchCoverId(env, batch.id, item.idx).catch(() => null);
+  const key: ItemKey = { batchId: batch.id, index: item.idx, attempt: item.attempts, cover: coverId };
   const finished = async (): Promise<AiBatchOutcome> => {
     await notifyIfFinished(env, ctx.background, batch.id, ctx.now());
     return { kind: 'ack' };
   };
-  // The kill switch stops spending: the item fails uncharged, like a PDF row with its switch off.
+  // The kill switch stops spending: the item fails uncharged, like a PDF row with its switch off. An item whose
+  // cover an earlier try charged is done instead (failItem's bookkeeping), and so for an account that is gone.
   if (!featureEnabled(env, 'ai')) {
     await failItem(env.DB, key, AI_SWITCHED_OFF, ctx.now());
     return finished();
@@ -847,7 +951,7 @@ export async function handleAiBatchMessage(message: AiBatchQueueMessage, ctx: Ai
   let made: Awaited<ReturnType<typeof makePresetCover>>;
   let cover: ItemCover | null = null;
   try {
-    cover = { userId: user.id, id: await batchCoverId(env, batch.id, item.idx) };
+    cover = { userId: user.id, id: coverId ?? (await batchCoverId(env, batch.id, item.idx)) };
     made = await makePresetCover(
       env,
       ctx.background,
@@ -868,10 +972,27 @@ export async function handleAiBatchMessage(message: AiBatchQueueMessage, ctx: Ai
   } catch (thrown) {
     return itemFailed(ctx, message, key, item, cover, thrown, finished);
   }
+  // A claim lost meanwhile (it timed out, and the job was cancelled or swept): completeItem's own batch still
+  // settles the item by its paid cover (finishItem's bookkeeping), unless another claim holds it now (that
+  // holder finds the cover and marks it done).
   if (!(await completeItem(env.DB, key, made.row.id, made.creditsUsed, ctx.now()))) {
     console.error(`AI batch ${batch.id} item ${item.idx}: claim ${key.attempt} was lost before the item was marked done`);
   }
   return finished();
+}
+
+/**
+ * The paid-cover rule for one item this delivery does not make (finished, waiting or held): it is done, counted,
+ * when its cover is paid (SETTLE_PAID_SQL), and the owner gets the "finished" email should that end the job. True
+ * when it settled the item. Without a signing key no cover can be stored, so there is nothing to settle.
+ */
+async function settleItem(ctx: AiBatchContext, batchId: string, index: number, now: number): Promise<boolean> {
+  const { env } = ctx;
+  const coverId = await batchCoverId(env, batchId, index).catch(() => null);
+  if (coverId === null) return false;
+  const [settled] = await env.DB.batch(bookkeeping(env.DB, batchId, now, [[index, coverId]]));
+  await notifyIfFinished(env, ctx.background, batchId, ctx.now());
+  return (settled?.meta.changes ?? 0) > 0;
 }
 
 /** The item's cover: its account and its fixed id (batchCoverId); null when the id could not be derived. */
@@ -911,6 +1032,8 @@ async function itemFailed(
   // Never failed while its cover is paid for: a take batch that committed and whose answer was then lost (a D1
   // error after the commit, src/lib/quota.ts chargeRender) took the credit and marked the cover paid in that
   // commit, and with no delivery left to find it, the item is done with that charge here. Nothing is charged here.
+  // (failItem's bookkeeping keeps the same rule on its own, for every caller; this read also marks a cover
+  // whose paid ledger row has no mark yet.)
   const paid = cover ? await paidPresetCover(env, cover.userId, cover.id, ctx.now()) : null;
   if (paid) {
     if (!(await completeItem(env.DB, key, paid.row.id, paid.creditsUsed, ctx.now()))) {
@@ -962,28 +1085,65 @@ async function sendAgainLater(ctx: AiBatchContext, message: AiBatchQueueMessage,
 }
 
 /**
- * The daily cleanup: items still queued or running in a job that is not paused and was made before
- * `createdBefore` can no longer get a message (the queue keeps messages 4 days); they fail
- * uncharged and their jobs finish. At most `limit` jobs per run.
+ * The daily cleanup, for jobs with no activity since `idleBefore`: made before it, and none of their
+ * items written after it (an item's updated_at is set by every write, by its claim, and by a resume,
+ * which sends its message again; the job's created_at alone would sweep a job resumed after it). The
+ * queue keeps messages 4 days, so such an item can no longer get one:
+ *   - in a job that is not paused, an item still queued or running fails uncharged, and the job finishes
+ *   - in a paused job, an item still running (its claim's holder stopped) goes back to queued, as a
+ *     resume does; its other items wait for the owner, as before
+ * Either way an item whose cover is paid is done with that charge (SETTLE_PAID_SQL, for every item), not
+ * failed: a try whose take committed and lost its answer, and whose next write failed too, left it
+ * claimed. Each statement checks the item's own updated_at, so an item written after the job was read
+ * is left alone. A job the sweep finishes (done, partial or failed) gets the "finished" email, as from the
+ * consumer, when `env` is the Worker's (src/index.ts scheduled; a test may pass only DB and BUCKET). At
+ * most `limit` jobs per run; answers how many items were failed or queued again.
  */
-export async function failStaleAiItems(db: D1Database, createdBefore: number, now: number, limit: number): Promise<number> {
-  const stale = await all<{ id: string }>(
+export async function failStaleAiItems(env: Pick<Env, 'DB'> & Partial<Env>, idleBefore: number, now: number, limit: number): Promise<number> {
+  const db = env.DB;
+  const emails: Promise<unknown>[] = [];
+  const mailable = canMail(env);
+  const stale = await all<{ id: string; status: AiBatchStatus; total: number }>(
     db,
-    `SELECT id FROM ai_batches WHERE finished_at IS NULL AND status IN ('queued', 'running', 'cancelled') AND created_at <= ?1 ORDER BY created_at LIMIT ?2`,
-    createdBefore,
+    `SELECT b.id, b.status, b.total FROM ai_batches b
+     WHERE b.finished_at IS NULL AND b.created_at <= ?1
+       AND (b.status IN ('queued', 'running', 'cancelled')
+         OR (b.status = 'paused_no_credits' AND EXISTS (SELECT 1 FROM ai_batch_items r WHERE r.batch_id = b.id AND r.status = 'running')))
+       AND NOT EXISTS (SELECT 1 FROM ai_batch_items i WHERE i.batch_id = b.id AND i.updated_at > ?1)
+     ORDER BY b.created_at LIMIT ?2`,
+    idleBefore,
     limit,
   );
-  let failed = 0;
-  for (const { id } of stale) {
-    const [changed] = await db.batch([
-      db
-        .prepare(`UPDATE ai_batch_items SET status = 'failed', claimed_at = NULL, error_code = ?2, error_message = ?3, updated_at = ?4 WHERE batch_id = ?1 AND status IN ('queued', 'running')`)
-        .bind(id, STALE_ITEM.code, STALE_ITEM.message, now),
-      ...bookkeeping(db, id, now),
-    ]);
-    failed += changed?.meta.changes ?? 0;
+  let swept = 0;
+  for (const job of stale) {
+    const sweep =
+      job.status === 'paused_no_credits'
+        ? db
+            .prepare(
+              `UPDATE ai_batch_items SET status = 'queued', claimed_at = NULL, updated_at = ?2
+               WHERE batch_id = ?1 AND status = 'running' AND (updated_at IS NULL OR updated_at <= ?3)
+                 AND EXISTS (SELECT 1 FROM ai_batches WHERE id = ?1 AND status = 'paused_no_credits')`,
+            )
+            .bind(job.id, now, idleBefore)
+        : db
+            .prepare(
+              `UPDATE ai_batch_items SET status = 'failed', claimed_at = NULL, error_code = ?2, error_message = ?3, updated_at = ?4
+               WHERE batch_id = ?1 AND status IN ('queued', 'running') AND (updated_at IS NULL OR updated_at <= ?5)
+                 AND EXISTS (SELECT 1 FROM ai_batches WHERE id = ?1 AND finished_at IS NULL AND status IN ('queued', 'running', 'cancelled'))`,
+            )
+            .bind(job.id, STALE_ITEM.code, STALE_ITEM.message, now, idleBefore);
+    const [changed] = await db.batch([sweep, ...bookkeeping(db, job.id, now, await coverIdsOf(env, job.id, everyItem(job.total)))]);
+    swept += changed?.meta.changes ?? 0;
+    if (mailable) await notifyIfFinished(env, (work) => emails.push(work), job.id, now);
   }
-  return failed;
+  // sendEmail never throws, and notifyIfFinished logs a failed send: the cleanup runs on in waitUntil until they end.
+  await Promise.all(emails);
+  return swept;
+}
+
+/** Whether these bindings can send the "finished" email: the Worker's own (APP_URL names the dashboard in it). */
+function canMail(env: Pick<Env, 'DB'> & Partial<Env>): env is Env {
+  return typeof env.APP_URL === 'string' && env.APP_URL !== '';
 }
 
 /* ------------------------------------------------------------------ */
@@ -1052,5 +1212,5 @@ export async function aiBatchZipResponse(env: Env, batch: AiBatchRow, now: numbe
   });
 }
 
-/** Jobs older than this with items still queued or running are swept by the daily cleanup (as bulk documents). */
+/** Jobs with no activity for this long and items still queued or running are swept by the daily cleanup (failStaleAiItems). */
 export const AI_BATCH_STALE_MS = BATCH.staleAfterDays * DAY_MS;
