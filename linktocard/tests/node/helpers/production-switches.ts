@@ -8,7 +8,10 @@
  * integrations (cards from links, chart images, the Zapier, Make and n8n docs page); deployed 2026-11-30.
  * Deploy 2 sets PDF_ENABLED, BATCH_ENABLED, PDF_TOOLKIT_ENABLED and EMAIL_FIELDS_ENABLED to "true" and adds the site
  * features pdf, batch, toolkit and email with SITE_PDF=on (HTML to PDF, the invoice and certificate generators, the PDF
- * toolkit API, bulk documents, email images); deployed 2026-11-30 (Worker 269d8f7f). Deploy 3 (AI images) changes AI_ENABLED.
+ * toolkit API, bulk documents, email images); deployed 2026-11-30 (Worker 269d8f7f). Deploy 3 sets AI_ENABLED to "true"
+ * and adds the site feature ai with SITE_AI_INDEX=on (the OG image generator, bulk blog covers and AI QR code art;
+ * "Deploy 3: numbers approved ... AI pages may be indexed.", 2026-11-30); prepared, not deployed: migration 0009_ai.sql
+ * is applied to production right before it (GO-LIVE.md section 12).
  */
 import { FEATURE_FLAGS } from '../../../src/config';
 
@@ -20,20 +23,33 @@ export const PRODUCTION_SWITCHES = {
   PDF_TOOLKIT_ENABLED: 'true',
   LINK_CARDS_ENABLED: 'true',
   CHARTS_ENABLED: 'true',
-  AI_ENABLED: 'false',
+  AI_ENABLED: 'true',
 } as const satisfies Record<(typeof FEATURE_FLAGS)[keyof typeof FEATURE_FLAGS] | 'PDF_ENABLED', 'true' | 'false'>;
 
 /** The site features of "deploy:production", in the order its SITE_FEATURES lists them, with SITE_PDF=on. */
-export const PRODUCTION_SITE_FEATURES = ['previews', 'localpdf', 'apidocs', 'whop', 'linkcards', 'charts', 'integrations', 'pdf', 'batch', 'toolkit', 'email'] as const;
+export const PRODUCTION_SITE_FEATURES = ['previews', 'localpdf', 'apidocs', 'whop', 'linkcards', 'charts', 'integrations', 'pdf', 'batch', 'toolkit', 'email', 'ai'] as const;
 
-/** The site build of "deploy:production", as the variables it sets in front of `npm run build:site`. */
-export const PRODUCTION_BUILD_ENV = { SITE_FEATURES: PRODUCTION_SITE_FEATURES.join(','), SITE_PDF: 'on' } as const;
+/**
+ * The site build of "deploy:production", as the variables it sets in front of `npm run build:site`. Since deploy 3 it
+ * sets both build settings of "ai" itself (SITE_AI_INDEX=on: "AI pages may be indexed"; SITE_WEB_RISK=off: the Worker
+ * has no WEB_RISK_API_KEY), so a value left exported in the shell changes nothing in production's build.
+ */
+export const PRODUCTION_BUILD_ENV = { SITE_FEATURES: PRODUCTION_SITE_FEATURES.join(','), SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off' } as const;
+
+/** The site feature deploy 3 of the rollout adds to "deploy:production", with the build setting SITE_AI_INDEX=on. */
+export const DEPLOY_3_SITE_FEATURES = ['ai'] as const;
+
+/** The site build of "deploy:production" as deploy 2 deployed it (2026-11-30, Worker 269d8f7f): production before deploy 3. */
+export const DEPLOY_2_BUILD_ENV = {
+  SITE_FEATURES: PRODUCTION_SITE_FEATURES.filter((feature) => !(DEPLOY_3_SITE_FEATURES as readonly string[]).includes(feature)).join(','),
+  SITE_PDF: 'on',
+} as const;
 
 /** The site features deploy 2 of the rollout added to "deploy:production" (with SITE_PDF=off -> on). */
 export const DEPLOY_2_SITE_FEATURES = ['pdf', 'batch', 'toolkit', 'email'] as const;
 
 /** The site build of "deploy:production" as deploy 1 deployed it (2026-11-30, Worker a94fefcc): production before deploy 2. */
 export const DEPLOY_1_BUILD_ENV = {
-  SITE_FEATURES: PRODUCTION_SITE_FEATURES.filter((feature) => !(DEPLOY_2_SITE_FEATURES as readonly string[]).includes(feature)).join(','),
+  SITE_FEATURES: PRODUCTION_SITE_FEATURES.filter((feature) => ![...DEPLOY_2_SITE_FEATURES, ...DEPLOY_3_SITE_FEATURES].includes(feature as never)).join(','),
   SITE_PDF: 'off',
 } as const;

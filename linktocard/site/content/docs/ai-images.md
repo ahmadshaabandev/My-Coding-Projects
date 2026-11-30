@@ -65,7 +65,7 @@ A new background for the same text is a new request: it costs [[ai.creditsPerIma
 
 ## The free preview
 
-The free pages make a preview without an account, after a Cloudflare Turnstile check that the visitor is a person. Previews are a feature of the website, not of the API.
+The free pages make a preview without an account, after a Cloudflare Turnstile check that the visitor is a person. Previews are a feature of the website, not of the API. While a site cannot ask for that check, because its Turnstile widget is not set up yet, it makes no free preview: the pages say so, and a free preview answers 503 `not_configured` with `details.reason` `turnstile_not_configured`. Full-size images made with credits, on the pages, in the dashboard or through the API, never need the check.
 
 - A cover preview is [[ai.previewWidth]] x [[ai.previewHeight]], a QR preview [[ai.qrPreviewPx]] x [[ai.qrPreviewPx]], both PNG with a small corner mark.
 - From one network (an IPv4 address, or an IPv6 /64 network): [[ai.freePreviewsPerPageText]] per page or per QR link a day, and at most [[ai.freePreviewsPerDay]] free previews a day.
@@ -175,7 +175,7 @@ Every error has the usual body, `{ "error": { "code", "message", "docs", "detail
 | 429 | `rate_limited` | Too many requests, or the free previews of the day are used up. |
 | 502 | `ai_unavailable` | The AI model answered with an error. Not charged; try again. |
 | 503 | `ai_busy` | The daily spending limit for AI images is reached. Not charged; try again after 00:00 UTC. |
-| 503 | `not_configured` | The AI image tools are not switched on, or are paused: see [When new AI images are paused](#when-new-ai-images-are-paused). |
+| 503 | `not_configured` | The AI image tools are not switched on, or are paused: see [When new AI images are paused](#when-new-ai-images-are-paused). On the website, a free preview also answers it while the site cannot ask for the check that you are a person (`details.reason` `turnstile_not_configured`, see [The free preview](#the-free-preview)). |
 | 504 | `ai_timeout` | The model took longer than [[ai.timeoutSeconds]] seconds. Not charged. |
 
 ## When new AI images are paused
@@ -197,7 +197,8 @@ The [terms](/terms#4b-ai-images) apply to every AI image. In short, it may not b
 - **Previews,** and the full-size background behind each: [[ai.previewHours]] hours, then deleted.
 - **Full-size covers, headers and QR codes:** until you delete them (in the dashboard&rsquo;s AI images tab) or your account is deleted. A cover named in meta tags must not disappear.
 - **Logos and reference images:** [[ai.uploadHours]] hours, for the images you make with them, unless saved in a brand preset; then until you delete the preset or your account.
-- **Batches:** the titles and descriptions of a batch are kept with the batch.
+- **Batches:** a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.
+- **Signed cover URLs:** the record that a signed cover was counted (no text from the cover) is kept for [[ai.signedCoverChargeDays]] days from that count, so the cover is not counted again.
 - **Refused QR links and abuse reports:** [[ai.abuseRetentionDays]] days, so that we can look into abuse.
 
 The [privacy policy](/privacy) says what is sent to Cloudflare Workers AI.

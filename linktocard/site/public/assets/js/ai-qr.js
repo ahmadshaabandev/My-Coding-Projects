@@ -7,6 +7,11 @@
 //    one credit. Signed out, the preview is kept in sessionStorage across the sign-in (?resume=1).
 // 3. "Report this QR code": POST /api/tools/ai/report -> 202.
 //
+// Without free previews (GET /api/config ai.free_previews false: the deployment has no Turnstile yet,
+// and every free preview would answer 503), the page says so (#ai-no-free), shows no check, and its
+// button makes the PNG and SVG with credits when signed in (step 2, a new background), or leads to the
+// sign-in when not.
+//
 // The page checks the link's form before it asks the server, so a typing mistake costs no preview;
 // the server's checks decide. Text is only ever set as a value, an attribute or textContent.
 import {
@@ -14,6 +19,7 @@ import {
   URL_REASONS,
   aiCreditsLeft,
   formValues,
+  freePreviewsOn,
   loadAiConfig,
   loadMe,
   localTime,
@@ -23,6 +29,7 @@ import {
   qrRequest,
   reportRequest,
   request,
+  showFreePreviewsOff,
   showProblem,
   signInHref,
   switchedOff,
@@ -125,7 +132,12 @@ async function start(main) {
   }
   main.dataset.aiReady = 'true';
   let account = me;
-  const widget = turnstileWidget($('ai-widget'), ai.turnstile_site_key, { onerror: (problem) => showProblem(errorBox, problem) });
+  const freePreviews = freePreviewsOn(ai);
+  const widget = freePreviews ? turnstileWidget($('ai-widget'), ai.turnstile_site_key, { onerror: (problem) => showProblem(errorBox, problem) }) : null;
+  if (!freePreviews) {
+    showFreePreviewsOff(main);
+    submit.textContent = account ? `Make the PNG and SVG (${credits(ai.credits_per_image)})` : 'Sign in to make the QR code';
+  }
   let preview = null;
 
   const resumeHref = () => signInHref(`${PAGE}?resume=1`);
@@ -202,6 +214,12 @@ async function start(main) {
       urlInput.focus();
       return;
     }
+    if (!freePreviews) {
+      // No free preview can be made here: the PNG and SVG with credits, or the sign-in first.
+      if (account) await makeCode(submit);
+      else location.assign(resumeHref());
+      return;
+    }
     if (!widget.hasToken()) {
       showProblem(errorBox, { title: 'Complete the check that you are a person first.', message: 'It is just above the button.' });
       widget.focus();
@@ -227,23 +245,30 @@ async function start(main) {
     showPreview(true);
   });
 
-  buy.addEventListener('click', async () => {
+  /** The paid PNG and SVG: from the preview's background, or a new one without a preview (one credit either way). */
+  async function makeCode(control) {
     resultError.hidden = true;
-    setBusy(buy, true, 'Making the code…');
+    // Without a preview on screen, problems show under the form.
+    const problemBox = result.hidden ? errorBox : resultError;
+    setBusy(control, true, 'Making the code…');
     status.textContent = 'Making the full-size code.';
     const values = { ...formValues(form), url: preview?.values.url ?? urlInput.value, background_id: preview?.background_id };
     const answer = await request(API.qr, { method: 'POST', json: qrRequest(values, max) });
-    setBusy(buy, false);
+    setBusy(control, false);
     if (answer.status === 401) {
       account = null;
       showCredits();
-      showProblem(resultError, { title: 'You are signed out.', message: 'Sign in again to get the PNG and SVG.', action: { text: 'Sign in', href: resumeHref() } });
+      showProblem(problemBox, { title: 'You are signed out.', message: 'Sign in again to get the PNG and SVG.', action: { text: 'Sign in', href: resumeHref() } });
       return;
     }
     if (!answer.ok) {
       const problem = problemOf(answer);
-      showProblem(resultError, problem);
+      showProblem(problemBox, problem);
       status.textContent = problem.title;
+      if (problem.code === 'url_refused' || problem.field === 'url') {
+        urlInput.setAttribute('aria-invalid', 'true');
+        urlInput.focus();
+      }
       return;
     }
     const code = answer.body;
@@ -256,9 +281,13 @@ async function start(main) {
     $('ai-svg').href = code.svg_url;
     $('ai-next').hidden = true;
     $('ai-final').hidden = false;
+    errorBox.hidden = true;
+    result.hidden = false;
     status.textContent = 'The QR code is ready.';
     resultTitle.focus();
-  });
+  }
+
+  buy.addEventListener('click', () => makeCode(buy));
 
   $('ai-again').addEventListener('click', () => {
     result.hidden = true;

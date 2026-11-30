@@ -9,7 +9,7 @@ updated.pdf: 2026-11-30
 updated.batch: 2026-11-30
 updated.toolkit: 2026-11-30
 updated.email: 2026-11-30
-updated.ai: 2026-11-28
+updated.ai: 2026-11-30
 updated.whop: 2026-11-30
 ---
 
@@ -189,7 +189,8 @@ We may also disclose data if the law requires it, or if it is needed to protect 
 - **Full-size AI images** (covers, newsletter headers, QR codes and their SVG files): until you delete them or your account is deleted, because an image named in a page's meta tags must not disappear.
 - **Logos and reference images:** [[ai.uploadHours]] hours, for the images you make with them, unless you save them in a brand preset; then until you delete the preset or your account. **Brand presets:** until you delete them or your account.
 - **Backgrounds drawn for your account** and not used in a full-size image: [[ai.backgroundHours]] hours.
-- **AI batches:** the items of a batch are kept with the batch.
+- **AI batches:** a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.
+- **Signed cover URLs:** for each one we count, a record that it was counted (your account id and a one-way hash, no text from the cover), kept for [[ai.signedCoverChargeDays]] days from that count so it is not counted again, and deleted with your account.
 - **Counts of free AI previews and of abuse reports** per IP address or network: until the end of the next day (UTC); the daily clean-up then deletes them.
 - **Refused QR links and abuse reports:** [[ai.abuseRetentionDays]] days.
 <!-- /feature:ai -->

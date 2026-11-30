@@ -12,6 +12,10 @@
 // Signed out, "Sign in to get the full cover" keeps the preview in sessionStorage and comes back
 // here with ?resume=1 after the sign-in link. Text from the visitor and the server is only ever set
 // as a value, an attribute or textContent.
+//
+// Without free previews (GET /api/config ai.free_previews false: the deployment has no Turnstile yet,
+// and every free preview would answer 503), the page says so (#ai-no-free), shows no check, and its
+// button makes the full cover with credits when signed in (step 3), or leads to the sign-in when not.
 import {
   API,
   aiCreditsLeft,
@@ -21,12 +25,14 @@ import {
   el,
   fitImage,
   formValues,
+  freePreviewsOn,
   loadAiConfig,
   loadMe,
   localTime,
   paletteControl,
   problemOf,
   request,
+  showFreePreviewsOff,
   showProblem,
   signInHref,
   switchedOff,
@@ -92,7 +98,12 @@ async function start(main) {
   main.dataset.aiReady = 'true';
   let account = me;
   if (account) for (const node of main.querySelectorAll('[data-ai-signed-in]')) node.hidden = false;
-  const widget = turnstileWidget($('ai-widget'), ai.turnstile_site_key, { onerror: (problem) => showProblem(errorBox, problem) });
+  const freePreviews = freePreviewsOn(ai);
+  const widget = freePreviews ? turnstileWidget($('ai-widget'), ai.turnstile_site_key, { onerror: (problem) => showProblem(errorBox, problem) }) : null;
+  if (!freePreviews) {
+    showFreePreviewsOff(main);
+    submit.textContent = account ? `Make the full cover (${credits(ai.credits_per_image)})` : 'Sign in to make the full cover';
+  }
 
   let preview = null;
   let logo = null; // { file, id } of the last logo uploaded, so a new background does not upload it again
@@ -198,6 +209,12 @@ async function start(main) {
       return;
     }
     title.removeAttribute('aria-invalid');
+    if (!freePreviews) {
+      // No free preview can be made here: the full cover with credits, or the sign-in first.
+      if (account) await makeCover(submit, { fresh: true });
+      else location.assign(resumeHref());
+      return;
+    }
     if (!widget.hasToken()) {
       showProblem(errorBox, { title: 'Complete the check that you are a person first.', message: 'It is just above the button.' });
       widget.focus();

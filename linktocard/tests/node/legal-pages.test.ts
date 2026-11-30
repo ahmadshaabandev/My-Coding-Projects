@@ -38,6 +38,14 @@
 //     text before deploy 2 (deploy 1's build) is still pinned against 89270a7 as before. The four features date their text
 //     with `updated.pdf`, `updated.batch`, `updated.toolkit` and `updated.email` (2026-11-30) on both pages, so production's
 //     dates do not move; legalUpdated stays 2026-11-25.
+//   - Deploy 3 of the rollout (2026-11-30, prepared, not deployed) publishes the AI image tools in production: the blocks
+//     of the terms and the privacy policy of the feature "ai" (section 4b and the AI lines), existing text that staging
+//     shows since 2026-11-28, with the owner's drafts 8 and 9 approved on 2026-11-30 ("Drafts 8 and 9 approved."): what is
+//     kept of AI batches and the charge record of signed cover URLs (privacy section 5, AI_PRIVACY), and that a background
+//     may look like pictures the model draws for others and may not be protected by copyright (terms section 4b,
+//     AI_TERMS). Production's text before deploy 3 (deploy 2's build) is pinned as before. `updated.ai` dates the AI text
+//     2026-11-30 on both pages, the provisional date (GO-LIVE.md section 12: the deploy day, UTC, if it is later), so
+//     production's dates do not move; legalUpdated stays 2026-11-25.
 // The 89270a7 texts are pinned by their git blob ids, so the test needs no git history; where
 // history is there, it also compares the text itself, for a readable diff.
 import { spawnSync } from 'node:child_process';
@@ -50,7 +58,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FEATURES, applyFeatureBlocks, renderSite, siteFeatures, type RenderedSite } from '../../scripts/build-site';
 import { PDF } from '../../src/config';
 import siteConfig from '../../site/site.config.json';
-import { DEPLOY_1_BUILD_ENV, DEPLOY_2_SITE_FEATURES } from './helpers/production-switches';
+import { AI } from '../../src/config';
+import { DEPLOY_1_BUILD_ENV, DEPLOY_2_BUILD_ENV, DEPLOY_2_SITE_FEATURES, DEPLOY_3_SITE_FEATURES } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-27T12:00:00Z');
@@ -113,6 +122,14 @@ const deploy1PaddleEnv = (): Record<string, string> => ({
 /** The page's Markdown source as that build reads it: production's text before deploy 2, outside the whop feature's blocks. */
 const deploy1PaddleSource = (page: LegalPage): string =>
   applyFeatureBlocks(read(`site/content/${page}.md`), siteFeatures(deploy1PaddleEnv()), `site/content/${page}.md`);
+/** Production's Paddle build as deploy 2 left it (DEPLOY_2_BUILD_ENV without "whop"): before deploy 3's AI text. */
+const deploy2PaddleEnv = (): Record<string, string> => ({
+  SITE_FEATURES: DEPLOY_2_BUILD_ENV.SITE_FEATURES.split(',').filter((feature) => feature !== 'whop').join(','),
+  SITE_PDF: DEPLOY_2_BUILD_ENV.SITE_PDF,
+});
+/** The page's Markdown source as that build reads it: production's text before deploy 3, outside the whop feature's blocks. */
+const deploy2PaddleSource = (page: LegalPage): string =>
+  applyFeatureBlocks(read(`site/content/${page}.md`), siteFeatures(deploy2PaddleEnv()), `site/content/${page}.md`);
 
 const text = (html: string): string =>
   html
@@ -260,6 +277,36 @@ const PDF_PRIVACY_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonl
   },
 ];
 
+/**
+ * What deploy 3 of the rollout (2026-11-30, prepared, not deployed) adds to production's terms and privacy policy: the
+ * blocks of the AI image tools (feature "ai"), each as the lines it adds to the source, and the one feature:ai line that
+ * replaces a feature:no-ai one (the swap). Existing text of site/content/terms.md and privacy.md, which staging publishes
+ * since 2026-11-28, with the owner's drafts approved on 2026-11-30 ("Drafts 8 and 9 approved."): draft 8 (AI batches and
+ * the charge record of signed cover URLs, AI_PRIVACY, in place of DRAFT_8_REPLACES) and draft 9 (a background may look
+ * like others' pictures and may not be protected by copyright, AI_TERMS, after the QR caveat of section 4b).
+ */
+const DRAFT_8 = ['- **AI batches:** a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.', '- **Signed cover URLs:** for each one we count, a record that it was counted (your account id and a one-way hash, no text from the cover), kept for [[ai.signedCoverChargeDays]] days from that count so it is not counted again, and deleted with your account.'] as const;
+const DRAFT_8_REPLACES = '- **AI batches:** the items of a batch are kept with the batch.';
+const DRAFT_9 = 'A background drawn by the model may look like pictures it draws for other people, and we do not promise that it can be protected by copyright.';
+const AI_TERMS: ReadonlyArray<readonly string[]> = [
+  ['', 'It also offers AI image tools: covers, newsletter headers and QR codes on a background picture drawn by an AI model (section 4b). The model draws only the background. Your text, your logo and the QR code are drawn by the service\'s own renderer.'],
+  ['', '## 4b. AI images', '', 'The outputs of the AI image tools are made by Black Forest Labs\' FLUX.2 [klein] model, run by Cloudflare Workers AI.', '', 'You may not use the AI image tools to make, or to try to make:', '', '- nudity or sexual content;', '- the face of a real person, a face swap, an avatar or any other likeness of a person;', '- the logo or mark of a brand that you do not own or may not use;', '- documents, identity documents or anything that resembles a verification document, such as a passport, an ID card, a driving licence, a certificate, a ticket, a badge, or a bank or utility statement;', '- anything that impersonates a person, a brand or an organisation;', '- QR codes that mislead people about where they lead, or that lead to phishing, malware or any other page made to deceive or harm the people who scan them.', '', 'When you upload a logo or a reference image, you promise that it is yours or that you have the right to use it in this way, and that it shows no person, no face, no document and no logo of a brand you do not own.', '', 'Each background picture is checked automatically before it is used, and each QR code is read back by a decoder before you get it. These checks can miss things, so look at an image before you use it. A QR code that passed our check is not guaranteed to scan on every device, camera, printer or screen: test it before you print it.', '', 'A background drawn by the model may look like pictures it draws for other people, and we do not promise that it can be protected by copyright.', '', 'We may refuse to make an image, remove an image or a QR code made with the service, and suspend or close an account that breaks these rules. Section 4 applies to how we act: where the matter is urgent, such as a QR code that leads to phishing or malware, we may act at once and tell you afterwards. Anyone can report an AI image or a QR code made with the service, from the tool page or at <[[site.supportEmail]]>, and we look into every report.'],
+  ['**AI images:** each full-size AI image counts as [[ai.creditsPerImageImages]] when it is made: a cover, a newsletter header, a QR code, each finished cover of a batch and the first view of a signed cover URL. [[ai.paidByText]] Previews, and requests that are refused or fail, are not counted. AI images made on the Free plan carry its small mark.', ''],
+];
+const AI_TERMS_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }> = [
+  {
+    now: ['- There is no visual editor, no website screenshots, no video or GIF output, and no face generation. AI is used only by the AI image tools, and only to draw background pictures (section 4b).'],
+    before: ['- There is no visual editor, no website screenshots, no video or GIF output, and no AI or face generation.'],
+  },
+];
+const AI_PRIVACY: ReadonlyArray<readonly string[]> = [
+  ['| **AI images**: your choices (style, colours, motif, layout, size), the text set on an image (title, description, site name), the link of a QR code, the logos and reference images you upload, your brand presets, the items of a batch (from a feed, a CSV file or a list), and the previews, backgrounds and images made from them | You enter them on the AI tool pages, in the dashboard or through the API. A feed is read by our server from the address you give. |', '| **Free AI previews and reports**: a count of free previews per IP address (IPv6: per /64 network) and per page or QR link, and a count of abuse reports per IP address or network, for the current day (UTC) | Created when you make a free preview or send a report on an AI tool page. |', '| **Refused QR links and abuse reports**: a QR link the service refused and why, and what a report says, with the email address if you give one | Created when a link is refused, or when you send a report from an AI tool page or by email. |'],
+  ['- **To keep AI images safe:** checking each picture and each QR link before you get it, and looking into refused links and reports.'],
+  ['To make an AI image, the service sends Cloudflare Workers AI the image prompt that our server writes from your choices (our own words and the colours you picked) and, if you use them, your reference images. It never sends the text you set on the image, the page you make it for or the link of a QR code. The picture that comes back, and each logo and reference image you upload, also go to a second model on Cloudflare Workers AI that checks them for text, faces, people, logos, documents and nudity. Cloudflare is already our host, so no further company receives them. In its Workers AI model catalogue, on the page of the FLUX.2 [klein] 4B model that draws the pictures, Cloudflare lists that model as zero data retention.', '', 'The uploads, previews, backgrounds and finished AI images are stored in Cloudflare R2, our object storage, for the times in section 5.', '', 'To check the link of a QR code, our server asks Cloudflare\'s security DNS resolver about its domain name; only the domain name is sent, not the rest of the link.', ''],
+  ['- **AI previews,** and the full-size background behind each: [[ai.previewHours]] hours, then deleted.', '- **Full-size AI images** (covers, newsletter headers, QR codes and their SVG files): until you delete them or your account is deleted, because an image named in a page\'s meta tags must not disappear.', '- **Logos and reference images:** [[ai.uploadHours]] hours, for the images you make with them, unless you save them in a brand preset; then until you delete the preset or your account. **Brand presets:** until you delete them or your account.', '- **Backgrounds drawn for your account** and not used in a full-size image: [[ai.backgroundHours]] hours.', '- **AI batches:** a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.', '- **Signed cover URLs:** for each one we count, a record that it was counted (your account id and a one-way hash, no text from the cover), kept for [[ai.signedCoverChargeDays]] days from that count so it is not counted again, and deleted with your account.', '- **Counts of free AI previews and of abuse reports** per IP address or network: until the end of the next day (UTC); the daily clean-up then deletes them.', '- **Refused QR links and abuse reports:** [[ai.abuseRetentionDays]] days.'],
+  ['The AI image pages set no cookie either, and show the Turnstile check described below before each free preview.', ''],
+];
+
 /** The lines with each swap's `now` lines, which must be there once in a row, put back to its `before` lines. */
 function withSwapsUndone(lines: readonly string[], swaps: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }>, label: string): string[] {
   let rest = [...lines];
@@ -314,11 +361,12 @@ describe('the Terms of Service', () => {
     // The Paddle production source differs from 89270a7 by its date (front matter, which a build does not
     // print), by the one line the owner published on 2026-11-27, right after the fraud rule, and by
     // the Free and Top-up lines of section 6, rewritten on 2026-11-28 for the top-up without a subscription.
-    // `updated.ai` dates the AI text (section 4b and the AI lines), which the production build leaves out,
-    // and `updated.whop` the Whop wording of sections 6, 7, 8 and 10, which production prints since go-live.
-    // `updated.pdf`, `updated.batch`, `updated.toolkit` and `updated.email` date deploy 2's text (next test).
+    // `updated.ai` dates the AI text (section 4b and the AI lines), which deploy 1's and deploy 2's builds leave out
+    // (production prints it with deploy 3, whose drafts 8 and 9 moved the date to 2026-11-30), and `updated.whop` the
+    // Whop wording of sections 6, 7, 8 and 10, which production prints since go-live. `updated.pdf`, `updated.batch`,
+    // `updated.toolkit` and `updated.email` date deploy 2's text (next test).
     const source = deploy1PaddleSource('terms');
-    expect(featureDates(source)).toEqual(['updated.pdf: 2026-11-30', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-11-28', 'updated.whop: 2026-11-29']);
+    expect(featureDates(source)).toEqual(['updated.pdf: 2026-11-30', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-11-30', 'updated.whop: 2026-11-29']);
     expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-11-30$[\s\S]*?^---$/m);
     // Deploy 1 (2026-11-30) publishes the two cards-from-links blocks and the two chart blocks; deploy 1's build has no
     // other feature text here.
@@ -343,18 +391,44 @@ describe('the Terms of Service', () => {
     expect(blobId(terms)).toBe(BLOBS_89270A7.terms);
   });
 
-  it('are, in production since deploy 2 outside the whop feature\'s blocks, that text plus exactly the PDF, bulk, toolkit and email text, with the approved draft 10', () => {
+  it('were, in production since deploy 2 (before deploy 3) outside the whop feature\'s blocks, that text plus exactly the PDF, bulk, toolkit and email text, with the approved draft 10', () => {
     // Deploy 2 (2026-11-30) adds the four features to production, with SITE_PDF=on: their blocks of the terms, and the
-    // feature:pdf text in place of the feature:no-pdf text. Nothing else changes.
-    for (const feature of DEPLOY_2_SITE_FEATURES) expect(siteFeatures(paddleProductionEnv())[feature], feature).toBe(true);
-    const lines = paddleProductionSource('terms').split('\n');
+    // feature:pdf text in place of the feature:no-pdf text. Nothing else changes. Pinned on deploy 2's build; what deploy 3
+    // adds, in the next test.
+    for (const feature of DEPLOY_2_SITE_FEATURES) expect(siteFeatures(deploy2PaddleEnv())[feature], feature).toBe(true);
+    expect(siteFeatures(deploy2PaddleEnv()).ai).toBe(false);
+    const lines = deploy2PaddleSource('terms').split('\n');
     const before = withoutBlocks(withSwapsUndone(lines, PDF_TERMS_SWAPS, 'terms'), [...PDF_TERMS, ...BATCH_TERMS, ...TOOLKIT_TERMS, ...EMAIL_TERMS], 'terms');
     expect(before.join('\n')).toBe(deploy1PaddleSource('terms'));
     // Draft 10: the free PDF tools' daily cap, next to the hourly one.
-    const source = paddleProductionSource('terms');
+    const source = deploy2PaddleSource('terms');
     expect(source).toContain('make at most [[pdf.toolPdfsPerHour]] PDFs per hour and [[pdf.toolPdfsPerDay]] per day from one network');
     expect(source).not.toContain('PDFs per hour from one network');
     expect(text(mainOf(html(production, 'terms.html')))).toContain(`make at most ${PDF.toolPdfsPerHour} PDFs per hour and ${PDF.toolPdfsPerDay} per day from one network`);
+    // The Whop build adds only the whop feature's text to it, as before.
+    expect(productionSource('terms')).not.toBe(paddleProductionSource('terms'));
+  });
+
+  it('are, in production since deploy 3 outside the whop feature\'s blocks, that text plus exactly the AI text (section 4b and its lines), with the approved draft 9', () => {
+    // Deploy 3 (prepared 2026-11-30) adds the feature "ai" to production: its blocks of the terms, and its line in place
+    // of the feature:no-ai line. Nothing else changes.
+    for (const feature of DEPLOY_3_SITE_FEATURES) expect(siteFeatures(paddleProductionEnv())[feature], feature).toBe(true);
+    const lines = paddleProductionSource('terms').split('\n');
+    const before = withoutBlocks(withSwapsUndone(lines, AI_TERMS_SWAPS, 'terms'), AI_TERMS, 'terms');
+    expect(before.join('\n')).toBe(deploy2PaddleSource('terms'));
+    // Draft 9, word for word, once, as its own paragraph right after the QR caveat and before the paragraph on refusals.
+    const source = paddleProductionSource('terms');
+    expect(source.split(DRAFT_9)).toHaveLength(2);
+    expect(source).toContain(`A QR code that passed our check is not guaranteed to scan on every device, camera, printer or screen: test it before you print it.\n\n${DRAFT_9}\n\nWe may refuse to make an image,`);
+    expect(read('site/content/terms.md').split(DRAFT_9)).toHaveLength(2);
+    const visible = text(mainOf(html(production, 'terms.html')));
+    expect(visible.split(DRAFT_9)).toHaveLength(2);
+    expect(visible).toContain('4b. AI images');
+    // Deploy 2's build printed none of it, and had the no-AI line.
+    const deploy2 = text(mainOf(html(renderSite({ env: { ...DEPLOY_2_BUILD_ENV }, now: NOW }), 'terms.html')));
+    expect(deploy2).not.toContain(DRAFT_9);
+    expect(deploy2).not.toContain('4b. AI images');
+    expect(deploy2).toContain('no video or GIF output, and no AI or face generation.');
     // The Whop build adds only the whop feature's text to it, as before.
     expect(productionSource('terms')).not.toBe(paddleProductionSource('terms'));
   });
@@ -464,10 +538,12 @@ describe('"Last updated"', () => {
     }
     // The chart and cards-from-links text of the privacy policy (features "charts" and "linkcards", in production
     // since deploy 1) is dated 30 November 2026 (`updated.charts`, `updated.linkcards`): production's Paddle build
-    // shows that date, and a build without either (the default build) 27 November. The AI text (`updated.ai`,
-    // 28 November) is staging only.
+    // shows that date, and a build without either (the default build) 27 November. The AI text (`updated.ai`) is dated
+    // 30 November 2026 since drafts 8 and 9 (deploy 3), so production's dates do not move with it.
     const privacyWithoutWhop: Array<[RenderedSite, string]> = [
       [renderSite({ env: paddleProductionEnv(), now: NOW }), '30 November 2026'],
+      [renderSite({ env: deploy2PaddleEnv(), now: NOW }), '30 November 2026'],
+      [renderSite({ env: { SITE_FEATURES: 'ai' }, now: NOW }), '30 November 2026'],
       [renderSite({ env: deploy1PaddleEnv(), now: NOW }), '30 November 2026'],
       [renderSite({ env: { SITE_FEATURES: 'pdf,batch,toolkit,email' }, now: NOW }), '30 November 2026'],
       [renderSite({ env: {}, now: NOW }), '27 November 2026'],
@@ -479,7 +555,11 @@ describe('"Last updated"', () => {
       expect(lastUpdated(html(site, 'refund.html'))).toEqual(['25 November 2026']);
     }
     expect(staging.features.charts && production.features.charts).toBe(true);
-    expect(staging.features.ai && !production.features.ai).toBe(true);
+    // Production publishes the AI text since deploy 3; deploy 2's build (its way back) shows the same dates without it.
+    expect(staging.features.ai && production.features.ai).toBe(true);
+    const deploy2 = renderSite({ env: { ...DEPLOY_2_BUILD_ENV }, now: NOW });
+    expect(deploy2.features.ai).toBe(false);
+    for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(deploy2, page)), `deploy 2: ${page}`).toEqual([whopDates[page]]);
     // The site-wide date is unchanged; the terms and the privacy policy have a date of their own, and the
     // Whop wording dates all three where it is printed. The top-up decision of 2026-11-28 changed the terms
     // only: the privacy policy and the refund policy say nothing that it made untrue.
@@ -488,12 +568,14 @@ describe('"Last updated"', () => {
     expect(read('site/content/privacy.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-11-27$[\s\S]*?^---$/m);
     expect(read('site/content/refund.md').split(/^---$/m)[1]).not.toMatch(/^updated:/m);
     // The feature dates: the chart maker's line of the privacy policy (feature "charts", in production since
-    // deploy 1), the AI text of the terms and the privacy policy (feature "ai", not in production), and the Whop
-    // wording of all three (feature "whop"), in production since go-live. Cards from links (privacy only) since deploy 1.
+    // deploy 1), the AI text of the terms and the privacy policy (feature "ai", in production with deploy 3), and the
+    // Whop wording of all three (feature "whop"), in production since go-live. Cards from links (privacy only) since deploy 1.
     // Deploy 2 (2026-11-30) dates the text of its four features on both pages (`updated.pdf`, `updated.batch`,
-    // `updated.toolkit`, `updated.email`), the day it goes live in production for the first time.
+    // `updated.toolkit`, `updated.email`), the day it goes live in production for the first time. Deploy 3 dates the AI
+    // text (`updated.ai`) 2026-11-30, the day drafts 8 and 9 were approved: a provisional date. If deploy 3 goes out on a
+    // later day (UTC), GO-LIVE.md section 12 sets `updated.ai` to that day on both pages and these pins move with it.
     const featureDatesOf: Record<string, string[]> = {
-      terms: ['updated.pdf: 2026-11-30', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-11-28', 'updated.whop: 2026-11-29'],
+      terms: ['updated.pdf: 2026-11-30', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-11-30', 'updated.whop: 2026-11-29'],
       privacy: [
         'updated.charts: 2026-11-30',
         'updated.linkcards: 2026-11-30',
@@ -501,14 +583,14 @@ describe('"Last updated"', () => {
         'updated.batch: 2026-11-30',
         'updated.toolkit: 2026-11-30',
         'updated.email: 2026-11-30',
-        'updated.ai: 2026-11-28',
+        'updated.ai: 2026-11-30',
         'updated.whop: 2026-11-30',
       ],
       refund: ['updated.whop: 2026-11-29'],
     };
     // Each page has blocks of every feature it dates.
     for (const page of ['terms', 'privacy'] as const) {
-      for (const feature of DEPLOY_2_SITE_FEATURES) expect(read(`site/content/${page}.md`), `${page}: ${feature}`).toContain(`<!-- feature:${feature} -->`);
+      for (const feature of [...DEPLOY_2_SITE_FEATURES, ...DEPLOY_3_SITE_FEATURES]) expect(read(`site/content/${page}.md`), `${page}: ${feature}`).toContain(`<!-- feature:${feature} -->`);
     }
     for (const page of ['terms', 'privacy', 'refund']) expect(featureDates(read(`site/content/${page}.md`)), page).toEqual(featureDatesOf[page]);
   });
@@ -571,12 +653,13 @@ describe('"Last updated"', () => {
     expect(paddleProductionSource('refund')).toBe(deploy1PaddleSource('refund'));
   });
 
-  it('of the privacy policy covers, since deploy 2, exactly the PDF, bulk, toolkit and email text added to production, with the approved drafts 1, 7 and 10', () => {
-    for (const feature of DEPLOY_2_SITE_FEATURES) expect(siteFeatures(paddleProductionEnv())[feature], feature).toBe(true);
-    const lines = paddleProductionSource('privacy').split('\n');
+  it('of the privacy policy covered, since deploy 2 (before deploy 3), exactly the PDF, bulk, toolkit and email text added to production, with the approved drafts 1, 7 and 10', () => {
+    // Pinned on deploy 2's build; what deploy 3 adds, in the next test.
+    for (const feature of DEPLOY_2_SITE_FEATURES) expect(siteFeatures(deploy2PaddleEnv())[feature], feature).toBe(true);
+    const lines = deploy2PaddleSource('privacy').split('\n');
     const before = withoutBlocks(withSwapsUndone(lines, PDF_PRIVACY_SWAPS, 'privacy'), [...PDF_PRIVACY, ...BATCH_PRIVACY, ...TOOLKIT_PRIVACY, ...EMAIL_PRIVACY], 'privacy');
     expect(before.join('\n')).toBe(deploy1PaddleSource('privacy'));
-    const source = paddleProductionSource('privacy');
+    const source = deploy2PaddleSource('privacy');
     // Draft 1: the images of a PDF document, right after the remote images of a card and before the toolkit's downloads.
     const card = 'When a card references an image hosted somewhere else, the service requests that image from that host, in the way any web client would.';
     const draft1 = 'The images of a PDF document, such as the logo address you enter in the invoice or certificate generator, are downloaded in the same way before it is printed.';
@@ -592,6 +675,34 @@ describe('"Last updated"', () => {
     expect(source).toContain('The count of PDFs per IP address or network is kept until the end of that hour, and the daily count until the end of that day (UTC); the daily clean-up then deletes it, normally within a day.');
     const visible = text(mainOf(html(production, 'privacy.html')));
     for (const words of [draft1, 'for the current hour and day (UTC)', 'and the daily count until the end of that day (UTC)', 'the values sent with them, and files it downloads for you']) expect(visible, words).toContain(words);
+  });
+
+  it('of the privacy policy covers, since deploy 3, exactly the AI text added to production, with the approved draft 8', () => {
+    for (const feature of DEPLOY_3_SITE_FEATURES) expect(siteFeatures(paddleProductionEnv())[feature], feature).toBe(true);
+    const lines = paddleProductionSource('privacy').split('\n');
+    const before = withoutBlocks(lines, AI_PRIVACY, 'privacy');
+    expect(before.join('\n')).toBe(deploy2PaddleSource('privacy'));
+    // Draft 8, word for word, once each, in place of the line it replaces, between the backgrounds and the free counts.
+    const source = paddleProductionSource('privacy');
+    expect(source).toContain(
+      `- **Backgrounds drawn for your account** and not used in a full-size image: [[ai.backgroundHours]] hours.\n${DRAFT_8.join('\n')}\n- **Counts of free AI previews and of abuse reports**`,
+    );
+    for (const line of DRAFT_8) expect(read('site/content/privacy.md').split(line), line).toHaveLength(2);
+    expect(read('site/content/privacy.md')).not.toContain(DRAFT_8_REPLACES);
+    // [[ai.signedCoverChargeDays]] prints AI.signedCover.chargeMemoryDays (400), the days src/ai/signed-cover.ts remembers a charge.
+    expect(AI.signedCover.chargeMemoryDays).toBe(400);
+    const visible = text(mainOf(html(production, 'privacy.html')));
+    const signed = 'Signed cover URLs: for each one we count, a record that it was counted (your account id and a one-way hash, no text from the cover), kept for 400 days from that count so it is not counted again, and deleted with your account.';
+    const batches = 'AI batches: a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.';
+    for (const words of [signed, batches]) expect(visible.split(words), words).toHaveLength(2);
+    expect(visible).not.toContain('[[');
+    expect(visible).not.toContain('the items of a batch are kept with the batch');
+    // Deploy 2's build printed none of the AI text.
+    const deploy2 = text(mainOf(html(renderSite({ env: { ...DEPLOY_2_BUILD_ENV }, now: NOW }), 'privacy.html')));
+    for (const words of [signed, batches, 'Cloudflare Workers AI', 'AI previews']) expect(deploy2, words).not.toContain(words);
+    // Web Risk stays out of production's privacy policy (SITE_WEB_RISK=off): three outside companies, no Google.
+    expect(visible).toContain('We use three outside companies.');
+    expect(visible).not.toMatch(/Google|Web Risk/);
   });
 });
 

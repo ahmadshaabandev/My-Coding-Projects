@@ -487,12 +487,15 @@ describe('deploy scripts and the command line', () => {
     // (2026-11-30) adds cards from links, chart images and the integrations docs (linkcards, charts,
     // integrations), whose Worker switches are "true" there. Deploy 2 (2026-11-30) adds PDF documents with
     // HTML to PDF and the invoice and certificate generators, bulk documents, the PDF toolkit and email
-    // images (pdf, batch, toolkit, email; SITE_PDF=on), whose Worker switches are "true" there too. AI
-    // images (ai) stay out until deploy 3.
+    // images (pdf, batch, toolkit, email; SITE_PDF=on), whose Worker switches are "true" there too. Deploy 3
+    // (prepared, not deployed) adds the AI image tools (ai), whose Worker switch AI_ENABLED is "true" there, with
+    // SITE_AI_INDEX=on ("AI pages may be indexed") and SITE_WEB_RISK=off (no WEB_RISK_API_KEY in production), both
+    // set by the script itself so that a value left exported in the shell changes nothing.
     expect(pkg.scripts['deploy:production']).toBe(
-      'npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email SITE_PDF=on npm run build:site && wrangler deploy --env production',
+      'npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off npm run build:site && wrangler deploy --env production',
     );
-    expect(pkg.scripts['deploy:production']).not.toMatch(/\bai\b/);
+    // check:golive still comes first.
+    expect(pkg.scripts['deploy:production']!.startsWith('npm run check:golive && ')).toBe(true);
     expect(pkg.scripts['build:site']).not.toContain('SITE_PDF');
     expect(pkg.scripts['build:site']).not.toContain('SITE_FEATURES');
   });

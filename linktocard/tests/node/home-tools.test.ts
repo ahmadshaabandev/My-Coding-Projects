@@ -21,12 +21,19 @@ function deployEnv(script: 'deploy:staging' | 'deploy:production'): Record<strin
   const features = /\bSITE_FEATURES=([a-z,]+)/.exec(command)?.[1];
   const pdf = /\bSITE_PDF=(on|off)\b/.exec(command)?.[1];
   if (features === undefined || pdf === undefined) throw new Error(`package.json "${script}" no longer sets SITE_FEATURES and SITE_PDF`);
-  return { SITE_FEATURES: features, SITE_PDF: pdf };
+  // The build settings of "ai" (SITE_AI_INDEX, SITE_WEB_RISK), where the script sets them: deploy:production since deploy 3.
+  const settings = Object.fromEntries([...command.matchAll(/\b(SITE_AI_INDEX|SITE_WEB_RISK)=(on|off)\b/g)].map((match) => [match[1]!, match[2]!]));
+  return { SITE_FEATURES: features, SITE_PDF: pdf, ...settings };
 }
 
 const build = (env: Record<string, string>): RenderedSite => renderSite({ env, now: NOW });
 const staging = build(deployEnv('deploy:staging'));
 const production = build(deployEnv('deploy:production'));
+/** Production as deploy 2 of the rollout left it (Worker 269d8f7f): deploy:production without "ai" and its setting. */
+const beforeDeploy3 = build({
+  SITE_FEATURES: deployEnv('deploy:production').SITE_FEATURES!.split(',').filter((feature) => feature !== 'ai').join(','),
+  SITE_PDF: deployEnv('deploy:production').SITE_PDF!,
+});
 const plain = build({});
 
 /**
@@ -251,12 +258,45 @@ describe('the home page of the production build', () => {
 
   it('is built with the features of package.json "deploy:production"', () => {
     // "whop" (GO-LIVE-WHOP.md step 4) changes the pricing cards' billing lines, not the tool grid. Deploy 1 of the
-    // rollout (2026-11-30) adds linkcards, charts and integrations; deploy 2 (2026-11-30) pdf, batch, toolkit and email.
-    expect(featuresOf(production)).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'whop']);
+    // rollout (2026-11-30) adds linkcards, charts and integrations; deploy 2 (2026-11-30) pdf, batch, toolkit and email;
+    // deploy 3 (prepared, not deployed) ai, with SITE_AI_INDEX=on: every feature.
+    expect(featuresOf(production)).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop']);
+    expect(featuresOf(beforeDeploy3)).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'whop']);
+    expect(production.settings).toEqual({ 'ai-index': true, webrisk: false });
   });
 
-  it('lists only what production publishes: every tool of staging but the AI image tools', () => {
+  it('lists every tool of staging since deploy 3, the three AI image tools in the Images column', () => {
+    expect(ids(production)).toEqual(ids(staging));
     expect(ids(production)).toEqual([
+      'og-checker',
+      'x-card-validator',
+      'linkedin-post-preview',
+      'slack-link-preview',
+      'discord-embed-preview',
+      'whatsapp-link-preview',
+      'card-builder',
+      'link-cards',
+      'email-images',
+      'chart-images',
+      'og-image-generator',
+      'bulk-blog-covers',
+      'ai-qr-code-art',
+      'merge-pdf',
+      'image-to-pdf',
+      'pdf-toolkit',
+      'html-to-pdf',
+      'invoice-generator',
+      'certificate-generator',
+      'bulk-documents',
+      'api',
+      'signed-urls',
+      'workflows',
+    ]);
+    expect([...html.matchAll(/<section class="tool-col" data-col="([a-z-]+)"/g)].map((match) => match[1])).toEqual(['previews', 'images', 'pdf-files', 'pdf-docs', 'automation']);
+  });
+
+  it('listed, as deploy 2 left it, every tool of staging but the AI image tools', () => {
+    expect(ids(beforeDeploy3)).toEqual([
       'og-checker',
       'x-card-validator',
       'linkedin-post-preview',
@@ -279,21 +319,26 @@ describe('the home page of the production build', () => {
       'workflows',
     ]);
     // Deploy 2 adds the PDF documents column (HTML to PDF, the invoice and certificate generators, bulk documents).
-    expect([...html.matchAll(/<section class="tool-col" data-col="([a-z-]+)"/g)].map((match) => match[1])).toEqual(['previews', 'images', 'pdf-files', 'pdf-docs', 'automation']);
+    const before = home(beforeDeploy3);
+    expect([...before.matchAll(/<section class="tool-col" data-col="([a-z-]+)"/g)].map((match) => match[1])).toEqual(['previews', 'images', 'pdf-files', 'pdf-docs', 'automation']);
   });
 
-  it('has no tile for a tool whose feature is off: only the AI image tools, which wait for deploy 3', () => {
-    const off = TOOLS.filter((tool) => !tool.features.every((feature) => production.features[feature]));
+  it('has no tile for a tool whose feature is off: none since deploy 3; as deploy 2 left it, only the AI image tools', () => {
+    expect(TOOLS.filter((tool) => !tool.features.every((feature) => production.features[feature]))).toEqual([]);
+    const off = TOOLS.filter((tool) => !tool.features.every((feature) => beforeDeploy3.features[feature]));
     // Deploy 1 turned on link-cards, chart-images and workflows; deploy 2 the PDF tools (HTML to PDF, the invoice and
-    // certificate generators, behind "pdf" and PDF_ENABLED), bulk documents, the PDF toolkit and email images.
+    // certificate generators, behind "pdf" and PDF_ENABLED), bulk documents, the PDF toolkit and email images; deploy 3
+    // the AI image tools.
     expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'og-image-generator']);
+    const before = home(beforeDeploy3);
     for (const tool of off) {
-      expect(html, tool.id).not.toContain(`data-tool="${tool.id}"`);
-      expect(html.slice(html.indexOf('id="tool-grid"'), html.indexOf('id="tool-status"')), tool.id).not.toContain(`href="${tool.href}"`);
+      expect(before, tool.id).not.toContain(`data-tool="${tool.id}"`);
+      expect(before.slice(before.indexOf('id="tool-grid"'), before.indexOf('id="tool-status"')), tool.id).not.toContain(`href="${tool.href}"`);
+      expect(html, tool.id).toContain(`data-tool="${tool.id}"`);
     }
     // Since deploy 2, no docs page of production carries the "not switched on yet" notice: every docs page it builds
-    // is launched (indexed, no notice), deploy 1's and deploy 2's alike.
-    for (const path of ['/docs/bulk', '/docs/pdf-tools', '/docs/email-images', '/docs/pdf', '/docs/link-cards', '/docs/charts', '/docs/integrations']) {
+    // is launched (indexed, no notice), deploy 1's, deploy 2's and deploy 3's alike (/docs/ai-images: SITE_AI_INDEX=on).
+    for (const path of ['/docs/bulk', '/docs/pdf-tools', '/docs/email-images', '/docs/pdf', '/docs/link-cards', '/docs/charts', '/docs/integrations', '/docs/ai-images']) {
       const docs = production.pages.find((entry) => entry.url === path);
       expect(docs?.html, path).not.toContain('Not switched on yet');
       expect(docs?.indexed, path).toBe(true);

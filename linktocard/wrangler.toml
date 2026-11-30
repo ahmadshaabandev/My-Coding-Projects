@@ -200,7 +200,7 @@ PDF_TOOLKIT_ENABLED = "true"
 LINK_CARDS_ENABLED = "true"
 # Chart images (src/charts): "true" turns the chart routes on. Off in production.
 CHARTS_ENABLED = "true"
-# AI images (src/ai): on for staging only until the owner approves them.
+# AI images (src/ai): on. Production turns them on with deploy 3 of the owner's rollout (prepared, not deployed).
 AI_ENABLED = "true"
 AI_PROVIDER = "workers-ai"
 # Staging's own Workers AI budgets, lower than production's defaults (AI.dailyNeuronBudget 200,000 and
@@ -332,8 +332,16 @@ PDF_TOOLKIT_ENABLED = "true"
 LINK_CARDS_ENABLED = "true"
 # Chart images are on: deploy 1 of the same rollout (2026-11-30).
 CHARTS_ENABLED = "true"
-# AI images stay off in production until they are approved: every AI route answers 503.
-AI_ENABLED = "false"
+# AI images are on: deploy 3 of the owner's rollout (the OG image generator, bulk blog covers and AI QR code art;
+# "Deploy 3: numbers approved (Workers AI, 1 credit per image, Free plan images don't pay, 3 previews per IP per day,
+# $2.20 daily global cap, 100 per account per day).", 2026-11-30). Migration 0009_ai.sql must be applied to this
+# database BEFORE the deploy that turns this on (GO-LIVE.md section 12): the AI routes need its tables. The caps are AI
+# in src/config.ts: AI_DAILY_NEURON_BUDGET and AI_FREE_DAILY_NEURON_BUDGET are left unset here, so the defaults
+# AI.dailyNeuronBudget 200,000 and AI.freeDailyNeuronBudget 20,000 estimated neurons a day apply (503 ai_busy until
+# 00:00 UTC above them). Free previews need Turnstile: without TURNSTILE_SITE_KEY here and the TURNSTILE_SECRET_KEY
+# secret they answer 503 not_configured (src/ai/limits.ts); paid images with credits do not need it. "false" stops
+# every new AI image (503); stored ones stay online (GO-LIVE-AI.md, "Fast off").
+AI_ENABLED = "true"
 AI_PROVIDER = "workers-ai"
 
 [env.production.ai]

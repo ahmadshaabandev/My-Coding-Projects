@@ -1,5 +1,6 @@
 /**
- * Free previews (no account): Turnstile on every request, and per client (IPv4 address or IPv6
+ * Free previews (no account): Turnstile on every request (none at all while the deployment has no
+ * Turnstile secret or site key: they fail closed, assertTurnstile), and per client (IPv4 address or IPv6
  * /64) per UTC day at most AI.freePreviewsPerIpPerDay previews over both tools, and
  * AI.freePreviewsPerPagePerIpPerDay of one page (the checked page's URL, or the QR code's URL).
  * Counted in D1 (tool_usage) so the limits hold across isolates; the route adds an existing
@@ -15,18 +16,39 @@ import { bumpCounter, limitsDisabled, verifyTurnstile } from '../inspect/limits'
 import type { Env } from '../types';
 
 /**
- * 403 turnstile_failed unless Cloudflare accepts the token. Without TURNSTILE_SECRET_KEY the free
- * previews are not set up (503), except under wrangler dev and in tests, where any token passes.
+ * Whether this deployment can make free previews: it needs both Turnstile values, the secret
+ * TURNSTILE_SECRET_KEY (to check a token) and the variable TURNSTILE_SITE_KEY (for the pages to show
+ * the check). Under wrangler dev and in tests, without a secret, any token passes. GET /api/config
+ * reports it as ai.free_previews, so the pages can say so before anyone tries.
+ */
+export function freePreviewsReady(env: Pick<Env, 'ENVIRONMENT' | 'TURNSTILE_SECRET_KEY' | 'TURNSTILE_SITE_KEY'>): boolean {
+  if (isLocalEnvironment(env)) return true;
+  return Boolean(env.TURNSTILE_SECRET_KEY?.trim()) && Boolean(env.TURNSTILE_SITE_KEY?.trim());
+}
+
+/** details.reason of the 503 a free preview answers while freePreviewsReady is false. */
+export const FREE_PREVIEWS_OFF_REASON = 'turnstile_not_configured';
+
+/**
+ * Free previews fail closed: while this deployment lacks either Turnstile value (freePreviewsReady),
+ * every free preview answers 503 not_configured, whatever the token, before anything is checked,
+ * counted or drawn. Then 403 turnstile_failed unless Cloudflare accepts the token. The account routes
+ * (credits) never ask for Turnstile.
  */
 export async function assertTurnstile(env: Env, token: unknown, remoteIp: string | null, fetchImpl?: typeof fetch): Promise<void> {
+  if (!freePreviewsReady(env)) {
+    throw new ApiError(
+      'not_configured',
+      'Free AI previews are not available on this site yet: each one needs the check that you are a person, which is not set up here yet. Signed in, you can still make full-size AI images with credits.',
+      { details: { reason: FREE_PREVIEWS_OFF_REASON } },
+    );
+  }
   const failed = (): ApiError =>
     new ApiError('turnstile_failed', 'Please complete the check that you are not a bot, then try again.', { details: { site_key: env.TURNSTILE_SITE_KEY || null } });
   if (typeof token !== 'string' || token.trim() === '') throw failed();
   const secret = env.TURNSTILE_SECRET_KEY;
-  if (!secret) {
-    if (isLocalEnvironment(env)) return;
-    throw new ApiError('not_configured', 'Free AI previews are not set up on this deployment yet.');
-  }
+  // Only a local server or a test gets here without a secret (freePreviewsReady).
+  if (!secret?.trim()) return;
   if (!(await verifyTurnstile(secret, token, remoteIp, fetchImpl))) throw failed();
 }
 

@@ -13,15 +13,19 @@
 //     and certificate generators and three PDF guides), bulk documents (batch: /docs/bulk), the PDF toolkit API
 //     (toolkit: /docs/pdf-tools) and email images (email: /docs/email-images and its guide). The three docs pages
 //     production published with a "not switched on yet" notice since 2026-11-27 (apidocs) lose it;
+//   - deploy 3 of the same rollout (2026-11-30, prepared, not deployed): the AI image tools (ai: the OG image
+//     generator, bulk blog covers, AI QR code art and /docs/ai-images), indexed (SITE_AI_INDEX=on: "AI pages may be
+//     indexed"), on staging since 2026-11-28 (tests/node/ai-site.test.ts);
 // with what those features add to old pages (the list is pinned below; the legal text in
 // tests/node/legal-pages.test.ts).
-// Nothing else may change: apart from the features of deploys 1 and 2, every old page reads as before except the
-// footer's tool links and the pricing page's two free-tool lines, and no link is broken. The AI image tools
-// (site feature "ai", staging only since 2026-11-28; tests/node/ai-site.test.ts) leave no trace: no page says
-// they are available. The production Worker switches (wrangler.toml) are checked to be off for every API whose
-// site feature is off, and on for every API whose site feature is on. Production as deploy 1 left it
-// (DEPLOY_1_BUILD_ENV) is built too, for what deploy 2 changes. Builds go to temp directories, so site/dist is
-// left alone.
+// Nothing else may change: apart from the features of deploys 1, 2 and 3, every old page reads as before except the
+// footer's tool links and the pricing page's two free-tool lines, and no link is broken. With deploy 3 production
+// publishes every site feature, so it is the staging site, page for page, but for the four AI pages, which it
+// lets search engines index. The production Worker switches (wrangler.toml) are checked to be off for every API
+// whose site feature is off, and on for every API whose site feature is on. Production as deploy 1 left it
+// (DEPLOY_1_BUILD_ENV) is built too, for what deploy 2 changes, and as deploy 2 left it (DEPLOY_2_BUILD_ENV), for
+// what deploy 3 changes: before deploy 3 the AI image tools left no trace (no page said they were available).
+// Builds go to temp directories, so site/dist is left alone.
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,7 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PDF } from '../../src/config';
 import { FEATURES, FOOTER_ASSET, LOCAL_PDF_BUNDLE, buildSite, type Feature, type RenderedSite } from '../../scripts/build-site';
-import { DEPLOY_1_BUILD_ENV, DEPLOY_2_SITE_FEATURES, PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES } from './helpers/production-switches';
+import { DEPLOY_1_BUILD_ENV, DEPLOY_2_BUILD_ENV, DEPLOY_2_SITE_FEATURES, DEPLOY_3_SITE_FEATURES, PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-27T12:00:00Z');
@@ -89,9 +93,87 @@ const DEPLOY_2_PAGES: Readonly<Record<string, Feature>> = {
   ...API_DOCS,
   'guides/personalized-email-images.html': 'email',
 };
-const APPROVED = [...FREE_PAGES, ...Object.keys(DEPLOY_1_PAGES), ...Object.keys(DEPLOY_2_PAGES)].sort();
+/**
+ * The pages deploy 3 of the rollout publishes (2026-11-30, prepared), with their site feature: indexed (SITE_AI_INDEX=on),
+ * in sitemap.xml, the three tool pages and /docs/ai-images. None was in production before.
+ */
+const DEPLOY_3_PAGES: Readonly<Record<string, Feature>> = {
+  'tools/og-image-generator.html': 'ai',
+  'tools/bulk-blog-covers.html': 'ai',
+  'tools/ai-qr-code-art.html': 'ai',
+  'docs/ai-images.html': 'ai',
+};
+const APPROVED = [...FREE_PAGES, ...Object.keys(DEPLOY_1_PAGES), ...Object.keys(DEPLOY_2_PAGES), ...Object.keys(DEPLOY_3_PAGES)].sort();
 /** Files deploy 2 adds besides its pages: the free PDF tools' script and the dashboard's Bulk documents tab. */
 const DEPLOY_2_FILES = ['assets/js/pdf-tools.js', 'assets/css/dashboard-bulk.css', 'assets/js/dashboard/bulk.js', 'assets/js/dashboard/bulk-helpers.js', 'assets/js/dashboard/csv.js'];
+/** Files deploy 3 adds besides its pages: the AI tools' scripts and stylesheet, the dashboard's AI images tab, and the example images. */
+const DEPLOY_3_FILES = [
+  'assets/css/ai-tools.css',
+  'assets/css/dashboard-ai.css',
+  'assets/js/ai-bulk.js',
+  'assets/js/ai-cover.js',
+  'assets/js/ai-qr.js',
+  'assets/js/ai-tools.js',
+  'assets/js/dashboard/ai.js',
+  'assets/img/ai/cover-circuits.jpg',
+  'assets/img/ai/cover-prisms.jpg',
+  'assets/img/ai/cover-tiles.jpg',
+  'assets/img/ai/cover-watercolor.jpg',
+  'assets/img/ai/header-coastal.jpg',
+  'assets/img/ai/header-garlic.jpg',
+  'assets/img/ai/header-snow.jpg',
+  'assets/img/ai/qr-docs.jpg',
+  'assets/img/ai/qr-pricing.jpg',
+  'assets/img/ai/qr-tools.jpg',
+];
+/** The old pages (every build has them) that the feature "ai" changes outside the footer. */
+const DEPLOY_3_CHANGED_OLD_PAGES = [
+  'compare/bannerbear.html',
+  'dashboard.html',
+  'docs.html',
+  'docs/api.html',
+  'docs/frameworks.html',
+  'docs/html-css-templates.html',
+  'docs/limits.html',
+  'docs/quickstart.html',
+  'docs/signed-urls.html',
+  'index.html',
+  'privacy.html',
+  'terms.html',
+  'tools/og-checker.html',
+];
+/**
+ * The pages of production as deploy 2 left it that deploy 3 changes: those above, every docs page (its navigation
+ * lists /docs/ai-images), /tools (its "AI images" block) and the five one-app preview checkers ("Generate a cover").
+ */
+const DEPLOY_3_CHANGED_PRODUCTION_PAGES = [
+  'compare/bannerbear.html',
+  'dashboard.html',
+  'docs.html',
+  'docs/api.html',
+  'docs/bulk.html',
+  'docs/charts.html',
+  'docs/email-images.html',
+  'docs/frameworks.html',
+  'docs/html-css-templates.html',
+  'docs/integrations.html',
+  'docs/limits.html',
+  'docs/link-cards.html',
+  'docs/pdf-tools.html',
+  'docs/pdf.html',
+  'docs/quickstart.html',
+  'docs/signed-urls.html',
+  'index.html',
+  'privacy.html',
+  'terms.html',
+  'tools.html',
+  'tools/discord-embed-preview.html',
+  'tools/linkedin-post-preview.html',
+  'tools/og-checker.html',
+  'tools/slack-link-preview.html',
+  'tools/whatsapp-link-preview.html',
+  'tools/x-card-validator.html',
+];
 
 /** Files the free pages need, and the chart maker's two of deploy 1: the non-page files production adds before deploy 2. */
 const FREE_PAGE_FILES = [
@@ -117,13 +199,13 @@ const API_SWITCHES: Readonly<Record<string, string>> = {
 };
 
 /**
- * Words that say a switched-off tool is there. Cards from links, chart images and the integrations page are on
- * since deploy 1; PDF documents, bulk documents, the PDF toolkit and email images since deploy 2: their words
- * ('/v1/pdf', '/v1/batches', 'PDF toolkit', 'open field', 'HTML to PDF', the free mark, ...) are no longer in this
- * list. Production before deploy 2 is checked with them (OFF_BEFORE_DEPLOY_2).
+ * Words that say the AI image tools are there. They were off in production until deploy 3 (AI_ENABLED "false", site
+ * feature "ai" left out), which turns them on: production as deploy 2 left it is checked with them, and with deploy 3
+ * no production tool is off any more. Cards from links, chart images and the integrations page are on since deploy 1;
+ * PDF documents, bulk documents, the PDF toolkit and email images since deploy 2 (OFF_BEFORE_DEPLOY_2).
  */
-const OFF_TOOL_PHRASES = [
-  // AI image tools are off in production (AI_ENABLED "false", site feature "ai" left out).
+const OFF_BEFORE_DEPLOY_3 = [
+  // AI image tools were off in production before deploy 3 (AI_ENABLED "false", site feature "ai" left out).
   '/v1/ai/',
   '/api/ai/',
   '/api/tools/ai/',
@@ -224,8 +306,10 @@ let production: Built;
 let old: Built;
 let oldDeploy1: Built;
 let oldDeploys: Built;
+let oldDeploys3: Built;
 let beforeDeploy1: Built;
 let beforeDeploy2: Built;
+let beforeDeploy3: Built;
 let oldPaddle: Built;
 let staging: Built;
 beforeAll(() => {
@@ -235,10 +319,14 @@ beforeAll(() => {
   // The same with the features of deploy 1, and with those of deploys 1 and 2: what the free pages are compared with.
   oldDeploy1 = build('old-production-deploy-1', { SITE_FEATURES: ['whop', ...DEPLOY_1_FEATURES].join(','), SITE_PDF: 'off' });
   oldDeploys = build('old-production-deploys-1-2', { SITE_FEATURES: ['whop', ...DEPLOY_1_FEATURES, ...DEPLOY_2_SITE_FEATURES].join(','), SITE_PDF: 'on' });
+  // ... and with those of deploys 1, 2 and 3 (the AI pages indexed, as production builds them).
+  oldDeploys3 = build('old-production-deploys-1-3', { SITE_FEATURES: ['whop', ...DEPLOY_1_FEATURES, ...DEPLOY_2_SITE_FEATURES, ...DEPLOY_3_SITE_FEATURES].join(','), SITE_PDF: 'on', SITE_AI_INDEX: 'on' });
   // Production as it was deployed before deploy 1 (the production Worker of 2026-11-30, README.md "Status, stated plainly").
   beforeDeploy1 = build('production-before-deploy-1', { SITE_FEATURES: 'previews,localpdf,apidocs,whop', SITE_PDF: 'off' });
   // Production as deploy 1 left it (Worker a94fefcc, 2026-11-30): what deploy 2 changes.
   beforeDeploy2 = build('production-before-deploy-2', { ...DEPLOY_1_BUILD_ENV });
+  // Production as deploy 2 left it (Worker 269d8f7f, 2026-11-30): what deploy 3 changes, and the way back from it.
+  beforeDeploy3 = build('production-before-deploy-3', { ...DEPLOY_2_BUILD_ENV });
   // The old production site as it was live before go-live, every feature off. The switched-off-tool phrases are
   // looked for against it, so that the Whop text (in `old` too) earns no exemption: it is checked like new text.
   oldPaddle = build('old-production-paddle', { SITE_FEATURES: '', SITE_PDF: 'off' });
@@ -253,14 +341,17 @@ const html = (built: Built, outPath: string): string => {
 };
 
 describe('the production build', () => {
-  it('is built with previews, localpdf, apidocs and whop, plus deploy 1\'s linkcards, charts and integrations and deploy 2\'s pdf, batch, toolkit and email, and no other API feature', () => {
+  it('is built with previews, localpdf, apidocs and whop, plus deploy 1\'s linkcards, charts and integrations, deploy 2\'s pdf, batch, toolkit and email and deploy 3\'s ai with SITE_AI_INDEX=on: every feature', () => {
     expect(buildEnv('deploy:production')).toEqual(PRODUCTION_BUILD_ENV);
-    expect(PRODUCTION_BUILD_ENV).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email', SITE_PDF: 'on' });
+    expect(PRODUCTION_BUILD_ENV).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off' });
+    expect(DEPLOY_2_BUILD_ENV).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email', SITE_PDF: 'on' });
     expect(DEPLOY_1_BUILD_ENV).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations', SITE_PDF: 'off' });
     const on = FEATURES.filter((feature) => production.site.features[feature]);
-    expect(on).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'whop']);
-    // AI images stay out until deploy 3.
-    expect(FEATURES.filter((feature) => !production.site.features[feature])).toEqual(['ai']);
+    expect(on).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop']);
+    // Deploy 3 adds the AI images, and lets search engines index their pages ("AI pages may be indexed"); Web Risk stays off.
+    expect(FEATURES.filter((feature) => !production.site.features[feature])).toEqual([]);
+    expect(production.site.settings).toEqual({ 'ai-index': true, webrisk: false });
+    expect(FEATURES.filter((feature) => !beforeDeploy3.site.features[feature])).toEqual(['ai']);
     expect(FEATURES.filter((feature) => !beforeDeploy2.site.features[feature])).toEqual(['pdf', 'batch', 'toolkit', 'email', 'ai']);
     // The old site it is compared with below sells through Whop as well; the one before go-live has no feature.
     expect(FEATURES.filter((feature) => old.site.features[feature])).toEqual(['whop']);
@@ -287,27 +378,32 @@ describe('the production build', () => {
     const added = pagesOf(production).filter((page) => !pagesOf(old).includes(page));
     expect(added).toEqual(APPROVED);
     expect(pagesOf(old).filter((page) => !pagesOf(production).includes(page))).toEqual([]);
-    expect(pagesOf(production)).toHaveLength(pagesOf(old).length + 26);
-    // Deploy 2 adds exactly eight pages to production as deploy 1 left it (its three docs pages were there, with their notice).
-    expect(pagesOf(production).filter((page) => !pagesOf(beforeDeploy2).includes(page))).toEqual(Object.keys(DEPLOY_2_PAGES).filter((page) => !(page in API_DOCS)).sort());
-    expect(pagesOf(beforeDeploy2).filter((page) => !pagesOf(production).includes(page))).toEqual([]);
+    expect(pagesOf(production)).toHaveLength(pagesOf(old).length + 30);
+    // Deploy 3 adds exactly four pages to production as deploy 2 left it.
+    expect(pagesOf(production).filter((page) => !pagesOf(beforeDeploy3).includes(page))).toEqual(Object.keys(DEPLOY_3_PAGES).sort());
+    expect(pagesOf(beforeDeploy3).filter((page) => !pagesOf(production).includes(page))).toEqual([]);
+    // Deploy 2 added exactly eight pages to production as deploy 1 left it (its three docs pages were there, with their notice).
+    expect(pagesOf(beforeDeploy3).filter((page) => !pagesOf(beforeDeploy2).includes(page))).toEqual(Object.keys(DEPLOY_2_PAGES).filter((page) => !(page in API_DOCS)).sort());
+    expect(pagesOf(beforeDeploy2).filter((page) => !pagesOf(beforeDeploy3).includes(page))).toEqual([]);
     // The connectors page is published since deploy 1 (site feature "integrations"), as on staging.
     expect(pagesOf(production)).toContain('docs/integrations.html');
     expect(pagesOf(staging)).toContain('docs/integrations.html');
     // Deploy 1 added exactly six pages to production as it was deployed before (/docs/link-cards was there, with its notice).
     expect(pagesOf(beforeDeploy2).filter((page) => !pagesOf(beforeDeploy1).includes(page))).toEqual(Object.keys(DEPLOY_1_PAGES).filter((page) => page !== 'docs/link-cards.html').sort());
     expect(pagesOf(beforeDeploy1).filter((page) => !pagesOf(production).includes(page))).toEqual([]);
-    // The same holds for every published file: the approved pages, the scripts the free tools load, and deploy 2's files.
+    // The same holds for every published file: the approved pages, the scripts the free tools load, and the files of deploys 2 and 3.
     const addedFiles = production.files.filter((file) => !old.files.includes(file));
-    expect(addedFiles.sort()).toEqual([...APPROVED, ...FREE_PAGE_FILES, ...DEPLOY_2_FILES].sort());
+    expect(addedFiles.sort()).toEqual([...APPROVED, ...FREE_PAGE_FILES, ...DEPLOY_2_FILES, ...DEPLOY_3_FILES].sort());
     expect(old.files.filter((file) => !production.files.includes(file))).toEqual([]);
-    expect(production.files.filter((file) => !beforeDeploy2.files.includes(file)).sort()).toEqual(
+    expect(production.files.filter((file) => !beforeDeploy3.files.includes(file)).sort()).toEqual([...Object.keys(DEPLOY_3_PAGES), ...DEPLOY_3_FILES].sort());
+    expect(beforeDeploy3.files.filter((file) => !production.files.includes(file))).toEqual([]);
+    expect(beforeDeploy3.files.filter((file) => !beforeDeploy2.files.includes(file)).sort()).toEqual(
       [...Object.keys(DEPLOY_2_PAGES).filter((page) => !(page in API_DOCS)), ...DEPLOY_2_FILES].sort(),
     );
-    expect(beforeDeploy2.files.filter((file) => !production.files.includes(file))).toEqual([]);
+    expect(beforeDeploy2.files.filter((file) => !beforeDeploy3.files.includes(file))).toEqual([]);
   });
 
-  it('changes no old page beyond the features of deploys 1 and 2, except the footer\'s tool links, the pricing page\'s free-tool lines and the home page\'s tool grid', () => {
+  it('changes no old page beyond the features of deploys 1, 2 and 3, except the footer\'s tool links, the pricing page\'s free-tool lines and the home page\'s tool grid', () => {
     const freeToolLines = [
       '<p class="section-foot">The same goes for the one-app link preview checkers among the <a href="/tools">free tools</a>.</p>\n',
       '<p class="section-foot">The free <a href="/tools/merge-pdf">Merge PDF</a> and <a href="/tools/image-to-pdf">Image to PDF</a> tools run in your browser: no account, the files are not uploaded, and nothing is counted.</p>\n',
@@ -322,20 +418,39 @@ describe('the production build', () => {
           page = page.replace(line, '');
         }
       }
-      // Compared with the old site plus the features of deploys 1 and 2: what those add to old pages is pinned in the next tests.
-      let before = withoutFooter(html(oldDeploys, outPath));
+      // Compared with the old site plus the features of deploys 1, 2 and 3: what those add to old pages is pinned in the next tests.
+      let before = withoutFooter(html(oldDeploys3, outPath));
       if (outPath === 'index.html') {
         // The home page lists the tools of its build: its description, the chips' counts and the tiles follow the
         // features (tests/node/home-tools.test.ts says which tiles). Everything else on it is the same, byte for byte.
         const toolIds = (text: string): string[] => [...text.matchAll(/ data-tool="([a-z-]+)"/g)].map((match) => match[1]!);
         expect(toolIds(withoutFooter(html(old, outPath)))).toEqual(['og-checker', 'card-builder', 'api', 'signed-urls']);
         expect(toolIds(withoutFooter(html(oldDeploy1, outPath)))).toEqual(['og-checker', 'card-builder', 'link-cards', 'chart-images', 'api', 'signed-urls', 'workflows']);
+        expect(toolIds(withoutFooter(html(oldDeploys, outPath)))).toEqual([
+          'og-checker',
+          'card-builder',
+          'link-cards',
+          'email-images',
+          'chart-images',
+          'pdf-toolkit',
+          'html-to-pdf',
+          'invoice-generator',
+          'certificate-generator',
+          'bulk-documents',
+          'api',
+          'signed-urls',
+          'workflows',
+        ]);
+        // Deploy 3 adds the three AI image tools to the Images column.
         expect(toolIds(before)).toEqual([
           'og-checker',
           'card-builder',
           'link-cards',
           'email-images',
           'chart-images',
+          'og-image-generator',
+          'bulk-blog-covers',
+          'ai-qr-code-art',
           'pdf-toolkit',
           'html-to-pdf',
           'invoice-generator',
@@ -369,7 +484,9 @@ describe('the production build', () => {
         expect(footer, `${outPath}: ${line}`).toContain(line);
         footer = footer.replace(line, '');
       }
-      expect(footer, outPath).toBe(footerOf(html(oldDeploys, outPath)));
+      expect(footer, outPath).toBe(footerOf(html(oldDeploys3, outPath)));
+      // Deploy 3 adds nothing to the footer.
+      expect(footerOf(html(oldDeploys3, outPath)), outPath).toBe(footerOf(html(oldDeploys, outPath)));
       // Deploy 1 adds nothing to the footer; deploy 2 (pdf) names the Open Graph checker and links the three free PDF tools.
       expect(footerOf(html(oldDeploy1, outPath)), outPath).toBe(footerOf(html(old, outPath)));
       expect(footerOf(html(oldDeploys, outPath)), outPath).toBe(
@@ -381,7 +498,7 @@ describe('the production build', () => {
     }
     expect(changed).toEqual([]);
     for (const file of ['openapi.yaml', 'robots.txt', '_headers', '_redirects']) {
-      expect(readFileSync(join(production.dir, file), 'utf8'), file).toBe(readFileSync(join(oldDeploys.dir, file), 'utf8'));
+      expect(readFileSync(join(production.dir, file), 'utf8'), file).toBe(readFileSync(join(oldDeploys3.dir, file), 'utf8'));
     }
     for (const file of ['robots.txt', '_headers', '_redirects']) {
       expect(readFileSync(join(production.dir, file), 'utf8'), file).toBe(readFileSync(join(old.dir, file), 'utf8'));
@@ -436,7 +553,7 @@ describe('the production build', () => {
       'terms.html',
     ]);
     const paths = (built: Built): string[] => [...readFileSync(join(built.dir, 'openapi.yaml'), 'utf8').matchAll(/^ {2}(\/[^:\s]+):$/gm)].map((match) => match[1]!);
-    expect(paths(production).filter((path) => !paths(beforeDeploy2).includes(path)).sort()).toEqual(
+    expect(paths(beforeDeploy3).filter((path) => !paths(beforeDeploy2).includes(path)).sort()).toEqual(
       [
         '/v1/pdf',
         '/v1/pdf/{site_id}/{template}.pdf',
@@ -457,25 +574,74 @@ describe('the production build', () => {
         '/v1/pdf-tools/protect',
       ].sort(),
     );
-    expect(paths(beforeDeploy2).filter((path) => !paths(production).includes(path))).toEqual([]);
-    // The AI paths stay out.
-    for (const path of paths(production)) expect(path, path).not.toMatch(/^\/v1\/ai\b/);
+    expect(paths(beforeDeploy2).filter((path) => !paths(beforeDeploy3).includes(path))).toEqual([]);
+    // The AI paths stayed out of deploy 2's build.
+    for (const path of paths(beforeDeploy3)) expect(path, path).not.toMatch(/^\/v1\/ai\b/);
   });
 
-  it('lists the free pages and the pages of deploys 1 and 2 in sitemap.xml; deploy 1\'s build left out the docs pages of APIs that were off', () => {
+  it('changes, with deploy 3\'s feature, exactly these old pages outside the footer, and adds the OpenAPI paths of the AI image tools', () => {
+    // The AI text in the pages that every build has: the docs index and navigation (/docs/ai-images), the API, limits,
+    // signed-URL and framework docs, the home page's tiles and its "no AI" sentence, the dashboard's AI images tab, the
+    // Open Graph checker's "Generate a cover", the comparison with Bannerbear, and the terms and privacy blocks of "ai"
+    // with drafts 8 and 9 (pinned in tests/node/legal-pages.test.ts). The footer and the pricing page do not change.
+    const changed = pagesOf(old).filter((outPath) => withoutFooter(html(oldDeploys, outPath)) !== withoutFooter(html(oldDeploys3, outPath)));
+    expect(changed).toEqual(DEPLOY_3_CHANGED_OLD_PAGES);
+    const paths = (built: Built): string[] => [...readFileSync(join(built.dir, 'openapi.yaml'), 'utf8').matchAll(/^ {2}(\/[^:\s]+):$/gm)].map((match) => match[1]!);
+    expect(paths(production).filter((path) => !paths(beforeDeploy3).includes(path)).sort()).toEqual(
+      [
+        '/v1/ai/covers',
+        '/v1/ai/qr',
+        '/v1/ai/presets',
+        '/v1/ai/presets/{preset_id}',
+        '/v1/ai/batches',
+        '/v1/ai/batches/{batch_id}',
+        '/v1/ai/batches/{batch_id}/zip',
+        '/v1/ai/batches/{batch_id}/resume',
+        '/v1/ai/batches/{batch_id}/cancel',
+        '/v1/ai/cover/{site_id}.png',
+      ].sort(),
+    );
+    expect(paths(beforeDeploy3).filter((path) => !paths(production).includes(path))).toEqual([]);
+    // Production as deploy 2 left it, page for page: what deploy 3 changes outside its own four pages.
+    expect(pagesOf(beforeDeploy3).filter((outPath) => html(beforeDeploy3, outPath) !== html(production, outPath))).toEqual(DEPLOY_3_CHANGED_PRODUCTION_PAGES);
+  });
+
+  it('is, with deploy 3, the staging site page for page, but for the four AI pages, which it lets search engines index', () => {
+    expect(pagesOf(production)).toEqual(pagesOf(staging));
+    expect(production.files).toEqual(staging.files);
+    const robots = '<meta name="robots" content="noindex">\n';
+    for (const outPath of pagesOf(production)) {
+      if (outPath in DEPLOY_3_PAGES) {
+        // Staging builds without SITE_AI_INDEX: its AI pages carry noindex, production's do not.
+        expect(html(staging, outPath), outPath).toContain(robots);
+        expect(html(production, outPath), outPath).toBe(html(staging, outPath).replace(robots, ''));
+      } else {
+        expect(html(production, outPath), outPath).toBe(html(staging, outPath));
+      }
+    }
+    const urls = (built: Built): string[] => [...built.site.sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]!);
+    const url = (page: string): string => `${production.site.config.url}/${page.replace(/\.html$/, '')}`;
+    expect(urls(production).filter((entry) => !urls(staging).includes(entry)).sort()).toEqual(Object.keys(DEPLOY_3_PAGES).map(url).sort());
+    expect(urls(staging).filter((entry) => !urls(production).includes(entry))).toEqual([]);
+  });
+
+  it('lists the free pages and the pages of deploys 1, 2 and 3 in sitemap.xml; deploy 1\'s build left out the docs pages of APIs that were off', () => {
     const urls = (built: Built): string[] => [...built.site.sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]!);
     const url = (page: string): string => `${production.site.config.url}/${page.replace(/\.html$/, '')}`;
     const added = urls(production).filter((entry) => !urls(old).includes(entry));
-    expect(added.sort()).toEqual([...FREE_PAGES, ...Object.keys(DEPLOY_1_PAGES), ...Object.keys(DEPLOY_2_PAGES)].map(url).sort());
+    expect(added.sort()).toEqual([...FREE_PAGES, ...Object.keys(DEPLOY_1_PAGES), ...Object.keys(DEPLOY_2_PAGES), ...Object.keys(DEPLOY_3_PAGES)].map(url).sort());
     expect(urls(old).filter((entry) => !urls(production).includes(entry))).toEqual([]);
     for (const page of Object.keys(API_DOCS)) {
       expect(urls(production), page).toContain(url(page));
       expect(urls(beforeDeploy2), page).not.toContain(url(page));
     }
-    // What deploy 1 added to the sitemap of production as it was deployed before, and what deploy 2 adds to deploy 1's.
+    // What deploy 1 added to the sitemap of production as it was deployed before, what deploy 2 added to deploy 1's,
+    // and what deploy 3 adds to deploy 2's: its four pages, indexed (SITE_AI_INDEX=on).
     expect(urls(beforeDeploy2).filter((entry) => !urls(beforeDeploy1).includes(entry)).sort()).toEqual(Object.keys(DEPLOY_1_PAGES).map(url).sort());
-    expect(urls(production).filter((entry) => !urls(beforeDeploy2).includes(entry)).sort()).toEqual(Object.keys(DEPLOY_2_PAGES).map(url).sort());
-    expect(urls(beforeDeploy2).filter((entry) => !urls(production).includes(entry))).toEqual([]);
+    expect(urls(beforeDeploy3).filter((entry) => !urls(beforeDeploy2).includes(entry)).sort()).toEqual(Object.keys(DEPLOY_2_PAGES).map(url).sort());
+    expect(urls(beforeDeploy2).filter((entry) => !urls(beforeDeploy3).includes(entry))).toEqual([]);
+    expect(urls(production).filter((entry) => !urls(beforeDeploy3).includes(entry)).sort()).toEqual(Object.keys(DEPLOY_3_PAGES).map(url).sort());
+    expect(urls(beforeDeploy3).filter((entry) => !urls(production).includes(entry))).toEqual([]);
   });
 
   it('has no broken internal link or anchor', () => {
@@ -506,8 +672,22 @@ describe('the production build', () => {
     expect(broken).toEqual([]);
   });
 
-  it('says nowhere that a switched-off tool (the AI image tools) is available, and has no page with a notice', () => {
-    const outside = [...production.html];
+  it('has, with deploy 3, no switched-off tool and no page with a notice; its hub lists the AI image tools', () => {
+    expect([...production.html]).toHaveLength(
+      pagesOf(old).length + FREE_PAGES.length + Object.keys(DEPLOY_1_PAGES).length + Object.keys(DEPLOY_2_PAGES).length + Object.keys(DEPLOY_3_PAGES).length,
+    );
+    // Every API whose site feature production publishes is on (the switches test above), and it publishes every feature.
+    expect(Object.values(PRODUCTION_SWITCHES).every((value) => value === 'true')).toBe(true);
+    for (const [outPath, page] of production.html) expect(page, outPath).not.toContain('id="not-switched-on"');
+    // The pages of the AI image tools are linked: the hub, the home page's tiles and the docs navigation.
+    expect(html(production, 'tools.html')).toContain('href="/tools/og-image-generator"');
+    expect(docsNavOf(html(production, 'docs.html'))).toContain('href="/docs/ai-images"');
+    for (const outPath of Object.keys(DEPLOY_3_PAGES).filter((page) => page.startsWith('tools/'))) expect(html(production, outPath), outPath).toContain('data-ai-tool=');
+  });
+
+  it('said nowhere before deploy 3 that the AI image tools were available, and had no page with a notice', () => {
+    // Production as deploy 2 left it (Worker 269d8f7f), and as a way back from deploy 3 that takes "ai" out again.
+    const outside = [...beforeDeploy3.html];
     expect(outside).toHaveLength(pagesOf(old).length + FREE_PAGES.length + Object.keys(DEPLOY_1_PAGES).length + Object.keys(DEPLOY_2_PAGES).length);
     const found: string[] = [];
     for (const [outPath, page] of outside) {
@@ -520,7 +700,7 @@ describe('the production build', () => {
       // Bannerbear's, and says we offer nothing of the kind); the test above proves it says nothing new.
       // "Old" is the page before go-live (no "whop"): a phrase inside the Whop text counts as new.
       const before = oldPaddle.html.has(outPath) ? text(html(oldPaddle, outPath)) : '';
-      for (const phrase of OFF_TOOL_PHRASES) if (visible.includes(phrase) && !before.includes(phrase)) found.push(`${outPath}: ${phrase}`);
+      for (const phrase of OFF_BEFORE_DEPLOY_3) if (visible.includes(phrase) && !before.includes(phrase)) found.push(`${outPath}: ${phrase}`);
       // No page links to a page of the AI image tools or loads their script.
       for (const match of page.matchAll(/(?:href|src)="(\/(?:docs\/ai-images|tools\/(?:og-image-generator|bulk-blog-covers|ai-qr-code-art)|assets\/(?:js|css)\/ai-tools\.(?:js|css)))[#"]/g)) found.push(`${outPath} links to ${match[1]}`);
       expect(page, outPath).not.toContain('data-ai-tool');
@@ -535,7 +715,7 @@ describe('the production build', () => {
     };
     const charts = ['/tools/chart-maker', '/tools/bar-graph-maker', '/tools/line-graph-maker', '/tools/pie-chart-maker'];
     const previews = FREE_PAGES.filter((page) => page.startsWith('tools/') && !page.includes('-pdf')).map((page) => `/${page.replace(/\.html$/, '')}`);
-    expect(hubOf(production)).toEqual([
+    expect(hubOf(beforeDeploy3)).toEqual([
       '/tools/og-checker',
       ...previews,
       '/#playground',
@@ -547,6 +727,21 @@ describe('the production build', () => {
       '/tools/image-to-pdf',
     ]);
     expect(hubOf(beforeDeploy2)).toEqual(['/tools/og-checker', ...previews, '/#playground', ...charts, '/tools/merge-pdf', '/tools/image-to-pdf']);
+    // Deploy 3 adds the three AI image tools to the hub, after the chart makers.
+    expect(hubOf(production)).toEqual([
+      '/tools/og-checker',
+      ...previews,
+      '/#playground',
+      ...charts,
+      '/tools/og-image-generator',
+      '/tools/bulk-blog-covers',
+      '/tools/ai-qr-code-art',
+      '/tools/html-to-pdf',
+      '/tools/invoice-generator',
+      '/tools/certificate-generator',
+      '/tools/merge-pdf',
+      '/tools/image-to-pdf',
+    ]);
   });
 
   it('said nowhere before deploy 2, outside the three docs pages with a notice, that one of deploy 2\'s tools was available', () => {
@@ -558,7 +753,7 @@ describe('the production build', () => {
       let visible = text(page);
       for (const sentence of ALLOWED_MENTIONS[outPath] ?? []) visible = visible.replace(sentence, '');
       const before = oldPaddle.html.has(outPath) ? text(html(oldPaddle, outPath)) : '';
-      for (const phrase of [...OFF_BEFORE_DEPLOY_2, ...OFF_TOOL_PHRASES]) if (visible.includes(phrase) && !before.includes(phrase)) found.push(`${outPath}: ${phrase}`);
+      for (const phrase of [...OFF_BEFORE_DEPLOY_2, ...OFF_BEFORE_DEPLOY_3]) if (visible.includes(phrase) && !before.includes(phrase)) found.push(`${outPath}: ${phrase}`);
       // (review EXP-1: the in-browser tools sent "Automate this with the API" to /docs/pdf-tools.)
       for (const match of page.matchAll(/href="(\/docs\/(?:bulk|pdf-tools|email-images))[#"]/g)) found.push(`${outPath} links to ${match[1]}`);
       expect(page, outPath).not.toContain('id="not-switched-on"');
@@ -588,13 +783,18 @@ describe('the production build', () => {
     for (const outPath of Object.keys(API_DOCS)) expect(html(beforeDeploy2, outPath), outPath).not.toContain('class="pager"');
   });
 
-  it('publishes the pages of deploys 1 and 2 without a notice, indexed, and their docs pages in the docs navigation', () => {
-    for (const outPath of [...Object.keys(DEPLOY_1_PAGES), ...Object.keys(DEPLOY_2_PAGES)]) {
+  it('publishes the pages of deploys 1, 2 and 3 without a notice, indexed, and their docs pages in the docs navigation', () => {
+    for (const outPath of [...Object.keys(DEPLOY_1_PAGES), ...Object.keys(DEPLOY_2_PAGES), ...Object.keys(DEPLOY_3_PAGES)]) {
       const page = html(production, outPath);
       expect(page, outPath).not.toContain('id="not-switched-on"');
       expect(page, outPath).not.toContain('<meta name="robots" content="noindex">');
       expect(production.site.pages.find((built) => built.outPath === outPath)?.indexed, outPath).toBe(true);
       if (outPath.startsWith('docs/')) expect(docsNavOf(html(production, 'docs.html')), outPath).toContain(`href="/${outPath.replace(/\.html$/, '')}"`);
+    }
+    // The AI pages ("AI pages may be indexed"): no noindex in production, which staging's build still has; none before deploy 3.
+    for (const outPath of Object.keys(DEPLOY_3_PAGES)) {
+      expect(html(staging, outPath), outPath).toContain('<meta name="robots" content="noindex">');
+      expect(beforeDeploy3.html.has(outPath), outPath).toBe(false);
     }
     // /docs/link-cards opened with the notice before deploy 1, the three API_DOCS pages before deploy 2.
     expect(html(beforeDeploy1, 'docs/link-cards.html')).toContain('id="not-switched-on"');

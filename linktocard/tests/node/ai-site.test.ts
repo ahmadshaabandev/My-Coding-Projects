@@ -1,8 +1,10 @@
 // AI image tools on the site (site feature "ai", owner's build request of 2026-11-28: "Staging only until
 // I approve."): the three tool pages, /docs/ai-images, their tiles and /tools block, the AI rows of the
 // API reference and of openapi.yaml, and the AI text of the terms and the privacy policy. All of it is
-// published only with the feature, which only `deploy:staging` has; tests/node/production-site.test.ts
-// checks page by page that production has no trace of it. This file checks what the pages say against
+// published only with the feature: `deploy:staging` has it since 2026-11-28, and `deploy:production` since deploy 3 of
+// the owner's rollout (prepared 2026-11-30, not deployed: "Deploy 3: numbers approved ... AI pages may be indexed."),
+// with SITE_AI_INDEX=on. Production as deploy 2 left it (DEPLOY_2_BUILD_ENV, `beforeDeploy3` here) has no trace of it;
+// tests/node/production-site.test.ts checks both page by page. This file checks what the pages say against
 // the code (AI in src/config.ts, ERROR_STATUS, the interface contract of AI-SPEC section 9), the build
 // settings SITE_AI_INDEX and SITE_WEB_RISK, the page script's request builders, and GO-LIVE-AI.md.
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -16,7 +18,7 @@ import { ERROR_STATUS } from '../../src/lib/errors';
 import { aiSiteTokens } from '../../scripts/ai-site-tokens';
 import { FEATURES, SETTINGS, buildSite, renderSite, siteFeatures, siteSettings, type RenderedSite } from '../../scripts/build-site';
 import { TOOLS, TOOL_LABELS } from '../../site/tools.catalog';
-import { PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES } from './helpers/production-switches';
+import { DEPLOY_2_BUILD_ENV, PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-28T12:00:00Z');
@@ -39,8 +41,12 @@ const staging = build(stagingEnv);
 const indexed = build({ ...stagingEnv, SITE_AI_INDEX: 'on' });
 const webRisk = build({ ...stagingEnv, SITE_WEB_RISK: 'on' });
 const production = build(productionEnv);
-// A value left exported in the shell changes nothing in a build without "ai".
-const productionExported = build({ ...productionEnv, SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'on' });
+// Production as deploy 2 left it (Worker 269d8f7f): every feature but "ai". What deploy 3 changes, and a way back from it.
+const beforeDeploy3 = build({ ...DEPLOY_2_BUILD_ENV });
+// A value left exported in the shell changes nothing in a build without "ai" ...
+const beforeDeploy3Exported = build({ SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'on', ...DEPLOY_2_BUILD_ENV });
+// ... nor in production's build since deploy 3, whose script sets both settings itself (its own value wins over the shell's).
+const productionExported = build({ SITE_AI_INDEX: 'off', SITE_WEB_RISK: 'on', ...productionEnv });
 const aiOnly = build({ SITE_FEATURES: 'ai' });
 const plain = build({});
 
@@ -74,20 +80,27 @@ const hours = (ms: number): number => ms / 3_600_000;
 const credits = `${AI.creditsPerImage} credit${AI.creditsPerImage === 1 ? '' : 's'}`;
 
 describe('the site feature "ai" and its two build settings', () => {
-  it('is published by deploy:staging only', () => {
+  it('is published by deploy:staging, and by deploy:production since deploy 3 with SITE_AI_INDEX=on and SITE_WEB_RISK=off', () => {
     expect(FEATURES).toContain('ai');
     expect(stagingEnv.SITE_FEATURES?.split(',')).toContain('ai');
-    // Production's list (deploy 1 of the rollout added linkcards, charts and integrations) leaves "ai" out until deploy 3.
+    // Deploy 3 of the rollout adds "ai" to production's list ("AI pages may be indexed"); deploy 2's build left it out.
     expect(productionEnv).toEqual(PRODUCTION_BUILD_ENV);
-    expect(productionEnv.SITE_FEATURES?.split(',')).not.toContain('ai');
+    expect(productionEnv.SITE_FEATURES?.split(',')).toContain('ai');
+    expect(DEPLOY_2_BUILD_ENV.SITE_FEATURES.split(',')).not.toContain('ai');
     expect(staging.features.ai).toBe(true);
-    expect(production.features.ai).toBe(false);
-    // Neither deploy script sets SITE_AI_INDEX or SITE_WEB_RISK: both are off by default.
-    for (const script of ['deploy:staging', 'deploy:production'] as const) expect(pkg.scripts[script], script).not.toMatch(/SITE_AI_INDEX|SITE_WEB_RISK/);
+    expect(production.features.ai).toBe(true);
+    expect(beforeDeploy3.features.ai).toBe(false);
+    // Staging sets neither build setting (both off by default: its AI pages stay noindex). Production sets both itself:
+    // SITE_AI_INDEX=on (the owner's words), SITE_WEB_RISK=off (no WEB_RISK_API_KEY on the production Worker).
+    expect(pkg.scripts['deploy:staging']).not.toMatch(/SITE_AI_INDEX|SITE_WEB_RISK/);
+    expect(pkg.scripts['deploy:production']).toContain(' SITE_AI_INDEX=on SITE_WEB_RISK=off npm run build:site ');
+    expect(productionEnv).toMatchObject({ SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off' });
     expect(staging.settings).toEqual({ 'ai-index': false, webrisk: false });
-    // Its Worker switch is off in production (tests/node/forbidden-deps.test.ts checks wrangler.toml against this map).
+    expect(production.settings).toEqual({ 'ai-index': true, webrisk: false });
+    // Its Worker switch is on in production since deploy 3 (tests/node/forbidden-deps.test.ts checks wrangler.toml against this map).
     expect(FEATURE_FLAGS.ai).toBe('AI_ENABLED');
-    expect(PRODUCTION_SWITCHES.AI_ENABLED).toBe('false');
+    expect(PRODUCTION_SWITCHES.AI_ENABLED).toBe('true');
+    expect(read('wrangler.toml')).not.toMatch(/^WEB_RISK_API_KEY/m);
   });
 
   it('reads SITE_AI_INDEX and SITE_WEB_RISK as "on" or off, and only in a build with "ai"', () => {
@@ -105,19 +118,25 @@ describe('the site feature "ai" and its two build settings', () => {
     }
     expect(indexed.settings).toEqual({ 'ai-index': true, webrisk: false });
     expect(webRisk.settings).toEqual({ 'ai-index': false, webrisk: true });
-    expect(productionExported.settings).toEqual({ 'ai-index': false, webrisk: false });
+    expect(beforeDeploy3Exported.settings).toEqual({ 'ai-index': false, webrisk: false });
+    expect(productionExported.settings).toEqual({ 'ai-index': true, webrisk: false });
   });
 
-  it('leaves the production build exactly as it is when the settings are exported in the shell', () => {
-    expect(productionExported.pages.map((entry) => [entry.outPath, entry.html])).toEqual(production.pages.map((entry) => [entry.outPath, entry.html]));
-    expect(productionExported.sitemap).toBe(production.sitemap);
-    expect(productionExported.openapi).toBe(production.openapi);
+  it('leaves the production build exactly as it is when the settings are exported in the shell (and deploy 2\'s build, which has no "ai")', () => {
+    for (const [exported, built] of [
+      [productionExported, production],
+      [beforeDeploy3Exported, beforeDeploy3],
+    ] as const) {
+      expect(exported.pages.map((entry) => [entry.outPath, entry.html])).toEqual(built.pages.map((entry) => [entry.outPath, entry.html]));
+      expect(exported.sitemap).toBe(built.sitemap);
+      expect(exported.openapi).toBe(built.openapi);
+    }
   });
 
   it('publishes the pages, the script and the stylesheet with the feature only', () => {
     for (const outPath of AI_PAGES) {
-      for (const site of [staging, aiOnly]) expect(site.pages.some((entry) => entry.outPath === outPath), outPath).toBe(true);
-      for (const site of [production, plain]) expect(site.pages.some((entry) => entry.outPath === outPath), outPath).toBe(false);
+      for (const site of [staging, production, aiOnly]) expect(site.pages.some((entry) => entry.outPath === outPath), outPath).toBe(true);
+      for (const site of [beforeDeploy3, plain]) expect(site.pages.some((entry) => entry.outPath === outPath), outPath).toBe(false);
     }
     const files = (env: Record<string, string>, name: string): string[] => {
       const dir = join(temp, name);
@@ -161,8 +180,20 @@ describe('indexing (SITE_AI_INDEX)', () => {
     expect(sitemapUrls(staging)).not.toContain(`${staging.config.url}/docs/ai-images`);
     expect(sitemapUrls(indexed)).toContain(`${indexed.config.url}/docs/ai-images`);
     expect(page(staging, 'docs.html')).toMatch(/<nav class="docs-nav"[\s\S]*?href="\/docs\/ai-images"[\s\S]*?<\/nav>/);
-    expect(page(production, 'docs.html')).not.toContain('/docs/ai-images');
-    expect(production.pages.some((entry) => entry.outPath === 'docs/ai-images.html')).toBe(false);
+    expect(page(beforeDeploy3, 'docs.html')).not.toContain('/docs/ai-images');
+    expect(beforeDeploy3.pages.some((entry) => entry.outPath === 'docs/ai-images.html')).toBe(false);
+  });
+
+  it('lets production index the three tool pages and /docs/ai-images since deploy 3 ("AI pages may be indexed"), in sitemap.xml and the docs navigation', () => {
+    for (const outPath of AI_PAGES) {
+      const entry = production.pages.find((candidate) => candidate.outPath === outPath)!;
+      expect(entry.indexed, outPath).toBe(true);
+      expect(entry.html, outPath).not.toContain('name="robots"');
+      expect(sitemapUrls(production), outPath).toContain(`${production.config.url}${urlOf(outPath)}`);
+      // Staging's page without its noindex line, byte for byte.
+      expect(entry.html, outPath).toBe(page(staging, outPath).replace('<meta name="robots" content="noindex">\n', ''));
+    }
+    expect(page(production, 'docs.html')).toMatch(/<nav class="docs-nav"[\s\S]*?href="\/docs\/ai-images"[\s\S]*?<\/nav>/);
   });
 
   it('reads `noindex: <switch>` like a feature block, and refuses an unknown switch', () => {
@@ -393,6 +424,9 @@ describe('the words of the AI pages', () => {
     expect(tokens['ai.freePreviewsPerDay']).toBe(String(AI.freePreviewsPerIpPerDay));
     expect(tokens['ai.timeoutSeconds']).toBe(String(AI.timeoutMs / 1000));
     expect(tokens['ai.abuseRetentionDays']).toBe(String(AI.abuse.retentionDays));
+    // Draft 8 (deploy 3): how long the charge of a signed cover URL is remembered, from AI.signedCover.chargeMemoryDays.
+    expect(tokens['ai.signedCoverChargeDays']).toBe(String(AI.signedCover.chargeMemoryDays));
+    expect(AI.signedCover.chargeMemoryDays).toBe(400);
     expect(tokens['ai.styleCount']).toBe(String(AI_STYLES.length));
     // The Free plan's monthly images do not pay for AI images (AI.freePlanAllowance false, the owner's choice to confirm).
     expect(AI.freePlanAllowance).toBe(false);
@@ -482,10 +516,17 @@ describe('the terms and the privacy policy', () => {
       'A QR code that passed our check is not guaranteed to scan on every device',
       'We may refuse to make an image, remove an image or a QR code made with the service, and suspend or close an account that breaks these rules.',
       'Anyone can report an AI image or a QR code made with the service',
+      // Draft 9, approved for deploy 3 (2026-11-30: "Drafts 8 and 9 approved."), after the QR caveat.
+      'test it before you print it. A background drawn by the model may look like pictures it draws for other people, and we do not promise that it can be protected by copyright. We may refuse to make an image',
     ]) expect(terms, phrase).toContain(phrase);
     // The "no AI" sentence of the other builds is replaced, not contradicted.
     expect(terms).not.toContain('and no AI or face generation');
-    expect(text(mainOf(page(production, 'terms.html')))).toContain('no video or GIF output, and no AI or face generation.');
+    expect(text(mainOf(page(beforeDeploy3, 'terms.html')))).toContain('no video or GIF output, and no AI or face generation.');
+    // Production since deploy 3 prints section 4b as staging does, draft 9 once.
+    const productionTerms = text(mainOf(page(production, 'terms.html')));
+    expect(productionTerms).not.toContain('and no AI or face generation');
+    expect(productionTerms.split('we do not promise that it can be protected by copyright').length - 1).toBe(1);
+    expect(productionTerms).toBe(terms);
   });
 
   it('say in the privacy policy what goes to Cloudflare Workers AI and what is kept, and name Google only with SITE_WEB_RISK', () => {
@@ -501,7 +542,14 @@ describe('the terms and the privacy policy', () => {
       `Logos and reference images: ${hours(AI.uploadTtlMs)} hours`,
       `Refused QR links and abuse reports: ${AI.abuse.retentionDays} days.`,
       'We use three outside companies.',
+      // Draft 8, approved for deploy 3 (2026-11-30: "Drafts 8 and 9 approved."): AI batches, and the charge record of a signed cover URL.
+      'AI batches: a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.',
+      `Signed cover URLs: for each one we count, a record that it was counted (your account id and a one-way hash, no text from the cover), kept for ${AI.signedCover.chargeMemoryDays} days from that count so it is not counted again, and deleted with your account.`,
     ]) expect(privacy, phrase).toContain(phrase);
+    expect(privacy).not.toContain('the items of a batch are kept with the batch');
+    expect(privacy).toContain('kept for 400 days from that count so it is not counted again');
+    // Production since deploy 3 prints the privacy policy as staging does (no Web Risk text: SITE_WEB_RISK=off).
+    expect(text(mainOf(page(production, 'privacy.html')))).toBe(privacy);
     expect(privacy).not.toMatch(/Google|Web Risk/);
     const withWebRisk = text(mainOf(page(webRisk, 'privacy.html')));
     expect(withWebRisk).toContain('We use four outside companies.');
@@ -510,13 +558,15 @@ describe('the terms and the privacy policy', () => {
     // Only the privacy policy changes with SITE_WEB_RISK.
     const others = (site: RenderedSite): Array<[string, string]> => site.pages.filter((entry) => entry.outPath !== 'privacy.html').map((entry) => [entry.outPath, entry.html]);
     expect(others(webRisk)).toEqual(others(staging));
-    for (const site of [production, plain]) expect(text(mainOf(page(site, 'privacy.html'))), 'no AI text').not.toMatch(/Workers AI|Web Risk|AI image|AI preview/);
+    for (const site of [beforeDeploy3, plain]) expect(text(mainOf(page(site, 'privacy.html'))), 'no AI text').not.toMatch(/Workers AI|Web Risk|AI image|AI preview/);
   });
 
-  it('date the AI text with updated.ai, so production keeps its dates; the Web Risk text has no date until it is switched on', () => {
+  it('date the AI text with updated.ai, 2026-11-30 for deploy 3, so production keeps its dates; the Web Risk text has no date until it is switched on', () => {
+    // Drafts 8 and 9 changed the AI text on 2026-11-30, the day of deploy 3's approval: the provisional date, to be
+    // raised to the deploy day (UTC) if deploy 3 goes out later (GO-LIVE.md section 12; tests/node/legal-pages.test.ts).
     for (const file of ['site/content/terms.md', 'site/content/privacy.md']) {
       const front = read(file).split(/^---$/m)[1] ?? '';
-      expect(front, file).toMatch(/^updated\.ai: 2026-11-28$/m);
+      expect(front, file).toMatch(/^updated\.ai: 2026-11-30$/m);
       expect(front, file).not.toMatch(/^updated\.webrisk:/m);
     }
     // Every AI sentence sits in an ai block (or a webrisk one): the build without them prints none of it.
@@ -545,7 +595,8 @@ describe('the home page and /tools', () => {
       const tile = new RegExp(`<a [^>]*data-tool="${id}"[\\s\\S]*?</a>`).exec(images)?.[0] ?? '';
       expect(tile, id).toContain(`href="/tools/${id}"`);
       expect(text(tile), id).toContain('Free + credits');
-      expect(page(production, 'index.html'), id).not.toContain(`data-tool="${id}"`);
+      expect(page(beforeDeploy3, 'index.html'), id).not.toContain(`data-tool="${id}"`);
+      expect(page(production, 'index.html'), id).toContain(`data-tool="${id}"`);
     }
   });
 
@@ -554,19 +605,22 @@ describe('the home page and /tools', () => {
     const block = hub.slice(hub.indexOf('<h2>AI images</h2>'), hub.indexOf('</dl>', hub.indexOf('<h2>AI images</h2>')));
     expect([...block.matchAll(/<dt><a href="([^"]+)"/g)].map((match) => match[1])).toEqual(AI_TILES.map((id) => `/tools/${id}`));
     expect(text(block)).toContain('the model never sees your text');
-    expect(page(production, 'tools.html')).not.toContain('AI images');
+    expect(page(beforeDeploy3, 'tools.html')).not.toContain('AI images');
+    expect(page(production, 'tools.html')).toContain('<h2>AI images</h2>');
   });
 
   it('replace the "no AI" sentences of the home page and the Bannerbear comparison with true ones', () => {
     const home = text(mainOf(page(staging, 'index.html')));
     expect(home).not.toContain('it does not generate images with AI');
     expect(home).toContain('Its AI image tools are the one place where AI is used');
-    expect(text(mainOf(page(production, 'index.html')))).toContain('it does not make video or GIFs, and it does not generate images with AI.');
+    expect(text(mainOf(page(beforeDeploy3, 'index.html')))).toContain('it does not make video or GIFs, and it does not generate images with AI.');
+    expect(text(mainOf(page(production, 'index.html')))).toContain('Its AI image tools are the one place where AI is used');
     const compare = text(mainOf(page(staging, 'compare/bannerbear.html')));
     expect(compare).not.toContain('We have no AI features.');
     expect(compare).toContain('our AI image tools only draw background pictures for covers and QR codes');
     expect(compare).toContain('no video or GIF and no AI other than the background pictures of the AI image tools.');
-    expect(text(mainOf(page(production, 'compare/bannerbear.html')))).toContain('We have no AI features.');
+    expect(text(mainOf(page(beforeDeploy3, 'compare/bannerbear.html')))).toContain('We have no AI features.');
+    expect(text(mainOf(page(production, 'compare/bannerbear.html')))).toBe(compare);
   });
 });
 
@@ -597,7 +651,8 @@ describe('openapi.yaml', () => {
   it('publishes the AI paths only with the feature', () => {
     expect(pathsOf(staging.openapi).filter((path) => path.startsWith('/v1/ai/'))).toEqual(AI_PATHS);
     expect(pathsOf(aiOnly.openapi).filter((path) => path.startsWith('/v1/ai/'))).toEqual(AI_PATHS);
-    for (const site of [production, plain]) {
+    expect(pathsOf(production.openapi).filter((path) => path.startsWith('/v1/ai/'))).toEqual(AI_PATHS);
+    for (const site of [beforeDeploy3, plain]) {
       expect(site.openapi).not.toMatch(/\/v1\/ai\/|Ai[A-Z][a-zA-Z]+:|AI images/);
       for (const code of AI_ERROR_CODES) expect(site.openapi, code).not.toMatch(new RegExp(`^ {8}- ${code}$`, 'm'));
     }
@@ -646,6 +701,8 @@ interface AiToolsModule {
   batchRequest(presetId: string, values: Record<string, unknown>): Record<string, unknown>;
   reportRequest(values: Record<string, unknown>): Record<string, unknown>;
   describeAiError(status: number, body: unknown): Problem;
+  FREE_PREVIEWS_OFF_REASON: string;
+  freePreviewsOn(ai: unknown): boolean;
   aiCreditsLeft(me: unknown, ai: unknown): number;
   cutText(text: string, max: number): string;
   firstCsvTitle(text: string): string;
@@ -795,7 +852,8 @@ describe('the page scripts', () => {
     expect(read('site/public/assets/js/dashboard.js')).toContain("import('./dashboard/ai.js').then((module) => module.mount(...args))");
     const dashboard = (site: RenderedSite): string => page(site, 'dashboard.html');
     expect(dashboard(staging)).toContain('<link rel="stylesheet" href="/assets/css/dashboard-ai.css">');
-    expect(dashboard(production)).not.toContain('dashboard-ai.css');
+    expect(dashboard(production)).toContain('<link rel="stylesheet" href="/assets/css/dashboard-ai.css">');
+    expect(dashboard(beforeDeploy3)).not.toContain('dashboard-ai.css');
   });
 
   it('give the dashboard a read-only AI images tab while AI is off, for an account with AI images, in a build with "ai"', () => {
@@ -812,7 +870,8 @@ describe('the page scripts', () => {
     // Only a build with "ai" marks the tab as published.
     const dashboard = (site: RenderedSite): string => page(site, 'dashboard.html');
     expect(dashboard(staging)).toContain('<template data-dashboard-tab="ai"></template>');
-    expect(dashboard(production)).not.toContain('data-dashboard-tab');
+    expect(dashboard(production)).toContain('<template data-dashboard-tab="ai"></template>');
+    expect(dashboard(beforeDeploy3)).not.toContain('data-dashboard-tab="ai"');
     expect(read('site/public/assets/js/dashboard.js')).toContain('dashboardTabs(config, me, publishedTabs())');
 
     // The read-only mode: the sentence, the images with Copy link and Delete, the finished batches with their ZIP; no other control.
@@ -840,7 +899,8 @@ describe('"Generate a cover" in the six link preview checkers', () => {
       const html = page(staging, outPath);
       expect(html.match(/data-cover-cta hidden/g), outPath).toHaveLength(1);
       expect(html, outPath).toContain('<a class="btn btn-primary" href="/tools/og-image-generator" data-cover-link>Generate a cover</a>');
-      expect(page(production, outPath), outPath).not.toContain('data-cover');
+      expect(page(production, outPath), outPath).toBe(page(staging, outPath));
+      expect(page(beforeDeploy3, outPath), outPath).not.toContain('data-cover');
       expect(page(build({ SITE_FEATURES: 'previews' }), outPath), outPath).not.toContain('data-cover');
     }
   });
@@ -944,5 +1004,58 @@ describe('README.md', () => {
   it('says plainly where the decisions of 2026-11-28 stand', () => {
     const status = readme.slice(readme.indexOf('## Status, stated plainly'), readme.indexOf('\n## ', readme.indexOf('## Status, stated plainly') + 1));
     for (const words of ['three tool pages and `/docs/ai-images` carry `noindex` until `SITE_AI_INDEX=on`', '`AI.maxUploadsPerAccountPerDay`', 'only after the output check refuses an image', 'no staging counts read yet', 'only new generations stop']) expect(status, words).toContain(words);
+  });
+});
+
+describe('free previews without Turnstile (deploy 3 goes out before the Turnstile keys)', () => {
+  // Production has no TURNSTILE_SITE_KEY and no TURNSTILE_SECRET_KEY yet: every free preview answers 503 not_configured
+  // (src/ai/limits.ts, tests/ai-turnstile-off.test.ts) and /api/config says ai.free_previews: false. The pages must say
+  // so, and offer what works (credits, signed in); with both keys they work as on staging.
+  const NOTICE = 'Free previews are not available here yet: each one needs the check that you are a person, which is not set up on this site yet.';
+
+  it('give each tool page a hidden notice that says so, with what still works', () => {
+    const endings: Record<ToolPage, string> = {
+      'tools/og-image-generator.html': `Signed in, you can still make the full-size cover, for ${credits}.`,
+      'tools/bulk-blog-covers.html': `Signed in, you can still make the covers: each finished cover costs ${credits}.`,
+      'tools/ai-qr-code-art.html': `Signed in, you can still make the full-size QR code, for ${credits}.`,
+    };
+    for (const outPath of TOOL_PATHS) {
+      for (const site of [staging, production]) {
+        const notice = /<p class="alert alert-info" id="ai-no-free" hidden>([^<]*)<\/p>/.exec(page(site, outPath))?.[1];
+        expect(notice, outPath).toBe(`${NOTICE} ${endings[outPath]}`);
+      }
+    }
+  });
+
+  it('read ai.free_previews, and word the 503 of a free preview without Turnstile as what it is', () => {
+    // The reason the Worker sends (src/ai/limits.ts is Workers code, so it is read here, not imported).
+    const FREE_PREVIEWS_OFF_REASON = 'turnstile_not_configured';
+    expect(read('src/ai/limits.ts')).toContain(`export const FREE_PREVIEWS_OFF_REASON = '${FREE_PREVIEWS_OFF_REASON}';`);
+    expect(script.FREE_PREVIEWS_OFF_REASON).toBe(FREE_PREVIEWS_OFF_REASON);
+    expect(script.freePreviewsOn({ free_previews: false })).toBe(false);
+    expect(script.freePreviewsOn({ free_previews: true })).toBe(true);
+    expect(script.freePreviewsOn({})).toBe(true);
+    const server = 'Free AI previews are not available on this site yet: each one needs the check that you are a person, which is not set up here yet. Signed in, you can still make full-size AI images with credits.';
+    const off = script.describeAiError(503, { error: { code: 'not_configured', message: server, details: { reason: FREE_PREVIEWS_OFF_REASON } } });
+    expect(off).toMatchObject({ code: 'not_configured', title: 'Free previews are not available here yet.', message: server });
+    expect(read('src/ai/limits.ts')).toContain(server);
+    // The switch's own 503 keeps its words.
+    expect(script.describeAiError(503, { error: { code: 'not_configured', message: 'AI images are not enabled.' } }).title).toBe('The AI image tools are not switched on here yet.');
+    // Each page script shows the notice, loads no widget and offers the paid path (or the sign-in) instead.
+    for (const file of ['ai-cover.js', 'ai-qr.js', 'ai-bulk.js']) {
+      const source = read(`site/public/assets/js/${file}`);
+      expect(source, file).toContain('const freePreviews = freePreviewsOn(ai);');
+      expect(source, file).toContain('const widget = freePreviews ? turnstileWidget(');
+      expect(source, file).toContain('showFreePreviewsOff(main);');
+    }
+    expect(read('site/public/assets/js/ai-cover.js')).toContain('if (account) await makeCover(submit, { fresh: true });');
+    expect(read('site/public/assets/js/ai-qr.js')).toContain('if (account) await makeCode(submit);');
+    expect(read('site/public/assets/js/ai-bulk.js')).toContain('tryButton.hidden = true;');
+    // /docs/ai-images says it too, with the reason.
+    const docs = text(mainOf(page(production, 'docs/ai-images.html'))).replace(/ ([.,)])/g, '$1');
+    expect(docs).toContain('it makes no free preview: the pages say so, and a free preview answers 503 not_configured with details.reason turnstile_not_configured. Full-size images made with credits, on the pages, in the dashboard or through the API, never need the check.');
+    // What /docs/ai-images says is kept matches the privacy policy since draft 8.
+    expect(docs).toContain('Batches: a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.');
+    expect(docs).toContain(`Signed cover URLs: the record that a signed cover was counted (no text from the cover) is kept for ${AI.signedCover.chargeMemoryDays} days from that count, so the cover is not counted again.`);
   });
 });

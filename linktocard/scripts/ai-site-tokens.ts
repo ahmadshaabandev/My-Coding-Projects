@@ -106,6 +106,8 @@ export function aiSiteTokens(): Record<string, string> {
     'ai.qrMinContrast': String(AI.qr.minContrast),
     'ai.qrMinWidthPercent': String(Math.round(percent)),
     'ai.abuseRetentionDays': String(AI.abuse.retentionDays),
+    // How long the charge of a signed cover URL is remembered (the privacy policy, section 5).
+    'ai.signedCoverChargeDays': String(AI.signedCover.chargeMemoryDays),
     // Unformatted, for the maxlength="..." and data-max-* attributes the page script reads.
     'ai.raw.maxPaletteColors': String(AI.maxPaletteColours),
     'ai.raw.maxTitleChars': String(AI.maxChars.title),

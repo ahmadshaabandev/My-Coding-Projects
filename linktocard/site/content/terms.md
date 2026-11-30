@@ -7,7 +7,7 @@ updated.pdf: 2026-11-30
 updated.batch: 2026-11-30
 updated.toolkit: 2026-11-30
 updated.email: 2026-11-30
-updated.ai: 2026-11-28
+updated.ai: 2026-11-30
 updated.whop: 2026-11-29
 ---
 
@@ -155,6 +155,8 @@ You may not use the AI image tools to make, or to try to make:
 When you upload a logo or a reference image, you promise that it is yours or that you have the right to use it in this way, and that it shows no person, no face, no document and no logo of a brand you do not own.
 
 Each background picture is checked automatically before it is used, and each QR code is read back by a decoder before you get it. These checks can miss things, so look at an image before you use it. A QR code that passed our check is not guaranteed to scan on every device, camera, printer or screen: test it before you print it.
+
+A background drawn by the model may look like pictures it draws for other people, and we do not promise that it can be protected by copyright.
 
 We may refuse to make an image, remove an image or a QR code made with the service, and suspend or close an account that breaks these rules. Section 4 applies to how we act: where the matter is urgent, such as a QR code that leads to phishing or malware, we may act at once and tell you afterwards. Anyone can report an AI image or a QR code made with the service, from the tool page or at <[[site.supportEmail]]>, and we look into every report.
 <!-- /feature:ai -->

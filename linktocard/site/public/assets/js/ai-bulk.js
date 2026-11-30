@@ -7,6 +7,9 @@
 // through POST /api/ai/uploads), starts a batch from the feed address or the CSV file
 // (POST /api/ai/batches) and follows it (GET /api/ai/batches/{id}) until it ends, then links its ZIP
 // (GET /api/ai/batches/{id}/zip). The dashboard's AI images tab shows the same presets and batches.
+// Without free previews (GET /api/config ai.free_previews false: the deployment has no Turnstile yet,
+// and every free preview would answer 503), the page says so (#ai-no-free) and "Preview the first
+// title" and its check go; "Make the covers" works as before.
 import {
   API,
   batchRequest,
@@ -14,6 +17,7 @@ import {
   fitImage,
   firstCsvTitle,
   formValues,
+  freePreviewsOn,
   loadAiConfig,
   loadMe,
   localTime,
@@ -21,6 +25,7 @@ import {
   presetRequest,
   problemOf,
   request,
+  showFreePreviewsOff,
   showProblem,
   signInHref,
   switchedOff,
@@ -101,7 +106,13 @@ async function start(main) {
   const [ai, me] = await Promise.all([loadAiConfig(), loadMe()]);
   if (!ai) return switchedOff(form);
   main.dataset.aiReady = 'true';
-  const widget = turnstileWidget($('ai-widget'), ai.turnstile_site_key, { onerror: (problem) => showProblem(errorBox, problem) });
+  const freePreviews = freePreviewsOn(ai);
+  const widget = freePreviews ? turnstileWidget($('ai-widget'), ai.turnstile_site_key, { onerror: (problem) => showProblem(errorBox, problem) }) : null;
+  if (!freePreviews) {
+    showFreePreviewsOff(main);
+    tryButton.hidden = true;
+    tryButton.disabled = true;
+  }
   let presets = [];
   let logo = null; // { file, id }
   let poll = null;
@@ -142,6 +153,7 @@ async function start(main) {
   });
 
   tryButton.addEventListener('click', async () => {
+    if (!widget) return;
     errorBox.hidden = true;
     const values = formValues(form);
     const title = values.preview_title.trim();

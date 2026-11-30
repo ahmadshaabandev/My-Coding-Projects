@@ -383,10 +383,18 @@ describe('README.md and GO-LIVE.md', () => {
     for (const feature of ['batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations']) expect(goLive, feature).toContain(`| \`${feature}\` |`);
     expect(goLive).toContain('set `legalUpdated` to the launch day');
     expect(goLive).toContain('integrations/README.md');
-    // Deploy 2 turned on PDFs, bulk documents, the toolkit and email images, and is live since 2026-11-30, with its version; AI stays off.
+    // Deploy 2 turned on PDFs, bulk documents, the toolkit and email images, and is live since 2026-11-30, with its version.
     expect([PRODUCTION_SWITCHES.PDF_ENABLED, PRODUCTION_SWITCHES.BATCH_ENABLED, PRODUCTION_SWITCHES.PDF_TOOLKIT_ENABLED, PRODUCTION_SWITCHES.EMAIL_FIELDS_ENABLED]).toEqual(['true', 'true', 'true', 'true']);
-    expect(PRODUCTION_SWITCHES.AI_ENABLED).toBe('false');
-    expect(production).toMatch(/^AI_ENABLED = "false"$/m);
+    // Deploy 3 turns on the AI image tools in wrangler.toml and the site build: prepared, not deployed, and the docs say so,
+    // with its runbook (GO-LIVE.md section 12) and the migration it needs first.
+    expect(PRODUCTION_SWITCHES.AI_ENABLED).toBe('true');
+    expect(production).toMatch(/^AI_ENABLED = "true"$/m);
+    expect(flat(readme)).toContain('**Deploy 3 of the tool rollout is prepared, not deployed**');
+    expect(flat(goLive)).toContain('## 12. Deploy 3: the AI image tools (prepared, not deployed)');
+    expect(flat(goLive)).toContain('**State: prepared on 2026-11-30, not deployed, not migrated.**');
+    expect(goLive).toContain('`AI_ENABLED = "true"`');
+    expect(goLive).toContain('npx wrangler d1 migrations apply DB --env production --remote');
+    expect(goLive).toContain('0009_ai.sql');
     expect(flat(readme)).toContain('**Deploy 2 of the tool rollout is live in production since 2026-11-30**');
     expect(flat(readme)).toContain('version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`, deployed 2026-11-30 at 10:19:54 UTC');
     expect(flat(goLive)).toContain('**Deploy 2 of the tool rollout (deployed 2026-11-30, version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`):**');
@@ -395,9 +403,9 @@ describe('README.md and GO-LIVE.md', () => {
     // Owner decision of 2026-11-27: production publishes the free pages and the API docs, no API feature;
     // since go-live on 2026-11-29 it sells through Whop (site feature "whop", GO-LIVE-WHOP.md step 4),
     // deploy 1 of the rollout (2026-11-30) adds cards from links, chart images and the integrations docs,
-    // and deploy 2 PDFs, bulk documents, the toolkit and email images.
+    // deploy 2 PDFs, bulk documents, the toolkit and email images, and deploy 3 (prepared) the AI image tools, indexed.
     expect(JSON.parse(read('package.json')).scripts['deploy:production']).toContain(
-      'SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email SITE_PDF=on',
+      'SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off',
     );
   });
 

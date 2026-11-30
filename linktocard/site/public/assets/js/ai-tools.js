@@ -19,7 +19,9 @@
 //   POST /api/ai/batches              session { preset_id, source: { rss_url } | { csv } | { items } }
 //   GET /api/ai/batches, GET /api/ai/batches/{id}, GET /api/ai/batches/{id}/zip
 //   POST /api/tools/ai/report         public  { url_or_id, reason, email? } -> 202
-//   GET /api/config                   { ai: { enabled, turnstile_site_key, styles, motifs, ... } }
+//   GET /api/config                   { ai: { enabled, turnstile_site_key, free_previews, styles, motifs, ... } }
+//                                     free_previews false: no Turnstile here yet, so every free preview answers
+//                                     503 not_configured (details.reason turnstile_not_configured); credits still work
 //   GET /api/me                       the signed-in account and its usage (401 when signed out)
 //
 // What the visitor types, and everything the server sends back, is only ever set as a form value,
@@ -225,6 +227,11 @@ const ERRORS = {
   unauthorized: ['You are signed out.', 'Sign in again, then try again.'],
 };
 
+/** details.reason of the 503 not_configured a free preview answers while the deployment has no Turnstile (src/ai/limits.ts). */
+export const FREE_PREVIEWS_OFF_REASON = 'turnstile_not_configured';
+const FREE_PREVIEWS_OFF_TITLE = 'Free previews are not available here yet.';
+const FREE_PREVIEWS_OFF_MESSAGE = 'Each free preview needs the check that you are a person, which is not set up here yet. Signed in, you can still make full-size AI images with credits.';
+
 /** Codes whose own words here say it all: the server's message would repeat the title (and name its own URLs). */
 const OWN_WORDS = new Set(['turnstile_failed', 'ai_credits_required', 'quota_exceeded']);
 
@@ -259,6 +266,11 @@ export function describeAiError(status, body, { retryAfter = null } = {}) {
   }
   if (code === 'upload_refused' && typeof details.reason === 'string') problem.reason = details.reason;
   if (code === 'turnstile_failed') problem.siteKey = typeof details.site_key === 'string' ? details.site_key : null;
+  // The tools are on, but this deployment cannot check people yet, so it makes no free preview (src/ai/limits.ts).
+  if (code === 'not_configured' && details.reason === FREE_PREVIEWS_OFF_REASON) {
+    problem.title = FREE_PREVIEWS_OFF_TITLE;
+    problem.message = server ?? FREE_PREVIEWS_OFF_MESSAGE;
+  }
   if (code === 'invalid_request' && typeof details.field === 'string') problem.field = details.field;
   if (ACTIONS[code]) problem.action = { text: ACTIONS[code][0], href: ACTIONS[code][1] };
   if (Number.isFinite(retryAfter)) problem.retryAfter = retryAfter;
@@ -553,6 +565,26 @@ export function localTime(iso) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
   return date.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
+/**
+ * Whether this deployment makes free previews (GET /api/config ai.free_previews): false while it has no
+ * Turnstile secret or site key, when every free preview would answer 503 not_configured. An older server
+ * that does not send the field is taken to make them.
+ */
+export function freePreviewsOn(ai) {
+  return ai?.free_previews !== false;
+}
+
+/**
+ * The page without free previews: the notice #ai-no-free shows, and the box of the check that you are a
+ * person goes, since no check can be shown. The page script then offers what still works: signed in, the
+ * full-size image with credits; signed out, the way to sign in.
+ */
+export function showFreePreviewsOff(main) {
+  const notice = main.querySelector('#ai-no-free');
+  if (notice) notice.hidden = false;
+  for (const box of main.querySelectorAll('.tool-verify')) box.setAttribute('hidden', '');
 }
 
 /** Turns the page off when the AI routes are off: the notice shows and every control is disabled. */

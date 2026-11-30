@@ -39,7 +39,7 @@ import { releaseAccountUpload, reserveAccountUpload } from './budget';
 import { generateCheckedBackground, assertUploadShape, checkUpload, type UploadPurpose } from './checks';
 import { composeCover, type CoverMark, type PixelImage } from './compose';
 import { parseLayout, parseMotif, parsePalette, parseStyle, resolveMotif } from './prompt';
-import { reserveFreePreview, assertTurnstile } from './limits';
+import { reserveFreePreview, assertTurnstile, freePreviewsReady } from './limits';
 import { composeVerifiedQr, qrLayerSvg, qrMatrix } from './qr';
 import { aiAssetUrl, aiAttemptR2Key, assetBytes, deleteAsset, liveAsset, markCharged, storeAsset, type AiAssetRow } from './storage';
 import { checkQrTarget, logAbuse } from './url-safety';
@@ -834,6 +834,9 @@ export function aiConfig(env: Env, enabled: boolean): Record<string, unknown> {
   return {
     enabled: true,
     turnstile_site_key: env.TURNSTILE_SITE_KEY || null,
+    // false while this deployment lacks a Turnstile value (src/ai/limits.ts freePreviewsReady): every free preview
+    // then answers 503 not_configured, and the pages say so; the account routes (credits) work as usual.
+    free_previews: freePreviewsReady(env),
     styles: Object.keys(AI.styles),
     motifs: ['auto', ...Object.keys(AI.motifs)],
     layouts: ['left', 'center'],

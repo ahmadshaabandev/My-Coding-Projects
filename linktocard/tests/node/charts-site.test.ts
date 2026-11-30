@@ -31,7 +31,9 @@ function deployEnv(script: 'deploy:staging' | 'deploy:production'): Record<strin
   const features = /\bSITE_FEATURES=([a-z,]+)/.exec(command)?.[1];
   const pdf = /\bSITE_PDF=(on|off)\b/.exec(command)?.[1];
   if (features === undefined || pdf === undefined) throw new Error(`package.json "${script}" no longer sets SITE_FEATURES and SITE_PDF`);
-  return { SITE_FEATURES: features, SITE_PDF: pdf };
+  // The build settings of "ai" (SITE_AI_INDEX, SITE_WEB_RISK), where the script sets them: deploy:production since deploy 3.
+  const settings = Object.fromEntries([...command.matchAll(/\b(SITE_AI_INDEX|SITE_WEB_RISK)=(on|off)\b/g)].map((match) => [match[1]!, match[2]!]));
+  return { SITE_FEATURES: features, SITE_PDF: pdf, ...settings };
 }
 
 const staging = renderSite({ env: deployEnv('deploy:staging'), now: NOW });
