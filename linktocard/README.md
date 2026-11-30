@@ -14,11 +14,19 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
 
 - **Production runs on https://linktocard.com and sells through Whop since 2026-11-29**
   (Ahmad's words: "Whop approved, go live"; [GO-LIVE-WHOP.md](GO-LIVE-WHOP.md)). Worker
-  `linktocard-production`, version `da9c04f6-e856-42ba-81ef-fac04278cf08`, deployed 2026-11-29 at
+  `linktocard-production`, version `74355272-98f7-4c83-a884-8683a920da8e`, deployed 2026-11-30 at
+  02:30:26 UTC from branch commit `2bdfcc6`: the go-live code plus the email alert on a Whop payment or
+  membership that was not applied ("Billing provider switch"), and the privacy policy's sentence about
+  it in Resend's row, which Ahmad approved word for word; only `privacy.html` changed among the site
+  files. `npm run check:deploy -- https://linktocard.com --checkout open` passed after it, and the live
+  `/privacy` shows the sentence and "Last updated: 30 November 2026". No alert has been sent in
+  production yet (none can be without a real `ignored:` or `error:` event of the three plans). Before
+  it, version `da9c04f6-e856-42ba-81ef-fac04278cf08`, deployed 2026-11-29 at
   23:35:56 UTC from branch commit `6dbce86`: `BILLING_PROVIDER = "whop"`, `CHECKOUT_ENABLED = "true"`,
-  the site feature `whop` (pricing, home page, footer, terms, privacy and refund policy name Whop,
-  dated 29 November 2026). `AI_ENABLED` and the other tool switches are unchanged (`"false"`). Both
-  Whop secrets were set on production at 23:34:58 and 23:34:59 UTC, before the deploy.
+  the site feature `whop` (pricing, home page, footer, terms, privacy and refund policy name Whop;
+  terms and refund policy dated 29 November 2026, the privacy policy 30 November 2026 since the alert).
+  `AI_ENABLED` and the other tool switches are unchanged (`"false"`). Both
+  Whop secrets were set on production at 23:34:58 and 23:34:59 UTC, before that deploy.
   `npm run check:deploy -- https://linktocard.com --checkout open` passed right after it (billing
   provider whop, checkout open, Whop environment production, the unsigned webhook POST answered 401
   "Invalid Whop signature.", the Whop sentence on `/terms`). GO-LIVE-WHOP check 4 passed: Whop's test
@@ -29,9 +37,11 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
   exactly the eight events and subaccount events off, and that the three live plans are Starter
   $9/month, Pro $29/month and the top-up $8 one-time, USD, tax type Exclusive, all hidden from the
   store page. **Not shown:** a real purchase: Ahmad's decision is to skip check 5 for now ("the first real customer will be the test"), so no Whop purchase has been made
-  anywhere yet and the first one is a customer's. The way back is version
-  `66f92e43-af32-40b0-b977-cb1c894711f9` (the code before go-live, with both Whop secrets), which has
-  no Whop webhook route: GO-LIVE-WHOP "If something is wrong". Production first went live on
+  anywhere yet and the first one is a customer's. The way back from the alert is version
+  `da9c04f6-e856-42ba-81ef-fac04278cf08` (go-live, with the Whop webhook route and no alert; its
+  privacy policy is the 29 November text). Before go-live is version
+  `66f92e43-af32-40b0-b977-cb1c894711f9` (with both Whop secrets), which has no Whop webhook route:
+  GO-LIVE-WHOP "If something is wrong". Production first went live on
   2026-11-23 (`www` redirects to the bare domain); zone settings still to change by hand are in
   GO-LIVE.md section 4a.
 - **Live Paddle is configured** (2026-11-23) but sells nothing while `BILLING_PROVIDER` is `"whop"`:
@@ -40,8 +50,9 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
   GO-LIVE.md section 6.
 - **Staging runs on Cloudflare** at https://linktocard-staging.names-on-base.workers.dev. Until
   2026-11-29 it sold through the Paddle sandbox; it now runs the same Whop code as production
-  (version `eb6e1397-0e7a-4477-afc6-1f0142d6a3d6`, commit `6dbce86`, `check:deploy --checkout open`
-  passed). GO-LIVE-WHOP step 3 is done: staging's webhook and API key are deleted in the live Whop
+  (version `78065dfa-0b4c-4bc4-84c4-97798c7830be`, commit `2bdfcc6`, deployed 2026-11-30 at 02:27:58
+  UTC, `check:deploy --checkout closed` passed; before it `eb6e1397-0e7a-4477-afc6-1f0142d6a3d6` from
+  `6dbce86`). Staging has no Whop webhook, so it sends no alert. GO-LIVE-WHOP step 3 is done: staging's webhook and API key are deleted in the live Whop
   business and its `WHOP_API_KEY` Worker secret is removed (2026-11-29), so staging's `/api/config`
   says `"checkout_open": false` and its plan buttons say "Coming soon"; `WHOP_WEBHOOK_SECRET` stays.
   Measured there: CPU
@@ -1017,7 +1028,19 @@ it if it is wrong.
   alert is kept was not approved and is not published: section 5 states no retention for these
   alerts yet (GO-LIVE.md section 9). `updated.whop` of `privacy.md` is now 2026-11-30, so the Whop
   build dates the privacy policy 30 November 2026 (the terms and the refund policy keep 29 November
-  2026). No migration, binding or dependency. Not deployed by this commit.
+  2026). No migration, binding or dependency. Deployed from commit `2bdfcc6`: staging version
+  `78065dfa-0b4c-4bc4-84c4-97798c7830be` (02:27:58 UTC, `check:deploy --checkout closed` passed) and
+  production version `74355272-98f7-4c83-a884-8683a920da8e` (02:30:26 UTC, `check:deploy --checkout
+  open` passed, `/privacy` live with the sentence and the date); the way back is
+  `da9c04f6-e856-42ba-81ef-fac04278cf08`. Before the deploy: typecheck, `npm test` (Workers 2907 passed,
+  1 skipped; Node 910 passed), smoke (114 checks) and `check:golive` passed; the production build
+  differed from `6dbce86`'s only in `privacy.html`, and the default and Paddle builds were unchanged.
+  An independent check of the sentence against the code found it true and nothing blocking; its minor
+  points: the alert also names the plan, the event type, the reason and the arrival time; an `error:`
+  alert goes out on the first failed attempt, and also when only recording the result failed after the
+  event was applied (the email then says "was not applied", although a retry or the row shows it was);
+  an alert can name the id of an account deleted since its checkout. Open for Ahmad: a retention line
+  for these alerts in privacy section 5, and naming the support mailbox's host (GO-LIVE.md section 9).
 
 - **2026-11-29: production sells through Whop.** `npm run deploy:production` at 23:35:56 UTC from
   commit `6dbce86`: Worker `linktocard-production` version `da9c04f6-e856-42ba-81ef-fac04278cf08`

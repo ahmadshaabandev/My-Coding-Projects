@@ -230,6 +230,12 @@ each sale (check the current rate on Paddle's pricing page).
 
 ## 6. Paddle live
 
+**State on 2026-11-30: production version `74355272-98f7-4c83-a884-8683a920da8e`**, deployed 02:30:26
+UTC from commit `2bdfcc6`: the go-live code below plus the email alert on a Whop payment or membership
+that was not applied, and its sentence in the privacy policy (dated 30 November 2026). `check:deploy
+--checkout open` passed. Its way back is `da9c04f6-e856-42ba-81ef-fac04278cf08` (Whop route kept, no
+alert); the older versions below remove the Whop route.
+
 **State on 2026-11-29: checkout is open through Whop, not Paddle** (Ahmad's words "Whop approved, go
 live"; [GO-LIVE-WHOP.md](GO-LIVE-WHOP.md)). Production Worker `linktocard-production`, version
 `da9c04f6-e856-42ba-81ef-fac04278cf08`, deployed 2026-11-29 at 23:35:56 UTC from branch commit
