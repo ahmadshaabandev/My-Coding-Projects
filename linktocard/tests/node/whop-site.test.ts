@@ -104,6 +104,9 @@ const PAYMENT_DETAILS =
 /** Privacy section 4, Resend's row (Whop text since 2026-11-30): the owner's alert on a Whop payment or membership not applied (src/billing/whop.ts "Alerts"). */
 const WHOP_ALERT_SENTENCE =
   "If a Whop payment or membership cannot be applied to an account, an alert with its Whop references, the account ID if there is one, and the buyer's email address if known also passes through Resend to our support mailbox. It never contains card details.";
+/** Privacy section 5 (Whop text, approved by Ahmad on 2026-11-30): how long those alerts, and the pending-cancel alarm, stay in the support mailbox (GO-LIVE.md section 7). */
+const WHOP_ALERT_RETENTION =
+  'Our alerts about Whop payments and memberships: deleted from our support mailbox once the matter is handled or the account it names is deleted, and at the latest 90 days after the alert was sent.';
 
 /** What Whop is not (spec §0 F11): none of it may be said of Whop anywhere. */
 const UNTRUE_OF_WHOP: readonly RegExp[] = [
@@ -356,6 +359,18 @@ describe('the staging site names Whop, in words that are true of Whop', () => {
       expect(privacy).toContain('Messages sent with the contact form also pass through Resend on their way to our support mailbox.');
       expect(privacy).not.toContain('an alert with its Whop references');
     }
+  });
+
+  it('privacy: section 5 says how long our Whop alerts stay in the support mailbox, only in a build with whop', () => {
+    for (const site of [production, staging]) {
+      const privacy = text(mainOf(page(site, 'privacy.html')));
+      expect(privacy).toContain(WHOP_ALERT_RETENTION);
+      // In section 5, just before the billing records.
+      const at = privacy.indexOf(WHOP_ALERT_RETENTION);
+      expect(at).toBeGreaterThan(privacy.indexOf('5. How long we keep it'));
+      expect(at).toBeLessThan(privacy.indexOf('Billing records:'));
+    }
+    for (const site of [paddleProduction, plain]) expect(text(mainOf(page(site, 'privacy.html')))).not.toContain('Our alerts about Whop payments');
   });
 });
 

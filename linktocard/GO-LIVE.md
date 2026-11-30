@@ -320,6 +320,16 @@ Left to do, in order:
       production sells through Whop, such a Whop payment or membership also emails
       `SUPPORT_EMAIL` (at most 20 a UTC day; README.md "Billing provider switch"), which does not
       replace this look: refunds, disputes and Paddle send no such email.
+- [ ] Every week, with Whop: clear our Whop alerts out of the `support@linktocard.com` mailbox.
+      Search it for the subjects that start `Link To Card (production): Whop` and
+      `Link To Card (staging): Whop` (a payment or membership that may not have been applied) and
+      for `Link To Card: a replaced Whop membership is still renewing` (the pending-cancel alarm).
+      Delete each alert once its matter is handled, every alert that names a deleted account,
+      and every alert older than 80 days, together with any reply or forward that quotes one;
+      then empty the mailbox's Trash. Privacy policy section 5 promises it: "deleted from our
+      support mailbox once the matter is handled or the account it names is deleted, and at the
+      latest 90 days after the alert was sent". Nothing in the code deletes mail, so this step is
+      what keeps that sentence true; a week's slack under 80 days stays within the 90.
 - [ ] Changing a price id later orphans existing subscribers on the old price. Add a new
       price only together with a code change.
 
@@ -350,8 +360,9 @@ npx wrangler d1 execute DB --env production --remote --command "UPDATE users SET
       records, whose verification pages answer 404 from then on. Its rows of PDF browser time stay, without the account id, until they
       age out (`PDF.browserUsageRetentionDays`). An account
       with more than 6,000 stored images takes one more day per 6,000.
-- [ ] With Whop, delete any alert in the support mailbox that names the account's id (the
-      privacy policy keeps billing status linked to an account only while the account exists).
+- [ ] With Whop, delete any alert in the support mailbox that names the account's id, the
+      pending-cancel alarm included (privacy policy section 5: an alert is deleted when the
+      account it names is deleted; section 7 has the weekly sweep).
       The end of its membership (canceled or expired), when Whop reports it later, sends no alert:
       no account holds it any more.
 - [ ] Confirm the next day that the row is gone, then reply to the customer:
@@ -367,9 +378,9 @@ npx wrangler d1 execute DB --env production --remote --command "UPDATE users SET
       Resend, Paddle; Whop instead of Paddle in a site build with the `whop` feature). Whoever
       hosts the `support@linktocard.com` mailbox also receives personal data (contact-form
       messages, support email and, with Whop, the alerts on a payment or membership that was not
-      applied, which can name the buyer's email). Delete an alert once it is handled. Section 5 of
-      the privacy policy states no retention for these alerts yet: adding one is Ahmad's call, as
-      new policy text. Once you have chosen the mailbox host, add it to
+      applied, which can name the buyer's email). Privacy policy section 5 says how long our Whop
+      alerts stay there (approved by Ahmad on 2026-11-30); section 7 has the weekly step that keeps
+      it true. Once you have chosen the mailbox host, add it to
       `site/content/privacy.md` and rebuild. If it is Cloudflare Email Routing forwarding to your
       own mailbox, name your mailbox provider too. Checked 2026-11-30 through the Cloudflare API:
       the MX records of `linktocard.com` are `route1/2/3.mx.cloudflare.net`, so Cloudflare Email

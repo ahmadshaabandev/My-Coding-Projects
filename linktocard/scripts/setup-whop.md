@@ -311,4 +311,5 @@ live events to staging: delete it in the live business once staging uses the san
   was bought by hand or refund it. An `error:` may have been applied before the error, and Whop
   retries it, so its email says it may not have been applied: check the record first (the email gives
   the queries for the event's row and for the top-up or the account). Refunds and disputes send no alert, and neither do Whop's test events (section 4):
-  their plan ids are placeholders.
+  their plan ids are placeholders. Delete each alert from the mailbox once it is handled, and within
+  90 days at the latest: privacy policy section 5 says so, and GO-LIVE.md section 7 has the weekly step.

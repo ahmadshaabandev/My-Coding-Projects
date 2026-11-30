@@ -633,7 +633,10 @@ able to switch back. Staging only until Ahmad says "Whop approved, go live"
   address, phone, IP, `ltc_sig`, a header or a secret, and every secret value of the Worker is cut out
   of the text. No migration, binding or dependency. The privacy policy says so in Resend's row (site
   feature `whop` only), in the sentence Ahmad approved on 2026-11-30; change the email's fields only
-  together with that sentence.
+  together with that sentence. Its section 5 says how long our Whop alerts (these and the
+  pending-cancel alarm) stay in the support mailbox: deleted once the matter is handled or the
+  account it names is deleted, and at the latest 90 days after the alert was sent. Nothing in the
+  code deletes mail: GO-LIVE.md section 7 has the weekly step that keeps that true.
 - **Legal wording** (site feature `whop`): Whop processes the payments and is merchant of record only
   in its capacity as payment processor (Whop's seller terms, section 1); Ahmad is the seller and
   supplier and is named on the receipt (and, in Whop's "collects and remits" tax mode, Whop is also
@@ -1015,6 +1018,19 @@ it if it is wrong.
   facts on the one-app preview pages beyond the sources their code comments cite.
 
 ## Changelog
+
+- **2026-11-30: privacy policy section 5 says how long our Whop alerts are kept** (Ahmad's words:
+  "Approved retention sentence with the wider label; add the section 7 step"). One item inside the
+  `whop` block, before "Billing records": "Our alerts about Whop payments and memberships: deleted
+  from our support mailbox once the matter is handled or the account it names is deleted, and at the
+  latest 90 days after the alert was sent." The wider label covers the pending-cancel alarm too. An
+  independent review of the draft found it consistent with the rest of the policy (the 90 days match
+  the `webhook_events` retention, `src/lib/cleanup.ts`) and not a significant change under section 11.
+  It is a manual promise, so GO-LIVE.md section 7 has a weekly step: search the support mailbox for
+  the alert subjects, delete handled alerts, alerts naming a deleted account and alerts older than
+  80 days, with replies or forwards that quote them, and empty Trash; section 8 (account deletion)
+  and section 9 point to it. `updated.whop` of `privacy.md` stays 2026-11-30 (published that day);
+  the default and Paddle builds are unchanged. Test: `tests/node/whop-site.test.ts`.
 
 - **2026-11-30: an `error:` alert says the event may not have been applied** (Ahmad's words: "fix the
   alert wording for the case where the event was applied but saving the result failed. Make it say
