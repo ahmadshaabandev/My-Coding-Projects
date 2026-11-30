@@ -530,10 +530,10 @@ Production, only when you approve PDFs:
 - [x] `npm test`, then `npm run deploy:production` (deploy 2, 2026-11-30: `npm test` passed with
       Workers 2920 passed, 1 skipped, and Node 926 passed; version
       `269d8f7f-bf0f-4d7c-9376-6b996659b5ea` deployed at 10:19:54 UTC; `check:deploy --checkout open`
-      passed). Then `/api/config` reports `"pdf_enabled": true`: not read after deploy 2, but a free
-      HTML to PDF on linktocard.com answered 200 `application/pdf` (1 page, with "Made with Link To
-      Card"), which only the same switch allows (`pdfEnabled`, `src/pdf/render.ts`). Not checked: a
-      PDF through `POST /v1/pdf` (it needs an API key of your account).
+      passed). Then `/api/config` reports `"pdf_enabled": true`: read on linktocard.com at 10:39 UTC,
+      with `"batch": {"enabled": true, ...}`; a free HTML to PDF there answered 200 `application/pdf`
+      (1 page, with "Made with Link To Card"). Not checked: a PDF through `POST /v1/pdf` (it needs an
+      API key of your account).
 - [ ] Turnstile (section 9b) also covers the free PDF tools: with `TURNSTILE_SECRET_KEY` set,
       they ask for it after `PDF.toolTurnstileAfterPdfs` PDFs per client and hour. With or without
       it, they make at most `PDF.toolPdfsPerHour` PDFs per client and hour and
