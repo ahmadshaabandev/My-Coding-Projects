@@ -35,7 +35,7 @@ How each one comes:
 
 - **Zapier:** an app with these operations.<!-- feature:batch --> Get batch looks a batch up by its id, so a workflow can wait for it to finish, and offers its ZIP parts as files.<!-- /feature:batch -->
 - **Make:** an app with these operations, one per step<!-- feature:batch -->; Get batch downloads a ZIP part when asked to<!-- /feature:batch -->. A universal module sends any other API request with the connection's key.
-- **n8n:** a node package, `n8n-nodes-linktocard`, with these operations and a credential type for the API key.
+- **n8n:** a community node package with these operations and a credential type for the API key.
 
 ## Signing in
 

@@ -482,7 +482,7 @@ Production, only when you approve PDFs:
       a deliberate change: `tests/node/site-features.test.ts` (the script), `tests/node/v3-site.test.ts`,
       `tests/node/production-site.test.ts`, `tests/node/production-docs-claims.test.ts` (what the
       production docs pages say while their tool is off), `tests/node/legal-pages.test.ts` (the
-      production Terms equal to `89270a7` plus the counterfeit rule, the four features off, `legalUpdated` 2026-11-25 and each
+      production Terms equal to `89270a7` plus the counterfeit rule, the top-up lines, the four card sizes and the cards-from-links and chart blocks of deploy 1, `legalUpdated` 2026-11-25 and each
       legal page's date) and the date pins in `tests/node/site.test.ts`. They fail until updated: that is
       their job.
 - [ ] `site/site.config.json`: set `legalUpdated` to the launch date. The PDF parts of the terms
@@ -664,7 +664,7 @@ For each tool you approve, in one change:
    and `CHARTS_ENABLED`), `tests/node/site-features.test.ts` (the script), `tests/node/v3-site.test.ts`,
    `tests/node/production-site.test.ts`, `tests/node/production-docs-claims.test.ts` (what the
    production docs pages say while their tool is off), `tests/node/legal-pages.test.ts` (the
-   production Terms equal to `89270a7` plus the counterfeit rule, the four features off, `legalUpdated` 2026-11-25 and each
+   production Terms equal to `89270a7` plus the counterfeit rule, the top-up lines, the four card sizes and the cards-from-links and chart blocks of deploy 1, `legalUpdated` 2026-11-25 and each
    legal page's date) and the date pins in `tests/node/site.test.ts` (with step 3). With its feature on, the tool's docs page loses its
    "Not switched on yet" notice and joins the docs navigation and the sitemap by itself.
 3. `site/site.config.json`: set `legalUpdated` to the launch day when the tool has text in the terms

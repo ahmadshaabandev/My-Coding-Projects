@@ -3,7 +3,8 @@ title: Privacy Policy
 description: What personal data [[site.name]] collects, why, who processes it, how long it is kept and how to ask for it to be corrected or deleted.
 layout: legal
 updated: 2026-11-27
-updated.charts: 2026-11-28
+updated.charts: 2026-11-30
+updated.linkcards: 2026-11-30
 updated.ai: 2026-11-28
 updated.whop: 2026-11-30
 ---
@@ -38,7 +39,7 @@ Contact for anything on this page: <[[site.supportEmail]]>
 | **PDF toolkit files**: the PDFs and images you send, upload or link to, and the files the toolkit makes from them | You send them through the API. The free [Merge PDF](/tools/merge-pdf) and [Image to PDF](/tools/image-to-pdf) pages do not send your files to us at all: they work in your browser. |
 <!-- /feature:toolkit -->
 <!-- feature:linkcards -->
-| **Cards from links**: the page address you name, what that page says about itself (title, description, site name, icon and theme colour) and the card made from it | You send the address through the API or sign it into a link URL; anyone who opens that link URL makes the service read the page when it is due. |
+| **Cards from links**: the page address you name, what that page says about itself (title, description, site name, icon, image and theme colour) and the card made from it | You send the address through the API or sign it into a link URL; anyone who opens that link URL makes the service read the page when it is due. |
 <!-- /feature:linkcards -->
 <!-- feature:email -->
 | **Open-field values**: the short values, such as a first name, that an email platform puts into a personalized image's address for each reader, and the images made from them | They arrive when a reader's mail app, or its image proxy, loads the image, like any image request. |
@@ -169,6 +170,9 @@ We may also disclose data if the law requires it, or if it is needed to protect 
 <!-- feature:linkcards -->
 - **Cards from links:** the card, for the cache period of the plan; what was read from the page, for [[inspect.cacheMinutes]] minutes, like an Open Graph checker result.
 <!-- /feature:linkcards -->
+<!-- feature:charts -->
+- **Chart images** made through a signed chart URL or the API: each image for the cache period of your plan, like any card. For each chart we count, we keep a record that it was counted: your account id and a one-way hash of the chart, no text from it. It is kept for [[charts.chargeMemoryDays]] days from that count so the chart is not counted again, and is deleted with your account.
+<!-- /feature:charts -->
 <!-- feature:email -->
 - **Personalized email images:** each image, and so the value it shows, for the cache period of the site owner's plan, like any card. Which new personalized images each site rendered on each UTC day (the site id and a one-way hash of each image, no text from the image): until the end of the next day (UTC); the daily clean-up then deletes them. For each email image we count, we keep a record that it was counted: your account id and a one-way hash of the image's content, no text from the image. It is kept for [[email.chargeMemoryDays]] days from that count so the image is not counted again, and is deleted with your account.
 <!-- /feature:email -->

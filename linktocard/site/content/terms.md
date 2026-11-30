@@ -2,7 +2,7 @@
 title: Terms of Service
 description: The terms that apply when you use [[site.name]], a hosted API that renders social-card images from HTML and CSS.
 layout: legal
-updated: 2026-11-28
+updated: 2026-11-30
 updated.ai: 2026-11-28
 updated.whop: 2026-11-29
 ---
@@ -32,11 +32,11 @@ It also renders PDF documents from HTML and CSS templates, through a REST endpoi
 The service has deliberate limits, and you should rely only on what is described here and in the documentation:
 
 <!-- feature:no-pdf -->
-- Output is PNG, JPEG or WebP, in three fixed sizes.
+- Output is PNG, JPEG or WebP, in four fixed sizes.
 - Rendering uses the open-source Satori and resvg libraries on Cloudflare Workers. It is not a web browser. It supports a subset of HTML and CSS, does not run JavaScript, and will not always match a browser pixel for pixel.
 <!-- /feature:no-pdf -->
 <!-- feature:pdf -->
-- Card images are PNG, JPEG or WebP, in three fixed sizes. PDF documents have at most [[pdf.maxPages]] pages.
+- Card images are PNG, JPEG or WebP, in four fixed sizes. PDF documents have at most [[pdf.maxPages]] pages.
 - Card images are rendered with the open-source Satori and resvg libraries on Cloudflare Workers. That is not a web browser. It supports a subset of HTML and CSS, does not run JavaScript, and will not always match a browser pixel for pixel.
 - PDF documents are rendered by Cloudflare Browser Run, which runs a headless Chrome browser on Cloudflare's network, from the HTML the service sends it, with JavaScript turned off and no network access. A PDF will not always look exactly like the same HTML in your own browser.
 <!-- /feature:pdf -->
@@ -65,6 +65,10 @@ It also offers a PDF toolkit that merges, splits, stamps, fills and password-pro
 
 It can also make a card from what a web page that you name says about itself, such as its title, description and icon. To do so it fetches that one page, in the same way as the Open Graph checker.
 <!-- /feature:linkcards -->
+<!-- feature:charts -->
+
+It also draws chart images from a chart described as JSON, through a signed URL, a REST endpoint and the free chart maker pages. A chart image has the width and height the chart names, within the limits in the documentation.
+<!-- /feature:charts -->
 <!-- feature:email -->
 
 Signed image URLs can also have open fields, short values such as a first name that an email platform fills in for each reader when it sends an email.
@@ -190,6 +194,10 @@ We may refuse to make an image, remove an image or a QR code made with the servi
 **Cards from links:** a card made from a page counts as one image, like any card. Reading the page does not count as an image.
 
 <!-- /feature:linkcards -->
+<!-- feature:charts -->
+**Chart images:** a chart counts as one image the first time it is drawn for your account, in each format. When its stored copy has expired, it is drawn again without counting for [[charts.chargeMemoryDays]] days from that count. The free chart maker pages count nothing, store nothing and always carry the Free-plan mark.
+
+<!-- /feature:charts -->
 <!-- feature:email -->
 **Personalized email images:** each distinct set of open-field values is one image, counted when it is first rendered, from the allowance of the account that owns the site. Each site can render only a limited number of new ones per day; the documentation lists the numbers.
 

@@ -185,19 +185,19 @@ describe('the charts feature in each build', () => {
     expect(off).not.toContain(CHARTS.rateLimitScopes.RL_PLAYGROUND);
   });
 
-  it('states the chart maker in the privacy policy with the feature, dated 28 November 2026, and leaves production\'s date to the Whop text', () => {
+  it('states the chart maker in the privacy policy with the feature, dated 30 November 2026 since deploy 1', () => {
     const sentence = 'Free chart maker : the chart you enter (its type, labels, numbers and titles), which our server uses only to draw the image and send it straight back to your browser; neither the chart nor the image is stored';
-    // Staging and production (since deploy 1) also have the Whop wording (feature "whop"), whose privacy text is
-    // dated 30 November 2026 (the Whop alert's sentence), the later of the two dates.
+    // The chart text gained the owner's approved draft (the charge record of an API or signed chart) on
+    // 2026-11-30, so `updated.charts` is that day, the same as the Whop wording's date of the privacy policy.
     for (const site of [staging, production]) {
       expect(text(page(site, 'privacy.html'))).toContain(sentence);
-      expect(text(page(site, 'privacy.html'))).toContain(`Last updated: ${site.features.whop ? '30' : '28'} November 2026`);
+      expect(text(page(site, 'privacy.html'))).toContain('Last updated: 30 November 2026');
     }
     expect(text(page(production, 'privacy.html'))).toContain('Last updated: 30 November 2026');
     expect(text(page(productionWithoutCharts, 'privacy.html'))).not.toContain('chart');
-    // Production's Paddle build (a switch back) dates the privacy policy 28 November 2026 since deploy 1: the chart
+    // Production's Paddle build (a switch back) dates the privacy policy 30 November 2026 since deploy 1: the chart
     // maker's date counts with the feature (tests/node/legal-pages.test.ts).
-    expect(read('site/content/privacy.md')).toMatch(/^updated\.charts: 2026-11-28$/m);
+    expect(read('site/content/privacy.md')).toMatch(/^updated\.charts: 2026-11-30$/m);
   });
 });
 

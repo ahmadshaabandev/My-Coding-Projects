@@ -23,9 +23,12 @@
 //     Paddle build (a switch back, "whop" left out); tests/node/whop-site.test.ts checks the Whop wording.
 //   - Deploy 1 of the owner's rollout (2026-11-30; prepared, not deployed yet) publishes cards from links and the
 //     chart maker in production: their blocks of the terms and the privacy policy (feature:linkcards,
-//     feature:charts), existing text that staging shows, are now part of production's text, exactly as pinned in
-//     LINKCARDS_TERMS, LINKCARDS_PRIVACY and CHARTS_PRIVACY. Their dates are the owner's to approve: until then
-//     production prints the Whop dates (the chart maker's `updated.charts` is older), as below.
+//     feature:charts), existing text that staging shows plus the owner's drafts approved on 2026-11-30 (the page's
+//     image in the cards-from-links row, the chart charge record, the two chart paragraphs of the terms), are now
+//     part of production's text, exactly as pinned in LINKCARDS_TERMS, CHARTS_TERMS, LINKCARDS_PRIVACY and
+//     CHARTS_PRIVACY. The same approval changed "three fixed sizes" to "four fixed sizes" in every build (there are
+//     four card sizes), so the terms are dated 2026-11-30 (`updated`) everywhere, and the privacy policy's
+//     `updated.linkcards` and `updated.charts` are 2026-11-30.
 // The 89270a7 texts are pinned by their git blob ids, so the test needs no git history; where
 // history is there, it also compares the text itself, for a readable diff.
 import { spawnSync } from 'node:child_process';
@@ -139,13 +142,22 @@ const LINKCARDS_TERMS: ReadonlyArray<readonly string[]> = [
   ['', 'It can also make a card from what a web page that you name says about itself, such as its title, description and icon. To do so it fetches that one page, in the same way as the Open Graph checker.'],
   ['**Cards from links:** a card made from a page counts as one image, like any card. Reading the page does not count as an image.', ''],
 ];
+/** The owner's drafts 4 and 5, approved on 2026-11-30: what chart images are, and how they count. */
+const CHARTS_TERMS: ReadonlyArray<readonly string[]> = [
+  ['', 'It also draws chart images from a chart described as JSON, through a signed URL, a REST endpoint and the free chart maker pages. A chart image has the width and height the chart names, within the limits in the documentation.'],
+  ['**Chart images:** a chart counts as one image the first time it is drawn for your account, in each format. When its stored copy has expired, it is drawn again without counting for [[charts.chargeMemoryDays]] days from that count. The free chart maker pages count nothing, store nothing and always carry the Free-plan mark.', ''],
+];
+/** The owner's draft 6, approved on 2026-11-30, in every build: there are four card sizes (og, square, portrait, email). */
+const FOUR_SIZES = { now: '- Output is PNG, JPEG or WebP, in four fixed sizes.', before: '- Output is PNG, JPEG or WebP, in three fixed sizes.' };
 const LINKCARDS_PRIVACY: ReadonlyArray<readonly string[]> = [
-  ['| **Cards from links**: the page address you name, what that page says about itself (title, description, site name, icon and theme colour) and the card made from it | You send the address through the API or sign it into a link URL; anyone who opens that link URL makes the service read the page when it is due. |'],
+  ['| **Cards from links**: the page address you name, what that page says about itself (title, description, site name, icon, image and theme colour) and the card made from it | You send the address through the API or sign it into a link URL; anyone who opens that link URL makes the service read the page when it is due. |'],
   ['', 'When you make a card from a link, our server reads that page in the same way as the Open Graph checker described below.'],
   ['- **Cards from links:** the card, for the cache period of the plan; what was read from the page, for [[inspect.cacheMinutes]] minutes, like an Open Graph checker result.'],
 ];
 const CHARTS_PRIVACY: ReadonlyArray<readonly string[]> = [
   ['| **Free chart maker**: the chart you enter (its type, labels, numbers and titles), which our server uses only to draw the image and send it straight back to your browser; neither the chart nor the image is stored, only a count of requests per IP address (IPv6: per /64 network) for the rate limit | You enter it on the [chart maker](/tools/chart-maker) pages. |'],
+  // The owner's draft 3, approved on 2026-11-30: the charge record of an API or signed chart.
+  ['- **Chart images** made through a signed chart URL or the API: each image for the cache period of your plan, like any card. For each chart we count, we keep a record that it was counted: your account id and a one-way hash of the chart, no text from it. It is kept for [[charts.chargeMemoryDays]] days from that count so the chart is not counted again, and is deleted with your account.'],
 ];
 
 /** The lines without each block, which must be there once, its lines in a row. */
@@ -181,7 +193,7 @@ beforeAll(() => {
 });
 
 describe('the Terms of Service', () => {
-  it('are, in production outside the whop feature\'s blocks, the text of 89270a7 plus the counterfeit rule, the two top-up lines of 2026-11-28 and the two cards-from-links blocks of deploy 1, and nothing else', () => {
+  it('are, in production outside the whop feature\'s blocks, the text of 89270a7 plus the counterfeit rule, the two top-up lines of 2026-11-28, the four card sizes and the cards-from-links and chart blocks of deploy 1, and nothing else', () => {
     // Production sells through Whop: its build has "whop", and its Paddle build (a switch back) has the
     // rest of its text, which is pinned here.
     expect(siteFeatures(buildEnv('deploy:production')).whop).toBe(true);
@@ -194,11 +206,12 @@ describe('the Terms of Service', () => {
     // and `updated.whop` the Whop wording of sections 6, 7, 8 and 10, which production prints since go-live.
     const source = paddleProductionSource('terms');
     expect(featureDates(source)).toEqual(['updated.ai: 2026-11-28', 'updated.whop: 2026-11-29']);
-    expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-11-28$[\s\S]*?^---$/m);
-    // Deploy 1 (2026-11-30) publishes the two cards-from-links blocks; production has no other feature text here.
-    expect(siteFeatures(paddleProductionEnv()).linkcards).toBe(true);
-    const lines = withoutBlocks(source.replace(/^updated: \d{4}-\d{2}-\d{2}\n/m, '').replace(/^updated\.[a-z-]+: .*\n/gm, '').split('\n'), LINKCARDS_TERMS, 'terms');
-    for (const line of TOPUP_WITHOUT_SUBSCRIPTION) {
+    expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-11-30$[\s\S]*?^---$/m);
+    // Deploy 1 (2026-11-30) publishes the two cards-from-links blocks and the two chart blocks; production has no
+    // other feature text here.
+    expect([siteFeatures(paddleProductionEnv()).linkcards, siteFeatures(paddleProductionEnv()).charts]).toEqual([true, true]);
+    const lines = withoutBlocks(source.replace(/^updated: \d{4}-\d{2}-\d{2}\n/m, '').replace(/^updated\.[a-z-]+: .*\n/gm, '').split('\n'), [...LINKCARDS_TERMS, ...CHARTS_TERMS], 'terms');
+    for (const line of [...TOPUP_WITHOUT_SUBSCRIPTION, FOUR_SIZES]) {
       const index = lines.indexOf(line.now);
       expect(index, `in the production terms: ${line.now.slice(0, 24)}`).toBeGreaterThan(0);
       expect(lines).not.toContain(line.before);
@@ -302,26 +315,29 @@ describe('Cloudflare Web Analytics (owner decision of 2026-11-27)', () => {
 });
 
 describe('"Last updated"', () => {
-  it('is 29 November 2026 on the terms and the refund policy and 30 November 2026 on the privacy policy in production and on staging, from the Whop text; a build without it keeps 28, 27 (28 with the chart maker) and 25 November', () => {
+  it('is 30 November 2026 on the terms and the privacy policy and 29 November 2026 on the refund policy in production and on staging; a build without "whop" keeps 30 (terms), 27 (30 with the chart maker or cards from links) and 25 November', () => {
     // The Whop wording (feature "whop", in production since go-live, GO-LIVE-WHOP.md step 4) is dated with `updated.whop`:
     // 29 November 2026 on the terms and the refund policy, 30 November 2026 on the privacy policy, whose Whop text gained
     // the sentence about the Whop alert then. legalUpdated is unchanged (2026-11-25), so a build without "whop" (the
     // default build, production's Paddle build of a switch back) shows each page's own date, as production did before.
-    const whopDates: Record<string, string> = { 'terms.html': '29 November 2026', 'privacy.html': '30 November 2026', 'refund.html': '29 November 2026' };
+    // Deploy 1's approved text (2026-11-30) dates the terms in every build (`updated`: four fixed sizes) and the
+    // privacy policy where it prints cards from links or charts (`updated.linkcards`, `updated.charts`).
+    const whopDates: Record<string, string> = { 'terms.html': '30 November 2026', 'privacy.html': '30 November 2026', 'refund.html': '29 November 2026' };
     for (const site of [production, staging]) {
       expect(site.features.whop).toBe(true);
       for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), page).toEqual([whopDates[page]]);
     }
-    // The chart maker's line (feature "charts", in production since deploy 1) and the AI text (feature "ai", staging
-    // only) of the privacy policy are dated 28 November 2026 (`updated.charts`, `updated.ai`): production's Paddle
-    // build shows that date, and a build without either (the default build) 27 November.
+    // The chart and cards-from-links text of the privacy policy (features "charts" and "linkcards", in production
+    // since deploy 1) is dated 30 November 2026 (`updated.charts`, `updated.linkcards`): production's Paddle build
+    // shows that date, and a build without either (the default build) 27 November. The AI text (`updated.ai`,
+    // 28 November) is staging only.
     const privacyWithoutWhop: Array<[RenderedSite, string]> = [
-      [renderSite({ env: paddleProductionEnv(), now: NOW }), '28 November 2026'],
+      [renderSite({ env: paddleProductionEnv(), now: NOW }), '30 November 2026'],
       [renderSite({ env: {}, now: NOW }), '27 November 2026'],
     ];
     for (const [site, privacyDate] of privacyWithoutWhop) {
       expect(site.features.whop).toBe(false);
-      expect(lastUpdated(html(site, 'terms.html'))).toEqual(['28 November 2026']);
+      expect(lastUpdated(html(site, 'terms.html'))).toEqual(['30 November 2026']);
       expect(lastUpdated(html(site, 'privacy.html'))).toEqual([privacyDate]);
       expect(lastUpdated(html(site, 'refund.html'))).toEqual(['25 November 2026']);
     }
@@ -331,25 +347,25 @@ describe('"Last updated"', () => {
     // Whop wording dates all three where it is printed. The top-up decision of 2026-11-28 changed the terms
     // only: the privacy policy and the refund policy say nothing that it made untrue.
     expect(siteConfig.legalUpdated).toBe('2026-11-25');
-    expect(read('site/content/terms.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-11-28$[\s\S]*?^---$/m);
+    expect(read('site/content/terms.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-11-30$[\s\S]*?^---$/m);
     expect(read('site/content/privacy.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-11-27$[\s\S]*?^---$/m);
     expect(read('site/content/refund.md').split(/^---$/m)[1]).not.toMatch(/^updated:/m);
     // The feature dates: the chart maker's line of the privacy policy (feature "charts", in production since
     // deploy 1), the AI text of the terms and the privacy policy (feature "ai", not in production), and the Whop
-    // wording of all three (feature "whop"), in production since go-live. Cards from links have no date of their own.
+    // wording of all three (feature "whop"), in production since go-live. Cards from links (privacy only) since deploy 1.
     const featureDatesOf: Record<string, string[]> = {
       terms: ['updated.ai: 2026-11-28', 'updated.whop: 2026-11-29'],
-      privacy: ['updated.charts: 2026-11-28', 'updated.ai: 2026-11-28', 'updated.whop: 2026-11-30'],
+      privacy: ['updated.charts: 2026-11-30', 'updated.linkcards: 2026-11-30', 'updated.ai: 2026-11-28', 'updated.whop: 2026-11-30'],
       refund: ['updated.whop: 2026-11-29'],
     };
     for (const page of ['terms', 'privacy', 'refund']) expect(featureDates(read(`site/content/${page}.md`)), page).toEqual(featureDatesOf[page]);
   });
 
-  it('of the terms is 28 November 2026 in every build without "whop": the two top-up lines are in all of them', () => {
+  it('of the terms is 30 November 2026 in every build without "whop": the four card sizes (and the two top-up lines) are in all of them', () => {
     const terms = (env: Record<string, string>): string[] => lastUpdated(html(renderSite({ env, now: NOW }), 'terms.html'));
     const envs: Record<string, string>[] = [{}, { SITE_PDF: 'on' }, { SITE_FEATURES: 'linkcards', SITE_PDF: 'off' }, { SITE_FEATURES: 'pdf,batch,toolkit,email' }, paddleProductionEnv()];
     for (const env of envs) {
-      expect(terms(env), JSON.stringify(env)).toEqual(['28 November 2026']);
+      expect(terms(env), JSON.stringify(env)).toEqual(['30 November 2026']);
     }
   });
 

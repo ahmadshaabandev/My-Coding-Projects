@@ -184,7 +184,7 @@ docs page) is prepared, not deployed, and every other v3 API stays off there unt
   cards from links and chart images and publishes `/docs/integrations`, whose production build names
   only endpoints that are on there. The connectors are not published. `CHECKOUT_ENABLED` and Paddle
   are unchanged. `tests/node/production-site.test.ts` checks the production build page by page
-  against the build with every feature off.
+  against the Whop build before deploy 1 and against that build plus deploy 1's features.
 
 ## What it does
 
@@ -321,7 +321,8 @@ npm run smoke       # the whole product over HTTP against a real `wrangler dev`
   `SITE_URL` on an unassigned IPv6 address, so cards from links are made from the Worker's own
   `/pricing` page (read from the static assets, nothing leaves the machine): `POST
   /v1/cards/from-url`, a signed `/v1/link/...` URL and `/playground/from-check/...`; and once with
-  the four build v3 switches `"false"`, as in production, where every new route answers 503 and
+  the four build v3 switches `"false"` (as in production for PDFs, bulk documents, the PDF toolkit and
+  email images; cards from links are on there since deploy 1), where every new route answers 503 and
   cards and signed URLs still work. It ends with the site built as configured.
 
 The build request's acceptance list maps to `tests/acceptance.test.ts`, one test per item:
@@ -1071,10 +1072,21 @@ it if it is wrong.
   Charts block; the docs index and navigation, the API, limits, quickstart, signed-URL, templates and
   frameworks docs, the pricing page's counting rules and `openapi.yaml` (four paths) gain what the two
   tools add; and the terms (two blocks) and the privacy policy (three cards-from-links blocks and the
-  chart maker row) print text that staging already has. That legal text, and whether its pages get a
-  new date, wait for Ahmad's OK before the deploy: `site/content/terms.md` and `privacy.md` are
-  unchanged here, so production shows the Whop dates (terms 29 November, privacy policy 30 November
-  2026). `PDF_ENABLED`, `EMAIL_FIELDS_ENABLED`, `BATCH_ENABLED`, `PDF_TOOLKIT_ENABLED` and `AI_ENABLED`
+  chart maker row) print text that staging already has. Ahmad approved that text and drafts 2 to 6 of
+  the review file ("Deploy 1 legal: approved, the existing text plus file drafts 2, 3, 4, 5 and 6 (four
+  fixed sizes), with today's date on Terms and Privacy"): the page's image in the cards-from-links row;
+  the charge record of an API or signed chart in privacy section 5 (account id and a one-way hash, kept
+  `CHARTS.chargeMemoryDays` days, deleted with the account); a terms paragraph in section 2 on what chart
+  images are and one in section 6 on how they count (once per chart and format, redrawn without counting
+  while the record lasts; the free pages count and store nothing); and "four fixed sizes" instead of
+  "three" in every build (there are four card sizes). Dates: `updated` of `terms.md` and
+  `updated.charts`/`updated.linkcards` of `privacy.md` are 2026-11-30, so production's terms and privacy
+  policy show 30 November 2026; the refund policy keeps 29 November. At his request the integrations
+  page no longer names the n8n package (`n8n-nodes-linktocard` is not registered on npm yet; a test in
+  `v3-docs-draft` keeps the name out until it is published). Also at his request, staging's own Workers
+  AI budgets are lower than production's: `AI_DAILY_NEURON_BUDGET = "20000"` and
+  `AI_FREE_DAILY_NEURON_BUDGET = "2000"` under `[env.staging.vars]` (about $0.22 a day at most).
+  `PDF_ENABLED`, `EMAIL_FIELDS_ENABLED`, `BATCH_ENABLED`, `PDF_TOOLKIT_ENABLED` and `AI_ENABLED`
   stay `"false"`, and nothing Whop or Paddle, no binding and no secret changes. The invoice and
   certificate generators moved from deploy 1 to deploy 2: they render PDFs with Browser Run and share
   the `pdf` site feature and `PDF_ENABLED` with HTML to PDF, so they go on together with PDF documents.

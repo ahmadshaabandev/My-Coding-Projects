@@ -343,16 +343,28 @@ describe('the staging site names Whop, in words that are true of Whop', () => {
     expect(text(mainOf(page(paddleProduction, 'docs/limits.html')))).not.toContain(WHOP_CHECKOUT_RATE_LIMIT_SCOPE);
   });
 
-  it('dates the legal pages on staging and production from their Whop text (29 November 2026, the day it went live; the privacy policy 30 November 2026, for the Whop alert), and nowhere else', () => {
+  it('dates the legal pages on staging and production from their Whop text (refund 29 November 2026, the day it went live; the privacy policy 30 November 2026, for the Whop alert), and later text keeps its later date', () => {
     // `updated.whop` dates the Whop wording (GO-LIVE-WHOP.md step 4); legalUpdated (site/site.config.json) is left
-    // as it was, so a build without "whop" (the default build, production's Paddle build) keeps its dates.
+    // as it was, so a build without "whop" (the default build, production's Paddle build) keeps its own dates.
+    // Deploy 1's approved text (2026-11-30) is later than the Whop text of the terms: "four fixed sizes" dates the
+    // terms 30 November 2026 in every build (`updated`), and the chart and cards-from-links text dates the privacy
+    // policy 30 November 2026 where it is printed (`updated.charts`, `updated.linkcards`).
     expect((JSON.parse(read('site/site.config.json')) as { legalUpdated: string }).legalUpdated).toBe('2026-11-25');
-    for (const [file, iso, long] of [['terms', '2026-11-29', '29 November 2026'], ['privacy', '2026-11-30', '30 November 2026'], ['refund', '2026-11-29', '29 November 2026']] as const) {
+    const dates = [
+      // file, updated.whop, printed with whop (staging, production), production's Paddle build, plain build
+      ['terms', '2026-11-29', '30 November 2026', '30 November 2026', '30 November 2026'],
+      ['privacy', '2026-11-30', '30 November 2026', '30 November 2026', '27 November 2026'],
+      ['refund', '2026-11-29', '29 November 2026', '25 November 2026', '25 November 2026'],
+    ] as const;
+    for (const [file, iso, withWhop, paddle, plainDate] of dates) {
       expect(read(`site/content/${file}.md`).split(/^---$/m)[1], file).toMatch(new RegExp(`^updated\\.whop: ${iso}$`, 'm'));
-      expect(text(mainOf(page(staging, `${file}.html`))), file).toContain(`Last updated: ${long}`);
-      expect(text(mainOf(page(production, `${file}.html`))), file).toContain(`Last updated: ${long}`);
-      for (const site of [paddleProduction, plain]) expect(text(mainOf(page(site, `${file}.html`))), file).not.toContain(long);
+      expect(text(mainOf(page(staging, `${file}.html`))), file).toContain(`Last updated: ${withWhop}`);
+      expect(text(mainOf(page(production, `${file}.html`))), file).toContain(`Last updated: ${withWhop}`);
+      expect(text(mainOf(page(paddleProduction, `${file}.html`))), file).toContain(`Last updated: ${paddle}`);
+      expect(text(mainOf(page(plain, `${file}.html`))), file).toContain(`Last updated: ${plainDate}`);
     }
+    // The refund policy's Whop date is printed only where the Whop wording is.
+    for (const site of [paddleProduction, plain]) expect(text(mainOf(page(site, 'refund.html')))).not.toContain('29 November 2026');
   });
 
   it("privacy: Resend's row names the Whop alert to our support mailbox, only in a build with whop", () => {

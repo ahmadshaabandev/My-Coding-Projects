@@ -203,6 +203,11 @@ CHARTS_ENABLED = "true"
 # AI images (src/ai): on for staging only until the owner approves them.
 AI_ENABLED = "true"
 AI_PROVIDER = "workers-ai"
+# Staging's own Workers AI budgets, lower than production's defaults (AI.dailyNeuronBudget 200,000 and
+# AI.freeDailyNeuronBudget 20,000 in src/config.ts): staging is public on workers.dev with always-pass
+# Turnstile keys and shares the account's Workers AI bill. About $0.22 a day at most (Ahmad, 2026-11-30).
+AI_DAILY_NEURON_BUDGET = "20000"
+AI_FREE_DAILY_NEURON_BUDGET = "2000"
 # Turnstile on staging uses Cloudflare's documented always-pass TEST keys (site key here, the matching test
 # secret set with `wrangler secret put TURNSTILE_SECRET_KEY --env staging`). Production needs a real widget: GO-LIVE-AI.md.
 TURNSTILE_SITE_KEY = "1x00000000000000000000AA"

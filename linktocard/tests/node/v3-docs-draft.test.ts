@@ -353,6 +353,12 @@ describe('the v3 docs pages', () => {
     }
   });
 
+  it('do not name the n8n package before it is published (owner, 2026-11-30: "Remove the npm package name n8n-nodes-linktocard from the integrations page until it is published")', () => {
+    // The name is not registered on npm yet (integrations/README.md); printing it invites someone else to take it.
+    for (const draft of DRAFTS) expect(source(draft.name), draft.name).not.toContain('n8n-nodes-linktocard');
+    expect(source('integrations')).toContain('- **n8n:** a community node package with these operations and a credential type for the API key.');
+  });
+
   it('have JSON examples and curl bodies that parse once the tokens are filled in', () => {
     for (const draft of DRAFTS) {
       const markdown = expandTokens(body(draft.name));
