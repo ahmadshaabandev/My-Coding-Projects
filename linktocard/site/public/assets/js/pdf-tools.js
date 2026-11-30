@@ -292,8 +292,8 @@ export function describeError(status, body, { retryAfter = null, now = new Date(
       const retryAt = seconds === null ? null : new Date(now.getTime() + seconds * 1000);
       const minutes = seconds === null ? null : Math.max(1, Math.ceil(seconds / 60));
       const when = retryAt === null ? 'Try again later.' : `Try again after ${clockTime(retryAt)} (in about ${minutes} minute${minutes === 1 ? '' : 's'}).`;
-      // The server's own message already says when (the hourly limit) or that it is a short burst limit.
-      return { ...base, retryAt, title: 'Too many PDFs for now.', message: server || `The free tools make a few PDFs per hour from one network. ${when}` };
+      // The server's own message already says when (the hourly or the daily limit) or that it is a short burst limit.
+      return { ...base, retryAt, title: 'Too many PDFs for now.', message: server || `The free tools make a few PDFs per hour and per day from one network. ${when}` };
     }
     case 'render_timeout':
       return { ...base, title: 'The PDF took too long to make.', message: server || 'Make the document shorter or simpler, then try again.' };

@@ -22,7 +22,7 @@ These are different kinds of thing. `@vercel/og` is a library that you run insid
 | Rendering approach | Satori and resvg, not a browser | Satori and resvg, not a browser |
 | Satori version | 0.63.2 at the time of writing | `@vercel/og` 1.0.3 depends on Satori 0.33.5 |
 | Output formats | PNG, JPEG, WebP | PNG only |
-| Sizes | Three fixed sizes | Any width and height |
+| Sizes | Four fixed sizes | Any width and height |
 | Signed, on-demand URLs | Built in | Not built in. A route-based image often does not need one; for user-supplied parameters you add signing or encryption yourself, and the README links an example. |
 | Hosting model | Hosted service you call over HTTPS | A library inside your own app, on your own hosting |
 | Licence and cost | Proprietary service with free and paid plans | MPL-2.0, no fee; you pay only for your own hosting |
@@ -57,7 +57,7 @@ This is our view of where a hosted service is a reasonable choice.
 - **Your image URLs carry user-supplied values** and you would prefer signing to be built in.
 - **You would prefer not to maintain it yourself:** font files, the rendering code and Satori upgrades.
 
-Be aware of what you give up. [[site.name]] is a paid service above its free allowance, it is an outside dependency in your `og:image` path, it offers no uptime guarantee, and it has three fixed sizes.
+Be aware of what you give up. [[site.name]] is a paid service above its free allowance, it is an outside dependency in your `og:image` path, it offers no uptime guarantee, and it has four fixed sizes.
 
 ## Pricing
 

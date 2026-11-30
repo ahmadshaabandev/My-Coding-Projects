@@ -81,7 +81,11 @@ export async function enforceToolPdfLimit(env: Env, client: string, remoteIp: st
   // Requests sent together all pass the peek with the same count; the atomic count decides
   // both the limit and whether this one needed Turnstile after all.
   const count = await bumpCounter(env.DB, hourBucket, hour.end);
-  if (count > hourLimit) throw hourly();
+  // The hour filled up after the look above. When the PDF that took its last place also took the
+  // day's last place, the day's answer, as above: its Retry-After is the real wait. (A request
+  // whose day count is still on its way leaves the day short here: the hour's answer, then the
+  // day's once the hour is over. Only the message differs; the counts are the same.)
+  if (count > hourLimit) throw (await peekCounter(env.DB, dayBucket)) >= dayLimit ? daily() : hourly();
   if (secret && !verified && count > PDF.toolTurnstileAfterPdfs) {
     await run(env.DB, 'UPDATE tool_usage SET count = count - 1 WHERE bucket = ?1 AND count > 0', hourBucket);
     throw verificationRequired();

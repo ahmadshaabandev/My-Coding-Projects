@@ -588,7 +588,9 @@ async function setupView(ctx) {
         showChallenge(error.details.site_key);
         return;
       }
-      showError(previewError, { message: typeof error.message === 'string' && error.message ? error.message : fallbackMessage(response.status) });
+      const message = typeof error.message === 'string' && error.message ? error.message : fallbackMessage(response.status);
+      // The free tool's limits are per network, signed in or not; the batch itself is made on the account's plan.
+      showError(previewError, { message: error.code === 'rate_limited' ? `${message} The preview is optional: you can still start the batch.` : message });
     } catch {
       previewStatus.textContent = '';
       showError(previewError, { message: 'The server could not be reached. Check your connection and try again.' });

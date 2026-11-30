@@ -816,7 +816,7 @@ describe('the tool script (site/public/assets/js/pdf-tools.js)', () => {
     const busy = tools.describeError(429, body('rate_limited', 'The PDF renderer is busy. Retry in a few seconds.', { retry_after_seconds: 10 }), { now: NOW });
     expect(busy.retryAt.toISOString()).toBe('2026-11-25T12:00:10.000Z');
     const unexplained = tools.describeError(429, body('rate_limited', ''), { retryAfter: 1500, now: NOW });
-    expect(unexplained.message).toMatch(/^The free tools make a few PDFs per hour from one network\. Try again after .+ \(in about 25 minutes\)\.$/);
+    expect(unexplained.message).toMatch(/^The free tools make a few PDFs per hour and per day from one network\. Try again after .+ \(in about 25 minutes\)\.$/);
     expect(tools.describeError(0, null).code).toBe('network');
     expect(tools.describeError(502, '<html>').message).toMatch(/HTTP 502/);
     expect(tools.describeError(403, body('forbidden', 'Cross-site requests are not allowed.')).message).toBe('Reload the page and try again.');

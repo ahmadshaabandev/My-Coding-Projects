@@ -795,7 +795,13 @@ rollout and turning them on in production are GO-LIVE.md section 10.
   the limit in `details` and `Retry-After` to the next hour or to 00:00 UTC; with both used up, the
   day's answer. Free-tool and Free-plan renders together stop (429, the free brake below) once their
   browser time of the last 24 hours passes one daily budget (`PDF.freeBrakeBudgetMultiple` 1, 20
-  minutes). Free accounts' PDFs through the API keep counting against their monthly images.
+  minutes). Free accounts' PDFs through the API keep counting against their monthly images. A Free
+  account that holds top-up images is still on the Free plan here: its renders are recorded with plan
+  `free`, count toward the 20 minutes and stop with the brake (`src/pdf/service.ts` `preRenderChecks`,
+  `src/pdf/guard.ts` `FREE_BROWSER_MS_SQL`). About 20 prints that run into Browser Run's timeout
+  (about 61 s each) engage the brake for all free use, top-up holders on Free included, for up to 24
+  hours: one Free account's failed renders (20 + 40 a day are allowed), or the free tools' 10 a day
+  from each of two networks.
 - **Renderer.** One `env.BROWSER.quickAction('pdf', options)` call per PDF (`src/pdf/render.ts`).
   The browser only ever receives our own sanitised document as `html`, never a `url`, with
   JavaScript off, `allowRequestPattern: ['^data:']` (no network access), `cacheTTL: 0` and
@@ -1073,7 +1079,7 @@ it if it is wrong.
 | Custom fonts | Starter: 3 files up to 2 MB. Pro: 20 files up to 5 MB. TTF, OTF, WOFF (not WOFF2) | `src/billing/plans.ts` |
 | Per-account caps | 50 templates, 10 sites, 10 API keys | `src/config.ts` |
 | Rate limits | 300/min per IP, 120/min per key or site, 30/min playground, 60/min preview, 5/min sign-in, 20 sign-in emails per hour per client | `src/config.ts`, `wrangler.toml` |
-| Output sizes | All three sizes on every plan | `src/config.ts` |
+| Output sizes | All four sizes on every plan | `src/config.ts` |
 | Plan changes | Both take effect at once. An upgrade is charged prorated and adds the larger allowance only for the time left in the period. A downgrade is not credited (`do_not_bill`), keeps the period's allowance, and the lower price applies from the next renewal. An upgrade never raises the allowance beyond what the time left pays for, so switching down and up cannot re-sell it | `src/billing/paddle.ts`, `src/lib/quota.ts` |
 | Cancellation | The plan stays until the paid period ends, then the account returns to Free | `src/billing/paddle.ts` |
 | Refunds | Any payment is refunded on request within 30 days, no reason needed, including a top-up that was already used | `site/content/refund.md` |
@@ -1243,6 +1249,21 @@ it if it is wrong.
     00:00 UTC. Checked before the commit:
     typecheck, `npm test` (Workers 2918 passed, 1 skipped; Node 926 passed), smoke (114 checks) and
     `check:golive`. Not deployed yet: the Worker version and the way back are recorded here after the deploy.
+  - **Review fixes (2026-11-30, before the deploy):** a request that the hour's atomic count refuses
+    looks at the day again, so when the PDF that took the hour's last place also took the day's, the
+    answer is the day's (Retry-After to 00:00 UTC) instead of the hour's; the counts do not change. New
+    Workers tests: four requests sent together for the day's last PDF give one 200 and three 429s with
+    the day's answer, five calls of the limit at once let one through, 23:59:59.999 UTC is refused
+    ("1 minute") and 00:00:00.000 allowed, and the hour and the day filled by another request between
+    the look and the count give the day's answer. The free PDF tools' fallback message (shown only when
+    the server sends none) says "a few PDFs per hour and per day"; the dashboard's Bulk preview adds
+    "The preview is optional: you can still start the batch." to a 429, since the free tool's limits
+    apply to signed-in accounts too. The Bannerbear and Vercel OG comparisons say "four fixed sizes"
+    (they still said three after deploy 1's terms said four). Left as they are: the tool pages' "after
+    a few you may be asked to confirm you are a person" (true once the Turnstile secret is set), and
+    top-up holders on the Free plan under the brake (above, "Free use, capped"), for Ahmad to decide.
+    Checked: typecheck, `npm test` (Workers 2920 passed, 1 skipped; Node 926 passed), smoke (114
+    checks) and `check:golive`. Still not deployed.
 
 - **2026-11-30: Tool rollout, deploy 1: cards from links, chart images and the Zapier, Make and n8n
   docs page in production; deployed 2026-11-30** (Ahmad's words: "Approved: turn on all 12 staging

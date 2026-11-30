@@ -2,7 +2,8 @@
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PDF, RATE_LIMITS } from '../src/config';
-import { all, first } from '../src/db/client';
+import { all, first, run } from '../src/db/client';
+import { enforceToolPdfLimit } from '../src/pdf/limits';
 import type { BrowserUsageRow, Env, RateLimitBinding } from '../src/types';
 import { dohAnswer, errorOf, requestUrl } from './app-helpers';
 import { browserErrorResponse, footerOf, mockBrowser, pdfEnv, pdfResponse, postTool, type MockBrowser } from './pdf-helpers';
@@ -348,6 +349,70 @@ describe('POST /api/tools/pdf: the daily cap per network (the owner\'s caps of 2
     for (let i = 0; i < 3; i++) expect((await postTool({ tool: 'html-to-pdf', html: '<p>no check</p>' }, bindings, { 'cf-connecting-ip': ip })).status).toBe(403);
     expect(await counter(`pdftd:${ip}:${dayIndex('2026-11-25T16:10:00Z')}`)).toBe(PDF.toolTurnstileAfterPdfs);
     expect(await counter(`pdft:${ip}:${hourIndex('2026-11-25T16:10:00Z')}`)).toBe(PDF.toolTurnstileAfterPdfs);
+  });
+
+  /** Sets a client's hour and day counts at `iso`, as earlier PDFs would have left them. */
+  const seed = async (client: string, iso: string, hourCount: number, dayCount: number): Promise<void> => {
+    await run(env.DB, 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3)', `pdft:${client}:${hourIndex(iso)}`, hourCount, (hourIndex(iso) + 1) * 3_600_000);
+    await run(env.DB, 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3)', `pdftd:${client}:${dayIndex(iso)}`, dayCount, (dayIndex(iso) + 1) * 86_400_000);
+  };
+  const limitedEnv = (): Env => ({ ...env, RATE_LIMITS_DISABLED: '0', TURNSTILE_SECRET_KEY: undefined }) as Env;
+
+  it('lets exactly one of several requests sent together take the day\'s last PDF', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-25T13:20:00Z'));
+    const browser = mockBrowser();
+    const ip = nextIp();
+    await seed(ip, '2026-11-25T13:20:00Z', 0, PDF.toolPdfsPerDay - 1);
+    const responses = await Promise.all(Array.from({ length: 4 }, (_, i) => postTool({ tool: 'html-to-pdf', html: `<p>together ${i}</p>` }, limited(browser), { 'cf-connecting-ip': ip })));
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 429, 429, 429]);
+    expect(browser.calls).toHaveLength(1);
+    for (const refused of responses.filter((response) => response.status === 429)) {
+      expect(refused.headers.get('retry-after')).toBe(String((Date.UTC(2026, 10, 26) - Date.now()) / 1000));
+      expect(await errorOf(refused)).toMatchObject({ code: 'rate_limited', details: { limit: PDF.toolPdfsPerDay, period_seconds: 86_400 } });
+    }
+    // The same through the limit itself, five at once: one passes, and the last millisecond of the day is still refused.
+    const client = '2001:db8:d2:ffff::/64';
+    await seed(client, '2026-11-25T13:20:00Z', 0, PDF.toolPdfsPerDay - 1);
+    const now = Date.parse('2026-11-25T13:20:00Z');
+    const settled = await Promise.allSettled(Array.from({ length: 5 }, () => enforceToolPdfLimit(limitedEnv(), client, null, null, now)));
+    expect(settled.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    for (const result of settled) if (result.status === 'rejected') expect(result.reason).toMatchObject({ code: 'rate_limited', details: { limit: PDF.toolPdfsPerDay } });
+    const late = await enforceToolPdfLimit(limitedEnv(), client, null, null, Date.parse('2026-11-25T23:59:59.999Z')).catch((error: unknown) => error);
+    expect(late).toMatchObject({ code: 'rate_limited', headers: { 'retry-after': '1' }, details: { limit: PDF.toolPdfsPerDay } });
+    expect((late as Error).message).toBe(DAY_LIMIT_MESSAGE('1 minute'));
+    await expect(enforceToolPdfLimit(limitedEnv(), client, null, null, Date.parse('2026-11-26T00:00:00.000Z'))).resolves.toBeUndefined();
+  });
+
+  it('answers with the day when the PDF that fills the hour also fills the day while another request waits', async () => {
+    const iso = '2026-11-25T17:40:00Z';
+    const now = Date.parse(iso);
+    const client = '2001:db8:d2:fffe::/64';
+    await seed(client, iso, PDF.toolPdfsPerHour - 1, PDF.toolPdfsPerDay - 1);
+    // This request looks first and sees room in both; another one then takes the last PDF of the hour and of
+    // the day before this one counts.
+    let raced = false;
+    const db = {
+      prepare(sql: string) {
+        const statement = env.DB.prepare(sql);
+        if (raced || !sql.startsWith('INSERT INTO tool_usage')) return statement;
+        raced = true;
+        return {
+          bind: (...params: unknown[]) => ({
+            first: async <T>() => {
+              await enforceToolPdfLimit(limitedEnv(), client, null, null, now);
+              return statement.bind(...params).first<T>();
+            },
+          }),
+        };
+      },
+    } as unknown as D1Database;
+    const refused = await enforceToolPdfLimit({ ...limitedEnv(), DB: db }, client, null, null, now).catch((error: unknown) => error);
+    expect(raced).toBe(true);
+    expect(refused).toMatchObject({ code: 'rate_limited', headers: { 'retry-after': String((Date.UTC(2026, 10, 26) - now) / 1000) }, details: { limit: PDF.toolPdfsPerDay, period_seconds: 86_400 } });
+    // The counts are those of the hourly refusal: this request kept its place in the hour, none in the day.
+    expect(await counter(`pdft:${client}:${hourIndex(iso)}`)).toBe(PDF.toolPdfsPerHour + 1);
+    expect(await counter(`pdftd:${client}:${dayIndex(iso)}`)).toBe(PDF.toolPdfsPerDay);
   });
 
   it('expires the day\'s count at 00:00 UTC, so the daily cleanup removes it like the hour\'s', async () => {

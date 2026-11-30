@@ -34,7 +34,7 @@ These are different kinds of product. Bannerbear is a broad media-generation pla
 <!-- feature:pdf -->
 | PDF documents | Yes, from HTML templates, up to [[pdf.maxPages]] pages | Yes, PDF is one of its output formats |
 <!-- /feature:pdf -->
-| Sizes | Three fixed sizes | Custom canvas sizes, scale factors and responsive templates |
+| Sizes | Four fixed sizes | Custom canvas sizes, scale factors and responsive templates |
 | Video and GIF | No | Yes: animation templates to MP4 or MOV, video tools and GIF previews |
 | Signed, on-demand image URLs | Yes | Yes, called "Instant URLs", with options for expiry, render caps and per-IP rate limiting |
 | API style | Image URL, plus a REST endpoint | Synchronous and asynchronous endpoints, with webhooks |
@@ -90,7 +90,7 @@ This is our view of where a narrow tool is a reasonable choice. It is not a list
 <!-- /feature:pdf -->
 - **You want one idea to learn:** a URL that returns an image.
 
-<!-- feature:no-pdf -->Be aware of our limits. [[site.name]] renders with Satori, not a browser, so it supports a subset of CSS and will not match Chrome pixel for pixel. It has three fixed sizes, no editor, no screenshots, no video or GIF<!-- /feature:no-pdf --><!-- feature:pdf -->Be aware of our limits. [[site.name]] renders cards with Satori, not a browser, so card templates support a subset of CSS and will not match Chrome pixel for pixel (PDFs are printed by Chrome). Cards come in three fixed sizes, and there is no editor, no screenshots, no video or GIF<!-- /feature:pdf --><!-- feature:no-ai --> and no AI<!-- /feature:no-ai --><!-- feature:ai --> and no AI other than the background pictures of the AI image tools<!-- /feature:ai -->. We offer no uptime guarantee.
+<!-- feature:no-pdf -->Be aware of our limits. [[site.name]] renders with Satori, not a browser, so it supports a subset of CSS and will not match Chrome pixel for pixel. It has four fixed sizes, no editor, no screenshots, no video or GIF<!-- /feature:no-pdf --><!-- feature:pdf -->Be aware of our limits. [[site.name]] renders cards with Satori, not a browser, so card templates support a subset of CSS and will not match Chrome pixel for pixel (PDFs are printed by Chrome). Cards come in four fixed sizes, and there is no editor, no screenshots, no video or GIF<!-- /feature:pdf --><!-- feature:no-ai --> and no AI<!-- /feature:no-ai --><!-- feature:ai --> and no AI other than the background pictures of the AI image tools<!-- /feature:ai -->. We offer no uptime guarantee.
 
 ## Pricing
 
