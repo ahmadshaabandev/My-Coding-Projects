@@ -14,7 +14,10 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
 
 - **Production runs on https://linktocard.com and sells through Whop since 2026-11-29**
   (Ahmad's words: "Whop approved, go live"; [GO-LIVE-WHOP.md](GO-LIVE-WHOP.md)). Worker
-  `linktocard-production`, version `74355272-98f7-4c83-a884-8683a920da8e`, deployed 2026-11-30 at
+  `linktocard-production`, version `140cd4a6-5e36-489d-a9c5-0bafb99b1d67`, deployed 2026-11-30 at
+  03:04:09 UTC from branch commit `d576177`: an `error:` alert now says the event may not have been
+  applied and to check the record (changelog); no site file changed, and `check:deploy --checkout
+  open` passed. Before it, version `74355272-98f7-4c83-a884-8683a920da8e`, deployed 2026-11-30 at
   02:30:26 UTC from branch commit `2bdfcc6`: the go-live code plus the email alert on a Whop payment or
   membership that was not applied ("Billing provider switch"), and the privacy policy's sentence about
   it in Resend's row, which Ahmad approved word for word; only `privacy.html` changed among the site
@@ -37,9 +40,10 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
   exactly the eight events and subaccount events off, and that the three live plans are Starter
   $9/month, Pro $29/month and the top-up $8 one-time, USD, tax type Exclusive, all hidden from the
   store page. **Not shown:** a real purchase: Ahmad's decision is to skip check 5 for now ("the first real customer will be the test"), so no Whop purchase has been made
-  anywhere yet and the first one is a customer's. The way back from the alert is version
-  `da9c04f6-e856-42ba-81ef-fac04278cf08` (go-live, with the Whop webhook route and no alert; its
-  privacy policy is the 29 November text). Before go-live is version
+  anywhere yet and the first one is a customer's. The way back from the new wording is version
+  `74355272-98f7-4c83-a884-8683a920da8e` (the alert with its first wording, the same site); from the
+  alert altogether, `da9c04f6-e856-42ba-81ef-fac04278cf08` (go-live, with the Whop webhook route and no
+  alert; its privacy policy is the 29 November text). Before go-live is version
   `66f92e43-af32-40b0-b977-cb1c894711f9` (with both Whop secrets), which has no Whop webhook route:
   GO-LIVE-WHOP "If something is wrong". Production first went live on
   2026-11-23 (`www` redirects to the bare domain); zone settings still to change by hand are in
@@ -50,9 +54,9 @@ Ahmad approved only the free pages for production; every v3 API stays off there.
   GO-LIVE.md section 6.
 - **Staging runs on Cloudflare** at https://linktocard-staging.names-on-base.workers.dev. Until
   2026-11-29 it sold through the Paddle sandbox; it now runs the same Whop code as production
-  (version `78065dfa-0b4c-4bc4-84c4-97798c7830be`, commit `2bdfcc6`, deployed 2026-11-30 at 02:27:58
-  UTC, `check:deploy --checkout closed` passed; before it `eb6e1397-0e7a-4477-afc6-1f0142d6a3d6` from
-  `6dbce86`). Staging has no Whop webhook, so it sends no alert. GO-LIVE-WHOP step 3 is done: staging's webhook and API key are deleted in the live Whop
+  (version `0565ddf9-9663-47d4-8fb1-7ad488f61a9f`, commit `d576177`, deployed 2026-11-30,
+  `check:deploy --checkout closed` passed; before it `78065dfa-0b4c-4bc4-84c4-97798c7830be` from
+  `2bdfcc6` and `eb6e1397-0e7a-4477-afc6-1f0142d6a3d6` from `6dbce86`). Staging has no Whop webhook, so it sends no alert. GO-LIVE-WHOP step 3 is done: staging's webhook and API key are deleted in the live Whop
   business and its `WHOP_API_KEY` Worker secret is removed (2026-11-29), so staging's `/api/config`
   says `"checkout_open": false` and its plan buttons say "Coming soon"; `WHOP_WEBHOOK_SECRET` stays.
   Measured there: CPU
@@ -1031,6 +1035,10 @@ it if it is wrong.
   to record, a failure before anything was applied, a `payment.failed`, an `ignored:` email that keeps
   its wording). An independent review rendered every error: and ignored: email of the old and new code
   (1746 cases): no `error:` email says it was not applied, and every `ignored:` email is byte-identical.
+  Deployed from commit `d576177` after typecheck, `npm test` (Workers 2911 passed, 1 skipped; Node 910
+  passed), smoke (114 checks) and `check:golive`: staging `0565ddf9-9663-47d4-8fb1-7ad488f61a9f`,
+  production `140cd4a6-5e36-489d-a9c5-0bafb99b1d67` at 03:04:09 UTC (`check:deploy --checkout open`
+  passed; `/privacy` unchanged). The way back is `74355272-98f7-4c83-a884-8683a920da8e`.
 
 - **2026-11-30: an email alert when a Whop payment or membership is not applied** (owner's words:
   "Yes, build the alert: email SUPPORT_EMAIL whenever a Whop payment or membership event for one of

@@ -230,11 +230,14 @@ each sale (check the current rate on Paddle's pricing page).
 
 ## 6. Paddle live
 
-**State on 2026-11-30: production version `74355272-98f7-4c83-a884-8683a920da8e`**, deployed 02:30:26
-UTC from commit `2bdfcc6`: the go-live code below plus the email alert on a Whop payment or membership
-that was not applied, and its sentence in the privacy policy (dated 30 November 2026). `check:deploy
---checkout open` passed. Its way back is `da9c04f6-e856-42ba-81ef-fac04278cf08` (Whop route kept, no
-alert); the older versions below remove the Whop route.
+**State on 2026-11-30: production version `140cd4a6-5e36-489d-a9c5-0bafb99b1d67`**, deployed 03:04:09
+UTC from commit `d576177` (an `error:` alert says the event may not have been applied, check the
+record); before it `74355272-98f7-4c83-a884-8683a920da8e`, deployed 02:30:26 UTC from commit
+`2bdfcc6`: the go-live code below plus the email alert on a Whop payment or membership that was not
+applied, and its sentence in the privacy policy (dated 30 November 2026). `check:deploy --checkout
+open` passed after each. The way back is `74355272-98f7-4c83-a884-8683a920da8e` (the alert's first
+wording), then `da9c04f6-e856-42ba-81ef-fac04278cf08` (Whop route kept, no alert); the older versions
+below remove the Whop route.
 
 **State on 2026-11-29: checkout is open through Whop, not Paddle** (Ahmad's words "Whop approved, go
 live"; [GO-LIVE-WHOP.md](GO-LIVE-WHOP.md)). Production Worker `linktocard-production`, version
@@ -368,7 +371,11 @@ npx wrangler d1 execute DB --env production --remote --command "UPDATE users SET
       the privacy policy states no retention for these alerts yet: adding one is Ahmad's call, as
       new policy text. Once you have chosen the mailbox host, add it to
       `site/content/privacy.md` and rebuild. If it is Cloudflare Email Routing forwarding to your
-      own mailbox, name your mailbox provider too.
+      own mailbox, name your mailbox provider too. Checked 2026-11-30 through the Cloudflare API:
+      the MX records of `linktocard.com` are `route1/2/3.mx.cloudflare.net`, so Cloudflare Email
+      Routing receives the mail; where it forwards `support@` is not recorded here, and the deploy
+      token cannot read the routing rules (403 "Authentication error"). Ahmad reads it in the
+      Cloudflare dashboard: `linktocard.com`, Email, Email Routing, Routing rules.
 
 ## 9b. Turnstile for the OG checker (optional, recommended)
 
