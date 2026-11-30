@@ -860,6 +860,17 @@ were there already), and `deploy:production` builds
 this commit on, `npm run deploy:production` is deploy 3**: no other production deploy goes out before it. The terms and
 the privacy policy print their AI text with drafts 8 and 9, dated `updated.ai: 2026-11-30`.
 
+**The deploy 3 guard (your words of 2026-11-30: "land the pre-deploy guard first, so npm run deploy:production refuses
+deploy 3 until I confirm").** `deploy:production` runs `scripts/deploy3-guard.ts` first. While `[env.production.vars]`
+sets `AI_ENABLED = "true"`, it stops with exit 1, before `check:golive`, the build and `wrangler deploy`, unless the shell
+sets both `DEPLOY3_OWNER_CONFIRMED=whop-ai-rules,phone-qr-scan` (set only after you confirm Whop's rules on AI images and
+the phone QR scan, in writing) and `DEPLOY3_MIGRATION=0009_ai.sql` (set only once `0009_ai.sql` is applied to
+production's D1). `tests/node/deploy3-guard.test.ts` pins it. It guards the npm script only: a bare
+`wrangler deploy --env production` does not run it. Until deploy 3 is out, any other production deploy (an emergency
+switch-off, or the Turnstile site key if it comes first) is built from deploy 2's state: a git worktree at `6779ffa`
+plus that one change, or `wrangler rollback` where that is enough. Once deploy 3 is live, the commit that records it
+takes the guard out of `deploy:production`.
+
 The approved numbers, where they live and what enforces them (nothing in `wrangler.toml` overrides them for
 production; staging keeps its lower budgets, `AI_DAILY_NEURON_BUDGET = "20000"` and `AI_FREE_DAILY_NEURON_BUDGET = "2000"`):
 

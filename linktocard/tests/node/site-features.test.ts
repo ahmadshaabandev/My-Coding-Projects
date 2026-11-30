@@ -492,10 +492,10 @@ describe('deploy scripts and the command line', () => {
     // SITE_AI_INDEX=on ("AI pages may be indexed") and SITE_WEB_RISK=off (no WEB_RISK_API_KEY in production), both
     // set by the script itself so that a value left exported in the shell changes nothing.
     expect(pkg.scripts['deploy:production']).toBe(
-      'npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off npm run build:site && wrangler deploy --env production',
+      'tsx scripts/deploy3-guard.ts && npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off npm run build:site && wrangler deploy --env production',
     );
-    // check:golive still comes first.
-    expect(pkg.scripts['deploy:production']!.startsWith('npm run check:golive && ')).toBe(true);
+    // check:golive still comes before the build, right after the deploy 3 guard (tests/node/deploy3-guard.test.ts).
+    expect(pkg.scripts['deploy:production']!.startsWith('tsx scripts/deploy3-guard.ts && npm run check:golive && ')).toBe(true);
     expect(pkg.scripts['build:site']).not.toContain('SITE_PDF');
     expect(pkg.scripts['build:site']).not.toContain('SITE_FEATURES');
   });
