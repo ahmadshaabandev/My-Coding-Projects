@@ -11,16 +11,20 @@
 // committed (completeItem's own batch settles it).
 // An item whose cover is not paid still fails or is cancelled uncharged and unserved on each path. And the daily
 // sweep goes by a job's last activity, not its creation: a job resumed after BATCH.staleAfterDays keeps its items.
+// F, the review of round 6: a try that stops without writing its item (a D1 failure outside its try, a Worker that
+// stopped) in a job cancelled or paused meanwhile; its next delivery waits for the claim to time out and then cancels
+// the item or queues it again (waitForClaim), and on the message's last delivery sends it again. The "finished" email
+// of a job a release finished, or whose email's claim failed. The owner deleting the cover of an item not settled yet.
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AI_BATCH_STALE_MS, aiBatchJson, batchCountsOf, failStaleAiItems, getAiBatch, listAiBatchItems } from '../src/ai/batches';
+import { AI_BATCH_STALE_MS, STALE_ITEM, aiBatchJson, batchCountsOf, failStaleAiItems, getAiBatch, handleAiBatchMessage, listAiBatchItems } from '../src/ai/batches';
 import { mockAi } from '../src/ai/mock';
 import { AI, BATCH, DAY_MS } from '../src/config';
 import { first, run } from '../src/db/client';
 import { runCleanup } from '../src/lib/cleanup';
 import type { AiBatchQueueMessage, Env } from '../src/types';
 import { addTopup, failingDb, gatedDb, lostAnswerDb, mockOutbound, resetAi, type Outbound } from './ai-helpers';
-import { consume, dash, items, makePreset, tool2Account, zipNames, type Json, type Tool2Account } from './ai-bulk-helpers';
+import { consume, dash, items, makePreset, tool2Account, zipNames, type Delivery, type Json, type Tool2Account } from './ai-bulk-helpers';
 import { recordingQueue } from './batch-helpers';
 import { bytesOf, call, setUsed, usageOf } from './app-helpers';
 
@@ -585,5 +589,272 @@ describe('E: a delivery that finds the claim held, a release in a cancelled job,
     expect(mails.map((mail) => mail.subject)).toEqual(['Your Link To Card covers could not be made']);
     expect(mails[0]!.text).toContain('2 covers could not be made. Nothing was charged for them.');
     expect(mockAi.generateCalls).toBe(0);
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* F: the round 6 review                                               */
+/* ------------------------------------------------------------------ */
+
+/** getUserById's read (src/db/client.ts): handleAiBatchMessage makes it after the claim, outside its try. */
+const isUserRead = (sql: string): boolean => sql === 'SELECT * FROM users WHERE id = ?';
+/** notifyIfFinished's claim of the "finished" email (src/ai/batches.ts). */
+const isNotifyClaim = (sql: string): boolean => sql.includes('SET notified_at = ?2');
+
+/** `matches`, for the first statement it picks only. */
+function once(matches: (sql: string) => boolean): (sql: string) => boolean {
+  let used = false;
+  return (sql) => {
+    if (used || !matches(sql)) return false;
+    used = true;
+    return true;
+  };
+}
+
+/** A delivery that dies after its claim without writing its item: one D1 failure outside its try. The consumer retries the message. */
+const diesAfterClaim = (): D1Database => failingDb(env.DB, once(isUserRead));
+
+/** One delivery handled as the consumer hands it over, for the outcome (and the retry delay) it answers. */
+function deliverOnce(account: Tool2Account, delivery: Delivery) {
+  return handleAiBatchMessage(delivery.body, { env: account.bindings, background: () => undefined, messageAttempts: delivery.attempts ?? 1, settings: BATCH, now: Date.now });
+}
+
+/** A retry or a send delayed until the item's claim times out: about BATCH.claimTimeoutMinutes from now (the claim was made just now). */
+function expectUntilClaimTimesOut(delaySeconds: number | undefined): void {
+  expect(delaySeconds).toBeGreaterThan(claimTimeoutMs / 1000 - 120);
+  expect(delaySeconds).toBeLessThanOrEqual(claimTimeoutMs / 1000 + 1);
+}
+
+describe('F: a try that stops without writing its item in a job cancelled or paused meanwhile, and the "finished" email (round 6 review)', () => {
+  it.each([
+    { how: 'a D1 failure after its claim, outside its try', stop: 'd1' },
+    { how: 'its Worker stopped while the cover was being made', stop: 'worker' },
+  ])('R6-MONEY-1, R6-H1-1: the try being made when the owner cancels stops ($how); its next delivery waits for its claim, and once that has timed out the item is cancelled, uncharged, and the job finishes', async ({ stop }) => {
+    const account = await tool2Account('starter');
+    const { jobId, bodies } = await job(account, 1);
+    let next: Delivery;
+    if (stop === 'd1') {
+      const died = await consume(account, [{ body: bodies[0]! }], { ...account.bindings, DB: diesAfterClaim() });
+      expect(died.retried).toEqual([{ body: bodies[0], attempts: 2 }]);
+      next = died.retried[0]!;
+    } else {
+      // As claimItem leaves it when the delivery that claimed it stops: Queues then delivers the message again.
+      const now = Date.now();
+      await run(env.DB, "UPDATE ai_batch_items SET status = 'running', claimed_at = ?2, attempts = 1, updated_at = ?2 WHERE batch_id = ?1 AND idx = 0", jobId, now);
+      await run(env.DB, "UPDATE ai_batches SET status = 'running', started_at = ?2 WHERE id = ?1", jobId, now);
+      next = { body: bodies[0]!, attempts: 2 };
+    }
+    expect(await itemRow(jobId)).toMatchObject({ status: 'running', attempts: 1, credits_used: null });
+    // The cancel leaves an item under a live claim to its holder.
+    const cancelled = await dash(account, 'POST', `/api/ai/batches/${jobId}/cancel`);
+    expect(cancelled.status).toBe(200);
+    expect(await cancelled.json()).toMatchObject({ status: 'cancelled', finished_at: null, counts: { running: 1, cancelled: 0 } });
+    // Its next delivery comes while the claim is live: it waits for the claim to time out, as in a running job. Before,
+    // it acked, no message was left, and the job stayed unfinished (409 for the next new job, no Cancel on the dashboard).
+    const waited = await deliverOnce(account, next);
+    expect(waited.kind).toBe('retry');
+    expectUntilClaimTimesOut(waited.kind === 'retry' ? waited.delaySeconds : undefined);
+    expect(await itemRow(jobId)).toMatchObject({ status: 'running', credits_used: null });
+    // Once the claim has timed out nobody holds it: the item is cancelled, uncharged, and the job finishes.
+    await claimTimedOut(jobId);
+    expect((await consume(account, [{ body: next.body, attempts: next.attempts! + 1 }])).retried).toEqual([]);
+    expect(await itemRow(jobId)).toMatchObject({ status: 'cancelled', attempts: 1, credits_used: null, asset_id: null });
+    expect(await jobOf(account, jobId)).toMatchObject({ status: 'cancelled', finished_at: expect.any(String), credits_used: 0, counts: { cancelled: 1, running: 0 } });
+    // It no longer counts against the unfinished jobs.
+    for (let n = 0; n < AI.maxActiveBatchesPerAccount; n++) await job(account, 1);
+    expect((await usageOf(account.user.id)).used).toBe(0);
+    expect(mockAi.generateCalls).toBe(0);
+    expect(mailsTo(account)).toEqual([]);
+  });
+
+  it('R6-DOCS-2: the try being made when the owner cancels fails on our side, and the write that releases its item fails too; once its claim timed out the item is cancelled, uncharged, and the job finishes', async () => {
+    const account = await tool2Account('starter');
+    const { jobId, bodies } = await job(account, 1);
+    const gated = gatedDb(failingDb(failingDb(env.DB, isAllowanceTake), isRelease), isAllowanceTake);
+    const delivery = consume(account, [{ body: bodies[0]! }], { ...account.bindings, DB: gated.db });
+    await gated.reached;
+    expect((await dash(account, 'POST', `/api/ai/batches/${jobId}/cancel`)).status).toBe(200);
+    gated.release();
+    const { retried } = await delivery;
+    expect(retried).toEqual([{ body: bodies[0], attempts: 2 }]);
+    expect(await itemRow(jobId)).toMatchObject({ status: 'running', credits_used: null });
+    // Before, this delivery acked and the job stayed cancelled with finished_at null and an item running.
+    const waited = await consume(account, retried);
+    expect(waited.retried).toEqual([{ body: bodies[0], attempts: 3 }]);
+    await claimTimedOut(jobId);
+    expect((await consume(account, waited.retried)).retried).toEqual([]);
+    await expectUnpaid(account, jobId, { status: 'cancelled' }, { status: 'cancelled', finished_at: expect.any(String), counts: { cancelled: 1, running: 0 } });
+    for (let n = 0; n < AI.maxActiveBatchesPerAccount; n++) await job(account, 1);
+    expect(mockAi.generateCalls).toBe(1);
+  });
+
+  it.each([
+    { when: 'within its claim\'s time', resumeFirst: true },
+    { when: 'once its claim timed out', resumeFirst: false },
+  ])('R6-MONEY-1 (E2): a try stops without writing its item, another item pauses the job, the owner tops up and resumes $when: the item is made, charged once, and the job finishes', async ({ resumeFirst }) => {
+    const account = await oneCreditLeft();
+    const { jobId, bodies } = await job(account, 3);
+    const first3 = await consume(account, bodies.map((body) => ({ body })), { ...account.bindings, DB: diesAfterClaim() });
+    expect(first3.retried).toEqual([{ body: bodies[0], attempts: 2 }]);
+    expect(await jobOf(account, jobId)).toMatchObject({ status: 'paused_no_credits', credits_used: 1, counts: { running: 1, done: 1, queued: 1 } });
+    // Item 0's next delivery, in the paused job while its claim is live, waits for the claim. Before, it acked.
+    const waited = await consume(account, first3.retried);
+    expect(waited.retried).toEqual([{ body: bodies[0], attempts: 3 }]);
+    await addTopup(account.user.id, 5);
+    if (resumeFirst) {
+      // The resume sends the queued item only: item 0 is still claimed.
+      expect((await dash(account, 'POST', `/api/ai/batches/${jobId}/resume`)).status).toBe(202);
+      expect(account.queue.sent.map((sent) => sent.body.item)).toEqual([2]);
+      await consume(account);
+      expect(await jobOf(account, jobId)).toMatchObject({ status: 'running', finished_at: null, counts: { done: 2, running: 1 } });
+      // Its message comes back once the claim timed out, in a running job: this delivery claims it and makes it.
+      await claimTimedOut(jobId);
+      expect((await consume(account, waited.retried)).retried).toEqual([]);
+    } else {
+      // Its message comes back once the claim timed out, in the paused job: the item is queued again, uncharged.
+      await claimTimedOut(jobId);
+      expect((await consume(account, waited.retried)).retried).toEqual([]);
+      expect(await itemRow(jobId)).toMatchObject({ status: 'queued', credits_used: null });
+      expect(await jobOf(account, jobId)).toMatchObject({ status: 'paused_no_credits', counts: { queued: 2, running: 0 } });
+      expect((await dash(account, 'POST', `/api/ai/batches/${jobId}/resume`)).status).toBe(202);
+      expect(account.queue.sent.map((sent) => sent.body.item)).toEqual([0, 2]);
+      await consume(account);
+    }
+    expect(await jobOf(account, jobId)).toMatchObject({ status: 'done', credits_used: 3, finished_at: expect.any(String), counts: { done: 3, running: 0, queued: 0 } });
+    expect(mockAi.generateCalls).toBe(3);
+    expect((await usageOf(account.user.id)).topup_remaining).toBe(3);
+    // The allowance's own "used up" email aside (item 1 took its last image).
+    expect(mailsTo(account).filter((mail) => mail.subject.includes('covers')).map((mail) => mail.subject)).toEqual(['Your Link To Card covers are ready']);
+  });
+
+  it('R6-H1-1: when the delivery that finds the claim live is the message\'s last, the item is sent again as a new message for when the claim times out: in a cancelled job it is then cancelled and the job finishes; in a running one it is made, charged once', async () => {
+    for (const cancel of [true, false]) {
+      resetAi();
+      const account = await tool2Account('starter');
+      const { jobId, bodies } = await job(account, 1);
+      const died = await consume(account, [{ body: bodies[0]!, attempts: lastDelivery - 1 }], { ...account.bindings, DB: diesAfterClaim() });
+      expect(died.retried).toEqual([{ body: bodies[0], attempts: lastDelivery }]);
+      if (cancel) expect((await dash(account, 'POST', `/api/ai/batches/${jobId}/cancel`)).status).toBe(200);
+      expect((await consume(account, died.retried)).retried).toEqual([]);
+      // Before, this delivery acked and nothing was sent: the item stayed running until the daily sweep.
+      expect(account.queue.sent).toHaveLength(1);
+      const again = account.queue.sent[0]!;
+      expect(again.body).toEqual(bodies[0]);
+      expectUntilClaimTimesOut(again.delaySeconds);
+      expect(await itemRow(jobId)).toMatchObject({ status: 'running' });
+      await claimTimedOut(jobId);
+      expect((await consume(account)).retried).toEqual([]);
+      if (cancel) {
+        expect(await itemRow(jobId)).toMatchObject({ status: 'cancelled', credits_used: null });
+        expect(await jobOf(account, jobId)).toMatchObject({ status: 'cancelled', finished_at: expect.any(String), credits_used: 0, counts: { cancelled: 1, running: 0 } });
+        expect(mockAi.generateCalls).toBe(0);
+        expect(mailsTo(account)).toEqual([]);
+      } else {
+        await expectPaidAndDone(account, jobId, { job: { status: 'done', counts: { done: 1, running: 0 } } });
+        expect((await usageOf(account.user.id)).used).toBe(1);
+        expect(mailsTo(account).map((mail) => mail.subject)).toEqual(['Your Link To Card covers are ready']);
+      }
+    }
+  });
+
+  it('an item that has used its attempts is not sent again that way (a try that keeps stopping its Worker is not sent again for ever): it is left running to the daily sweep, which fails it uncharged', async () => {
+    const account = await tool2Account('starter');
+    const { jobId, bodies } = await job(account, 1);
+    await run(env.DB, 'UPDATE ai_batch_items SET attempts = ?2 WHERE batch_id = ?1', jobId, BATCH.maxRowAttempts - 1);
+    const died = await consume(account, [{ body: bodies[0]!, attempts: lastDelivery - 1 }], { ...account.bindings, DB: diesAfterClaim() });
+    expect(await itemRow(jobId)).toMatchObject({ status: 'running', attempts: BATCH.maxRowAttempts });
+    expect((await consume(account, died.retried)).retried).toEqual([]);
+    expect(account.queue.sent).toEqual([]);
+    expect(await itemRow(jobId)).toMatchObject({ status: 'running', credits_used: null });
+    await idleForDays(jobId);
+    expect(await failStaleAiItems(env, Date.now() - AI_BATCH_STALE_MS, Date.now(), 10)).toBe(1);
+    expect(await itemRow(jobId)).toMatchObject({ status: 'failed', credits_used: null, error_code: STALE_ITEM.code, error_message: STALE_ITEM.message });
+    expect(mockAi.generateCalls).toBe(0);
+  });
+
+  it.each([1, 2])('R6-DOCS-1: in a %i-item job, the take of the last item commits and loses its answer: the release that settles it finishes the job, and the owner gets the "finished" email then, once', async (count) => {
+    const account = await tool2Account('starter');
+    const { jobId, bodies } = await job(account, count);
+    if (count === 2) expect((await consume(account, [{ body: bodies[0]! }])).retried).toEqual([]);
+    const last = bodies[count - 1]!;
+    const lost = await consume(account, [{ body: last }], { ...account.bindings, DB: lostAnswerDb(env.DB, isAllowanceTake) });
+    expect(lost.retried).toEqual([{ body: last, attempts: 2 }]);
+    expect(await jobOf(account, jobId)).toMatchObject({ status: 'done', credits_used: count, finished_at: expect.any(String) });
+    // Before, no delivery sent it: the release finished the job, and its retry found the item done and only acked.
+    expect(mailsTo(account).map((mail) => mail.subject)).toEqual(['Your Link To Card covers are ready']);
+    expect((await consume(account, lost.retried)).retried).toEqual([]);
+    expect(mailsTo(account)).toHaveLength(1);
+    expect((await usageOf(account.user.id)).used).toBe(count);
+  });
+
+  it('R6-MONEY-3: the delivery that finishes the job cannot claim its "finished" email (one D1 failure); its retry, which finds the item done, sends it, once', async () => {
+    const account = await tool2Account('starter');
+    const { jobId, bodies } = await job(account, 1);
+    const failed = await consume(account, [{ body: bodies[0]! }], { ...account.bindings, DB: failingDb(env.DB, isNotifyClaim) });
+    expect(failed.retried).toEqual([{ body: bodies[0], attempts: 2 }]);
+    expect(await first(env.DB, 'SELECT status, notified_at FROM ai_batches WHERE id = ?1', jobId)).toEqual({ status: 'done', notified_at: null });
+    expect(mailsTo(account)).toEqual([]);
+    // Before, the retry only acked, and the daily sweep never looks at a finished job: no email at all.
+    expect((await consume(account, failed.retried)).retried).toEqual([]);
+    expect(mailsTo(account).map((mail) => mail.subject)).toEqual(['Your Link To Card covers are ready']);
+    expect((await consume(account, failed.retried)).retried).toEqual([]);
+    expect(mailsTo(account)).toHaveLength(1);
+    expect((await usageOf(account.user.id)).used).toBe(1);
+    expect(mockAi.generateCalls).toBe(1);
+  });
+});
+
+describe('F: the owner deletes the listed cover of an item that is not settled yet (round 6 review, R6-MONEY-2)', () => {
+  it('on the message\'s last delivery the take loses its answer and the read before failing the item fails too; the owner deletes the listed cover: the item is settled first, done with that credit, the job finishes, and the sweep never fails it as uncharged', async () => {
+    const account = await tool2Account('starter');
+    const { jobId, bodies } = await job(account, 1);
+    const last = await consume(account, [{ body: bodies[0]!, attempts: lastDelivery }], { ...account.bindings, DB: twoFailures(isCoverRead) });
+    expect(last.retried).toEqual([]);
+    expect(await itemRow(jobId)).toMatchObject({ status: 'running', credits_used: null });
+    const cover = (await coverOf(account.user.id))!;
+    expect(cover).toMatchObject({ charged_to: 'plan' });
+    expect(await listed(account)).toContain(cover.id);
+    expect((await dash(account, 'DELETE', `/api/ai/assets/${cover.id}`)).status).toBe(204);
+    // Before, the item stayed running with credits_used 0, and the daily sweep later failed it with "Nothing was charged
+    // for it" and the "could not be made" email, while its credit was taken.
+    expect(await itemRow(jobId)).toMatchObject({ status: 'done', credits_used: 1, asset_id: null, error_code: null });
+    expect(await jobOf(account, jobId)).toMatchObject({ status: 'done', credits_used: 1, finished_at: expect.any(String), counts: { done: 1, running: 0 } });
+    expect(mailsTo(account).map((mail) => mail.subject)).toEqual(['Your Link To Card covers are ready']);
+    expect(await coverOf(account.user.id)).toBeNull();
+    await idleForDays(jobId);
+    expect(await failStaleAiItems(env, Date.now() - AI_BATCH_STALE_MS, Date.now(), 10)).toBe(0);
+    expect(await itemRow(jobId)).toMatchObject({ status: 'done', credits_used: 1 });
+    expect((await usageOf(account.user.id)).used).toBe(1);
+    expect(mockAi.generateCalls).toBe(1);
+  });
+
+  it('with a delivery left (the write that marks the item done failed): after the delete, that delivery neither makes nor charges the cover again (the census\'s P5 with a failed write)', async () => {
+    const account = await tool2Account('starter');
+    const { jobId, bodies } = await job(account, 1);
+    const failed = await consume(account, [{ body: bodies[0]! }], { ...account.bindings, DB: failingDb(env.DB, isComplete) });
+    expect(failed.retried).toEqual([{ body: bodies[0], attempts: 2 }]);
+    const cover = (await coverOf(account.user.id))!;
+    expect(await itemRow(jobId)).toMatchObject({ status: 'running', credits_used: null });
+    expect((await dash(account, 'DELETE', `/api/ai/assets/${cover.id}`)).status).toBe(204);
+    expect(await itemRow(jobId)).toMatchObject({ status: 'done', credits_used: 1, asset_id: null });
+    // Even once the claim has timed out (before, its next delivery then claimed the item and made and charged a second cover).
+    await claimTimedOut(jobId);
+    expect((await consume(account, failed.retried)).retried).toEqual([]);
+    expect(await jobOf(account, jobId)).toMatchObject({ status: 'done', credits_used: 1, counts: { done: 1 } });
+    expect(mockAi.generateCalls).toBe(1);
+    expect((await usageOf(account.user.id)).used).toBe(1);
+    expect(mailsTo(account)).toHaveLength(1);
+  });
+
+  it('deleting the cover of an item that is done changes nothing in its job but the item\'s asset (it keeps its credit)', async () => {
+    const account = await tool2Account('starter');
+    const { jobId, bodies } = await job(account, 1);
+    await consume(account, bodies.map((body) => ({ body })));
+    const before = await jobOf(account, jobId);
+    const cover = (await coverOf(account.user.id))!;
+    expect((await dash(account, 'DELETE', `/api/ai/assets/${cover.id}`)).status).toBe(204);
+    expect(await jobOf(account, jobId)).toMatchObject({ status: 'done', credits_used: 1, finished_at: before.finished_at, counts: before.counts });
+    expect(await itemRow(jobId)).toMatchObject({ status: 'done', credits_used: 1, asset_id: null });
+    expect(mailsTo(account)).toHaveLength(1);
   });
 });

@@ -1762,4 +1762,35 @@ describe('unpaid images, a stopped cover maker, reused backgrounds, held-until t
     expect(pathBlock('/v1/ai/batches')).not.toContain('stays held for that cover until then.');
     expect(pathBlock('/v1/ai/batches/{batch_id}/cancel')).toContain('A cover being made at that moment is charged and kept if it is made. If it is not, it is cancelled or failed, uncharged, and the batch then finishes.');
   });
+
+  // The round 6 review: a try that stops without writing its item (a D1 failure outside its try, a Worker that stopped)
+  // in a cancelled or paused job left it running with no message; its next delivery now waits for the claim to time
+  // out and then ends it (cancelled, or queued again for the resume). The release that settles a paid item and so
+  // finishes the job sends the "finished" email, and a later delivery that finds the item done sends it too. The tool
+  // page says, as the docs do, that a cancelled job gets no email (R6-DOCS-3).
+  it('say when a cancelled batch finishes whose cover being made stopped without an answer, and that a cancelled job gets no email (round 6 review)', () => {
+    expect(tokens['ai.batchClaimTimeoutText']).toBe(minutes(BATCH.claimTimeoutMinutes));
+    expect(batches).toContain("else await notifyIfFinished(env, ctx.background, claim.batch.id, ctx.now());");
+    expect(batches).toContain('env.DB.prepare(UNCLAIMED_ITEM_SQL).bind(claim.batch.id, claim.item.idx, claimedAt, claimedAt - timeoutMs),');
+    expect(batches).toContain('return waitForClaim(ctx, message, claim.item, claimedAt);');
+    expect(batches).toContain('if (item.attempts >= settings.maxRowAttempts) {');
+    expect(batches).toContain("    await notifyIfFinished(env, ctx.background, key.batchId, ctx.now());\n    return { kind: 'retry', delaySeconds };");
+    for (const [name, site] of BUILDS) {
+      const bulk = section(page(site, 'docs/ai-images.html'), 'batches');
+      expect(bulk, name).toContain(
+        `A cover that is being made when you cancel is finished: charged if it is made, and cancelled or failed, uncharged, if not. The batch then finishes: at once, or, when that try stopped on our side without an answer, once the try has timed out, ${minutes(BATCH.claimTimeoutMinutes)} after it started. In the rare case that no try of that cover is left by then, cancel the batch again after that time, through the API, or the daily clean-up ends it once the batch has had no activity for ${BATCH.staleAfterDays} days.`,
+      );
+      const tool = text(mainOf(page(site, 'tools/bulk-blog-covers.html')));
+      expect(tool, name).toContain('the dashboard shows the progress, and we email you when the job has finished, unless you cancelled it.');
+      expect(tool, name).not.toContain('we email you when the job has finished.');
+    }
+    expect(pathBlock('/v1/ai/batches/{batch_id}/cancel')).toContain(
+      'If it is not, it is cancelled or failed, uncharged, and the batch then finishes. When that try stopped on our side without an answer, that is once the try has timed out; in the rare case that no try of that cover is left by then, cancelling the batch again after that time ends it, or the daily clean-up does after some days without activity. Cancelling a finished batch changes nothing.',
+    );
+    // R6-MONEY-2: credits_used counts done items; one whose charge was not recorded at once shows running until settled.
+    expect(block('AiBatch')).toContain(
+      "A cover that was charged is never a failed or cancelled item, also in a paused or cancelled batch. Rarely, when our side could not record a charge at once, its item shows running and is not counted here until it is settled, by a later try, a resume, a cancel, the deletion of its cover or the daily clean-up.",
+    );
+    expect(read('src/routes/ai.ts')).toContain('  await settleBeforeDelete(c.env, backgroundFor(c), row, Date.now());\n  await deleteAsset(c.env, row);');
+  });
 });

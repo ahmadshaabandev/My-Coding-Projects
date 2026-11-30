@@ -60,6 +60,7 @@ import {
   listAiBatchItems,
   listAiBatches,
   resumeAiBatch,
+  settleBeforeDelete,
   type AiBatchRow,
 } from '../ai/batches';
 import { createPreset, deletePreset, getPreset, listPresets, presetJson, presetNotFound, updatePreset } from '../ai/presets';
@@ -241,6 +242,8 @@ aiDashboardRouter.delete('/assets/:id', requireSameOrigin, requireSession, async
   const row = isAssetId(id) ? await first<AiAssetRow>(c.env.DB, 'SELECT * FROM ai_assets WHERE id = ?1 AND owner_id = ?2', id, c.var.user.id) : null;
   // A QR code's SVG goes with its PNG; it is not deleted on its own.
   if (!row || row.kind === 'qr_svg') throw new ApiError('not_found', 'Image not found.');
+  // A bulk cover's item keeps the charge this delete would erase the record of (src/ai/batches.ts).
+  await settleBeforeDelete(c.env, backgroundFor(c), row, Date.now());
   await deleteAsset(c.env, row);
   return c.body(null, 204);
 });

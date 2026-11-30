@@ -59,7 +59,9 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30, held un
   batch that takes its credit marks it), and a bulk item whose earlier delivery stored its cover but could not charge it
   is charged by the next delivery, once, with no model call. Since round 6 of the fixes, a bulk item whose cover was
   charged is never failed or cancelled: it ends done and counted in its job's `credits_used`, whatever happens to the
-  job (a pause, a resume, a cancel, new AI images paused, an account being deleted, the daily sweep). Production's D1 has `0001`-`0008`; `0009_ai.sql` is not applied and is
+  job (a pause, a resume, a cancel, new AI images paused, an account being deleted, the daily sweep, the owner deleting
+  its cover); when our side could not record the charge at once, it shows `running`, not counted yet, until it is
+  settled. Production's D1 has `0001`-`0008`; `0009_ai.sql` is not applied and is
   applied once, right before the deploy (it only creates the six AI tables and their indexes; the running deploy-2
   Worker draws no image with them, but its "Report this QR code" route starts accepting reports, so the deploy follows
   at once). `npm run deploy:production` refuses deploy 3 (its guard, then `check:golive`, both reading `wrangler.toml`
@@ -1300,9 +1302,83 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-11-30: Deploy 3 review fixes, round 6 review: a bulk item whose try stopped without writing it no longer
+  keeps a cancelled or paused job from ending or running on, the "finished" email after a release that finishes the
+  job, and deleting a cover keeps its item's charge (prepared, not deployed).**
+  The review of round 6 (`2d3ce53`) confirmed four findings with two causes, and raised three nits. All seven are fixed
+  here. Nothing is deployed and nothing is migrated. No legal page changed (`git diff 2d3ce53` of `terms.md`,
+  `privacy.md` and `refund.md` is empty), and no legal wording needed a draft.
+  - **A try that stops without writing its item, in a job cancelled or paused meanwhile** (R6-MONEY-1, R6-DOCS-2,
+    R6-H1-1; pre-existing, and round 6's new docs promised the opposite).
+    - One D1 failure outside the try (the user read after the claim, or the write that releases the item), or a Worker
+      that stops, leaves the item `running` under its claim. The cancel leaves such an item to its holder.
+    - In a cancelled or paused job, `claimItem` answers `waiting`, and that delivery settled and then acked. No message
+      was left: a cancelled job stayed unfinished (the next new job answered 409, the dashboard offers no Cancel for
+      it), and a job resumed within the claim's time never sent the item, until the sweep `BATCH.staleAfterDays` later.
+    - Now such a delivery waits for the claim as a `held` one does (`waitForClaim`, `src/ai/batches.ts`): it is retried
+      until the claim times out (`BATCH.claimTimeoutMinutes`). Once it has, nobody holds the item (`UNCLAIMED_ITEM_SQL`):
+      in a cancelled job it is cancelled, uncharged, and the job finishes; in a paused job it is queued again, and the
+      resume sends it. In a job resumed meanwhile, that delivery claims and makes it. A paid cover still makes the item
+      done (`bookkeeping`).
+    - On the message's last delivery, where a retry would end it, a delivery that finds the claim live (`held` or
+      `waiting`) now sends the item again as a new message for when the claim times out. Before, `held` acked there too.
+      This happens only while the item has attempts left (`BATCH.maxRowAttempts`; every claim counts one), so a try
+      that keeps stopping its Worker is not sent again for ever.
+  - **The "finished" email after a release that finishes the job** (R6-DOCS-1, a round 6 regression; and the nit
+    R6-MONEY-3). Round 6's settle in `releaseItem` can finish the job: a take that committed and lost its answer on
+    the job's last item. Its retry then found the item done and acked, so no email was sent.
+    - Now the release itself sends it (`retryReleased` in `itemFailed`).
+    - A delivery that finds its item done also sends it, should the job have finished without it. This also covers a
+      finishing delivery whose claim of the email failed (one D1 failure), the nit.
+    - It is still sent once per job (`notified_at`).
+  - **Deleting the cover of an item that is not settled yet** (the nit R6-MONEY-2). The dashboard's DELETE removes the
+    cover's row and its ledger row, which were the only record of its charge. So an item whose writes after its charge
+    failed was then made and charged again by its next delivery, or failed by the sweep as "Nothing was charged".
+    - Now the route settles that item first (`settleBeforeDelete`): it is done with its credit.
+    - When that was the job's last item, the job finishes and the owner gets its email.
+    - This also closes the rest of the census's P5, which round 6 left open.
+  - **Docs, each sentence pinned** (`tests/node/ai-site.test.ts`: 1 new test; no existing pin changed).
+    - `/docs/ai-images` says when a cancelled batch finishes: at once, or, when the try being made stopped without an
+      answer, once that try has timed out (`[[ai.batchClaimTimeoutText]]`, a new token from `BATCH.claimTimeoutMinutes`).
+      In the rare case that no try is left by then, a second cancel through the API after that time ends it, or the
+      sweep does after `[[batch.staleAfterDays]]` days without activity.
+    - `openapi.yaml`: the cancel path says the same, without numbers. `AiBatch.credits_used` now says that an item whose
+      charge was not recorded at once shows `running`, not counted, until it is settled.
+    - The tool page now says that a cancelled job gets no email, as the docs do (the nit R6-DOCS-3).
+    - The README status line and GO-LIVE.md's table of approved numbers say the same.
+  - **Tests:** `tests/ai-paid-items.test.ts`, 13 new tests (section F):
+    - a cancel while the try stops, two ways (a D1 failure after the claim, and a Worker stop); the release write
+      failing too (S1a);
+    - the paused job resumed within, and after, the claim's time (E2);
+    - the last delivery, in a cancelled job and in a running one;
+    - the attempts bound;
+    - the email after a release, for 1- and 2-item jobs; the email after a failed claim of it;
+    - the delete, on the message's last delivery and with a delivery left, plus a control.
+  - **Proven:** every new Workers test failed at `2d3ce53` before the fix (the attempts bound test passes there, as
+    nothing was sent again then). 17 scratch mutations each made the tests they cover fail, and each file was restored
+    byte for byte (sha256). The 12 code mutations: a waiting delivery that acks as before; one that never ends a
+    timed-out claim; the item always queued, or always cancelled; no bookkeeping after it; no new message on the last
+    delivery; no attempts bound; `held` acking on the last delivery as before; no email from a delivery that finds its
+    item done; no email from a release; no settle before a delete; no email from that settle. The 5 docs mutations: the
+    tool page, the docs sentence, the two openapi sentences, and the new token.
+  - **Checked locally:** typecheck; `npm test`: Workers 3046 passed, 1 skipped (108 files; round 6 had 3033), Node
+    1010 passed (45 files; round 6 had 1009); smoke: 114 checks.
+  - **Left open:**
+    - A try that stops on its message's last delivery leaves no message, as before. Its item stays `running`: in a
+      cancelled job until a cancel through the API after the claim's time, otherwise until a resume, a cancel or the
+      sweep. The same happens when the item has used its attempts, or when the new message cannot be sent.
+    - A delivery that finishes a job on the message's last delivery, and then fails to claim the email, sends none.
+      There is no later delivery, and the sweep only looks at unfinished jobs.
+    - Pre-existing, not changed: a cover or QR code with a random id whose take loses its answer is charged, served and
+      listed while its request answers 500 (round 5).
+    - Drafts 16 to 19 wait for Ahmad.
+
 - **2026-11-30: Deploy 3 review fixes, round 6: a bulk item whose cover was charged is done on every path, kept by the
   statements that write items; the daily sweep of AI jobs goes by their last activity; a cancelled job ends; every
-  bulk job that ends on its own sends its email (prepared, not deployed).**
+  bulk job that ends on its own sends its email (prepared, not deployed).** (The review of round 6 found two gaps,
+  both fixed in the entry above. A cancelled job did not end when the try being made stopped without writing its item.
+  And a release that finished the job sent no "finished" email. The entry above also closes this entry's second
+  "left open" case: deleting the cover of an item not settled yet.)
   The recheck of round 5's fix for MONEY-R4R-1 reproduced the same defect on three more paths. Each time, a take batch
   committed and its answer was lost. The item whose cover was charged was then reported failed or cancelled, with
   "Nothing was charged" and `credits_used` 0: (A) by the kill switch, (B) in a job that paused and was then cancelled,

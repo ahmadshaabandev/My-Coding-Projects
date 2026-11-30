@@ -2212,7 +2212,7 @@ paths:
       tags: [AI images]
       operationId: cancelAiBatch
       summary: Cancel the items of a batch that have not started. Finished covers are kept.
-      description: Items still queued are cancelled and nothing is charged for them. The covers already made are kept, and a cover that was already charged is done, not cancelled. A cover being made at that moment is charged and kept if it is made. If it is not, it is cancelled or failed, uncharged, and the batch then finishes. Cancelling a finished batch changes nothing.
+      description: Items still queued are cancelled and nothing is charged for them. The covers already made are kept, and a cover that was already charged is done, not cancelled. A cover being made at that moment is charged and kept if it is made. If it is not, it is cancelled or failed, uncharged, and the batch then finishes. When that try stopped on our side without an answer, that is once the try has timed out; in the rare case that no try of that cover is left by then, cancelling the batch again after that time ends it, or the daily clean-up does after some days without activity. Cancelling a finished batch changes nothing.
       security:
         - apiKey: []
       parameters:
@@ -4089,7 +4089,7 @@ components:
               type: integer
         credits_used:
           type: integer
-          description: The credits of the batch's done items, the only ones charged. A cover that was charged is never a failed or cancelled item, also in a paused or cancelled batch.
+          description: The credits of the batch's done items, the only ones charged. A cover that was charged is never a failed or cancelled item, also in a paused or cancelled batch. Rarely, when our side could not record a charge at once, its item shows running and is not counted here until it is settled, by a later try, a resume, a cancel, the deletion of its cover or the daily clean-up.
         created_at:
           type: string
           format: date-time

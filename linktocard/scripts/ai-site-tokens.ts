@@ -132,6 +132,10 @@ export function aiSiteTokens(): Record<string, string> {
     // BATCH.retryDelaySeconds later.
     'ai.bulkHeldWaitText': plural(wholeMinutes(AI.bulkHeldCreditsWaitMs, 'AI.bulkHeldCreditsWaitMs'), 'minute'),
     'ai.batchRetrySeconds': String(BATCH.retryDelaySeconds),
+    // How long a bulk item's claim lasts (BATCH.claimTimeoutMinutes, src/ai/batches.ts claimItem): a cover whose try
+    // stopped on our side without an answer is tried again, or cancelled in a cancelled batch, once it has timed out
+    // (waitForClaim); the batch then finishes.
+    'ai.batchClaimTimeoutText': plural(BATCH.claimTimeoutMinutes, 'minute'),
     // Retry-After of a 503 ai_busy that clears in a moment (AI.busyRetryAfterSeconds, src/ai/service.ts): credits_held
     // while the request that holds the credit may still run, and cover_in_progress.
     'ai.busyRetrySeconds': String(wholeSeconds(AI.busyRetryAfterSeconds * 1000, 'AI.busyRetryAfterSeconds x 1000')),
