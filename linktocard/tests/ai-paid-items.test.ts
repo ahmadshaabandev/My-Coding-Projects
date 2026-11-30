@@ -772,6 +772,51 @@ describe('F: a try that stops without writing its item in a job cancelled or pau
     expect(mockAi.generateCalls).toBe(0);
   });
 
+  it.each([
+    { end: 'a cancel once its claim timed out' },
+    { end: 'the daily sweep' },
+  ])('left open (SWEEP-N1): a try that stops on its message\'s last delivery leaves no message; a resume before its claim\'s time leaves it running, unpaid, and the job cannot be resumed again; $end ends it, uncharged', async ({ end }) => {
+    // Pins the README's "Left open" bullet of the round 6 review: what ends such an item, and that such a resume does not.
+    const account = await tool2Account('starter');
+    const { jobId, bodies } = await job(account, 2);
+    // The allowance is used up after the job was created (a new job needs a credit).
+    await setUsed(account.user, (await usageOf(account.user.id)).limit);
+    // Item 0's last delivery claims it and stops (one D1 failure outside its try): no retry, so no message is left.
+    const died = await consume(account, [{ body: bodies[0]!, attempts: lastDelivery }], { ...account.bindings, DB: diesAfterClaim() });
+    expect(died.retried).toEqual([]);
+    expect(account.queue.sent).toEqual([]);
+    expect(await itemRow(jobId)).toMatchObject({ status: 'running', attempts: 1, credits_used: null });
+    // Item 1 finds no credit: the job pauses.
+    expect((await consume(account, [{ body: bodies[1]! }])).retried).toEqual([]);
+    expect(await jobOf(account, jobId)).toMatchObject({ status: 'paused_no_credits', paused: { reason: 'quota_exceeded' }, counts: { running: 1, queued: 1 } });
+    // The owner tops up and resumes within the claim's time: the resume sends item 1 only, and leaves item 0 to its claim.
+    await addTopup(account.user.id, 5);
+    expect((await dash(account, 'POST', `/api/ai/batches/${jobId}/resume`)).status).toBe(202);
+    expect(account.queue.sent.map((sent) => sent.body.item)).toEqual([1]);
+    expect((await consume(account)).retried).toEqual([]);
+    expect(await itemRow(jobId)).toMatchObject({ status: 'running', credits_used: null });
+    expect(await jobOf(account, jobId)).toMatchObject({ status: 'running', finished_at: null, credits_used: 1, counts: { done: 1, running: 1 } });
+    // Running, the job cannot be resumed again, also once the claim has timed out.
+    await claimTimedOut(jobId);
+    expect((await dash(account, 'POST', `/api/ai/batches/${jobId}/resume`)).status).toBe(409);
+    expect(account.queue.sent).toEqual([]);
+    expect(await itemRow(jobId)).toMatchObject({ status: 'running', credits_used: null });
+    if (end === 'the daily sweep') {
+      await idleForDays(jobId);
+      expect(await failStaleAiItems(env, Date.now() - AI_BATCH_STALE_MS, Date.now(), 10)).toBe(1);
+      expect(await itemRow(jobId)).toMatchObject({ status: 'failed', credits_used: null, asset_id: null, error_code: STALE_ITEM.code, error_message: STALE_ITEM.message });
+      expect(await jobOf(account, jobId)).toMatchObject({ status: 'partial', finished_at: expect.any(String), credits_used: 1, counts: { done: 1, failed: 1, running: 0 } });
+    } else {
+      const cancelled = await dash(account, 'POST', `/api/ai/batches/${jobId}/cancel`);
+      expect(cancelled.status).toBe(200);
+      expect(await itemRow(jobId)).toMatchObject({ status: 'cancelled', credits_used: null, asset_id: null });
+      expect(await cancelled.json()).toMatchObject({ status: 'cancelled', finished_at: expect.any(String), credits_used: 1, counts: { done: 1, cancelled: 1, running: 0 } });
+    }
+    // Item 0 was never made or charged: 1 model call, the 1 credit of item 1.
+    expect(mockAi.generateCalls).toBe(1);
+    expect((await usageOf(account.user.id)).topup_remaining).toBe(4);
+  });
+
   it.each([1, 2])('R6-DOCS-1: in a %i-item job, the take of the last item commits and loses its answer: the release that settles it finishes the job, and the owner gets the "finished" email then, once', async (count) => {
     const account = await tool2Account('starter');
     const { jobId, bodies } = await job(account, count);

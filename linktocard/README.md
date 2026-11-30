@@ -1302,6 +1302,30 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-11-30: Deploy 3 review fixes, round 6 review, second pass: the "Left open" bullet on a try that stops on its
+  message's last delivery says what ends its item (prepared, not deployed).**
+  The review of `861a3fa` confirmed no finding and raised one nit (SWEEP-N1), fixed here. No behaviour changed: one
+  README bullet, two comments in `src/ai/batches.ts` and one new test. Nothing is deployed and nothing is migrated. No
+  legal page changed, and no legal wording needed a draft.
+  - **The bullet** (the entry below, "Left open"). It said such an item stays `running` "until a resume, a cancel or
+    the sweep". A resume before the claim's time does not end it. That resume leaves the item to its claim and sends
+    it nothing, and the job is then running, so it cannot be resumed again (409) unless another item pauses it. The
+    bullet now names what ends it: a cancel after the claim's time, a resume after that time while the job is paused,
+    or the sweep. The item is unpaid, so the money rules hold. Meanwhile the job counts against
+    `AI.maxActiveBatchesPerAccount`.
+  - **The comments.** The header of `src/ai/batches.ts` and the comment on `resumeAiBatch` said that a resume queues
+    every unfinished item again. They now say that an item still claimed gets no message from it, and what ends it
+    when its own message has no delivery left.
+  - **Test:** `tests/ai-paid-items.test.ts`, "left open (SWEEP-N1)", 2 cases (a cancel once the claim has timed out,
+    and the daily sweep). Each case runs a 2-item Starter job: item 0's last delivery stops after its claim, item 1
+    pauses the job, and the owner tops up and resumes within the claim's time. The test checks that the resume sends
+    item 1 only, that item 0 stays `running` with no charge, and that a second resume answers 409. It then checks that
+    the cancel or the sweep ends item 0 uncharged, with 1 model call in all. Both cases pass at `861a3fa`. A scratch
+    mutation in which the resume queues a running item whatever its claim made both fail, and `src/ai/batches.ts` was
+    restored byte for byte (sha256).
+  - **Checked locally:** typecheck; `npm test`: Workers 3048 passed, 1 skipped (108 files), Node 1010 passed (45
+    files); smoke: 114 checks.
+
 - **2026-11-30: Deploy 3 review fixes, round 6 review: a bulk item whose try stopped without writing it no longer
   keeps a cancelled or paused job from ending or running on, the "finished" email after a release that finishes the
   job, and deleting a cover keeps its item's charge (prepared, not deployed).**
@@ -1364,9 +1388,12 @@ it if it is wrong.
   - **Checked locally:** typecheck; `npm test`: Workers 3046 passed, 1 skipped (108 files; round 6 had 3033), Node
     1010 passed (45 files; round 6 had 1009); smoke: 114 checks.
   - **Left open:**
-    - A try that stops on its message's last delivery leaves no message, as before. Its item stays `running`: in a
-      cancelled job until a cancel through the API after the claim's time, otherwise until a resume, a cancel or the
-      sweep. The same happens when the item has used its attempts, or when the new message cannot be sent.
+    - A try that stops on its message's last delivery leaves no message, as before. Its item stays `running`, unpaid,
+      until a cancel after the claim's time (through the API once the job is cancelled), a resume after that time
+      while the job is paused, or the sweep. A resume before that time does not end it: it leaves the item to its
+      claim and sends it nothing, and the job, running again, cannot be resumed unless another item pauses it. The
+      same happens when the item has used its attempts, or when the new message cannot be sent. (Corrected after the
+      review; the test "left open (SWEEP-N1)" in `tests/ai-paid-items.test.ts` pins it.)
     - A delivery that finishes a job on the message's last delivery, and then fails to claim the email, sends none.
       There is no later delivery, and the sweep only looks at unfinished jobs.
     - Pre-existing, not changed: a cover or QR code with a random id whose take loses its answer is charged, served and

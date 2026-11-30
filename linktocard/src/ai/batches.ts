@@ -13,7 +13,9 @@
  *   pause     an item that finds no credit (402 quota_exceeded / ai_credits_required) goes back to
  *             queued uncharged and the job becomes 'paused_no_credits'; messages of a paused job make
  *             nothing (one whose item is still claimed waits for the claim to time out, then queues the
- *             item again: waitForClaim). resumeAiBatch queues every unfinished item again. An item whose
+ *             item again: waitForClaim). resumeAiBatch queues every unfinished item again but one still
+ *             claimed, which its own message takes once the claim has timed out (when that message has
+ *             no delivery left, a cancel after that time or the daily sweep ends it). An item whose
  *             credits are only held by the account's other AI images (503 ai_busy, reason
  *             credits_held: they may still fail and give them back) does not pause the job and never
  *             fails: it waits (sendAgainLater below), and only an item still waiting after
@@ -664,12 +666,15 @@ function notFound(): ApiError {
 
 /**
  * A job paused for credits runs again: 402 while the account still cannot pay one cover, 409 for a
- * job that is not paused. Every unfinished item (and one whose claim timed out) is queued again, with
- * updated_at set to now: that is when its new message was sent, which failStaleAiItems goes by (one still
- * claimed is claimed again by its own message once its claim has timed out: waitForClaim). One
- * whose cover is paid (a try whose take committed and whose Worker then stopped) is done instead
- * (SETTLE_PAID_SQL, for every item), and gets no message; should that finish the job, the owner gets
- * the "finished" email as from the consumer.
+ * job that is not paused. Every queued item (and a running one whose claim timed out) is queued again,
+ * with updated_at set to now: that is when its new message was sent, which failStaleAiItems goes by. One
+ * still claimed gets no message: its own message claims it again once its claim has timed out
+ * (waitForClaim). When that message has no delivery left, the item stays running, since the job is no
+ * longer paused, until a cancel after that time, the daily sweep, or a resume after that time should
+ * another item pause the job again (README, round 6 review, "Left open"). One whose cover is paid (a
+ * try whose take committed and whose Worker then stopped) is done instead (SETTLE_PAID_SQL, for every
+ * item), and gets no message; should that finish the job, the owner gets the "finished" email as from
+ * the consumer.
  */
 export async function resumeAiBatch(env: Env, background: Background, user: UserRow, id: string, now: number): Promise<AiBatchRow> {
   const batch = await getAiBatch(env.DB, user.id, id);
