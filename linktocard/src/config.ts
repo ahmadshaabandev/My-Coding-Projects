@@ -659,15 +659,25 @@ export const AI = {
   /* Credits: 1 per final cover, regenerated cover or paid QR code. */
   creditsPerImage: 1,
   /**
-   * How long a credit hold lasts (src/ai/service.ts holdAiCredit). A request that will charge an AI
-   * image holds creditsPerImage of the account's credits from before its first model call until its
-   * charge takes them, so parallel requests cannot all pass the credit check and each call the model
-   * with one credit to pay for one image. The claim on a fixed cover id (signed cover URLs, bulk
-   * items) lasts as long. A hold or claim left by a Worker that stopped mid-request stops counting
-   * after this, and the daily cleanup deletes it. It must be longer than the slowest request: 2
-   * attempts x 2 model calls x timeoutMs (30 s) = 120 s, plus composing and storing the image.
+   * How long a credit hold of a request that calls no model lasts (a cover or QR code on a reused
+   * background), and the claim on a fixed cover id (signed cover URLs, bulk items). A request that
+   * will charge an AI image holds creditsPerImage of the account's credits until its charge takes
+   * them (src/ai/service.ts holdAiCredit), so parallel requests cannot all pass the credit check and
+   * each make an image with one credit to pay for one. Every ending of the request deletes its hold
+   * and its claim, also when the client goes away (the work runs on in waitUntil, about 30 s more).
+   * A claim left by a Worker that stopped mid-request is taken over after this. It must be longer
+   * than the slowest request: 2 attempts x 2 model calls x timeoutMs (30 s) = 120 s, plus composing
+   * and storing the image.
    */
   creditHoldMs: 300_000,
+  /**
+   * How long a credit hold of a request that calls the model lasts. Such a hold ends only through
+   * the charge or its request's own release: if its Worker stopped before either (killed, or still
+   * at work 30 s after the client went away), the model may have run unpaid, so the credit stays
+   * held, not taken, for a day, and the daily cleanup deletes the hold after that. With credits for
+   * n images, at most n such model calls a day can go unpaid this way.
+   */
+  modelCreditHoldMs: DAY_MS,
   /**
    * Whether the Free plan's monthly allowance pays for AI images. false: only top-up credits do on
    * the Free plan (each image costs real money and Free accounts cost nothing to make); Starter and

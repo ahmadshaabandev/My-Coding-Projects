@@ -69,18 +69,24 @@ noindex: no-ai-index
 <label class="field"><span class="label">Site name</span><input class="input" name="site_name" maxlength="[[ai.raw.maxSiteNameChars]]" autocomplete="off" placeholder="example.com" aria-describedby="ai-site-hint"><span class="hint" id="ai-site-hint">Optional, shown at the bottom of every cover. A feed&rsquo;s own title is used when you leave it empty.</span></label>
 </div>
 </fieldset>
-<div class="alert alert-info tool-verify" id="ai-verify">
 <!-- feature:ai-free-previews -->
+<div class="alert alert-info tool-verify" id="ai-verify">
 <p>Try the preset on one title first: a free preview, after a quick check that you are a person.</p>
 <!-- /feature:ai-free-previews -->
 <!-- feature:no-ai-free-previews -->
+<div class="alert alert-info tool-verify" id="ai-verify" hidden>
 <p>Try the preset on one title first: a preview, after a quick check that you are a person.</p>
 <!-- /feature:no-ai-free-previews -->
 <label class="field"><span class="label">Title to try</span><input class="input" name="preview_title" maxlength="[[ai.raw.maxTitleChars]]" autocomplete="off" aria-describedby="ai-try-hint"><span class="hint" id="ai-try-hint">The first title of your CSV file, or any title you type.</span></label>
 <div class="tool-widget" id="ai-widget" data-ai-turnstile></div>
 </div>
 <div class="cluster ai-actions">
+<!-- feature:ai-free-previews -->
 <button class="btn btn-secondary" id="ai-try" type="button">Preview the first title</button>
+<!-- /feature:ai-free-previews -->
+<!-- feature:no-ai-free-previews -->
+<button class="btn btn-secondary" id="ai-try" type="button" hidden>Preview the first title</button>
+<!-- /feature:no-ai-free-previews -->
 <button class="btn btn-primary" id="ai-submit" type="submit">Make the covers</button>
 </div>
 <p class="hint" id="ai-account">Making the covers needs an account. <a href="/login" id="ai-signin">Sign in</a></p>

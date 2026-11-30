@@ -31,7 +31,7 @@ imagesRouter.get('/ai/:file', async (c) => {
   const head = request.method === 'HEAD';
   const conditional = /^[0-9a-f]{64}\./.test(c.req.param('file')) && matchesEtag(request, etagFor(c.req.param('file').slice(0, 64)));
   const served = await findServedAsset(c.env, c.req.param('file'), Date.now(), !head && !conditional);
-  if (!served) throw new ApiError('not_found', 'Image not found. Free previews are kept for 24 hours.');
+  if (!served) throw new ApiError('not_found', 'Image not found. It was deleted, or it has expired.');
   if (conditional) return notModified(served.headers);
   return new Response(head ? null : served.body, { headers: served.headers });
 });

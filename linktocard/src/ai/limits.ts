@@ -103,7 +103,7 @@ export async function reserveFreePreview(env: Env, client: string, page: string 
   if (pageBucket !== null && (await bumpCounter(env.DB, pageBucket, expires)) > AI.freePreviewsPerPagePerIpPerDay) {
     await undo(pageBucket);
     await undo(ipBucket);
-    throw tooMany(AI.freePreviewsPerPagePerIpPerDay, 'You already made a free preview for this page today.');
+    throw tooMany(AI.freePreviewsPerPagePerIpPerDay, 'You have used today\'s free preview for this page.');
   }
   return {
     release: async () => {

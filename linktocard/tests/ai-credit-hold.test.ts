@@ -1,20 +1,25 @@
 // Credit holds and cover claims (src/ai/service.ts holdAiCredit, makePresetCover; src/lib/quota.ts
 // holdCredits): a request that will charge an AI image holds its credit before the first model call,
 // so parallel requests with credits for one image make one image, not one each that only one can pay
-// for. A fixed cover id (signed cover URLs, bulk items) is claimed first: a second request for it
-// waits and never calls the model. The mock provider counts the model calls.
+// for. A request whose credits are only held by the others answers 503 ai_busy (credits_held), not the
+// 402 of an account with no credits. A fixed cover id (signed cover URLs, bulk items) is claimed
+// first: a second request for it waits, never calls the model while the first one works, and makes
+// the cover itself only if the first one ended without it. The paid work runs in waitUntil, so a
+// client that goes away after the model call still gets its cover stored and charged. The mock
+// provider counts the model calls.
+import { SELF } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { batchCoverId } from '../src/ai/batches';
-import { mockAi } from '../src/ai/mock';
-import { aiHoldRange, holdAiCredit } from '../src/ai/service';
+import { MockOutputChecker, mockAi } from '../src/ai/mock';
+import { CLAIM_WAIT_MS, aiHoldRange, holdAiCredit } from '../src/ai/service';
 import { buildAiCoverUrl } from '../src/ai/signed-cover';
 import { AI, DAY_MS } from '../src/config';
 import { all, first, run } from '../src/db/client';
 import { runCleanup } from '../src/lib/cleanup';
 import { addTopup, mockOutbound, postAccount, resetAi } from './ai-helpers';
 import { consume, dash, items, makePreset, tool2Account, type Json } from './ai-bulk-helpers';
-import { apiKeyFor, call, createSite, createUser, errorOf, sessionCookieFor, setUsed, siteSecret, usageOf } from './app-helpers';
+import { ORIGIN, apiKeyFor, call, createSite, createUser, errorOf, sessionCookieFor, setUsed, siteSecret, usageOf } from './app-helpers';
 
 beforeEach(() => {
   resetAi();
@@ -25,6 +30,26 @@ afterEach(() => vi.restoreAllMocks());
 const statuses = (responses: Response[]): number[] => responses.map((response) => response.status).sort();
 const ok = (n: number): number[] => Array.from({ length: n }, () => 200);
 const refused = (n: number): number[] => Array.from({ length: n }, () => 402);
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The requests that did not make the image: each either found the credit taken (402 `code`) or still
+ * held by the one being made (503 ai_busy, credits_held, with Retry-After and the account's usage).
+ * Which of the two depends on when it came; neither called the model.
+ */
+async function expectRefusedOrHeld(responses: Response[], code: string): Promise<void> {
+  for (const response of responses) {
+    expect([402, 503]).toContain(response.status);
+    const error = await errorOf(response);
+    if (response.status === 402) {
+      expect(error.code).toBe(code);
+    } else {
+      expect(error.code).toBe('ai_busy');
+      expect(error.details?.reason).toBe('credits_held');
+      expect(response.headers.get('retry-after')).toMatch(/^\d+$/);
+    }
+  }
+}
 
 /** The account's credit holds that are still in the table (live or not). */
 const holdRows = async (userId: string): Promise<{ bucket: string; expires_at: number }[]> => {
@@ -87,13 +112,13 @@ function gatedDb(db: D1Database, matches: (sql: string) => boolean): { db: D1Dat
 const isHoldBatch = (sql: string): boolean => sql.includes('SELECT SUM(count) FROM tool_usage');
 
 describe('parallel paid requests with credits for one image', () => {
-  it('POST /api/ai/covers x10 on a Free account with 1 top-up image: 1 model call, one 200, nine 402 ai_credits_required', async () => {
+  it('POST /api/ai/covers x10 on a Free account with 1 top-up image: 1 model call, one 200, nine 402 ai_credits_required or 503 credits_held', async () => {
     const user = await createUser('free');
     await addTopup(user.id, 1);
     const cookie = await sessionCookieFor(user.id);
     const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => postAccount({ cookie }, 'covers', { title: `Race ${i}`, style: 'soft-gradient' })));
-    expect(statuses(responses)).toEqual([...ok(1), ...refused(9)]);
-    for (const response of responses.filter((r) => r.status === 402)) expect((await errorOf(response)).code).toBe('ai_credits_required');
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
+    await expectRefusedOrHeld(responses.filter((r) => r.status !== 200), 'ai_credits_required');
     expect(mockAi.generateCalls).toBe(1);
     expect(mockAi.checkCalls).toBe(1);
     expect(await accountImages(user.id)).toBe(1);
@@ -102,24 +127,25 @@ describe('parallel paid requests with credits for one image', () => {
     expect(await holdRows(user.id)).toEqual([]);
   });
 
-  it('POST /api/ai/qr x10 on Starter with 1 image left in the allowance: 1 model call, one 200, nine 402 quota_exceeded', async () => {
+  it('POST /api/ai/qr x10 on Starter with 1 image left in the allowance: 1 model call, one 200, nine 402 quota_exceeded or 503 credits_held', async () => {
     const user = await createUser('starter');
     await setUsed(user, (await usageOf(user.id)).limit - 1);
     const cookie = await sessionCookieFor(user.id);
     const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => postAccount({ cookie }, 'qr', { url: `https://example.com/r${i}`, style: 'geometric' })));
-    expect(statuses(responses)).toEqual([...ok(1), ...refused(9)]);
-    for (const response of responses.filter((r) => r.status === 402)) expect((await errorOf(response)).code).toBe('quota_exceeded');
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
+    await expectRefusedOrHeld(responses.filter((r) => r.status !== 200), 'quota_exceeded');
     expect(mockAi.generateCalls).toBe(1);
     expect((await usageOf(user.id)).remaining).toBe(0);
     expect(await holdRows(user.id)).toEqual([]);
   });
 
-  it('POST /v1/ai/covers x10 with an API key (Pro, 1 image left): 1 model call, one 200, nine 402', async () => {
+  it('POST /v1/ai/covers x10 with an API key (Pro, 1 image left): 1 model call, one 200, nine 402 or 503 credits_held', async () => {
     const user = await createUser('pro');
     await setUsed(user, (await usageOf(user.id)).limit - 1);
     const key = (await apiKeyFor(user.id)).secret;
     const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => postAccount({ key }, 'covers', { title: `API race ${i}`, style: 'geometric' })));
-    expect(statuses(responses)).toEqual([...ok(1), ...refused(9)]);
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
+    await expectRefusedOrHeld(responses.filter((r) => r.status !== 200), 'quota_exceeded');
     expect(mockAi.generateCalls).toBe(1);
     expect((await usageOf(user.id)).remaining).toBe(0);
     expect(await holdRows(user.id)).toEqual([]);
@@ -134,7 +160,8 @@ describe('parallel paid requests with credits for one image', () => {
     const backgroundId = ((await first.json()) as Json).background_id as string;
     const calls = mockAi.generateCalls;
     const responses = await Promise.all(Array.from({ length: 5 }, (_, i) => postAccount({ cookie }, 'covers', { title: `Reuse ${i}`, background_id: backgroundId })));
-    expect(statuses(responses)).toEqual([...ok(1), ...refused(4)]);
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
+    await expectRefusedOrHeld(responses.filter((r) => r.status !== 200), 'ai_credits_required');
     expect(mockAi.generateCalls).toBe(calls);
     expect((await usageOf(user.id)).topup_remaining).toBe(0);
   });
@@ -159,25 +186,30 @@ describe('parallel paid requests with credits for all of them', () => {
     await addTopup(user.id, 4);
     const cookie = await sessionCookieFor(user.id);
     const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => postAccount({ cookie }, 'covers', { title: `Four ${i}`, style: 'geometric' })));
-    expect(statuses(responses)).toEqual([...ok(4), ...refused(6)]);
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(4);
+    await expectRefusedOrHeld(responses.filter((r) => r.status !== 200), 'ai_credits_required');
     expect(mockAi.generateCalls).toBe(4);
     expect((await usageOf(user.id)).topup_remaining).toBe(0);
   });
 });
 
 describe('a hold left behind (a Worker that stopped mid-request)', () => {
-  it('counts until AI.creditHoldMs has passed, then stops counting, and the daily cleanup deletes it', async () => {
+  it('without a model call: counts until AI.creditHoldMs has passed, then stops counting, and the daily cleanup deletes it', async () => {
     const user = await createUser('free');
     await addTopup(user.id, 1);
     const cookie = await sessionCookieFor(user.id);
     // Taken 1.5 s short of AI.creditHoldMs ago and never released: it holds the only credit for 1.5 s more.
-    await holdAiCredit(env, user, Date.now() - AI.creditHoldMs + 1500);
+    await holdAiCredit(env, user, Date.now() - AI.creditHoldMs + 1500, { callsModel: false });
     const blocked = await postAccount({ cookie }, 'covers', { title: 'Blocked', style: 'geometric' });
-    expect(blocked.status).toBe(402);
-    expect((await errorOf(blocked)).code).toBe('ai_credits_required');
+    // The account still has its credit: it is held, not spent, so this is not a 402.
+    expect(blocked.status).toBe(503);
+    const error = await errorOf(blocked);
+    expect(error.code).toBe('ai_busy');
+    expect(error.details?.reason).toBe('credits_held');
+    expect((error.details?.usage as { topup_remaining: number }).topup_remaining).toBe(1);
     expect(mockAi.generateCalls).toBe(0);
 
-    await new Promise((resolve) => setTimeout(resolve, 1700));
+    await sleep(1700);
     const later = await postAccount({ cookie }, 'covers', { title: 'Later', style: 'geometric' });
     expect(later.status).toBe(200);
     expect(mockAi.generateCalls).toBe(1);
@@ -190,12 +222,185 @@ describe('a hold left behind (a Worker that stopped mid-request)', () => {
     expect(await holdRows(user.id)).toEqual([]);
   });
 
-  it('a hold taken longer ago than AI.creditHoldMs never counts', async () => {
+  it('a hold taken longer ago than AI.creditHoldMs, of a request without a model call, never counts', async () => {
     const user = await createUser('free');
     await addTopup(user.id, 1);
-    await holdAiCredit(env, user, Date.now() - AI.creditHoldMs - 1);
+    await holdAiCredit(env, user, Date.now() - AI.creditHoldMs - 1, { callsModel: false });
     const response = await postAccount({ cookie: await sessionCookieFor(user.id) }, 'covers', { title: 'Free to go', style: 'geometric' });
     expect(response.status).toBe(200);
+  });
+
+  it('with a model call: it counts for AI.modelCreditHoldMs, so the credit cannot pay for a second model call meanwhile, and is never taken', async () => {
+    expect(AI.modelCreditHoldMs).toBeGreaterThan(AI.creditHoldMs);
+    const user = await createUser('free');
+    await addTopup(user.id, 1);
+    const cookie = await sessionCookieFor(user.id);
+    // A request that reached the model longer ago than AI.creditHoldMs, and whose Worker stopped before its charge.
+    const takenAt = Date.now() - AI.creditHoldMs - 1;
+    await holdAiCredit(env, user, takenAt, { callsModel: true });
+    expect((await holdRows(user.id)).map((row) => row.expires_at)).toEqual([takenAt + AI.modelCreditHoldMs]);
+    const blocked = await postAccount({ cookie }, 'covers', { title: 'Still held', style: 'geometric' });
+    expect(blocked.status).toBe(503);
+    expect((await errorOf(blocked)).details?.reason).toBe('credits_held');
+    expect(mockAi.generateCalls).toBe(0);
+    expect((await usageOf(user.id)).topup_remaining).toBe(1);
+    // A hold of that kind taken longer ago than AI.modelCreditHoldMs no longer counts, and the daily cleanup deletes
+    // it; the live one stays.
+    const other = await createUser('free');
+    await addTopup(other.id, 1);
+    await holdAiCredit(env, other, Date.now() - AI.modelCreditHoldMs - 1, { callsModel: true });
+    expect((await postAccount({ cookie: await sessionCookieFor(other.id) }, 'covers', { title: 'After a day', style: 'geometric' })).status).toBe(200);
+    await runCleanup(env, Date.now());
+    expect(await holdRows(user.id)).toHaveLength(1);
+    expect(await holdRows(other.id)).toEqual([]);
+  });
+});
+
+describe('credits held by the account\'s other AI images are not missing credits (503 credits_held, not 402)', () => {
+  it('Free with 1 top-up and a live hold: 503 ai_busy credits_held with the usage; once the hold is given back, the same request makes the image', async () => {
+    const user = await createUser('free');
+    await addTopup(user.id, 1);
+    const cookie = await sessionCookieFor(user.id);
+    const other = await holdAiCredit(env, user, Date.now(), { callsModel: true });
+    const held = await postAccount({ cookie }, 'covers', { title: 'Second click', style: 'geometric' });
+    expect(held.status).toBe(503);
+    expect(held.headers.get('retry-after')).toBe('10');
+    const error = await errorOf(held);
+    expect(error.code).toBe('ai_busy');
+    expect(error.message).toContain('held by AI images that are still being made');
+    expect(error.message).not.toContain('top-up');
+    expect(error.details?.reason).toBe('credits_held');
+    expect((error.details?.usage as { topup_remaining: number }).topup_remaining).toBe(1);
+    expect(mockAi.generateCalls).toBe(0);
+    // That other image failed (refused, unclean, model down): its hold is given back.
+    await other.release();
+    expect((await postAccount({ cookie }, 'covers', { title: 'Second click again', style: 'geometric' })).status).toBe(200);
+    expect((await usageOf(user.id)).topup_remaining).toBe(0);
+  });
+
+  it('Starter with 1 image left and a live hold: 503 credits_held, not "the monthly allowance is used up"', async () => {
+    const user = await createUser('starter');
+    await setUsed(user, (await usageOf(user.id)).limit - 1);
+    const other = await holdAiCredit(env, user, Date.now(), { callsModel: true });
+    const held = await postAccount({ cookie: await sessionCookieFor(user.id) }, 'qr', { url: 'https://example.com/held', style: 'geometric' });
+    expect(held.status).toBe(503);
+    const error = await errorOf(held);
+    expect(error.details?.reason).toBe('credits_held');
+    expect(error.message).not.toContain('used up');
+    expect((error.details?.usage as { remaining: number }).remaining).toBe(1);
+    await other.release();
+  });
+
+  it('an account with no credit at all still gets the 402, with or without holds', async () => {
+    const user = await createUser('free');
+    const response = await postAccount({ cookie: await sessionCookieFor(user.id) }, 'covers', { title: 'Nothing', style: 'geometric' });
+    expect(response.status).toBe(402);
+    expect((await errorOf(response)).code).toBe('ai_credits_required');
+  });
+
+  it('two parallel covers on 1 top-up, the first one flagged: never a 402 while the credit is there, and the credit pays for one image in the end', async () => {
+    for (let round = 0; round < 3; round++) {
+      resetAi();
+      const user = await createUser('free');
+      await addTopup(user.id, 1);
+      const cookie = await sessionCookieFor(user.id);
+      mockAi.failNextGenerate.push('flagged');
+      const responses = await Promise.all([0, 1].map((i) => postAccount({ cookie }, 'covers', { title: `Click ${round} ${i}`, style: 'geometric' })));
+      const codes = (await Promise.all(responses.map(async (r) => (r.status === 200 ? '200' : `${r.status} ${(await errorOf(r)).details?.reason ?? ''}`)))).sort();
+      // The flagged one answers 422; the other made the image (200), or met the flagged one's hold (503 credits_held).
+      expect(codes.filter((code) => code.startsWith('422'))).toHaveLength(1);
+      expect(codes.filter((code) => code.startsWith('402'))).toEqual([]);
+      if (!codes.includes('200')) {
+        expect(codes).toContain('503 credits_held');
+        // Its retry after Retry-After makes the image.
+        expect((await postAccount({ cookie }, 'covers', { title: `Retry ${round}`, style: 'geometric' })).status).toBe(200);
+      }
+      expect((await usageOf(user.id)).topup_remaining).toBe(0);
+      expect(await holdRows(user.id)).toEqual([]);
+    }
+  });
+});
+
+describe('a client that goes away after the model call (Cloudflare cancels what is not in waitUntil)', () => {
+  /**
+   * POST or GET through the real Worker (SELF), aborted by the client while the output check of its
+   * cover runs, i.e. after the model's generation answered. The check is held until the abort; flags on
+   * globalThis are polled with timers, as no promise may cross the two request contexts.
+   */
+  async function abortAfterGeneration(url: string, init: RequestInit = {}): Promise<{ checksFinished: () => number }> {
+    const g = globalThis as unknown as { holdCheck: boolean; reached: boolean; released: boolean; finished: number };
+    g.holdCheck = true;
+    g.reached = false;
+    g.released = false;
+    g.finished = 0;
+    const original = MockOutputChecker.prototype.inspect;
+    vi.spyOn(MockOutputChecker.prototype, 'inspect').mockImplementation(async function (this: MockOutputChecker, image, signal) {
+      if (g.holdCheck) {
+        g.reached = true;
+        while (!g.released) await sleep(20);
+      }
+      const verdict = await original.call(this, image, signal);
+      g.finished++;
+      return verdict;
+    });
+    const controller = new AbortController();
+    const answered = SELF.fetch(url, { ...init, signal: controller.signal }).then(
+      () => 'answered',
+      () => 'aborted',
+    );
+    for (let i = 0; i < 300 && !g.reached; i++) await sleep(20);
+    expect(g.reached).toBe(true);
+    controller.abort();
+    expect(await answered).toBe('aborted');
+    await sleep(100);
+    g.holdCheck = false;
+    g.released = true;
+    return { checksFinished: () => g.finished };
+  }
+
+  const until = async (done: () => Promise<boolean>): Promise<void> => {
+    for (let i = 0; i < 150 && !(await done()); i++) await sleep(20);
+  };
+
+  for (const path of ['/api/ai/covers', '/api/ai/qr'] as const) {
+    it(`${path}, Free account with 1 top-up: the cancelled request still stores and charges its image; the credit pays for 1 model call, then 402`, async () => {
+      const user = await createUser('free');
+      await addTopup(user.id, 1);
+      const cookie = await sessionCookieFor(user.id);
+      const body = path === '/api/ai/covers' ? { title: 'Cancelled', style: 'geometric' } : { url: 'https://example.com/cancelled', style: 'geometric' };
+      const init = { method: 'POST', headers: { 'content-type': 'application/json', cookie, origin: ORIGIN }, body: JSON.stringify(body) };
+      const aborted = await abortAfterGeneration(`http://localhost${path}`, init);
+      await until(async () => (await holdRows(user.id)).length === 0);
+      expect(aborted.checksFinished()).toBe(1);
+      expect(mockAi.generateCalls).toBe(1);
+      expect((await usageOf(user.id)).topup_remaining).toBe(0);
+      expect(await holdRows(user.id)).toEqual([]);
+      const kind = path === '/api/ai/covers' ? 'cover' : 'qr';
+      expect((await first<{ n: number }>(env.DB, 'SELECT COUNT(*) AS n FROM ai_assets WHERE owner_id = ?1 AND kind = ?2 AND charged_to IS NOT NULL', user.id, kind))!.n).toBe(1);
+      // The credit is spent: the next request answers 402 before any model call.
+      const next = await SELF.fetch(`http://localhost${path}`, init);
+      expect(next.status).toBe(402);
+      expect((await errorOf(next)).code).toBe('ai_credits_required');
+      expect(mockAi.generateCalls).toBe(1);
+    });
+  }
+
+  it('a signed cover whose first view is cancelled after the generation: stored and charged once; the next view is served it at once, with no model call', async () => {
+    const account = await tool2Account('pro');
+    const site = await createSite(account.user.id);
+    const preset = await makePreset(account, { name: 'Signed', style: 'geometric', palette: ['#0f766e'] });
+    const url = await buildAiCoverUrl({ baseUrl: 'http://localhost', siteId: site.id, preset: preset.id as string, title: `Crawler gave up ${crypto.randomUUID()}`, secret: await siteSecret(site) });
+    await abortAfterGeneration(url);
+    await until(async () => (await usageOf(account.user.id)).used === 1);
+    expect(await all(env.DB, "SELECT bucket FROM tool_usage WHERE bucket LIKE 'ai-making:%'")).toEqual([]);
+    expect(await holdRows(account.user.id)).toEqual([]);
+    const started = Date.now();
+    const second = await SELF.fetch(url);
+    expect(second.status).toBe(200);
+    expect(second.headers.get('x-ltc-credits-used')).toBe('0');
+    expect(Date.now() - started).toBeLessThan(5000);
+    expect(mockAi.generateCalls).toBe(1);
+    expect((await usageOf(account.user.id)).used).toBe(1);
   });
 });
 
@@ -240,7 +445,7 @@ describe('signed cover URLs: first views at once', () => {
     expect(mockAi.generateCalls).toBe(0);
   });
 
-  it('views that wait for a request whose image was refused answer 503 ai_busy with Retry-After, without a model call', async () => {
+  it('views that wait for a request whose image was refused answer that refusal from memory, without a model call', async () => {
     const { account, path } = await signedSetup('pro');
     const gated = gatedDb(env.DB, isHoldBatch);
     const firstView = call(path, {}, { ...account.bindings, DB: gated.db });
@@ -248,24 +453,60 @@ describe('signed cover URLs: first views at once', () => {
     mockAi.failNextGenerate.push('flagged');
     const waiting = Promise.all(Array.from({ length: 3 }, () => call(path, {}, account.bindings)));
     setTimeout(gated.release, 600);
-    const [first, ...others] = [await firstView, ...(await waiting)];
-    expect(first!.status).toBe(422);
-    for (const response of others) {
-      expect(response.status).toBe(503);
-      expect(response.headers.get('retry-after')).toMatch(/^\d+$/);
-      const error = await errorOf(response);
-      expect(error.code).toBe('ai_busy');
-      expect(error.details).toEqual({ reason: 'cover_in_progress' });
-    }
+    const responses = [await firstView, ...(await waiting)];
+    expect(statuses(responses)).toEqual([422, 422, 422, 422]);
+    for (const response of responses) expect((await errorOf(response)).code).toBe('content_flagged');
     expect(mockAi.generateCalls).toBe(1);
     // A later view answers the refusal from memory, still without a model call.
     expect((await call(path, {}, account.bindings)).status).toBe(422);
     expect(mockAi.generateCalls).toBe(1);
+    expect(await all(env.DB, "SELECT bucket FROM tool_usage WHERE bucket LIKE 'ai-making:%'")).toEqual([]);
   });
+
+  it('views that wait for a request whose model was unavailable: one of them makes the cover, one more model call in all, and every one of them gets it', async () => {
+    const { account, path } = await signedSetup('pro');
+    mockAi.failNextGenerate.push('error');
+    const responses = await Promise.all(Array.from({ length: 4 }, () => call(path, {}, account.bindings)));
+    expect(statuses(responses)).toEqual([...ok(3), 502]);
+    expect((await errorOf(responses.find((r) => r.status === 502)!)).code).toBe('ai_unavailable');
+    expect(mockAi.generateCalls).toBe(2);
+    expect((await usageOf(account.user.id)).used).toBe(1);
+    expect(responses.map((r) => Number(r.headers.get('x-ltc-credits-used') ?? 0)).reduce((a, b) => a + b, 0)).toBe(1);
+    expect(await coverRows(account.user.id)).toBe(1);
+    expect(await all(env.DB, "SELECT bucket FROM tool_usage WHERE bucket LIKE 'ai-making:%'")).toEqual([]);
+    expect(await holdRows(account.user.id)).toEqual([]);
+  });
+
+  it(`views wait as long as the first one may run (CLAIM_WAIT_MS, ${CLAIM_WAIT_MS / 1000} s): a first view slower than 20 s is waited for, with one generation`, async () => {
+    expect(CLAIM_WAIT_MS).toBe((1 + AI.outputCheck.retries) * 2 * AI.timeoutMs + 10_000);
+    const { account, path } = await signedSetup('pro');
+    // The first view claims the cover id, then stops for 21 s before its credit hold.
+    const gated = gatedDb(env.DB, isHoldBatch);
+    const firstView = call(path, {}, { ...account.bindings, DB: gated.db });
+    await gated.reached;
+    const waiting = Promise.all(Array.from({ length: 3 }, () => call(path, {}, account.bindings)));
+    setTimeout(gated.release, 21_000);
+    const responses = [await firstView, ...(await waiting)];
+    expect(statuses(responses)).toEqual(ok(4));
+    expect(mockAi.generateCalls).toBe(1);
+    expect((await usageOf(account.user.id)).used).toBe(1);
+  }, 60_000);
 });
 
 describe('bulk covers', () => {
-  it('a job of 10 on 1 credit, its items delivered to 5 consumers at once: one generation, one cover, the job paused', async () => {
+  /** Delivers `deliveries`, then every message the consumer asked to retry, until none is left. */
+  async function consumeAll(account: Awaited<ReturnType<typeof tool2Account>>, deliveries: { body: Json; attempts?: number }[]): Promise<number> {
+    let rounds = 0;
+    let pending = deliveries;
+    while (pending.length > 0 && rounds < 10) {
+      rounds++;
+      const results = await Promise.all(pending.map((delivery) => consume(account, [delivery as never])));
+      pending = results.flatMap((result) => result.retried);
+    }
+    return rounds;
+  }
+
+  it('a job of 10 on 1 credit, its items delivered to 5 consumers at once: one generation, one cover, the job paused once the credit is spent', async () => {
     const account = await tool2Account('free');
     await addTopup(account.user.id, 1);
     const preset = await makePreset(account);
@@ -273,7 +514,8 @@ describe('bulk covers', () => {
     expect(created.status).toBe(202);
     const jobId = ((await created.json()) as Json).id as string;
     const sent = account.queue.sent.splice(0).map((message) => ({ body: message.body }));
-    await Promise.all(sent.slice(0, 5).map((delivery) => consume(account, [delivery])));
+    // Items that met the credit's hold wait (503 credits_held) and come back; then they find it spent (402).
+    await consumeAll(account, sent.slice(0, 5));
     expect(mockAi.generateCalls).toBe(1);
     expect((await usageOf(account.user.id)).topup_remaining).toBe(0);
     const job = (await (await dash(account, 'GET', `/api/ai/batches/${jobId}`)).json()) as Json;
@@ -283,7 +525,49 @@ describe('bulk covers', () => {
     expect(await holdRows(account.user.id)).toEqual([]);
   });
 
-  it('an item whose cover id another delivery is making is retried later, not failed, and makes nothing', async () => {
+  it('an item that meets another request\'s hold waits without using an attempt, and is made once that request gives the credit back', async () => {
+    const account = await tool2Account('free');
+    await addTopup(account.user.id, 1);
+    const preset = await makePreset(account);
+    const created = await dash(account, 'POST', '/api/ai/batches', { preset_id: preset.id, source: { items: items(1) } });
+    const jobId = ((await created.json()) as Json).id as string;
+    // A cover of the same account is being made right now: it holds the only credit.
+    const other = await holdAiCredit(env, account.user, Date.now(), { callsModel: true });
+    const { result, retried } = await consume(account);
+    expect(mockAi.generateCalls).toBe(0);
+    expect(result.retryMessages).toHaveLength(1);
+    expect(await first(env.DB, 'SELECT status, attempts, error_code FROM ai_batch_items WHERE batch_id = ?1 AND idx = 0', jobId)).toEqual({ status: 'queued', attempts: 0, error_code: 'ai_busy' });
+    const waiting = (await (await dash(account, 'GET', `/api/ai/batches/${jobId}`)).json()) as Json;
+    expect(waiting.status).not.toBe('paused_no_credits');
+    // That cover fails (refused, unclean, model down): its hold is given back, and the item is made with the credit.
+    await other.release();
+    await consume(account, retried);
+    expect(mockAi.generateCalls).toBe(1);
+    const job = (await (await dash(account, 'GET', `/api/ai/batches/${jobId}`)).json()) as Json;
+    expect(job.status).toBe('done');
+    expect((await usageOf(account.user.id)).topup_remaining).toBe(0);
+  });
+
+  it('a job of 2 on 1 credit, both items at once, the first generation flagged: one fails, the other is made, the job is partial', async () => {
+    for (let round = 0; round < 3; round++) {
+      resetAi();
+      const account = await tool2Account('free');
+      await addTopup(account.user.id, 1);
+      const preset = await makePreset(account);
+      const created = await dash(account, 'POST', '/api/ai/batches', { preset_id: preset.id, source: { items: items(2) } });
+      const jobId = ((await created.json()) as Json).id as string;
+      const sent = account.queue.sent.splice(0).map((message) => ({ body: message.body }));
+      mockAi.failNextGenerate.push('flagged');
+      await consumeAll(account, sent);
+      const job = (await (await dash(account, 'GET', `/api/ai/batches/${jobId}`)).json()) as Json;
+      expect(job.status).toBe('partial');
+      expect((job.items as Json[]).map((item) => item.status).sort()).toEqual(['done', 'failed']);
+      expect(mockAi.generateCalls).toBe(2);
+      expect((await usageOf(account.user.id)).topup_remaining).toBe(0);
+    }
+  });
+
+  it('an item whose cover id another delivery holds waits for it, and makes the cover itself, once, when that delivery stops without one', async () => {
     const account = await tool2Account('starter');
     const preset = await makePreset(account);
     const created = await dash(account, 'POST', '/api/ai/batches', { preset_id: preset.id, source: { items: items(1) } });
@@ -291,16 +575,17 @@ describe('bulk covers', () => {
     // Another delivery of this item holds the claim on its cover id, and stops without a cover.
     const claim = `ai-making:${await batchCoverId(env, jobId, 0)}`;
     await run(env.DB, 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, 1, ?2)', claim, Date.now() + AI.creditHoldMs);
-    setTimeout(() => void run(env.DB, 'DELETE FROM tool_usage WHERE bucket = ?1', claim), 600);
-    const { result, retried } = await consume(account);
-    expect(mockAi.generateCalls).toBe(0);
-    expect(result.retryMessages).toHaveLength(1);
-    expect(retried).toHaveLength(1);
-    // Back in the queue without using up one of its attempts, as for the daily budget.
-    expect(await first(env.DB, 'SELECT status, attempts, error_code FROM ai_batch_items WHERE batch_id = ?1 AND idx = 0', jobId)).toEqual({ status: 'queued', attempts: 0, error_code: 'ai_busy' });
-    // The next delivery makes it, charged once.
-    await consume(account, retried);
+    let generatedWhileClaimed = -1;
+    setTimeout(() => {
+      generatedWhileClaimed = mockAi.generateCalls;
+      void run(env.DB, 'DELETE FROM tool_usage WHERE bucket = ?1', claim);
+    }, 600);
+    const { result } = await consume(account);
+    // Nothing was made while the other delivery held the claim; then this one made it, charged once.
+    expect(generatedWhileClaimed).toBe(0);
     expect(mockAi.generateCalls).toBe(1);
+    expect(result.retryMessages).toHaveLength(0);
+    expect(await first(env.DB, 'SELECT status FROM ai_batch_items WHERE batch_id = ?1 AND idx = 0', jobId)).toEqual({ status: 'done' });
     expect((await usageOf(account.user.id)).used).toBe(1);
   });
 });
@@ -312,7 +597,8 @@ describe('the hold and the charge are one decision', () => {
     await setUsed(user, limit - 2);
     const cookie = await sessionCookieFor(user.id);
     const responses = await Promise.all(Array.from({ length: 6 }, (_, i) => postAccount({ cookie }, 'covers', { title: `Two ${i}`, style: 'geometric' })));
-    expect(statuses(responses)).toEqual([...ok(2), ...refused(4)]);
+    expect(responses.filter((r) => r.status === 200)).toHaveLength(2);
+    await expectRefusedOrHeld(responses.filter((r) => r.status !== 200), 'quota_exceeded');
     expect(mockAi.generateCalls).toBe(2);
     expect((await usageOf(user.id)).used).toBe(limit);
   });

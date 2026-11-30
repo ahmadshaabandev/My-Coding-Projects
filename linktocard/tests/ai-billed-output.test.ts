@@ -15,7 +15,7 @@ import { aiHoldRange } from '../src/ai/service';
 import { AI, AI_MODELS, DAY_MS } from '../src/config';
 import { all, first, run } from '../src/db/client';
 import type { Env } from '../src/types';
-import { COVER_PREVIEW, PREVIEW_BODY, addTopup, mockOutbound, postAccount, postTool, resetAi, type Outbound } from './ai-helpers';
+import { COVER_PREVIEW, PREVIEW_BODY, QR_PREVIEW, addTopup, mockOutbound, postAccount, postTool, resetAi, type Outbound } from './ai-helpers';
 import { call, createUser, errorOf, sessionCookieFor, usageOf } from './app-helpers';
 
 let outbound: Outbound;
@@ -144,6 +144,34 @@ describe('the output check after a good generation', () => {
     }
     expect((await postTool(COVER_PREVIEW, PREVIEW_BODY, { ip, bindings })).status).toBe(429);
     expect(mockAi.generateCalls).toBe(AI.freePreviewsPerIpPerDay);
+  });
+
+  it('a free preview that failed after the model ran says that it still counts, and does not say "try again"; the same page then answers 429', async () => {
+    const bindings = { ...env, RATE_LIMITS_DISABLED: undefined } as Env;
+    const ip = '203.0.113.80';
+    const page = 'https://example.com/counted-page';
+    for (const [answer, status] of [['error', 502], ['timeout', 504]] as const) {
+      mockAi.nextCheckAnswers.push(answer);
+      const failed = await postTool(COVER_PREVIEW, { ...PREVIEW_BODY, url: `${page}/${answer}` }, { ip, bindings });
+      expect(failed.status).toBe(status);
+      const error = await errorOf(failed);
+      expect(error.message).toContain("This still counts as today's free preview for this page, because the image model ran. Nothing was charged.");
+      expect(error.message).not.toMatch(/try again/i);
+      const again = await postTool(COVER_PREVIEW, { ...PREVIEW_BODY, url: `${page}/${answer}` }, { ip, bindings });
+      expect(again.status).toBe(429);
+      expect((await errorOf(again)).message).toContain("You have used today's free preview for this page.");
+    }
+    // Without a page (title only), it counts against the previews of the day.
+    mockAi.nextCheckAnswers.push('error');
+    const noPage = await postTool(COVER_PREVIEW, PREVIEW_BODY, { ip: '203.0.113.81', bindings });
+    expect((await errorOf(noPage)).message).toContain("This still counts as one of today's free previews, because the image model ran.");
+    // An unclean image of a QR preview: the link's preview of the day.
+    mockAi.nextCheckAnswers.push({ nudity: true }, { nudity: true });
+    const qr = await postTool(QR_PREVIEW, { url: 'https://example.com/qr-counted', style: 'geometric', turnstile_token: 'test-token' }, { ip: '203.0.113.82', bindings });
+    expect(qr.status).toBe(422);
+    const qrError = await errorOf(qr);
+    expect(qrError.code).toBe('unclean_output');
+    expect(qrError.message).toBe("The generated image did not pass our image check twice. This still counts as today's free preview for this link, because the image model ran. Nothing was charged.");
   });
 
   it('a model that refused (3030) costs nothing, and the free preview is given back as before', async () => {

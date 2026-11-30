@@ -30,6 +30,7 @@ import {
   reportRequest,
   request,
   showFreePreviewsOff,
+  showFreePreviewsOn,
   showProblem,
   signInHref,
   switchedOff,
@@ -137,6 +138,8 @@ async function start(main) {
   if (!freePreviews) {
     showFreePreviewsOff(main);
     submit.textContent = account ? `Make the PNG and SVG (${credits(ai.credits_per_image)})` : 'Sign in to make the QR code';
+  } else {
+    showFreePreviewsOn(main);
   }
   let preview = null;
 

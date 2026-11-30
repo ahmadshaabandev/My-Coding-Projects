@@ -448,7 +448,10 @@ describe('uploads', () => {
     const cover = await postAccount({ cookie: user.cookie }, 'covers', { title: 'With a logo', style: 'geometric', logo_id: json.id });
     expect(cover.status).toBe(200);
     // Uploads are private; another account cannot use the logo.
-    expect((await call(`/i/ai/${json.id}.png`)).status).toBe(404);
+    const hidden = await call(`/i/ai/${json.id}.png`);
+    expect(hidden.status).toBe(404);
+    // The 404 of an AI image names no free preview: production makes none.
+    expect((await errorOf(hidden)).message).toBe('Image not found. It was deleted, or it has expired.');
     const other = await account('starter');
     expect((await postAccount({ cookie: other.cookie }, 'covers', { title: 'x', style: 'geometric', logo_id: json.id })).status).toBe(404);
   });

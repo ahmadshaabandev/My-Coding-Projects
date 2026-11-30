@@ -12,14 +12,17 @@
  *             and charged 1 credit when it is stored
  *   pause     an item that finds no credit (402 quota_exceeded / ai_credits_required) goes back to
  *             queued uncharged and the job becomes 'paused_no_credits'; messages of a paused job are
- *             acked without work. resumeAiBatch queues every unfinished item again
+ *             acked without work. resumeAiBatch queues every unfinished item again. An item whose
+ *             credits are only held by the account's other AI images being made (503 ai_busy, reason
+ *             credits_held: they may still fail and give them back) does not pause the job: it waits
  *   retry     only our side or the model failing (ai_unavailable, ai_timeout, internal errors) is
  *             retried, by the queue settings of bulk documents (BATCH: maxRowAttempts, the growing
  *             delay, never on a message's last delivery); the daily budget or the account's daily cap
- *             (ai_busy, rate_limited) waits for its Retry-After without using up an attempt, and so does
- *             an item whose cover another delivery is still making (ai_busy, reason cover_in_progress:
- *             makePresetCover never makes one cover id twice at once). A refused
- *             or unclean image fails the item at once. A failed item is never charged
+ *             (ai_busy, rate_limited) waits for its Retry-After without using up an attempt, and so do
+ *             an item whose credits are held (above) and an item whose cover another delivery is
+ *             still making (ai_busy, reason cover_in_progress: makePresetCover never makes one cover
+ *             id twice at once). A refused or unclean image fails the item at once. A failed item is
+ *             never charged
  *   finish    done | partial | failed once no item is queued or running; the owner gets one email
  *   download  the finished covers as one ZIP (src/lib/zip.ts), read from R2 one at a time
  *
@@ -693,7 +696,8 @@ type AiCause = 'quota' | 'busy' | 'provider' | 'stop' | 'document';
 const CAUSE_BY_CODE: Partial<Record<ErrorCode, AiCause>> = {
   quota_exceeded: 'quota',
   ai_credits_required: 'quota',
-  // The daily neuron budget, and the account's daily cap of AI images: both reset at 00:00 UTC.
+  // The daily neuron budget, and the account's daily cap of AI images: both reset at 00:00 UTC. Also the
+  // credits held by the account's other AI images (credits_held) and a cover being made (cover_in_progress).
   ai_busy: 'busy',
   rate_limited: 'busy',
   ai_unavailable: 'provider',
@@ -803,7 +807,8 @@ async function itemFailed(ctx: AiBatchContext, key: ItemKey, item: AiBatchItemRo
     return { kind: 'ack' };
   }
   if (cause === 'busy' && !isLastDelivery(ctx.messageAttempts, settings)) {
-    // A limit that resets at 00:00 UTC: wait it out without using up one of the item's attempts.
+    // A limit that resets at 00:00 UTC, credits held by images being made, or a cover being made:
+    // wait it out without using up one of the item's attempts.
     if (await releaseItem(env.DB, key, error, true, ctx.now())) return { kind: 'retry', delaySeconds: clampDelay(Math.max(settings.retryDelaySeconds, retryAfterSeconds ?? 0)) };
   }
   if (cause === 'provider') {

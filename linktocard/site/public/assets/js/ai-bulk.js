@@ -26,6 +26,7 @@ import {
   problemOf,
   request,
   showFreePreviewsOff,
+  showFreePreviewsOn,
   showProblem,
   signInHref,
   switchedOff,
@@ -42,6 +43,19 @@ export const BATCH_ENDED = ['done', 'partial', 'failed', 'cancelled'];
 export function batchCounts(batch) {
   const counts = batch?.counts && typeof batch.counts === 'object' ? batch.counts : (batch ?? {});
   return { total: Number(batch?.total) || 0, done: Number(counts.done) || 0, failed: Number(counts.failed) || 0 };
+}
+
+/**
+ * What "Make the covers" says to a visitor who is signed out. The preview is named only where this
+ * deployment makes one (freePreviewsOn): without it, "Preview the first title" is hidden, and so must
+ * be any word of it.
+ */
+export function signInProblem(freePreviews, href) {
+  return {
+    title: 'Making the covers needs an account.',
+    message: freePreviews ? 'Sign in with your email address; the preview needs none.' : 'Sign in with your email address.',
+    action: { text: 'Sign in', href },
+  };
 }
 
 /** Whether a batch waits for credits (status paused_no_credits). */
@@ -112,6 +126,8 @@ async function start(main) {
     showFreePreviewsOff(main);
     tryButton.hidden = true;
     tryButton.disabled = true;
+  } else {
+    showFreePreviewsOn(main);
   }
   let presets = [];
   let logo = null; // { file, id }
@@ -300,7 +316,7 @@ async function start(main) {
   form.addEventListener('submit', async () => {
     errorBox.hidden = true;
     if (!me) {
-      showProblem(errorBox, { title: 'Making the covers needs an account.', message: 'Sign in with your email address; the preview needs none.', action: { text: 'Sign in', href: signInHref(PAGE) } });
+      showProblem(errorBox, signInProblem(freePreviews, signInHref(PAGE)));
       return;
     }
     const rssUrl = form.elements.rss_url.value.trim();

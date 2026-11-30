@@ -22,9 +22,15 @@
  *     cover, stores it for good and charges it (src/ai/service.ts makePresetCover); every later
  *     request is served from R2 and costs nothing (x-ltc-credits-used: 0)
  *   - views that come while the cover is being made (crawlers often fetch an og:image several times
- *     at once) call no model: they wait for that request and are served its cover without a charge;
- *     when it failed, or is still at work after CLAIM_WAIT_MS (20 seconds), they answer 402 if the
- *     account cannot pay, else 503 ai_busy with Retry-After, and a later view tries again
+ *     at once) call no model while that request works: they wait for it, as long as it may run
+ *     (CLAIM_WAIT_MS of src/ai/service.ts, from AI: 130 seconds now), and get its cover at no charge.
+ *     When it ended without a cover, one of them makes the cover (it claims the id first, so still
+ *     one model call at a time) and the others wait for that one; a refusal is answered from memory
+ *     (below) without a model call. A view still waiting after that answers 402 if the account cannot
+ *     pay, else 503 ai_busy with Retry-After, and a later view tries again
+ *   - the paid work runs in waitUntil: a crawler that gives up before the cover is made does not stop
+ *     it (Cloudflare allows it about 30 seconds more), so the cover is stored and charged, and the next
+ *     view is served it
  *   - the charge record (src/lib/quota.ts chargeRecordBucket) is keyed WITHOUT the mark and written
  *     in the transaction that takes the credit; when the mark changes (Free to a paid plan, or back),
  *     the cover is made again in the new mark without a new charge for AI.signedCover.chargeMemoryDays
@@ -51,7 +57,7 @@ import { SIG_PARAM, canonicalString, deriveSiteSecret, signCanonical } from '../
 import type { Env, SiteRow } from '../types';
 import type { CoverMark } from './compose';
 import { coverSettings, getPreset, isPresetId } from './presets';
-import { assertCanPay, chargedInLedger, makePresetCover, planMark, storedPresetCover, textField } from './service';
+import { answerRememberedRefusal, assertCanPay, chargedInLedger, makePresetCover, planMark, storedPresetCover, textField } from './service';
 import { assetHeaders, liveAsset, type AiAssetRow } from './storage';
 
 export const COVER_PARAMS = ['preset', 'title', 'description'] as const;
@@ -225,10 +231,7 @@ export async function serveSignedCover(env: Env, background: Background, request
   if (!preset) throw new ApiError('not_found', 'Preset not found. Check the preset id in the URL.', { details: { field: 'preset' } });
   // A signed URL whose generation was refused answers from memory: an <img> that keeps loading must not keep calling the model.
   const refusalBucket = `ai-signed-refused:${keys.id}:${preset.updated_at}`;
-  const refused = await first<{ count: number }>(env.DB, 'SELECT count FROM tool_usage WHERE bucket = ?1 AND expires_at > ?2', refusalBucket, now);
-  if (refused) {
-    throw new ApiError(refused.count === 2 ? 'content_flagged' : 'unclean_output', `This cover could not be made with this preset and text, and was refused less than ${AI.signedCover.refusalMemoryHours} hours ago. Change the preset or the text to try again. Nothing was charged.`);
-  }
+  await answerRememberedRefusal(env.DB, refusalBucket, now);
   // A burst of new covers per account; served covers above never count.
   await enforceRateLimit(env, 'RL_KEY', `ai:${owner.id}`);
   const made = await makePresetCover(
@@ -242,15 +245,10 @@ export async function serveSignedCover(env: Env, background: Background, request
       // charge_key: deleting the cover deletes its charge record too (src/ai/storage.ts deleteAsset).
       meta: { signed: true, site_id: site.id, charge_key: keys.chargeKey },
       ...(paidBefore ? { paidBefore } : { chargeRecord }),
+      // A refusal is remembered under the claim (src/ai/service.ts), so views waiting for this one answer it too.
+      refusalBucket,
     },
     now,
-  ).catch(async (error: unknown) => {
-    if (error instanceof ApiError && (error.code === 'content_flagged' || error.code === 'unclean_output')) {
-      await env.DB.prepare('INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3) ON CONFLICT (bucket) DO UPDATE SET count = ?2, expires_at = ?3')
-        .bind(refusalBucket, error.code === 'content_flagged' ? 2 : 1, now + AI.signedCover.refusalMemoryHours * 3_600_000)
-        .run();
-    }
-    throw error;
-  });
+  );
   return serve(env, request, made.row, made.stored ? 'hit' : 'miss', made.creditsTaken, now);
 }

@@ -1116,8 +1116,14 @@ storage.
 - AI images (where switched on): `AI.creditsPerImage` (1) per cover, newsletter header, QR code, new
   background for the same text, finished batch cover and first view of a signed cover URL. On the Free
   plan only top-up images pay for them (`AI.freePlanAllowance` `false`). The credit is held before the
-  first model call and taken with the hold in one batch, so parallel requests never make more images
-  than the account can pay for; an image that is refused, fails or does not pass the checks is never charged.
+  first model call and taken with the hold in one batch, so parallel requests never reach the model more
+  often than the account can pay for (a request whose credits are only held by the others answers 503
+  `ai_busy`, `credits_held`, not 402). The paid work runs in `waitUntil`, so a client that goes away after
+  the model call still has its image stored and charged. A hold whose request called the model ends only
+  through the charge or the request's own release; if its Worker stopped before either (killed, or still at
+  work 30 s after the client went away), the credit stays held, not taken, for `AI.modelCreditHoldMs` (a
+  day), so it cannot pay for another model call meanwhile. An image that is refused, fails or does not pass
+  the checks is never charged.
 
 The numbers live in two files, `src/billing/plans.ts` and `src/config.ts`. The pricing
 page, the docs limits page and the Paddle catalog instructions are generated from or
@@ -1275,6 +1281,60 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-11-30: Deploy 3 review fixes, round 2: paid AI work survives a client that goes away, held credits are not
+  missing credits, signed-cover views wait as long as the cover may take, the guard holds deploy 3's site (prepared,
+  not deployed).** A review of the first round (7dcee34) confirmed more findings; each is fixed here, or, for legal
+  wording, left as a draft. Nothing is deployed, nothing is migrated, and no legal page changed.
+  - **HOLD-1, a cancelled request paid nothing** (blocking). Cloudflare cancels every task of a request whose client
+    disconnects unless it is in `waitUntil`, so a paid AI request cut off after its model call never reached its
+    charge or its `finally`: its hold stopped counting after 5 minutes and the credit paid for nothing, again and
+    again. Now `createCover`, `createQr` and `makePresetCover` (`src/ai/service.ts`) run their work in `waitUntil`
+    (`untilSettled`, as PDFs do), so the image is stored and charged and the hold and the claim are released. A hold
+    whose request calls the model lasts `AI.modelCreditHoldMs` (a day, `src/config.ts`) instead of 5 minutes: if its
+    Worker stops before the charge (killed, or still at work 30 s after the client left), the credit stays held, not
+    taken, so it cannot pay for another model call meanwhile; the daily cleanup deletes it after that. A hold of a
+    request without a model call (a reused background) keeps `AI.creditHoldMs`. `tests/ai-credit-hold.test.ts` aborts
+    `POST /api/ai/covers`, `POST /api/ai/qr` and a signed cover's first view after the generation: one model call per
+    credit, then 402.
+  - **HOLD-2:** a signed cover's first view cut short no longer blocks the URL for 5 minutes: its work finishes, and
+    the next view is served the stored cover with no model call.
+  - **REG-1, SITE-R3, HOLD-3, held credits.** When the hold is refused but the usage read in the same batch shows the
+    account can pay, the credits are only held by its other AI images being made (which may still fail and give
+    them back): `holdAiCredit` answers 503 `ai_busy` with `details.reason` `credits_held`, the usage and
+    `Retry-After: 10`, not the 402 that says the allowance is used up or to buy a top-up. The bulk consumer waits it
+    out like the daily budget, without using an attempt, so a job no longer pauses with "no credits left" while it can
+    pay. The pages show it in their own words (`BUSY_REASONS` in `ai-tools.js`); `/docs/ai-images` and `openapi.yaml`
+    list it.
+  - **REG-2, SITE-R5, signed-cover views at once.** Views waiting for the request that makes a signed cover wait as
+    long as it may run (`CLAIM_WAIT_MS`, derived from `AI`: 2 attempts x 2 model calls x 30 s + 10 s = 130 s, polling
+    from 250 ms up to 2 s), not 20 s. When that request ends without a cover, one waiting view makes it (it claims the
+    id first, so still one model call at a time per cover) and the others wait for that one; a refusal is remembered
+    under the claim and answered from memory, with no new model call. The 503 that is left says "Another request is
+    making this cover, or has just failed to." (`/docs/ai-images`, `openapi.yaml`, the header of
+    `src/ai/signed-cover.ts`).
+  - **SITE-R1:** signed out on production's bulk covers page, "Make the covers" no longer says "the preview needs
+    none" (`signInProblem` in `ai-bulk.js`). **SITE-R2:** the cover page opened from a check, without free previews,
+    asks for the title instead of "Leave the title empty", and its error names no free preview (`checkNote`,
+    `coverTitleProblem` in `ai-cover.js`). **SITE-R6:** a build without free previews prints the check box and
+    "Preview the first title" hidden and the submit button in the paid words ("Make the full cover", "Make the QR
+    code"); `showFreePreviewsOn` brings them back if the deployment makes previews after all. Its FAQs and
+    `/docs/ai-images` say how long a background drawn for the account is kept, not a preview. **SITE-R7:** a missing
+    AI image answers "Image not found. It was deleted, or it has expired." **SITE-R4:** a free preview that failed
+    after the model ran (it stays counted) says so instead of "try again"; the per-page 429 says "You have used
+    today's free preview for this page."
+  - **OPS-1, the guard holds deploy 3's site too.** `AI_ENABLED = "false"` on the branch passed the guard and
+    `check:golive`, yet `deploy:production` still built `ai` with `SITE_AI_INDEX=on`: the AI pages, indexed, and the
+    AI legal text, before the owner's confirmation and the migration. `deploy3Problems` (`scripts/deploy3-guard.ts`)
+    now also reads `package.json`: while `deploy:production` builds `ai`, it refuses unless `DEPLOY3_MIGRATION` is
+    set, whatever `AI_ENABLED` says, and says that the switch alone does not make it deploy 2. The soft off of
+    GO-LIVE.md section 12 step 10 runs with `DEPLOY3_MIGRATION=0009_ai.sql` while the guard is still there.
+  - **OPS-2:** GO-LIVE.md sections 4, 6 and 9b and GO-LIVE-PAID.md no longer tell anyone to apply every pending
+    migration before another deploy: a migration is applied before the deploy whose code needs it, and until deploy 3
+    the only pending one, `0009_ai.sql`, waits for deploy 3. The first round's changelog entry below said they no
+    longer did; it is corrected.
+  - No new legal wording: a credit hold is part of counting usage against the plan, which the privacy policy already
+    names, and the other changes are of the site, the docs and the runbooks.
+
 - **2026-11-30: Deploy 3 review fixes: credit held before AI calls, billed outputs counted, free-preview wording
   follows Turnstile, golive guard, runbook (prepared, not deployed).** A review of deploy 3's commit in three lenses
   (money, legal, deploy) confirmed 15 findings; each is fixed here, or, for legal wording, left as a draft for Ahmad.
@@ -1287,7 +1347,7 @@ it if it is wrong.
     included, fits in what a charge could take now (the allowance left when it pays, plus usable top-ups). The charge
     deletes the hold in the batch that takes the credit, under the take's own condition; every other ending releases
     it, and a hold left by a stopped Worker stops counting after `AI.creditHoldMs` (5 minutes) and goes with the daily
-    cleanup. A refused hold answers the same 402 as before (`quota_exceeded`, or `ai_credits_required` where only
+    cleanup. (Round 2 below: the work now runs in `waitUntil`, and a hold whose request called the model lasts a day.) A refused hold answers the same 402 as before (`quota_exceeded`, or `ai_credits_required` where only
     top-ups pay). `assertCanPay` stays only where no model is called (`HEAD` of a signed cover, starting or resuming a
     batch). A cover with a fixed id (signed cover URLs, bulk items) is also claimed before anything is made
     (`claimCover`, `ai-making:{id}`): other requests for it call no model, wait for the holder's cover and get it at
@@ -1325,8 +1385,8 @@ it if it is wrong.
     so it refuses while `AI_ENABLED` is `"true"` in production unless the shell sets `DEPLOY3_OWNER_CONFIRMED` and
     `DEPLOY3_MIGRATION`, and prints what to do instead. GO-LIVE.md section 12 ("Another production deploy before
     deploy 3"), GO-LIVE-PAID.md, GO-LIVE-WHOP.md and section 11c say that any other production deploy before deploy 3
-    is built from deploy 2's state, a git worktree at `6779ffa` plus the one change, or is a rollback; sections 4 and
-    9b no longer tell anyone to apply pending migrations before another deploy.
+    is built from deploy 2's state, a git worktree at `6779ffa` plus the one change, or is a rollback. (Sections 4, 6
+    and 9b still told readers to apply pending migrations before another deploy; round 2 below corrects them.)
   - **DS-2, the way back.** Once production holds any AI image, batch or report, the way back is the soft off
     (`AI_ENABLED` `"false"`, keeping `ai` and the AI legal text and the read-only dashboard tab); the rollback to
     deploy 2 is only for a broken Worker, followed at once by the soft off, and its three consequences are written out
@@ -2150,7 +2210,8 @@ This project's own licence is not set. Until Ahmad adds one, all rights are rese
   first, then `integrations/*`, and let the three `tests/node/*-connector-sync.test.ts` say what drifted.
 - Database changes are numbered files in `src/db/migrations/`. Apply new ones with
   `npx wrangler d1 migrations apply DB --env <env> --remote` before deploying the code that
-  needs them.
+  needs them, and not for another deploy: it applies every pending file at once. Production's
+  `0009_ai.sql` is applied at deploy 3 only (GO-LIVE.md section 12).
 
 ## Layout
 

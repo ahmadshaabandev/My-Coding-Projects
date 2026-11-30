@@ -227,6 +227,16 @@ const ERRORS = {
   unauthorized: ['You are signed out.', 'Sign in again, then try again.'],
 };
 
+/**
+ * details.reason of a 503 ai_busy that is not the daily limit (src/ai/service.ts): [title, fallback message].
+ * credits_held: the account can pay, but its credits are held by its other AI images being made right now.
+ * cover_in_progress: another request is making the same signed cover.
+ */
+export const BUSY_REASONS = {
+  credits_held: ['Your credits are held by AI images being made right now.', 'Nothing was charged. Try again when they are finished.'],
+  cover_in_progress: ['This cover is being made by another request.', 'Nothing was charged. Try again in a few seconds.'],
+};
+
 /** details.reason of the 503 not_configured a free preview answers while the deployment has no Turnstile (src/ai/limits.ts). */
 export const FREE_PREVIEWS_OFF_REASON = 'turnstile_not_configured';
 const FREE_PREVIEWS_OFF_TITLE = 'Free previews are not available here yet.';
@@ -265,6 +275,12 @@ export function describeAiError(status, body, { retryAfter = null } = {}) {
     problem.message = (reason && URL_REASONS[reason]) || server || known[1];
   }
   if (code === 'upload_refused' && typeof details.reason === 'string') problem.reason = details.reason;
+  // Not the daily limit: credits held by images being made, or a cover another request is making.
+  if (code === 'ai_busy' && typeof details.reason === 'string' && BUSY_REASONS[details.reason]) {
+    problem.reason = details.reason;
+    problem.title = BUSY_REASONS[details.reason][0];
+    problem.message = server ?? BUSY_REASONS[details.reason][1];
+  }
   if (code === 'turnstile_failed') problem.siteKey = typeof details.site_key === 'string' ? details.site_key : null;
   // The tools are on, but this deployment cannot check people yet, so it makes no free preview (src/ai/limits.ts).
   if (code === 'not_configured' && details.reason === FREE_PREVIEWS_OFF_REASON) {
@@ -585,6 +601,21 @@ export function showFreePreviewsOff(main) {
   const notice = main.querySelector('#ai-no-free');
   if (notice) notice.hidden = false;
   for (const box of main.querySelectorAll('.tool-verify')) box.setAttribute('hidden', '');
+}
+
+/**
+ * The page with free previews. A page built without them (SITE_AI_FREE_PREVIEWS=off, as production is) prints
+ * the box of the check that you are a person and "Preview the first title" hidden, and the submit button with
+ * the paid image's words, so that nothing offers a preview before this script knows there is one. When the
+ * deployment makes them after all (its Turnstile keys came before its pages were built again), they come back:
+ * the boxes and #ai-try are shown, and the button takes its data-preview-label.
+ */
+export function showFreePreviewsOn(main) {
+  for (const box of main.querySelectorAll('.tool-verify')) box.hidden = false;
+  const tryButton = main.querySelector('#ai-try');
+  if (tryButton) tryButton.hidden = false;
+  const submit = main.querySelector('#ai-submit[data-preview-label]');
+  if (submit) submit.textContent = submit.dataset.previewLabel;
 }
 
 /** Turns the page off when the AI routes are off: the notice shows and every control is disabled. */

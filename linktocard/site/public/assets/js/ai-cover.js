@@ -33,6 +33,7 @@ import {
   problemOf,
   request,
   showFreePreviewsOff,
+  showFreePreviewsOn,
   showProblem,
   signInHref,
   switchedOff,
@@ -48,6 +49,24 @@ const STATE_KEY = 'ltc-ai-cover';
 const CHECK_ID = /^chk_[0-9a-z]{1,64}$/;
 
 const credits = (count) => `${count.toLocaleString('en-US')} ${count === 1 ? 'credit' : 'credits'}`;
+
+/**
+ * The note over the form when a link preview checker opened this page (?check_id=) and this tab does not
+ * hold the check's text (the sign-in link opens a new tab). Only the free preview takes the title from the
+ * check; without free previews (freePreviewsOn), the full cover needs it typed.
+ */
+export function checkNote(freePreviews) {
+  return freePreviews
+    ? 'The text comes from your link preview check. Leave the title empty to use the page’s own title.'
+    : 'The text comes from your link preview check. Type the page’s title: the cover needs it.';
+}
+
+/** The problem shown when the full cover is asked for with an empty title. */
+export function coverTitleProblem(freePreviews) {
+  return freePreviews
+    ? { title: 'Type the title for the full cover.', message: 'The free preview took it from the check; the full cover needs it in the form.' }
+    : { title: 'Type the title for the cover.', message: 'The full cover needs the title in the form.' };
+}
 
 /** Fills the form from saved values (a check, or the state kept across the sign-in). */
 function fill(form, values, palette) {
@@ -103,6 +122,8 @@ async function start(main) {
   if (!freePreviews) {
     showFreePreviewsOff(main);
     submit.textContent = account ? `Make the full cover (${credits(ai.credits_per_image)})` : 'Sign in to make the full cover';
+  } else {
+    showFreePreviewsOn(main);
   }
 
   let preview = null;
@@ -118,7 +139,7 @@ async function start(main) {
       fill(form, stored, palette);
       note.textContent = `The text comes from your check of ${stored.url || 'the page'}. Change it if you like; the picture is drawn from the style, colours and motif only.`;
     } else {
-      note.textContent = 'The text comes from your link preview check. Leave the title empty to use the page’s own title.';
+      note.textContent = checkNote(freePreviews);
     }
     note.hidden = false;
   }
@@ -270,7 +291,7 @@ async function start(main) {
     const problemBox = result.hidden ? errorBox : resultError;
     const values = formValues(form);
     if (values.title.trim() === '') {
-      showProblem(problemBox, { title: 'Type the title for the full cover.', message: 'The free preview took it from the check; the full cover needs it in the form.' });
+      showProblem(problemBox, coverTitleProblem(freePreviews));
       form.elements.title.focus();
       return;
     }

@@ -21,9 +21,12 @@
  *
  * Before its first model call, a request that will charge an image holds the credit that will pay
  * for it (holdAiCredit), and the charge takes the held credit in one batch. With credits for one
- * image, parallel requests therefore make one image, not one each that only one of them can pay for.
+ * image, parallel requests therefore make one image, not one each that only one of them can pay for;
+ * a request that finds its credits held by the others answers 503 ai_busy (credits_held), not 402.
  * A cover with a fixed id (signed cover URLs, bulk items) is also claimed before anything is made
  * (claimCover): a second request for the same id waits for the first one instead of making its own.
+ * The paid work runs in waitUntil (untilSettled), so a client that goes away does not stop a cover
+ * whose model call answered from being stored and charged, or its hold and claim from being released.
  * Before any of this, and before a free preview is checked or counted, the AI tables must exist
  * (src/ai/storage.ts assertAiTables).
  *
@@ -217,34 +220,76 @@ export function aiHoldRange(userId: string): { from: string; to: string } {
 export interface AiCreditHold {
   /** Its tool_usage bucket, ai-hold:{account}:{random}: the charge deletes it in the batch that takes the credit. */
   bucket: string;
-  /** Gives the hold back when no charge took it. Never throws: a hold that stays stops counting after AI.creditHoldMs. */
+  /** Gives the hold back when no charge took it. Never throws: a hold that stays stops counting when it expires. */
   release(): Promise<void>;
+}
+
+/** Retry-After of the 503 that answers a request whose credits are all held by the account's other AI images being made. */
+const CREDITS_HELD_RETRY_SECONDS = 10;
+
+/**
+ * 503 ai_busy (details.reason credits_held): the account can pay for an image, but the credits are
+ * held by its other AI images being made at this moment. When those finish, their charges take the
+ * credits, or their holds give them back; either way this is not the 402 of an account with no credits.
+ */
+function creditsHeldError(usage: UsageSummary): ApiError {
+  return new ApiError('ai_busy', 'Your remaining credits are held by AI images that are still being made. Nothing was charged; try again when they are finished.', {
+    headers: { 'retry-after': String(CREDITS_HELD_RETRY_SECONDS) },
+    details: { reason: 'credits_held', usage: usageJson(usage) },
+  });
 }
 
 /**
  * Before the first model call of a request that will charge an AI image: holds AI.creditsPerImage of
- * the account's credits for AI.creditHoldMs (src/lib/quota.ts holdCredits), or throws the 402 the
- * charge would give, as assertCanPay does (quota_exceeded, or ai_credits_required when only top-ups
- * may pay). Holds of parallel requests and the charges that take them are decided one at a time
- * against the credits, so with credits for n images at most n requests reach the model. The charge
- * deletes the hold in the batch that takes the credit (takeAiCredit's `hold`); the caller calls
- * release() in a finally for every other ending.
+ * the account's credits (src/lib/quota.ts holdCredits), for AI.modelCreditHoldMs when the request
+ * will call the model, else AI.creditHoldMs. Holds of parallel requests and the charges that take
+ * them are decided one at a time against the credits, so with credits for n images at most n
+ * requests reach the model. The charge deletes the hold in the batch that takes the credit
+ * (takeAiCredit's `hold`); the caller calls release() in a finally for every other ending, and runs
+ * its work in waitUntil (untilSettled), so that a client going away ends it the same way.
+ *
+ * Refused: when the account cannot pay one image even with no hold of its own, the 402 the charge
+ * would give, as assertCanPay does (quota_exceeded, or ai_credits_required when only top-ups may
+ * pay). When it can, the credits are held by its other AI images being made: 503 ai_busy
+ * (credits_held) with Retry-After, which the bulk consumer waits out like the daily budget.
  *
  * Left out: a charge that is not an AI image (a card, chart or PDF) does not look at holds, so one
  * that takes the last credit while an AI image is being made makes that image's charge fail (402,
  * the image deleted). That costs one generation per credit spent elsewhere at that moment.
  */
-export async function holdAiCredit(env: Env, user: UserRow, now: number): Promise<AiCreditHold> {
+export async function holdAiCredit(env: Env, user: UserRow, now: number, options: { callsModel: boolean }): Promise<AiCreditHold> {
   await assertAiTables(env.DB);
   const fromAllowance = allowancePaysAi(user, now);
   const { from } = aiHoldRange(user.id);
   const bucket = `${from}${toHex(crypto.getRandomValues(new Uint8Array(12)))}`;
-  const { held, usage } = await holdCredits(env.DB, user, { bucket, range: aiHoldRange(user.id), units: AI.creditsPerImage, expiresAt: now + AI.creditHoldMs, fromAllowance }, now);
-  if (!held) throw fromAllowance ? quotaExceededError(env, usage) : aiCreditsRequiredError(env, usage);
+  const expiresAt = now + (options.callsModel ? AI.modelCreditHoldMs : AI.creditHoldMs);
+  const { held, usage } = await holdCredits(env.DB, user, { bucket, range: aiHoldRange(user.id), units: AI.creditsPerImage, expiresAt, fromAllowance }, now);
+  if (!held) {
+    // usage is read in the same batch, without the holds: what the account could pay if no image of it were being made.
+    if ((fromAllowance ? usage.remaining : 0) + usage.topup_remaining >= AI.creditsPerImage) throw creditsHeldError(usage);
+    throw fromAllowance ? quotaExceededError(env, usage) : aiCreditsRequiredError(env, usage);
+  }
   return {
     bucket,
-    release: () => releaseCreditHold(env.DB, bucket).catch((error: unknown) => console.error('An AI credit hold was not released; it stops counting by itself:', error)),
+    release: () => releaseCreditHold(env.DB, bucket).catch((error: unknown) => console.error('An AI credit hold was not released; it stops counting when it expires:', error)),
   };
+}
+
+/**
+ * Paid work that holds a credit or a cover claim runs to its end when the client goes away:
+ * Cloudflare cancels a request's tasks on a disconnect unless they are in waitUntil, which allows
+ * about 30 s more (as src/pdf/service.ts untilSettled does for PDFs). So a cover whose model call
+ * answered is still stored and charged, and its hold and claim released, instead of left to lapse
+ * with the model call unpaid. Its result and error still go to the caller.
+ */
+function untilSettled<T>(background: Background, work: Promise<T>): Promise<T> {
+  background(
+    work.then(
+      () => undefined,
+      () => undefined,
+    ),
+  );
+  return work;
 }
 
 /**
@@ -429,13 +474,33 @@ async function newBackground(env: Env, background: Background, spec: NewBackgrou
   return { row, image: { bytes: image.bytes, mime: image.mime, width: image.width, height: image.height } };
 }
 
-/** Runs a free preview's work under its reservation: given back when the failure was not the visitor's. */
-async function underReservation<T>(release: () => Promise<void>, work: () => Promise<T>): Promise<T> {
+/**
+ * A free preview that failed after the model ran stays counted (see RELEASING): its answer says so, with
+ * the first sentence of `error` and without "try again", since trying again for the same page or
+ * link answers 429 for the rest of the UTC day. `what` names the per-page limit ('page' or 'link'),
+ * null when the preview had none.
+ */
+function countedPreviewError(error: ApiError, what: 'page' | 'link' | null): ApiError {
+  const reason = /^[^.]*\./.exec(error.message)?.[0] ?? 'The preview could not be made.';
+  const counted = what ? `This still counts as today's free preview for this ${what}, because the image model ran.` : "This still counts as one of today's free previews, because the image model ran.";
+  return new ApiError(error.code, `${reason} ${counted} Nothing was charged.`, { ...(error.details ? { details: error.details } : {}), ...(error.headers ? { headers: error.headers } : {}) });
+}
+
+/**
+ * Runs a free preview's work under its reservation: given back when the failure was not the
+ * visitor's and no model call that answered was spent on it; otherwise the answer says that the
+ * preview still counts (countedPreviewError).
+ */
+async function underReservation<T>(release: () => Promise<void>, what: 'page' | 'link' | null, work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof ApiError && RELEASING.includes(error.code) && !isBilled(error)) await release().catch(() => undefined);
-    throw error;
+    if (!(error instanceof ApiError)) throw error;
+    if (RELEASING.includes(error.code) && !isBilled(error)) {
+      await release().catch(() => undefined);
+      throw error;
+    }
+    throw countedPreviewError(error, what);
   }
 }
 
@@ -461,7 +526,7 @@ export async function createCoverPreview(env: Env, background: Background, body:
 
   const reservation = await reserveFreePreview(env, client.client, page, now);
   const ttlMs = AI.freePreviewTtlMs;
-  return underReservation(reservation.release, async () => {
+  return underReservation(reservation.release, page === null ? null : 'page', async () => {
     const bg = await newBackground(env, background, { tool: 'cover', scope: 'free', user: null, style, motif, layout, palette, ...AI.coverSizes.cover.generate, ttlMs }, now);
     const composed = await composeCover({ size: 'cover', layout, text, background: bg.image, mark: 'preview', outputWidth: AI.previewCover.width }, { loadEmoji: createEmojiLoader(env.ASSETS) });
     const preview = await storeAsset(
@@ -518,7 +583,12 @@ async function accountLogo(env: Env, user: UserRow, id: unknown, now: number): P
   return pixelImage(row, await assetBytes(env.BUCKET, row));
 }
 
-export async function createCover(env: Env, background: Background, user: UserRow, body: JsonObject, now: number): Promise<Record<string, unknown>> {
+/** POST /api/ai/covers and /v1/ai/covers: runs to its end in waitUntil (untilSettled), also when the client goes away. */
+export function createCover(env: Env, background: Background, user: UserRow, body: JsonObject, now: number): Promise<Record<string, unknown>> {
+  return untilSettled(background, paidCover(env, background, user, body, now));
+}
+
+async function paidCover(env: Env, background: Background, user: UserRow, body: JsonObject, now: number): Promise<Record<string, unknown>> {
   assertKnownFields(body, COVER_FIELDS);
   const preset = body.preset_id !== undefined ? await loadPreset(env.DB, user.id, body.preset_id) : null;
   const text = coverText(body, {});
@@ -532,7 +602,7 @@ export async function createCover(env: Env, background: Background, user: UserRo
   const motif = parseMotif(body.motif ?? preset?.motif);
 
   // Held before the model call, and also when a background is reused, so every paid cover is decided the same way.
-  const hold = await holdAiCredit(env, user, now);
+  const hold = await holdAiCredit(env, user, now, { callsModel: !reuse });
   try {
     const bg = reuse
       ? await reusableBackground(env, user, body.background_id, 'cover', now)
@@ -598,6 +668,13 @@ export interface PresetCoverJob {
   chargeRecord?: { bucket: string; ttlMs: number };
   /** The charge is remembered (signed covers): made and stored again without a charge. */
   paidBefore?: boolean;
+  /**
+   * Signed covers: the tool_usage bucket that remembers a refusal of this cover (content_flagged,
+   * unclean_output) for AI.signedCover.refusalMemoryHours. Read under the claim before anything is
+   * made, and written before the claim is released, so a request that takes the claim over after a
+   * refusal answers it from memory instead of calling the model again.
+   */
+  refusalBucket?: string;
 }
 
 export interface PresetCover {
@@ -668,11 +745,37 @@ const claimBucket = (id: string): string => `ai-making:${id}`;
 const CLAIM_COVER_SQL = `INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3)
   ON CONFLICT (bucket) DO UPDATE SET count = excluded.count, expires_at = excluded.expires_at
   WHERE tool_usage.expires_at <= ?4`;
-/** How often, and for how long at most, a request that did not get the claim looks for the cover its holder makes. */
-const CLAIM_POLL_MS = 250;
-const CLAIM_WAIT_MS = 20_000;
+/**
+ * How long a request that did not get the claim waits for its holder at most: as long as the holder
+ * may run, every attempt's two model calls (generation and check) at AI.timeoutMs each, and 10 s to
+ * compose, store and charge the cover. 130 s with AI as it is.
+ */
+export const CLAIM_WAIT_MS = (1 + AI.outputCheck.retries) * 2 * AI.timeoutMs + 10_000;
+/** Pauses between looks at the holder's cover: from 250 ms, growing to 2 s. */
+const CLAIM_POLL_FIRST_MS = 250;
+const CLAIM_POLL_LONGEST_MS = 2_000;
 /** Retry-After of the 503 that a request answers when it waited for the holder in vain. */
 const CLAIM_RETRY_SECONDS = 10;
+
+/** The remembered refusal of a signed cover (PresetCoverJob.refusalBucket): 422 as the refusal was, else nothing. */
+export async function answerRememberedRefusal(db: D1Database, bucket: string, now: number): Promise<void> {
+  const refused = await first<{ count: number }>(db, 'SELECT count FROM tool_usage WHERE bucket = ?1 AND expires_at > ?2', bucket, now);
+  if (!refused) return;
+  throw new ApiError(
+    refused.count === 2 ? 'content_flagged' : 'unclean_output',
+    `This cover could not be made with this preset and text, and was refused less than ${AI.signedCover.refusalMemoryHours} hours ago. Change the preset or the text to try again. Nothing was charged.`,
+  );
+}
+
+/** Remembers a refused cover (content_flagged as 2, unclean_output as 1) for AI.signedCover.refusalMemoryHours; any other error is not remembered. */
+async function rememberRefusal(db: D1Database, bucket: string, error: unknown, now: number): Promise<void> {
+  if (!(error instanceof ApiError) || (error.code !== 'content_flagged' && error.code !== 'unclean_output')) return;
+  await db
+    .prepare('INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3) ON CONFLICT (bucket) DO UPDATE SET count = ?2, expires_at = ?3')
+    .bind(bucket, error.code === 'content_flagged' ? 2 : 1, now + AI.signedCover.refusalMemoryHours * 3_600_000)
+    .run()
+    .catch((failure: unknown) => console.error('A refused signed cover was not remembered:', failure));
+}
 
 /** Claims the making of cover `id`: the token that releases the claim, or null while another request holds it. */
 async function claimCover(db: D1Database, id: string, now: number): Promise<number | null> {
@@ -690,32 +793,39 @@ async function coverClaimed(db: D1Database, id: string, now: number): Promise<bo
   return (await first<{ live: number }>(db, 'SELECT 1 AS live FROM tool_usage WHERE bucket = ?1 AND expires_at > ?2', claimBucket(id), now)) !== null;
 }
 
-/** 503 ai_busy (details.reason cover_in_progress): another request is making this cover, or just failed to. */
+/** 503 ai_busy (details.reason cover_in_progress): another request is making this cover, or has just failed to. */
 function coverInProgressError(): ApiError {
-  return new ApiError('ai_busy', 'This cover is being made by another request right now. Try again in a few seconds. Nothing was charged.', {
+  return new ApiError('ai_busy', 'Another request is making this cover, or has just failed to. Try again in a few seconds. Nothing was charged.', {
     headers: { 'retry-after': String(CLAIM_RETRY_SECONDS) },
     details: { reason: 'cover_in_progress' },
   });
 }
 
 /**
- * Another request holds the claim on this cover id: waits for its cover, and never calls the model.
- * Answers the cover once its holder stored and charged it (or stored it, when it was paid before),
- * with nothing taken by this request. When the holder stopped without one: a cover it stored but did
- * not charge is charged here (storedPresetCover); otherwise the 402 an account that cannot pay gets,
- * or 503 ai_busy with Retry-After. Also 503 when the holder is still at work after CLAIM_WAIT_MS.
+ * Another request holds the claim on this cover id: waits for its cover, as long as the holder may
+ * run (CLAIM_WAIT_MS), and calls no model while it holds the claim. Answers the cover once its holder
+ * stored and charged it (or stored it, when it was paid before), with nothing taken by this request.
+ * When the holder ended without one: a cover it stored but did not charge is charged here
+ * (storedPresetCover). Otherwise, when `takeOver`, this request makes the cover itself, once
+ * (presetCover with takeOver false: it claims the id first, so one model call at a time per cover id
+ * still holds, and it answers a remembered refusal without one). Without `takeOver`: the 402 an
+ * account that cannot pay gets, or 503 ai_busy with Retry-After, as when the holder is still at work
+ * after CLAIM_WAIT_MS.
  */
-async function waitForClaimedCover(env: Env, background: Background, job: PresetCoverJob, now: number): Promise<PresetCover> {
+async function waitForClaimedCover(env: Env, background: Background, job: PresetCoverJob, now: number, takeOver: boolean): Promise<PresetCover> {
   const deadline = Date.now() + CLAIM_WAIT_MS;
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, CLAIM_POLL_MS));
+  for (let pause = CLAIM_POLL_FIRST_MS; Date.now() < deadline; pause = Math.min(pause * 2, CLAIM_POLL_LONGEST_MS)) {
+    await new Promise((resolve) => setTimeout(resolve, Math.min(pause, Math.max(0, deadline - Date.now()))));
     const row = await liveAsset(env.DB, job.id, now);
     if (row && row.owner_id === job.user.id && row.kind === 'cover' && (row.charged_to !== null || job.paidBefore)) {
       return { row, creditsUsed: row.credits_used, creditsTaken: 0, usage: null, stored: true };
     }
-    if (await coverClaimed(env.DB, job.id, now)) continue;
+    if (await coverClaimed(env.DB, job.id, Date.now())) continue;
     const stored = await storedPresetCover(env, background, job, now);
     if (stored) return stored;
+    // The holder's image was refused: its refusal, written before it let the claim go.
+    if (job.refusalBucket) await answerRememberedRefusal(env.DB, job.refusalBucket, Date.now());
+    if (takeOver) return presetCover(env, background, job, Date.now(), false);
     if (!job.paidBefore) await assertCanPay(env, job.user, now);
     break;
   }
@@ -725,23 +835,35 @@ async function waitForClaimedCover(env: Env, background: Background, job: Preset
 /**
  * A cover from a preset's settings (bulk items, signed cover URLs) under a fixed id: the stored one
  * if there is one. Otherwise the id is claimed (claimCover); a request that does not get the claim
- * waits for the one that has it (waitForClaimedCover) and makes nothing. The holder holds a credit
+ * waits for the one that has it (waitForClaimedCover), and makes the cover itself only if that one
+ * ended without it. The holder answers a remembered refusal (job.refusalBucket), holds a credit
  * (unless paid before), makes a new background, composes the cover (Free mark on the Free plan),
- * stores it and charges 1 credit, then releases the claim and the hold.
+ * stores it and charges 1 credit, then releases the claim and the hold. It runs in waitUntil
+ * (untilSettled), so a client going away does not cut it short.
  * Throws the errors of createCover: 402, 422 content_flagged | unclean_output, 503 ai_busy, ...
  */
-export async function makePresetCover(env: Env, background: Background, job: PresetCoverJob, now: number): Promise<PresetCover> {
+export function makePresetCover(env: Env, background: Background, job: PresetCoverJob, now: number): Promise<PresetCover> {
+  return untilSettled(background, presetCover(env, background, job, now, true));
+}
+
+async function presetCover(env: Env, background: Background, job: PresetCoverJob, now: number, takeOver: boolean): Promise<PresetCover> {
   const found = await storedPresetCover(env, background, job, now);
   if (found) return found;
   const claim = await claimCover(env.DB, job.id, now);
-  if (claim === null) return waitForClaimedCover(env, background, job, now);
+  if (claim === null) return waitForClaimedCover(env, background, job, now, takeOver);
   try {
     // Made by a holder whose claim ended between the look above and this claim.
     const made = await storedPresetCover(env, background, job, now);
     if (made) return made;
-    const hold = job.paidBefore ? null : await holdAiCredit(env, job.user, now);
+    // Refused by a holder that ended just before this claim: answered from memory, with no model call.
+    if (job.refusalBucket) await answerRememberedRefusal(env.DB, job.refusalBucket, now);
+    const hold = job.paidBefore ? null : await holdAiCredit(env, job.user, now, { callsModel: true });
     try {
       return await newPresetCover(env, background, job, hold, now);
+    } catch (error) {
+      // Remembered while this request still holds the claim, so a request that takes it over next reads it.
+      if (job.refusalBucket) await rememberRefusal(env.DB, job.refusalBucket, error, now);
+      throw error;
     } finally {
       await hold?.release();
     }
@@ -821,7 +943,7 @@ export async function createQrPreview(env: Env, background: Background, body: Js
 
   const reservation = await reserveFreePreview(env, client.client, text, now);
   const ttlMs = AI.freePreviewTtlMs;
-  return underReservation(reservation.release, async () => {
+  return underReservation(reservation.release, 'link', async () => {
     const bg = await newBackground(env, background, { tool: 'qr', scope: 'free', user: null, style, motif, layout: 'center', palette, ...AI.qrBackground, ttlMs }, now);
     const verified = await composeVerifiedQr(text, bg.image, { side: AI.qrPreviewSide, palette, mark: 'preview' });
     const preview = await storeAsset(
@@ -846,7 +968,12 @@ export async function createQrPreview(env: Env, background: Background, body: Js
   });
 }
 
-export async function createQr(env: Env, background: Background, user: UserRow, body: JsonObject, now: number): Promise<Record<string, unknown>> {
+/** POST /api/ai/qr and /v1/ai/qr: runs to its end in waitUntil (untilSettled), also when the client goes away. */
+export function createQr(env: Env, background: Background, user: UserRow, body: JsonObject, now: number): Promise<Record<string, unknown>> {
+  return untilSettled(background, paidQr(env, background, user, body, now));
+}
+
+async function paidQr(env: Env, background: Background, user: UserRow, body: JsonObject, now: number): Promise<Record<string, unknown>> {
   assertKnownFields(body, QR_FIELDS);
   const reuse = body.background_id !== undefined;
   const style = reuse && body.style === undefined ? null : parseStyle(body.style);
@@ -856,7 +983,7 @@ export async function createQr(env: Env, background: Background, user: UserRow, 
   const matrix = qrMatrix(text);
 
   // Held before the model call, and also when a background is reused, as for covers.
-  const hold = await holdAiCredit(env, user, now);
+  const hold = await holdAiCredit(env, user, now, { callsModel: !reuse });
   try {
     const bg = reuse
       ? await reusableBackground(env, user, body.background_id, 'qr', now)

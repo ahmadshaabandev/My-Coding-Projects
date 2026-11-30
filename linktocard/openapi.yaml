@@ -4533,7 +4533,7 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
     AiNotAvailable:
-      description: not_configured (the AI image tools are switched off on this deployment), or ai_busy (the daily spending limit for AI images is reached, try again after 00:00 UTC; or, for a signed cover URL, another request is still making the same cover, details.reason cover_in_progress, try again after Retry-After). Never charged.
+      description: not_configured (the AI image tools are switched off on this deployment), or ai_busy (the daily spending limit for AI images is reached, try again after 00:00 UTC; or, with Retry-After, details.reason credits_held, the account's credits are held by its other AI images being made at that moment, try again when they are finished; or, for a signed cover URL, details.reason cover_in_progress, another request is making the same cover or has just failed to). Never charged.
       content:
         application/json:
           schema:

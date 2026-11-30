@@ -3,6 +3,8 @@
 //   - `npm run check:golive`, which deploy:production runs right after scripts/deploy3-guard.ts, holds deploy 3 too:
 //     while [env.production.vars] has AI_ENABLED = "true" it fails unless the shell says the owner confirmed and
 //     0009_ai.sql is applied (goLiveDeploy3Problems), and it says how to deploy deploy 2's state instead (DS-1).
+//     While deploy:production builds the site feature "ai" with the switch off, it is still deploy 3's site (the AI
+//     pages, indexed, and the AI legal text), and it fails unless the shell says 0009_ai.sql is applied (OPS-1).
 //   - It refuses a Cloudflare Turnstile test site key under [env.production.vars] (goLiveTurnstileProblems, MONEY-3).
 //   - wrangler.toml keeps the approved daily AI spend caps: production raises neither budget above the defaults of AI in
 //     src/config.ts (200,000 and 20,000 estimated neurons a day, about $2.20), and staging keeps its lower 20,000 and
@@ -16,11 +18,15 @@ import { describe, expect, it } from 'vitest';
 import { AI } from '../../src/config';
 import { DEPLOY3_HOLD_HELP, goLiveDeploy3Problems, goLiveTurnstileProblems, wranglerVars } from '../../scripts/build-site';
 import { MIGRATION, OWNER_CONFIRMED } from '../../scripts/deploy3-guard';
+import { DEPLOY_2_BUILD_ENV } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
 const toml = read('wrangler.toml');
+const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts;
 const BOTH = { [OWNER_CONFIRMED.name]: OWNER_CONFIRMED.value, [MIGRATION.name]: MIGRATION.value };
+/** package.json's scripts as deploy 2 deployed them: a deploy:production that builds no "ai". */
+const DEPLOY_2_SCRIPTS = { 'deploy:production': `SITE_FEATURES=${DEPLOY_2_BUILD_ENV.SITE_FEATURES} SITE_PDF=${DEPLOY_2_BUILD_ENV.SITE_PDF} npm run build:site && wrangler deploy --env production` };
 
 /** `text` with `NAME = "value"` in the table `[table]`: replaced where the table has it, else added as its first line; null removes it. */
 function setVar(text: string, table: string, name: string, value: string | null): string {
@@ -96,23 +102,32 @@ describe('check:golive holds deploy 3 until the owner confirms and 0009_ai.sql i
   it('reads production\'s switch from the text it is given, and needs each variable exactly', () => {
     const minimal = (production: string, staging = 'true'): string =>
       `[vars]\nAI_ENABLED = "true"\n\n[env.staging.vars]\nAI_ENABLED = "${staging}"\n\n[env.production.vars]\nAI_ENABLED = "${production}"\n\n[env.production.ai]\nbinding = "AI"\n`;
-    // Deploy 2's state: production's switch off. Nothing to hold, whatever staging and the top-level table say.
-    expect(goLiveDeploy3Problems(minimal('false'), {})).toEqual([]);
-    expect(goLiveDeploy3Problems(setVar(toml, 'env.production.vars', 'AI_ENABLED', 'false'), {})).toEqual([]);
+    // Deploy 2's state: production's switch off and a site build without "ai". Nothing to hold, whatever staging and
+    // the top-level table say.
+    expect(goLiveDeploy3Problems(minimal('false'), {}, DEPLOY_2_SCRIPTS)).toEqual([]);
+    expect(goLiveDeploy3Problems(setVar(toml, 'env.production.vars', 'AI_ENABLED', 'false'), {}, DEPLOY_2_SCRIPTS)).toEqual([]);
+    // This branch with the switch off is not deploy 2: its site still has "ai" (OPS-1). Held until 0009_ai.sql is
+    // applied; then it is the soft off of step 10 and passes.
+    const branchOff = setVar(toml, 'env.production.vars', 'AI_ENABLED', 'false');
+    expect(goLiveDeploy3Problems(branchOff, {}, scripts)).toEqual([
+      `${MIGRATION.name} is not "${MIGRATION.value}": the site with "ai" (the AI pages, indexed, and the AI text of the terms and the privacy policy) goes out only with deploy 3, once 0009_ai.sql is applied, or later as its soft off (GO-LIVE.md section 12, steps 5 and 10).`,
+    ]);
+    expect(goLiveDeploy3Problems(branchOff, { [MIGRATION.name]: MIGRATION.value }, scripts)).toEqual([]);
     // Deploy 3's state.
-    expect(goLiveDeploy3Problems(minimal('true', 'false'), {})).toHaveLength(2);
-    expect(goLiveDeploy3Problems(minimal('true'), { [OWNER_CONFIRMED.name]: OWNER_CONFIRMED.value })).toEqual([
+    expect(goLiveDeploy3Problems(minimal('true', 'false'), {}, scripts)).toHaveLength(2);
+    expect(goLiveDeploy3Problems(minimal('true'), { [OWNER_CONFIRMED.name]: OWNER_CONFIRMED.value }, scripts)).toEqual([
       `${MIGRATION.name} is not "${MIGRATION.value}": apply 0009_ai.sql to production's D1 once, first (GO-LIVE.md section 12).`,
     ]);
-    expect(goLiveDeploy3Problems(minimal('true'), { [MIGRATION.name]: MIGRATION.value })).toHaveLength(1);
+    expect(goLiveDeploy3Problems(minimal('true'), { [MIGRATION.name]: MIGRATION.value }, scripts)).toHaveLength(1);
     for (const wrong of ['', '1', 'yes', 'true', '0009', '0009_ai', ' 0009_ai.sql']) {
-      expect(goLiveDeploy3Problems(minimal('true'), { ...BOTH, [MIGRATION.name]: wrong }), wrong).toHaveLength(1);
-      expect(goLiveDeploy3Problems(minimal('true'), { ...BOTH, [OWNER_CONFIRMED.name]: wrong }), wrong).toHaveLength(1);
+      expect(goLiveDeploy3Problems(minimal('true'), { ...BOTH, [MIGRATION.name]: wrong }, scripts), wrong).toHaveLength(1);
+      expect(goLiveDeploy3Problems(minimal('true'), { ...BOTH, [OWNER_CONFIRMED.name]: wrong }, scripts), wrong).toHaveLength(1);
+      expect(goLiveDeploy3Problems(branchOff, { [MIGRATION.name]: wrong }, scripts), wrong).toHaveLength(1);
     }
-    expect(goLiveDeploy3Problems(minimal('true'), BOTH)).toEqual([]);
-    expect(goLiveDeploy3Problems(toml, BOTH)).toEqual([]);
+    expect(goLiveDeploy3Problems(minimal('true'), BOTH, scripts)).toEqual([]);
+    expect(goLiveDeploy3Problems(toml, BOTH, scripts)).toEqual([]);
     // A wrangler.toml whose production table cannot be found is refused, not waved through.
-    expect(goLiveDeploy3Problems('[vars]\nAI_ENABLED = "false"\n', BOTH)).toHaveLength(1);
+    expect(goLiveDeploy3Problems('[vars]\nAI_ENABLED = "false"\n', BOTH, scripts)).toHaveLength(1);
   });
 
   it('points at runbook steps that exist: GO-LIVE.md section 12 steps 1, 5 and 7, and the way to deploy deploy 2\'s state', () => {

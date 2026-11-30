@@ -92,6 +92,7 @@ The free pages make a preview without an account, after a Cloudflare Turnstile c
 - From one network (an IPv4 address, or an IPv6 /64 network): [[ai.freePreviewsPerPageText]] per page or per QR link a day, and at most [[ai.freePreviewsPerDay]] free previews a day.
 - A preview and the full-size background behind it are kept for [[ai.previewHours]] hours. Making the full-size cover from it, with its `background_id`, reuses that exact background.
 - When the day&rsquo;s spending limit for free previews is reached, they answer 503 `ai_busy` until 00:00 UTC.
+- A preview that fails after the image model answered (an image it could not use, a check that failed or ran out of time, or an image refused by the check twice) still counts as one of the day&rsquo;s previews, and as that page&rsquo;s or that link&rsquo;s preview of the day, because the model&rsquo;s work was spent. The answer says so. Nothing is charged.
 
 <!-- /feature:ai-free-previews -->
 ## Brand presets
@@ -126,7 +127,7 @@ A logo saved in a preset is kept until no preset of your account uses it. Changi
 
 The dashboard&rsquo;s AI images tab shows the same, and we email you when a batch has finished. The feed is fetched by our server in the same way as the Open Graph checker fetches a page.
 
-Each finished cover costs [[ai.creditsPerImageText]], taken when it is stored. When the credits run out, the batch pauses with the status `paused_no_credits` and a `paused` object that says why; no cover is made or charged without a credit. Add credits, then resume it. A cover that fails is not charged.
+Each finished cover costs [[ai.creditsPerImageText]], taken when it is stored. When the credits run out, the batch pauses with the status `paused_no_credits` and a `paused` object that says why; no cover is made or charged without a credit. Add credits, then resume it. While your last credits are only held by other AI images being made at that moment (they may still fail and give them back), the batch does not pause: its next covers wait and are tried again a little later. A cover that fails is not charged.
 
 ## Signed cover URLs
 
@@ -136,7 +137,7 @@ A signed cover URL makes a cover from a preset the first time someone opens it, 
 [[site.url]]/v1/ai/cover/YOUR_SITE_ID.png?preset=YOUR_PRESET_ID&title=Hello+world&description=A+first+post&sig=...
 ```
 
-It is signed with your site secret exactly like a card URL: see [the signed message](/docs/signed-urls#the-signed-message). The URL takes `preset`, `title`, `description` (optional) and `sig`, and nothing else. A signed cover is made and charged once; later views are served from storage and cost nothing. If you delete the cover, the next view makes a new one and charges it. Views that come while the cover is being made (link previews often fetch an image several times at once) make nothing: they wait for it and get the same cover at no charge, or answer 503 `ai_busy` with a `Retry-After` header if it is not ready in time. A `HEAD` request never makes or charges a cover.
+It is signed with your site secret exactly like a card URL: see [the signed message](/docs/signed-urls#the-signed-message). The URL takes `preset`, `title`, `description` (optional) and `sig`, and nothing else. A signed cover is made and charged once; later views are served from storage and cost nothing. If you delete the cover, the next view makes a new one and charges it. Views that come while the cover is being made (link previews often fetch an image several times at once) make nothing while it is made: they wait for it, for as long as making it may take, and get the same cover at no charge. If it could not be made, one of the waiting views makes it instead (a refused cover is answered with its refusal, without a new try), and the others wait for that one. A view still waiting after that answers 503 `ai_busy` with a `Retry-After` header. A view that gives up before the cover is ready (a crawler that stops waiting) does not by itself stop it: the cover goes on being made for a while after that view has gone, is stored and charged when it is ready, and the next view is served it. A `HEAD` request never makes or charges a cover.
 
 ## QR codes
 
@@ -215,7 +216,7 @@ Every error has the usual body, `{ "error": { "code", "message", "docs", "detail
 | 429 | `rate_limited` | Too many requests. |
 <!-- /feature:no-ai-free-previews -->
 | 502 | `ai_unavailable` | The AI model answered with an error. Not charged; try again. |
-| 503 | `ai_busy` | The daily spending limit for AI images is reached. Not charged; try again after 00:00 UTC. A signed cover URL also answers it, with `Retry-After` and `details.reason` `cover_in_progress`, while another request is still making the same cover. |
+| 503 | `ai_busy` | The daily spending limit for AI images is reached. Not charged; try again after 00:00 UTC. Also, with `Retry-After`: `details.reason` `credits_held` when your account has the credits, but they are held by your other AI images being made at that moment (try again when those are finished; it is not a 402, as they may still fail and give the credits back); and, for a signed cover URL, `details.reason` `cover_in_progress` while another request is making the same cover, or has just failed to. |
 <!-- feature:ai-free-previews -->
 | 503 | `not_configured` | The AI image tools are not switched on, or are paused: see [When new AI images are paused](#when-new-ai-images-are-paused). On the website, a free preview also answers it while the site cannot ask for the check that you are a person (`details.reason` `turnstile_not_configured`, see [The free preview](#the-free-preview)). |
 <!-- /feature:ai-free-previews -->
@@ -245,7 +246,10 @@ The [terms](/terms#4b-ai-images) apply to every AI image. In short, it may not b
 
 ## What is kept
 
+<!-- feature:ai-free-previews -->
 - **Previews,** and the full-size background behind each: [[ai.previewHours]] hours, then deleted.
+<!-- /feature:ai-free-previews -->
+- **Backgrounds drawn for your account** (reusable with `background_id`): [[ai.backgroundHours]] hours, then deleted.
 - **Full-size covers, headers and QR codes:** until you delete them (in the dashboard&rsquo;s AI images tab) or your account is deleted. A cover named in meta tags must not disappear.
 - **Logos and reference images:** [[ai.uploadHours]] hours, for the images you make with them, unless saved in a brand preset; then until you delete the preset or your account.
 - **Batches:** a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.

@@ -92,7 +92,7 @@ import { PDF_TEMPLATES, type PdfStarterTemplate } from '../src/pdf/templates';
 import { STARTER_TEMPLATES as RENDER_TEMPLATES } from '../src/render/templates';
 import { aiPartials, aiSiteTokens } from './ai-site-tokens';
 import { chartsSiteTokens } from './charts-site-tokens';
-import { deploy3Problems } from './deploy3-guard';
+import { deploy3Headline, deploy3Problems } from './deploy3-guard';
 import { emailSiteTokens } from './email-site-tokens';
 import { previewsSiteTokens } from './previews-site-tokens';
 import { toolPartials } from './tools-site';
@@ -1681,13 +1681,15 @@ export function goLiveBillingProblems(toml: string, scripts: Readonly<Record<str
  * [env.production.vars] sets AI_ENABLED = "true", deploy:production ships deploy 3 (the AI image tools). The owner's
  * words of 2026-11-30 hold it until he confirms Whop's rules on AI images and does the phone QR scan, and its AI
  * routes need migration 0009_ai.sql applied to production's D1 first (GO-LIVE.md section 12). The shell says both
- * are done with DEPLOY3_OWNER_CONFIRMED=whop-ai-rules,phone-qr-scan and DEPLOY3_MIGRATION=0009_ai.sql.
+ * are done with DEPLOY3_OWNER_CONFIRMED=whop-ai-rules,phone-qr-scan and DEPLOY3_MIGRATION=0009_ai.sql. While
+ * deploy:production builds the site feature "ai" with the switch off, it still publishes deploy 3's site (the AI
+ * pages, indexed, and the AI legal text), so DEPLOY3_MIGRATION is needed for that too.
  * The test is deploy3Problems of scripts/deploy3-guard.ts, which deploy:production runs before `--check-golive`:
  * checking it here as well means `npm run check:golive` never passes a deploy that the guard would refuse.
  * Once deploy 3 is live, the commit that records it takes both checks out.
  */
-export function goLiveDeploy3Problems(toml: string, env: Readonly<Record<string, string | undefined>>): string[] {
-  return deploy3Problems(toml, env);
+export function goLiveDeploy3Problems(toml: string, env: Readonly<Record<string, string | undefined>>, scripts: Readonly<Record<string, string>>): string[] {
+  return deploy3Problems(toml, env, scripts);
 }
 
 /** What `--check-golive` prints after the problems of goLiveDeploy3Problems: when to set the variables, and the other way. */
@@ -1732,7 +1734,7 @@ function checkGoLive(): number {
   const scripts = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {};
   const toml = readFileSync(join(ROOT, 'wrangler.toml'), 'utf8');
   const billing = goLiveBillingProblems(toml, scripts);
-  const deploy3 = goLiveDeploy3Problems(toml, process.env);
+  const deploy3 = goLiveDeploy3Problems(toml, process.env, scripts);
   const turnstile = goLiveTurnstileProblems(toml);
   if (placeholders.length === 0 && billing.length === 0 && deploy3.length === 0 && turnstile.length === 0) {
     console.log('Go-live check passed: no placeholders remain on the site.');
@@ -1751,7 +1753,7 @@ function checkGoLive(): number {
     console.error('See GO-LIVE-WHOP.md: wrangler.toml [env.production.vars] and package.json deploy:production change together.');
   }
   if (deploy3.length > 0) {
-    console.error('Go-live check FAILED: this deploy:production would ship deploy 3, the AI image tools (AI_ENABLED = "true" under [env.production.vars]), before its conditions are met.');
+    console.error(`Go-live check FAILED: ${deploy3Headline(toml, scripts)}, before its conditions are met.`);
     for (const problem of deploy3) console.error(`  ${problem}`);
     for (const line of DEPLOY3_HOLD_HELP) console.error(line);
   }

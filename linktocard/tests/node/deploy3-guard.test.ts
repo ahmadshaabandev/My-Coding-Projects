@@ -2,12 +2,23 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { MIGRATION, OWNER_CONFIRMED, deploy3Problems, tomlSectionString } from '../../scripts/deploy3-guard';
+import { MIGRATION, OWNER_CONFIRMED, deploy3Headline, deploy3Problems, productionSiteFeatures, tomlSectionString } from '../../scripts/deploy3-guard';
+import { DEPLOY_2_BUILD_ENV } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const toml = readFileSync(`${ROOT}/wrangler.toml`, 'utf8');
 const pkg = JSON.parse(readFileSync(`${ROOT}/package.json`, 'utf8')) as { scripts: Record<string, string> };
 const BOTH = { [OWNER_CONFIRMED.name]: OWNER_CONFIRMED.value, [MIGRATION.name]: MIGRATION.value };
+/** package.json's scripts as deploy 2 deployed them: a deploy:production that builds no "ai" and runs no guard. */
+const DEPLOY_2_SCRIPTS = { 'deploy:production': `SITE_FEATURES=${DEPLOY_2_BUILD_ENV.SITE_FEATURES} SITE_PDF=${DEPLOY_2_BUILD_ENV.SITE_PDF} npm run build:site && wrangler deploy --env production` };
+/** `toml` with production's AI_ENABLED set to `value`. */
+const withProductionAi = (text: string, value: string): string => {
+  const start = text.indexOf('[env.production.vars]');
+  const at = text.indexOf('AI_ENABLED = "', start);
+  expect(start).toBeGreaterThanOrEqual(0);
+  expect(at).toBeGreaterThan(start);
+  return `${text.slice(0, at)}AI_ENABLED = "${value}"${text.slice(text.indexOf('\n', at))}`;
+};
 
 describe('deploy 3 guard (owner: "npm run deploy:production refuses deploy 3 until I confirm")', () => {
   it('deploy:production runs the guard before anything else', () => {
@@ -17,20 +28,40 @@ describe('deploy 3 guard (owner: "npm run deploy:production refuses deploy 3 unt
   it('reads production\'s AI switch, not the top-level or staging one', () => {
     const text = '[vars]\nAI_ENABLED = "true"\n[env.staging.vars]\nAI_ENABLED = "true"\n[env.production.vars]\nAI_ENABLED = "false"\n[env.production.ai]\nbinding = "AI"\n';
     expect(tomlSectionString(text, 'env.production.vars', 'AI_ENABLED')).toBe('false');
-    expect(deploy3Problems(text, {})).toEqual([]);
+    expect(deploy3Problems(text, {}, DEPLOY_2_SCRIPTS)).toEqual([]);
   });
 
   it('refuses this repository\'s production deploy without both confirmations', () => {
     expect(tomlSectionString(toml, 'env.production.vars', 'AI_ENABLED')).toBe('true');
-    expect(deploy3Problems(toml, {})).toHaveLength(2);
-    expect(deploy3Problems(toml, { [OWNER_CONFIRMED.name]: OWNER_CONFIRMED.value })).toHaveLength(1);
-    expect(deploy3Problems(toml, { [MIGRATION.name]: MIGRATION.value })).toHaveLength(1);
-    expect(deploy3Problems(toml, { ...BOTH, [OWNER_CONFIRMED.name]: 'yes' })).toHaveLength(1);
-    expect(deploy3Problems(toml, BOTH)).toEqual([]);
+    expect(deploy3Problems(toml, {}, pkg.scripts)).toHaveLength(2);
+    expect(deploy3Problems(toml, { [OWNER_CONFIRMED.name]: OWNER_CONFIRMED.value }, pkg.scripts)).toHaveLength(1);
+    expect(deploy3Problems(toml, { [MIGRATION.name]: MIGRATION.value }, pkg.scripts)).toHaveLength(1);
+    expect(deploy3Problems(toml, { ...BOTH, [OWNER_CONFIRMED.name]: 'yes' }, pkg.scripts)).toHaveLength(1);
+    expect(deploy3Problems(toml, BOTH, pkg.scripts)).toEqual([]);
   });
 
-  it('refuses when the production section cannot be found', () => {
-    expect(deploy3Problems('[vars]\nAI_ENABLED = "false"\n', BOTH)).toHaveLength(1);
+  it('AI_ENABLED "false" on this branch is still deploy 3\'s site: refused until 0009_ai.sql is applied, then passes (the soft off)', () => {
+    expect(productionSiteFeatures(pkg.scripts)).toContain('ai');
+    const off = withProductionAi(toml, 'false');
+    expect(tomlSectionString(off, 'env.production.vars', 'AI_ENABLED')).toBe('false');
+    const problems = deploy3Problems(off, {}, pkg.scripts);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(`${MIGRATION.name} is not "${MIGRATION.value}"`);
+    expect(problems[0]).toContain('the AI pages, indexed, and the AI text of the terms and the privacy policy');
+    expect(deploy3Headline(off, pkg.scripts)).toContain('AI_ENABLED = "false" on this branch does not make it deploy 2');
+    // The owner's confirmation alone does not let the AI site out; the migration does (step 10, after deploy 3).
+    expect(deploy3Problems(off, { [OWNER_CONFIRMED.name]: OWNER_CONFIRMED.value }, pkg.scripts)).toHaveLength(1);
+    expect(deploy3Problems(off, { [MIGRATION.name]: MIGRATION.value }, pkg.scripts)).toEqual([]);
+    // Deploy 2's state, switch off and no "ai" in the build: nothing to hold.
+    expect(deploy3Problems(off, {}, DEPLOY_2_SCRIPTS)).toEqual([]);
+    // Deploy 2's build with the switch on is still the switch of deploy 3.
+    expect(deploy3Problems(toml, {}, DEPLOY_2_SCRIPTS)).toHaveLength(2);
+  });
+
+  it('refuses when the production section or the site build cannot be found', () => {
+    expect(deploy3Problems('[vars]\nAI_ENABLED = "false"\n', BOTH, pkg.scripts)).toHaveLength(1);
+    expect(deploy3Problems(toml, BOTH, { 'deploy:production': 'wrangler deploy --env production' })).toHaveLength(1);
+    expect(productionSiteFeatures({})).toBeNull();
   });
 
   it('the script exits 1 without the confirmations and 0 with them', () => {

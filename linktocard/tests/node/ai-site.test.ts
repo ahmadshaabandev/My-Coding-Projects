@@ -1157,4 +1157,72 @@ describe('free previews without Turnstile (deploy 3 goes out before the Turnstil
     expect(docs).toContain('Batches: a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.');
     expect(docs).toContain(`Signed cover URLs: the record that a signed cover was counted (no text from the cover) is kept for ${AI.signedCover.chargeMemoryDays} days from that count, so the cover is not counted again.`);
   });
+
+  it('a page built without free previews prints no preview control or check: hidden, and the submit button in the paid words (SITE-R6)', () => {
+    const labels: Record<ToolPage, string | null> = {
+      'tools/og-image-generator.html': 'Make the full cover',
+      'tools/ai-qr-code-art.html': 'Make the QR code',
+      'tools/bulk-blog-covers.html': null,
+    };
+    for (const outPath of TOOL_PATHS) {
+      const off = page(production, outPath);
+      const on = page(staging, outPath);
+      // The box of the check that you are a person: hidden in production's build, shown on staging's.
+      expect(off, outPath).toContain('<div class="alert alert-info tool-verify" id="ai-verify" hidden>');
+      expect(on, outPath).toContain('<div class="alert alert-info tool-verify" id="ai-verify">');
+      expect(on, outPath).not.toContain('id="ai-verify" hidden');
+      const label = labels[outPath];
+      if (label) {
+        expect(off, outPath).toContain(`<button class="btn btn-primary" id="ai-submit" type="submit" data-preview-label="Make a preview">${label}</button>`);
+        expect(on, outPath).toContain('<button class="btn btn-primary" id="ai-submit" type="submit">Make a free preview</button>');
+      }
+    }
+    expect(page(production, 'tools/bulk-blog-covers.html')).toContain('<button class="btn btn-secondary" id="ai-try" type="button" hidden>Preview the first title</button>');
+    expect(page(staging, 'tools/bulk-blog-covers.html')).toContain('<button class="btn btn-secondary" id="ai-try" type="button">Preview the first title</button>');
+    // What is kept: production names the background drawn for the account, not a preview.
+    const coverFaq = text(mainOf(page(production, 'tools/og-image-generator.html')));
+    expect(coverFaq).toContain(`A background drawn for your account is kept for ${AI.backgroundTtlMs / 3_600_000} hours, so that you can make another cover on it, and then deleted.`);
+    expect(coverFaq).not.toContain('A preview and the background behind it');
+    const qrFaq = text(mainOf(page(production, 'tools/ai-qr-code-art.html')));
+    expect(qrFaq).toContain(`A picture drawn for your account is kept for ${AI.backgroundTtlMs / 3_600_000} hours, so that you can make another code on it, and then deleted.`);
+    expect(qrFaq).not.toContain('A preview and the picture behind it');
+    const docs = text(mainOf(page(production, 'docs/ai-images.html'))).replace(/ ([.,)])/g, '$1');
+    expect(docs).not.toContain('Previews, and the full-size background behind each');
+    expect(docs).toContain(`Backgrounds drawn for your account (reusable with background_id): ${AI.backgroundTtlMs / 3_600_000} hours, then deleted.`);
+    // The scripts bring the controls back where the deployment makes free previews after all.
+    const tools = read('site/public/assets/js/ai-tools.js');
+    expect(tools).toContain('export function showFreePreviewsOn(main) {');
+    for (const file of ['ai-cover.js', 'ai-qr.js', 'ai-bulk.js']) expect(read(`site/public/assets/js/${file}`), file).toContain('showFreePreviewsOn(main);');
+  });
+
+  it('the scripts word a signed-out visitor\'s sign-in, and a cover from a check, without a preview when there is none (SITE-R1, SITE-R2)', async () => {
+    const bulk = (await import(join(JS, 'ai-bulk.js'))) as { signInProblem(freePreviews: boolean, href: string): { title: string; message: string; action: { href: string } } };
+    const offBulk = bulk.signInProblem(false, '/login?next=x');
+    expect(offBulk).toEqual({ title: 'Making the covers needs an account.', message: 'Sign in with your email address.', action: { text: 'Sign in', href: '/login?next=x' } });
+    expect(`${offBulk.title} ${offBulk.message}`).not.toMatch(/preview/i);
+    expect(bulk.signInProblem(true, '/login').message).toBe('Sign in with your email address; the preview needs none.');
+    expect(read('site/public/assets/js/ai-bulk.js')).toContain('showProblem(errorBox, signInProblem(freePreviews, signInHref(PAGE)));');
+
+    const cover = (await import(join(JS, 'ai-cover.js'))) as { checkNote(freePreviews: boolean): string; coverTitleProblem(freePreviews: boolean): { title: string; message: string } };
+    const offNote = cover.checkNote(false);
+    expect(offNote).toBe('The text comes from your link preview check. Type the page’s title: the cover needs it.');
+    expect(offNote).not.toContain('Leave the title empty');
+    expect(cover.checkNote(true)).toContain('Leave the title empty to use the page’s own title.');
+    const offProblem = cover.coverTitleProblem(false);
+    expect(`${offProblem.title} ${offProblem.message}`).not.toMatch(/preview/i);
+    expect(cover.coverTitleProblem(true).message).toContain('The free preview took it from the check');
+  });
+
+  it('a 503 ai_busy that is not the daily limit gets its own words: credits held by images being made, or a cover being made (SITE-R3, SITE-R5)', () => {
+    const held = script.describeAiError(503, { error: { code: 'ai_busy', message: 'Server text.', details: { reason: 'credits_held', usage: {} } } });
+    expect(held).toMatchObject({ code: 'ai_busy', reason: 'credits_held', title: 'Your credits are held by AI images being made right now.', message: 'Server text.' });
+    expect(held.action).toBeUndefined();
+    expect(script.describeAiError(503, { error: { code: 'ai_busy', details: { reason: 'cover_in_progress' } } })).toMatchObject({ title: 'This cover is being made by another request.' });
+    // The daily limit keeps its words.
+    expect(script.describeAiError(503, { error: { code: 'ai_busy', message: 'Limit.' } }).title).toBe('AI images have reached their limit for today.');
+    // The server's own words for both (src/ai/service.ts is Workers code, so it is read here, not imported).
+    const service = read('src/ai/service.ts');
+    expect(service).toContain("'Your remaining credits are held by AI images that are still being made. Nothing was charged; try again when they are finished.'");
+    expect(service).toContain("'Another request is making this cover, or has just failed to. Try again in a few seconds. Nothing was charged.'");
+  });
 });

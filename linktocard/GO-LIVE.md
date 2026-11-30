@@ -132,21 +132,22 @@ domain.
 ## 4. Production deploy
 
 > **Before the next production deploy, whatever it is for** (opening checkout in section 6,
-> Turnstile in 9b, a copy fix): apply every pending migration first,
-> `npx wrangler d1 migrations apply DB --env production --remote`. Production was set up at
-> 0001-0004 and got `0005_og_checks.sql` with the OG checker; on 2026-11-26 `0006_pdf.sql`
-> (`pdf_usage`, `browser_usage`) and `0007_browser_usage_plan.sql` (one nullable column,
-> `browser_usage.plan`) are pending. The code reads the tables of `0006` even with PDFs switched
-> off (and degrades to zero PDF usage without them); the column of `0007` is used only while
-> PDFs render (without it the browser time is still recorded, without the plan, and the error log
-> names the migration). They only create tables, indexes and that column. `npx wrangler d1 migrations list DB --env production --remote` shows what is pending.
+> Turnstile in 9b, a copy fix): `npx wrangler d1 migrations list DB --env production --remote`
+> shows what is pending. A migration is applied before the deploy whose code needs it, and not for
+> any other deploy: `npx wrangler d1 migrations apply DB --env production --remote` applies every
+> pending file at once. On 2026-11-30 the only pending file is `0009_ai.sql`, which is applied at
+> deploy 3 only (the exception below), so until deploy 3 no other production deploy runs
+> `migrations apply`. History: production was set up at 0001-0004 and got `0005_og_checks.sql`
+> with the OG checker; on 2026-11-26 `0006_pdf.sql` (`pdf_usage`, `browser_usage`) and
+> `0007_browser_usage_plan.sql` (one nullable column, `browser_usage.plan`) were pending, and were
+> applied on 2026-11-27 with `0008_batches.sql` (section 11). They only create tables, indexes and that column.
 >
-> Since build v3 (2026-11-26), two more things come first, whatever the deploy is for: the
+> Since build v3 (2026-11-26), two more things came first, whatever the deploy was for: the
 > migration `0008_batches.sql` (tables `batches`, `batch_rows`, `certificates`; the routes use them
 > only while `BATCH_ENABLED` is `"true"`, and the daily cleanup skips them while they are missing), and
 > the production queue, which `wrangler.toml` binds as `BATCH_QUEUE`:
 > `npx wrangler queues create linktocard-batch-production`. Without the queue, `npm run deploy:production`
-> fails. Section 11 has the details.
+> fails. Both were done on 2026-11-27; section 11 has the details.
 >
 > One exception, by your words of 2026-11-30: `0009_ai.sql` (the AI tables) is applied once, at deploy 3 only, right
 > before it (section 12, step 5). `migrations apply` applies every pending file, and on 2026-11-30 `0009_ai.sql` is the
@@ -310,8 +311,10 @@ Left to do, in order:
       check Apple Pay's status for the domain on the same page (it read `unverified` while in review).
 - [ ] After approval: set the default payment link to `https://linktocard.com/pricing`
       (`PATCH /settings/checkout-url`, or Checkout > Checkout settings).
-- [ ] After approval: apply pending migrations (the note at the top of section 4), set
-      `CHECKOUT_ENABLED = "true"` in `[env.production.vars]` and `npm run deploy:production`.
+- [ ] After approval: check the pending migrations (the note at the top of section 4: until deploy 3,
+      apply none, as the only pending one, `0009_ai.sql`, waits for deploy 3), set
+      `CHECKOUT_ENABLED = "true"` in `[env.production.vars]` and `npm run deploy:production` (before
+      deploy 3: from deploy 2's state, section 12, "Another production deploy before deploy 3").
       The buttons stop saying "Coming soon".
 - [ ] Bank details: Business account > Payouts > Payout settings.
 - [ ] Delete the temporary setup key once nothing more is needed from it.
@@ -433,8 +436,8 @@ after.
 
 - [ ] Cloudflare dashboard > Turnstile > Add widget: hostname `linktocard.com`, mode Managed.
 - [ ] Put the site key (public) in `wrangler.toml` under `[env.production.vars]` as
-      `TURNSTILE_SITE_KEY = "..."`, apply pending migrations (the note at the top of section 4; before
-      deploy 3 there is none to apply, as `0009_ai.sql` waits for deploy 3), then `npm run deploy:production`. The site's Content-Security-Policy already allows
+      `TURNSTILE_SITE_KEY = "..."`, check the pending migrations (the note at the top of section 4; before
+      deploy 3, apply none: the only pending one, `0009_ai.sql`, waits for deploy 3), then `npm run deploy:production`. The site's Content-Security-Policy already allows
       `https://challenges.cloudflare.com`. Visitors see no change yet. Since the deploy 3 commit (section 12)
       the branch's `npm run deploy:production` is deploy 3, held by its guard: if the key comes before deploy 3,
       it is deployed from deploy 2's state (section 12, "Another production deploy before deploy 3") and goes
@@ -883,7 +886,11 @@ deploy 3 until I confirm").** `deploy:production` runs `scripts/deploy3-guard.ts
 hold deploy 3. While `[env.production.vars]` sets `AI_ENABLED = "true"`, each stops with exit 1, before the build and
 `wrangler deploy`, unless the shell sets both `DEPLOY3_OWNER_CONFIRMED=whop-ai-rules,phone-qr-scan` (set only after you
 confirm Whop's rules on AI images and the phone QR scan, in writing: step 1) and `DEPLOY3_MIGRATION=0009_ai.sql` (set
-only once `0009_ai.sql` is applied to production's D1: steps 5 and 6). `check:golive` runs the guard's own test
+only once `0009_ai.sql` is applied to production's D1: steps 5 and 6). Deploy 3 is also its site: while
+`deploy:production` builds the site feature `ai` (the AI pages, indexed, and the AI text of the terms and the privacy
+policy), both refuse unless the shell sets `DEPLOY3_MIGRATION=0009_ai.sql`, whatever `AI_ENABLED` says. So setting
+`AI_ENABLED = "false"` on the branch does not turn it into deploy 2: it would still publish deploy 3's site before
+your confirmation and before the migration. `check:golive` runs the guard's own test
 (`goLiveDeploy3Problems` in `scripts/build-site.ts`), so `npm run check:golive` never passes a deploy that the guard
 would refuse, and it prints what to do instead. It also refuses a Cloudflare Turnstile test site key (staging's
 `1x00000000000000000000AA` and the like) under `[env.production.vars]` (`goLiveTurnstileProblems`).
@@ -922,7 +929,7 @@ the Worker would ignore), and staging must keep 20,000 and 2,000.
 | Approved | In the code | Enforced by, and the test |
 | --- | --- | --- |
 | Workers AI | `AI_PROVIDER = "workers-ai"` and the `AI` binding of `[env.production.ai]`; the model and the check model in `AI` of `src/config.ts` | `src/ai/provider.ts` |
-| 1 credit per image | `AI.creditsPerImage` (1) | `src/ai/service.ts` charges it per cover, QR code, batch cover and first view of a signed cover URL; `tests/ai-covers.test.ts`, `tests/ai-turnstile-off.test.ts`. The credit is held before the first model call (`holdAiCredit`, a hold lasts at most `AI.creditHoldMs`) and the charge takes it in the same batch, so with credits for one image, parallel requests make one image and the others answer 402 without a model call; a cover with a fixed id (signed cover URL, bulk item) is made by one request at a time (`claimCover`), and other views of it wait for that one; `tests/ai-credit-hold.test.ts` |
+| 1 credit per image | `AI.creditsPerImage` (1) | `src/ai/service.ts` charges it per cover, QR code, batch cover and first view of a signed cover URL; `tests/ai-covers.test.ts`, `tests/ai-turnstile-off.test.ts`. The credit is held before the first model call (`holdAiCredit`) and the charge takes it in the same batch, so with credits for one image, parallel requests make one image and the others answer without a model call: 402 once the credit is spent, 503 `ai_busy` (`credits_held`) while it is only held. The paid work runs in `waitUntil`, so a client that goes away after the model call still has its image stored and charged; a hold whose request called the model and whose Worker stopped before the charge lasts `AI.modelCreditHoldMs` (a day), so the credit cannot pay for another model call meanwhile. A cover with a fixed id (signed cover URL, bulk item) is made by one request at a time (`claimCover`), and other views of it wait for that one; `tests/ai-credit-hold.test.ts` |
 | Free plan images don't pay | `AI.freePlanAllowance` (`false`) | 402 `ai_credits_required` unless Starter, Pro or top-up images pay (`src/ai/service.ts` `holdAiCredit` before a model call, `assertCanPay` where none is called); `tests/ai-uploads-retry.test.ts`, `tests/ai-turnstile-off.test.ts`, `tests/ai-credit-hold.test.ts` |
 | 3 free previews per IP a day | `AI.freePreviewsPerIpPerDay` (3; and 1 per page, `AI.freePreviewsPerPagePerIpPerDay`) | `src/ai/limits.ts` `reserveFreePreview`, per IPv4 address or IPv6 /64 and UTC day, 429 after; `tests/ai-covers.test.ts` |
 | Free previews need Turnstile | both `TURNSTILE_SITE_KEY` and the secret `TURNSTILE_SECRET_KEY` | `src/ai/limits.ts` `assertTurnstile`: without both, every free preview answers 503 `not_configured` (`details.reason` `turnstile_not_configured`) before anything is counted or drawn; `tests/ai-turnstile-off.test.ts`. In production, Cloudflare's test values count as none (`freePreviewsReady`; `tests/ai-billed-output.test.ts`), and `check:golive` refuses a Turnstile test site key under `[env.production.vars]` (`tests/node/deploy3-golive.test.ts`). The site offers free previews only when built with `SITE_AI_FREE_PREVIEWS=on`; `deploy:production` sets `off` (`tests/node/production-site.test.ts`, `tests/node/ai-site.test.ts`) |
@@ -1096,8 +1103,10 @@ In this order, each step after the one before has passed:
 10. **The way back.** Once production holds any AI image, batch or report (the paid cover and QR code of step 9 are
     already some), the way back is the soft off: `AI_ENABLED = "false"` under `[env.production.vars]`, keeping `ai`, `SITE_AI_INDEX=on` and the other
     settings of `deploy:production`; the pin of `AI_ENABLED` in `tests/node/helpers/production-switches.ts` and whatever
-    else `npm test` names; your OK; `npm run deploy:production` (GO-LIVE-AI.md, "Fast off"; the guard lets it through,
-    as `AI_ENABLED` is not `"true"`). New AI images stop (503 `not_configured`) and nothing is charged; what was made
+    else `npm test` names; your OK; `DEPLOY3_MIGRATION=0009_ai.sql npm run deploy:production` (GO-LIVE-AI.md, "Fast
+    off"). While the guard is still in `deploy:production`, it lets the soft off through only with `DEPLOY3_MIGRATION`,
+    which is true from step 5 on, because the build still has `ai`; it needs no `DEPLOY3_OWNER_CONFIRMED`, as
+    `AI_ENABLED` is not `"true"`. New AI images stop (503 `not_configured`) and nothing is charged; what was made
     stays reachable; the site keeps the approved AI text of the terms and the privacy policy, which describes the AI data
     production still holds, and the dashboard's AI images tab, read-only ("New AI images are paused.": Copy link,
     Delete, finished batches with their ZIP); the "Report this QR code" form keeps working.
