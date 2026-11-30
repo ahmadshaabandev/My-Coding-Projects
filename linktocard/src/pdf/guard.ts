@@ -38,7 +38,8 @@
  *                      Browser Run itself are never remembered.
  *   free brake         while the free tools and Free accounts used more than
  *                      PDF.freeBrakeBudgetMultiple daily budgets of browser time in the last 24
- *                      hours (the alarm's budget, src/pdf/alarm.ts), Free-plan renders and the
+ *                      hours (the alarm's budget, src/pdf/alarm.ts; one budget, 20 minutes by
+ *                      default, since the owner's caps of 2026-11-30), Free-plan renders and the
  *                      free tools answer 429; Starter and Pro keep rendering, and their own
  *                      browser time never engages it. Read at most once per BRAKE_CHECK_MS per
  *                      isolate.
@@ -351,7 +352,7 @@ export async function assertFreeBrowserCapacity(env: Env, now: number): Promise<
   if (!brake.engaged) return;
   throw new ApiError(
     'rate_limited',
-    'PDF rendering on the Free plan and in the free tools is paused: together they used much more browser time than usual in the last 24 hours. ' +
+    'PDF rendering on the Free plan and in the free tools is paused: together they used their daily allowance of browser time in the last 24 hours. ' +
       'It resumes on its own as that use ages out of the 24-hour window, at the latest 24 hours after it stopped. Starter and Pro are not affected, and stored PDFs keep working.',
     { headers: { 'retry-after': String(BRAKE_RETRY_SECONDS) }, details: { retry_after_seconds: BRAKE_RETRY_SECONDS } },
   );

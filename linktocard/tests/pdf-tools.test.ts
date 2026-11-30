@@ -5,7 +5,7 @@ import { PDF, RATE_LIMITS } from '../src/config';
 import { all, first } from '../src/db/client';
 import type { BrowserUsageRow, Env, RateLimitBinding } from '../src/types';
 import { dohAnswer, errorOf, requestUrl } from './app-helpers';
-import { footerOf, mockBrowser, pdfEnv, pdfResponse, postTool, type MockBrowser } from './pdf-helpers';
+import { browserErrorResponse, footerOf, mockBrowser, pdfEnv, pdfResponse, postTool, type MockBrowser } from './pdf-helpers';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -188,3 +188,178 @@ describe('POST /api/tools/pdf: limits', () => {
     }
   });
 });
+
+describe('POST /api/tools/pdf: the daily cap per network (the owner\'s caps of 2026-11-30)', () => {
+  const DAY_LIMIT_MESSAGE = (wait: string): string =>
+    `You have made the ${PDF.toolPdfsPerDay} free PDFs for today, the daily limit of the free PDF tools (days end at 00:00 UTC). Try again in ${wait}, or use POST /v1/pdf with an API key.`;
+  const counter = async (bucket: string): Promise<number> => (await first<{ count: number }>(env.DB, 'SELECT count FROM tool_usage WHERE bucket = ?1', bucket))?.count ?? 0;
+  const hourIndex = (iso: string): number => Math.floor(Date.parse(iso) / 3_600_000);
+  const dayIndex = (iso: string): number => Math.floor(Date.parse(iso) / 86_400_000);
+  let netSeq = 0;
+  /** Two addresses of one fresh IPv6 /64, which the limits count as one client, and the client key they share. */
+  const nextNetwork = (): { a: string; b: string; key: string } => {
+    const n = (++netSeq).toString(16);
+    return { a: `2001:db8:d2:${n}::1`, b: `2001:db8:d2:${n}:ffff::2`, key: `2001:db8:d2:${n}::/64` };
+  };
+  /** Makes `count` PDFs from `ip`, at most toolPdfsPerHour in each hour from `firstHour` (UTC) of 2026-11-25 on; returns the next hour. */
+  const fill = async (browser: MockBrowser, ip: string, count: number, firstHour: number): Promise<number> => {
+    let hour = firstHour;
+    let made = 0;
+    while (made < count) {
+      vi.setSystemTime(new Date(Date.UTC(2026, 10, 25, hour, 5)));
+      for (let i = 0; i < PDF.toolPdfsPerHour && made < count; i++, made++) {
+        expect((await postTool({ tool: 'invoice', data: { seller_name: `Seller ${made}` } }, limited(browser), { 'cf-connecting-ip': ip })).status, `PDF ${made + 1}`).toBe(200);
+      }
+      hour++;
+    }
+    return hour;
+  };
+
+  it('is more than the hourly limit, so it takes more than one hour to reach', () => {
+    expect(PDF.toolPdfsPerDay).toBeGreaterThan(PDF.toolPdfsPerHour);
+  });
+
+  it(`refuses the ${PDF.toolPdfsPerDay + 1}th PDF of a UTC day from one network with 429, the day's message and Retry-After to 00:00 UTC, while the hour has room`, async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const browser = mockBrowser();
+    const net = nextNetwork();
+    const next = await fill(browser, net.a, PDF.toolPdfsPerDay, 9);
+    expect(browser.calls).toHaveLength(PDF.toolPdfsPerDay);
+    // A new hour of the same day: nothing made in it yet, but the day is used up, for both addresses of the /64.
+    vi.setSystemTime(new Date(Date.UTC(2026, 10, 25, next, 20)));
+    const at = new Date(Date.now()).toISOString();
+    expect(await counter(`pdft:${net.key}:${hourIndex(at)}`)).toBe(0);
+    for (const ip of [net.a, net.b]) {
+      const refused = await postTool({ tool: 'certificate', data: { recipient_name: 'One More' } }, limited(browser), { 'cf-connecting-ip': ip });
+      expect(refused.status).toBe(429);
+      const wait = Date.UTC(2026, 10, 26) - Date.now();
+      expect(refused.headers.get('retry-after')).toBe(String(wait / 1000));
+      expect(await errorOf(refused)).toMatchObject({
+        code: 'rate_limited',
+        message: DAY_LIMIT_MESSAGE(`${Math.floor(wait / 3_600_000)} hours 40 minutes`),
+        details: { limit: PDF.toolPdfsPerDay, period_seconds: 86_400 },
+      });
+    }
+    expect(browser.calls).toHaveLength(PDF.toolPdfsPerDay);
+    // Refused before anything was counted: the hour stays empty and the day at its limit.
+    expect(await counter(`pdft:${net.key}:${hourIndex(at)}`)).toBe(0);
+    expect(await counter(`pdftd:${net.key}:${dayIndex(at)}`)).toBe(PDF.toolPdfsPerDay);
+    // Another network is not affected.
+    expect((await postTool({ tool: 'html-to-pdf', html: '<p>other network</p>' }, limited(browser), { 'cf-connecting-ip': nextNetwork().a })).status).toBe(200);
+    expect((await postTool({ tool: 'html-to-pdf', html: '<p>other address</p>' }, limited(browser), { 'cf-connecting-ip': nextIp() })).status).toBe(200);
+    // The next UTC day allows again, from its first second.
+    vi.setSystemTime(new Date('2026-11-26T00:00:00Z'));
+    expect((await postTool({ tool: 'html-to-pdf', html: '<p>tomorrow</p>' }, limited(browser), { 'cf-connecting-ip': net.b })).status).toBe(200);
+    expect(await counter(`pdftd:${net.key}:${dayIndex('2026-11-26T00:00:00Z')}`)).toBe(1);
+  });
+
+  it('says how long until 00:00 UTC in minutes in the last hour of the day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const browser = mockBrowser();
+    const ip = nextIp();
+    await fill(browser, ip, PDF.toolPdfsPerDay, 20);
+    vi.setSystemTime(new Date('2026-11-25T23:35:00Z'));
+    const refused = await postTool({ tool: 'html-to-pdf', html: '<p>late</p>' }, limited(browser), { 'cf-connecting-ip': ip });
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe(String(25 * 60));
+    expect((await errorOf(refused)).message).toBe(DAY_LIMIT_MESSAGE('25 minutes'));
+  });
+
+  it('leaves the hourly limit first: past it the answer is the hour\'s, and a PDF the hour refuses uses nothing of the day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-25T14:15:00Z'));
+    const browser = mockBrowser();
+    const ip = nextIp();
+    for (let i = 0; i < PDF.toolPdfsPerHour; i++) {
+      expect((await postTool({ tool: 'html-to-pdf', html: `<p>${i}</p>` }, limited(browser), { 'cf-connecting-ip': ip })).status).toBe(200);
+    }
+    for (let i = 0; i < 3; i++) {
+      const refused = await postTool({ tool: 'html-to-pdf', html: '<p>over the hour</p>' }, limited(browser), { 'cf-connecting-ip': ip });
+      expect(refused.status).toBe(429);
+      expect(refused.headers.get('retry-after')).toBe(String(45 * 60));
+      expect(await errorOf(refused)).toMatchObject({
+        code: 'rate_limited',
+        message: `You have made the ${PDF.toolPdfsPerHour} free PDFs for this hour. Try again in 45 minutes, or use POST /v1/pdf with an API key.`,
+        details: { limit: PDF.toolPdfsPerHour, period_seconds: 3600 },
+      });
+    }
+    expect(await counter(`pdftd:${ip}:${dayIndex('2026-11-25T14:15:00Z')}`)).toBe(PDF.toolPdfsPerHour);
+    // The rest of the day's PDFs in the following hours: every one of them is made.
+    const next = await fill(browser, ip, PDF.toolPdfsPerDay - PDF.toolPdfsPerHour, 15);
+    expect(browser.calls).toHaveLength(PDF.toolPdfsPerDay);
+    // With the hour and the day both used up, the answer is the day's: its Retry-After is the real wait.
+    vi.setSystemTime(new Date(Date.UTC(2026, 10, 25, next - 1, 30)));
+    const both = await postTool({ tool: 'html-to-pdf', html: '<p>both</p>' }, limited(browser), { 'cf-connecting-ip': ip });
+    expect(both.status).toBe(429);
+    expect(both.headers.get('retry-after')).toBe(String((Date.UTC(2026, 10, 26) - Date.now()) / 1000));
+    expect(await errorOf(both)).toMatchObject({ details: { limit: PDF.toolPdfsPerDay, period_seconds: 86_400 } });
+  });
+
+  it('counts a failed print toward the day exactly as toward the hour: both keep it', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // Browser Run's own failure (500) and a document the browser refuses (422): neither gives the count back.
+    let call = 0;
+    const browser = mockBrowser(() => (++call % 2 === 1 ? browserErrorResponse(500, 'Internal error') : browserErrorResponse(422, 'Document could not be printed')));
+    const ip = nextIp();
+    const day = `pdftd:${ip}:${dayIndex('2026-11-25T09:10:00Z')}`;
+    const statuses: number[] = [];
+    // Two hours of failed prints: as many as the day allows.
+    expect(2 * PDF.toolPdfsPerHour).toBe(PDF.toolPdfsPerDay);
+    for (const hour of [9, 10]) {
+      vi.setSystemTime(new Date(Date.UTC(2026, 10, 25, hour, 10)));
+      for (let i = 0; i < PDF.toolPdfsPerHour; i++) {
+        const before = { hour: await counter(`pdft:${ip}:${hourIndex(new Date(Date.now()).toISOString())}`), day: await counter(day) };
+        const response = await postTool({ tool: 'html-to-pdf', html: `<p>${hour}-${i}</p>` }, limited(browser), { 'cf-connecting-ip': ip });
+        statuses.push(response.status);
+        // Each failed print stays counted, once in the hour and once in the day.
+        expect(await counter(`pdft:${ip}:${hourIndex(new Date(Date.now()).toISOString())}`)).toBe(before.hour + 1);
+        expect(await counter(day)).toBe(before.day + 1);
+      }
+      if (hour === 9) {
+        // The hour kept every failed print: its next request is refused by the hour, the day still has room.
+        const refused = await postTool({ tool: 'html-to-pdf', html: '<p>x</p>' }, limited(browser), { 'cf-connecting-ip': ip });
+        expect(refused.status).toBe(429);
+        expect((await errorOf(refused)).details).toEqual({ limit: PDF.toolPdfsPerHour, period_seconds: 3600 });
+      }
+    }
+    expect(new Set(statuses)).toEqual(new Set([500, 422]));
+    expect(browser.calls).toHaveLength(PDF.toolPdfsPerDay);
+    // The day kept them too: in the next hour, with nothing made in it, the day refuses.
+    vi.setSystemTime(new Date('2026-11-25T11:10:00Z'));
+    const refused = await postTool({ tool: 'html-to-pdf', html: '<p>after failures</p>' }, limited(mockBrowser()), { 'cf-connecting-ip': ip });
+    expect(refused.status).toBe(429);
+    expect((await errorOf(refused)).details).toEqual({ limit: PDF.toolPdfsPerDay, period_seconds: 86_400 });
+  });
+
+  it('asks for Turnstile by the hour\'s count and does not count the day for a request it sends back', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = requestUrl(input);
+      if (url.hostname !== 'challenges.cloudflare.com') throw new Error(`unexpected request ${url.href}`);
+      return Response.json({ success: false });
+    });
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-25T16:10:00Z'));
+    const browser = mockBrowser();
+    const bindings = limited(browser, { TURNSTILE_SECRET_KEY: 'secret-not-real', TURNSTILE_SITE_KEY: '0x4AAAAAAAsitekey' });
+    const ip = nextIp();
+    for (let i = 0; i < PDF.toolTurnstileAfterPdfs; i++) {
+      expect((await postTool({ tool: 'html-to-pdf', html: `<p>${i}</p>` }, bindings, { 'cf-connecting-ip': ip })).status).toBe(200);
+    }
+    for (let i = 0; i < 3; i++) expect((await postTool({ tool: 'html-to-pdf', html: '<p>no check</p>' }, bindings, { 'cf-connecting-ip': ip })).status).toBe(403);
+    expect(await counter(`pdftd:${ip}:${dayIndex('2026-11-25T16:10:00Z')}`)).toBe(PDF.toolTurnstileAfterPdfs);
+    expect(await counter(`pdft:${ip}:${hourIndex('2026-11-25T16:10:00Z')}`)).toBe(PDF.toolTurnstileAfterPdfs);
+  });
+
+  it('expires the day\'s count at 00:00 UTC, so the daily cleanup removes it like the hour\'s', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-25T18:42:00Z'));
+    const ip = nextIp();
+    expect((await postTool({ tool: 'html-to-pdf', html: '<p>one</p>' }, limited(mockBrowser()), { 'cf-connecting-ip': ip })).status).toBe(200);
+    const rows = await all<{ bucket: string; count: number; expires_at: number }>(env.DB, 'SELECT bucket, count, expires_at FROM tool_usage WHERE bucket IN (?1, ?2) ORDER BY bucket', `pdft:${ip}:${hourIndex('2026-11-25T18:42:00Z')}`, `pdftd:${ip}:${dayIndex('2026-11-25T18:42:00Z')}`);
+    expect(rows).toEqual([
+      { bucket: `pdft:${ip}:${hourIndex('2026-11-25T18:42:00Z')}`, count: 1, expires_at: Date.parse('2026-11-25T19:00:00Z') },
+      { bucket: `pdftd:${ip}:${dayIndex('2026-11-25T18:42:00Z')}`, count: 1, expires_at: Date.parse('2026-11-26T00:00:00Z') },
+    ]);
+  });
+});
+

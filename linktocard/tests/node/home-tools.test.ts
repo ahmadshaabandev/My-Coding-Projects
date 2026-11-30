@@ -251,11 +251,11 @@ describe('the home page of the production build', () => {
 
   it('is built with the features of package.json "deploy:production"', () => {
     // "whop" (GO-LIVE-WHOP.md step 4) changes the pricing cards' billing lines, not the tool grid. Deploy 1 of the
-    // rollout (2026-11-30) adds linkcards, charts and integrations.
-    expect(featuresOf(production)).toEqual(['linkcards', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'whop']);
+    // rollout (2026-11-30) adds linkcards, charts and integrations; deploy 2 (2026-11-30) pdf, batch, toolkit and email.
+    expect(featuresOf(production)).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'whop']);
   });
 
-  it('lists only what production publishes: the checkers, the card builder, cards from links, chart images, the two in-browser PDF tools, the API, signed URLs and the workflow docs', () => {
+  it('lists only what production publishes: every tool of staging but the AI image tools', () => {
     expect(ids(production)).toEqual([
       'og-checker',
       'x-card-validator',
@@ -265,37 +265,40 @@ describe('the home page of the production build', () => {
       'whatsapp-link-preview',
       'card-builder',
       'link-cards',
+      'email-images',
       'chart-images',
       'merge-pdf',
       'image-to-pdf',
+      'pdf-toolkit',
+      'html-to-pdf',
+      'invoice-generator',
+      'certificate-generator',
+      'bulk-documents',
       'api',
       'signed-urls',
       'workflows',
     ]);
-    expect([...html.matchAll(/<section class="tool-col" data-col="([a-z-]+)"/g)].map((match) => match[1])).toEqual(['previews', 'images', 'pdf-files', 'automation']);
+    // Deploy 2 adds the PDF documents column (HTML to PDF, the invoice and certificate generators, bulk documents).
+    expect([...html.matchAll(/<section class="tool-col" data-col="([a-z-]+)"/g)].map((match) => match[1])).toEqual(['previews', 'images', 'pdf-files', 'pdf-docs', 'automation']);
   });
 
-  it('has no tile for a tool whose feature is off, although "apidocs" publishes that tool\'s docs page with its notice', () => {
+  it('has no tile for a tool whose feature is off: only the AI image tools, which wait for deploy 3', () => {
     const off = TOOLS.filter((tool) => !tool.features.every((feature) => production.features[feature]));
-    // Deploy 1 turned on link-cards, chart-images and workflows; the invoice and certificate generators wait for
-    // deploy 2 with HTML to PDF (they render PDFs with Browser Run, behind the same "pdf" feature and PDF_ENABLED).
-    expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'bulk-documents', 'certificate-generator', 'email-images', 'html-to-pdf', 'invoice-generator', 'og-image-generator', 'pdf-toolkit']);
+    // Deploy 1 turned on link-cards, chart-images and workflows; deploy 2 the PDF tools (HTML to PDF, the invoice and
+    // certificate generators, behind "pdf" and PDF_ENABLED), bulk documents, the PDF toolkit and email images.
+    expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'og-image-generator']);
     for (const tool of off) {
       expect(html, tool.id).not.toContain(`data-tool="${tool.id}"`);
       expect(html.slice(html.indexOf('id="tool-grid"'), html.indexOf('id="tool-status"')), tool.id).not.toContain(`href="${tool.href}"`);
     }
-    // The three docs pages are built there, under their notice: a tile would present a switched-off API as available.
-    for (const path of ['/docs/bulk', '/docs/pdf-tools', '/docs/email-images']) {
-      const docs = production.pages.find((entry) => entry.url === path);
-      expect(docs?.html, path).toContain('Not switched on yet');
-      expect(docs?.indexed, path).toBe(false);
-    }
-    // Since deploy 1, /docs/link-cards, /docs/charts and /docs/integrations are launched (indexed, no notice).
-    for (const path of ['/docs/link-cards', '/docs/charts', '/docs/integrations']) {
+    // Since deploy 2, no docs page of production carries the "not switched on yet" notice: every docs page it builds
+    // is launched (indexed, no notice), deploy 1's and deploy 2's alike.
+    for (const path of ['/docs/bulk', '/docs/pdf-tools', '/docs/email-images', '/docs/pdf', '/docs/link-cards', '/docs/charts', '/docs/integrations']) {
       const docs = production.pages.find((entry) => entry.url === path);
       expect(docs?.html, path).not.toContain('Not switched on yet');
       expect(docs?.indexed, path).toBe(true);
     }
+    expect(production.pages.filter((entry) => entry.html.includes('id="not-switched-on"')).map((entry) => entry.url)).toEqual([]);
   });
 
   it('would drop a tile whose page is missing, even with its feature on', () => {

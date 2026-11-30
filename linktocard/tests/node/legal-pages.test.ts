@@ -29,6 +29,15 @@
 //     CHARTS_PRIVACY. The same approval changed "three fixed sizes" to "four fixed sizes" in every build (there are
 //     four card sizes), so the terms are dated 2026-11-30 (`updated`) everywhere, and the privacy policy's
 //     `updated.linkcards` and `updated.charts` are 2026-11-30.
+//   - Deploy 2 of the rollout (2026-11-30, prepared, not deployed) publishes PDF documents, bulk documents, the PDF toolkit
+//     and email images in production: the blocks of the terms and the privacy policy of those four features
+//     (feature:pdf, feature:batch, feature:toolkit, feature:email), existing text that staging shows, with the owner's
+//     drafts approved on 2026-11-30 ("Deploy 2 legal: approved, the existing text plus file drafts 1, 7 and 10": the
+//     images of a PDF document, the values sent to the toolkit, the free PDF tools' daily count), are now part of
+//     production's text, exactly as pinned in PDF_TERMS ... EMAIL_PRIVACY and the swaps of their no-pdf text. Production's
+//     text before deploy 2 (deploy 1's build) is still pinned against 89270a7 as before. The four features date their text
+//     with `updated.pdf`, `updated.batch`, `updated.toolkit` and `updated.email` (2026-11-30) on both pages, so production's
+//     dates do not move; legalUpdated stays 2026-11-25.
 // The 89270a7 texts are pinned by their git blob ids, so the test needs no git history; where
 // history is there, it also compares the text itself, for a readable diff.
 import { spawnSync } from 'node:child_process';
@@ -39,7 +48,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FEATURES, applyFeatureBlocks, renderSite, siteFeatures, type RenderedSite } from '../../scripts/build-site';
+import { PDF } from '../../src/config';
 import siteConfig from '../../site/site.config.json';
+import { DEPLOY_1_BUILD_ENV, DEPLOY_2_SITE_FEATURES } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-27T12:00:00Z');
@@ -94,6 +105,14 @@ const paddleProductionEnv = (): Record<string, string> => {
 /** The page's Markdown source as production's Paddle build reads it: production's text outside the whop feature's blocks. */
 const paddleProductionSource = (page: LegalPage): string =>
   applyFeatureBlocks(read(`site/content/${page}.md`), siteFeatures(paddleProductionEnv()), `site/content/${page}.md`);
+/** Production's Paddle build as deploy 1 left it (DEPLOY_1_BUILD_ENV without "whop"): before deploy 2's four features. */
+const deploy1PaddleEnv = (): Record<string, string> => ({
+  SITE_FEATURES: DEPLOY_1_BUILD_ENV.SITE_FEATURES.split(',').filter((feature) => feature !== 'whop').join(','),
+  SITE_PDF: DEPLOY_1_BUILD_ENV.SITE_PDF,
+});
+/** The page's Markdown source as that build reads it: production's text before deploy 2, outside the whop feature's blocks. */
+const deploy1PaddleSource = (page: LegalPage): string =>
+  applyFeatureBlocks(read(`site/content/${page}.md`), siteFeatures(deploy1PaddleEnv()), `site/content/${page}.md`);
 
 const text = (html: string): string =>
   html
@@ -160,6 +179,98 @@ const CHARTS_PRIVACY: ReadonlyArray<readonly string[]> = [
   ['- **Chart images** made through a signed chart URL or the API: each image for the cache period of your plan, like any card. For each chart we count, we keep a record that it was counted: your account id and a one-way hash of the chart, no text from it. It is kept for [[charts.chargeMemoryDays]] days from that count so the chart is not counted again, and is deleted with your account.'],
 ];
 
+/**
+ * What deploy 2 of the rollout (2026-11-30) adds to production's terms and privacy policy: the blocks of PDF documents
+ * (feature "pdf"), bulk documents ("batch"), the PDF toolkit ("toolkit") and email images ("email"), each as the lines it
+ * adds to the source, and where a feature:pdf block replaces a feature:no-pdf one, the lines it prints now and the lines
+ * it printed before (the swaps). Existing text of site/content/terms.md and privacy.md, which staging publishes too, with
+ * the owner's drafts approved on 2026-11-30: draft 1 (the images of a PDF document, PDF_PRIVACY), draft 7 (the values sent
+ * with toolkit files, TOOLKIT_PRIVACY) and draft 10 (the free PDF tools' daily count: PDF_TERMS, PDF_PRIVACY and the free
+ * tools' retention line of PDF_PRIVACY_SWAPS).
+ */
+const PDF_TERMS: ReadonlyArray<readonly string[]> = [
+  ['', 'It also renders PDF documents from HTML and CSS templates, through a REST endpoint or a signed link, from your own HTML or from one of its PDF starter templates.'],
+  ['', 'The website also offers free PDF tools: HTML to PDF, an invoice generator and a certificate generator. They need no account, make at most [[pdf.toolPdfsPerHour]] PDFs per hour and [[pdf.toolPdfsPerDay]] per day from one network, print the line "[[pdf.freeMark]]" in the footer of every page and do not store the PDF. What you put into a document made with them is your responsibility, as with every other use of the service (section 4).'],
+  ['', 'Counterfeit and misleading documents are always urgent. When we receive a report that the service was used to make one, we suspend the API keys and the account involved straight away, look into the report, and tell you afterwards.'],
+  ['**What a PDF counts as:** a PDF of 1 to [[pdf.basePages]] pages counts as [[pdf.baseUnits]] images, and every further [[pdf.extraPagesPerUnit]] pages started count as one more, up to [[pdf.maxUnits]] images for the longest PDF of [[pdf.maxPages]] pages. A PDF is taken as one block, from your monthly allowance or from a single top-up, never split between them; if neither has enough left, it is not rendered or not delivered, and nothing is charged. Like images, a PDF is stored for the cache period of your plan and served again without counting, and a failed render is not counted. PDFs made on the Free plan carry the line "[[pdf.freeMark]]" in the footer of every page.', ''],
+];
+const BATCH_TERMS: ReadonlyArray<readonly string[]> = [
+  ['', 'It also makes PDF documents in bulk, one for every row of data you send, and can give each document a public verification page (section 4a).'],
+  ['- issue documents with a verification record that names an issuer, an accreditation, an achievement or a recipient that is not real or that the issuer did not authorise, or present a verification page as proof of more than it states;'],
+  ['', '## 4a. Verification pages', '', 'When you issue documents with verification, each document gets a record and a public page that anyone with its link or its printed QR code can open. The page shows the recipient, title, achievement, issuer name and date as you entered them, whether the record is valid or revoked, and the domain of the email address you sign in with (or, for a public email provider, that the account has a personal email address). By issuing a verified document you confirm that you are allowed to publish those facts, including the recipient\'s name, and that the recipient knows the page exists.', '', 'The page confirms only that your account created the record. We do not check who you are, whether you may issue the document, or whether its facts are true, and the page says so. You are responsible for revoking a record that is wrong or no longer valid. A revoked record is shown as revoked for [[batch.revokedRetentionDays]] days and is then deleted; all records are deleted with your account.', '', 'Anyone can report a record from its page. A record reported as false or misleading is handled like a counterfeit document (section 4): while we look into it, the records of the account involved are not shown.'],
+  ['**Bulk documents:** each document of a batch counts like a PDF of its pages when it is made. A batch is accepted only when at least [[pdf.baseUnits]] images per row are left; if the images run out during a batch, the remaining documents are not made and nothing is charged for them.', ''],
+];
+const TOOLKIT_TERMS: ReadonlyArray<readonly string[]> = [
+  ['', 'It also offers a PDF toolkit that merges, splits, stamps, fills and password-protects PDF files, lists the fields of PDF forms and turns images into PDFs, from files you send it or link to. The website\'s free Merge PDF and Image to PDF tools work in your browser: the files you choose there are not sent to us.'],
+  ['- send files to the PDF toolkit that you have no right to copy or change, or use it to hide or remove a mark, a signature or a notice that someone else put on a document;'],
+  ['', '**Files you send to the PDF toolkit** stay yours too. We use them only to make the result you asked for, while the request runs, and do not keep them. The result is stored like your other documents.'],
+  ['**PDF toolkit:** a result counts one image for each started block of [[toolkit.pagesPerUnit]] pages, at least one, taken as one block; a split counts each file it makes; listing a form\'s fields counts nothing. Every request that succeeds counts, also when it repeats an earlier one. Results made on the Free plan carry the line "[[pdf.freeMark]]" on every page.', ''],
+];
+const EMAIL_TERMS: ReadonlyArray<readonly string[]> = [
+  ['', 'Signed image URLs can also have open fields, short values such as a first name that an email platform fills in for each reader when it sends an email.'],
+  ['- use open fields in emails sent to people who did not agree to receive them, for anything other than short display text (never email addresses or other personal details), or to show text that breaks these rules;'],
+  ['', '**Personalized email images:** each distinct set of open-field values is one image, counted when it is first rendered, from the allowance of the account that owns the site. Each site can render only a limited number of new ones per day; the documentation lists the numbers.'],
+];
+const PDF_PRIVACY: ReadonlyArray<readonly string[]> = [
+  ['| **PDF documents**: the HTML, CSS and data you send to be made into a PDF, the PDF itself, and for each PDF that reaches the renderer a record of the pages and the browser time it used | You send them through the API or a signed PDF link. |', '| **Free PDF tools**: the HTML, CSS or form entries you send to be made into a PDF, and a count of PDFs per IP address (IPv6: per /64 network) for the current hour and day (UTC) | You enter them on the [HTML to PDF](/tools/html-to-pdf), [invoice generator](/tools/invoice-generator) or [certificate generator](/tools/certificate-generator) page. |'],
+  ['To make a PDF, the service sends the document\'s HTML, with your data filled in and its images already embedded, to Cloudflare Browser Run, Cloudflare\'s browser service, which prints it and returns the PDF. Cloudflare is already our host, so no further company receives your document. We ask Browser Run not to cache the result. The free PDF tools work the same way.', ''],
+  ['', 'The images of a PDF document, such as the logo address you enter in the invoice or certificate generator, are downloaded in the same way before it is printed.'],
+  ['The free PDF tools set no cookie either, and may ask for the same Turnstile check described below.', ''],
+];
+const BATCH_PRIVACY: ReadonlyArray<readonly string[]> = [
+  ['| **Bulk documents and certificate records**: the rows you send, one per document, the documents made from them, and for each verified document a record of the recipient\'s name, the title, the achievement, the issuer name and the date as you entered them | You send them through the API, or through the dashboard\'s Bulk documents tab, which reads your CSV file in your browser and sends only the values you match to the template. |', '| **Visits to verification pages**: the IP address of whoever opens a page or its JSON version, counted for rate limiting | Created when someone opens a verification link or scans its QR code. |'],
+  ['', '**Verification pages are public.** Anyone who has the link or the printed QR code of a verified document can see its record: the recipient\'s name and the other facts as the issuer entered them, whether it is valid or revoked, and the domain of the email address the issuing account signs in with (for a public email provider, only that the account has a personal email address). The pages ask search engines not to index them, their titles and link previews do not contain the recipient\'s name, and the JSON version can be read from any website. The issuer decides what a record says and is responsible for being allowed to publish it.'],
+  ['- **To run verification pages:** showing each verified record to whoever opens its link, and looking into reports about records.'],
+  ['- **Bulk documents:** the rows you send and the status of each document are kept until the batch has finished and the storage time of its last document has ended; the daily clean-up then deletes them, normally within a day. The documents are kept for the cache period of your plan, like other PDFs.', '- **Certificate records:** for as long as the issuing account exists. A revoked record is kept for [[batch.revokedRetentionDays]] days after the revocation, so its page can say that it was revoked, and is then deleted. Deleting the account deletes all of its records.'],
+  ['If you are named on a verification page, the issuer decides about that record: ask the issuer to correct or revoke it, or use the page\'s "Report this certificate" link to tell us.', ''],
+  ['Verification pages set no cookie and load no script.', ''],
+];
+const TOOLKIT_PRIVACY: ReadonlyArray<readonly string[]> = [
+  ['| **PDF toolkit files**: the PDFs and images you send, upload or link to, the values you send with them (such as form entries, stamp text and passwords), and the files the toolkit makes from them | You send them through the API. The free [Merge PDF](/tools/merge-pdf) and [Image to PDF](/tools/image-to-pdf) pages do not send your files to us at all: they work in your browser. |'],
+  ['', 'When you give the PDF toolkit the address of a file, our server downloads that file from its host in the same way, identifying itself as `LinkToCard-FileFetcher/1.0`.'],
+  ['- **Files sent to the PDF toolkit,** the values sent with them, and files it downloads for you: not stored; they are read while the request runs. Its results: for the cache period of your plan.'],
+];
+const EMAIL_PRIVACY: ReadonlyArray<readonly string[]> = [
+  ['| **Open-field values**: the short values, such as a first name, that an email platform puts into a personalized image\'s address for each reader, and the images made from them | They arrive when a reader\'s mail app, or its image proxy, loads the image, like any image request. |'],
+  ['', '**Open-field values travel in image addresses.** The account owner decides which values an email sends; use open fields for short display text, such as a first name, not for email addresses or other personal details. The rendered image shows the value and is stored like any card.'],
+  ['- **Personalized email images:** each image, and so the value it shows, for the cache period of the site owner\'s plan, like any card. Which new personalized images each site rendered on each UTC day (the site id and a one-way hash of each image, no text from the image): until the end of the next day (UTC); the daily clean-up then deletes them. For each email image we count, we keep a record that it was counted: your account id and a one-way hash of the image\'s content, no text from the image. It is kept for [[email.chargeMemoryDays]] days from that count so the image is not counted again, and is deleted with your account.'],
+];
+const PDF_TERMS_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }> = [
+  {
+    now: ['- Card images are PNG, JPEG or WebP, in four fixed sizes. PDF documents have at most [[pdf.maxPages]] pages.', '- Card images are rendered with the open-source Satori and resvg libraries on Cloudflare Workers. That is not a web browser. It supports a subset of HTML and CSS, does not run JavaScript, and will not always match a browser pixel for pixel.', '- PDF documents are rendered by Cloudflare Browser Run, which runs a headless Chrome browser on Cloudflare\'s network, from the HTML the service sends it, with JavaScript turned off and no network access. A PDF will not always look exactly like the same HTML in your own browser.'],
+    before: ['- Output is PNG, JPEG or WebP, in four fixed sizes.', '- Rendering uses the open-source Satori and resvg libraries on Cloudflare Workers. It is not a web browser. It supports a subset of HTML and CSS, does not run JavaScript, and will not always match a browser pixel for pixel.'],
+  },
+  {
+    now: ['- get around quotas or rate limits, for example with multiple free accounts, or remove, hide or crop out the small mark on Free-plan images or the footer line on Free-plan and free-tool PDFs;'],
+    before: ['- get around quotas or rate limits, for example with multiple free accounts, or remove, hide or crop out the small mark on Free-plan images;'],
+  },
+  {
+    now: ['**Your content stays yours.** You own your templates, the fonts and images you upload or reference, the data you send to be rendered, and the images and other files the service produces for you.'],
+    before: ['**Your content stays yours.** You own your templates, the fonts and images you upload or reference, the data you send to be rendered, and the images the service produces for you.'],
+  },
+];
+const PDF_PRIVACY_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }> = [
+  {
+    now: ['- **To provide the service:** signing you in, rendering and caching images and PDF documents, counting usage against your plan, and running the Open Graph checks you ask for.', '- **To keep rendering affordable:** the pages and browser time of each PDF tell us what PDF rendering costs and warn us when it costs more than planned.'],
+    before: ['- **To provide the service:** signing you in, rendering and caching images, counting usage against your plan, and running the Open Graph checks you ask for.'],
+  },
+  {
+    now: ['- **Rendered images and PDF documents:** for the cache period of your plan, which is [[plan.free.cacheDays]] days on Free, [[plan.starter.cacheDays]] days on Starter and [[plan.pro.cacheDays]] days on Pro.', '- **PDFs from the free PDF tools:** not stored. The PDF goes straight back to your browser. The count of PDFs per IP address or network is kept until the end of that hour, and the daily count until the end of that day (UTC); the daily clean-up then deletes it, normally within a day.', '- **Records of PDF renders** (when, which account if any and its plan at the time, whether it worked, the pages and the browser time; no document content): [[pdf.browserUsageRetentionDays]] days.', '- **Failed PDF requests:** when a PDF fails because of the document, the error message we answered with is kept under the request\'s id for [[pdf.failedRenderMemoryMinutes]] minutes, so the same request gets the same answer without being printed again. The count of such failures (and of renders in progress) per account, per site and for all sites of an account is kept until the end of the next day (UTC). The daily clean-up then deletes both, normally within a day.'],
+    before: ['- **Rendered images:** for the cache period of your plan, which is [[plan.free.cacheDays]] days on Free, [[plan.starter.cacheDays]] days on Starter and [[plan.pro.cacheDays]] days on Pro.'],
+  },
+];
+
+/** The lines with each swap's `now` lines, which must be there once in a row, put back to its `before` lines. */
+function withSwapsUndone(lines: readonly string[], swaps: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }>, label: string): string[] {
+  let rest = [...lines];
+  for (const { now, before } of swaps) {
+    const starts = rest.map((_line, index) => index).filter((index) => now.every((line, offset) => rest[index + offset] === line));
+    expect(starts, `${label}: once: ${now[0]!.slice(0, 40)}`).toHaveLength(1);
+    rest = [...rest.slice(0, starts[0]!), ...before, ...rest.slice(starts[0]! + now.length)];
+  }
+  return rest;
+}
+
 /** The lines without each block, which must be there once, its lines in a row. */
 function withoutBlocks(lines: readonly string[], blocks: ReadonlyArray<readonly string[]>, label: string): string[] {
   let rest = [...lines];
@@ -193,23 +304,26 @@ beforeAll(() => {
 });
 
 describe('the Terms of Service', () => {
-  it('are, in production outside the whop feature\'s blocks, the text of 89270a7 plus the counterfeit rule, the two top-up lines of 2026-11-28, the four card sizes and the cards-from-links and chart blocks of deploy 1, and nothing else', () => {
+  it('were, in production before deploy 2 outside the whop feature\'s blocks, the text of 89270a7 plus the counterfeit rule, the two top-up lines of 2026-11-28, the four card sizes and the cards-from-links and chart blocks of deploy 1, and nothing else', () => {
     // Production sells through Whop: its build has "whop", and its Paddle build (a switch back) has the
-    // rest of its text, which is pinned here.
+    // rest of its text. Deploy 1's build of it is pinned here; what deploy 2 adds, in the next test.
     expect(siteFeatures(buildEnv('deploy:production')).whop).toBe(true);
     expect(siteFeatures(paddleProductionEnv()).whop).toBe(false);
+    expect(siteFeatures(deploy1PaddleEnv()).whop).toBe(false);
     expect(productionSource('terms')).not.toBe(paddleProductionSource('terms'));
     // The Paddle production source differs from 89270a7 by its date (front matter, which a build does not
     // print), by the one line the owner published on 2026-11-27, right after the fraud rule, and by
     // the Free and Top-up lines of section 6, rewritten on 2026-11-28 for the top-up without a subscription.
     // `updated.ai` dates the AI text (section 4b and the AI lines), which the production build leaves out,
     // and `updated.whop` the Whop wording of sections 6, 7, 8 and 10, which production prints since go-live.
-    const source = paddleProductionSource('terms');
-    expect(featureDates(source)).toEqual(['updated.ai: 2026-11-28', 'updated.whop: 2026-11-29']);
+    // `updated.pdf`, `updated.batch`, `updated.toolkit` and `updated.email` date deploy 2's text (next test).
+    const source = deploy1PaddleSource('terms');
+    expect(featureDates(source)).toEqual(['updated.pdf: 2026-11-30', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-11-28', 'updated.whop: 2026-11-29']);
     expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-11-30$[\s\S]*?^---$/m);
-    // Deploy 1 (2026-11-30) publishes the two cards-from-links blocks and the two chart blocks; production has no
+    // Deploy 1 (2026-11-30) publishes the two cards-from-links blocks and the two chart blocks; deploy 1's build has no
     // other feature text here.
-    expect([siteFeatures(paddleProductionEnv()).linkcards, siteFeatures(paddleProductionEnv()).charts]).toEqual([true, true]);
+    expect([siteFeatures(deploy1PaddleEnv()).linkcards, siteFeatures(deploy1PaddleEnv()).charts]).toEqual([true, true]);
+    for (const feature of DEPLOY_2_SITE_FEATURES) expect(siteFeatures(deploy1PaddleEnv())[feature], feature).toBe(false);
     const lines = withoutBlocks(source.replace(/^updated: \d{4}-\d{2}-\d{2}\n/m, '').replace(/^updated\.[a-z-]+: .*\n/gm, '').split('\n'), [...LINKCARDS_TERMS, ...CHARTS_TERMS], 'terms');
     for (const line of [...TOPUP_WITHOUT_SUBSCRIPTION, FOUR_SIZES]) {
       const index = lines.indexOf(line.now);
@@ -229,20 +343,41 @@ describe('the Terms of Service', () => {
     expect(blobId(terms)).toBe(BLOBS_89270A7.terms);
   });
 
-  it('carry the counterfeit rule in every build, and the suspension on report and "other files" with PDFs only', () => {
+  it('are, in production since deploy 2 outside the whop feature\'s blocks, that text plus exactly the PDF, bulk, toolkit and email text, with the approved draft 10', () => {
+    // Deploy 2 (2026-11-30) adds the four features to production, with SITE_PDF=on: their blocks of the terms, and the
+    // feature:pdf text in place of the feature:no-pdf text. Nothing else changes.
+    for (const feature of DEPLOY_2_SITE_FEATURES) expect(siteFeatures(paddleProductionEnv())[feature], feature).toBe(true);
+    const lines = paddleProductionSource('terms').split('\n');
+    const before = withoutBlocks(withSwapsUndone(lines, PDF_TERMS_SWAPS, 'terms'), [...PDF_TERMS, ...BATCH_TERMS, ...TOOLKIT_TERMS, ...EMAIL_TERMS], 'terms');
+    expect(before.join('\n')).toBe(deploy1PaddleSource('terms'));
+    // Draft 10: the free PDF tools' daily cap, next to the hourly one.
+    const source = paddleProductionSource('terms');
+    expect(source).toContain('make at most [[pdf.toolPdfsPerHour]] PDFs per hour and [[pdf.toolPdfsPerDay]] per day from one network');
+    expect(source).not.toContain('PDFs per hour from one network');
+    expect(text(mainOf(html(production, 'terms.html')))).toContain(`make at most ${PDF.toolPdfsPerHour} PDFs per hour and ${PDF.toolPdfsPerDay} per day from one network`);
+    // The Whop build adds only the whop feature's text to it, as before.
+    expect(productionSource('terms')).not.toBe(paddleProductionSource('terms'));
+  });
+
+  it('carry the counterfeit rule in every build, and the suspension on report and "other files" with PDFs only (in production since deploy 2)', () => {
     const counterfeit = 'create counterfeit or misleading documents in any form the service produces';
     const urgent = 'Counterfeit and misleading documents are always urgent. When we receive a report that the service was used to make one, we suspend the API keys and the account involved straight away, look into the report, and tell you afterwards.';
-    const prod = text(mainOf(html(production, 'terms.html')));
-    expect(prod).toContain(COUNTERFEIT_RULE.slice(2));
-    expect(text(mainOf(html(renderSite({ env: {}, now: NOW }), 'terms.html')))).toContain(counterfeit);
-    expect(prod).not.toContain('always urgent');
-    expect(prod).toContain('the data you send to be rendered, and the images the service produces for you.');
-    const stage = text(mainOf(html(staging, 'terms.html')));
-    expect(stage).toContain(counterfeit);
-    expect(stage).toContain(urgent);
-    expect(stage).toContain('the data you send to be rendered, and the images and other files the service produces for you.');
-    // Section 4a (bulk documents, staging) refers to the counterfeit rule of section 4, which the PDF build has.
-    expect(stage).toContain('handled like a counterfeit document (section 4)');
+    // A build without PDFs (the default build, and production before deploy 2): the rule, without the PDF text.
+    for (const env of [{}, deploy1PaddleEnv(), { ...DEPLOY_1_BUILD_ENV }]) {
+      const terms = text(mainOf(html(renderSite({ env, now: NOW }), 'terms.html')));
+      expect(terms, JSON.stringify(env)).toContain(counterfeit);
+      expect(terms, JSON.stringify(env)).not.toContain('always urgent');
+      expect(terms, JSON.stringify(env)).toContain('the data you send to be rendered, and the images the service produces for you.');
+    }
+    // Staging, and production since deploy 2, which builds with "pdf" and "batch".
+    for (const site of [staging, production]) {
+      const terms = text(mainOf(html(site, 'terms.html')));
+      expect(terms).toContain(COUNTERFEIT_RULE.slice(2));
+      expect(terms).toContain(urgent);
+      expect(terms).toContain('the data you send to be rendered, and the images and other files the service produces for you.');
+      // Section 4a (bulk documents) refers to the counterfeit rule of section 4, which the PDF build has.
+      expect(terms).toContain('handled like a counterfeit document (section 4)');
+    }
   });
 
   it('give section 4a and the toolkit the PDF text they build on, in every build that has them', () => {
@@ -333,6 +468,8 @@ describe('"Last updated"', () => {
     // 28 November) is staging only.
     const privacyWithoutWhop: Array<[RenderedSite, string]> = [
       [renderSite({ env: paddleProductionEnv(), now: NOW }), '30 November 2026'],
+      [renderSite({ env: deploy1PaddleEnv(), now: NOW }), '30 November 2026'],
+      [renderSite({ env: { SITE_FEATURES: 'pdf,batch,toolkit,email' }, now: NOW }), '30 November 2026'],
       [renderSite({ env: {}, now: NOW }), '27 November 2026'],
     ];
     for (const [site, privacyDate] of privacyWithoutWhop) {
@@ -353,11 +490,26 @@ describe('"Last updated"', () => {
     // The feature dates: the chart maker's line of the privacy policy (feature "charts", in production since
     // deploy 1), the AI text of the terms and the privacy policy (feature "ai", not in production), and the Whop
     // wording of all three (feature "whop"), in production since go-live. Cards from links (privacy only) since deploy 1.
+    // Deploy 2 (2026-11-30) dates the text of its four features on both pages (`updated.pdf`, `updated.batch`,
+    // `updated.toolkit`, `updated.email`), the day it goes live in production for the first time.
     const featureDatesOf: Record<string, string[]> = {
-      terms: ['updated.ai: 2026-11-28', 'updated.whop: 2026-11-29'],
-      privacy: ['updated.charts: 2026-11-30', 'updated.linkcards: 2026-11-30', 'updated.ai: 2026-11-28', 'updated.whop: 2026-11-30'],
+      terms: ['updated.pdf: 2026-11-30', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-11-28', 'updated.whop: 2026-11-29'],
+      privacy: [
+        'updated.charts: 2026-11-30',
+        'updated.linkcards: 2026-11-30',
+        'updated.pdf: 2026-11-30',
+        'updated.batch: 2026-11-30',
+        'updated.toolkit: 2026-11-30',
+        'updated.email: 2026-11-30',
+        'updated.ai: 2026-11-28',
+        'updated.whop: 2026-11-30',
+      ],
       refund: ['updated.whop: 2026-11-29'],
     };
+    // Each page has blocks of every feature it dates.
+    for (const page of ['terms', 'privacy'] as const) {
+      for (const feature of DEPLOY_2_SITE_FEATURES) expect(read(`site/content/${page}.md`), `${page}: ${feature}`).toContain(`<!-- feature:${feature} -->`);
+    }
     for (const page of ['terms', 'privacy', 'refund']) expect(featureDates(read(`site/content/${page}.md`)), page).toEqual(featureDatesOf[page]);
   });
 
@@ -385,11 +537,12 @@ describe('"Last updated"', () => {
     // 27 November (staging), so it must stay even if those sentences were reverted, until a raised
     // legalUpdated covers that text. `updated.<feature>` lines date text of a feature (chart maker:
     // updated.charts; the Whop wording, which production prints since go-live: updated.whop).
-    const source = paddleProductionSource('privacy').replace(/^updated: .*\n/m, '').replace(/^updated\.[a-z-]+: .*\n/gm, '');
+    // Checked on production's text before deploy 2 (deploy 1's build); what deploy 2 adds is pinned in the next test.
+    const source = deploy1PaddleSource('privacy').replace(/^updated: .*\n/m, '').replace(/^updated\.[a-z-]+: .*\n/gm, '');
     expect(blobId(source)).not.toBe(BLOBS_89270A7.privacy);
-    // Deploy 1 (2026-11-30) publishes the three cards-from-links blocks and the chart maker's line; production has
+    // Deploy 1 (2026-11-30) publishes the three cards-from-links blocks and the chart maker's line; deploy 1's build has
     // no other feature text here.
-    expect([siteFeatures(paddleProductionEnv()).linkcards, siteFeatures(paddleProductionEnv()).charts]).toEqual([true, true]);
+    expect([siteFeatures(deploy1PaddleEnv()).linkcards, siteFeatures(deploy1PaddleEnv()).charts]).toEqual([true, true]);
     const privacy = withoutBlocks(source.split('\n'), [...LINKCARDS_PRIVACY, ...CHARTS_PRIVACY], 'privacy').join('\n');
     expect(blobId(privacy)).not.toBe(BLOBS_89270A7.privacy);
     const visible = text(mainOf(html(production, 'privacy.html')));
@@ -414,6 +567,31 @@ describe('"Last updated"', () => {
     // line, `updated.whop`, dates the Whop wording.
     expect(blobId(paddleProductionSource('refund').replace(/^updated\.[a-z-]+: .*\n/gm, ''))).toBe(BLOBS_89270A7.refund);
     expect(productionSource('refund')).not.toBe(paddleProductionSource('refund'));
+    // Deploy 2 adds nothing to the refund policy.
+    expect(paddleProductionSource('refund')).toBe(deploy1PaddleSource('refund'));
+  });
+
+  it('of the privacy policy covers, since deploy 2, exactly the PDF, bulk, toolkit and email text added to production, with the approved drafts 1, 7 and 10', () => {
+    for (const feature of DEPLOY_2_SITE_FEATURES) expect(siteFeatures(paddleProductionEnv())[feature], feature).toBe(true);
+    const lines = paddleProductionSource('privacy').split('\n');
+    const before = withoutBlocks(withSwapsUndone(lines, PDF_PRIVACY_SWAPS, 'privacy'), [...PDF_PRIVACY, ...BATCH_PRIVACY, ...TOOLKIT_PRIVACY, ...EMAIL_PRIVACY], 'privacy');
+    expect(before.join('\n')).toBe(deploy1PaddleSource('privacy'));
+    const source = paddleProductionSource('privacy');
+    // Draft 1: the images of a PDF document, right after the remote images of a card and before the toolkit's downloads.
+    const card = 'When a card references an image hosted somewhere else, the service requests that image from that host, in the way any web client would.';
+    const draft1 = 'The images of a PDF document, such as the logo address you enter in the invoice or certificate generator, are downloaded in the same way before it is printed.';
+    const toolkit = 'When you give the PDF toolkit the address of a file, our server downloads that file from its host in the same way, identifying itself as `LinkToCard-FileFetcher/1.0`.';
+    expect(source).toContain(`${card}\n\n${draft1}\n\n${toolkit}\n`);
+    expect(read('site/content/privacy.md')).toContain(`${card}\n<!-- feature:pdf -->\n\n${draft1}\n<!-- /feature:pdf -->\n<!-- feature:toolkit -->\n`);
+    // Draft 7: the values sent with toolkit files, in section 2 and in section 5.
+    expect(source).toContain('the PDFs and images you send, upload or link to, the values you send with them (such as form entries, stamp text and passwords), and the files the toolkit makes from them');
+    expect(source).toContain('- **Files sent to the PDF toolkit,** the values sent with them, and files it downloads for you: not stored;');
+    // Draft 10: the free PDF tools' count for the day too; the Open Graph checker's count stays per hour.
+    expect(source).toContain('a count of PDFs per IP address (IPv6: per /64 network) for the current hour and day (UTC) |');
+    expect(source).toContain('a count of checks per IP address (IPv6: per /64 network) for the current hour |');
+    expect(source).toContain('The count of PDFs per IP address or network is kept until the end of that hour, and the daily count until the end of that day (UTC); the daily clean-up then deletes it, normally within a day.');
+    const visible = text(mainOf(html(production, 'privacy.html')));
+    for (const words of [draft1, 'for the current hour and day (UTC)', 'and the daily count until the end of that day (UTC)', 'the values sent with them, and files it downloads for you']) expect(visible, words).toContain(words);
   });
 });
 

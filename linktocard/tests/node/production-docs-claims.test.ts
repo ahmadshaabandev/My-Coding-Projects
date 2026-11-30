@@ -1,9 +1,12 @@
-// What the docs pages of switched-off APIs say in production must be true there (audit F1, F2, F3).
-// Production publishes /docs/bulk, /docs/pdf-tools and /docs/email-images with a notice (and /docs/link-cards
-// without one since deploy 1 of the rollout, 2026-11-30), but its openapi.yaml, its rate-limits table and its
-// pages leave out what those three APIs add.
-// So a sentence that points the reader at one of them is a feature block of its page's feature, and
-// production says what is true instead:
+// What the docs pages of switched-off APIs say must be true in the build that publishes them that way (audit F1,
+// F2, F3). Until deploy 2 of the owner's rollout (2026-11-30), production published /docs/bulk, /docs/pdf-tools and
+// /docs/email-images with a notice (and /docs/link-cards without one since deploy 1), while its openapi.yaml, its
+// rate-limits table and its pages left out what those three APIs add. Deploy 2 turns the three APIs and PDFs on in
+// production, so production now says what staging says; the build of deploy 1 (DEPLOY_1_BUILD_ENV, what production
+// runs until deploy 2 and what taking deploy 2's features out again gives) keeps the other wording, and is checked here
+// as production was before.
+// So a sentence that points the reader at one of them is a feature block of its page's feature, and a build
+// without that feature says what is true instead:
 //   - "The OpenAPI description covers every endpoint on this page" (bulk, pdf-tools): staging only;
 //     no page of either build links /openapi.yaml while documenting an endpoint it does not describe;
 //   - the toolkit's rate limit: "listed with the others" on staging, the number itself in production;
@@ -19,6 +22,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { PDF, RATE_LIMITS } from '../../src/config';
 import { rateLimitScope, renderSite, type RenderedSite } from '../../scripts/build-site';
 import { rateLimitText, v3SiteTokens } from '../../scripts/v3-site-tokens';
+import { DEPLOY_1_BUILD_ENV } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-27T12:00:00Z');
@@ -96,14 +100,32 @@ function described(endpoint: string, operations: Set<string>): boolean {
 
 let production: RenderedSite;
 let staging: RenderedSite;
+/** Production before deploy 2 (deploy 1's build): the three APIs and PDFs off, their docs pages with a notice. */
+let deploy1: RenderedSite;
 beforeAll(() => {
   production = renderSite({ env: buildEnv('deploy:production'), now: NOW });
   staging = renderSite({ env: buildEnv('deploy:staging'), now: NOW });
+  deploy1 = renderSite({ env: { ...DEPLOY_1_BUILD_ENV }, now: NOW });
+});
+
+describe('the builds compared here', () => {
+  it('are production with bulk documents, the toolkit, email images and PDFs on since deploy 2, and deploy 1\'s build without them', () => {
+    for (const feature of ['pdf', 'batch', 'toolkit', 'email'] as const) {
+      expect(production.features[feature], feature).toBe(true);
+      expect(deploy1.features[feature], feature).toBe(false);
+      expect(staging.features[feature], feature).toBe(true);
+    }
+    const notice = (site: RenderedSite, path: string): boolean | undefined => site.pages.find((page) => page.url === path)?.html.includes('id="not-switched-on"');
+    for (const path of ['/docs/bulk', '/docs/pdf-tools', '/docs/email-images']) {
+      expect(notice(production, path), path).toBe(false);
+      expect(notice(deploy1, path), path).toBe(true);
+    }
+  });
 });
 
 describe('the OpenAPI description (audit F1)', () => {
   it('is linked only from a page whose endpoints the published openapi.yaml describes, in both builds', () => {
-    for (const [name, site] of [['production', production], ['staging', staging]] as const) {
+    for (const [name, site] of [['production', production], ['staging', staging], ['deploy 1', deploy1]] as const) {
       const operations = openapiOperations(site.openapi);
       expect(operations.size, name).toBeGreaterThan(5);
       let linking = 0;
@@ -115,77 +137,90 @@ describe('the OpenAPI description (audit F1)', () => {
       }
       expect(linking, name).toBeGreaterThan(0);
     }
-    // The rule bites: the switched-off endpoints are absent from the production file.
-    const operations = openapiOperations(production.openapi);
-    for (const endpoint of ['POST /v1/batches', 'POST /v1/certificates/{}/revoke', 'GET /v/{}', 'POST /v1/pdf-tools/{}']) {
-      expect(described(endpoint, operations), endpoint).toBe(false);
+    // The rule bites: the switched-off endpoints are absent from the file of deploy 1's build; production describes
+    // them since deploy 2, as staging does.
+    for (const endpoint of ['POST /v1/batches', 'POST /v1/certificates/{}/revoke', 'GET /v/{}', 'POST /v1/pdf-tools/{}', 'POST /v1/pdf']) {
+      expect(described(endpoint, openapiOperations(deploy1.openapi)), endpoint).toBe(false);
       expect(described(endpoint, openapiOperations(staging.openapi)), endpoint).toBe(true);
+      expect(described(endpoint, openapiOperations(production.openapi)), endpoint).toBe(true);
     }
   });
 
-  it('is named by the bulk and toolkit pages on staging only', () => {
+  it('is named by the bulk and toolkit pages where their APIs are on: staging, and production since deploy 2', () => {
     const sentences: Array<[string, string]> = [
       ['docs/bulk.html', 'The OpenAPI description covers every endpoint on this page.'],
       ['docs/pdf-tools.html', 'The OpenAPI description has a schema for every operation.'],
     ];
     for (const [outPath, sentence] of sentences) {
-      expect(article(staging, outPath), outPath).toContain(sentence);
-      expect(html(staging, outPath), outPath).toContain('<a href="/openapi.yaml">OpenAPI description</a>');
-      expect(article(production, outPath), outPath).not.toContain('OpenAPI');
-      expect(html(production, outPath), outPath).not.toContain('/openapi.yaml');
+      for (const site of [staging, production]) {
+        expect(article(site, outPath), outPath).toContain(sentence);
+        expect(html(site, outPath), outPath).toContain('<a href="/openapi.yaml">OpenAPI description</a>');
+      }
+      expect(article(deploy1, outPath), outPath).not.toContain('OpenAPI');
+      expect(html(deploy1, outPath), outPath).not.toContain('/openapi.yaml');
     }
   });
 });
 
 describe('rate limits (audit F2)', () => {
-  it('the toolkit page states its own limit in production, where /docs/limits has no toolkit row', () => {
+  it('the toolkit page states its own limit where /docs/limits has no toolkit row (deploy 1\'s build), and refers to the row where it has one', () => {
     const limit = rateLimitText('RL_PDF_TOOLS');
     // From src/config.ts, as the rate-limits table prints it.
     const { limit: count, periodSeconds } = RATE_LIMITS.RL_PDF_TOOLS;
     expect(limit).toBe(`${count.toLocaleString('en-US')} requests per ${periodSeconds === 60 ? 'minute' : `${periodSeconds} seconds`}`);
     expect(v3SiteTokens()['toolkit.rateLimit']).toBe(limit);
 
-    expect(article(production, 'docs/pdf-tools.html')).toContain(`The toolkit has its own rate limit per API key, ${limit}, on top of the rate limit per IP address of all /v1 requests.`);
-    expect(article(production, 'docs/pdf-tools.html')).not.toContain('listed with the others');
-    expect(html(production, 'docs/limits.html')).not.toContain(RATE_LIMITS.RL_PDF_TOOLS.scope.replace(/^p/, 'P'));
+    expect(article(deploy1, 'docs/pdf-tools.html')).toContain(`The toolkit has its own rate limit per API key, ${limit}, on top of the rate limit per IP address of all /v1 requests.`);
+    expect(article(deploy1, 'docs/pdf-tools.html')).not.toContain('listed with the others');
+    expect(html(deploy1, 'docs/limits.html')).not.toContain(RATE_LIMITS.RL_PDF_TOOLS.scope.replace(/^p/, 'P'));
     // The per-IP row it refers to is there, for every /v1 request; the toolkit route counts against both.
-    expect(text(html(production, 'docs/limits.html'))).toContain(`${rateLimitScope('RL_IP', production.features).replace(/^p/, 'P')} ${rateLimitText('RL_IP')}`);
+    expect(text(html(deploy1, 'docs/limits.html'))).toContain(`${rateLimitScope('RL_IP', deploy1.features).replace(/^p/, 'P')} ${rateLimitText('RL_IP')}`);
     expect(read('src/routes/pdf-toolkit.ts')).toContain("pdfToolkitRouter.post('/:op', limitIp, requireApiKey, limitKey,");
     expect(read('src/routes/pdf-toolkit.ts')).toContain("enforceRateLimit(c.env, 'RL_PDF_TOOLS',");
 
-    // Staging lists it with the others, in the same words.
-    expect(article(staging, 'docs/pdf-tools.html')).toContain('The toolkit has its own rate limit per API key, listed with the others under Rate limits.');
-    expect(html(staging, 'docs/limits.html')).toContain(`<th scope="row">${RATE_LIMITS.RL_PDF_TOOLS.scope.replace(/^p/, 'P')}</th><td>${limit}</td>`);
+    // Staging, and production since deploy 2, list it with the others, in the same words.
+    for (const site of [staging, production]) {
+      expect(article(site, 'docs/pdf-tools.html')).toContain('The toolkit has its own rate limit per API key, listed with the others under Rate limits.');
+      expect(html(site, 'docs/limits.html')).toContain(`<th scope="row">${RATE_LIMITS.RL_PDF_TOOLS.scope.replace(/^p/, 'P')}</th><td>${limit}</td>`);
+    }
   });
 
-  it('the bulk page names in production the per-key limit it shares with POST /v1/images, the first route that row names there', () => {
-    const productionRow = rateLimitScope('RL_KEY', production.features);
-    // Since deploy 1 the row also names the routes of cards from links and chart images, which production publishes.
-    expect(productionRow).toContain('(POST /v1/images, POST /v1/cards/from-url)');
-    expect(productionRow).toContain('; also POST /v1/charts (per API key)');
-    expect(productionRow).not.toContain('/v1/batches');
-    expect(productionRow).not.toContain('/v1/certificates');
-    expect(html(production, 'docs/limits.html')).toContain(`<th scope="row">${productionRow.replace(/^p/, 'P')}</th><td>${rateLimitText('RL_KEY')}</td>`);
-    expect(article(production, 'docs/bulk.html')).toContain("The requests count against the API's rate limits: the one per IP address, and per API key the one of POST /v1/images, which they share.");
+  it('the bulk page names the per-key limit it shares with POST /v1/images where the row does not name /v1/batches (deploy 1\'s build)', () => {
+    const deploy1Row = rateLimitScope('RL_KEY', deploy1.features);
+    // Since deploy 1 the row also names the routes of cards from links and chart images.
+    expect(deploy1Row).toContain('(POST /v1/images, POST /v1/cards/from-url)');
+    expect(deploy1Row).toContain('; also POST /v1/charts (per API key)');
+    expect(deploy1Row).not.toContain('/v1/batches');
+    expect(deploy1Row).not.toContain('/v1/certificates');
+    expect(html(deploy1, 'docs/limits.html')).toContain(`<th scope="row">${deploy1Row.replace(/^p/, 'P')}</th><td>${rateLimitText('RL_KEY')}</td>`);
+    expect(article(deploy1, 'docs/bulk.html')).toContain("The requests count against the API's rate limits: the one per IP address, and per API key the one of POST /v1/images, which they share.");
     // Both count against RL_KEY by the API key's id.
     expect(read('src/routes/batches.ts')).toContain("await enforceRateLimit(c.env, 'RL_KEY', c.var.apiKey?.id ?? c.var.user.id);");
     expect(read('src/routes/api.ts')).toContain("await enforceRateLimit(c.env, 'RL_KEY', c.var.apiKey?.id ?? user.id);");
 
-    expect(rateLimitScope('RL_KEY', staging.features)).toContain('every /v1/batches request');
-    expect(article(staging, 'docs/bulk.html')).toContain("The requests count against the API's rate limits per IP address and per API key.");
+    // Staging, and production since deploy 2: the row names /v1/batches, and the page says so in general words.
+    for (const site of [staging, production]) {
+      const row = rateLimitScope('RL_KEY', site.features);
+      expect(row).toContain('every /v1/batches request');
+      expect(html(site, 'docs/limits.html')).toContain(`<th scope="row">${row.replace(/^p/, 'P')}</th><td>${rateLimitText('RL_KEY')}</td>`);
+      expect(article(site, 'docs/bulk.html')).toContain("The requests count against the API's rate limits per IP address and per API key.");
+    }
   });
 });
 
-describe('tools production does not publish (audit F3)', () => {
+describe('tools a build does not publish (audit F3)', () => {
   it('the bulk page names the free PDF tool only where it is published, and says what the preview carries everywhere', () => {
-    expect(production.pages.map((page) => page.url)).not.toContain('/tools/html-to-pdf');
-    expect(article(production, 'docs/bulk.html')).not.toContain('free PDF tool');
-    expect(article(production, 'docs/bulk.html')).toContain(`row 1 for a preview (with the "${PDF.freeMark}" line, not stored and not counted) and every row when you start the batch.`);
+    expect(deploy1.pages.map((page) => page.url)).not.toContain('/tools/html-to-pdf');
+    expect(article(deploy1, 'docs/bulk.html')).not.toContain('free PDF tool');
+    expect(article(deploy1, 'docs/bulk.html')).toContain(`row 1 for a preview (with the "${PDF.freeMark}" line, not stored and not counted) and every row when you start the batch.`);
     // The preview is made by POST /api/tools/pdf, the free PDF tools' endpoint, which marks every
     // page of every PDF with that line (tests/pdf-tools.test.ts).
     expect(read('site/public/assets/js/dashboard/bulk.js')).toContain("const PREVIEW_PATH = '/api/tools/pdf';");
 
-    expect(staging.pages.map((page) => page.url)).toContain('/tools/html-to-pdf');
-    expect(article(staging, 'docs/bulk.html')).toContain("row 1 for a preview made by the free PDF tool (with that tool's mark, not stored and not counted) and every row when you start the batch.");
+    // Staging, and production since deploy 2, publish the free PDF tools and name them.
+    for (const site of [staging, production]) {
+      expect(site.pages.map((page) => page.url)).toContain('/tools/html-to-pdf');
+      expect(article(site, 'docs/bulk.html')).toContain("row 1 for a preview made by the free PDF tool (with that tool's mark, not stored and not counted) and every row when you start the batch.");
+    }
   });
 });

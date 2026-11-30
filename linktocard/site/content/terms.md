@@ -3,6 +3,10 @@ title: Terms of Service
 description: The terms that apply when you use [[site.name]], a hosted API that renders social-card images from HTML and CSS.
 layout: legal
 updated: 2026-11-30
+updated.pdf: 2026-11-30
+updated.batch: 2026-11-30
+updated.toolkit: 2026-11-30
+updated.email: 2026-11-30
 updated.ai: 2026-11-28
 updated.whop: 2026-11-29
 ---
@@ -51,7 +55,7 @@ The service has deliberate limits, and you should rely only on what is described
 The service also includes a free Open Graph checker, on the website and as `GET /v1/inspect`. It fetches only the one page you ask it to check, that site's `robots.txt` and the image the page names, and it reports what it finds. Its results are a guide: other apps fetch pages and draw previews in their own way, and we do not promise that a link will look the same there.
 <!-- feature:pdf -->
 
-The website also offers free PDF tools: HTML to PDF, an invoice generator and a certificate generator. They need no account, make at most [[pdf.toolPdfsPerHour]] PDFs per hour from one network, print the line "[[pdf.freeMark]]" in the footer of every page and do not store the PDF. What you put into a document made with them is your responsibility, as with every other use of the service (section 4).
+The website also offers free PDF tools: HTML to PDF, an invoice generator and a certificate generator. They need no account, make at most [[pdf.toolPdfsPerHour]] PDFs per hour and [[pdf.toolPdfsPerDay]] per day from one network, print the line "[[pdf.freeMark]]" in the footer of every page and do not store the PDF. What you put into a document made with them is your responsibility, as with every other use of the service (section 4).
 <!-- /feature:pdf -->
 <!-- feature:batch -->
 

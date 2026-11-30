@@ -340,7 +340,7 @@ describe('the two builds', () => {
       expect(card, id).toContain(PLANS[id].watermark ? `PDFs carry a \u201c${PDF.freeMark}\u201d footer line` : 'PDFs without a footer mark');
       expect(page(off, 'pricing.html')).not.toContain('PDFs carry');
     }
-    expect(text(pricing)).toContain(`up to ${PDF.toolPdfsPerHour} PDFs per hour from one network, each with a \u201c${PDF.freeMark}\u201d footer line`);
+    expect(text(pricing)).toContain(`up to ${PDF.toolPdfsPerHour} PDFs per hour and ${PDF.toolPdfsPerDay} per day from one network, each with a \u201c${PDF.freeMark}\u201d footer line`);
   });
 
   it('says on the home page that PDFs are made by Cloudflare Browser Run and cards still without a browser, only when on', () => {
@@ -476,7 +476,7 @@ describe('deploy scripts and the command line', () => {
     return { status: result.status, output: `${result.stdout}${result.stderr}` };
   };
 
-  it('builds staging with every feature and production with the approved free pages only', () => {
+  it('builds staging with every feature and production with the approved pages and tools only', () => {
     expect(pkg.scripts['deploy:staging']).toBe(`SITE_FEATURES=${FEATURES.join(',')} SITE_PDF=on npm run build:site && wrangler deploy --env staging`);
     // In so many words: a SITE_PDF=on or SITE_FEATURES=... left exported in the shell must not publish
     // more on production, where PDF_ENABLED and the v3 switches are "false". Owner decision of
@@ -485,8 +485,14 @@ describe('deploy scripts and the command line', () => {
     // feature (tests/node/production-site.test.ts audits that build). Since go-live on 2026-11-29 it sells
     // through Whop (whop: GO-LIVE-WHOP.md step 4, tests/node/whop-site.test.ts). Deploy 1 of the owner's rollout
     // (2026-11-30) adds cards from links, chart images and the integrations docs (linkcards, charts,
-    // integrations), whose Worker switches are "true" there; SITE_PDF stays off.
-    expect(pkg.scripts['deploy:production']).toBe('npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations SITE_PDF=off npm run build:site && wrangler deploy --env production');
+    // integrations), whose Worker switches are "true" there. Deploy 2 (2026-11-30) adds PDF documents with
+    // HTML to PDF and the invoice and certificate generators, bulk documents, the PDF toolkit and email
+    // images (pdf, batch, toolkit, email; SITE_PDF=on), whose Worker switches are "true" there too. AI
+    // images (ai) stay out until deploy 3.
+    expect(pkg.scripts['deploy:production']).toBe(
+      'npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email SITE_PDF=on npm run build:site && wrangler deploy --env production',
+    );
+    expect(pkg.scripts['deploy:production']).not.toMatch(/\bai\b/);
     expect(pkg.scripts['build:site']).not.toContain('SITE_PDF');
     expect(pkg.scripts['build:site']).not.toContain('SITE_FEATURES');
   });

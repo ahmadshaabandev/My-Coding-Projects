@@ -208,6 +208,11 @@ export const PDF = {
   freeMarkMinBottomMm: 14,
   /** Free PDF tools (no account): PDFs per client (IPv4 address or IPv6 /64) per clock hour. */
   toolPdfsPerHour: 5,
+  /**
+   * Free PDF tools: PDFs per client (the same IPv4 address or IPv6 /64 as toolPdfsPerHour) per UTC day, on
+   * top of the hourly limit (the owner's hard daily cap of 2026-11-30, src/pdf/limits.ts).
+   */
+  toolPdfsPerDay: 10,
   /** Daily alarm: browser time over the last 24 h above this sends one email per day (PDF_DAILY_BROWSER_MS_BUDGET overrides). */
   dailyBrowserMsBudget: 20 * 60 * 1000,
   /** browser_usage rows are kept this long. */
@@ -233,23 +238,26 @@ export const PDF = {
    * count) or need more images than are left (402 after rendering). Counted per account for
    * POST /v1/pdf and per site for signed links; Browser Run's own failures never count. Past
    * it, new renders in that scope answer 429 until the day ends; stored PDFs are still served
-   * (src/pdf/guard.ts).
+   * (src/pdf/guard.ts). The same on every plan since the owner's caps of 2026-11-30 (deploy 2): at
+   * about 61 s of browser time for a print that cannot finish, 20 failures are about 20 browser minutes.
    */
-  maxFailedRendersPerDay: { free: 20, paid: 200 },
+  maxFailedRendersPerDay: { free: 20, paid: 20 },
   /**
    * The signed links of all of an account's sites together: failed renders (as above) per UTC
    * day, by the owner's plan, on top of each site's own maxFailedRendersPerDay. One site's links
    * can use at most half of it, so they never stop the owner's other sites alone; a site deleted
    * and created again starts no new count here.
    */
-  maxFailedSignedRendersPerDay: { free: 40, paid: 400 },
+  maxFailedSignedRendersPerDay: { free: 40, paid: 40 },
   /**
    * Automatic brake: while the PDF renders of Free accounts and the free tools in the last 24
    * hours used more than this many daily budgets of browser time (PDF_DAILY_BROWSER_MS_BUDGET
    * or dailyBrowserMsBudget), Free-plan renders and the free tools answer 429. Paid plans keep
-   * rendering, and their browser time does not count here (src/pdf/guard.ts).
+   * rendering, and their browser time does not count here (src/pdf/guard.ts). 1 since the owner's
+   * caps of 2026-11-30 (deploy 2): free use stops once it has used one daily budget (20 minutes
+   * unless PDF_DAILY_BROWSER_MS_BUDGET sets another) of browser time in the last 24 hours.
    */
-  freeBrakeBudgetMultiple: 5,
+  freeBrakeBudgetMultiple: 1,
   /**
    * Largest PDF the browser may return. A small document can make Chrome write a very large
    * file (an image that compresses well as PNG is stored almost raw in the PDF); a PDF over this

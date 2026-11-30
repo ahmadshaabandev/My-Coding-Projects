@@ -11,8 +11,9 @@
  *
  * Limits, in this order: the kill switch (503), RL_TOOLS_PDF per client (burst), the request
  * itself (400/422 before anything is counted), the automatic brake on free browser time (429,
- * src/pdf/guard.ts), then PDF.toolPdfsPerHour per client and hour in D1 with Turnstile after
- * the first few when TURNSTILE_SECRET_KEY is set (src/pdf/limits.ts).
+ * src/pdf/guard.ts), then PDF.toolPdfsPerHour per client and hour and PDF.toolPdfsPerDay per client
+ * and UTC day in D1, with Turnstile after the first few of the hour when TURNSTILE_SECRET_KEY is set
+ * (src/pdf/limits.ts).
  */
 import { Hono, type MiddlewareHandler } from 'hono';
 import { requireSameOrigin } from '../auth/middleware';
@@ -43,7 +44,7 @@ toolsPdfRouter.post('/pdf', pdfEnabledOnly, requireSameOrigin, async (c) => {
   // Template errors come back before the PDF is counted.
   const prepared = preparePdf(job);
   const now = Date.now();
-  // The automatic brake on free browser time, before the visitor's hourly PDFs are counted.
+  // The automatic brake on free browser time, before the visitor's hourly and daily PDFs are counted.
   await assertFreeBrowserCapacity(c.env, now);
   await enforceToolPdfLimit(c.env, client, request.headers.get('cf-connecting-ip'), turnstile, now);
 

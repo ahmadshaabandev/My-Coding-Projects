@@ -47,7 +47,7 @@ feature: pdf
 <div class="pdf-actions">
 <label class="field pdf-paper"><span class="label">Paper, landscape</span><select class="select" name="format">[[> pdf-format-options]]</select></label>
 <button class="btn btn-primary" id="pdf-submit" type="submit">Create PDF</button>
-<p class="hint">Up to [[pdf.toolPdfsPerHour]] PDFs per hour. The certificate carries a small &ldquo;[[pdf.freeMark]]&rdquo; line at the bottom.</p>
+<p class="hint">Up to [[pdf.toolPdfsPerHour]] PDFs per hour and [[pdf.toolPdfsPerDay]] per day. The certificate carries a small &ldquo;[[pdf.freeMark]]&rdquo; line at the bottom.</p>
 </div>
 <p class="alert alert-danger" id="pdf-error" role="alert" tabindex="-1" hidden></p>
 <div class="alert alert-info tool-verify" id="pdf-verify" hidden>
@@ -148,7 +148,7 @@ feature: pdf
 <details class="faq-item">
 <summary>Can I make certificates for a whole class at once?</summary>
 <div>
-<p>The page makes one PDF at a time, up to [[pdf.toolPdfsPerHour]] per hour. For a class, use the API: one request per participant, or one signed link per participant that you send by email.</p>
+<p>The page makes one PDF at a time, up to [[pdf.toolPdfsPerHour]] per hour and [[pdf.toolPdfsPerDay]] per day. For a class, use the API: one request per participant, or one signed link per participant that you send by email.</p>
 </div>
 </details>
 <details class="faq-item">

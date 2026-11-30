@@ -402,13 +402,18 @@ npx wrangler d1 execute DB --env production --remote --command "UPDATE users SET
 Without it the checker allows 20 uncached checks per hour per IP and nothing else. With it,
 visitors are asked to confirm they are human from the 6th check in an hour.
 
+Prepared, not switched on (2026-11-30): production has neither key, and deploy 2 of the tool rollout
+may go out without them (Ahmad's words). The steps, what visitors see after each, and the way back
+are in GO-LIVE-PAID.md, "Step 2 in detail", and README.md, "Turnstile". The order matters: the site
+key deployed first, the secret only after.
+
 - [ ] Cloudflare dashboard > Turnstile > Add widget: hostname `linktocard.com`, mode Managed.
 - [ ] Put the site key (public) in `wrangler.toml` under `[env.production.vars]` as
-      `TURNSTILE_SITE_KEY = "..."`.
-- [ ] Set the secret key: `npx wrangler secret put TURNSTILE_SECRET_KEY --env production`.
-- [ ] Apply pending migrations (the note at the top of section 4), then
-      `npm run deploy:production`. The site's Content-Security-Policy already allows
-      `https://challenges.cloudflare.com`.
+      `TURNSTILE_SITE_KEY = "..."`, apply pending migrations (the note at the top of section 4),
+      then `npm run deploy:production`. The site's Content-Security-Policy already allows
+      `https://challenges.cloudflare.com`. Visitors see no change yet.
+- [ ] Only then set the secret key: `npx wrangler secret put TURNSTILE_SECRET_KEY --env production`
+      (Ahmad, outside the chat). From then on the checks are asked for.
 
 ## 10. PDF documents (staging first; production only after Ahmad approves)
 
@@ -416,7 +421,12 @@ PDF documents are built and tested against a mocked Browser Run binding; Browser
 reached from the build environment. Real renders were checked on staging on 2026-11-25 and 26
 (README.md, "Not verified"). The fixes of 2026-11-26 (README changelog) have not been deployed
 to staging yet, so run the staging list below again after the next staging deploy. Production
-stays off (`PDF_ENABLED = "false"`, site built with `SITE_PDF=off`) until you decide otherwise.
+is off in the deployed Worker (`PDF_ENABLED = "false"`, site built with `SITE_PDF=off`); deploy 2 of
+the tool rollout (2026-11-30, prepared, not deployed) turns PDFs on there, with HTML to PDF and the
+invoice and certificate generators, bulk documents, the PDF toolkit and email images (section 11),
+and with the caps you approved: "Deploy 2 caps: approved. 10 free PDFs a day per network plus a
+20-minute daily free browser cap, failed renders on paid accounts 20 and 40. Free plan images keep
+paying for PDFs, so draft 11 is not needed." Below, [x] marks what deploy 2 has prepared.
 
 Staging, for the first real renders:
 
@@ -477,19 +487,29 @@ Production, only when you approve PDFs:
 
 - [ ] Migrations: already applied before an earlier deploy (the note at the top of section 4);
       `npx wrangler d1 migrations list DB --env production --remote` should list nothing.
-- [ ] Turnstile first (section 9b): `TURNSTILE_SECRET_KEY` must be set on production before
-      PDFs go on. Without it the free tools are limited only per IPv4 address or IPv6 /64, and
-      one visitor with many IPv6 networks is not limited at all.
-- [ ] `wrangler.toml`, `[env.production.vars]`: `PDF_ENABLED = "true"`.
-- [ ] `package.json`: in `deploy:production`, change `SITE_PDF=off` to `SITE_PDF=on`. Together
-      with `legalUpdated` below, update the tests that pin the production build and the legal dates on purpose, so that each launch is
+- [ ] Turnstile was to come first (section 9b). Your words of 2026-11-30: "Turnstile: I'll get the
+      widget created and send you the site key. Prepare deploy 2 to use it, but deploy 2 may go out
+      without it, relying on the caps." Without it the free tools are limited only per IPv4 address
+      or IPv6 /64: `PDF.toolPdfsPerHour` (5) PDFs per hour and `PDF.toolPdfsPerDay` (10) per UTC day
+      from each, so one visitor with many IPv6 networks gets 10 from each network; the brake on free
+      browser time (below: 20 minutes in 24 hours for all free use together) bounds them all.
+- [x] `wrangler.toml`, `[env.production.vars]`: `PDF_ENABLED = "true"` (deploy 2, with
+      `BATCH_ENABLED`, `PDF_TOOLKIT_ENABLED` and `EMAIL_FIELDS_ENABLED`).
+- [x] `package.json`: in `deploy:production`, change `SITE_PDF=off` to `SITE_PDF=on` (deploy 2:
+      `SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email SITE_PDF=on`). Together
+      with the legal dates below, update the tests that pin the production build and the legal dates on purpose, so that each launch is
       a deliberate change: `tests/node/site-features.test.ts` (the script), `tests/node/v3-site.test.ts`,
       `tests/node/production-site.test.ts`, `tests/node/production-docs-claims.test.ts` (what the
       production docs pages say while their tool is off), `tests/node/legal-pages.test.ts` (the
       production Terms equal to `89270a7` plus the counterfeit rule, the top-up lines, the four card sizes and the cards-from-links and chart blocks of deploy 1, `legalUpdated` 2026-11-25 and each
       legal page's date) and the date pins in `tests/node/site.test.ts`. They fail until updated: that is
-      their job.
-- [ ] `site/site.config.json`: set `legalUpdated` to the launch date. The PDF parts of the terms
+      their job. Deploy 2 updated them, with `tests/node/helpers/production-switches.ts`, `home-tools`,
+      `whop-site` and `pdf-site`, and `legal-pages` pins the exact pdf, batch, toolkit and email lines.
+- [x] Deploy 2 dates the legal text instead of raising `legalUpdated` in `site/site.config.json`
+      (it stays 2026-11-25): `updated.pdf`, `updated.batch`, `updated.toolkit` and `updated.email`
+      2026-11-30 in the front matter of `terms.md` and `privacy.md`, with the drafts you approved
+      ("Deploy 2 legal: approved, the existing text plus file drafts 1, 7 and 10"). Otherwise: set
+      `legalUpdated` to the launch date. The PDF parts of the terms
       and the privacy policy go live with the PDF pages: in the terms, the immediate suspension when
       a counterfeit document is reported ("always urgent") and "and other files" in section 5. The
       rule against counterfeit or misleading documents itself has been in force in every build since
@@ -499,22 +519,30 @@ Production, only when you approve PDFs:
 - [ ] `npm test`, then `npm run deploy:production`, then `/api/config` reports
       `"pdf_enabled": true`.
 - [ ] Turnstile (section 9b) also covers the free PDF tools: with `TURNSTILE_SECRET_KEY` set,
-      they ask for it after `PDF.toolTurnstileAfterPdfs` PDFs per client and hour.
+      they ask for it after `PDF.toolTurnstileAfterPdfs` PDFs per client and hour. With or without
+      it, they make at most `PDF.toolPdfsPerHour` PDFs per client and hour and
+      `PDF.toolPdfsPerDay` per client and UTC day (`src/pdf/limits.ts`; 429 with `Retry-After` to
+      the next hour or to 00:00 UTC). A PDF counted there stays counted when its print fails.
 - [ ] Cost: Browser Run is billed by browser time beyond what Workers Paid includes (check
-      Cloudflare's current Browser Run pricing). What bounds it, all in `src/config.ts` `PDF`:
+      Cloudflare's current Browser Run pricing). What you were told on 2026-11-30: $0.09 per browser
+      hour after 10 included hours a month; 0.23-1.2 s per PDF measured on staging, so about
+      $0.000006-$0.00003 per PDF; a print that cannot finish about 61 s, or $0.0015. What bounds it,
+      all in `src/config.ts` `PDF`:
       - The daily cron emails `SUPPORT_EMAIL` once per UTC day when the last 24 hours went over
         `PDF_DAILY_BROWSER_MS_BUDGET` (default `PDF.dailyBrowserMsBudget`). Attempts Browser Run
         reports no time for (timeouts, errors) count with their measured length.
       - Renders that reach the browser and fail because of the document (more than
         `PDF.maxPages` pages, a PDF over `PDF.maxPdfBytes`, a timeout, a document the browser
         cannot render, an unreadable page count), or need more images than are left (402 after
-        rendering), are capped at `PDF.maxFailedRendersPerDay` per UTC day by the owner's plan:
+        rendering), are capped at `PDF.maxFailedRendersPerDay` per UTC day (20 on every plan since
+        your caps of 2026-11-30):
         per account for `POST /v1/pdf`, and per site for signed PDF links, so visitors of a
         failing link can stop only that site's new signed PDFs. Signed links of all of an
-        account's sites together have `PDF.maxFailedSignedRendersPerDay` (a re-created site
-        starts no new count), so one account's failures stay below
-        `maxFailedRendersPerDay + maxFailedSignedRendersPerDay` a day: on a paid plan, at the
-        measured 61 s of a print that cannot finish, about 10 browser hours a day at worst.
+        account's sites together have `PDF.maxFailedSignedRendersPerDay` (40 on every plan; a
+        re-created site starts no new count), so one account's failures stay below
+        `maxFailedRendersPerDay + maxFailedSignedRendersPerDay` (60) a day: at the measured 61 s
+        of a print that cannot finish, about 1 browser hour, or $0.09, a day at worst on any plan
+        (10 hours on a paid plan before 2026-11-30, with 200 and 400).
         Then 429 until 00:00 UTC. A render cut off before it ends counts as a failure.
         Browser Run's own errors (5xx that is not a timeout, 400, unreachable, busy, a body that
         stopped) do not count, so an outage on Cloudflare's side locks nobody out.
@@ -522,7 +550,9 @@ Production, only when you approve PDFs:
         request is answered without rendering, so a failing signed link opened again and again
         uses the browser once per 10 minutes. Identical requests at the same time render once.
       - The automatic brake: while the browser time of Free-plan renders (by the plan each was
-        made on) and the free tools in the last 24 hours is over `PDF.freeBrakeBudgetMultiple` times the daily budget, Free-plan
+        made on) and the free tools in the last 24 hours is over `PDF.freeBrakeBudgetMultiple` times the daily budget
+        (1 since your caps of 2026-11-30: 20 minutes of browser time with the default budget, about
+        $0.03 a day at most, 10 hours a month, the amount included; 5, or 100 minutes, before), Free-plan
         renders and the free tools answer 429; it lifts as that use ages out of the 24 hours.
         Starter and Pro keep rendering, their own browser time never engages it, and stored
         PDFs keep being served. Lowering `PDF_DAILY_BROWSER_MS_BUDGET` and deploying engages it
@@ -558,8 +588,9 @@ back to `7ad2e85a-6eec-42a6-8b69-41cf25c0fd9a`, or `65d05a46-7193-40bf-9a84-c4c2
   on the site changes.
 - **Still off, waiting for your words "PDF approved, enable it":** PDF documents (`PDF_ENABLED`),
   bulk documents (`BATCH_ENABLED`), the PDF toolkit API (`PDF_TOOLKIT_ENABLED`) and email images
-  (`EMAIL_FIELDS_ENABLED`), all `"false"` under `[env.production.vars]`, and their site features
-  (`pdf`, `batch`, `toolkit`, `email`) left out of `deploy:production`.
+  (`EMAIL_FIELDS_ENABLED`), all `"false"` in the deployed Worker, and their site features
+  (`pdf`, `batch`, `toolkit`, `email`) out of its site build, until deploy 2 (below; prepared, not
+  deployed).
 - **Deploy 1 of the tool rollout (deployed 2026-11-30, version `a94fefcc-4dd2-4277-9b65-0ac75675277f`):** your words of 2026-11-30, "Approved: turn
   on all 12 staging tools in production, in three deploys". Deploy 1 is cards from links
   (`LINK_CARDS_ENABLED = "true"` under `[env.production.vars]`, site feature `linkcards`), chart images
@@ -572,6 +603,28 @@ back to `7ad2e85a-6eec-42a6-8b69-41cf25c0fd9a`, or `65d05a46-7193-40bf-9a84-c4c2
   the deploy. The invoice and certificate generators are not in it: they render PDFs with Browser Run
   and share `PDF_ENABLED` and the `pdf` site feature with HTML to PDF, so they come with deploy 2.
   The Worker version is recorded here and in README.md after the deploy.
+- **Deploy 2 of the tool rollout (prepared, not deployed):** your words of 2026-11-30, "Any use that
+  costs us money must draw on the Whop plans or credits (Starter, Pro, top-up). Give free users only a
+  small free allowance with a hard daily cap."; "Deploy 2 caps: approved. 10 free PDFs a day per network
+  plus a 20-minute daily free browser cap, failed renders on paid accounts 20 and 40. Free plan images
+  keep paying for PDFs, so draft 11 is not needed."; "Deploy 2 legal: approved, the existing text plus
+  file drafts 1, 7 and 10." Deploy 2 is HTML to PDF and the invoice and certificate generators
+  (`PDF_ENABLED = "true"`, site feature `pdf`), bulk documents (`BATCH_ENABLED = "true"`, `batch`), the
+  PDF toolkit API (`PDF_TOOLKIT_ENABLED = "true"`, `toolkit`) and email images
+  (`EMAIL_FIELDS_ENABLED = "true"`, `email`) under `[env.production.vars]`: `deploy:production` builds
+  `SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email SITE_PDF=on`.
+  It adds `/docs/pdf`, the three free PDF tool pages, the three PDF guides and the email images guide;
+  `/docs/bulk`, `/docs/pdf-tools` and `/docs/email-images` lose their notice and join the sitemap and the
+  docs navigation; the terms and the privacy policy print their pdf, batch, toolkit and email blocks
+  with drafts 1, 7 and 10, dated `updated.pdf`, `updated.batch`, `updated.toolkit` and `updated.email`
+  2026-11-30 (`legalUpdated` stays 2026-11-25). The caps, in `src/config.ts` `PDF`: the free PDF tools
+  `toolPdfsPerHour` 5 and, new, `toolPdfsPerDay` 10 per network; `freeBrakeBudgetMultiple` 1 (20 minutes
+  of free browser time in 24 hours); `maxFailedRendersPerDay` 20 and `maxFailedSignedRendersPerDay` 40 on
+  every plan. Turnstile is prepared, not switched on (section 9b). Already in place: the `BROWSER`
+  binding, the queue and migrations `0006`-`0008` (11a); the `{{open}}` query of 11c ran on production
+  on 2026-11-30 and returned 0 rows. `AI_ENABLED` stays `"false"`. The way back after the deploy is
+  `a94fefcc-4dd2-4277-9b65-0ac75675277f` (deploy 1). The Worker version is recorded here and in
+  README.md after the deploy.
 - **Not approved:** publishing the Zapier, Make and n8n connectors on the three platforms (your work,
   `integrations/README.md`); their docs page says they are being prepared for listing.
 - **Built on 2026-11-28, staging only:** the AI image tools (`AI_ENABLED` is `"false"` under
@@ -618,7 +671,9 @@ npx wrangler d1 migrations apply DB --env production --remote
       counterfeit rule, dated 27 November 2026, and the privacy policy of the same date, which names
       Cloudflare Web Analytics; the site's CSP that lets the Web Analytics script run. With deploy 1
       of the rollout (deployed 2026-11-30): cards from links, chart images, `/docs/integrations`,
-      and the cards-from-links and chart maker blocks of the terms and the privacy policy. The two email starter templates do not: they answer 404
+      and the cards-from-links and chart maker blocks of the terms and the privacy policy. With deploy
+      2 (prepared): PDF documents with the three free PDF tools, bulk documents, the PDF toolkit API and
+      email images, their pages and docs, and their blocks of the terms and the privacy policy. The two email starter templates do not: they answer 404
       everywhere while `EMAIL_FIELDS_ENABLED` is `"false"`, and the free playground never offers them. The bundle is about
       3.2 MB gzipped (README.md, "Deploying").
 
@@ -665,7 +720,8 @@ For each tool you approve, in one change:
    update the tests that pin the production build and the legal dates on purpose, so that each launch is
    a deliberate change: `tests/node/helpers/production-switches.ts` (each switch's production value
    and the `deploy:production` site build, one entry per switch; deploy 1 changed `LINK_CARDS_ENABLED`
-   and `CHARTS_ENABLED`), `tests/node/site-features.test.ts` (the script), `tests/node/v3-site.test.ts`,
+   and `CHARTS_ENABLED`, deploy 2 `PDF_ENABLED`, `BATCH_ENABLED`, `PDF_TOOLKIT_ENABLED` and
+   `EMAIL_FIELDS_ENABLED`), `tests/node/site-features.test.ts` (the script), `tests/node/v3-site.test.ts`,
    `tests/node/production-site.test.ts`, `tests/node/production-docs-claims.test.ts` (what the
    production docs pages say while their tool is off), `tests/node/legal-pages.test.ts` (the
    production Terms equal to `89270a7` plus the counterfeit rule, the top-up lines, the four card sizes and the cards-from-links and chart blocks of deploy 1, `legalUpdated` 2026-11-25 and each
@@ -673,15 +729,17 @@ For each tool you approve, in one change:
    "Not switched on yet" notice and joins the docs navigation and the sitemap by itself.
 3. `site/site.config.json`: set `legalUpdated` to the launch day when the tool has text in the terms
    or the privacy policy (bulk documents, the PDF toolkit, cards from links, email images). That text
-   goes live with the tool's site feature, and the date tells readers that the pages changed.
+   goes live with the tool's site feature, and the date tells readers that the pages changed. Deploys
+   1 and 2 dated it per feature instead (`updated.<feature>` in the page's front matter, the same
+   effect on the pages that print the text), and left `legalUpdated` at 2026-11-25.
 4. 11a done for production; then `npm test` and `npm run deploy:production`.
 
 | Tool | Needs first | Switch | Site feature | Then check |
 | --- | --- | --- | --- | --- |
-| Bulk documents | PDFs on in production (section 10), 11a | `BATCH_ENABLED` | `batch` | `/api/config` has `"batch": {"enabled": true, ...}`; one small batch |
-| PDF toolkit | PDFs on as well: its results are served under `/i/...pdf`, which answers 503 while `PDF_ENABLED` is off | `PDF_TOOLKIT_ENABLED` | `toolkit` | one merge, and its `url` opens |
+| Bulk documents (deploy 2 of 2026-11-30, prepared) | PDFs on in production (section 10), 11a | `BATCH_ENABLED` | `batch` | `/api/config` has `"batch": {"enabled": true, ...}`; one small batch |
+| PDF toolkit (deploy 2 of 2026-11-30, prepared) | PDFs on as well: its results are served under `/i/...pdf`, which answers 503 while `PDF_ENABLED` is off | `PDF_TOOLKIT_ENABLED` | `toolkit` | one merge, and its `url` opens |
 | Cards from links (deploy 1 of 2026-11-30) | nothing | `LINK_CARDS_ENABLED` | `linkcards` | one card from your own page |
-| Email images | nothing | `EMAIL_FIELDS_ENABLED` | `email` | one open-field URL in a test email |
+| Email images (deploy 2 of 2026-11-30, prepared) | the `{{open}}` query below (0 rows on 2026-11-30) | `EMAIL_FIELDS_ENABLED` | `email` | one open-field URL in a test email |
 | One-app preview pages and `/tools` | nothing; approved for production on 2026-11-27 | none | `previews` | the six pages load |
 | Merge PDF and Image to PDF (in the browser) | nothing; approved for production on 2026-11-27 | none | `localpdf` | both make a PDF from two files |
 | The docs pages of tools that are off, with their notice | nothing; approved for production on 2026-11-27 | none | `apidocs` | each opens with its notice |
@@ -717,7 +775,8 @@ For each tool you approve, in one change:
   keeps working as before; when it is one (`open=daily`), the field it names becomes unsigned and
   `{{open}}` renders empty. Look for custom templates that use it:
   `npx wrangler d1 execute DB --env production --remote --command "SELECT id, user_id FROM templates WHERE deleted_at IS NULL AND (html LIKE '%{{open}}%' OR html LIKE '%{{ open }}%')"`,
-  and tell their owners to rename the parameter first.
+  and tell their owners to rename the parameter first. Ran on production on 2026-11-30, before deploy
+  2: 0 rows (the one production account is a Free account).
 - **Stopping a tool:** its switch to `"false"` and a deploy. What that does to things customers
   already have, not only to new requests:
   - **Bulk documents** (`BATCH_ENABLED`): rows still queued fail with `not_configured`, uncharged.

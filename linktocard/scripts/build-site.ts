@@ -564,6 +564,16 @@ function localPdfTokens(): Record<string, string> {
 }
 
 /**
+ * A daily cap on failed PDF renders (PDF.maxFailedRendersPerDay or maxFailedSignedRendersPerDay) in
+ * words: "20 per UTC day on every plan" while Free and the paid plans have the same number (the owner's
+ * caps of 2026-11-30), otherwise "20 per UTC day on Free and 200 on Starter and Pro".
+ */
+export function failedRendersPerDayText(cap: { readonly free: number; readonly paid: number }): string {
+  if (cap.free === cap.paid) return `${cap.free} per UTC day on every plan`;
+  return `${cap.free} per UTC day on ${PLANS.free.name} and ${cap.paid} on ${PLANS.starter.name} and ${PLANS.pro.name}`;
+}
+
+/**
  * [[pdf.*]]: every PDF number the pages print, from PDF and pdfUnits() in src/config.ts and
  * the starter list in src/pdf/templates. Pages never type a PDF number themselves.
  */
@@ -598,11 +608,16 @@ function pdfTokens(): Record<string, string> {
     'pdf.freeMark': PDF.freeMark,
     'pdf.freeMarkMinBottomMm': String(PDF.freeMarkMinBottomMm),
     'pdf.toolPdfsPerHour': String(PDF.toolPdfsPerHour),
+    'pdf.toolPdfsPerDay': String(PDF.toolPdfsPerDay),
     'pdf.toolTurnstileAfterPdfs': String(PDF.toolTurnstileAfterPdfs),
     'pdf.maxFailedRendersPerDayFree': String(PDF.maxFailedRendersPerDay.free),
     'pdf.maxFailedRendersPerDayPaid': String(PDF.maxFailedRendersPerDay.paid),
     'pdf.maxFailedSignedRendersPerDayFree': String(PDF.maxFailedSignedRendersPerDay.free),
     'pdf.maxFailedSignedRendersPerDayPaid': String(PDF.maxFailedSignedRendersPerDay.paid),
+    // The caps on failed renders in words, as the plans have them: "20 per UTC day on every plan".
+    'pdf.failedRendersPerDay': failedRendersPerDayText(PDF.maxFailedRendersPerDay),
+    'pdf.failedSignedRendersPerDay': failedRendersPerDayText(PDF.maxFailedSignedRendersPerDay),
+    'pdf.failedRendersPerSite': PDF.maxFailedRendersPerDay.free === PDF.maxFailedRendersPerDay.paid ? String(PDF.maxFailedRendersPerDay.free) : `${PDF.maxFailedRendersPerDay.free} or ${PDF.maxFailedRendersPerDay.paid}`,
     'pdf.browserUsageRetentionDays': String(PDF.browserUsageRetentionDays),
     'pdf.formats': PDF.formats.join(', '),
     'pdf.defaultFormat': PDF.defaultFormat,
@@ -985,9 +1000,9 @@ function pdfLimitsTable(): string {
       ['Render time', `${PDF.renderTimeoutMs / 1000} seconds for loading and ${PDF.renderTimeoutMs / 1000} seconds for printing`],
       [
         'Failed renders (the document failed in the browser, or needed more images than were left)',
-        `${PDF.maxFailedRendersPerDay.free} per UTC day on ${PLANS.free.name}, ${PDF.maxFailedRendersPerDay.paid} on ${PLANS.starter.name} and ${PLANS.pro.name}, ` +
+        `${failedRendersPerDayText(PDF.maxFailedRendersPerDay)}, ` +
           'per account for POST /v1/pdf and per site for signed PDF links; then new PDFs there answer HTTP 429 until 00:00 UTC. ' +
-          `Signed PDF links of all of an account's sites together: ${PDF.maxFailedSignedRendersPerDay.free} on ${PLANS.free.name}, ${PDF.maxFailedSignedRendersPerDay.paid} on paid plans`,
+          `Signed PDF links of all of an account's sites together: ${failedRendersPerDayText(PDF.maxFailedSignedRendersPerDay)}`,
       ],
       ['A failed document sent again', `the same answer, without rendering or counting, for ${PDF.failedRenderMemoryMs / 60_000} minutes`],
       ['Request body', `${inUnits(PDF.maxRequestBodyBytes, MB)} MB`],

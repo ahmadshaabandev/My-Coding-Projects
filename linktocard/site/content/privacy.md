@@ -5,6 +5,10 @@ layout: legal
 updated: 2026-11-27
 updated.charts: 2026-11-30
 updated.linkcards: 2026-11-30
+updated.pdf: 2026-11-30
+updated.batch: 2026-11-30
+updated.toolkit: 2026-11-30
+updated.email: 2026-11-30
 updated.ai: 2026-11-28
 updated.whop: 2026-11-30
 ---
@@ -29,14 +33,14 @@ Contact for anything on this page: <[[site.supportEmail]]>
 | **Fonts and images**: fonts you upload, and images your cards reference, which the service fetches in order to draw the card | You upload them or point the service at them. |
 <!-- feature:pdf -->
 | **PDF documents**: the HTML, CSS and data you send to be made into a PDF, the PDF itself, and for each PDF that reaches the renderer a record of the pages and the browser time it used | You send them through the API or a signed PDF link. |
-| **Free PDF tools**: the HTML, CSS or form entries you send to be made into a PDF, and a count of PDFs per IP address (IPv6: per /64 network) for the current hour | You enter them on the [HTML to PDF](/tools/html-to-pdf), [invoice generator](/tools/invoice-generator) or [certificate generator](/tools/certificate-generator) page. |
+| **Free PDF tools**: the HTML, CSS or form entries you send to be made into a PDF, and a count of PDFs per IP address (IPv6: per /64 network) for the current hour and day (UTC) | You enter them on the [HTML to PDF](/tools/html-to-pdf), [invoice generator](/tools/invoice-generator) or [certificate generator](/tools/certificate-generator) page. |
 <!-- /feature:pdf -->
 <!-- feature:batch -->
 | **Bulk documents and certificate records**: the rows you send, one per document, the documents made from them, and for each verified document a record of the recipient's name, the title, the achievement, the issuer name and the date as you entered them | You send them through the API, or through the dashboard's Bulk documents tab, which reads your CSV file in your browser and sends only the values you match to the template. |
 | **Visits to verification pages**: the IP address of whoever opens a page or its JSON version, counted for rate limiting | Created when someone opens a verification link or scans its QR code. |
 <!-- /feature:batch -->
 <!-- feature:toolkit -->
-| **PDF toolkit files**: the PDFs and images you send, upload or link to, and the files the toolkit makes from them | You send them through the API. The free [Merge PDF](/tools/merge-pdf) and [Image to PDF](/tools/image-to-pdf) pages do not send your files to us at all: they work in your browser. |
+| **PDF toolkit files**: the PDFs and images you send, upload or link to, the values you send with them (such as form entries, stamp text and passwords), and the files the toolkit makes from them | You send them through the API. The free [Merge PDF](/tools/merge-pdf) and [Image to PDF](/tools/image-to-pdf) pages do not send your files to us at all: they work in your browser. |
 <!-- /feature:toolkit -->
 <!-- feature:linkcards -->
 | **Cards from links**: the page address you name, what that page says about itself (title, description, site name, icon, image and theme colour) and the card made from it | You send the address through the API or sign it into a link URL; anyone who opens that link URL makes the service read the page when it is due. |
@@ -135,6 +139,10 @@ The whole link of each QR code is also sent to Google Web Risk, which answers wh
 
 <!-- /feature:webrisk -->
 When a card references an image hosted somewhere else, the service requests that image from that host, in the way any web client would.
+<!-- feature:pdf -->
+
+The images of a PDF document, such as the logo address you enter in the invoice or certificate generator, are downloaded in the same way before it is printed.
+<!-- /feature:pdf -->
 <!-- feature:toolkit -->
 
 When you give the PDF toolkit the address of a file, our server downloads that file from its host in the same way, identifying itself as `LinkToCard-FileFetcher/1.0`.
@@ -156,7 +164,7 @@ We may also disclose data if the law requires it, or if it is needed to protect 
 <!-- /feature:no-pdf -->
 <!-- feature:pdf -->
 - **Rendered images and PDF documents:** for the cache period of your plan, which is [[plan.free.cacheDays]] days on Free, [[plan.starter.cacheDays]] days on Starter and [[plan.pro.cacheDays]] days on Pro.
-- **PDFs from the free PDF tools:** not stored. The PDF goes straight back to your browser. The count of PDFs per IP address or network is kept until the end of that hour; the daily clean-up then deletes it, normally within a day.
+- **PDFs from the free PDF tools:** not stored. The PDF goes straight back to your browser. The count of PDFs per IP address or network is kept until the end of that hour, and the daily count until the end of that day (UTC); the daily clean-up then deletes it, normally within a day.
 - **Records of PDF renders** (when, which account if any and its plan at the time, whether it worked, the pages and the browser time; no document content): [[pdf.browserUsageRetentionDays]] days.
 - **Failed PDF requests:** when a PDF fails because of the document, the error message we answered with is kept under the request's id for [[pdf.failedRenderMemoryMinutes]] minutes, so the same request gets the same answer without being printed again. The count of such failures (and of renders in progress) per account, per site and for all sites of an account is kept until the end of the next day (UTC). The daily clean-up then deletes both, normally within a day.
 <!-- /feature:pdf -->
@@ -165,7 +173,7 @@ We may also disclose data if the law requires it, or if it is needed to protect 
 - **Certificate records:** for as long as the issuing account exists. A revoked record is kept for [[batch.revokedRetentionDays]] days after the revocation, so its page can say that it was revoked, and is then deleted. Deleting the account deletes all of its records.
 <!-- /feature:batch -->
 <!-- feature:toolkit -->
-- **Files sent to the PDF toolkit,** and files it downloads for you: not stored; they are read while the request runs. Its results: for the cache period of your plan.
+- **Files sent to the PDF toolkit,** the values sent with them, and files it downloads for you: not stored; they are read while the request runs. Its results: for the cache period of your plan.
 <!-- /feature:toolkit -->
 <!-- feature:linkcards -->
 - **Cards from links:** the card, for the cache period of the plan; what was read from the page, for [[inspect.cacheMinutes]] minutes, like an Open Graph checker result.

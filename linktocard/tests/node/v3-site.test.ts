@@ -82,7 +82,9 @@ const LEGAL: Record<string, { terms: string[]; privacy: string[] }> = {
     ],
     privacy: [
       'PDF toolkit files : the PDFs and images you send, upload or link to',
-      'Files sent to the PDF toolkit, and files it downloads for you: not stored; they are read while the request runs.',
+      // The owner's draft 7, approved on 2026-11-30 (deploy 2): the values sent with the files.
+      'the values you send with them (such as form entries, stamp text and passwords), and the files the toolkit makes from them',
+      'Files sent to the PDF toolkit, the values sent with them, and files it downloads for you: not stored; they are read while the request runs.',
       'identifying itself as LinkToCard-FileFetcher/1.0',
     ],
   },
@@ -381,10 +383,20 @@ describe('README.md and GO-LIVE.md', () => {
     for (const feature of ['batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations']) expect(goLive, feature).toContain(`| \`${feature}\` |`);
     expect(goLive).toContain('set `legalUpdated` to the launch day');
     expect(goLive).toContain('integrations/README.md');
+    // Deploy 2 (2026-11-30, prepared, not deployed) turns on PDFs, bulk documents, the toolkit and email images; AI stays off.
+    expect([PRODUCTION_SWITCHES.PDF_ENABLED, PRODUCTION_SWITCHES.BATCH_ENABLED, PRODUCTION_SWITCHES.PDF_TOOLKIT_ENABLED, PRODUCTION_SWITCHES.EMAIL_FIELDS_ENABLED]).toEqual(['true', 'true', 'true', 'true']);
+    expect(PRODUCTION_SWITCHES.AI_ENABLED).toBe('false');
+    expect(production).toMatch(/^AI_ENABLED = "false"$/m);
+    expect(flat(readme)).toContain('**Deploy 2 of the tool rollout is prepared, not deployed**');
+    expect(flat(goLive)).toContain('**Deploy 2 of the tool rollout (prepared, not deployed):**');
+    for (const name of ['PDF_ENABLED', 'BATCH_ENABLED', 'PDF_TOOLKIT_ENABLED', 'EMAIL_FIELDS_ENABLED']) expect(goLive, name).toContain(`\`${name} = "true"\``);
     // Owner decision of 2026-11-27: production publishes the free pages and the API docs, no API feature;
-    // since go-live on 2026-11-29 it sells through Whop (site feature "whop", GO-LIVE-WHOP.md step 4), and
-    // deploy 1 of the rollout (2026-11-30) adds cards from links, chart images and the integrations docs.
-    expect(JSON.parse(read('package.json')).scripts['deploy:production']).toContain('SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations SITE_PDF=off');
+    // since go-live on 2026-11-29 it sells through Whop (site feature "whop", GO-LIVE-WHOP.md step 4),
+    // deploy 1 of the rollout (2026-11-30) adds cards from links, chart images and the integrations docs,
+    // and deploy 2 PDFs, bulk documents, the toolkit and email images.
+    expect(JSON.parse(read('package.json')).scripts['deploy:production']).toContain(
+      'SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email SITE_PDF=on',
+    );
   });
 
   it('keep a changelog entry for build v3 that says where AI was used', () => {
@@ -402,6 +414,29 @@ describe('README.md and GO-LIVE.md', () => {
     expect(entry.replace(/\s+/g, ' ')).toContain('Worker version `a94fefcc-4dd2-4277-9b65-0ac75675277f`');
     expect(entry).toContain('The way back is `d04edfe7-8c3d-4b81-8029-df4df93da0d0`');
     for (const words of ['`LINK_CARDS_ENABLED`', '`CHARTS_ENABLED`', 'linkcards,charts,integrations', 'invoice', 'certificate', 'deploy 2', 'Browser Run']) expect(entry, words).toContain(words);
+  });
+
+  it('keep a changelog entry for deploy 2 of the rollout (2026-11-30), with the owner\'s words, the cost per render, the caps and the checks on production', () => {
+    const start = readme.indexOf('- **2026-11-30: Tool rollout, deploy 2');
+    expect(start).toBeGreaterThan(0);
+    expect(start).toBeLessThan(readme.indexOf('- **2026-11-30: Tool rollout, deploy 1'));
+    const entry = readme.slice(start, readme.indexOf('\n- **', start + 1)).replace(/\s+/g, ' ');
+    for (const words of [
+      '"Any use that costs us money must draw on the Whop plans or credits (Starter, Pro, top-up). Give free users only a small free allowance with a hard daily cap."',
+      '"Deploy 2 caps: approved. 10 free PDFs a day per network plus a 20-minute daily free browser cap, failed renders on paid accounts 20 and 40. Free plan images keep paying for PDFs, so draft 11 is not needed."',
+      '"Turnstile: I\'ll get the widget created and send you the site key. Prepare deploy 2 to use it, but deploy 2 may go out without it, relying on the caps."',
+      '"Deploy 2 legal: approved, the existing text plus file drafts 1, 7 and 10."',
+      'Browser Run $0.09 per browser hour after 10 included hours a month',
+      '0.23-1.2 s per PDF measured on staging',
+      '$0.000006-$0.00003 per PDF',
+      'about 61 s, or $0.0015',
+      'prepared, not deployed',
+      'returned 0 rows',
+      'the one production account is a Free account',
+      '`toolPdfsPerDay` 10',
+      '`freeBrakeBudgetMultiple` 5 to 1',
+    ]) expect(entry, words).toContain(words);
+    for (const name of ['`PDF_ENABLED`', '`BATCH_ENABLED`', '`PDF_TOOLKIT_ENABLED`', '`EMAIL_FIELDS_ENABLED`']) expect(entry, name).toContain(name);
   });
 
   it('keep a changelog entry for the owner decisions of 2026-11-27, and say what production waits for', () => {
