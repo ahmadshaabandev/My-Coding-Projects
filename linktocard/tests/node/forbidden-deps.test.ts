@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { FEATURE_FLAGS, RATE_LIMITS, WORKER_PATHS } from '../../src/config';
+import { PRODUCTION_SWITCHES } from './helpers/production-switches';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const read = (file: string): string => readFileSync(path.join(root, file), 'utf8');
@@ -106,13 +107,15 @@ describe('wrangler.toml agrees with src/config.ts', () => {
     );
   });
 
-  it('declares every kill switch of FEATURE_FLAGS (chart images included): on for development and staging, off in production', () => {
+  it('declares every kill switch of FEATURE_FLAGS (chart images included): on for development and staging, in production as its production map says', () => {
     expect(Object.values(FEATURE_FLAGS)).toContain('CHARTS_ENABLED');
     for (const flag of Object.values(FEATURE_FLAGS)) {
       const valueIn = (section: string): string[] => [...section.matchAll(new RegExp(`^${flag} = "([^"]*)"$`, 'gm'))].map((entry) => entry[1]!);
       expect(valueIn(sections.development), `${flag} in development`).toEqual(['true']);
       expect(valueIn(sections.staging), `${flag} in staging`).toEqual(['true']);
-      expect(valueIn(sections.production), `${flag} in production`).toEqual(['false']);
+      // One entry per switch (tests/node/helpers/production-switches.ts): deploy 1 of the rollout turned on
+      // LINK_CARDS_ENABLED and CHARTS_ENABLED; the others stay "false" until their deploy.
+      expect(valueIn(sections.production), `${flag} in production`).toEqual([PRODUCTION_SWITCHES[flag]]);
     }
   });
 

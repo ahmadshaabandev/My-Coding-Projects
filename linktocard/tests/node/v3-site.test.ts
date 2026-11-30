@@ -12,6 +12,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PLANS, PLAN_ORDER, formatCount } from '../../src/billing/plans';
 import { BATCH, EMAIL_FIELDS, FEATURE_FLAGS, INSPECT, PDF, PDF_TOOLKIT } from '../../src/config';
 import { FEATURES, buildSite, renderSite, type Feature, type RenderedSite } from '../../scripts/build-site';
+import { PRODUCTION_SWITCHES } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-26T12:00:00Z');
@@ -363,17 +364,26 @@ describe('README.md and GO-LIVE.md', () => {
     expect(readme).toContain('0008_batches.sql');
     const production = toml.slice(toml.search(/^\[env\.production\.vars\]/m));
     for (const name of Object.values(FEATURE_FLAGS)) {
-      expect(production, name).toMatch(new RegExp(`^${name} = "false"$`, 'm'));
+      // Each switch's production value is its entry in the production map (deploy 1 turned on LINK_CARDS_ENABLED and CHARTS_ENABLED).
+      expect(production, name).toMatch(new RegExp(`^${name} = "${PRODUCTION_SWITCHES[name]}"$`, 'm'));
       expect(goLive, name).toContain(`\`${name}\``);
       expect(readme, name).toContain(`| \`${name}\` |`);
     }
+    // README and GO-LIVE.md say which switches deploy 1 turns on, and that it is prepared, not deployed.
+    const flat = (doc: string): string => doc.replace(/\s+/g, ' ');
+    expect([PRODUCTION_SWITCHES.LINK_CARDS_ENABLED, PRODUCTION_SWITCHES.CHARTS_ENABLED]).toEqual(['true', 'true']);
+    expect(flat(readme)).toContain('**Deploy 1 of the tool rollout is prepared, not deployed**');
+    expect(flat(readme)).toContain('`LINK_CARDS_ENABLED` and `CHARTS_ENABLED` are `"true"` in `[env.production.vars]`');
+    expect(flat(goLive)).toContain('**Deploy 1 of the tool rollout (prepared, not deployed):**');
+    for (const name of ['LINK_CARDS_ENABLED', 'CHARTS_ENABLED']) expect(goLive, name).toContain(`\`${name} = "true"\``);
     // GO-LIVE section 11c names the site feature of every switch, with the deploy script it changes.
     for (const feature of ['batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations']) expect(goLive, feature).toContain(`| \`${feature}\` |`);
     expect(goLive).toContain('set `legalUpdated` to the launch day');
     expect(goLive).toContain('integrations/README.md');
     // Owner decision of 2026-11-27: production publishes the free pages and the API docs, no API feature;
-    // since go-live on 2026-11-29 it sells through Whop (site feature "whop", GO-LIVE-WHOP.md step 4).
-    expect(JSON.parse(read('package.json')).scripts['deploy:production']).toContain('SITE_FEATURES=previews,localpdf,apidocs,whop SITE_PDF=off');
+    // since go-live on 2026-11-29 it sells through Whop (site feature "whop", GO-LIVE-WHOP.md step 4), and
+    // deploy 1 of the rollout (2026-11-30) adds cards from links, chart images and the integrations docs.
+    expect(JSON.parse(read('package.json')).scripts['deploy:production']).toContain('SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations SITE_PDF=off');
   });
 
   it('keep a changelog entry for build v3 that says where AI was used', () => {
@@ -381,6 +391,15 @@ describe('README.md and GO-LIVE.md', () => {
     expect(entry.length).toBeGreaterThan(200);
     expect(entry).toContain('Where AI was used:');
     expect(entry).toContain('not deployed');
+  });
+
+  it('keep a changelog entry for deploy 1 of the rollout (2026-11-30), with the owner\'s words, and say it is not deployed', () => {
+    const start = readme.indexOf('- **2026-11-30: Tool rollout, deploy 1');
+    expect(start).toBeGreaterThan(0);
+    const entry = readme.slice(start, readme.indexOf('\n- **', start + 1)).replace(/\s+/g, ' ');
+    expect(entry).toContain('"Approved: turn on all 12 staging tools in production, in three deploys"');
+    expect(entry).toContain('prepared, not deployed');
+    for (const words of ['`LINK_CARDS_ENABLED`', '`CHARTS_ENABLED`', 'linkcards,charts,integrations', 'invoice', 'certificate', 'deploy 2', 'Browser Run']) expect(entry, words).toContain(words);
   });
 
   it('keep a changelog entry for the owner decisions of 2026-11-27, and say what production waits for', () => {

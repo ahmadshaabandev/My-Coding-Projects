@@ -546,7 +546,7 @@ back to `7ad2e85a-6eec-42a6-8b69-41cf25c0fd9a`, or `65d05a46-7193-40bf-9a84-c4c2
   `/tools/slack-link-preview`, `/tools/discord-embed-preview`, `/tools/whatsapp-link-preview`),
   `/tools/merge-pdf` and `/tools/image-to-pdf` (in the browser, nothing uploaded or counted), and
   the docs pages `/docs/bulk`, `/docs/pdf-tools`, `/docs/link-cards` and `/docs/email-images`
-  (`/docs/integrations` stays out until the connectors are published). Each docs page opens with a
+  (`/docs/integrations` stayed out; deploy 1 below publishes it). Each docs page opens with a
   notice that its API is not switched on yet on linktocard.com, is `noindex` and is left out of
   `sitemap.xml` and the docs navigation. The footer of every page, the verification page's
   included, gains Merge PDF, Image to PDF and All free tools; the pricing page gains two lines that
@@ -556,10 +556,20 @@ back to `7ad2e85a-6eec-42a6-8b69-41cf25c0fd9a`, or `65d05a46-7193-40bf-9a84-c4c2
   bulk documents (`BATCH_ENABLED`), the PDF toolkit API (`PDF_TOOLKIT_ENABLED`) and email images
   (`EMAIL_FIELDS_ENABLED`), all `"false"` under `[env.production.vars]`, and their site features
   (`pdf`, `batch`, `toolkit`, `email`) left out of `deploy:production`.
-- **Not approved:** cards from links (`LINK_CARDS_ENABLED = "false"`, site feature `linkcards`) and
-  publishing the Zapier, Make and n8n connectors (site feature `integrations` off).
-- **Built on 2026-11-28, staging only:** chart images (`CHARTS_ENABLED` is `"false"` under
-  `[env.production.vars]`). They go to production only when you say so.
+- **Deploy 1 of the tool rollout (prepared, not deployed):** your words of 2026-11-30, "Approved: turn
+  on all 12 staging tools in production, in three deploys". Deploy 1 is cards from links
+  (`LINK_CARDS_ENABLED = "true"` under `[env.production.vars]`, site feature `linkcards`), chart images
+  (`CHARTS_ENABLED = "true"`, site feature `charts`) and the Zapier, Make and n8n docs page (site
+  feature `integrations`, no switch): `deploy:production` builds
+  `SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations SITE_PDF=off`. It adds
+  the four chart maker pages, `/docs/charts` and `/docs/integrations`; `/docs/link-cards` loses its
+  notice and joins the sitemap and the docs navigation; the terms and the privacy policy print their
+  existing cards-from-links and chart maker blocks, whose wording and dates wait for your OK before
+  the deploy. The invoice and certificate generators are not in it: they render PDFs with Browser Run
+  and share `PDF_ENABLED` and the `pdf` site feature with HTML to PDF, so they come with deploy 2.
+  The Worker version is recorded here and in README.md after the deploy.
+- **Not approved:** publishing the Zapier, Make and n8n connectors on the three platforms (your work,
+  `integrations/README.md`); their docs page says they are being prepared for listing.
 - **Built on 2026-11-28, staging only:** the AI image tools (`AI_ENABLED` is `"false"` under
   `[env.production.vars]`, site feature `ai` only in `deploy:staging`). They go to production only
   when you say so, with Paddle's written answer first: follow [GO-LIVE-AI.md](GO-LIVE-AI.md).
@@ -602,7 +612,9 @@ npx wrangler d1 migrations apply DB --env production --remote
       while `BATCH_ENABLED` is `"false"` (with no canonical URL), and the certificate revoke routes
       answering 503 `not_configured` before any key or session check; the Terms of `89270a7` plus the
       counterfeit rule, dated 27 November 2026, and the privacy policy of the same date, which names
-      Cloudflare Web Analytics; the site's CSP that lets the Web Analytics script run. The two email starter templates do not: they answer 404
+      Cloudflare Web Analytics; the site's CSP that lets the Web Analytics script run. With deploy 1
+      of the rollout (prepared, not deployed): cards from links, chart images, `/docs/integrations`,
+      and the cards-from-links and chart maker blocks of the terms and the privacy policy. The two email starter templates do not: they answer 404
       everywhere while `EMAIL_FIELDS_ENABLED` is `"false"`, and the free playground never offers them. The bundle is about
       3.2 MB gzipped (README.md, "Deploying").
 
@@ -647,7 +659,9 @@ For each tool you approve, in one change:
    `previews,localpdf,apidocs` (for example `SITE_FEATURES=previews,localpdf,apidocs,batch` with
    `SITE_PDF=on`: the build refuses `batch` or `toolkit` without `pdf`), and
    update the tests that pin the production build and the legal dates on purpose, so that each launch is
-   a deliberate change: `tests/node/site-features.test.ts` (the script), `tests/node/v3-site.test.ts`,
+   a deliberate change: `tests/node/helpers/production-switches.ts` (each switch's production value
+   and the `deploy:production` site build, one entry per switch; deploy 1 changed `LINK_CARDS_ENABLED`
+   and `CHARTS_ENABLED`), `tests/node/site-features.test.ts` (the script), `tests/node/v3-site.test.ts`,
    `tests/node/production-site.test.ts`, `tests/node/production-docs-claims.test.ts` (what the
    production docs pages say while their tool is off), `tests/node/legal-pages.test.ts` (the
    production Terms equal to `89270a7` plus the counterfeit rule, the four features off, `legalUpdated` 2026-11-25 and each
@@ -662,13 +676,13 @@ For each tool you approve, in one change:
 | --- | --- | --- | --- | --- |
 | Bulk documents | PDFs on in production (section 10), 11a | `BATCH_ENABLED` | `batch` | `/api/config` has `"batch": {"enabled": true, ...}`; one small batch |
 | PDF toolkit | PDFs on as well: its results are served under `/i/...pdf`, which answers 503 while `PDF_ENABLED` is off | `PDF_TOOLKIT_ENABLED` | `toolkit` | one merge, and its `url` opens |
-| Cards from links | nothing | `LINK_CARDS_ENABLED` | `linkcards` | one card from your own page |
+| Cards from links (deploy 1 of 2026-11-30; prepared, not deployed) | nothing | `LINK_CARDS_ENABLED` | `linkcards` | one card from your own page |
 | Email images | nothing | `EMAIL_FIELDS_ENABLED` | `email` | one open-field URL in a test email |
 | One-app preview pages and `/tools` | nothing; approved for production on 2026-11-27 | none | `previews` | the six pages load |
 | Merge PDF and Image to PDF (in the browser) | nothing; approved for production on 2026-11-27 | none | `localpdf` | both make a PDF from two files |
 | The docs pages of tools that are off, with their notice | nothing; approved for production on 2026-11-27 | none | `apidocs` | each opens with its notice |
-| Connectors page | the connectors published (below) or still "being prepared" | none | `integrations` | the page's status line matches reality |
-| Chart images | your OK (below) | `CHARTS_ENABLED` | `charts` | `/tools/chart-maker` draws a chart; one signed chart URL and one `POST /v1/charts` each answer, and their second request says `X-LTC-Credits-Used: 0` |
+| Connectors page (deploy 1 of 2026-11-30; prepared, not deployed) | the connectors published (below) or still "being prepared" | none | `integrations` | the page's status line matches reality |
+| Chart images (deploy 1 of 2026-11-30; prepared, not deployed) | your OK (below) | `CHARTS_ENABLED` | `charts` | `/tools/chart-maker` draws a chart; one signed chart URL and one `POST /v1/charts` each answer, and their second request says `X-LTC-Credits-Used: 0` |
 
 - **Connectors.** Publishing them is your work in your own accounts; the steps, the accounts each
   platform needs and what could not be tested here are in `integrations/README.md` ("Publishing:
@@ -676,19 +690,17 @@ For each tool you approve, in one change:
   switch the tool on first or leave the step out of that version. `/docs/integrations` says the
   connectors are being prepared for listing; when one is listed, change that text and the test in
   `tests/node/v3-docs-draft.test.ts` that forbids saying so.
-- **Chart images (built 2026-11-28, staging only; waits for your OK).** Nothing about charts
-  reaches production until you say so. To switch them on later, in one change: `CHARTS_ENABLED`
-  to `"true"` under `[env.production.vars]` in `wrangler.toml`; `charts` added to `SITE_FEATURES=`
-  of `deploy:production` (`previews,localpdf,apidocs,charts`); and the tests that pin the
-  production build updated on purpose: `tests/node/site-features.test.ts` (the script),
-  `tests/node/production-site.test.ts` (the approved pages: the four chart pages and `/docs/charts`
-  join them, and the chart phrases leave its list of switched-off words),
-  `tests/node/home-tools.test.ts` (the production tiles), `tests/node/charts-site.test.ts` (its
-  production checks) and `tests/node/forbidden-deps.test.ts` (each switch `"false"` in production).
-  The privacy policy has a chart maker line dated with `updated.charts` (28 November 2026), so the
-  production privacy policy's date moves with it: update the date pins of
-  `tests/node/legal-pages.test.ts` and `tests/node/site.test.ts` too. No migration is needed (the
-  charge records are rows of `tool_usage`).
+- **Chart images (built 2026-11-28; your OK of 2026-11-30, deploy 1; prepared, not deployed).** The
+  change is made, together with cards from links and the connectors page: `CHARTS_ENABLED = "true"`
+  under `[env.production.vars]` in `wrangler.toml`; `charts` in `SITE_FEATURES=` of
+  `deploy:production` (`previews,localpdf,apidocs,whop,linkcards,charts,integrations`); and the tests
+  that pin the production build updated on purpose (`tests/node/helpers/production-switches.ts`,
+  `site-features`, `production-site`, `home-tools`, `charts-site`, `forbidden-deps`, `wrangler-v3`,
+  `whop-site`, `ai-site`, `legal-pages`, `production-docs-claims` and `v3-site` under `tests/node/`).
+  The privacy policy's chart maker line is dated with `updated.charts` (28 November 2026), earlier
+  than the Whop date production prints (30 November 2026), so production's date does not move;
+  production's Paddle build would show 28 November. No migration is needed (the charge records are
+  rows of `tool_usage`).
 - **Cost.** A batch's documents are PDFs: Browser Run time, the daily alarm and the free brake
   (section 10) cover them, the failed-render cap counts them per account like `POST /v1/pdf`, and
   each environment's queue consumer renders at most `BATCH.maxConsumerConcurrency` rows at a time,

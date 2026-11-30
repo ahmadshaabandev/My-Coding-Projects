@@ -3,21 +3,25 @@
 //  - the bulk-documents queue: one producer (BATCH_QUEUE) and one consumer per section, on a
 //    queue of its own, with exactly the BATCH numbers and no other key (wrangler only warns on
 //    an unknown key, so a typo would silently fall back to a default);
-//  - the kill switches: on for development and staging, off for production.
+//  - the kill switches: on for development and staging; in production, each the value of its entry in
+//    PRODUCTION_SWITCHES (tests/node/helpers/production-switches.ts), which a rollout deploy changes one switch at a time.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { BATCH, FEATURE_FLAGS } from '../../src/config';
+import { PRODUCTION_SWITCHES } from './helpers/production-switches';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const toml = readFileSync(path.join(root, 'wrangler.toml'), 'utf8');
 const stagingAt = toml.search(/^\[env\.staging\]/m);
 const productionAt = toml.search(/^\[env\.production\]/m);
+/** Every switch "true" (development, staging), or production's value of each. */
+const ALL_ON = Object.fromEntries(Object.keys(PRODUCTION_SWITCHES).map((name) => [name, 'true'])) as Record<keyof typeof PRODUCTION_SWITCHES, string>;
 const SECTIONS = {
-  development: { text: toml.slice(0, stagingAt), prefix: '', queue: 'linktocard-batch-dev', switches: 'true' },
-  staging: { text: toml.slice(stagingAt, productionAt), prefix: 'env.staging.', queue: 'linktocard-batch-staging', switches: 'true' },
-  production: { text: toml.slice(productionAt), prefix: 'env.production.', queue: 'linktocard-batch-production', switches: 'false' },
+  development: { text: toml.slice(0, stagingAt), prefix: '', queue: 'linktocard-batch-dev', switches: ALL_ON },
+  staging: { text: toml.slice(stagingAt, productionAt), prefix: 'env.staging.', queue: 'linktocard-batch-staging', switches: ALL_ON },
+  production: { text: toml.slice(productionAt), prefix: 'env.production.', queue: 'linktocard-batch-production', switches: PRODUCTION_SWITCHES as Record<keyof typeof PRODUCTION_SWITCHES, string> },
 } as const;
 type SectionName = keyof typeof SECTIONS;
 const NAMES = Object.keys(SECTIONS) as SectionName[];
@@ -68,19 +72,25 @@ describe('the bulk-documents queue in wrangler.toml', () => {
 });
 
 describe('the build v3 kill switches in wrangler.toml', () => {
-  it.each(NAMES)('%s sets each of them, "true" outside production and "false" in production', (name) => {
+  it('lists every switch in the production map: each kill switch of FEATURE_FLAGS, and PDF_ENABLED', () => {
+    expect(Object.keys(PRODUCTION_SWITCHES).sort()).toEqual([...Object.values(FEATURE_FLAGS), 'PDF_ENABLED'].sort());
+  });
+
+  it.each(NAMES)('%s sets each of them, "true" outside production and its own value in production', (name) => {
     const section = SECTIONS[name];
     const header = name === 'development' ? '[vars]' : `[env.${name}.vars]`;
     const at = section.text.indexOf(`\n${header}\n`);
     expect(at, header).toBeGreaterThanOrEqual(0);
     const end = section.text.indexOf('\n[', at + header.length + 1);
     const vars = section.text.slice(at, end < 0 ? undefined : end);
-    for (const variable of Object.values(FEATURE_FLAGS)) {
+    for (const variable of [...Object.values(FEATURE_FLAGS), 'PDF_ENABLED'] as const) {
       const values = [...vars.matchAll(new RegExp(`^${variable}\\s*=\\s*"([^"]*)"\\s*$`, 'gm'))].map((match) => match[1]);
-      expect(values, `${name} ${variable}`).toEqual([section.switches]);
+      expect(values, `${name} ${variable}`).toEqual([section.switches[variable]]);
     }
-    // Bulk documents need PDFs too: production keeps both off.
-    const pdf = [...vars.matchAll(/^PDF_ENABLED\s*=\s*"([^"]*)"\s*$/gm)].map((match) => match[1]);
-    expect(pdf).toEqual([section.switches]);
+  });
+
+  it.each(NAMES)('%s keeps bulk documents and the PDF toolkit off while PDFs are off: their documents are PDFs', (name) => {
+    const switches = SECTIONS[name].switches;
+    if (switches.PDF_ENABLED !== 'true') expect([switches.BATCH_ENABLED, switches.PDF_TOOLKIT_ENABLED], name).toEqual(['false', 'false']);
   });
 });

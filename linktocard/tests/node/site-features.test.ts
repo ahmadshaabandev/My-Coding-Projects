@@ -483,8 +483,10 @@ describe('deploy scripts and the command line', () => {
     // 2026-11-27: the tool hub and the preview checkers (previews), Merge PDF and Image to PDF
     // (localpdf) and the API docs pages with their "not switched on yet" notice (apidocs); no API
     // feature (tests/node/production-site.test.ts audits that build). Since go-live on 2026-11-29 it sells
-    // through Whop (whop: GO-LIVE-WHOP.md step 4, tests/node/whop-site.test.ts).
-    expect(pkg.scripts['deploy:production']).toBe('npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop SITE_PDF=off npm run build:site && wrangler deploy --env production');
+    // through Whop (whop: GO-LIVE-WHOP.md step 4, tests/node/whop-site.test.ts). Deploy 1 of the owner's rollout
+    // (2026-11-30) adds cards from links, chart images and the integrations docs (linkcards, charts,
+    // integrations), whose Worker switches are "true" there; SITE_PDF stays off.
+    expect(pkg.scripts['deploy:production']).toBe('npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations SITE_PDF=off npm run build:site && wrangler deploy --env production');
     expect(pkg.scripts['build:site']).not.toContain('SITE_PDF');
     expect(pkg.scripts['build:site']).not.toContain('SITE_FEATURES');
   });

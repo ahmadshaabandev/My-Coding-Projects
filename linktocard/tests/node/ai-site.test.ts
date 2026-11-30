@@ -16,6 +16,7 @@ import { ERROR_STATUS } from '../../src/lib/errors';
 import { aiSiteTokens } from '../../scripts/ai-site-tokens';
 import { FEATURES, SETTINGS, buildSite, renderSite, siteFeatures, siteSettings, type RenderedSite } from '../../scripts/build-site';
 import { TOOLS, TOOL_LABELS } from '../../site/tools.catalog';
+import { PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-28T12:00:00Z');
@@ -76,14 +77,17 @@ describe('the site feature "ai" and its two build settings', () => {
   it('is published by deploy:staging only', () => {
     expect(FEATURES).toContain('ai');
     expect(stagingEnv.SITE_FEATURES?.split(',')).toContain('ai');
-    expect(productionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop', SITE_PDF: 'off' });
+    // Production's list (deploy 1 of the rollout added linkcards, charts and integrations) leaves "ai" out until deploy 3.
+    expect(productionEnv).toEqual(PRODUCTION_BUILD_ENV);
+    expect(productionEnv.SITE_FEATURES?.split(',')).not.toContain('ai');
     expect(staging.features.ai).toBe(true);
     expect(production.features.ai).toBe(false);
     // Neither deploy script sets SITE_AI_INDEX or SITE_WEB_RISK: both are off by default.
     for (const script of ['deploy:staging', 'deploy:production'] as const) expect(pkg.scripts[script], script).not.toMatch(/SITE_AI_INDEX|SITE_WEB_RISK/);
     expect(staging.settings).toEqual({ 'ai-index': false, webrisk: false });
-    // Its Worker switch is off in production (tests/node/forbidden-deps.test.ts checks wrangler.toml).
+    // Its Worker switch is off in production (tests/node/forbidden-deps.test.ts checks wrangler.toml against this map).
     expect(FEATURE_FLAGS.ai).toBe('AI_ENABLED');
+    expect(PRODUCTION_SWITCHES.AI_ENABLED).toBe('false');
   });
 
   it('reads SITE_AI_INDEX and SITE_WEB_RISK as "on" or off, and only in a build with "ai"', () => {

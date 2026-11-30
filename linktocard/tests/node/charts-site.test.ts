@@ -1,8 +1,10 @@
 // Chart images on the site (site feature "charts", owner decision of 2026-11-28): the four free chart
 // maker pages, /docs/charts, the homepage tile, the /tools block, the counting rule, the rate-limit
-// rows, the privacy sentence and the OpenAPI paths. All of it is published only with the feature, so
-// the production build (package.json "deploy:production", which leaves it out) has no trace of
-// charts; tests/node/production-site.test.ts checks that page by page. This file checks what the
+// rows, the privacy sentence and the OpenAPI paths. All of it is published only with the feature, so a
+// build without it has no trace of charts. The production build (package.json "deploy:production") has the
+// feature since deploy 1 of the owner's rollout (2026-11-30; prepared, not deployed yet), with
+// CHARTS_ENABLED "true"; production's build without "charts" (a switch back) is checked to have no trace of
+// it, and tests/node/production-site.test.ts checks the production pages one by one. This file checks what the
 // pages say against the code: the documented signing example against src/charts/url.ts, the field
 // tables against the validator (src/charts/spec.ts), the numbers against CHARTS (src/config.ts), and
 // the chart maker's own helpers (site/public/assets/js/chart-maker.js) against the validator.
@@ -15,6 +17,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { PLANS } from '../../src/billing/plans';
 import { CHARTS, DAY_MS, RATE_LIMITS } from '../../src/config';
 import { renderSite, type RenderedSite } from '../../scripts/build-site';
+import { PRODUCTION_BUILD_ENV } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-28T12:00:00Z');
@@ -33,6 +36,12 @@ function deployEnv(script: 'deploy:staging' | 'deploy:production'): Record<strin
 
 const staging = renderSite({ env: deployEnv('deploy:staging'), now: NOW });
 const production = renderSite({ env: deployEnv('deploy:production'), now: NOW });
+/** deploy:production without "charts": what production would publish with chart images switched back off. */
+const withoutChartsEnv = (): Record<string, string> => {
+  const env = deployEnv('deploy:production');
+  return { ...env, SITE_FEATURES: env.SITE_FEATURES!.split(',').filter((feature) => feature !== 'charts').join(',') };
+};
+const productionWithoutCharts = renderSite({ env: withoutChartsEnv(), now: NOW });
 const chartsOnly = renderSite({ env: { SITE_FEATURES: 'charts' }, now: NOW });
 const plain = renderSite({ env: {}, now: NOW });
 
@@ -105,13 +114,13 @@ function allowedFields(input: unknown): string[] {
 const BASE_CHART = { type: 'bar', labels: ['a'], series: [{ data: [1] }] };
 
 describe('the charts feature in each build', () => {
-  it('publishes the four chart maker pages and /docs/charts with the feature, in staging, and nothing of it without', () => {
-    for (const site of [staging, chartsOnly]) {
+  it('publishes the four chart maker pages and /docs/charts with the feature, in staging and production, and nothing of it without', () => {
+    for (const site of [staging, production, chartsOnly]) {
       const built = site.pages.map((entry) => entry.outPath);
       for (const outPath of CHART_PAGES) expect(built, outPath).toContain(outPath);
       expect(site.pages.filter((entry) => CHART_PAGES.includes(entry.outPath)).every((entry) => entry.indexed)).toBe(true);
     }
-    for (const site of [production, plain]) {
+    for (const site of [productionWithoutCharts, plain]) {
       expect(site.features.charts).toBe(false);
       for (const outPath of CHART_PAGES) expect(site.pages.map((entry) => entry.outPath), outPath).not.toContain(outPath);
       for (const entry of site.pages) {
@@ -120,9 +129,12 @@ describe('the charts feature in each build', () => {
       expect(site.openapi).not.toMatch(/chart/i);
     }
     expect(staging.features.charts).toBe(true);
-    // The staging build gets the feature; production's list does not (it gained only "whop", at the Whop go-live).
+    expect(production.features.charts).toBe(true);
+    // Both deploy scripts publish the feature: production since deploy 1 of the rollout, with CHARTS_ENABLED "true"
+    // (tests/node/wrangler-v3.test.ts).
     expect(deployEnv('deploy:staging').SITE_FEATURES.split(',')).toContain('charts');
-    expect(deployEnv('deploy:production')).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop', SITE_PDF: 'off' });
+    expect(deployEnv('deploy:production').SITE_FEATURES.split(',')).toContain('charts');
+    expect(deployEnv('deploy:production')).toEqual(PRODUCTION_BUILD_ENV);
   });
 
   it('copies the chart maker\'s script and stylesheet only with the feature', async () => {
@@ -140,46 +152,51 @@ describe('the charts feature in each build', () => {
       });
     };
     expect(files({ SITE_FEATURES: 'charts' }, 'with')).toEqual(['assets/js/chart-maker.js', 'assets/css/chart-maker.css']);
-    expect(files(deployEnv('deploy:production'), 'production')).toEqual([]);
+    expect(files(deployEnv('deploy:production'), 'production')).toEqual(['assets/js/chart-maker.js', 'assets/css/chart-maker.css']);
+    expect(files(withoutChartsEnv(), 'production-without-charts')).toEqual([]);
   });
 
   it('lists the tile, the /tools block, the counting rule and the docs page only with the feature', () => {
-    expect(page(staging, 'index.html')).toContain('<a class="tool-tile" href="/tools/chart-maker" data-tool="chart-images"');
-    expect(page(production, 'index.html')).not.toContain('data-tool="chart-images"');
-    const hub = page(staging, 'tools.html');
-    for (const outPath of TOOL_PAGES) expect(hub, outPath).toContain(`<dt><a href="/${outPath.replace(/\.html$/, '')}">`);
-    expect(page(production, 'tools.html')).not.toContain('<h2>Charts</h2>');
-    for (const outPath of ['pricing.html', 'docs/limits.html', 'docs/api.html']) {
-      expect(page(staging, outPath), outPath).toContain('A chart image counts once');
-      expect(page(production, outPath), outPath).not.toContain('A chart image counts once');
-    }
-    expect(text(page(staging, 'pricing.html'))).toContain(`for ${CHARTS.chargeMemoryDays} days from its count. The free chart maker counts nothing.`);
     const nav = (html: string): string => html.slice(html.indexOf('<nav class="docs-nav"'), html.indexOf('</nav>', html.indexOf('<nav class="docs-nav"')));
-    expect(nav(page(staging, 'docs.html'))).toContain('<a href="/docs/charts">Chart images</a>');
-    expect(staging.sitemap).toContain('/docs/charts</loc>');
-    expect(staging.sitemap).toContain('/tools/pie-chart-maker</loc>');
+    for (const site of [staging, production]) {
+      expect(page(site, 'index.html')).toContain('<a class="tool-tile" href="/tools/chart-maker" data-tool="chart-images"');
+      const hub = page(site, 'tools.html');
+      for (const outPath of TOOL_PAGES) expect(hub, outPath).toContain(`<dt><a href="/${outPath.replace(/\.html$/, '')}">`);
+      for (const outPath of ['pricing.html', 'docs/limits.html', 'docs/api.html']) expect(page(site, outPath), outPath).toContain('A chart image counts once');
+      expect(text(page(site, 'pricing.html'))).toContain(`for ${CHARTS.chargeMemoryDays} days from its count. The free chart maker counts nothing.`);
+      expect(nav(page(site, 'docs.html'))).toContain('<a href="/docs/charts">Chart images</a>');
+      expect(site.sitemap).toContain('/docs/charts</loc>');
+      expect(site.sitemap).toContain('/tools/pie-chart-maker</loc>');
+    }
+    expect(page(productionWithoutCharts, 'index.html')).not.toContain('data-tool="chart-images"');
+    expect(page(productionWithoutCharts, 'tools.html')).not.toContain('<h2>Charts</h2>');
+    for (const outPath of ['pricing.html', 'docs/limits.html', 'docs/api.html']) expect(page(productionWithoutCharts, outPath), outPath).not.toContain('A chart image counts once');
+    expect(productionWithoutCharts.sitemap).not.toContain('chart');
   });
 
   it('adds the chart routes to the rate-limit table with the feature', () => {
-    const limits = text(page(staging, 'docs/limits.html'));
-    expect(limits).toContain(`also ${CHARTS.rateLimitScopes.RL_KEY}`);
-    expect(limits).toContain(`also ${CHARTS.rateLimitScopes.RL_PLAYGROUND}`);
-    const off = text(page(production, 'docs/limits.html'));
+    for (const site of [staging, production]) {
+      const limits = text(page(site, 'docs/limits.html'));
+      expect(limits).toContain(`also ${CHARTS.rateLimitScopes.RL_KEY}`);
+      expect(limits).toContain(`also ${CHARTS.rateLimitScopes.RL_PLAYGROUND}`);
+    }
+    const off = text(page(productionWithoutCharts, 'docs/limits.html'));
     expect(off).not.toContain(CHARTS.rateLimitScopes.RL_KEY);
     expect(off).not.toContain(CHARTS.rateLimitScopes.RL_PLAYGROUND);
   });
 
   it('states the chart maker in the privacy policy with the feature, dated 28 November 2026, and leaves production\'s date to the Whop text', () => {
     const sentence = 'Free chart maker : the chart you enter (its type, labels, numbers and titles), which our server uses only to draw the image and send it straight back to your browser; neither the chart nor the image is stored';
-    expect(text(page(staging, 'privacy.html'))).toContain(sentence);
-    // Staging also has the Whop wording (feature "whop"), whose privacy text is dated 30 November 2026 (the Whop
-    // alert's sentence), the later of the two dates.
-    expect(text(page(staging, 'privacy.html'))).toContain(`Last updated: ${staging.features.whop ? '30' : '28'} November 2026`);
-    expect(text(page(production, 'privacy.html'))).not.toContain('chart');
-    // Production prints the Whop wording since go-live (GO-LIVE-WHOP.md step 4), dated with `updated.whop`: 30 November
-    // 2026 in the privacy policy since the Whop alert's sentence; production's Paddle build (a switch back) dates it
-    // 27 November 2026, as before go-live: the chart maker's date counts only with the feature (tests/node/legal-pages.test.ts).
+    // Staging and production (since deploy 1) also have the Whop wording (feature "whop"), whose privacy text is
+    // dated 30 November 2026 (the Whop alert's sentence), the later of the two dates.
+    for (const site of [staging, production]) {
+      expect(text(page(site, 'privacy.html'))).toContain(sentence);
+      expect(text(page(site, 'privacy.html'))).toContain(`Last updated: ${site.features.whop ? '30' : '28'} November 2026`);
+    }
     expect(text(page(production, 'privacy.html'))).toContain('Last updated: 30 November 2026');
+    expect(text(page(productionWithoutCharts, 'privacy.html'))).not.toContain('chart');
+    // Production's Paddle build (a switch back) dates the privacy policy 28 November 2026 since deploy 1: the chart
+    // maker's date counts with the feature (tests/node/legal-pages.test.ts).
     expect(read('site/content/privacy.md')).toMatch(/^updated\.charts: 2026-11-28$/m);
   });
 });
@@ -441,7 +458,10 @@ describe('openapi.yaml', () => {
     expect(published).toContain('  /v1/charts:\n    post:');
     expect(published).toContain('  /v1/chart/{site_id}.{ext}:\n    get:');
     expect(published).not.toContain('/api/tools/chart');
-    expect(production.openapi).not.toContain('/v1/chart');
+    // Production publishes them since deploy 1; its build without the feature does not.
+    expect(production.openapi).toContain('  /v1/charts:\n    post:');
+    expect(production.openapi).toContain('  /v1/chart/{site_id}.{ext}:\n    get:');
+    expect(productionWithoutCharts.openapi).not.toContain('/v1/chart');
   });
 
   it('matches the validator\'s fields and the limits of CHARTS', () => {

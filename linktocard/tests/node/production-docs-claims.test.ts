@@ -1,13 +1,15 @@
 // What the docs pages of switched-off APIs say in production must be true there (audit F1, F2, F3).
-// Production publishes /docs/bulk, /docs/pdf-tools, /docs/link-cards and /docs/email-images with a
-// notice, but its openapi.yaml, its rate-limits table and its pages leave out what those APIs add.
+// Production publishes /docs/bulk, /docs/pdf-tools and /docs/email-images with a notice (and /docs/link-cards
+// without one since deploy 1 of the rollout, 2026-11-30), but its openapi.yaml, its rate-limits table and its
+// pages leave out what those three APIs add.
 // So a sentence that points the reader at one of them is a feature block of its page's feature, and
 // production says what is true instead:
 //   - "The OpenAPI description covers every endpoint on this page" (bulk, pdf-tools): staging only;
 //     no page of either build links /openapi.yaml while documenting an endpoint it does not describe;
 //   - the toolkit's rate limit: "listed with the others" on staging, the number itself in production;
 //   - the per-key limit of bulk documents: "per API key" on staging, where the row names /v1/batches,
-//     "the one of POST /v1/images" in production, the only route that row names there;
+//     "the one of POST /v1/images" in production, the first route that row names there (since deploy 1 it
+//     also names POST /v1/cards/from-url and the chart routes, never /v1/batches);
 //   - the dashboard's preview of row 1: "made by the free PDF tool" only where that tool is published.
 // The builds are rendered in memory, so site/dist is left alone.
 import { readFileSync } from 'node:fs';
@@ -156,10 +158,13 @@ describe('rate limits (audit F2)', () => {
     expect(html(staging, 'docs/limits.html')).toContain(`<th scope="row">${RATE_LIMITS.RL_PDF_TOOLS.scope.replace(/^p/, 'P')}</th><td>${limit}</td>`);
   });
 
-  it('the bulk page names in production the per-key limit it shares with POST /v1/images, the only route that row names there', () => {
+  it('the bulk page names in production the per-key limit it shares with POST /v1/images, the first route that row names there', () => {
     const productionRow = rateLimitScope('RL_KEY', production.features);
-    expect(productionRow).toContain('(POST /v1/images)');
+    // Since deploy 1 the row also names the routes of cards from links and chart images, which production publishes.
+    expect(productionRow).toContain('(POST /v1/images, POST /v1/cards/from-url)');
+    expect(productionRow).toContain('; also POST /v1/charts (per API key)');
     expect(productionRow).not.toContain('/v1/batches');
+    expect(productionRow).not.toContain('/v1/certificates');
     expect(html(production, 'docs/limits.html')).toContain(`<th scope="row">${productionRow.replace(/^p/, 'P')}</th><td>${rateLimitText('RL_KEY')}</td>`);
     expect(article(production, 'docs/bulk.html')).toContain("The requests count against the API's rate limits: the one per IP address, and per API key the one of POST /v1/images, which they share.");
     // Both count against RL_KEY by the API key's id.
