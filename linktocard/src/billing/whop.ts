@@ -1391,7 +1391,7 @@ export function whopAlertEmail(details: WhopAlertDetails, env: Env): EmailConten
   // ignored: was deliberately not applied.
   const what = failed
     ? eventType === PAYMENT_SUCCEEDED
-      ? 'Whop took this payment: if it was not applied, the buyer paid without getting what they bought.'
+      ? 'Whop took this payment: if it was not applied, a buyer may have paid without getting what they bought.'
       : eventType === PAYMENT_FAILED
         ? 'This payment attempt failed and charged nothing.'
         : "The event reports the membership's state (a plan starting, renewing or ending)."
@@ -1419,18 +1419,21 @@ export function whopAlertEmail(details: WhopAlertDetails, env: Env): EmailConten
   ];
   const rowSql = /^[A-Za-z0-9_-]+$/.test(eventId) ? `SELECT event_type, result, processed_at FROM webhook_events WHERE event_id = '${eventId}'` : null;
   // The ids are ALERT_ID-checked (letters, digits, _ and -), so they are safe inside the quoted SQL.
+  // A payment.failed changes nothing a query could show, so only its row is given.
   const recordQuery =
-    item === 'topup' && details.paymentId
-      ? ` Its top-up, a row if it was credited: ${query(`SELECT user_id, images, created_at FROM topups WHERE paddle_transaction_id = '${details.paymentId}'`)}`
-      : details.membershipId
-        ? ` The account holding its membership, with its plan: ${query(`SELECT id, plan, subscription_status FROM users WHERE paddle_subscription_id = '${details.membershipId}'`)}`
-        : '';
+    eventType === PAYMENT_FAILED
+      ? ''
+      : item === 'topup' && details.paymentId
+        ? ` Its top-up, a row if it was credited: ${query(`SELECT user_id, images, created_at, refunded_at FROM topups WHERE paddle_transaction_id = '${details.paymentId}'`)}`
+        : details.membershipId
+          ? ` The account holding its membership, with its plan and the time of the last event applied to it: ${query(`SELECT id, plan, subscription_status, cancel_at, subscription_event_at FROM users WHERE paddle_subscription_id = '${details.membershipId}'`)}`
+          : '';
   const paragraphs = [
     `On ${environment}, the Whop event ${eventType} for ${plan} ${failed ? 'ended in an error (error:): it may not have been applied, check the record' : `ended ${result}`}. ${what}`,
     why,
     facts.join('\n'),
     failed
-      ? `What to do: check the record first, as the event may have been applied before the error or by a retry since.${rowSql ? ` Its row, with the result of Whop's latest retry: ${query(rowSql)}` : ''}${recordQuery} If it was not applied, find the payment or membership in the Whop dashboard by the ids above: if the buyer paid and did not get what they bought, grant it by hand or refund the payment in Whop; refund and cancel a second membership.`
+      ? `What to do: check the record first, as the event may have been applied before the error or by a retry since.${rowSql ? ` Its row, with the result of the latest attempt (an error: there does not mean nothing was applied): ${query(rowSql)}` : ''}${recordQuery} If it was not applied, find the payment or membership in the Whop dashboard by the ids above: if the buyer paid and did not get what they bought, grant it by hand or refund the payment in Whop; refund and cancel a second membership.`
       : `What to do: find the payment or membership in the Whop dashboard by the ids above. If the buyer paid and did not get what they bought, grant it by hand or refund the payment in Whop; refund and cancel a second membership. Whop does not send an ignored: event again.${rowSql ? ` Its row: ${query(rowSql)}` : ''}`,
     `GO-LIVE-WHOP.md check 6 lists the latest deliveries: npx wrangler d1 execute DB ${where} --command "SELECT event_type, result FROM webhook_events WHERE event_id NOT LIKE 'ltc:%' ORDER BY received_at DESC LIMIT 20"`,
     details.capReached

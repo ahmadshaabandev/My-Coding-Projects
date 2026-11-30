@@ -608,11 +608,13 @@ describe('a payment or membership of our plans that was not applied emails SUPPO
     expect(email.text).toContain('Result: error:D1 is unavailable');
     // The top-up was credited: only recording the result failed. So the email says it may not have been applied, never that it was not.
     expect(email.text).toContain('the Whop event payment.succeeded for the top-up ended in an error (error:): it may not have been applied, check the record.');
-    expect(email.text).toContain('Whop took this payment: if it was not applied, the buyer paid without getting what they bought.');
+    expect(email.text).toContain('Whop took this payment: if it was not applied, a buyer may have paid without getting what they bought.');
     expect(email.text).toContain('Processing the event, or recording its result, failed, so the Worker answered 500 and Whop retries the delivery, about 12 times over about 3 days: it may have been applied before the error, or a retry may still apply it.');
     expect(email.text).toContain('What to do: check the record first, as the event may have been applied before the error or by a retry since.');
-    expect(email.text).toContain(`Its row, with the result of Whop's latest retry: npx wrangler d1 execute DB --local --command "SELECT event_type, result, processed_at FROM webhook_events WHERE event_id = '${event.id}'"`);
-    expect(email.text).toContain(`Its top-up, a row if it was credited: npx wrangler d1 execute DB --local --command "SELECT user_id, images, created_at FROM topups WHERE paddle_transaction_id = '${event.data.id}'"`);
+    expect(email.text).toContain(
+      `Its row, with the result of the latest attempt (an error: there does not mean nothing was applied): npx wrangler d1 execute DB --local --command "SELECT event_type, result, processed_at FROM webhook_events WHERE event_id = '${event.id}'"`,
+    );
+    expect(email.text).toContain(`Its top-up, a row if it was credited: npx wrangler d1 execute DB --local --command "SELECT user_id, images, created_at, refunded_at FROM topups WHERE paddle_transaction_id = '${event.data.id}'"`);
     expect(await first(db, 'SELECT user_id FROM topups WHERE paddle_transaction_id = ?1', event.data.id)).toMatchObject({ user_id: account.userId });
     for (const untrue of ['was not applied as it should be', 'could not process', 'was not matched as it should be']) expect(email.text).not.toContain(untrue);
     expect(email.idempotencyKey).toBe(`whop-alert-test-${event.id}`);
@@ -630,7 +632,7 @@ describe('a payment or membership of our plans that was not applied emails SUPPO
     expect(email.text).toContain('the Whop event membership.activated for the Starter plan ended in an error (error:): it may not have been applied, check the record.');
     expect(email.text).toContain("The event reports the membership's state (a plan starting, renewing or ending).");
     expect(email.text).toContain(
-      `The account holding its membership, with its plan: npx wrangler d1 execute DB --local --command "SELECT id, plan, subscription_status FROM users WHERE paddle_subscription_id = '${account.membershipId}'"`,
+      `The account holding its membership, with its plan and the time of the last event applied to it: npx wrangler d1 execute DB --local --command "SELECT id, plan, subscription_status, cancel_at, subscription_event_at FROM users WHERE paddle_subscription_id = '${account.membershipId}'"`,
     );
     for (const untrue of ['was not applied as it should be', 'could not process']) expect(email.text).not.toContain(untrue);
     for (const untrue of ['was not applied as it should be', 'could not process']) expect(email.html).not.toContain(untrue);
@@ -660,6 +662,19 @@ describe('a payment or membership of our plans that was not applied emails SUPPO
     expect(email.text).not.toContain('may not have been applied');
     expect(email.text).not.toContain('Its top-up, a row if it was credited');
     expect(email.text).not.toContain('The account holding its membership, with its plan');
+  });
+
+  it('error: of a payment.failed: its row only, no top-up or account query (applying it changes nothing a query shows)', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const account = await makeAccount();
+    const event = paymentEvent(account, { fixture: paymentFailed, type: 'payment.failed', metadata: await metadataFor(account, 'topup') });
+    expect(await deliver(event, failingEnv(FAILING_RECORD))).toMatchObject({ status: 500, body: ERROR_BODY });
+    const email = onlyEmail();
+    expect(email.text).toContain('This payment attempt failed and charged nothing.');
+    expect(email.text).toContain('it may not have been applied, check the record.');
+    expect(email.text).toContain(`WHERE event_id = '${event.id}'`);
+    expect(email.text).not.toContain('FROM topups');
+    expect(email.text).not.toContain('FROM users');
   });
 
   it("a Starter bought once Pro's cancel took effect, whose events are older than Pro's end, applied first (ignored:stale)", async () => {

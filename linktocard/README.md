@@ -1019,12 +1019,18 @@ it if it is wrong.
   writes (recording its result, for one), and Whop retries it, so every `error:` email now says "ended
   in an error (error:): it may not have been applied, check the record", that processing the event
   or recording its result failed, and that it may have been applied before the error or by a retry
-  since. Its "What to do" starts with checking the record: the event's row (the result of Whop's
-  latest retry) and, by its ids, the top-up row of the payment or the account holding the membership,
-  each with its `wrangler d1 execute` command. The `ignored:` emails are unchanged (an `ignored:`
+  since. Its "What to do" starts with checking the record: the event's row (the result of the latest
+  attempt; an `error:` there does not mean nothing was applied) and, by its ids, the top-up row of the
+  payment (with `refunded_at`) or the account holding the membership (plan, status, `cancel_at`, the
+  time of the last event applied), each with its `wrangler d1 execute` command; a `payment.failed`
+  gets its row only. For a paid plan, "a buyer may have paid without getting what they bought" stays a
+  "may": through our checkout the plan comes from the membership events, not the payment. The
+  `ignored:` emails are unchanged (an `ignored:`
   event was deliberately not applied), and so are the subjects, the rate limit and the fields.
   Tests: `tests/whop-alert.test.ts` (a credited top-up and an applied membership whose result failed
-  to record, a failure before anything was applied, an `ignored:` email that keeps its wording).
+  to record, a failure before anything was applied, a `payment.failed`, an `ignored:` email that keeps
+  its wording). An independent review rendered every error: and ignored: email of the old and new code
+  (1746 cases): no `error:` email says it was not applied, and every `ignored:` email is byte-identical.
 
 - **2026-11-30: an email alert when a Whop payment or membership is not applied** (owner's words:
   "Yes, build the alert: email SUPPORT_EMAIL whenever a Whop payment or membership event for one of

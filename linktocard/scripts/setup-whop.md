@@ -301,13 +301,14 @@ live events to staging: delete it in the live business once staging uses the san
   (`https://whop.com/@me/settings/orders/`), which is also where a top-up-only buyer goes.
 - **Refunds** are yours to decide (the refund policy); you issue them in the Whop dashboard. Whop can
   also refund on its own (fraud, a payment error, a dispute alert), so a refund can arrive without you.
-- **Alerts.** A payment or membership of one of the three plans that the Worker ignored or could not
-  process (a `webhook_events` result that starts `ignored:` or `error:`, apart from the ones that
+- **Alerts.** A payment or membership of one of the three plans that the Worker ignored, or whose
+  processing ended in an error (a `webhook_events` result that starts `ignored:` or `error:`, apart from the ones that
   normal flows produce, such as `ignored:topup_membership` or the late `ignored:stale` event of a
   membership the account holds: README.md "Billing provider switch") emails `SUPPORT_EMAIL`, once per
   event and at most 20 a UTC day. It names the event, the reason, the Whop payment, membership and
   user ids, the account id, and the buyer's email when the event has it (never the account's email),
   and never card or billing details. Find the payment or membership in the Whop dashboard by those ids, then grant what
-  was bought by hand or refund it; an `error:` is retried by Whop, so look at its row first (the email
-  gives the query). Refunds and disputes send no alert, and neither do Whop's test events (section 4):
+  was bought by hand or refund it. An `error:` may have been applied before the error, and Whop
+  retries it, so its email says it may not have been applied: check the record first (the email gives
+  the queries for the event's row and for the top-up or the account). Refunds and disputes send no alert, and neither do Whop's test events (section 4):
   their plan ids are placeholders.
