@@ -9,9 +9,10 @@
  * kinds (preview, cover, qr, qr_svg) are read through GET /i/ai/{id}.{ext} (src/routes/images.ts),
  * with the caching headers of every stored image; the 64-hex id is the capability. A cover or QR
  * code is served, and listed as the account's own, only once it is paid (servedSql below). Rows with
- * an expiry are deleted with their objects by the daily cleanup (deleteExpiredAiAssets).
+ * an expiry are deleted with their objects by the daily cleanup (deleteExpiredAiAssets), and so are covers and QR
+ * codes still not paid for AI.unpaidImageKeepDays after they were stored (deleteUnpaidAiImages): rows first there.
  */
-import { HTTP_CACHE } from '../config';
+import { AI, DAY_MS, HTTP_CACHE } from '../config';
 import { all, first, isMissingTableError, run } from '../db/client';
 import { toHex } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
@@ -57,7 +58,10 @@ const metaField = (a: string, path: string): string => `CASE WHEN json_valid(${a
  *     whose charge record (meta.charge_key) is live: its content was paid for once, in another mark
  * Not paid: one whose charge never completed (stored, then the charge failed or the Worker stopped).
  * The next attempt at a fixed id (a bulk delivery, a signed cover view) charges it, and it is paid from
- * then on; one with a random id stays unpaid.
+ * then on; one with a random id stays unpaid. Either is deleted once it is AI.unpaidImageKeepDays old
+ * and still unpaid (deleteUnpaidAiImages).
+ * Its value is NULL, not false, for a cover without meta.paid_before (the CASE of metaField has no ELSE):
+ * test "not paid" as COALESCE(paidSql, 0) = 0 (unpaidImageSql), never as NOT paidSql.
  */
 function paidSql(a: string, now: string): string {
   return `(${a}.charged_to IS NOT NULL
@@ -255,6 +259,90 @@ export async function deleteAsset(env: Pick<Env, 'DB' | 'BUCKET'>, row: AiAssetR
     env.DB.prepare("DELETE FROM renders WHERE cache_key = ?1 AND r2_key LIKE 'ai/%'").bind(row.id),
     ...(chargeKey !== null ? [env.DB.prepare('DELETE FROM tool_usage WHERE bucket = ?1').bind(chargeRecordBucket(row.owner_id!, chargeKey))] : []),
   ]);
+}
+
+/**
+ * SQL: the asset `a` is an image the unpaid cleanup deletes (deleteUnpaidAiImages), at `now`, when it was stored at
+ * or before `cutoff` (SQL parameters): an account's full-size cover or QR code with no expiry that is not paid
+ * (paidSql, NULL counted as not paid), or a QR code's SVG whose PNG is gone (never served: servedSql needs its PNG).
+ */
+function unpaidImageSql(a: string, now: string, cutoff: string): string {
+  return `(${a}.owner_id IS NOT NULL AND ${a}.expires_at IS NULL AND ${a}.created_at <= ${cutoff} AND (
+    (${a}.kind IN ('cover', 'qr') AND COALESCE(${paidSql(a, now)}, 0) = 0)
+    OR (${a}.kind = 'qr_svg' AND NOT EXISTS (SELECT 1 FROM ai_assets p WHERE p.id = ${a}.parent_id))))`;
+}
+
+/**
+ * The read-only count of the images the next cleanup run deletes (at most CLEANUP_LIMITS.aiUnpaidDeletesPerRun of them),
+ * as GO-LIVE.md section 15 runs it with wrangler before a deploy: unpaidImageSql with D1's clock (unixepoch()) for now.
+ */
+export function unpaidImagesCountSql(): string {
+  const now = '(unixepoch() * 1000)';
+  const cutoff = `((unixepoch() - ${AI.unpaidImageKeepDays} * 86400) * 1000)`;
+  return `SELECT COUNT(*) AS unpaid FROM ai_assets a WHERE ${unpaidImageSql('a', now, cutoff)}`.replace(/\s+/g, ' ').replace(/\( /g, '(');
+}
+
+/** R2 objects of rows already deleted: tried twice; keys still there are logged (account deletion removes them, ai/u/{account}/). */
+async function deleteObjectsOfDeletedRows(bucket: R2Bucket, keys: string[]): Promise<void> {
+  if (keys.length === 0) return;
+  try {
+    await bucket.delete(keys);
+  } catch {
+    try {
+      await bucket.delete(keys);
+    } catch (error) {
+      console.error('ai_unpaid_cleanup: R2 objects of deleted AI images were not deleted; account deletion removes them:', keys, error instanceof Error ? error.message : error);
+    }
+  }
+}
+
+/**
+ * The daily cleanup of unpaid AI images (the owner's decision of 2026-12-01, AI.unpaidImageKeepDays): covers and QR
+ * codes whose charge never completed and that are still not paid for AI.unpaidImageKeepDays after they were stored,
+ * with their SVG files, their R2 objects and their stale 'pending' ledger rows; and QR SVG files left without their
+ * PNG. At most `limit` per run, oldest first; the next run continues; a second run deletes nothing more.
+ *
+ * Rows first, objects after, on purpose (deleteExpiredAiAssets does the opposite): each DELETE checks "still unpaid"
+ * again in its own statement, and a charge marks its image paid in the batch that takes its credit (src/lib/quota.ts
+ * markAsset), so an image charged after the SELECT below keeps its row, and only the objects of rows this batch
+ * deleted go. The other order could delete the object of an image that was just paid for. A charge that read the row
+ * before it was deleted takes nothing (src/lib/quota.ts AI_ASSET_STORED), so a deleted image is never charged: the
+ * next view of a signed cover URL, or the next try of a batch item, makes a new cover and charges it once. A failed R2
+ * delete leaves objects without a row, under the account's prefix, until account deletion.
+ *
+ * The 'pending' ledger rows of the deleted ids go too, once older than AI.creditHoldMs (no live charge has them):
+ * left, the next signed view would make a cover, find its charge a duplicate of that row, and answer 503.
+ */
+export async function deleteUnpaidAiImages(env: Pick<Env, 'DB' | 'BUCKET'>, now: number, limit: number): Promise<number> {
+  const cutoff = now - AI.unpaidImageKeepDays * DAY_MS;
+  const candidates = await all<Pick<AiAssetRow, 'id'>>(
+    env.DB,
+    `SELECT a.id FROM ai_assets a WHERE ${unpaidImageSql('a', '?1', '?2')} ORDER BY a.created_at, a.id LIMIT ?3`,
+    now,
+    cutoff,
+    limit,
+  );
+  let deleted = 0;
+  // ?1 now, ?2 cutoff, ?3 the pending rows' cutoff, then the ids: 93 bound parameters at most (D1 allows 100).
+  for (let start = 0; start < candidates.length; start += 90) {
+    const ids = candidates.slice(start, start + 90).map((row) => row.id);
+    const list = ids.map((_, index) => `?${index + 4}`).join(', ');
+    const values = [now, cutoff, now - AI.creditHoldMs, ...ids];
+    const [children, rows] = await env.DB.batch<Pick<AiAssetRow, 'r2_key'>>([
+      env.DB.prepare(
+        `DELETE FROM ai_assets WHERE kind = 'qr_svg' AND parent_id IN (SELECT a.id FROM ai_assets a WHERE a.id IN (${list}) AND a.kind = 'qr' AND ${unpaidImageSql('a', '?1', '?2')}) RETURNING r2_key`,
+      ).bind(...values),
+      env.DB.prepare(`DELETE FROM ai_assets AS a WHERE a.id IN (${list}) AND ${unpaidImageSql('a', '?1', '?2')} RETURNING r2_key`).bind(...values),
+      env.DB.prepare(
+        `DELETE FROM renders WHERE cache_key IN (${list}) AND r2_key LIKE 'ai/%' AND charged_to = 'pending' AND created_at <= ?3
+           AND NOT EXISTS (SELECT 1 FROM ai_assets x WHERE x.id = renders.cache_key)`,
+      ).bind(...values),
+    ]);
+    const deletedRows = rows?.results ?? [];
+    await deleteObjectsOfDeletedRows(env.BUCKET, [...(children?.results ?? []), ...deletedRows].map((row) => row.r2_key));
+    deleted += deletedRows.length;
+  }
+  return deleted;
 }
 
 /**

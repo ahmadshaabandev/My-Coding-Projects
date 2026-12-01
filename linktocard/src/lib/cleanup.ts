@@ -8,15 +8,17 @@
  * so do its email image charge records (tool_usage rows, src/lib/open-fields.ts "Charge once"),
  * which have no foreign key to cascade from; expired ones go with the other tool_usage rows.
  * AI images (src/ai/storage.ts): expired uploads, backgrounds and free previews go with their R2
- * objects; a charged AI image's ledger row expires like any other, but its object belongs to its
- * ai_assets row (kept until the owner deletes it), so expired ledger rows under ai/ keep theirs.
+ * objects, and so do covers and QR codes still not paid for AI.unpaidImageKeepDays after they were
+ * stored (rows first there, deleteUnpaidAiImages); a charged AI image's ledger row expires like any
+ * other, but its object belongs to its ai_assets row (a paid image is kept until the owner deletes
+ * it), so expired ledger rows under ai/ keep theirs.
  * An account's AI objects are under ai/u/{account}/ and its ai_assets rows cascade from users.
  *
  * Nothing here is needed for correctness - expired sessions, tokens and images
  * are already ignored by the code that reads them - it only keeps D1 and R2
  * from growing forever.
  */
-import { deleteExpiredAiAssets } from '../ai/storage';
+import { deleteExpiredAiAssets, deleteUnpaidAiImages } from '../ai/storage';
 import { purgeRevokedCertificates } from '../batch/certificates';
 import { failStaleRows, purgeExpiredBatches } from '../batch/store';
 import { AI_BATCH_STALE_MS, failStaleAiItems } from '../ai/batches';
@@ -73,6 +75,12 @@ export const CLEANUP_LIMITS = {
   accountEmailChargeDeletesPerRun: 20_000,
   /** Expired AI uploads, backgrounds and free previews (row and R2 object) deleted per run. */
   aiAssetDeletesPerRun: 6000,
+  /**
+   * Full-size AI covers and QR codes still not paid for AI.unpaidImageKeepDays after they were stored, deleted per run with
+   * their SVG files, R2 objects and stale 'pending' ledger rows (src/ai/storage.ts deleteUnpaidAiImages). Only images whose
+   * charge did not complete; a larger backlog is finished by the next runs.
+   */
+  aiUnpaidDeletesPerRun: 500,
   /** AI abuse log rows (refused QR targets, reports) older than AI.abuse.retentionDays deleted per run. */
   aiAbuseLogDeletesPerRun: 20_000,
 } as const;
@@ -108,6 +116,8 @@ export interface CleanupReport {
   revokedCertificates?: number;
   /** Expired AI uploads, backgrounds and free previews; present only when some were deleted. */
   aiAssets?: number;
+  /** AI covers and QR codes still unpaid after AI.unpaidImageKeepDays (and orphaned QR SVG files); present only when some were deleted. */
+  aiUnpaidImages?: number;
   /** AI abuse log rows past their retention; present only when some were deleted. */
   aiAbuseLog?: number;
   /** Bulk AI cover items failed because their queue message can no longer arrive; present only when some were. */
@@ -364,6 +374,7 @@ export async function runCleanup(env: CleanupEnv, now: number): Promise<CleanupR
     ...(batches > 0 ? { batches } : {}),
     ...(revokedCertificates > 0 ? { revokedCertificates } : {}),
     ...(ai.assets > 0 ? { aiAssets: ai.assets } : {}),
+    ...(ai.unpaid > 0 ? { aiUnpaidImages: ai.unpaid } : {}),
     ...(ai.abuseLog > 0 ? { aiAbuseLog: ai.abuseLog } : {}),
     ...(ai.staleItems > 0 ? { staleAiBatchItems: ai.staleItems } : {}),
   };
@@ -374,11 +385,13 @@ export async function runCleanup(env: CleanupEnv, now: number): Promise<CleanupR
  * failStaleAiItems: jobs idle for BATCH.staleAfterDays; failed uncharged, their jobs finished with the
  * "finished" email, or done when their cover is paid), expired uploads, backgrounds and free
  * previews with their objects (bounded passes,
- * src/ai/storage.ts deleteExpiredAiAssets), and abuse log rows past AI.abuse.retentionDays.
+ * src/ai/storage.ts deleteExpiredAiAssets), covers and QR codes still unpaid AI.unpaidImageKeepDays after
+ * they were stored (src/ai/storage.ts deleteUnpaidAiImages), and abuse log rows past AI.abuse.retentionDays.
  * A database without migration 0009 has none.
  */
-async function cleanAi(env: CleanupEnv, now: number, limit: number): Promise<{ assets: number; abuseLog: number; staleItems: number }> {
+async function cleanAi(env: CleanupEnv, now: number, limit: number): Promise<{ assets: number; unpaid: number; abuseLog: number; staleItems: number }> {
   let assets = 0;
+  let unpaid = 0;
   let abuseLog = 0;
   let staleItems = 0;
   try {
@@ -387,6 +400,12 @@ async function cleanAi(env: CleanupEnv, now: number, limit: number): Promise<{ a
       const step = Math.min(limit, CLEANUP_LIMITS.aiAssetDeletesPerRun - assets);
       const deleted = await deleteExpiredAiAssets(env, now, step);
       assets += deleted;
+      if (deleted < step) break;
+    }
+    while (unpaid < CLEANUP_LIMITS.aiUnpaidDeletesPerRun) {
+      const step = Math.min(limit, CLEANUP_LIMITS.aiUnpaidDeletesPerRun - unpaid);
+      const deleted = await deleteUnpaidAiImages(env, now, step);
+      unpaid += deleted;
       if (deleted < step) break;
     }
     while (abuseLog < CLEANUP_LIMITS.aiAbuseLogDeletesPerRun) {
@@ -404,5 +423,5 @@ async function cleanAi(env: CleanupEnv, now: number, limit: number): Promise<{ a
     if (!isMissingTableError(error)) throw error;
     console.error('ai_assets is missing: apply migration 0009_ai.sql');
   }
-  return { assets, abuseLog, staleItems };
+  return { assets, unpaid, abuseLog, staleItems };
 }

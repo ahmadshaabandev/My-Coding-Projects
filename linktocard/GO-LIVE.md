@@ -969,7 +969,7 @@ the Worker would ignore), and staging must keep 20,000 and 2,000.
 | Approved | In the code | Enforced by, and the test |
 | --- | --- | --- |
 | Workers AI | `AI_PROVIDER = "workers-ai"` and the `AI` binding of `[env.production.ai]`; the model and the check model in `AI` of `src/config.ts` | `src/ai/provider.ts` |
-| 1 credit per image | `AI.creditsPerImage` (1) | `src/ai/service.ts` charges it per cover, QR code, batch cover and first view of a signed cover URL; `tests/ai-covers.test.ts`, `tests/ai-turnstile-off.test.ts`. The credit is held before the first model call (`holdAiCredit`) and the charge takes it in the same batch, so with credits for one image, parallel requests make one image and the others answer without a model call: 402 once the credit is spent, 503 `ai_busy` (`credits_held`) while it is only held. The paid work runs in `waitUntil`, so a client that goes away after the model call still has its image stored and charged; a hold whose request called the model and whose Worker stopped before the charge lasts `AI.modelCreditHoldMs` (5 minutes from the request's start, longer than any request may still run: `AI.modelRequestMs`, 3 minutes), so the credit is not taken and cannot pay for another model call meanwhile; until it expires, the account's requests that need it answer 503 `credits_held` with `details.held_until`, and a bulk item waits for it and never fails for it (it pauses the job after `AI.bulkHeldCreditsWaitMs`, 10 minutes). A cover with a fixed id (signed cover URL, bulk item) is made by one request at a time (`claimCover`), and other views of it wait for that one but never make it themselves (only a bulk item does); `tests/ai-credit-hold.test.ts`, `tests/ai-stopped-requests.test.ts`. An AI cover or QR code is served from `/i/ai/` and listed only once it is charged: the batch that takes its credit marks it (`markAsset` in `src/lib/quota.ts`, `servedSql` in `src/ai/storage.ts`), and a bulk delivery charges, with no model call, a cover that an earlier delivery stored but could not charge (`takeOverPendingBefore`), with the credit hold that delivery kept for it (`keep`, when its take failed without an answer); a bulk item whose cover was charged is never failed or cancelled and ends done, counted in the job's `credits_used`: every batch that writes an item's status runs the paid-cover rule in the same transaction (`SETTLE_PAID_SQL` in `bookkeeping`, `src/ai/batches.ts`: a retry, the last try, the kill switch, an account that is gone, a pause, a resume, a cancel, a delivery that makes nothing, the daily sweep, which goes by a job's last activity, and the owner's deletion of the cover, which settles its item first: `settleBeforeDelete`), with `paidPresetCover` before an item would fail; a delivery that finds an item claimed by a try that stopped without writing it waits for the claim to time out, also in a paused or cancelled job, and then makes it, queues it again or cancels it (`waitForClaim`); `tests/ai-unpaid-images.test.ts`, `tests/ai-paid-items.test.ts` |
+| 1 credit per image | `AI.creditsPerImage` (1) | `src/ai/service.ts` charges it per cover, QR code, batch cover and first view of a signed cover URL; `tests/ai-covers.test.ts`, `tests/ai-turnstile-off.test.ts`. The credit is held before the first model call (`holdAiCredit`) and the charge takes it in the same batch, so with credits for one image, parallel requests make one image and the others answer without a model call: 402 once the credit is spent, 503 `ai_busy` (`credits_held`) while it is only held. The paid work runs in `waitUntil`, so a client that goes away after the model call still has its image stored and charged; a hold whose request called the model and whose Worker stopped before the charge lasts `AI.modelCreditHoldMs` (5 minutes from the request's start, longer than any request may still run: `AI.modelRequestMs`, 3 minutes), so the credit is not taken and cannot pay for another model call meanwhile; until it expires, the account's requests that need it answer 503 `credits_held` with `details.held_until`, and a bulk item waits for it and never fails for it (it pauses the job after `AI.bulkHeldCreditsWaitMs`, 10 minutes). A cover with a fixed id (signed cover URL, bulk item) is made by one request at a time (`claimCover`), and other views of it wait for that one but never make it themselves (only a bulk item does); `tests/ai-credit-hold.test.ts`, `tests/ai-stopped-requests.test.ts`. An AI cover or QR code is served from `/i/ai/` and listed only once it is charged: the batch that takes its credit marks it (`markAsset` in `src/lib/quota.ts`, `servedSql` in `src/ai/storage.ts`), and a bulk delivery charges, with no model call, a cover that an earlier delivery stored but could not charge (`takeOverPendingBefore`), with the credit hold that delivery kept for it (`keep`, when its take failed without an answer); a bulk item whose cover was charged is never failed or cancelled and ends done, counted in the job's `credits_used`: every batch that writes an item's status runs the paid-cover rule in the same transaction (`SETTLE_PAID_SQL` in `bookkeeping`, `src/ai/batches.ts`: a retry, the last try, the kill switch, an account that is gone, a pause, a resume, a cancel, a delivery that makes nothing, the daily sweep, which goes by a job's last activity, and the owner's deletion of the cover, which settles its item first: `settleBeforeDelete`), with `paidPresetCover` before an item would fail; a delivery that finds an item claimed by a try that stopped without writing it waits for the claim to time out, also in a paused or cancelled job, and then makes it, queues it again or cancels it (`waitForClaim`); `tests/ai-unpaid-images.test.ts`, `tests/ai-paid-items.test.ts`. Since the change of section 15 (prepared, not deployed), one that is still unpaid after `AI.unpaidImageKeepDays` (7) days is deleted by the daily cleanup (`deleteUnpaidAiImages` in `src/ai/storage.ts`), and the take requires the exact image row it read (`AI_ASSET_STORED` in `src/lib/quota.ts`), so a deleted image is never charged; `tests/ai-unpaid-cleanup.test.ts` |
 | Free plan images don't pay | `AI.freePlanAllowance` (`false`) | 402 `ai_credits_required` unless Starter, Pro or top-up images pay (`src/ai/service.ts` `holdAiCredit` before a model call, `assertCanPay` where none is called); `tests/ai-uploads-retry.test.ts`, `tests/ai-turnstile-off.test.ts`, `tests/ai-credit-hold.test.ts` |
 | 3 free previews per IP a day | `AI.freePreviewsPerIpPerDay` (3; and 1 per page, `AI.freePreviewsPerPagePerIpPerDay`) | `src/ai/limits.ts` `reserveFreePreview`, per IPv4 address or IPv6 /64 and UTC day, 429 after; `tests/ai-covers.test.ts` |
 | Free previews need Turnstile | both `TURNSTILE_SITE_KEY` and the secret `TURNSTILE_SECRET_KEY` | `src/ai/limits.ts` `assertTurnstile`: without both, every free preview answers 503 `not_configured` (`details.reason` `turnstile_not_configured`) before anything is counted or drawn; `tests/ai-turnstile-off.test.ts`. In production, Cloudflare's test values count as none (`freePreviewsReady`; `tests/ai-billed-output.test.ts`), and `check:golive` refuses a Turnstile test site key under `[env.production.vars]` (`tests/node/deploy3-golive.test.ts`). The site offers free previews only when built with `SITE_AI_FREE_PREVIEWS=on`; `deploy:production` sets `off` (`tests/node/production-site.test.ts`, `tests/node/ai-site.test.ts`) |
@@ -1386,3 +1386,120 @@ Steps (engineer, with your OK for step 3):
    without a plan, so it leaves those out, and they age out of its 24-hour window within a day (the daily cleanup
    deletes them with the other rows after `PDF.browserUsageRetentionDays`). Then put the branch back to deploy 3's
    state for the next deploy.
+
+## 15. Unpaid AI images: 7-day clean-up
+
+**State: prepared on 2026-12-01 on branch `ai-unpaid` (on top of `1d56d0b`, production's code since option B), not
+deployed. No migration.** Your words of 2026-12-01: "5. Unpaid AI images: approved. Delete them after 7 days, with the
+charge-code guard so a deleted image can never be charged, plus drafts 20 and 21 as written." and "Run the full suite
+and review as usual, deploy to staging, then send me the results before production."
+
+What it changes:
+
+- **The clean-up.** The daily cleanup (03:17 UTC) deletes every full-size AI cover and QR code of an account whose
+  charge never completed and that is still not paid for once it is `AI.unpaidImageKeepDays` (7) days old, with its
+  SVG file, its R2 objects and its stale `pending` ledger row, and QR SVG files left without their PNG
+  (`deleteUnpaidAiImages` in `src/ai/storage.ts`, from `cleanAi` in `src/lib/cleanup.ts`; at most
+  `CLEANUP_LIMITS.aiUnpaidDeletesPerRun`, 500, a run; the run's report says `aiUnpaidImages`). "Not paid" is the rule
+  that already hides such an image (`paidSql`): no paid mark, no paid ledger row, no `paid_before`, no live charge
+  record. Rows go first, and each `DELETE` checks "still unpaid" again in its own statement; only the objects of the
+  rows it deleted go after. A paid image is never deleted: the charge marks it paid in the batch that takes its
+  credit. A failed R2 delete is tried once more and its keys are logged; such objects stay under the account's prefix
+  until account deletion.
+- **The guard.** An AI charge (a cover, a QR code, a batch cover, the first view of a signed cover) takes a credit only
+  while the exact image row it read (its id, account and R2 key) is still stored (`LABEL_LEDGER_PLAN_AI_SQL`,
+  `LABEL_LEDGER_TOPUP_AI_SQL`, `AI_ASSET_STORED` in `src/lib/quota.ts`). If the clean-up deleted it in the meantime,
+  nothing is taken and the view or try looks again, finds no image and makes a new cover, charged once; a `POST`
+  cover or QR code answers that nothing was charged. Card, email image, chart and PDF charges run their statements as
+  before.
+- **What customers see.** A later view of a deleted signed cover URL, or a later try of its batch item, makes a new
+  picture under the same limits and checks as a first one (budget, daily caps, rate limit, output check), and charges
+  it once. A signed cover made in the other plan mark is paid by the charge record that the first mark's cover wrote;
+  when the customer deletes that first cover, the record goes with it, so the other mark's cover becomes unpaid and the
+  clean-up deletes it once it is 7 days old (accepted; a later view in that mark makes a new one, charged once).
+- **The wording, as approved.** Draft 20 (privacy policy, section 5, "Full-size AI images"): "An image that is still not
+  paid for is deleted by our daily clean-up after it is 7 days old.", in place of "Otherwise it is kept until your
+  account is deleted." Draft 21 (terms, the "AI images" paragraph), after "Any other such image is never counted or
+  shown.": "An image still not counted is deleted by our daily clean-up after it is 7 days old. A later view of that
+  signed cover URL, or a later try of that batch item, then makes a new cover, when one can be made at that time, and
+  it is counted once, like a first view." Both print the 7 from `AI.unpaidImageKeepDays` through the token
+  `[[ai.unpaidKeepDays]]`; `/docs/ai-images` says the same in three places (README.md changelog, 2026-12-01 "Unpaid AI
+  images").
+
+**The legal date.** Drafts 20 and 21 are AI text (in `feature:ai` blocks), so `updated.ai` dates them on both pages:
+`2026-12-01` now, which is provisional. It must be the day this goes to production (UTC): if that is a later day, set
+`updated.ai` in the front matter of `site/content/terms.md` and `site/content/privacy.md` to that day first, update the
+pins `npm test` names (`tests/node/legal-pages.test.ts` and the other `updated.ai` pins), and commit; the live pages
+must then say "Last updated: " with that day.
+
+Steps (engineer, with your OK for step 4):
+
+1. **The suites**, on the commit you deploy (record its hash):
+
+   ```sh
+   npm ci
+   npm run typecheck
+   npm test
+   npm run smoke
+   npm run check:golive
+   ```
+
+   All pass; `check:golive` ends without a `FAILED` line.
+2. **Read only, staging and production:** how many images the first clean-up run will delete (unpaid, older than 7
+   days, and QR SVG files without their PNG; at most 500 of them go in one run, the rest in the next ones):
+
+   ```sh
+   npx wrangler d1 execute DB --env staging --remote --command "SELECT COUNT(*) AS unpaid FROM ai_assets a WHERE (a.owner_id IS NOT NULL AND a.expires_at IS NULL AND a.created_at <= ((unixepoch() - 7 * 86400) * 1000) AND ((a.kind IN ('cover', 'qr') AND COALESCE((a.charged_to IS NOT NULL OR EXISTS (SELECT 1 FROM renders r WHERE r.cache_key = a.id AND r.user_id = a.owner_id AND r.r2_key LIKE 'ai/%' AND r.charged_to IN ('plan', 'topup')) OR (a.kind = 'cover' AND CASE WHEN json_valid(a.meta) THEN json_extract(a.meta, '$.paid_before') END = 1) OR (a.kind = 'cover' AND CASE WHEN json_valid(a.meta) THEN json_extract(a.meta, '$.signed') END = 1 AND EXISTS (SELECT 1 FROM tool_usage t WHERE t.bucket = 'emailpaid:' || a.owner_id || ':' || CASE WHEN json_valid(a.meta) THEN json_extract(a.meta, '$.charge_key') END AND t.expires_at > (unixepoch() * 1000)))), 0) = 0) OR (a.kind = 'qr_svg' AND NOT EXISTS (SELECT 1 FROM ai_assets p WHERE p.id = a.parent_id))))"
+   npx wrangler d1 execute DB --env production --remote --command "SELECT COUNT(*) AS unpaid FROM ai_assets a WHERE (a.owner_id IS NOT NULL AND a.expires_at IS NULL AND a.created_at <= ((unixepoch() - 7 * 86400) * 1000) AND ((a.kind IN ('cover', 'qr') AND COALESCE((a.charged_to IS NOT NULL OR EXISTS (SELECT 1 FROM renders r WHERE r.cache_key = a.id AND r.user_id = a.owner_id AND r.r2_key LIKE 'ai/%' AND r.charged_to IN ('plan', 'topup')) OR (a.kind = 'cover' AND CASE WHEN json_valid(a.meta) THEN json_extract(a.meta, '$.paid_before') END = 1) OR (a.kind = 'cover' AND CASE WHEN json_valid(a.meta) THEN json_extract(a.meta, '$.signed') END = 1 AND EXISTS (SELECT 1 FROM tool_usage t WHERE t.bucket = 'emailpaid:' || a.owner_id || ':' || CASE WHEN json_valid(a.meta) THEN json_extract(a.meta, '$.charge_key') END AND t.expires_at > (unixepoch() * 1000)))), 0) = 0) OR (a.kind = 'qr_svg' AND NOT EXISTS (SELECT 1 FROM ai_assets p WHERE p.id = a.parent_id))))"
+   ```
+
+   Write both numbers down: the first run deletes them, and nothing brings them back. And how many covers and QR codes
+   are paid only by their ledger row, with no paid mark (code before commit `3ec32a6` of 2026-11-30 could leave them;
+   staging ran such code from 2026-11-28; production's AI code, from deploy 3 on, always had the mark):
+
+   ```sh
+   npx wrangler d1 execute DB --env staging --remote --command "SELECT COUNT(*) AS ledger_only FROM ai_assets a WHERE a.owner_id IS NOT NULL AND a.kind IN ('cover', 'qr') AND a.expires_at IS NULL AND a.charged_to IS NULL AND EXISTS (SELECT 1 FROM renders r WHERE r.cache_key = a.id AND r.user_id = a.owner_id AND r.r2_key LIKE 'ai/%' AND r.charged_to IN ('plan', 'topup'))"
+   npx wrangler d1 execute DB --env production --remote --command "SELECT COUNT(*) AS ledger_only FROM ai_assets a WHERE a.owner_id IS NOT NULL AND a.kind IN ('cover', 'qr') AND a.expires_at IS NULL AND a.charged_to IS NULL AND EXISTS (SELECT 1 FROM renders r WHERE r.cache_key = a.id AND r.user_id = a.owner_id AND r.r2_key LIKE 'ai/%' AND r.charged_to IN ('plan', 'topup'))"
+   ```
+
+   Those images were paid for. They count as paid while their ledger row is there, but the daily cleanup deletes that
+   row once it expires (after the plan's cache days); from then on they count as unpaid, and the clean-up deletes them. If either answers more than 0, stop and tell Ahmad before
+   step 3; marking them from their ledger row is a write and needs their OK.
+3. **Staging**, then its check:
+
+   ```sh
+   npm run deploy:staging
+   npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev --checkout closed
+   ```
+
+   It must end with `check:deploy OK`. Send Ahmad the results (the suites, the numbers of step 2, the staging version)
+   before step 4.
+4. **Production**, with Ahmad's OK, after "The legal date" above:
+
+   ```sh
+   npm run deploy:production
+   ```
+
+   Write down the `Current Version ID` it prints; it goes into README.md ("Status, stated plainly", the changelog) and
+   this section.
+5. **The check:**
+
+   ```sh
+   NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open
+   ```
+
+   It must end with `check:deploy OK (https://linktocard.com)`.
+6. **Live checks** (read only, no account, nothing charged):
+   - `/privacy`: once, "An image that is still not paid for is deleted by our daily clean-up after it is 7 days old.",
+     and no "Otherwise it is kept until your account is deleted."
+   - `/terms`: once, "An image still not counted is deleted by our daily clean-up after it is 7 days old. A later view of
+     that signed cover URL, or a later try of that batch item, then makes a new cover, when one can be made at that
+     time, and it is counted once, like a first view."
+   - Both: "Last updated: " with the day of "The legal date" (1 December 2026 if it is still 2026-12-01).
+   - `/docs/ai-images`: "our daily clean-up deletes it once it is 7 days old" under "What is kept".
+7. **The way back.** No migration, so a rollback is clean:
+   `npx wrangler rollback a1d5479d-152a-4ebb-a910-f9864a3e1cad --env production -m "<why>"` brings back option B's
+   version, site and Worker: no clean-up of unpaid images and no guard, and the pages say again that such an image is
+   kept until the account is deleted. A rollback does not bring deleted images back: what the clean-up deleted stays
+   deleted (a later view of a signed cover URL or a later try of a batch item makes a new cover, charged once, as
+   before). Then put the branch back to option B's state for the next deploy.

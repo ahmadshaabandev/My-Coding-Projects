@@ -21,6 +21,11 @@ on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
+- **Prepared on 2026-12-01, not deployed: unpaid AI images are deleted after 7 days** (Ahmad's words of 2026-12-01: "5.
+  Unpaid AI images: approved. Delete them after 7 days, with the charge-code guard so a deleted image can never be
+  charged, plus drafts 20 and 21 as written."). On branch `ai-unpaid`, on top of production's code (`1d56d0b`); no
+  migration. Staging, then production with Ahmad's OK: GO-LIVE.md section 15. Until it goes out, production keeps an
+  unpaid image until the account is deleted, as its privacy policy says (changelog, 2026-12-01 "Unpaid AI images").
 - **Deploy 3 of the tool rollout is live in production since 2026-12-01** (Ahmad's words of 2026-11-30: "Deploy 3:
   numbers approved (Workers AI, 1 credit per image, Free plan images don't pay, 3 previews per IP per day, $2.20 daily
   global cap, 100 per account per day). Lower the staging AI cap. Drafts 8 and 9 approved. AI pages may be indexed. I
@@ -1232,7 +1237,11 @@ storage.
   cover or QR code is served from `/i/ai/` and listed in the dashboard only once it is paid (`servedSql` in
   `src/ai/storage.ts`): one whose charge did not complete costs nothing and is neither served nor listed; a
   later view of a signed cover URL, or the next delivery of a bulk item, charges it once, and otherwise it is
-  kept, hidden, until the account is deleted. An image that is refused, fails or does not pass the checks is
+  kept, hidden, until the daily cleanup deletes it once it is `AI.unpaidImageKeepDays` (7) days old and still unpaid
+  (`deleteUnpaidAiImages` in `src/ai/storage.ts`; prepared on 2026-12-01, not deployed: GO-LIVE.md section 15; until
+  then production keeps it until the account is deleted). An AI charge takes a credit only while the exact image row
+  it read is still stored (`AI_ASSET_STORED` in `src/lib/quota.ts`), so a deleted image is never charged; the next view
+  or try makes a new cover, charged once. An image that is refused, fails or does not pass the checks is
   never charged.
 
 The numbers live in two files, `src/billing/plans.ts` and `src/config.ts`. The pricing
@@ -1391,6 +1400,93 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-01: Unpaid AI images: deleted after 7 days, and an AI charge takes a credit only while the exact image it read
+  is still stored; drafts 20 and 21 as approved (prepared, not deployed).** Ahmad's words of 2026-12-01: "5. Unpaid AI
+  images: approved. Delete them after 7 days, with the charge-code guard so a deleted image can never be charged, plus
+  drafts 20 and 21 as written." and "Run the full suite and review as usual, deploy to staging, then send me the
+  results before production." Built on branch `ai-unpaid` from `1d56d0b` (production's code since option B, Worker
+  `a1d5479d-152a-4ebb-a910-f9864a3e1cad`). Nothing is deployed, pushed or migrated in this change, and no migration is
+  needed (no index: the daily SELECT reads `ai_assets` once, which is negligible at today's volume). No price, quota,
+  stylesheet, template or dependency changed; two limits are new, defined once: `AI.unpaidImageKeepDays` (7) in
+  `src/config.ts` and `CLEANUP_LIMITS.aiUnpaidDeletesPerRun` (500) in `src/lib/cleanup.ts`. The steps to staging and
+  production: GO-LIVE.md section 15.
+  - **What was so.** A full-size AI cover or QR code whose charge did not complete (a D1 error after the ledger claim,
+    a Worker that stopped between storing and charging, a QR SVG that failed to store) was hidden and never served,
+    and kept until the account was deleted: the daily cleanup deleted only AI rows with an expiry. A cleanup without a
+    guard would have raced a charge: a signed cover view that had read the row could take its credit after the row was
+    deleted and answer 404 "This cover is no longer stored." (reproduced in the report after deploy 3).
+  - **The clean-up** (`deleteUnpaidAiImages` in `src/ai/storage.ts`, run by `cleanAi` in `src/lib/cleanup.ts`, report
+    field `aiUnpaidImages`). One bounded step deletes an account's covers and QR codes with no expiry, older than
+    `AI.unpaidImageKeepDays` and still unpaid, oldest first, at most 500 a run; QR SVG files whose PNG is gone go too.
+    "Unpaid" is `COALESCE(paidSql, 0) = 0` (`unpaidImageSql`): `paidSql` is NULL, not false, for a cover without
+    `meta.paid_before`, so `NOT paidSql(...)` would select no cover at all. Per chunk of 90 ids, one `db.batch()`
+    deletes the SVG children of parents still unpaid, the parents still unpaid (both `RETURNING r2_key`), and their
+    `pending` ledger rows older than `AI.creditHoldMs` whose image is gone (so the next signed view does not spend a
+    generation and answer 503). Then the R2 objects of the deleted rows only, tried twice, failed keys logged. Rows
+    first on purpose: each `DELETE` checks "still unpaid" in its own statement, and a charge marks its image paid in the
+    batch that takes the credit, so an image charged after the SELECT keeps its row and its object. A second run
+    deletes nothing more.
+  - **The guard** (`src/lib/quota.ts`). `chargeRender` with `markAsset` (AI covers, QR codes, batch covers, first views
+    of signed covers) labels its ledger row with `LABEL_LEDGER_PLAN_AI_SQL` or `LABEL_LEDGER_TOPUP_AI_SQL`: the label
+    statement as before plus `AI_ASSET_STORED`, the image's row with this id, this account and the R2 key the charge
+    read (`render.r2Key`, which is `asset.r2_key`). Every other statement of the batch requires the labelled row, so if
+    the image is gone nothing is taken, counted, recorded, released or marked; `MARK_ASSET_*` also bind the R2 key. The
+    top-up batch of an AI charge ends with a read of the same row: when nothing was taken and the image is gone, the
+    answer is `duplicate` (what callers treat as held elsewhere), not `quota_exceeded`, so no 402 is answered for a
+    deleted image. Callers then look again: a signed view or a batch try finds no row and makes a new cover, charged
+    once; a `POST` cover or QR code answers 500 "The image could not be charged. Nothing was charged; try again." (its
+    own image is never 7 days old). Non-AI charges (cards, email images, charts) run their statements byte for byte as
+    before and read no `ai_assets` row; PDFs have their own statements.
+  - **Accepted, as the report proposed.** A signed cover made in the other plan mark is paid by the charge record its
+    first mark's cover wrote; when the customer deletes that first cover, `deleteAsset` deletes the record, the other
+    mark's cover becomes unpaid, and the clean-up deletes it once it is 7 days old; a later view in that mark makes a
+    new one, charged once. Staging may hold covers paid only by a ledger row (code before `3ec32a6`): GO-LIVE.md section
+    15 step 2 counts them, read only, before the deploy. A remake is a new picture and passes the same gates as a first
+    one (budget, caps, rate limit, output check).
+  - **Wording, as approved.** Draft 20 (`site/content/privacy.md`, "Full-size AI images"): "An image that is still not
+    paid for is deleted by our daily clean-up after it is 7 days old." in place of "Otherwise it is kept until your
+    account is deleted." Draft 21 (`site/content/terms.md`, "AI images"), after "Any other such image is never counted
+    or shown.": "An image still not counted is deleted by our daily clean-up after it is 7 days old. A later view of
+    that signed cover URL, or a later try of that batch item, then makes a new cover, when one can be made at that
+    time, and it is counted once, like a first view." The 7 is the new token `[[ai.unpaidKeepDays]]`
+    (`scripts/ai-site-tokens.ts`, from `AI.unpaidImageKeepDays`). Both are AI text, dated `updated.ai`, which stays
+    2026-12-01 and is provisional: it must be the production deploy day (GO-LIVE.md section 15, "The legal date").
+    `/docs/ai-images` made true in three places: "Signed cover URLs" ("A cover that no view has charged by the time it
+    is 7 days old is deleted by our daily clean-up and is never charged; the next view then makes a new cover, as for a
+    first view, and it is charged once."), "What counts" ("One that is still not paid for when it is 7 days old is
+    deleted by our daily clean-up, with its files, and is never charged; a later view of that signed cover URL, or a
+    later try of that batch item, then makes a new cover (a new picture, made under the same limits and checks as a
+    first one) and charges it once.") and "What is kept" ("...; unless a later view or try charges it, our daily
+    clean-up deletes it once it is 7 days old." in place of "..., so unless a later view or try charges it, it is kept
+    until your account is deleted."). `openapi.yaml`, the 429s, the emails and the dashboard: unchanged.
+  - **Tests.** New `tests/ai-unpaid-cleanup.test.ts` (15 tests): an unpaid QR code 8 days old goes with its PNG and SVG
+    objects and its pending ledger row, one 6 days old stays; an unpaid cover without `paid_before`, a signed one and a
+    QR PNG without its SVG go (and the runbook's read-only count says so first); an orphaned SVG goes, a paid PNG's SVG
+    stays; paid images never go (allowance, top-up, `paid_before`, a ledger row alone, a live charge record), 400 days
+    old; an image charged between the SELECT and the DELETE keeps its row and object; a young pending ledger row stays;
+    501 rows take two runs (500, then 1); a signed cover deleted and viewed is made once more and charged once; the race
+    (the cleanup deletes between a view's read and its take) takes no credit for the deleted cover and the view answers
+    200 with a new cover charged once; a bulk cover of a finished job goes; the guard takes nothing for a missing row or
+    a row with another R2 key, from the allowance or a top-up, and a 402 stays a 402; a charge without `markAsset`
+    prepares no statement that reads `ai_assets`; GO-LIVE.md section 15's read-only count is the cleanup's own rule
+    (`unpaidImagesCountSql`, the same `unpaidImageSql` with D1's clock). `tests/node/legal-pages.test.ts`: drafts 20 and 21 once each, in
+    place, with the token, and `updated.ai` 2026-12-01 (the pins of drafts 18 and 19 and the source lines of
+    `AI_TERMS`/`AI_PRIVACY` moved on purpose); `tests/node/ai-site.test.ts`: the token and the three docs sentences
+    (the "What is kept" pin moved on purpose), and section 15's owner words and way back. Mutations, each restored byte for byte (sha256), run against the file's first 14 tests: `NOT paidSql` for the
+    COALESCE (7 tests fail), the guard removed (2), objects before rows (1), no pending-row delete (3), the `DELETE`
+    without its unpaid re-check (1), a deleted image answered as 402 (2).
+  - **Checked locally:** typecheck; smoke (115 checks); `check:golive` passed with no `FAILED` line; `git diff 1d56d0b --
+    package.json package-lock.json site/public/assets/css` is empty. `npm test` on the same source code (before a
+    comment in `src/lib/quota.ts` and one more test): Workers 111 files, 3096 passed, 1 skipped; Node 46 files, 1036
+    passed. On the tree of this commit: Node 46 files, 1036 passed (`npm run test:node`); Workers 3096 passed, 1 skipped,
+    and 1 timed out, three runs in a row: `tests/ai-credit-hold.test.ts` "10 covers and 10 QR codes at once all
+    succeed" (61 to 77 s against its 60 s limit), while three other suites ran on the same 4 CPUs (load about 10 to
+    12). Alone it passes (27 of 27), in 40.5 s, and 51.5 s with `1d56d0b`'s `src/lib/quota.ts` under the same load: a
+    slow machine, not this change. Run `npm test` again on a quiet machine before the deploy (GO-LIVE.md section 15
+    step 1).
+  - **Not done here:** staging and production (GO-LIVE.md section 15, with Ahmad's OK for production); a bulk delivery
+    racing the clean-up is reasoned from the code (it takes the same path as a signed view: `storedPresetCover`, then a
+    new cover), not run as its own test.
 - **2026-12-01: Option B: Free accounts that hold top-up images are not paused by the free PDF brake; the approved top-up
   wording, true brake and Bulk preview texts (live since 2026-12-01: production Worker
   `a1d5479d-152a-4ebb-a910-f9864a3e1cad` from commit `90f8513`, created 18:17:55 UTC, `check:deploy OK`; staging
