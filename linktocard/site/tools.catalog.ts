@@ -2,8 +2,11 @@
  * The tool catalogue: every tool the home page lists, one entry each.
  *
  * scripts/tools-site.ts turns this file into the static grid of the home page at build time
- * (the [[> tool-grid]] and [[> tool-chips]] partials of site/pages/index.html). Nothing here is
- * rendered in the browser; site/public/assets/js/tool-finder.js only hides and shows tiles.
+ * (the [[> tool-grid]], [[> tool-chips]] and [[> tool-itemlist]] partials of site/pages/index.html).
+ * Nothing here is rendered in the browser; site/public/assets/js/tool-finder.js only hides and
+ * shows tiles. The grid's "Featured" slot shows the tool named by "featuredTool" in
+ * site/site.config.json (default "card-builder"); the build fails unless that is the id of a tool
+ * the build lists.
  *
  * TO ADD A TOOL: add one entry to TOOLS. Its place in the list is its place in its column.
  *
@@ -15,7 +18,8 @@
  *               screen: stay under about 28 characters. Say what the tool does today, in every
  *               build that publishes it. No numbers about plans, prices or limits.
  *   href        Where the tile goes: the tool's own page ("/tools/merge-pdf"), its docs page when
- *               it has no page ("/docs/api"), or an anchor of the home page ("/#playground").
+ *               it has no page ("/docs/api"), optionally with an anchor of that page
+ *               ("/tools/share-card-builder#playground").
  *   category    The column: one of TOOL_CATEGORIES' ids.
  *   label       What it costs, from TOOL_LABELS. It must be true:
  *                 "free"    works at no cost without an account;
@@ -47,27 +51,35 @@
  *     built, so a tile can never lead to a missing page or promise a tool that is switched off.
  *   - A column without tiles is not printed, and neither is its filter chip. The counts on the
  *     column headings and the chips are counted from the tiles that were printed.
+ *   - The "Featured" column, first in the grid, repeats one printed tile (site.config.json
+ *     "featuredTool"); that tile also stays in its own column. It is not counted on any chip, and
+ *     tool-finder.js hides it while a search or a chip filter is active.
+ *   - The ItemList structured data of the home page ([[> tool-itemlist]]) lists the printed tiles
+ *     in the order of the grid, each tool once (the featured one is not listed twice).
  *   - tests/node/home-tools.test.ts checks every entry: each page under /tools/ has exactly one
  *     tile (its href, or one of its `pages`), each href resolves, the labels come from TOOL_LABELS.
  */
 import type { Feature, Setting } from '../scripts/build-site';
 import type { ToolIconId } from './tool-icons';
 
-/** The filter chips above the grid, in order. A chip covers every column that names it. */
+/** The filter chips above the grid, in order: one per group (column), with the group's title. */
 export const TOOL_CHIPS = [
-  { id: 'previews', title: 'Link previews' },
-  { id: 'images', title: 'Images' },
-  { id: 'pdf', title: 'PDF' },
+  { id: 'images', title: 'Images & previews' },
+  { id: 'pdf', title: 'PDF & documents' },
+  { id: 'ai', title: 'AI images' },
   { id: 'automation', title: 'Automation' },
 ] as const;
 export type ToolChipId = (typeof TOOL_CHIPS)[number]['id'];
 
-/** The columns of the grid, in order. `chip` is the filter chip that shows the column. */
+/**
+ * The groups of the grid, one column each, in order (owner's spec of 2026-11-30). `chip` is the filter
+ * chip that shows the column. "AI images" holds only tools of the "ai" feature, so it is printed only
+ * in a build with "ai".
+ */
 export const TOOL_CATEGORIES = [
-  { id: 'previews', title: 'Link previews', chip: 'previews' },
-  { id: 'images', title: 'Images', chip: 'images' },
-  { id: 'pdf-files', title: 'PDF · files', chip: 'pdf' },
-  { id: 'pdf-docs', title: 'PDF · documents', chip: 'pdf' },
+  { id: 'images', title: 'Images & previews', chip: 'images' },
+  { id: 'pdf', title: 'PDF & documents', chip: 'pdf' },
+  { id: 'ai', title: 'AI images', chip: 'ai' },
   { id: 'automation', title: 'Automation', chip: 'automation' },
 ] as const satisfies ReadonlyArray<{ id: string; title: string; chip: ToolChipId }>;
 export type ToolCategoryId = (typeof TOOL_CATEGORIES)[number]['id'];
@@ -100,14 +112,14 @@ export interface Tool {
 }
 
 export const TOOLS: readonly Tool[] = [
-  // ------------------------------------------------------------ Link previews
+  // ------------------------------------------------------------ Images & previews: link previews
   {
     id: 'og-checker',
     name: 'Open Graph checker',
     short: 'OG checker',
     description: 'Check a link for every app',
     href: '/tools/og-checker',
-    category: 'previews',
+    category: 'images',
     label: 'free',
     features: [],
     keywords: 'og meta tags og:image facebook imessage twitter share debugger validator unfurl',
@@ -118,7 +130,7 @@ export const TOOLS: readonly Tool[] = [
     name: 'X card validator',
     description: 'Check your X card tags',
     href: '/tools/x-card-validator',
-    category: 'previews',
+    category: 'images',
     label: 'free',
     features: ['previews'],
     keywords: 'twitter card summary_large_image tweet og checker',
@@ -130,7 +142,7 @@ export const TOOLS: readonly Tool[] = [
     short: 'LinkedIn post',
     description: 'A link’s look on LinkedIn',
     href: '/tools/linkedin-post-preview',
-    category: 'previews',
+    category: 'images',
     label: 'free',
     features: ['previews'],
     keywords: 'link share og checker post inspector',
@@ -142,7 +154,7 @@ export const TOOLS: readonly Tool[] = [
     short: 'Slack link',
     description: 'A link’s unfurl in Slack',
     href: '/tools/slack-link-preview',
-    category: 'previews',
+    category: 'images',
     label: 'free',
     features: ['previews'],
     keywords: 'unfurl message og checker',
@@ -154,7 +166,7 @@ export const TOOLS: readonly Tool[] = [
     short: 'Discord embed',
     description: 'A link’s embed in Discord',
     href: '/tools/discord-embed-preview',
-    category: 'previews',
+    category: 'images',
     label: 'free',
     features: ['previews'],
     keywords: 'theme-color link og checker',
@@ -166,20 +178,20 @@ export const TOOLS: readonly Tool[] = [
     short: 'WhatsApp link',
     description: 'A link’s look in WhatsApp',
     href: '/tools/whatsapp-link-preview',
-    category: 'previews',
+    category: 'images',
     label: 'free',
     features: ['previews'],
     keywords: 'chat message og checker',
     icon: 'bubble',
   },
 
-  // ------------------------------------------------------------ Images
+  // ------------------------------------------------------------ Images & previews: images
   {
     id: 'card-builder',
     name: 'Share card builder',
     short: 'Card builder',
     description: 'Type a title, see the card',
-    href: '/#playground',
+    href: '/tools/share-card-builder#playground',
     category: 'images',
     label: 'both',
     features: [],
@@ -221,13 +233,99 @@ export const TOOLS: readonly Tool[] = [
     icon: 'chart',
     pages: ['/tools/pie-chart-maker', '/tools/bar-graph-maker', '/tools/line-graph-maker'],
   },
+
+  // ------------------------------------------------------------ PDF & documents: files
+  {
+    id: 'merge-pdf',
+    name: 'Merge PDF',
+    description: 'Join PDFs in your browser',
+    href: '/tools/merge-pdf',
+    category: 'pdf',
+    label: 'free',
+    features: ['localpdf'],
+    keywords: 'combine join files order no upload',
+    icon: 'merge',
+  },
+  {
+    id: 'image-to-pdf',
+    name: 'Image to PDF',
+    description: 'Images into one PDF',
+    href: '/tools/image-to-pdf',
+    category: 'pdf',
+    label: 'free',
+    features: ['localpdf'],
+    keywords: 'jpg jpeg png webp gif photo picture convert no upload browser',
+    icon: 'picture',
+  },
+  {
+    id: 'pdf-toolkit',
+    name: 'PDF toolkit API',
+    description: 'Merge, split, stamp, fill',
+    href: '/docs/pdf-tools',
+    category: 'pdf',
+    label: 'credits',
+    features: ['toolkit'],
+    keywords: 'form fields protect password images pages watermark',
+    icon: 'split',
+  },
+
+  // ------------------------------------------------------------ PDF & documents: documents
+  {
+    id: 'html-to-pdf',
+    name: 'HTML to PDF',
+    description: 'Paste HTML, get a PDF',
+    href: '/tools/html-to-pdf',
+    category: 'pdf',
+    label: 'both',
+    features: ['pdf'],
+    keywords: 'css convert converter print chrome api',
+    icon: 'code',
+  },
+  {
+    id: 'invoice-generator',
+    name: 'Invoice generator',
+    short: 'Invoices',
+    description: 'A PDF invoice from a form',
+    href: '/tools/invoice-generator',
+    category: 'pdf',
+    label: 'both',
+    features: ['pdf'],
+    keywords: 'bill receipt tax total maker api',
+    icon: 'invoice',
+  },
+  {
+    id: 'certificate-generator',
+    name: 'Certificate generator',
+    short: 'Certificates',
+    description: 'A certificate of completion',
+    href: '/tools/certificate-generator',
+    category: 'pdf',
+    label: 'both',
+    features: ['pdf'],
+    keywords: 'course workshop award diploma maker api',
+    icon: 'certificate',
+  },
+  {
+    id: 'bulk-documents',
+    name: 'Bulk documents',
+    short: 'Bulk PDFs',
+    description: 'A PDF per spreadsheet row',
+    href: '/docs/bulk',
+    category: 'pdf',
+    label: 'credits',
+    features: ['batch'],
+    keywords: 'batch csv sheet rows zip certificates mail merge',
+    icon: 'rows',
+  },
+
+  // ------------------------------------------------------------ AI images (feature "ai")
   {
     id: 'og-image-generator',
     name: 'AI OG image generator',
     short: 'AI OG images',
     description: 'AI background, your title',
     href: '/tools/og-image-generator',
-    category: 'images',
+    category: 'ai',
     label: 'both',
     features: ['ai'],
     freeNeeds: 'ai-free-previews',
@@ -240,7 +338,7 @@ export const TOOLS: readonly Tool[] = [
     short: 'Bulk covers',
     description: 'A cover for every post',
     href: '/tools/bulk-blog-covers',
-    category: 'images',
+    category: 'ai',
     label: 'both',
     features: ['ai'],
     freeNeeds: 'ai-free-previews',
@@ -253,96 +351,12 @@ export const TOOLS: readonly Tool[] = [
     short: 'QR art',
     description: 'A QR code that still scans',
     href: '/tools/ai-qr-code-art',
-    category: 'images',
+    category: 'ai',
     label: 'both',
     features: ['ai'],
     freeNeeds: 'ai-free-previews',
     keywords: 'ai qr code generator artistic qr code art custom background scan',
     icon: 'qr',
-  },
-
-  // ------------------------------------------------------------ PDF, files
-  {
-    id: 'merge-pdf',
-    name: 'Merge PDF',
-    description: 'Join PDFs in your browser',
-    href: '/tools/merge-pdf',
-    category: 'pdf-files',
-    label: 'free',
-    features: ['localpdf'],
-    keywords: 'combine join files order no upload',
-    icon: 'merge',
-  },
-  {
-    id: 'image-to-pdf',
-    name: 'Image to PDF',
-    description: 'Images into one PDF',
-    href: '/tools/image-to-pdf',
-    category: 'pdf-files',
-    label: 'free',
-    features: ['localpdf'],
-    keywords: 'jpg jpeg png webp gif photo picture convert no upload browser',
-    icon: 'picture',
-  },
-  {
-    id: 'pdf-toolkit',
-    name: 'PDF toolkit API',
-    description: 'Merge, split, stamp, fill',
-    href: '/docs/pdf-tools',
-    category: 'pdf-files',
-    label: 'credits',
-    features: ['toolkit'],
-    keywords: 'form fields protect password images pages watermark',
-    icon: 'split',
-  },
-
-  // ------------------------------------------------------------ PDF, documents
-  {
-    id: 'html-to-pdf',
-    name: 'HTML to PDF',
-    description: 'Paste HTML, get a PDF',
-    href: '/tools/html-to-pdf',
-    category: 'pdf-docs',
-    label: 'both',
-    features: ['pdf'],
-    keywords: 'css convert converter print chrome api',
-    icon: 'code',
-  },
-  {
-    id: 'invoice-generator',
-    name: 'Invoice generator',
-    short: 'Invoices',
-    description: 'A PDF invoice from a form',
-    href: '/tools/invoice-generator',
-    category: 'pdf-docs',
-    label: 'both',
-    features: ['pdf'],
-    keywords: 'bill receipt tax total maker api',
-    icon: 'invoice',
-  },
-  {
-    id: 'certificate-generator',
-    name: 'Certificate generator',
-    short: 'Certificates',
-    description: 'A certificate of completion',
-    href: '/tools/certificate-generator',
-    category: 'pdf-docs',
-    label: 'both',
-    features: ['pdf'],
-    keywords: 'course workshop award diploma maker api',
-    icon: 'certificate',
-  },
-  {
-    id: 'bulk-documents',
-    name: 'Bulk documents',
-    short: 'Bulk PDFs',
-    description: 'A PDF per spreadsheet row',
-    href: '/docs/bulk',
-    category: 'pdf-docs',
-    label: 'credits',
-    features: ['batch'],
-    keywords: 'batch csv sheet rows zip certificates mail merge',
-    icon: 'rows',
   },
 
   // ------------------------------------------------------------ Automation

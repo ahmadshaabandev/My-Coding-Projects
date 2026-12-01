@@ -144,6 +144,9 @@ const DEPLOY_3_CHANGED_OLD_PAGES = [
   'privacy.html',
   'terms.html',
   'tools/og-checker.html',
+  // The share card builder (the home page's playground and its sections until 2026-11-30): its "What is it, and what
+  // is it not?" answer has an ai block, as the home page had before.
+  'tools/share-card-builder.html',
 ];
 /**
  * The pages of production as deploy 2 left it that deploy 3 changes: those above, every docs page (its navigation
@@ -174,6 +177,7 @@ const DEPLOY_3_CHANGED_PRODUCTION_PAGES = [
   'tools/discord-embed-preview.html',
   'tools/linkedin-post-preview.html',
   'tools/og-checker.html',
+  'tools/share-card-builder.html',
   'tools/slack-link-preview.html',
   'tools/whatsapp-link-preview.html',
   'tools/x-card-validator.html',
@@ -464,7 +468,9 @@ describe('the production build', () => {
       if (outPath === 'index.html') {
         // The home page lists the tools of its build: its description, the chips' counts and the tiles follow the
         // features (tests/node/home-tools.test.ts says which tiles). Everything else on it is the same, byte for byte.
-        const toolIds = (text: string): string[] => [...text.matchAll(/ data-tool="([a-z-]+)"/g)].map((match) => match[1]!);
+        // The tiles of the groups; the "Featured" column repeats one of them (tests/node/home-tools.test.ts).
+        const toolIds = (text: string): string[] =>
+          [...text.replace(/<section class="tool-col" data-col="featured"[\s\S]*?<\/section>/, '').matchAll(/ data-tool="([a-z-]+)"/g)].map((match) => match[1]!);
         expect(toolIds(withoutFooter(html(old, outPath)))).toEqual(['og-checker', 'card-builder', 'api', 'signed-urls']);
         expect(toolIds(withoutFooter(html(oldDeploy1, outPath)))).toEqual(['og-checker', 'card-builder', 'link-cards', 'chart-images', 'api', 'signed-urls', 'workflows']);
         expect(toolIds(withoutFooter(html(oldDeploys, outPath)))).toEqual([
@@ -482,21 +488,21 @@ describe('the production build', () => {
           'signed-urls',
           'workflows',
         ]);
-        // Deploy 3 adds the three AI image tools to the Images column.
+        // Deploy 3 adds the three AI image tools, in their own AI images column.
         expect(toolIds(before)).toEqual([
           'og-checker',
           'card-builder',
           'link-cards',
           'email-images',
           'chart-images',
-          'og-image-generator',
-          'bulk-blog-covers',
-          'ai-qr-code-art',
           'pdf-toolkit',
           'html-to-pdf',
           'invoice-generator',
           'certificate-generator',
           'bulk-documents',
+          'og-image-generator',
+          'bulk-blog-covers',
+          'ai-qr-code-art',
           'api',
           'signed-urls',
           'workflows',
@@ -514,7 +520,7 @@ describe('the production build', () => {
           text
             .replace(/<meta (?:name="description"|property="og:description") content="[^"]*">/g, '')
             .replace(/<div class="tool-chips"[\s\S]*?<\/div>/, '')
-            .replace(/<div class="tool-grid[\s\S]*?<\/div>\n(?=<p class="visually-hidden" id="tool-status")/, '');
+            .replace(/<div class="tool-grid[\s\S]*?<\/div>\n<script type="application\/ld\+json">[^<]*<\/script>\n(?=<p class="visually-hidden" id="tool-status")/, '');
         expect(withoutTools(page)).not.toContain('tool-tile');
         page = withoutTools(page);
         before = withoutTools(before);
@@ -592,6 +598,8 @@ describe('the production build', () => {
       'pricing.html',
       'privacy.html',
       'terms.html',
+      // The share card builder's PDF lines (the home page's before 2026-11-30): "How does it work?" and the FAQ.
+      'tools/share-card-builder.html',
     ]);
     const paths = (built: Built): string[] => [...readFileSync(join(built.dir, 'openapi.yaml'), 'utf8').matchAll(/^ {2}(\/[^:\s]+):$/gm)].map((match) => match[1]!);
     expect(paths(beforeDeploy3).filter((path) => !paths(beforeDeploy2).includes(path)).sort()).toEqual(
@@ -767,7 +775,7 @@ describe('the production build', () => {
     expect(hubOf(beforeDeploy3)).toEqual([
       '/tools/og-checker',
       ...previews,
-      '/#playground',
+      '/tools/share-card-builder#playground',
       ...charts,
       '/tools/html-to-pdf',
       '/tools/invoice-generator',
@@ -775,14 +783,14 @@ describe('the production build', () => {
       '/tools/merge-pdf',
       '/tools/image-to-pdf',
     ]);
-    expect(hubOf(beforeDeploy2)).toEqual(['/tools/og-checker', ...previews, '/#playground', ...charts, '/tools/merge-pdf', '/tools/image-to-pdf']);
+    expect(hubOf(beforeDeploy2)).toEqual(['/tools/og-checker', ...previews, '/tools/share-card-builder#playground', ...charts, '/tools/merge-pdf', '/tools/image-to-pdf']);
     // Deploy 3 leaves the hub of free tools as it was: without free previews the AI image tools are not free. Staging,
     // with free previews, lists them after the chart makers.
     expect(hubOf(production)).toEqual(hubOf(beforeDeploy3));
     expect(hubOf(staging)).toEqual([
       '/tools/og-checker',
       ...previews,
-      '/#playground',
+      '/tools/share-card-builder#playground',
       ...charts,
       '/tools/og-image-generator',
       '/tools/bulk-blog-covers',
@@ -990,7 +998,8 @@ describe('free AI previews in production (SITE_AI_FREE_PREVIEWS=off, review SITE
       expect(tile(html(staging, 'index.html'), id), id).toContain('data-free');
       expect(tile(html(staging, 'index.html'), id), id).toContain('data-label="both"');
     }
-    expect(freeCount(home)).toBe((home.match(/<a class="tool-tile"[^>]* data-free /g) ?? []).length);
+    // Counted on the groups' tiles: the "Featured" column repeats one of them.
+    expect(freeCount(home)).toBe((home.replace(/<section class="tool-col" data-col="featured"[\s\S]*?<\/section>/, '').match(/<a class="tool-tile"[^>]* data-free /g) ?? []).length);
     expect(freeCount(home)).toBe(freeCount(html(beforeDeploy3, 'index.html')));
     expect(freeCount(html(staging, 'index.html'))).toBe(freeCount(home) + 3);
   });

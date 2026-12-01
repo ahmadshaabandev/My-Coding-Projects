@@ -1,0 +1,224 @@
+---
+title: Link To Card - Turn every link into a beautiful share card
+description: Open Graph and social card images rendered from your own HTML and CSS templates, served from one signed og:image URL. For sites that are not on Vercel.
+scripts: playground
+---
+<!--
+  The share card builder, /tools/share-card-builder: the original Link To Card tool. Until 2026-11-30 these
+  sections were the home page under its tool grid; they moved here unchanged (owner's spec of 2026-11-30),
+  with their ids (#playground, #meta-tag, #how-it-works, #templates), and the old headline is this page's
+  one h1. The title and description are the home page's from before the tool grid. The home page forwards
+  /#playground, /#meta-tag, /#how-it-works and /#templates here (site/public/assets/js/tool-finder.js).
+  The playground is site/public/assets/js/playground.js; the copy buttons are site.js, on every page.
+  The FAQ holds the questions about the cards themselves; the general ones (limits, cache, refunds,
+  support) stay on the home page.
+-->
+<main>
+
+<section class="hero">
+<div class="container hero-grid">
+<div class="hero-copy">
+<p class="eyebrow">Open Graph images from HTML and CSS</p>
+<h1>Turn every link into a <em>beautiful</em> share card.</h1>
+<p class="lead">The signed og:image URL for sites that are not on Vercel.</p>
+<p>Write a card in HTML and CSS, put one signed URL in your meta tags, and every page gets its own preview image wherever its link is shared.</p>
+<div class="cluster hero-actions">
+<a class="btn btn-primary" href="/login">Start free</a>
+<a class="link-arrow" href="/docs">Read the docs</a>
+</div>
+<p class="hint">[[plan.free.name]] plan: [[plan.free.images]] images a month, no card required.</p>
+</div>
+
+<div class="playground" id="playground" data-origin="[[site.url]]">
+<h2 class="visually-hidden">Live playground</h2>
+<div class="chat">
+<div class="chat-bar" aria-hidden="true">
+<span class="chat-dots"><i></i><i></i><i></i></span>
+<span class="chat-title">share preview</span>
+<span class="chat-live">live</span>
+</div>
+<div class="chat-thread">
+<div class="msg msg-plain">
+<p class="msg-label">Without a card</p>
+<div class="msg-row">
+<p class="msg-bubble"><span class="msg-link">your-site.com/<span data-slug>[[playground.slug]]</span></span></p>
+<svg class="msg-arrow" viewBox="0 0 44 52" width="44" height="52" aria-hidden="true" focusable="false"><path d="M3 10c20-6 34 6 30 34"/><path d="M24 35l9 11 8-11"/></svg>
+</div>
+</div>
+<div class="msg msg-rich">
+<p class="msg-label">With [[site.name]]</p>
+<div class="msg-bubble">
+<span class="msg-link">your-site.com/<span data-slug>[[playground.slug]]</span></span>
+<div class="unfurl">
+<div class="unfurl-frame" id="pg-frame" aria-busy="false">
+[[> playground-image]]
+<p class="unfurl-status" id="pg-status" role="status" hidden>Rendering preview&hellip;</p>
+<p class="alert alert-danger unfurl-error" id="pg-error" role="alert" hidden></p>
+</div>
+<div class="unfurl-meta" aria-hidden="true">
+<span class="unfurl-host">your-site.com</span>
+<strong id="pg-meta-title">[[playground.title]]</strong>
+<span class="unfurl-desc" id="pg-meta-desc">[[playground.description]]</span>
+</div>
+</div>
+</div>
+</div>
+</div>
+<form class="composer" id="pg-form">
+<label class="field composer-title">
+<span class="label">Type your page title <span class="composer-cue" aria-hidden="true">the card follows</span></span>
+<input class="input" name="title" maxlength="120" value="[[playground.title]]" autocomplete="off" enterkeyhint="done">
+</label>
+<fieldset class="field">
+<legend class="label">Pick a template</legend>
+[[> template-picker]]
+</fieldset>
+<details class="more">
+<summary>More options</summary>
+<div class="more-grid">
+<label class="field field-wide">
+<span class="label">Description</span>
+<input class="input" name="description" maxlength="200" value="[[playground.description]]" autocomplete="off">
+</label>
+<label class="field">
+<span class="label">Author</span>
+<input class="input" name="author" maxlength="60" value="[[playground.author]]" autocomplete="off">
+</label>
+<fieldset class="field">
+<legend class="label">Theme</legend>
+<div class="segmented" role="radiogroup" aria-label="Theme">
+<label><input type="radio" name="theme" value="light" checked><span>light</span></label>
+<label><input type="radio" name="theme" value="dark"><span>dark</span></label>
+</div>
+</fieldset>
+</div>
+</details>
+<noscript><p class="hint">The live preview needs JavaScript.</p></noscript>
+</form>
+</div>
+</div>
+</div>
+
+<div class="container">
+<div class="snippet" id="meta-tag">
+<div class="snippet-text">
+<h2>This is the tag for that card.</h2>
+<p>Paste it into your page's <code>&lt;head&gt;</code>. <code>YOUR_SITE_ID</code> and <code>YOUR_SIGNATURE</code> are placeholders: a free account gives you the real ones.</p>
+<a class="btn btn-primary btn-sm" href="/login">Start free</a>
+</div>
+<div class="code-block snippet-code" data-lang="html">
+<button class="copy-btn" type="button" data-copy-target="#pg-snippet">Copy</button>
+<pre><code id="pg-snippet" class="language-html">[[playground.snippet]]</code></pre>
+</div>
+</div>
+</div>
+</section>
+
+<section class="section band" id="how-it-works">
+<div class="container">
+<div class="section-head">
+<p class="eyebrow">How it works</p>
+<h2>How does it work?</h2>
+<p>Three steps. There is no headless browser to host, patch or wait for.</p>
+</div>
+<ol class="steps">
+<li>
+<div class="step-text">
+<h3>Pick or write a template</h3>
+<p>Start from a starter template or write your own in HTML and CSS, with <code>{{placeholders}}</code> for the parts that change from page to page.</p>
+</div>
+<div class="code-block" data-lang="html"><pre><code class="language-html">&lt;div class="card"&gt;
+  &lt;h1&gt;{{title}}&lt;/h1&gt;
+  &lt;p&gt;{{author}}&lt;/p&gt;
+&lt;/div&gt;</code></pre></div>
+</li>
+<li>
+<div class="step-text">
+<h3>Sign the URL</h3>
+<p>Create a site to get its id and secret. Your server or build script signs each image URL with HMAC-SHA256. This is all of it in Node.js:</p>
+</div>
+<div class="code-block" data-lang="js"><button class="copy-btn" type="button" data-copy>Copy</button><pre><code class="language-js">import { createHmac } from 'node:crypto';
+
+const path = `/v1/og/${SITE_ID}/blog.png`;
+const params = { title: 'Hello world' };
+const names = Object.keys(params).sort();
+const lines = [
+  path,
+  names.join(','),
+  ...names.map((name) =&gt; `${name}=${params[name]}`),
+];
+const sig = createHmac('sha256', SITE_SECRET)
+  .update(lines.join('\n'))
+  .digest('hex');
+
+const query = new URLSearchParams({ ...params, sig });
+const url = `[[site.url]]${path}?${query}`;</code></pre></div>
+</li>
+<li>
+<div class="step-text">
+<h3>Paste it into your meta tags</h3>
+<p>The first request renders the image and stores it. Later requests for the same URL are served from cache and do not count again while it is stored.</p>
+</div>
+<div class="code-block" data-lang="html"><pre><code class="language-html">&lt;meta property="og:image" content="${url}"&gt;</code></pre></div>
+</li>
+</ol>
+<p class="section-foot">Prefer to render ahead of time? <code>POST /v1/images</code> with an API key returns the image URL. <a href="/docs">The docs cover both.</a></p>
+<!-- feature:pdf -->
+<p class="section-foot">Need a document instead of a card? <code>POST /v1/pdf</code> turns an HTML template into a PDF, such as an invoice or a certificate of completion. <a href="/docs/pdf">PDF documents</a></p>
+<!-- /feature:pdf -->
+</div>
+</section>
+
+<section class="section" id="templates">
+<div class="container">
+<div class="section-head">
+<p class="eyebrow">Starter templates</p>
+<h2>What do the templates look like?</h2>
+<p>Five to start from. Use one as it is, or as the starting point for your own design.</p>
+</div>
+[[> template-gallery]]
+</div>
+</section>
+
+<section class="section section-alt" id="faq">
+<div class="container faq-grid">
+<div class="section-head">
+<p class="eyebrow">FAQ</p>
+<h2>Honest answers.</h2>
+<p>Including the things this product does not do.</p>
+</div>
+<div class="faq">
+<details class="faq-item">
+<summary>What is [[site.name]], and what is it not?</summary>
+<div>
+<p>It renders Open Graph and social card images from HTML and CSS templates, either through a signed URL you put in your meta tags or through an API call.</p>
+<!-- feature:pdf -->
+<p>It also turns HTML templates into PDF documents, such as invoices, receipts and certificates of completion, through the same kind of API call or signed link.</p>
+<!-- /feature:pdf -->
+<p>It is not a visual editor: templates are code. It <!-- feature:pdf -->still <!-- /feature:pdf -->does not take screenshots of web pages, it does not make video or GIFs<!-- feature:no-ai -->, and it does not generate images with AI<!-- /feature:no-ai -->.</p>
+<!-- feature:ai -->
+<p>Its AI image tools are the one place where AI is used: a model draws the background picture of a cover or a QR code, and your text is set on it by the same renderer as every card. The model never sees your text.</p>
+<!-- /feature:ai -->
+<!-- feature:pdf -->
+<p>Card images are still drawn without a browser. PDFs are rendered by Cloudflare Browser Run, which runs headless Chrome on Cloudflare&rsquo;s network, from the HTML you send, with JavaScript turned off. It never opens a web page by its address.</p>
+<!-- /feature:pdf -->
+</div>
+</details>
+<details class="faq-item">
+<summary>How do signed URLs stop other people from using my quota?</summary>
+<div>
+<p>Every image URL carries a signature, an HMAC-SHA256 of its path and parameters made with your site's secret. Someone who changes the text in the URL, or invents a new one, cannot produce a valid signature without that secret. The request is rejected with HTTP 403 before anything is rendered, so it never counts.</p>
+</div>
+</details>
+<details class="faq-item">
+<summary>Which fonts, emoji and languages work?</summary>
+<div>
+<p>The bundled fonts cover Latin, Cyrillic, Greek and Vietnamese. Other scripts need a font that you upload, which requires a paid plan. Emoji are drawn with the open-source Twemoji graphics.</p>
+<p>Right-to-left and complex scripts, such as Arabic or Hebrew, have limited support in the rendering engine. Test your own text before you rely on it.</p>
+</div>
+</details>
+</div>
+</div>
+</section>
+
+</main>

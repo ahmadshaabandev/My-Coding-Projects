@@ -183,7 +183,7 @@ describe('the build with every feature (staging)', () => {
     expect(broken).toEqual([]);
     // And stays within the site's Content-Security-Policy: no inline script, handler or style, nothing from another origin.
     for (const builtPage of built.pages) {
-      expect(builtPage.html.match(/<script\b(?![^>]*\ssrc=)[^>]*>/g), builtPage.outPath).toBeNull();
+      expect(builtPage.html.match(/<script\b(?![^>]*\ssrc=)(?![^>]*\stype="application\/ld\+json")[^>]*>/g), builtPage.outPath).toBeNull();
       expect(builtPage.html.match(/<[a-z][^>]*\son[a-z]+\s*=/g), builtPage.outPath).toBeNull();
       expect(builtPage.html.match(/<[a-z][^>]*\sstyle\s*=/g), builtPage.outPath).toBeNull();
       expect(builtPage.html, builtPage.outPath).not.toMatch(/<style\b|<iframe\b/);

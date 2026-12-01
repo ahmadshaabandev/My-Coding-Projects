@@ -592,7 +592,7 @@ describe('the terms and the privacy policy', () => {
       expect(front, file).not.toMatch(/^updated\.webrisk:/m);
     }
     // Every AI sentence sits in an ai block (or a webrisk or ai-free-previews one): the build without them prints none of it.
-    for (const file of ['site/content/terms.md', 'site/content/privacy.md', 'site/content/docs.md', 'site/content/docs/api.md', 'site/content/compare/bannerbear.md', 'site/pages/index.html', 'site/pages/tools.html']) {
+    for (const file of ['site/content/terms.md', 'site/content/privacy.md', 'site/content/docs.md', 'site/content/docs/api.md', 'site/content/compare/bannerbear.md', 'site/pages/index.html', 'site/pages/tools/share-card-builder.html', 'site/pages/tools.html']) {
       const blocks = [...read(file).matchAll(/<!-- feature:(ai|no-ai|webrisk|no-webrisk|ai-free-previews|no-ai-free-previews) -->/g)].length;
       expect(blocks, file).toBeGreaterThan(0);
     }
@@ -602,17 +602,18 @@ describe('the terms and the privacy policy', () => {
 describe('the home page and /tools', () => {
   const AI_TILES = ['og-image-generator', 'bulk-blog-covers', 'ai-qr-code-art'];
 
-  it('list the three tools in the Images column as "Free + credits" with free previews, "Credits" without, only with the feature', () => {
+  it('list the three tools in the AI images column as "Free + credits" with free previews, "Credits" without, only with the feature', () => {
     for (const id of AI_TILES) {
       const tool = TOOLS.find((entry) => entry.id === id);
       expect(tool, id).toBeDefined();
       expect(tool?.features, id).toEqual(['ai']);
-      expect(tool?.category, id).toBe('images');
+      // Their own group since the home page became a neutral hub (owner's spec of 2026-11-30).
+      expect(tool?.category, id).toBe('ai');
       expect(TOOL_LABELS[tool!.label].text, id).toBe('Free + credits');
       expect(tool?.href, id).toBe(`/tools/${id}`);
     }
     const home = page(staging, 'index.html');
-    const images = home.slice(home.indexOf('<section class="tool-col" data-col="images"'), home.indexOf('</section>', home.indexOf('data-col="images"')));
+    const images = home.slice(home.indexOf('<section class="tool-col" data-col="ai"'), home.indexOf('</section>', home.indexOf('data-col="ai"')));
     for (const id of AI_TILES) {
       const tile = new RegExp(`<a [^>]*data-tool="${id}"[\\s\\S]*?</a>`).exec(images)?.[0] ?? '';
       expect(tile, id).toContain(`href="/tools/${id}"`);
@@ -642,12 +643,14 @@ describe('the home page and /tools', () => {
     }
   });
 
-  it('replace the "no AI" sentences of the home page and the Bannerbear comparison with true ones', () => {
-    const home = text(mainOf(page(staging, 'index.html')));
-    expect(home).not.toContain('it does not generate images with AI');
-    expect(home).toContain('Its AI image tools are the one place where AI is used');
-    expect(text(mainOf(page(beforeDeploy3, 'index.html')))).toContain('it does not make video or GIFs, and it does not generate images with AI.');
-    expect(text(mainOf(page(production, 'index.html')))).toContain('Its AI image tools are the one place where AI is used');
+  it('replace the "no AI" sentences of the share card builder (the home page before 2026-11-30) and the Bannerbear comparison with true ones', () => {
+    const builder = (site: RenderedSite): string => text(mainOf(page(site, 'tools/share-card-builder.html')));
+    expect(builder(staging)).not.toContain('it does not generate images with AI');
+    expect(builder(staging)).toContain('Its AI image tools are the one place where AI is used');
+    expect(builder(beforeDeploy3)).toContain('it does not make video or GIFs, and it does not generate images with AI.');
+    expect(builder(production)).toContain('Its AI image tools are the one place where AI is used');
+    // The home page makes neither claim since that answer moved.
+    for (const site of [staging, beforeDeploy3, production]) expect(text(mainOf(page(site, 'index.html')))).not.toMatch(/generate images with AI|the one place where AI is used/);
     const compare = text(mainOf(page(staging, 'compare/bannerbear.html')));
     expect(compare).not.toContain('We have no AI features.');
     expect(compare).toContain('our AI image tools only draw background pictures for covers and QR codes');

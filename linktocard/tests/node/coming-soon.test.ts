@@ -52,7 +52,9 @@ describe('pricing buttons while checkout is off', () => {
     const page = readFileSync(join(ROOT, 'site/pages/pricing.html'), 'utf8');
     // Top-ups are named too: since 2026-11-28 a Free account can buy one, and the Free plan is open while checkout is not.
     expect(page).toContain('<p class="alert alert-info" id="coming-soon" role="note" hidden>Paid plans and top-ups are coming soon. The [[plan.free.name]] plan is open now:');
-    // The home page loads pricing.js too (its plan cards), after the playground and before the tool grid's script.
-    expect(readFileSync(join(ROOT, 'site/pages/index.html'), 'utf8')).toMatch(/^scripts: playground, pricing, tool-finder$/m);
+    // The home page loads pricing.js too (its plan cards), before the tool grid's script. The playground moved to
+    // /tools/share-card-builder with its script (2026-11-30).
+    expect(readFileSync(join(ROOT, 'site/pages/index.html'), 'utf8')).toMatch(/^scripts: pricing, tool-finder$/m);
+    expect(readFileSync(join(ROOT, 'site/pages/tools/share-card-builder.html'), 'utf8')).toMatch(/^scripts: playground$/m);
   });
 });

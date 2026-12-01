@@ -239,6 +239,12 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30, held un
 - **The home page as a grid of every tool is in the code, not deployed** (owner decision of
   2026-11-28). Its first screen lists every tool the build publishes, from `site/tools.catalog.ts`.
   Checked in headless Chromium only. Changelog, 2026-11-28.
+- **The home page as a neutral hub for every live tool is in the code, not deployed** (owner's
+  spec of 2026-11-30, staging only; nothing goes to production without the owner's OK). The h1 says what the site is,
+  the tiles are in four groups (Images & previews, PDF & documents, AI images, Automation) under a "Featured" slot
+  set by `featuredTool` in `site/site.config.json`, and the share card builder (the old playground and its sections)
+  moved to `/tools/share-card-builder`. Checked against local builds and a local `wrangler dev` in headless Chromium
+  only. Changelog, 2026-11-30 ("The home page becomes a neutral hub").
 - **Chart images (API plus free chart maker) are on staging; production gets them with deploy 1 of
   the rollout, deployed 2026-11-30** (owner decision of 2026-11-28; approved for production on
   2026-11-30). The Worker routes are on staging (`CHARTS_ENABLED` `"true"`); `CHARTS_ENABLED` is now
@@ -344,7 +350,9 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30, held un
     checkers, and `/tools/merge-pdf` and `/tools/image-to-pdf`, which work entirely in the browser.
 - A dashboard: sign in by email link, sites and signing secrets, signed-URL builder,
   template editor with live preview, API keys, custom fonts on paid plans, usage, billing.
-- A marketing site with a live playground, pricing, docs, comparisons and legal pages.
+- A marketing site: a home page that lists every tool the build publishes (search, filter chips, a "Featured"
+  slot), the share card builder at `/tools/share-card-builder` with its live playground, pricing, docs,
+  comparisons and legal pages.
 
 Deliberately not built: website screenshots, video or GIF, a visual editor, AI image
 generation, team accounts, automatic overage billing, any payment processor other than Paddle and
@@ -578,8 +586,10 @@ staging, your workers.dev subdomain in `APP_URL`. Each is marked `TODO(Ahmad)`.
 ### Build-time settings for the site
 
 `site/site.config.json` holds the site name, URL, support email, **legal name**, **legal
-address**, the short **locality** shown in the footer, the legal pages' "last updated" date and
-the governing law. The environment variables `SITE_URL`, `SITE_LEGAL_NAME`,
+address**, the short **locality** shown in the footer, the legal pages' "last updated" date,
+the governing law and `featuredTool`, the id of the tool in the home page's "Featured" slot (an `id` of
+`site/tools.catalog.ts`; `card-builder` when the key is left out). The build stops when `featuredTool` is
+not a tool that build lists, so switching it is an edit of this file and a redeploy. The environment variables `SITE_URL`, `SITE_LEGAL_NAME`,
 `SITE_LEGAL_ADDRESS` and `SITE_LEGAL_LOCALITY` override the file for one build. Change
 `legalUpdated` whenever the wording of the terms, privacy policy or refund policy changes, or give
 only the changed page a date of its own in its front matter: `updated: YYYY-MM-DD` for text every
@@ -1117,7 +1127,7 @@ storage.
   Which plans can buy one is `topUps` in `src/billing/plans.ts`; the site, the 402 messages and
   the quota emails read that flag. A 402 or an email offers a top-up only while checkout is open
   on the deployment (`src/billing/offers.ts`).
-- Dashboard previews and the homepage playground are not counted.
+- Dashboard previews and the share card builder's playground (`/tools/share-card-builder`, on the home page before 2026-11-30) are not counted.
 - Emails go out once at 90% and once at 100% of the allowance in each period (once more after
   an upgrade inside the period, for the new allowance).
 - Build v3 (where switched on): each document of a batch counts like a PDF of its pages; a
@@ -1302,6 +1312,44 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-11-30: The home page becomes a neutral hub for every live tool** (owner's spec of 2026-11-30, approved as
+  described: "Go with option 1"; staging only, not deployed; nothing goes to production without the
+  owner's OK). The front page is no longer built around the original link-to-card tool.
+  - **Hero.** One plain h1, "Free and paid tools for images, PDFs and automation" ("PDFs" only in a build with `pdf`),
+    and the search box as before. The title is "Link To Card - Share cards, image, PDF and automation tools" (the
+    owner's wording; "PDF" only with `pdf`), and the description says what the build publishes: AI images only with
+    `ai`, PDFs only with `pdf`, no counts, ratings or users.
+  - **Four groups.** `TOOL_CATEGORIES` in `site/tools.catalog.ts` is now Images & previews (the six link preview
+    checkers, the Share card builder, Cards from links, Email images, Chart images), PDF & documents, AI images (the
+    three `ai` tools, so the group and its chip print only where `ai` is on) and Automation. The chips are the four
+    groups plus "All" and "Free only". The three labels stay (Free, Credits, Free + credits); there is no "Plan" label.
+    Every tile has the markup and the style it had.
+  - **Featured.** The first column of the grid is "Featured" (the column heading's style, no count): one tile, the
+    same tile as in its own group, chosen by `featuredTool` in `site/site.config.json` (`card-builder`). The build
+    stops when the value is not a tool that build lists (an unknown id, or for example an AI tool in a build without
+    `ai`). `tool-finder.js` hides the column while a search or a chip is active, so results hold no duplicate; without
+    JavaScript it stays. It is one more column of the existing grid (`tool-grid-5` on staging, `tool-grid-4` without
+    `ai`), so no CSS changed.
+  - **ItemList.** `[[> tool-itemlist]]` is a schema.org ItemList (JSON-LD) of the printed tiles in the grid's order,
+    each tool once, with absolute URLs (`site.url` + the tile's href). `<`, `>` and `&` are written as `\u` escapes,
+    so no value can close the element; a JSON-LD block is a data block, which the CSP's `script-src 'self'` does not
+    block.
+  - **`/tools/share-card-builder` (new page).** The hero and live playground, `#meta-tag`, `#how-it-works` (with its
+    PDF line), `#templates` and three FAQ answers (what it is and is not, signed URLs, fonts and emoji) moved there
+    unchanged, ids included; the old headline is its h1. Its title and description are the home page's from before
+    the tool grid. It loads `playground.js`; the copy buttons are `site.js`. The tile, the `/tools` hub's "Card
+    playground" and every other link to `/#playground` point to it. On the home page `tool-finder.js` forwards
+    `/#playground`, `/#meta-tag`, `/#how-it-works` and `/#templates` there with `location.replace` (no other
+    anchor).
+  - **Stays on the home page:** pricing with the Whop checkout notice and `pricing.js`, "What counts as an image?",
+    five FAQ answers (limits, cache, refunds, who runs it, help) and the contact band. No tool page changed its URL,
+    title or description (pinned in `tests/node/fixtures/tool-pages-before-hub.json`).
+  - **Tests:** `tests/node/home-tools.test.ts` (the groups, the featured slot good and bad, the ItemList, the
+    forwarding, the new page, live tools only, the pinned tool pages); `site`, `site-features`, `production-site`,
+    `ai-site`, `v3-site`, `coming-soon` and `preview-pages-draft` follow. `scripts/smoke.mjs` also loads
+    `/tools/share-card-builder`.
+  Where AI was used: written and checked with AI tools (Claude Code). Ahmad decided the change and reviews it on
+  staging before anything goes to production.
 - **2026-11-30: Deploy 3 review fixes, round 6 review, second pass: the "Left open" bullet on a try that stops on its
   message's last delivery says what ends its item (prepared, not deployed).**
   The review of `861a3fa` confirmed no finding and raised one nit (SWEEP-N1), fixed here. No behaviour changed: one
@@ -2811,7 +2859,8 @@ src/auth/               magic links, sessions, API keys, middleware
 src/billing/            plans, entitlements (shared by both providers), Paddle, Whop
 src/db/migrations/      D1 schema
 site/                   pages, layouts, partials, Markdown content, static assets
-site/tools.catalog.ts   every tool the home page lists, one entry each (icons: site/tool-icons.ts)
+site/tools.catalog.ts   every tool the home page lists, one entry each, in four groups (icons: site/tool-icons.ts;
+                        the "Featured" tool: featuredTool in site/site.config.json)
 site/partials/chart-maker*.html  the free chart maker, shared by the four chart pages (script: assets/js/chart-maker.js)
 src/charts/             chart images: validation, renderer, signed URLs, charging (routes: src/routes/charts.ts)
 site/src-browser/       the in-browser PDF engine, bundled by scripts/build-browser-bundles.mts

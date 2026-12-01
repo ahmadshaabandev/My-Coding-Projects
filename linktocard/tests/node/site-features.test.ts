@@ -232,7 +232,7 @@ describe('the two builds', () => {
 
   it('keeps the PDF build within the CSP: no inline script, handler or style, nothing from another origin', () => {
     for (const built of on.pages) {
-      expect(built.html.match(/<script\b(?![^>]*\ssrc=)[^>]*>/g), built.outPath).toBeNull();
+      expect(built.html.match(/<script\b(?![^>]*\ssrc=)(?![^>]*\stype="application\/ld\+json")[^>]*>/g), built.outPath).toBeNull();
       expect(built.html.match(/<[a-z][^>]*\son[a-z]+\s*=/g), built.outPath).toBeNull();
       expect(built.html.match(/<[a-z][^>]*\sstyle\s*=/g), built.outPath).toBeNull();
       expect(built.html, built.outPath).not.toMatch(/<style\b|<iframe\b/);
@@ -288,8 +288,8 @@ describe('the two builds', () => {
     for (const phrase of ['Browser Run', '/v1/pdf', PDF.freeMark, 'headless Chrome', 'Invoice generator', 'Certificate generator', 'HTML to PDF']) {
       expect(all, phrase).not.toContain(phrase);
     }
-    // The home page keeps its old answer.
-    expect(text(page(off, 'index.html'))).toContain(
+    // The share card builder keeps the home page's old answer (it moved there with the product FAQ on 2026-11-30).
+    expect(text(page(off, 'tools/share-card-builder.html'))).toContain(
       'It is not a visual editor: templates are code. It does not take screenshots of web pages, it does not make video or GIFs, and it does not generate images with AI.',
     );
   });
@@ -344,12 +344,14 @@ describe('the two builds', () => {
     expect(text(pricing)).toContain(`up to ${PDF.toolPdfsPerHour} PDFs per hour and ${PDF.toolPdfsPerDay} per day from one network, each with a \u201c${PDF.freeMark}\u201d footer line`);
   });
 
-  it('says on the home page that PDFs are made by Cloudflare Browser Run and cards still without a browser, only when on', () => {
-    const home = text(page(on, 'index.html'));
-    expect(home).toContain('It still does not take screenshots of web pages');
-    expect(home).toContain('Card images are still drawn without a browser. PDFs are rendered by Cloudflare Browser Run');
-    expect(home).toContain('with JavaScript turned off');
-    expect(page(on, 'index.html').match(/<details class="faq-item">/g)).toHaveLength(8);
+  it('says on the share card builder that PDFs are made by Cloudflare Browser Run and cards still without a browser, only when on', () => {
+    // "What is it, and what is it not?" moved from the home page to /tools/share-card-builder on 2026-11-30.
+    const builder = text(page(on, 'tools/share-card-builder.html'));
+    expect(builder).toContain('It still does not take screenshots of web pages');
+    expect(builder).toContain('Card images are still drawn without a browser. PDFs are rendered by Cloudflare Browser Run');
+    expect(builder).toContain('with JavaScript turned off');
+    expect(page(on, 'tools/share-card-builder.html').match(/<details class="faq-item">/g)).toHaveLength(3);
+    expect(page(on, 'index.html').match(/<details class="faq-item">/g)).toHaveLength(5);
   });
 
   it('forbids counterfeit and misleading documents in every build, and promises suspension on report in the PDF build only', () => {

@@ -1084,8 +1084,9 @@ describe('the drafts, built', () => {
       .filter((tool) => !/(?:chart|graph)-maker$/.test(tool))
       .filter((tool) => !['/tools/og-image-generator', '/tools/bulk-blog-covers', '/tools/ai-qr-code-art'].includes(tool));
     expect(tools.length).toBeGreaterThanOrEqual(11);
-    for (const tool of tools) expect(hub, tool).toContain(`href="${tool}"`);
-    expect(hub).toContain('href="/#playground"');
+    // The share card builder is listed as its playground ("Card playground"), an anchor of its page.
+    for (const tool of tools) expect(hub, tool).toContain(tool === '/tools/share-card-builder' ? 'href="/tools/share-card-builder#playground"' : `href="${tool}"`);
+    expect(hub).not.toContain('href="/#playground"');
     const bare = main(html(none, HUB));
     for (const tool of ['/tools/html-to-pdf', '/tools/invoice-generator', '/tools/certificate-generator', '/tools/merge-pdf', '/tools/image-to-pdf']) expect(bare, tool).not.toContain(tool);
     for (const page of Object.values(PLATFORM_PAGES)) expect(bare, page).toContain(`href="/${page}"`);

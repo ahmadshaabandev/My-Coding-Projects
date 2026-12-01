@@ -140,7 +140,9 @@ describe('built site', () => {
 
   it('keeps every page free of inline scripts, inline handlers and inline styles (CSP: script-src self)', () => {
     for (const page of site.pages) {
-      expect(page.html.match(/<script\b(?![^>]*\ssrc=)[^>]*>/g), page.outPath).toBeNull();
+      // A JSON-LD data block is not executed, so script-src does not apply to it; only the home page has one (its ItemList).
+      expect(page.html.match(/<script\b(?![^>]*\ssrc=)(?![^>]*\stype="application\/ld\+json")[^>]*>/g), page.outPath).toBeNull();
+      expect(page.html.match(/<script type="application\/ld\+json">/g)?.length ?? 0, page.outPath).toBe(page.outPath === 'index.html' ? 1 : 0);
       expect(page.html.match(/<[a-z][^>]*\son[a-z]+\s*=/g), page.outPath).toBeNull();
       expect(page.html.match(/<[a-z][^>]*\sstyle\s*=/g), page.outPath).toBeNull();
     }
@@ -205,22 +207,44 @@ describe('built site', () => {
     expect(html).toContain('<script type="module" src="/assets/js/pricing.js"></script>');
   });
 
-  it('builds the landing page around the tool grid, the promise, the playground and honest copy', () => {
+  it('builds the landing page around the tool grid, the pricing and honest copy', () => {
     const html = pageHtml(site, 'index.html');
     // The page leads with the grid of every tool (tests/node/home-tools.test.ts); its headline is the one h1.
-    expect([...html.matchAll(/<h1>(.*?)<\/h1>/g)].map((match) => stripTags(match[1] ?? ''))).toEqual(['Every tool, one click away.']);
-    // The promise follows as an h2, word for word as before, and the grid comes before it.
-    const promise = /<h2>(Turn .*?)<\/h2>/.exec(html)?.[1] ?? '';
-    expect(stripTags(promise)).toBe('Turn every link into a beautiful share card.');
+    // This build has no PDF feature, so the h1 and the title name no PDFs.
+    expect([...html.matchAll(/<h1>(.*?)<\/h1>/g)].map((match) => stripTags(match[1] ?? ''))).toEqual(['Free and paid tools for images and automation']);
+    expect(html).toContain('<title>Link To Card - Share cards, image and automation tools</title>');
     expect(html.indexOf('id="tool-grid"')).toBeGreaterThan(0);
-    expect(html.indexOf('id="tool-grid"')).toBeLessThan(html.indexOf('<section class="hero">'));
-    expect(html).toContain('<title>Link To Card - Every tool for share cards and link previews</title>');
+    expect(html.indexOf('id="tool-grid"')).toBeLessThan(html.indexOf('id="pricing"'));
+    // The share card builder's sections are on their own page now (the next test).
+    for (const id of ['playground', 'meta-tag', 'how-it-works', 'templates']) expect(html, id).not.toContain(` id="${id}"`);
+    expect(html).not.toContain('<section class="hero">');
+    expect(html).not.toContain('<script type="module" src="/assets/js/playground.js"></script>');
+    // "Start free" is the only primary action: every primary button on the page is that link.
+    const primary = [...html.matchAll(/<a class="btn btn-primary[^"]*" href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((match) => `${match[1]} ${match[2]}`);
+    expect(primary.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(primary)).toEqual(new Set(['/login Start free']));
+    expect(html.match(/<details class="faq-item">/g)).toHaveLength(5);
+    expect(html).toContain('<script type="module" src="/assets/js/pricing.js"></script>');
+    expect(html).not.toMatch(/trusted by|testimonial|uptime|\d+\s?ms\b|\b\d[\d,]* (?:users|customers|reviews)\b|rating|★/i);
+  });
+
+  it('moves the promise, the playground, the meta tag, the steps and the templates to /tools/share-card-builder', () => {
+    const html = pageHtml(site, 'tools/share-card-builder.html');
+    // The old headline is the page's one h1, word for word.
+    expect([...html.matchAll(/<h1[^>]*>(.*?)<\/h1>/g)].map((match) => stripTags(match[1] ?? ''))).toEqual(['Turn every link into a beautiful share card.']);
+    expect(html).toContain('<title>Link To Card - Turn every link into a beautiful share card</title>');
+    expect(html).toContain(
+      '<meta name="description" content="Open Graph and social card images rendered from your own HTML and CSS templates, served from one signed og:image URL. For sites that are not on Vercel.">',
+    );
+    expect(html).toContain(`<link rel="canonical" href="${site.config.url}/tools/share-card-builder">`);
+    expect(site.sitemap).toContain(`<loc>${site.config.url}/tools/share-card-builder</loc>`);
+    const ids = [...html.slice(html.indexOf('<main'), html.indexOf('</main>')).matchAll(/<(?:section|div)[^>]* id="([a-z-]+)"/g)].map((match) => match[1]);
+    expect(ids.filter((id) => id !== 'pg-frame')).toEqual(['playground', 'meta-tag', 'how-it-works', 'templates', 'faq']);
     expect(html).toContain('The signed og:image URL for sites that are not on Vercel.');
     expect(html).toContain('<a class="btn btn-primary" href="/login">Start free</a>');
     expect(html).toContain('href="/docs">Read the docs</a>');
-    // "Start free" is the only primary action: every primary button on the page is that link.
     const primary = [...html.matchAll(/<a class="btn btn-primary[^"]*" href="([^"]+)"[^>]*>([^<]+)<\/a>/g)].map((match) => `${match[1]} ${match[2]}`);
-    expect(primary.length).toBeGreaterThanOrEqual(3);
+    expect(primary.length).toBeGreaterThanOrEqual(2);
     expect(new Set(primary)).toEqual(new Set(['/login Start free']));
     for (const id of ['blog', 'dark', 'quote', 'launch', 'docs']) {
       expect(html).toContain(`<input type="radio" name="template" value="${id}"`);
@@ -232,14 +256,17 @@ describe('built site', () => {
     expect(html).toContain(`data-origin="${site.config.url}"`);
     expect(html).toContain(`${site.config.url}/v1/og/YOUR_SITE_ID/blog.png?`);
     expect(html).toContain('sig=YOUR_SIGNATURE');
-    expect(html.match(/<details class="faq-item">/g)).toHaveLength(8);
+    expect(html.match(/<details class="faq-item">/g)).toHaveLength(3);
     expect(html).toContain('{{placeholders}}');
-    expect(html).toContain('<script type="module" src="/assets/js/playground.js"></script>');
+    // The playground's script, after site.js (copy buttons); every script the page names is a file of the build.
+    const scripts = [...html.matchAll(/<script type="module" src="([^"?]+)(?:\?v=[0-9a-f]+)?"><\/script>/g)].map((match) => match[1] ?? '');
+    expect(scripts).toEqual(['/assets/js/site.js', '/assets/js/playground.js']);
+    for (const script of scripts) expect(files, script).toContain(script.slice(1));
     expect(html).not.toMatch(/trusted by|testimonial|uptime|\d+\s?ms\b/i);
   });
 
   it('opens the playground on a pre-rendered sample: one visible input, five thumbnails, the rest behind "More options"', async () => {
-    const html = pageHtml(site, 'index.html');
+    const html = pageHtml(site, 'tools/share-card-builder.html');
     const { STARTER_TEMPLATES } = await import('../../src/render/templates');
     const first = STARTER_TEMPLATES[0];
     if (!first) throw new Error('no starter template');
@@ -464,9 +491,14 @@ describe('built site', () => {
     const staging = renderSite({ env: { SITE_URL: 'https://staging.example.workers.dev/' }, now: NOW });
     const html = pageHtml(staging, 'index.html');
     expect(html).toContain('<link rel="canonical" href="https://staging.example.workers.dev/">');
-    expect(html).toContain('data-origin="https://staging.example.workers.dev"');
+    // The ItemList's tool URLs follow the same origin.
+    expect(html).toContain('"url":"https://staging.example.workers.dev/tools/og-checker"');
     expect(staging.sitemap).toContain('<loc>https://staging.example.workers.dev/pricing</loc>');
     expect(html).not.toContain('https://linktocard.com');
+    const builder = pageHtml(staging, 'tools/share-card-builder.html');
+    expect(builder).toContain('data-origin="https://staging.example.workers.dev"');
+    expect(builder).toContain('<link rel="canonical" href="https://staging.example.workers.dev/tools/share-card-builder">');
+    expect(builder).not.toContain('https://linktocard.com');
   });
 });
 

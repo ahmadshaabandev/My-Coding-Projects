@@ -1,6 +1,11 @@
 // The home page's tool grid: search box, filter chips, "/" and Escape. The tiles are static HTML
 // (scripts/tools-site.ts); this only hides and shows them, so without it every tile is visible.
 // searchWords spells a query like the tiles' data-search text; matches says whether a tile stays.
+// The "Featured" column repeats a tile of the grid, so it is hidden while a filter is active.
+// forwardTo: the share card builder's sections moved to their own page; old links to them go there.
+
+export const FORWARDED = ['#playground', '#meta-tag', '#how-it-works', '#templates'];
+export const forwardTo = (hash) => (FORWARDED.includes(hash) ? `/tools/share-card-builder${hash}` : null);
 
 export const searchWords = (text) =>
   text
@@ -18,8 +23,9 @@ function start(doc) {
   const grid = doc.getElementById('tool-grid');
   const input = doc.getElementById('tool-q');
   if (!grid || !input) return;
-  const tiles = [...grid.querySelectorAll('.tool-tile')];
-  const columns = [...grid.querySelectorAll('.tool-col')];
+  const tiles = [...grid.querySelectorAll('.tool-col:not([data-featured]) .tool-tile')];
+  const columns = [...grid.querySelectorAll('.tool-col:not([data-featured])')];
+  const featured = grid.querySelector('[data-featured]');
   const chips = [...doc.querySelectorAll('.tool-chip')];
   const status = doc.getElementById('tool-status');
   const empty = doc.getElementById('tool-empty');
@@ -35,6 +41,7 @@ function start(doc) {
       if (keep) shown += 1;
     }
     for (const column of columns) column.hidden = !column.querySelector('.tool-tile:not([hidden])');
+    if (featured) featured.hidden = state.chip !== 'all' || state.free || state.words.length > 0;
     for (const chip of chips) {
       const filter = chip.dataset.filter;
       chip.setAttribute('aria-pressed', String(filter === 'free' ? state.free : filter === state.chip && !(filter === 'all' && state.free)));
@@ -76,4 +83,13 @@ function start(doc) {
   if (input.value) apply(false); // a browser may restore what was typed before a reload
 }
 
-if (typeof document !== 'undefined') start(document);
+function forward() {
+  const to = forwardTo(location.hash);
+  if (to) location.replace(to);
+  return to !== null;
+}
+
+if (typeof document !== 'undefined' && !forward()) {
+  start(document);
+  addEventListener('hashchange', forward);
+}

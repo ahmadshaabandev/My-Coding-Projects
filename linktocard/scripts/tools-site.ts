@@ -3,7 +3,11 @@
  * scripts/build-site.ts publishes the results as generated partials:
  *
  *   [[> tool-chips]]          the filter chips, with the number of tiles each one keeps
- *   [[> tool-grid]]           one column per category that has a tile, one tile per tool
+ *   [[> tool-grid]]           the "Featured" column (one tile, chosen by "featuredTool" in
+ *                             site/site.config.json), then one column per group that has a tile,
+ *                             one tile per tool
+ *   [[> tool-itemlist]]       schema.org ItemList structured data (JSON-LD) of the printed tiles,
+ *                             in the order of the grid, each tool once
  *   [[> tool-label-<id>]]     a label exactly as a tile prints it, for the legend (free, credits, both)
  *
  * A tile is printed only for a tool this build publishes (publishedTools()); columns, chips and
@@ -16,7 +20,7 @@ import { TOOLS, TOOL_CATEGORIES, TOOL_CHIPS, TOOL_LABELS, type Tool, type ToolLa
 const escapeHtml = (text: string): string =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** The page behind a tile's href: "/docs/api" for "/docs/api#errors", "/" for "/#playground". */
+/** The page behind a tile's href: "/docs/api" for "/docs/api#errors", "/tools/share-card-builder" for "/tools/share-card-builder#playground". */
 export const toolPagePath = (href: string): string => href.replace(/[?#].*$/, '') || '/';
 
 /**
@@ -36,6 +40,12 @@ const categoryOf = (tool: Tool): (typeof TOOL_CATEGORIES)[number] => {
   if (!category) throw new Error(`site/tools.catalog.ts: tool "${tool.id}" names the unknown category "${tool.category}"`);
   return category;
 };
+
+/** The tools in the order the grid prints them: group by group (TOOL_CATEGORIES), catalogue order inside a group. */
+export function gridOrder(tools: readonly Tool[]): Tool[] {
+  for (const tool of tools) categoryOf(tool);
+  return TOOL_CATEGORIES.flatMap((category) => tools.filter((tool) => tool.category === category.id));
+}
 
 /** One spelling of a label. "Free + credits" is drawn in two halves: free on marker yellow, credits on ink. */
 function labelParts(id: ToolLabelId, text: string): string {
@@ -86,13 +96,37 @@ function tileHtml(tool: Tool): string {
 
 const countHtml = (count: number): string => `${count}<span class="visually-hidden"> ${count === 1 ? 'tool' : 'tools'}</span>`;
 
-/** The grid: a column for each category with at least one tile. The class says how many columns there are. */
-export function toolGridHtml(tools: readonly Tool[]): string {
+/** The id of the grid's "Featured" tile when site/site.config.json has no "featuredTool". */
+export const DEFAULT_FEATURED_TOOL = 'card-builder';
+
+/**
+ * The tool of the "Featured" slot: the printed tool whose id is `id`. Throws, so the build stops, when
+ * `id` is no tool of the catalogue or a tool this build does not print (its feature is off, or its page
+ * is not launched): a build can never feature a tool it lacks.
+ */
+export function featuredTool(tools: readonly Tool[], id: string): Tool {
+  const found = tools.find((tool) => tool.id === id);
+  if (found) return found;
+  const where = 'site/site.config.json: "featuredTool"';
+  if (!TOOLS.some((tool) => tool.id === id)) {
+    throw new Error(`${where} is "${id}", which is not the id of any tool in site/tools.catalog.ts. Use the id of a tool this build lists: ${tools.map((tool) => tool.id).join(', ')}`);
+  }
+  throw new Error(`${where} is "${id}", a tool this build does not list (its feature is off or its page is not built). Use the id of a tool this build lists: ${tools.map((tool) => tool.id).join(', ')}`);
+}
+
+/**
+ * The grid: the "Featured" column with one tile (the same tile as in the tool's own column), then a
+ * column for each group with at least one tile. The class says how many columns there are; the
+ * featured column has a heading in the same style and no count, and is marked data-featured so
+ * tool-finder.js can hide it while a filter is active.
+ */
+export function toolGridHtml(tools: readonly Tool[], featured?: Tool): string {
   const ids = new Set<string>();
   for (const tool of tools) {
     if (ids.has(tool.id)) throw new Error(`site/tools.catalog.ts: two tools share the id "${tool.id}"`);
     ids.add(tool.id);
   }
+  if (featured !== undefined && !tools.includes(featured)) throw new Error(`the featured tool "${featured.id}" is not one of the tools this grid prints`);
   const columns = TOOL_CATEGORIES.map((category) => ({ category, tiles: tools.filter((tool) => categoryOf(tool).id === category.id) })).filter(
     (column) => column.tiles.length > 0,
   );
@@ -104,7 +138,17 @@ export function toolGridHtml(tools: readonly Tool[]): string {
       '</section>',
     ].join('\n'),
   );
-  return `<div class="tool-grid tool-grid-${columns.length}" id="tool-grid">\n${html.join('\n')}\n</div>`;
+  if (featured !== undefined) {
+    html.unshift(
+      [
+        '<section class="tool-col" data-col="featured" data-featured aria-labelledby="tools-featured">',
+        '<h2 class="tool-col-head" id="tools-featured"><span class="tool-col-name">Featured</span></h2>',
+        tileHtml(featured),
+        '</section>',
+      ].join('\n'),
+    );
+  }
+  return `<div class="tool-grid tool-grid-${html.length}" id="tool-grid">\n${html.join('\n')}\n</div>`;
 }
 
 /**
@@ -124,12 +168,54 @@ export function toolChipsHtml(tools: readonly Tool[]): string {
   return `<div class="tool-chips" role="group" aria-label="Filter the tools">\n${chips.join('\n')}\n</div>`;
 }
 
+/**
+ * JSON for an HTML <script> data block: "<", ">" and "&" (and the line separators U+2028 and U+2029) are
+ * written as \u escapes, which JSON reads as the same characters, so no value can close the element
+ * ("</script>") or open a comment. They can only occur inside strings, where the escape is valid JSON.
+ */
+export const scriptSafeJson = (value: unknown): string =>
+  JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
+/**
+ * The schema.org ItemList of the home page, as a JSON-LD data block: one ListItem per printed tile, in
+ * the order of the grid, each tool once, with its absolute URL (site URL + the tile's href). A data block
+ * (type application/ld+json) is not executed, so the Content-Security-Policy's script-src does not apply.
+ */
+export function toolItemListHtml(tools: readonly Tool[], siteUrl: string, siteName: string): string {
+  const origin = new URL(siteUrl).origin;
+  const data = {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: `${siteName} tools`,
+    itemListElement: gridOrder(tools).map((tool, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      name: tool.name,
+      url: new URL(tool.href, `${origin}/`).href,
+    })),
+  };
+  const json = scriptSafeJson(data);
+  // The partial is expanded like any other: a "[[" would read as a token.
+  if (json.includes('[[')) throw new Error('scripts/tools-site.ts: the ItemList JSON contains "[[", which the build would read as a token');
+  return `<script type="application/ld+json">${json}</script>`;
+}
+
+export interface ToolGridOptions {
+  /** site.url of site.config.json (origin), for the ItemList's absolute URLs. */
+  siteUrl: string;
+  /** site.name of site.config.json. */
+  siteName: string;
+  /** "featuredTool" of site.config.json: the id of the tool in the "Featured" slot. */
+  featuredTool: string;
+}
+
 /** The generated partials of the home page's tool grid, for this build's published tools. */
-export function toolPartials(features: Readonly<Record<string, boolean>>, launched: ReadonlySet<string>): Record<string, string> {
+export function toolPartials(features: Readonly<Record<string, boolean>>, launched: ReadonlySet<string>, options: ToolGridOptions): Record<string, string> {
   const tools = publishedTools(features, launched);
   return {
-    'tool-grid': toolGridHtml(tools),
+    'tool-grid': toolGridHtml(tools, featuredTool(tools, options.featuredTool)),
     'tool-chips': toolChipsHtml(tools),
+    'tool-itemlist': toolItemListHtml(tools, options.siteUrl, options.siteName),
     ...Object.fromEntries((Object.keys(TOOL_LABELS) as ToolLabelId[]).map((id) => [`tool-label-${id}`, toolLabelHtml(id)])),
   };
 }

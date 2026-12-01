@@ -1,13 +1,16 @@
 // The home page's tool grid (site/tools.catalog.ts -> scripts/tools-site.ts -> site/pages/index.html).
 // The grid is static HTML made at build time, so these tests read the rendered pages: which tools a
-// build lists, where each tile goes, what it is labelled, and that the page under the grid is intact.
-import { readFileSync, statSync } from 'node:fs';
+// build lists, where each tile goes, what it is labelled, the "Featured" slot, the ItemList structured
+// data, and that the page under the grid is intact. Since 2026-11-30 the home page is a neutral hub and
+// the share card builder (the playground and its sections) is /tools/share-card-builder.
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { PLANS, formatCount } from '../../src/billing/plans';
 import { FEATURES, renderSite, type Feature, type RenderedSite } from '../../scripts/build-site';
-import { publishedTools, toolPagePath } from '../../scripts/tools-site';
+import { DEFAULT_FEATURED_TOOL, featuredTool, publishedTools, scriptSafeJson, toolItemListHtml, toolPagePath } from '../../scripts/tools-site';
 import { TOOL_ICONS } from '../../site/tool-icons';
 import { TOOLS, TOOL_CATEGORIES, TOOL_CHIPS, TOOL_LABELS, type Tool } from '../../site/tools.catalog';
 
@@ -36,6 +39,13 @@ const beforeDeploy3 = build({
   SITE_PDF: deployEnv('deploy:production').SITE_PDF!,
 });
 const plain = build({});
+/** The four builds of the owner's spec of 2026-11-30, by the names of the before/after build folders. */
+const VARIANTS: Array<[string, RenderedSite]> = [
+  ['default', plain],
+  ['staging', staging],
+  ['prod-now', beforeDeploy3],
+  ['prod-d3', production],
+];
 
 /**
  * Launched: indexed, or kept out of search engines only by the build setting SITE_AI_INDEX (the three
@@ -65,7 +75,18 @@ interface Tile {
   html: string;
 }
 
+/** The "Featured" column of the grid, or '' when the page has none. */
+const featuredColumn = (html: string): string => /<section class="tool-col" data-col="featured"[^>]*>[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
+
+/** The tiles of the grid's groups, in order. The "Featured" column repeats one of them and is left out (featuredTiles()). */
 function tiles(html: string): Tile[] {
+  return parseTiles(html.replace(featuredColumn(html), ''));
+}
+
+/** The tile of the "Featured" column. */
+const featuredTiles = (html: string): Tile[] => parseTiles(featuredColumn(html));
+
+function parseTiles(html: string): Tile[] {
   return [...html.matchAll(/<a class="tool-tile" href="([^"]+)" data-tool="([^"]+)" data-chip="([^"]+)"( data-free)? data-search="([^"]*)">([\s\S]*?)<\/a>/g)].map((match) => {
     const inner = match[6] ?? '';
     const part = (pattern: RegExp): string => stripTags(pattern.exec(inner)?.[1] ?? '');
@@ -104,7 +125,7 @@ describe('the tool catalogue', () => {
       expect(tool.description, tool.id).not.toMatch(/[.!]$|\d/);
       if (tool.short !== undefined) expect(tool.short.length, tool.id).toBeLessThan(tool.name.length);
       expect((tool.short ?? tool.name).length, `${tool.id}: the name on phones`).toBeLessThanOrEqual(16);
-      expect(tool.href, tool.id).toMatch(/^\/(#[a-z-]+|(tools|docs)\/[a-z0-9-]+)$/);
+      expect(tool.href, tool.id).toMatch(/^\/(tools|docs)\/[a-z0-9-]+(#[a-z-]+)?$/);
       for (const feature of tool.features) expect(FEATURES, tool.id).toContain(feature);
       expect(tool.keywords, tool.id).toBe(tool.keywords.toLowerCase().trim());
     }
@@ -165,7 +186,7 @@ describe('the home page with every feature of the staging build', () => {
     const chips = Object.fromEntries([...html.matchAll(/<button class="tool-chip" type="button" data-filter="([a-z]+)" aria-pressed="(true|false)" disabled>([^<]+) <span class="tool-chip-n">(\d+)</g)].map((match) => [match[1], { pressed: match[2], title: match[3], count: Number(match[4]) }]));
     expect(Object.keys(chips)).toEqual(['all', ...TOOL_CHIPS.map((chip) => chip.id), 'free']);
     expect(chips.all).toEqual({ pressed: 'true', title: 'All', count: all.length });
-    for (const chip of TOOL_CHIPS) expect(chips[chip.id], chip.id).toEqual({ pressed: 'false', title: chip.title, count: all.filter((tile) => tile.chip === chip.id).length });
+    for (const chip of TOOL_CHIPS) expect(chips[chip.id], chip.id).toEqual({ pressed: 'false', title: chip.title.replace(/&/g, '&amp;'), count: all.filter((tile) => tile.chip === chip.id).length });
     expect(chips.free).toEqual({ pressed: 'false', title: 'Free only', count: all.filter((tile) => tile.free).length });
     expect(TOOL_CHIPS.reduce((sum, chip) => sum + (chips[chip.id]?.count ?? 0), 0)).toBe(all.length);
   });
@@ -224,7 +245,8 @@ describe('every build', () => {
       const html = home(site);
       const all = tiles(html);
       const columns = [...html.matchAll(/<section class="tool-col" data-col="([a-z-]+)" data-chip="([a-z]+)"[^>]*>([\s\S]*?)<\/section>/g)];
-      expect(html, name).toContain(`<div class="tool-grid tool-grid-${columns.length}" id="tool-grid">`);
+      // One more column than the groups: the "Featured" slot.
+      expect(html, name).toContain(`<div class="tool-grid tool-grid-${columns.length + 1}" id="tool-grid">`);
       let seen = 0;
       for (const [, id, , inner] of columns) {
         const count = tiles(inner ?? '').length;
@@ -238,18 +260,23 @@ describe('every build', () => {
     }
   });
 
-  it('keeps one h1, an h2 for each column, and the sections of the old home page with their ids, in order', () => {
+  it('keeps one plain h1 that names no product, an h2 for each column, and the general sections with their ids, in order', () => {
     for (const [name, site] of builds) {
       const html = home(site);
-      const h1 = [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map((match) => stripTags(match[1] ?? ''));
-      expect(h1, name).toEqual(['Every tool, one click away.']);
+      const h1 = [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map((match) => match[1] ?? '');
+      // PDFs are named only where "pdf" publishes the PDF tools (the owner's line, in the builds that have them).
+      expect(h1, name).toEqual([site.features.pdf ? 'Free and paid tools for images, PDFs and automation' : 'Free and paid tools for images and automation']);
       expect(html.match(/<h2 class="tool-col-head"/g)?.length, name).toBe(html.match(/<section class="tool-col"/g)?.length);
-      // The old headline is still there, one level down, and so is every block other pages link to.
-      expect(html, name).toContain('<h2>Turn every link into a <em>beautiful</em> share card.</h2>');
+      // The share card builder's sections moved to their own page; the home page keeps the general ones.
+      expect(html.slice(html.indexOf('<main'), html.indexOf('</main>')), name).not.toContain('Turn every link into');
       const sectionIds = [...html.slice(html.indexOf('<main'), html.indexOf('</main>')).matchAll(/<(?:section|div)[^>]* id="([a-z-]+)"/g)].map((match) => match[1]);
-      const kept = ['tools', 'playground', 'meta-tag', 'how-it-works', 'templates', 'pricing', 'counting', 'faq', 'contact'];
+      const kept = ['tools', 'pricing', 'counting', 'faq', 'contact'];
       expect(sectionIds.filter((id) => kept.includes(id ?? '')), name).toEqual(kept);
-      expect(html.indexOf('id="tool-grid"'), name).toBeLessThan(html.indexOf('id="playground"'));
+      for (const moved of ['playground', 'meta-tag', 'how-it-works', 'templates']) {
+        expect(sectionIds, `${name}: ${moved}`).not.toContain(moved);
+        expect(page(site, 'tools/share-card-builder.html'), `${name}: ${moved}`).toContain(` id="${moved}"`);
+      }
+      expect(html.indexOf('id="tool-grid"'), name).toBeLessThan(html.indexOf('id="pricing"'));
     }
   });
 });
@@ -292,7 +319,7 @@ describe('the home page of the production build', () => {
     expect(home(beforeDeploy3)).not.toContain('not for AI images');
   });
 
-  it('lists every tool of staging since deploy 3, the three AI image tools in the Images column', () => {
+  it('lists every tool of staging since deploy 3, the three AI image tools in the AI images column', () => {
     expect(ids(production)).toEqual(ids(staging));
     expect(ids(production)).toEqual([
       'og-checker',
@@ -305,9 +332,6 @@ describe('the home page of the production build', () => {
       'link-cards',
       'email-images',
       'chart-images',
-      'og-image-generator',
-      'bulk-blog-covers',
-      'ai-qr-code-art',
       'merge-pdf',
       'image-to-pdf',
       'pdf-toolkit',
@@ -315,11 +339,14 @@ describe('the home page of the production build', () => {
       'invoice-generator',
       'certificate-generator',
       'bulk-documents',
+      'og-image-generator',
+      'bulk-blog-covers',
+      'ai-qr-code-art',
       'api',
       'signed-urls',
       'workflows',
     ]);
-    expect([...html.matchAll(/<section class="tool-col" data-col="([a-z-]+)"/g)].map((match) => match[1])).toEqual(['previews', 'images', 'pdf-files', 'pdf-docs', 'automation']);
+    expect([...html.matchAll(/<section class="tool-col" data-col="([a-z-]+)"/g)].map((match) => match[1])).toEqual(['featured', 'images', 'pdf', 'ai', 'automation']);
   });
 
   it('listed, as deploy 2 left it, every tool of staging but the AI image tools', () => {
@@ -345,9 +372,11 @@ describe('the home page of the production build', () => {
       'signed-urls',
       'workflows',
     ]);
-    // Deploy 2 adds the PDF documents column (HTML to PDF, the invoice and certificate generators, bulk documents).
+    // Without "ai" there is no AI images column and no AI images chip.
     const before = home(beforeDeploy3);
-    expect([...before.matchAll(/<section class="tool-col" data-col="([a-z-]+)"/g)].map((match) => match[1])).toEqual(['previews', 'images', 'pdf-files', 'pdf-docs', 'automation']);
+    expect([...before.matchAll(/<section class="tool-col" data-col="([a-z-]+)"/g)].map((match) => match[1])).toEqual(['featured', 'images', 'pdf', 'automation']);
+    expect(before).not.toContain('data-filter="ai"');
+    expect(before.slice(before.indexOf('<main'), before.indexOf('</main>'))).not.toMatch(/\bAI\b/);
   });
 
   it('has no tile for a tool whose feature is off: none since deploy 3; as deploy 2 left it, only the AI image tools', () => {
@@ -388,7 +417,7 @@ describe('the top of the home page', () => {
   const html = home(staging);
 
   it('explains the labels in a legend with the plan numbers as tokens, never typed', () => {
-    const top = source.slice(source.indexOf('<section class="tools"'), source.indexOf('<section class="hero">'));
+    const top = source.slice(source.indexOf('<section class="tools"'), source.indexOf('<section class="section section-alt" id="pricing">'));
     // No typed number anywhere in the visible text above the grid.
     expect(stripTags(top)).not.toMatch(/\d/);
     const legends = [...top.matchAll(/<p class="tools-legend [a-z-]+">(.*)<\/p>/g)].map((match) => match[1] ?? '');
@@ -418,24 +447,43 @@ describe('the top of the home page', () => {
   });
 
   it('loads its script as a small file of its own and has no inline script, as the Content-Security-Policy requires', () => {
-    expect(source).toMatch(/^scripts: playground, pricing, tool-finder$/m);
+    expect(source).toMatch(/^scripts: pricing, tool-finder$/m);
     expect(html).toContain('<script type="module" src="/assets/js/tool-finder.js"></script>');
-    expect(html).not.toMatch(/<script(?![^>]*\ssrc=)[^>]*>/);
+    // The one script element without src is the ItemList, a JSON-LD data block that is never executed.
+    expect(html).not.toMatch(/<script(?![^>]*\ssrc=)(?![^>]*\stype="application\/ld\+json")[^>]*>/);
+    expect(html.match(/<script(?![^>]*\ssrc=)[^>]*>/g)).toEqual(['<script type="application/ld+json">']);
     expect(read('site/public/_headers')).toMatch(/script-src 'self' /);
-    expect(statSync(join(ROOT, 'site/public/assets/js/tool-finder.js')).size).toBeLessThan(3584);
-    expect(html.slice(html.indexOf('<section class="tools"'), html.indexOf('<section class="hero">'))).not.toMatch(/ style="|<img/);
+    // About 4 KB since the "Featured" slot and the forwarding of the share card builder's old anchors (2026-11-30).
+    expect(statSync(join(ROOT, 'site/public/assets/js/tool-finder.js')).size).toBeLessThan(4608);
+    expect(html.slice(html.indexOf('<section class="tools"'), html.indexOf('id="pricing"'))).not.toMatch(/ style="|<img/);
   });
 
-  it('says in its title and description what the page leads with, in every build', () => {
-    for (const site of [staging, production, plain]) {
+  it('says in its title and description that the site is a set of tools, true for every build', () => {
+    const builds = [staging, production, beforeDeploy3, plain, build({ SITE_FEATURES: 'ai' }), build({ SITE_FEATURES: 'localpdf,apidocs' })];
+    for (const site of builds) {
       const built = home(site);
-      expect(built).toContain('<title>Link To Card - Every tool for share cards and link previews</title>');
+      const name = featuresOf(site).join(',') || 'no feature';
+      // The owner's title; "PDF" only where the PDF tools are published.
+      const title = site.features.pdf ? 'Link To Card - Share cards, image, PDF and automation tools' : 'Link To Card - Share cards, image and automation tools';
+      expect(built, name).toContain(`<title>${title}</title>`);
+      expect(built, name).toContain(`<meta property="og:title" content="${title}">`);
       const description = /<meta name="description" content="([^"]*)">/.exec(built)?.[1] ?? '';
-      expect(description).toMatch(/^Every Link To Card tool on one page\. /);
-      // PDF files are named only where the in-browser PDF tools are published.
-      expect(description.includes('PDF')).toBe(site.features.localpdf);
-      expect(ids(site).some((id) => id === 'merge-pdf')).toBe(site.features.localpdf);
+      expect(built, name).toContain(`<meta property="og:description" content="${description}">`);
+      expect(description, name).toMatch(/^Free and paid tools for share cards, link previews/);
+      expect(description, name).toContain('and use the API.');
+      // AI images only with "ai", PDFs only where a PDF tool prints; never a count, a rating or a user number.
+      expect(description.includes('AI images'), name).toBe(site.features.ai);
+      expect(description.includes('PDF'), name).toBe(site.features.pdf);
+      if (description.includes('PDF')) expect(ids(site).some((id) => ['html-to-pdf', 'merge-pdf', 'image-to-pdf'].includes(id)), name).toBe(true);
+      expect(description, name).not.toMatch(/\d|\brating|\breviews?\b|\busers\b|\bcustomers\b|\btrusted\b|\btestimonial/i);
+      expect(description.length, name).toBeLessThanOrEqual(180);
     }
+    expect(/<meta name="description" content="([^"]*)">/.exec(home(staging))?.[1]).toBe(
+      'Free and paid tools for share cards, link previews, PDFs, AI images and automation: check how a link looks when shared, make images and PDFs from HTML and CSS, and use the API.',
+    );
+    expect(/<meta name="description" content="([^"]*)">/.exec(home(beforeDeploy3))?.[1]).toBe(
+      'Free and paid tools for share cards, link previews, PDFs and automation: check how a link looks when shared, make images and PDFs from HTML and CSS, and use the API.',
+    );
   });
 });
 
@@ -469,7 +517,9 @@ describe('tool-finder.js', () => {
 
   it('filters by chip and by "Free only", together with the words', async () => {
     const finder = await load();
-    expect(found(finder, '', 'pdf')).toEqual(TOOLS.filter((tool) => tool.category.startsWith('pdf-')).map((tool) => tool.id));
+    expect(found(finder, '', 'pdf')).toEqual(TOOLS.filter((tool) => tool.category === 'pdf').map((tool) => tool.id));
+    expect(found(finder, '', 'ai')).toEqual(['og-image-generator', 'bulk-blog-covers', 'ai-qr-code-art']);
+    expect(found(finder, '', 'images')).toEqual(TOOLS.filter((tool) => tool.category === 'images').map((tool) => tool.id));
     expect(found(finder, '', 'all', true)).toEqual(TOOLS.filter((tool) => TOOL_LABELS[tool.label].free).map((tool) => tool.id));
     expect(found(finder, '', 'automation', true)).toEqual([]);
     expect(found(finder, 'invoice', 'pdf', true)).toEqual(['invoice-generator']);
@@ -480,5 +530,250 @@ describe('tool-finder.js', () => {
     expect(statusText(19, 19)).toBe('All 19 tools shown.');
     expect(statusText(7, 19)).toBe('7 of 19 tools shown.');
     expect(statusText(0, 19)).toBe('No tool matches.');
+  });
+});
+
+describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
+  const temp = mkdtempSync(join(tmpdir(), 'ltc-home-'));
+  afterAll(() => rmSync(temp, { recursive: true, force: true }));
+  /** The repository's site with "featuredTool" set to `featured` in site.config.json (undefined: the key left out). */
+  const withFeatured = (featured: string | undefined, env: Record<string, string>): RenderedSite => {
+    const siteDir = join(temp, `site-${featured ?? 'none'}-${Math.random().toString(36).slice(2, 8)}`);
+    mkdirSync(siteDir, { recursive: true });
+    for (const part of ['layouts', 'partials', 'pages']) cpSync(join(ROOT, 'site', part), join(siteDir, part), { recursive: true });
+    symlinkSync(join(ROOT, 'site/public'), join(siteDir, 'public'));
+    const { featuredTool: _repository, ...config } = JSON.parse(read('site/site.config.json')) as Record<string, string>;
+    writeFileSync(join(siteDir, 'site.config.json'), JSON.stringify(featured === undefined ? config : { ...config, featuredTool: featured }));
+    return renderSite({ siteDir, contentDir: join(ROOT, 'site/content'), env, now: NOW });
+  };
+  const itemList = (html: string): { '@context': string; '@type': string; name: string; itemListElement: Array<{ '@type': string; position: number; name: string; url: string }> } => {
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)];
+    expect(blocks).toHaveLength(1);
+    return JSON.parse(blocks[0]?.[1] ?? '');
+  };
+
+  describe('the "Featured" slot', () => {
+    it('features the Share card builder by default, as the first column, with the same tile and a column heading of the same style', () => {
+      expect(DEFAULT_FEATURED_TOOL).toBe('card-builder');
+      expect(JSON.parse(read('site/site.config.json')).featuredTool).toBe('card-builder');
+      for (const [name, site] of VARIANTS) {
+        const html = home(site);
+        const column = featuredColumn(html);
+        expect(column, name).toMatch(/^<section class="tool-col" data-col="featured" data-featured aria-labelledby="tools-featured">\n<h2 class="tool-col-head" id="tools-featured"><span class="tool-col-name">Featured<\/span><\/h2>\n<a class="tool-tile" /);
+        // The first column of the grid, right after the grid opens.
+        expect(html.indexOf(column), name).toBe(html.indexOf('<div class="tool-grid') + /<div class="tool-grid[^>]*>\n/.exec(html)![0].length);
+        const [featured, ...more] = featuredTiles(html);
+        expect(more, name).toEqual([]);
+        expect(featured?.id, name).toBe('card-builder');
+        // Byte for byte the tile of its own column, which keeps it: same markup, same classes, same size.
+        const own = tiles(html).filter((tile) => tile.id === 'card-builder');
+        expect(own, name).toHaveLength(1);
+        expect(featured?.html, name).toBe(own[0]?.html);
+        expect(featured?.href, name).toBe('/tools/share-card-builder#playground');
+        // Not counted on any chip or column: "All" counts each tool once.
+        expect(html, name).toContain(`data-filter="all" aria-pressed="true" disabled>All <span class="tool-chip-n">${tiles(html).length}<`);
+      }
+    });
+
+    it('can feature any tool the build lists, chosen by site.config.json alone', () => {
+      const site = withFeatured('merge-pdf', deployEnv('deploy:staging'));
+      const html = home(site);
+      expect(featuredTiles(html).map((tile) => tile.id)).toEqual(['merge-pdf']);
+      expect(tiles(html).map((tile) => tile.id)).toEqual(ids(staging));
+      expect(itemList(html)).toEqual(itemList(home(staging)));
+      // Left out of site.config.json, the default.
+      expect(featuredTiles(home(withFeatured(undefined, {}))).map((tile) => tile.id)).toEqual(['card-builder']);
+      // An AI tool in a build with "ai".
+      expect(featuredTiles(home(withFeatured('ai-qr-code-art', deployEnv('deploy:staging')))).map((tile) => tile.id)).toEqual(['ai-qr-code-art']);
+    });
+
+    it('stops the build for an id that is no tool, or a tool this build does not list', () => {
+      expect(() => withFeatured('no-such-tool', deployEnv('deploy:staging'))).toThrow(/"featuredTool" is "no-such-tool", which is not the id of any tool in site\/tools\.catalog\.ts/);
+      expect(() => withFeatured('', deployEnv('deploy:staging'))).toThrow(/"featuredTool" must be the id of a tool/);
+      // An AI tool in production as deploy 2 left it (no "ai"), and a PDF tool in a build without PDFs.
+      const prodNow = { SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email', SITE_PDF: 'on' };
+      expect(() => withFeatured('og-image-generator', prodNow)).toThrow(/"featuredTool" is "og-image-generator", a tool this build does not list/);
+      expect(() => withFeatured('merge-pdf', {})).toThrow(/"featuredTool" is "merge-pdf", a tool this build does not list/);
+      // The same rule as a function.
+      const listed = publishedTools({ previews: true }, new Set(['/tools/og-checker', '/tools/x-card-validator']));
+      expect(featuredTool(listed, 'og-checker').id).toBe('og-checker');
+      expect(() => featuredTool(listed, 'card-builder')).toThrow(/a tool this build does not list/);
+      expect(() => featuredTool(listed, 'nope')).toThrow(/not the id of any tool/);
+    });
+  });
+
+  describe('the ItemList structured data', () => {
+    it('lists exactly the tiles of the grid, in order, each tool once, with absolute URLs', () => {
+      for (const [name, site] of [...VARIANTS, ['ai', build({ SITE_FEATURES: 'ai' })] as [string, RenderedSite]]) {
+        const html = home(site);
+        const list = itemList(html);
+        expect(list['@context'], name).toBe('https://schema.org');
+        expect(list['@type'], name).toBe('ItemList');
+        expect(list.name, name).toBe('Link To Card tools');
+        const grid = tiles(html);
+        expect(list.itemListElement, name).toEqual(
+          grid.map((tile, index) => ({ '@type': 'ListItem', position: index + 1, name: TOOLS.find((tool) => tool.id === tile.id)?.name, url: `${site.config.url}${tile.href}` })),
+        );
+        expect(new Set(list.itemListElement.map((item) => item.url)).size, name).toBe(grid.length);
+        for (const item of list.itemListElement) expect(new URL(item.url).origin, name).toBe(site.config.url);
+      }
+      expect(itemList(home(staging)).itemListElement).toHaveLength(TOOLS.length);
+    });
+
+    it('escapes "<", ">" and "&", so no value can close the script element', () => {
+      expect(scriptSafeJson({ name: '</script><script>alert(1)</script> & <!--' })).toBe('{"name":"\\u003c/script\\u003e\\u003cscript\\u003ealert(1)\\u003c/script\\u003e \\u0026 \\u003c!--"}');
+      expect(JSON.parse(scriptSafeJson({ name: '</script> & \u2028' }))).toEqual({ name: '</script> & \u2028' });
+      const tool = { ...TOOLS[0]!, name: 'Evil </script><img src=x onerror=alert(1)>' };
+      const html = toolItemListHtml([tool], 'https://linktocard.com', 'Link To Card');
+      expect(html.match(/<\/script>/g)).toEqual(['</script>']);
+      expect(html.endsWith('</script>')).toBe(true);
+      expect(html.slice('<script type="application/ld+json">'.length, -'</script>'.length)).not.toMatch(/[<>&]/);
+      expect(JSON.parse(html.slice('<script type="application/ld+json">'.length, -'</script>'.length)).itemListElement[0].name).toBe(tool.name);
+    });
+  });
+
+  describe('the forwarding of the share card builder\'s old anchors', () => {
+    type Finder = { FORWARDED: string[]; forwardTo(hash: string): string | null };
+    const url = pathToFileURL(join(ROOT, 'site/public/assets/js/tool-finder.js')).href;
+
+    it('sends /#playground, /#meta-tag, /#how-it-works and /#templates to /tools/share-card-builder with the same hash, and nothing else', async () => {
+      const { FORWARDED, forwardTo } = (await import(url)) as Finder;
+      expect(FORWARDED).toEqual(['#playground', '#meta-tag', '#how-it-works', '#templates']);
+      for (const hash of FORWARDED) expect(forwardTo(hash), hash).toBe(`/tools/share-card-builder${hash}`);
+      for (const hash of ['', '#', '#pricing', '#faq', '#counting', '#contact', '#tools', '#tool-grid', '#content', '#Playground', '#playground-x', '#templates/t_1', '#pricing#playground']) {
+        expect(forwardTo(hash), hash).toBeNull();
+      }
+      // Each forwarded anchor is an id of the new page, in every build.
+      for (const [name, site] of VARIANTS) for (const hash of FORWARDED) expect(page(site, 'tools/share-card-builder.html'), `${name}: ${hash}`).toContain(` id="${hash.slice(1)}"`);
+    });
+
+    it('replaces the location on load (and on a later hash change) for those anchors only, and leaves the grid alone then', async () => {
+      const run = async (hash: string): Promise<{ replaced: string[]; started: boolean; listeners: string[] }> => {
+        const replaced: string[] = [];
+        let started = false;
+        const listeners: string[] = [];
+        let onHash: (() => void) | undefined;
+        const location = { hash, replace: (to: string) => replaced.push(to) };
+        vi.stubGlobal('location', location);
+        vi.stubGlobal('document', { getElementById: () => ((started = true), null), querySelectorAll: () => [] });
+        vi.stubGlobal('addEventListener', (type: string, listener: () => void) => {
+          listeners.push(type);
+          if (type === 'hashchange') onHash = listener;
+        });
+        try {
+          await import(`${url}?hash=${encodeURIComponent(hash)}&n=${Math.random()}`);
+          if (onHash) {
+            location.hash = '#templates';
+            onHash();
+          }
+        } finally {
+          vi.unstubAllGlobals();
+        }
+        return { replaced, started, listeners };
+      };
+      for (const hash of ['#playground', '#meta-tag', '#how-it-works', '#templates']) {
+        expect(await run(hash), hash).toEqual({ replaced: [`/tools/share-card-builder${hash}`], started: false, listeners: [] });
+      }
+      for (const hash of ['', '#pricing', '#faq', '#counting', '#contact', '#tools']) {
+        // Not forwarded: the grid starts, and a later change to one of the four anchors still forwards.
+        expect(await run(hash), hash).toEqual({ replaced: ['/tools/share-card-builder#templates'], started: true, listeners: ['hashchange'] });
+      }
+    });
+  });
+
+  describe('/tools/share-card-builder', () => {
+    it('is in every build, with its own title, description, canonical URL, one h1, a sitemap entry and its scripts', () => {
+      for (const [name, site] of VARIANTS) {
+        const builder = site.pages.find((entry) => entry.outPath === 'tools/share-card-builder.html');
+        expect(builder?.url, name).toBe('/tools/share-card-builder');
+        expect(builder?.indexed, name).toBe(true);
+        const html = builder?.html ?? '';
+        expect(html, name).toContain('<title>Link To Card - Turn every link into a beautiful share card</title>');
+        const description = 'Open Graph and social card images rendered from your own HTML and CSS templates, served from one signed og:image URL. For sites that are not on Vercel.';
+        expect(html, name).toContain(`<meta name="description" content="${description}">`);
+        expect(html, name).toContain(`<meta property="og:description" content="${description}">`);
+        expect(html, name).toContain(`<link rel="canonical" href="${site.config.url}/tools/share-card-builder">`);
+        expect(html.match(/<h1[\s>][\s\S]*?<\/h1>/g), name).toEqual(['<h1>Turn every link into a <em>beautiful</em> share card.</h1>']);
+        expect(site.sitemap, name).toContain(`<loc>${site.config.url}/tools/share-card-builder</loc>`);
+        expect(html, name).toContain('<script type="module" src="/assets/js/site.js"></script>\n<script type="module" src="/assets/js/playground.js"></script>');
+        expect(html, name).toContain('id="pg-form"');
+        expect(html, name).toContain('data-copy-target="#pg-snippet"');
+        // The PDF line of "How does it work?" follows its feature, as on the home page before.
+        expect(html.includes('<code>POST /v1/pdf</code> turns an HTML template into a PDF'), name).toBe(site.features.pdf);
+        // The tile and the /tools hub link to it; nothing links to the old anchors of the home page.
+        expect(home(site), name).toContain('href="/tools/share-card-builder#playground" data-tool="card-builder"');
+        for (const entry of site.pages) expect(entry.html, `${name}: ${entry.outPath}`).not.toMatch(/href="\/#(?:playground|meta-tag|how-it-works|templates)"/);
+      }
+      expect(page(staging, 'tools.html')).toContain('<dt><a href="/tools/share-card-builder#playground">Card playground</a></dt>');
+    });
+  });
+
+  describe('only live tools', () => {
+    const AI_TOOLS = ['og-image-generator', 'bulk-blog-covers', 'ai-qr-code-art'];
+
+    it('prints no AI tile, no AI images group and no AI images chip in production as deploy 2 left it, and all three on staging', () => {
+      for (const [name, site] of [['prod-now', beforeDeploy3], ['default', plain]] as Array<[string, RenderedSite]>) {
+        const html = home(site);
+        for (const id of AI_TOOLS) expect(html, `${name}: ${id}`).not.toContain(`data-tool="${id}"`);
+        expect(html, name).not.toContain('data-col="ai"');
+        expect(html, name).not.toContain('data-filter="ai"');
+        expect(itemList(html).itemListElement.map((item) => item.url).filter((link) => AI_TOOLS.some((id) => link.endsWith(`/tools/${id}`))), name).toEqual([]);
+      }
+      for (const [name, site] of [['staging', staging], ['prod-d3', production]] as Array<[string, RenderedSite]>) {
+        const html = home(site);
+        const column = /<section class="tool-col" data-col="ai"[^>]*>([\s\S]*?)<\/section>/.exec(html)?.[1] ?? '';
+        expect(tiles(column).map((tile) => tile.id), name).toEqual(AI_TOOLS);
+        expect(html, name).toContain('data-filter="ai" aria-pressed="false" disabled>AI images <span class="tool-chip-n">3<');
+      }
+      // Nothing unbuilt: no labels or name badges tool, no "Plan" label.
+      for (const [name, site] of VARIANTS) {
+        expect(home(site), name).not.toMatch(/name badge|badges from|data-label="plan"/i);
+        for (const tile of tiles(home(site))) expect(LABEL_TEXTS as readonly string[], `${name}: ${tile.id}`).toContain(tile.label);
+      }
+      expect(Object.keys(TOOL_LABELS)).toEqual(['free', 'credits', 'both']);
+    });
+
+    it('groups the tiles in the four groups of the spec, in this order, and prints a chip only for a group with tiles', () => {
+      expect(TOOL_CATEGORIES.map((category) => category.title)).toEqual(['Images & previews', 'PDF & documents', 'AI images', 'Automation']);
+      expect(TOOL_CHIPS.map((chip) => chip.title)).toEqual(TOOL_CATEGORIES.map((category) => category.title));
+      const group = (id: string): string => TOOLS.find((tool) => tool.id === id)?.category ?? '';
+      const previews = ['og-checker', 'x-card-validator', 'linkedin-post-preview', 'slack-link-preview', 'discord-embed-preview', 'whatsapp-link-preview'];
+      for (const id of [...previews, 'card-builder', 'link-cards', 'email-images', 'chart-images']) expect(group(id), id).toBe('images');
+      for (const id of ['merge-pdf', 'image-to-pdf', 'pdf-toolkit', 'html-to-pdf', 'invoice-generator', 'certificate-generator', 'bulk-documents']) expect(group(id), id).toBe('pdf');
+      for (const id of AI_TOOLS) expect(group(id), id).toBe('ai');
+      for (const id of ['api', 'signed-urls', 'workflows']) expect(group(id), id).toBe('automation');
+      for (const [name, site] of VARIANTS) {
+        const html = home(site);
+        const columns = [...html.matchAll(/<section class="tool-col" data-col="([a-z-]+)" data-chip="([a-z]+)"/g)].map((match) => match[2]);
+        const chips = [...html.matchAll(/data-filter="([a-z]+)"/g)].map((match) => match[1]).filter((filter) => filter !== 'all' && filter !== 'free');
+        expect(chips, name).toEqual(columns);
+      }
+    });
+  });
+
+  describe('the tool pages', () => {
+    // As the builds of bd248a0 printed them, before the hub: tests/node/fixtures/tool-pages-before-hub.json.
+    const before = JSON.parse(read('tests/node/fixtures/tool-pages-before-hub.json')) as Record<string, Record<string, { title: string; description: string; canonical: string; ogTitle: string; ogDescription: string; h1: string[] }>>;
+    const meta = (html: string): { title: string; description: string; canonical: string; ogTitle: string; ogDescription: string; h1: string[] } => {
+      const get = (pattern: RegExp): string => pattern.exec(html)?.[1] ?? '';
+      return {
+        title: get(/<title>(.*?)<\/title>/),
+        description: get(/<meta name="description" content="([^"]*)">/),
+        canonical: get(/<link rel="canonical" href="([^"]*)">/),
+        ogTitle: get(/<meta property="og:title" content="([^"]*)">/),
+        ogDescription: get(/<meta property="og:description" content="([^"]*)">/),
+        h1: [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map((match) => match[1] ?? ''),
+      };
+    };
+
+    it('keep their URL, title, meta description, canonical URL, og: tags and h1 in every build; the only new page is the share card builder', () => {
+      for (const [name, site] of VARIANTS) {
+        const pins = before[name] ?? {};
+        expect(Object.keys(pins).length, name).toBeGreaterThan(0);
+        for (const [outPath, pinned] of Object.entries(pins)) expect(meta(page(site, outPath)), `${name}: ${outPath}`).toEqual(pinned);
+        const now = site.pages.filter((entry) => entry.outPath.startsWith('tools/') || entry.outPath === 'tools.html').map((entry) => entry.outPath);
+        expect(now.filter((outPath) => !(outPath in pins)), name).toEqual(['tools/share-card-builder.html']);
+      }
+    });
   });
 });

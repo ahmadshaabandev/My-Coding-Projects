@@ -72,7 +72,10 @@
  *     Worker renders (src/batch/verify-page.ts reads it through env.ASSETS).
  *   - The home page's tool grid ([[> tool-grid]], [[> tool-chips]]) is made from site/tools.catalog.ts by
  *     scripts/tools-site.ts: a tile for each tool whose features are on and whose page this build
- *     publishes as launched (launchedUrls()), so never for a page built only through "apidocs".
+ *     publishes as launched (launchedUrls()), so never for a page built only through "apidocs". Its
+ *     "Featured" slot shows the tool named by "featuredTool" in site.config.json (default "card-builder");
+ *     the build stops when that is not a tool this build lists. [[> tool-itemlist]] is the schema.org
+ *     ItemList (JSON-LD) of the same tiles.
  *
  * Legal pages print "Last updated" from legalUpdated in site.config.json. A legal page whose wording
  * changed later than that can say when in its front matter: `updated: YYYY-MM-DD` for its text in
@@ -97,7 +100,7 @@ import { chartsSiteTokens } from './charts-site-tokens';
 import { deploy3Headline, deploy3Problems, tomlStringAssignment, tomlTableName, unreadVarProblems, wranglerConfigFileProblems, wranglerVarProblems } from './deploy3-guard';
 import { emailSiteTokens } from './email-site-tokens';
 import { previewsSiteTokens } from './previews-site-tokens';
-import { toolPartials } from './tools-site';
+import { DEFAULT_FEATURED_TOOL, toolPartials } from './tools-site';
 import { rateLimitText, v3SiteTokens } from './v3-site-tokens';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -127,6 +130,12 @@ export interface SiteConfig {
   legalLocality: string;
   legalUpdated: string;
   governingLaw: string;
+  /**
+   * The id of the tool in the home page's "Featured" slot (site/tools.catalog.ts). Optional in
+   * site.config.json, default "card-builder" (DEFAULT_FEATURED_TOOL). The build stops unless it is a
+   * tool this build lists (scripts/tools-site.ts featuredTool()). Changing it takes an edit and a redeploy.
+   */
+  featuredTool: string;
 }
 
 export interface RenderedPage {
@@ -263,6 +272,9 @@ function loadConfig(file: string, env: Record<string, string | undefined>): Site
   if (!isIsoDate(config.legalUpdated)) {
     throw new Error(`${display(file)}: "legalUpdated" must be a YYYY-MM-DD date`);
   }
+  const featured = raw.featuredTool ?? DEFAULT_FEATURED_TOOL;
+  if (typeof featured !== 'string' || featured.trim() === '') throw new Error(`${display(file)}: "featuredTool" must be the id of a tool (site/tools.catalog.ts), or left out`);
+  config.featuredTool = featured.trim();
   // Origin only: every page appends its own path.
   config.url = new URL(config.url).origin;
   return config;
@@ -1144,10 +1156,11 @@ function launchedUrls(paths: Paths, features: SiteSwitches): Set<string> {
   return urls;
 }
 
-function loadPartials(paths: Paths, features: SiteSwitches): Record<string, string> {
+function loadPartials(paths: Paths, features: SiteSwitches, config: SiteConfig): Record<string, string> {
   const partials: Record<string, string> = {
-    // The home page's tool grid, its filter chips and the labels of its legend (site/tools.catalog.ts).
-    ...toolPartials(features, launchedUrls(paths, features)),
+    // The home page's tool grid with its "Featured" slot, its filter chips, its ItemList structured data and the
+    // labels of its legend (site/tools.catalog.ts). Throws when config.featuredTool is not a tool this build lists.
+    ...toolPartials(features, launchedUrls(paths, features), { siteUrl: config.url, siteName: config.name, featuredTool: config.featuredTool }),
     'topup-closed-note': TOPUP_CLOSED_NOTE,
     'pricing-table': pricingTable(features),
     'limits-table': limitsTable(features),
@@ -1181,7 +1194,7 @@ function tokenContext(paths: Paths, options: BuildOptions): { config: SiteConfig
     tokens: buildTokens(config, options.now ?? new Date()),
     legalUpdated: config.legalUpdated,
     placeholders: placeholderTokens(config),
-    partials: loadPartials(paths, switches),
+    partials: loadPartials(paths, switches, config),
     features,
     switches,
   };
