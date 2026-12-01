@@ -583,12 +583,13 @@ describe('the terms and the privacy policy', () => {
     for (const site of [beforeDeploy3, plain]) expect(text(mainOf(page(site, 'privacy.html'))), 'no AI text').not.toMatch(/Workers AI|Web Risk|AI image|AI preview/);
   });
 
-  it('date the AI text with updated.ai, 2026-11-30 for deploy 3, so production keeps its dates; the Web Risk text has no date until it is switched on', () => {
-    // Drafts 8 and 9 changed the AI text on 2026-11-30, the day of deploy 3's approval: the provisional date, to be
-    // raised to the deploy day (UTC) if deploy 3 goes out later (GO-LIVE.md section 12; tests/node/legal-pages.test.ts).
+  it('date the AI text with updated.ai, 2026-12-01 for deploy 3; the Web Risk text has no date until it is switched on', () => {
+    // Drafts 8 and 9 changed the AI text on 2026-11-30, the day of deploy 3's approval, and drafts 16 to 19 on
+    // 2026-12-01, the day the owner approved them: the provisional date, to be raised to the deploy day (UTC) if deploy 3
+    // goes out later (GO-LIVE.md section 12; tests/node/legal-pages.test.ts).
     for (const file of ['site/content/terms.md', 'site/content/privacy.md']) {
       const front = read(file).split(/^---$/m)[1] ?? '';
-      expect(front, file).toMatch(/^updated\.ai: 2026-11-30$/m);
+      expect(front, file).toMatch(/^updated\.ai: 2026-12-01$/m);
       expect(front, file).not.toMatch(/^updated\.webrisk:/m);
     }
     // Every AI sentence sits in an ai block (or a webrisk or ai-free-previews one): the build without them prints none of it.

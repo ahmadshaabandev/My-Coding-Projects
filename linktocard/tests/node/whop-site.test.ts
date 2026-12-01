@@ -353,12 +353,14 @@ describe('the staging site names Whop, in words that are true of Whop', () => {
     // as it was, so a build without "whop" (the default build, production's Paddle build) keeps its own dates.
     // Deploy 1's approved text (2026-11-30) is later than the Whop text of the terms: "four fixed sizes" dates the
     // terms 30 November 2026 in every build (`updated`), and the chart and cards-from-links text dates the privacy
-    // policy 30 November 2026 where it is printed (`updated.charts`, `updated.linkcards`).
+    // policy 30 November 2026 where it is printed (`updated.charts`, `updated.linkcards`). Deploy 3's AI text, which
+    // staging, production and production's Paddle build print, is later still (`updated.ai`, 2026-12-01, the day the
+    // owner approved drafts 16 to 19): those builds date the terms and the privacy policy 1 December 2026.
     expect((JSON.parse(read('site/site.config.json')) as { legalUpdated: string }).legalUpdated).toBe('2026-11-25');
     const dates = [
       // file, updated.whop, printed with whop (staging, production), production's Paddle build, plain build
-      ['terms', '2026-11-29', '30 November 2026', '30 November 2026', '30 November 2026'],
-      ['privacy', '2026-11-30', '30 November 2026', '30 November 2026', '27 November 2026'],
+      ['terms', '2026-11-29', '1 December 2026', '1 December 2026', '30 November 2026'],
+      ['privacy', '2026-11-30', '1 December 2026', '1 December 2026', '27 November 2026'],
       ['refund', '2026-11-29', '29 November 2026', '25 November 2026', '25 November 2026'],
     ] as const;
     for (const [file, iso, withWhop, paddle, plainDate] of dates) {

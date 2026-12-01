@@ -637,6 +637,24 @@ async function claimFlag(db: D1Database, sql: string, userId: string, period: Pe
 }
 
 /**
+ * claimFlag for the 90% / 100% notice, run after a committed take: the image is already charged (counted, its ledger
+ * row paid, an AI image marked paid), so a D1 error here must not fail the request that paid for it. The error is
+ * logged and read as "not crossed": no notice now, and notified_* stays below the allowance, so the next take from
+ * the allowance that is still past the threshold claims it again, and the notice goes out then (once both are due,
+ * the 100% one). The claim is the only thing that sends a notice, so it is never sent twice. A claim that fails on the
+ * allowance's last image has no next take from that allowance (top-ups do not claim), so that period's notice is not
+ * sent. (The take itself still throws on a D1 error: see chargeRender.)
+ */
+async function claimNotice(db: D1Database, sql: string, threshold: 90 | 100, userId: string, period: Period, limit: number): Promise<boolean> {
+  try {
+    return await claimFlag(db, sql, userId, period, limit);
+  } catch (error) {
+    console.error(`quota_notice_claim_failed: the ${threshold}% notice of user ${userId} was not claimed; the next charge past it tries again:`, error instanceof Error ? error.message : error);
+    return false;
+  }
+}
+
+/**
  * Charges one image for a render that has just succeeded.
  *
  *   charged         one image was taken from the allowance or a top-up and the ledger row labelled
@@ -650,6 +668,8 @@ async function claimFlag(db: D1Database, sql: string, userId: string, period: Pe
  * If D1 fails after the ledger row is claimed the error propagates and the row
  * is intentionally left in place, 'pending': we cannot know whether the charge
  * committed, and removing the row could charge the customer twice for one image.
+ * After a committed take only the 90% / 100% notice claims run, and a D1 error
+ * there is logged, not thrown (claimNotice): the request stays 'charged'.
  *
  * options.takeOverPendingBefore (AI images with a fixed id, src/ai/service.ts): a 'pending' row
  * claimed before this time belongs to a charge that stopped before its take, and is taken over.
@@ -671,8 +691,9 @@ export async function chargeRender(
     const allowance = await takeFromAllowance(db, user.id, period, PLANS[planId].monthlyImages, render.cacheKey, now, render.chargeRecord, render.releaseHold, render.markAsset);
     if (allowance.taken) {
       const { used, allowance: limit, notified_90: notified90, notified_100: notified100 } = allowance.taken;
-      const crossed90 = notified90 < limit && used * 10 >= limit * 9 && (await claimFlag(db, CLAIM_NOTIFIED_90_SQL, user.id, period, limit));
-      const crossed100 = notified100 < limit && used >= limit && (await claimFlag(db, CLAIM_NOTIFIED_100_SQL, user.id, period, limit));
+      // The take committed: from here on nothing may throw (claimNotice logs a failed claim and carries on).
+      const crossed90 = notified90 < limit && used * 10 >= limit * 9 && (await claimNotice(db, CLAIM_NOTIFIED_90_SQL, 90, user.id, period, limit));
+      const crossed100 = notified100 < limit && used >= limit && (await claimNotice(db, CLAIM_NOTIFIED_100_SQL, 100, user.id, period, limit));
       return { status: 'charged', chargedTo: 'plan', usage: summarize(planId, period, allowance.counters), crossed90, crossed100 };
     }
   } else {
@@ -894,8 +915,9 @@ export async function chargeClaimedPdf(
   const taken = rowsOf<AllowanceRow>(allowance, 3)[0];
   if (taken) {
     const thresholds = crossedThresholds(taken);
-    const crossed90 = thresholds.crossed90 && (await claimFlag(db, CLAIM_NOTIFIED_90_SQL, userId, period, thresholds.limit));
-    const crossed100 = thresholds.crossed100 && (await claimFlag(db, CLAIM_NOTIFIED_100_SQL, userId, period, thresholds.limit));
+    // The block is paid: a failed notice claim is logged and does not fail the PDF (claimNotice).
+    const crossed90 = thresholds.crossed90 && (await claimNotice(db, CLAIM_NOTIFIED_90_SQL, 90, userId, period, thresholds.limit));
+    const crossed100 = thresholds.crossed100 && (await claimNotice(db, CLAIM_NOTIFIED_100_SQL, 100, userId, period, thresholds.limit));
     return { status: 'charged', chargedTo: 'plan', usage: summarize(planId, period, countersFrom(allowance, 4)), crossed90, crossed100 };
   }
 

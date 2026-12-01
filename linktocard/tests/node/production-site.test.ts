@@ -223,13 +223,15 @@ const FREE_PREVIEW_CLAIMS: Readonly<Record<string, readonly string[]>> = {
 };
 /**
  * The privacy policy's sentences about free AI previews: they say what is kept when someone makes one, and are true
- * without one too. Legal wording changes only through the drafts of GO-LIVE.md (draft 12, approved on 2026-11-30, reworded the last one); they are
+ * without one too. Legal wording changes only through the drafts of GO-LIVE.md (draft 12, approved on 2026-11-30, reworded the third one;
+ * draft 16, approved on 2026-12-01, added the last one, a refused free preview keeps no account ID); they are
  * pinned here word for word, so that no other free-preview sentence reaches production unseen.
  */
 const PRIVACY_FREE_PREVIEW_SENTENCES = [
   'Free AI previews and reports : a count of free previews per IP address (IPv6: per /64 network) and per page or QR link, and a count of abuse reports per IP address or network, for the current day (UTC) Created when you make a free preview or send a report on an AI tool page.',
   'Counts of free AI previews and of abuse reports per IP address or network: until the end of the next day (UTC); the daily clean-up then deletes them.',
   'The AI image pages set no cookie either. Before each free preview they show the Turnstile check described below; while that check is not set up on the website, they make no free previews.',
+  'Refused QR links and abuse reports : a QR link the service refused and why, with your account ID if it came from a full-size QR code request, signed in or with an API key (removed when your account is deleted; a refused free preview keeps no account ID), and what a report says, with the email address if you give one Created when a link is refused, or when you send a report from an AI tool page or by email.',
 ];
 /** The words of a free AI preview, of a free AI page or of an AI image without an account. */
 const FREE_PREVIEW_WORDS = /free (AI )?previews?|previews? (is|are) free|free AI image page|free page|needs? no account|without an account|no account\./i;

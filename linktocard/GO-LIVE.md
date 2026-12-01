@@ -901,7 +901,8 @@ preview on the pages, as production has no Turnstile yet). So **from this commit
 deploy 3**: no other deploy of this branch goes out before it (another production deploy is built from deploy 2's
 state, "Another production deploy before deploy 3" below), and the guard below refuses it until steps 1 to 6. The
 terms and the privacy policy print their AI text with drafts 8 and 9, and the privacy policy with drafts 12 to 15 too
-(step 1 (d)), dated `updated.ai`: 2026-11-30 until step 2 sets the deploy day ("The legal date").
+(step 1 (d)); since 2026-12-01 both also print drafts 16 to 19 (the privacy policy 16 and 18, the terms 17, 17b and
+19, step 1 (d)), dated `updated.ai`: 2026-12-01 until step 2 sets the deploy day ("The legal date").
 
 **The deploy 3 guard (your words of 2026-11-30: "land the pre-deploy guard first, so npm run deploy:production refuses
 deploy 3 until I confirm").** `deploy:production` runs `scripts/deploy3-guard.ts` first, then `check:golive`, and both
@@ -1000,14 +1001,15 @@ waits for deploy 3's change; either way the secret comes only after the site key
 
 Draft 12 (approved on 2026-11-30, step 1 (d)) is the privacy policy's Turnstile sentence for the time before this.
 
-**The legal date.** `updated.ai: 2026-11-30` in the front matter of `site/content/terms.md` and
-`site/content/privacy.md` is provisional: it is the day you approved drafts 8 and 9, and 12 to 15. Your words of
-2026-11-30: "Use the actual deploy day as the date." So the first part of step 2, (a), sets `updated.ai` on both pages
+**The legal date.** `updated.ai: 2026-12-01` in the front matter of `site/content/terms.md` and
+`site/content/privacy.md` is provisional: it is the day you approved drafts 16, 17, 17b, 18 and 19, the last change to
+the AI text (drafts 8 and 9, and 12 to 15, were approved on 2026-11-30). Your words of 2026-11-30: "Use the actual
+deploy day as the date.", and of 2026-12-01: "set the AI pages' legal date to the deploy-3 day". So the first part of step 2, (a), sets `updated.ai` on both pages
 to the deploy day (UTC) and updates the pins that name the date, and its suites, (b), run on that commit:
 `tests/node/legal-pages.test.ts` (the `updated.ai` lines of the front matter, and "Last updated" of the terms and the
 privacy policy in production, on staging and in production's Paddle build), `tests/node/ai-site.test.ts` (`updated.ai`),
 `tests/node/whop-site.test.ts` and `tests/node/charts-site.test.ts` (the privacy policy's "Last updated" in production).
-`npm test` names the ones of the day. If deploy 3 goes out on 2026-11-30, nothing changes. Step 9 checks the date the
+`npm test` names the ones of the day. If deploy 3 goes out on 2026-12-01, nothing changes. Step 9 checks the date the
 pages show. No email to account holders goes out (step 1 (c)).
 
 In this order, each step after the one before has passed:
@@ -1037,14 +1039,22 @@ In this order, each step after the one before has passed:
    database copy and the refused QR links are deleted after 90 days too; nothing in the code deletes mail, so the
    mailbox copy is deleted by section 7's weekly step for the abuse reports, which holds from step 5 on), draft 15
    (a refused QR link keeps the signed-in account's ID, removed when the account is deleted) and draft 12 (the cookies
-   section's Turnstile sentence). They are pinned in `tests/node/legal-pages.test.ts`. Why first: (a) and (b) are your
+   section's Turnstile sentence). Drafts 16, 17, 17b, 18 and 19: **approved on 2026-12-01** ("Drafts 16, 17, 17b, 18
+   and 19: all approved as worded in your re-checked version"), as worded in the recheck of 2026-12-01 at `bd248a0`,
+   and in the pages word for word: in `site/content/privacy.md`, draft 16 (a refused QR link keeps the account ID if it
+   came from a full-size QR code request, signed in or with an API key; a refused free preview keeps none) and draft 18
+   (section 5: a full-size AI image whose charge could not be completed is not shown or served until it is paid for);
+   in `site/content/terms.md`, draft 19 (an image whose count could not be completed when it was made), draft 17 (a
+   request whose answer does not reach you continues on our side and counts if it finishes) and draft 17b (a request
+   that answers with an error from our side after its image was counted). They are pinned in
+   `tests/node/legal-pages.test.ts`. Why first: (a) and (b) are your
    conditions for deploy 3, the migration of step 5 is allowed once, at deploy 3 only, and (c) and (d) decide what goes
    out with it.
    `DEPLOY3_OWNER_CONFIRMED` (step 6) stands for (a) and (b) only.
 2. **The legal date, then the suites** (engineer). (a) Your words: "Use the actual deploy day as the date." The deploy
    day is the UTC day steps 2 to 7 run on, so start early in it. Set `updated.ai` in the front matter of
    `site/content/terms.md` and `site/content/privacy.md` to that day, update the pins "The legal date" lists, and
-   commit; on 2026-11-30 there is nothing to change. (b) Then, on that commit, which is the commit to deploy:
+   commit; on 2026-12-01 there is nothing to change. (b) Then, on that commit, which is the commit to deploy:
 
    ```sh
    npm run typecheck
@@ -1148,7 +1158,7 @@ In this order, each step after the one before has passed:
    - Legal: `/terms` has section 4b with draft 9 ("we do not promise that it can be protected by copyright") once;
      `/privacy` has draft 8 ("a batch and its items ... are kept until your account is deleted" and "kept for 400 days
      from that count"); both say "Last updated: " with the day step 2 (a) set, exactly, which step 2 keeps the day
-     step 7 ran (UTC): 30 November 2026 if (a) changed nothing. Another date: the deployed commit is not the one of
+     step 7 ran (UTC): 1 December 2026 if (a) changed nothing. Another date: the deployed commit is not the one of
      step 2 (b), so stop and tell Ahmad. If step 7 ended after 00:00 UTC (the one case step 2 leaves), the day (a) set
      is the day before the deploy day: the deploy stays, as its text is the approved one; tell Ahmad, who decides
      whether a later deploy moves the date.
