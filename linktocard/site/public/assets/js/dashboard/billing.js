@@ -139,7 +139,7 @@ function usageBlock(ctx) {
         ? alertBox('warn', `You have used ${view.percent}% of this period's images. When they run out, new cards answer with an error until ${reset}.${moreImagesHint(actions)}`)
         : null,
     usage.watermark
-      ? h('p', { class: 'hint' }, `Cards made on the Free plan carry a small Link To Card mark in the corner. Paid plans remove it.${topUpInPlay ? ' A top-up adds images only: the mark stays.' : ''}`)
+      ? h('p', { class: 'hint' }, `Cards made on the Free plan carry a small Link To Card mark in the corner. Paid plans remove it.${topUpInPlay ? ' A top-up adds images: the mark stays.' : ''}`)
       : null,
   );
 }

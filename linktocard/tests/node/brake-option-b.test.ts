@@ -1,0 +1,138 @@
+// Option B of the free brake (owner's decision of 2026-12-01, its own deploy right after deploy 3): a Free account that
+// holds top-up images is not paused by the free brake. The approved wording (the terms' Top-up line, topup.keepsPlan and
+// topup.keepsPlanShort) is pinned in tests/node/topup-site.test.ts and tests/node/legal-pages.test.ts for the production
+// and staging builds and a build without PDFs; this file pins the texts approved "to match": the brake's 429 message,
+// /docs/pdf, openapi.yaml and the dashboard's Bulk preview, in the builds that publish them, and that no page of a
+// deployed build still says what option B made untrue. The behaviour itself: tests/pdf-brake-topup.test.ts.
+// Builds are rendered in memory, so site/dist is left alone.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { renderSite, type RenderedSite } from '../../scripts/build-site';
+import { PLANS } from '../../src/billing/plans';
+import { PRODUCTION_BUILD_ENV } from './helpers/production-switches';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const NOW = new Date('2026-12-01T12:00:00Z');
+const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
+const pkg = JSON.parse(read('package.json')) as { scripts: Record<string, string> };
+
+/** The variables a deploy script sets in front of `npm run build:site` (as tests/node/production-site.test.ts reads them). */
+function buildEnv(script: string): Record<string, string> {
+  const step = (pkg.scripts[script] ?? '').split('&&').map((part) => part.trim()).find((part) => part.endsWith('npm run build:site'));
+  if (!step) throw new Error(`${script} does not run npm run build:site`);
+  const env: Record<string, string> = {};
+  for (const assignment of step.slice(0, -'npm run build:site'.length).trim().split(/\s+/).filter(Boolean)) {
+    const match = /^([A-Z_]+)=(.*)$/.exec(assignment);
+    if (!match) throw new Error(`${script}: "${assignment}" is not NAME=value`);
+    env[match[1]!] = match[2]!;
+  }
+  return env;
+}
+
+const ENTITIES: Record<string, string> = { ldquo: '“', rdquo: '”', lsquo: '‘', rsquo: '’', ndash: '–', mdash: '—', hellip: '…', nbsp: ' ' };
+const visible = (html: string): string =>
+  html
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(ldquo|rdquo|lsquo|rsquo|ndash|mdash|hellip|nbsp);/g, (_match, name: string) => ENTITIES[name] ?? '')
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&')
+    .replace(/\s+/g, ' ');
+const page = (site: RenderedSite, outPath: string): string => {
+  const found = site.pages.find((candidate) => candidate.outPath === outPath);
+  if (!found) throw new Error(`no page ${outPath}`);
+  return found.html;
+};
+
+const FREE = PLANS.free.name;
+const STARTER = PLANS.starter.name;
+const PRO = PLANS.pro.name;
+/** /docs/pdf, "Limits", in a build with bulk documents (both deployed builds). */
+const BRAKE_DOCS_BATCH =
+  `When the free tools and the PDFs made on the ${FREE} plan by accounts that hold no top-up images have together used their daily allowance of browser time in the last 24 hours, ` +
+  `new PDFs in the free tools (the dashboard's Bulk preview included: the free PDF tool makes it, on every plan) and on the ${FREE} plan answer 429 rate_limited, with a Retry-After of an hour. ` +
+  'It lifts by itself as that use ages out of the last 24 hours, so it can last up to 24 hours after the use stopped. Only that browser time counts toward this brake. ' +
+  `While a ${FREE} account holds top-up images, its PDFs through the API, signed links and bulk documents are not paused, and neither are those of ${STARTER} and ${PRO}. Stored PDFs keep working.`;
+/** The same in a build with PDFs and without bulk documents. */
+const BRAKE_DOCS_NO_BATCH =
+  `When the free tools and the PDFs made on the ${FREE} plan by accounts that hold no top-up images have together used their daily allowance of browser time in the last 24 hours, ` +
+  `new PDFs in the free tools and on the ${FREE} plan answer 429 rate_limited, with a Retry-After of an hour. ` +
+  'It lifts by itself as that use ages out of the last 24 hours, so it can last up to 24 hours after the use stopped. Only that browser time counts toward this brake. ' +
+  `While a ${FREE} account holds top-up images, its PDFs through the API and signed links are not paused, and neither are those of ${STARTER} and ${PRO}. Stored PDFs keep working.`;
+const BULK_PREVIEW_HINT =
+  "The preview is made by the free PDF tool, so it carries that tool's mark. It is not stored and not counted. The free tool makes a few PDFs per hour and per day from one network. " +
+  'While the free PDF tools are paused because of their daily browser time, the preview is paused too, on every plan, and its browser time counts toward that pause.';
+/** What option B made untrue, in any page of a deployed build. */
+const UNTRUE = [
+  'never engage it',
+  'Starter and Pro are not affected',
+  `${STARTER} and ${PRO} are not affected`,
+  'A top-up adds images only',
+  'A top-up adds images and nothing else',
+  'top-up holders on Free included',
+];
+
+let production: RenderedSite;
+let staging: RenderedSite;
+beforeAll(() => {
+  production = renderSite({ env: buildEnv('deploy:production'), now: NOW });
+  staging = renderSite({ env: buildEnv('deploy:staging'), now: NOW });
+});
+
+describe('option B: the texts that match the approved wording', () => {
+  it('the deployed builds are the ones pinned here, and both publish PDFs and bulk documents', () => {
+    expect(buildEnv('deploy:production')).toEqual({ ...PRODUCTION_BUILD_ENV });
+    for (const site of [production, staging]) expect([site.features.pdf, site.features.batch]).toEqual([true, true]);
+  });
+
+  it('/docs/pdf says who the brake pauses and who it does not, the Bulk preview included', () => {
+    for (const site of [production, staging]) {
+      const text = visible(page(site, 'docs/pdf.html'));
+      expect(text.split(BRAKE_DOCS_BATCH)).toHaveLength(2);
+      expect(text).toContain(`429 when the site's daily cap on failed renders is reached (or that of all your sites together) or, for a ${FREE} account that holds no top-up images, the brake is on`);
+      expect(text).toContain(`the brake on the free tools and on ${FREE} accounts that hold no top-up images is on (Retry-After of an hour, see Limits)`);
+    }
+    const pdfOnly = renderSite({ env: { SITE_PDF: 'on' }, now: NOW });
+    expect(pdfOnly.features.batch).toBe(false);
+    const text = visible(page(pdfOnly, 'docs/pdf.html'));
+    expect(text.split(BRAKE_DOCS_NO_BATCH)).toHaveLength(2);
+    expect(text).not.toContain('Bulk');
+  });
+
+  it('openapi.yaml says the same of the 429 and of HEAD', () => {
+    for (const site of [production, staging]) {
+      const yaml = site.openapi.replace(/\s+/g, ' ');
+      expect(yaml).toContain('the brake on the free tools and on Free accounts that hold no top-up images, while they used their daily allowance of browser time in the last 24 hours (Retry-After 3600; it lifts as that use ages out of the 24-hour window)');
+      expect(yaml).toContain("429 when the site's daily cap on failed renders is reached or, for a Free account that holds no top-up images, the free brake is on, and the status of a remembered failure (for example 422).");
+      expect(yaml).not.toContain('for a Free account, the free brake is on');
+    }
+  });
+
+  it("the dashboard's Bulk preview says that it is paused with the free tools on every plan", () => {
+    const bulk = read('site/public/assets/js/dashboard/bulk.js').replace(/\\'/g, "'");
+    expect(bulk).toContain(BULK_PREVIEW_HINT);
+    // The preview really is the free tool's endpoint, on every plan (what makes the sentence true).
+    expect(read('site/public/assets/js/dashboard/bulk.js')).toContain("const PREVIEW_PATH = '/api/tools/pdf';");
+    expect(read('src/routes/tools-pdf.ts')).toContain('await assertFreeBrowserCapacity(c.env, now);');
+  });
+
+  it('the brake message is the one the Worker answers with, and the dashboard and the quota emails no longer say "images only"', () => {
+    const guard = read('src/pdf/guard.ts');
+    expect(guard).toContain("\"PDF rendering is paused in the free tools, the dashboard's Bulk preview included, and on the Free plan for accounts that hold no top-up images: \" +");
+    expect(guard).toContain("'Other PDFs (Starter, Pro, and Free accounts that hold top-up images) are not paused, and stored PDFs keep working.';");
+    expect(guard).not.toContain('Starter and Pro are not affected');
+    expect(read('site/public/assets/js/dashboard/billing.js')).toContain("' A top-up adds images: the mark stays.'");
+    expect(read('src/lib/email.ts')).toContain('A top-up adds images. You stay on the ${plan.name} plan');
+    expect(read('src/pdf/service.ts')).toContain("if (plan === 'free' && !capacity.holdsTopup) await assertFreeBrowserCapacity(env, now);");
+  });
+
+  it('no page of a deployed build keeps what option B made untrue', () => {
+    for (const [name, site] of [['production', production], ['staging', staging]] as const) {
+      for (const built of site.pages) {
+        const text = visible(built.html);
+        for (const phrase of UNTRUE) expect(text.includes(phrase), `${name} ${built.outPath}: "${phrase}"`).toBe(false);
+      }
+      for (const phrase of UNTRUE) expect(site.openapi.includes(phrase), `${name} openapi: "${phrase}"`).toBe(false);
+    }
+  });
+});

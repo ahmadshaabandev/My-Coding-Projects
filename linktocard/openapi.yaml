@@ -560,8 +560,8 @@ paths:
 
         HEAD never renders and never counts. It answers what the GET would answer before
         rendering: 402 when not enough images are left, 429 when the site's daily cap on failed
-        renders is reached or, for a Free account, the free brake is on, and the status of a
-        remembered failure (for example 422).
+        renders is reached or, for a Free account that holds no top-up images, the free brake is
+        on, and the status of a remembered failure (for example 422).
       security: []
       parameters:
         - name: site_id
@@ -4362,8 +4362,8 @@ components:
         sites, period_seconds, retry_after_seconds }; sites: 40 for the signed links of all of an
         account's sites together); renders still running that hold the last places
         under such a cap (Retry-After of a few seconds, details { limit, scope, running,
-        retry_after_seconds }); the brake on the Free plan and
-        the free tools while they used their daily allowance of browser time in the last 24 hours
+        retry_after_seconds }); the brake on the free tools and on Free accounts that hold no
+        top-up images, while they used their daily allowance of browser time in the last 24 hours
         (Retry-After 3600; it lifts as that use ages out of the 24-hour window); an identical
         request still making this PDF after 90 seconds (Retry-After until its place can be
         taken over); or the renderer busy for a moment.

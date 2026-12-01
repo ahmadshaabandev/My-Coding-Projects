@@ -54,6 +54,11 @@
 //     draft 17b ("…also counts") and the privacy policy's playground line ("Previews from the playground of the share
 //     card builder", no feature's text, since the playground moved off the home page), so the privacy policy's own
 //     `updated` is 2026-12-01 too (provisional in the same way) and every build dates it 1 December 2026.
+//   - Option B of the free brake (owner's decision of 2026-12-01, its own deploy right after deploy 3): approved change 1
+//     of the terms' Top-up line ("A top-up adds images; ..." in every build, and with PDFs the sentence "While you hold
+//     top-up images, PDFs you make on the Free plan are not paused by the daily limit on free PDF rendering."), dated
+//     `updated` and `updated.pdf` 2026-12-01 (provisional: the day option B goes out, GO-LIVE.md section 13), so every
+//     build dates the terms 1 December 2026.
 // The 89270a7 texts are pinned by their git blob ids, so the test needs no git history; where
 // history is there, it also compares the text itself, for a readable diff.
 import { spawnSync } from 'node:child_process';
@@ -174,6 +179,26 @@ const TOPUP_WITHOUT_SUBSCRIPTION: ReadonlyArray<{ now: string; before: string }>
     before:
       '- **Top-up (optional):** [[topup.price]] for [[topup.images]] extra images, available on paid plans. A top-up is only ever bought by you, by hand. It is never billed automatically. Top-up images are used after your monthly allowance runs out and stay valid for [[topup.validDays]] days from purchase.',
   },
+];
+
+/**
+ * Option B of the free brake (the owner's approved change 1 of 2026-12-01, terms line 183): the Top-up line of section
+ * 6 as every build prints it (`noPdf`: "images;" in place of "images only:", no PDF sentence) and as a build with PDFs
+ * prints it (`pdf`: the approved sentence on PDFs in a feature:pdf block at its end), and the line of 2026-11-28 it
+ * replaced (`before`). Dated `updated` and `updated.pdf` 2026-12-01 (provisional: the day option B goes out, UTC,
+ * GO-LIVE.md section 13).
+ */
+const OPTION_B_TOPUP = {
+  noPdf:
+    '- **Top-up (optional):** [[topup.price]] for [[topup.images]] extra images, available on [[topup.plans]]. A top-up is only ever bought by you, by hand. It is never billed automatically. Top-up images are used after your monthly allowance runs out and stay valid for [[topup.validDays]] days from purchase. A top-up adds images; it does not change your plan, and Free-plan images keep their mark.',
+  pdfSentence: ' While you hold top-up images, PDFs you make on the Free plan are not paused by the daily limit on free PDF rendering.',
+  before: TOPUP_WITHOUT_SUBSCRIPTION[1]!.now,
+} as const;
+/** The source line with its feature:pdf block, as site/content/terms.md has it. */
+const OPTION_B_TOPUP_SOURCE = `${OPTION_B_TOPUP.noPdf}<!-- feature:pdf -->${OPTION_B_TOPUP.pdfSentence}<!-- /feature:pdf -->`;
+/** In a build with PDFs, the line with the PDF sentence, put back to the line every build prints. */
+const OPTION_B_TERMS_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }> = [
+  { now: [`${OPTION_B_TOPUP.noPdf}${OPTION_B_TOPUP.pdfSentence}`], before: [OPTION_B_TOPUP.noPdf] },
 ];
 
 /**
@@ -380,14 +405,19 @@ describe('the Terms of Service', () => {
     // (production prints it with deploy 3, whose drafts 16 to 19 moved the date to 2026-12-01), and `updated.whop` the
     // Whop wording of sections 6, 7, 8 and 10, which production prints since go-live. `updated.pdf`, `updated.batch`,
     // `updated.toolkit` and `updated.email` date deploy 2's text (next test).
+    // Option B (2026-12-01) changed the Top-up line once more, in every build (OPTION_B_TOPUP): undone first, below.
     const source = deploy1PaddleSource('terms');
-    expect(featureDates(source)).toEqual(['updated.pdf: 2026-11-30', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-01', 'updated.whop: 2026-11-29']);
-    expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-11-30$[\s\S]*?^---$/m);
+    expect(featureDates(source)).toEqual(['updated.pdf: 2026-12-01', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-01', 'updated.whop: 2026-11-29']);
+    expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-12-01$[\s\S]*?^---$/m);
     // Deploy 1 (2026-11-30) publishes the two cards-from-links blocks and the two chart blocks; deploy 1's build has no
     // other feature text here.
     expect([siteFeatures(deploy1PaddleEnv()).linkcards, siteFeatures(deploy1PaddleEnv()).charts]).toEqual([true, true]);
     for (const feature of DEPLOY_2_SITE_FEATURES) expect(siteFeatures(deploy1PaddleEnv())[feature], feature).toBe(false);
-    const lines = withoutBlocks(source.replace(/^updated: \d{4}-\d{2}-\d{2}\n/m, '').replace(/^updated\.[a-z-]+: .*\n/gm, '').split('\n'), [...LINKCARDS_TERMS, ...CHARTS_TERMS], 'terms');
+    const lines = withSwapsUndone(
+      withoutBlocks(source.replace(/^updated: \d{4}-\d{2}-\d{2}\n/m, '').replace(/^updated\.[a-z-]+: .*\n/gm, '').split('\n'), [...LINKCARDS_TERMS, ...CHARTS_TERMS], 'terms'),
+      [{ now: [OPTION_B_TOPUP.noPdf], before: [OPTION_B_TOPUP.before] }],
+      'terms',
+    );
     for (const line of [...TOPUP_WITHOUT_SUBSCRIPTION, FOUR_SIZES]) {
       const index = lines.indexOf(line.now);
       expect(index, `in the production terms: ${line.now.slice(0, 24)}`).toBeGreaterThan(0);
@@ -413,7 +443,8 @@ describe('the Terms of Service', () => {
     for (const feature of DEPLOY_2_SITE_FEATURES) expect(siteFeatures(deploy2PaddleEnv())[feature], feature).toBe(true);
     expect(siteFeatures(deploy2PaddleEnv()).ai).toBe(false);
     const lines = deploy2PaddleSource('terms').split('\n');
-    const before = withoutBlocks(withSwapsUndone(lines, PDF_TERMS_SWAPS, 'terms'), [...PDF_TERMS, ...BATCH_TERMS, ...TOOLKIT_TERMS, ...EMAIL_TERMS], 'terms');
+    // Option B's sentence on PDFs (2026-12-01) is feature:pdf text too.
+    const before = withoutBlocks(withSwapsUndone(lines, [...PDF_TERMS_SWAPS, ...OPTION_B_TERMS_SWAPS], 'terms'), [...PDF_TERMS, ...BATCH_TERMS, ...TOOLKIT_TERMS, ...EMAIL_TERMS], 'terms');
     expect(before.join('\n')).toBe(deploy1PaddleSource('terms'));
     // Draft 10: the free PDF tools' daily cap, next to the hourly one.
     const source = deploy2PaddleSource('terms');
@@ -422,6 +453,27 @@ describe('the Terms of Service', () => {
     expect(text(mainOf(html(production, 'terms.html')))).toContain(`make at most ${PDF.toolPdfsPerHour} PDFs per hour and ${PDF.toolPdfsPerDay} per day from one network`);
     // The Whop build adds only the whop feature's text to it, as before.
     expect(productionSource('terms')).not.toBe(paddleProductionSource('terms'));
+  });
+
+  it('carry option B (approved 2026-12-01, change 1): the Top-up line in every build, and its sentence on PDFs, word for word, in every build with PDFs', () => {
+    const source = read('site/content/terms.md');
+    expect(source.split(OPTION_B_TOPUP_SOURCE)).toHaveLength(2);
+    expect(source).not.toContain('A top-up adds images only');
+    const approved = 'A top-up adds images; it does not change your plan, and Free-plan images keep their mark. While you hold top-up images, PDFs you make on the Free plan are not paused by the daily limit on free PDF rendering.';
+    // Every deployed build (deploy:staging and deploy:production) publishes PDFs, and prints the approved text.
+    for (const site of [production, staging]) {
+      expect(site.features.pdf).toBe(true);
+      expect(text(mainOf(html(site, 'terms.html'))).split(approved)).toHaveLength(2);
+    }
+    // A build without PDFs says nothing about PDFs here, and no longer that a top-up adds images "only".
+    for (const env of [{}, deploy1PaddleEnv(), { ...DEPLOY_1_BUILD_ENV }]) {
+      const site = renderSite({ env, now: NOW });
+      expect(site.features.pdf, JSON.stringify(env)).toBe(false);
+      const terms = text(mainOf(html(site, 'terms.html')));
+      expect(terms, JSON.stringify(env)).toContain('A top-up adds images; it does not change your plan, and Free-plan images keep their mark. ');
+      expect(terms, JSON.stringify(env)).not.toContain('While you hold top-up images');
+      expect(terms, JSON.stringify(env)).not.toContain('A top-up adds images only');
+    }
   });
 
   it('are, in production since deploy 3 outside the whop feature\'s blocks, that text plus exactly the AI text (section 4b and its lines), with the approved draft 9', () => {
@@ -539,7 +591,7 @@ describe('Cloudflare Web Analytics (owner decision of 2026-11-27)', () => {
 });
 
 describe('"Last updated"', () => {
-  it('is 1 December 2026 on the terms and the privacy policy (the AI text) and 29 November 2026 on the refund policy in production and on staging; a build without "whop" keeps 30 (terms; 1 December with the AI text) and 25 November, and the privacy policy is 1 December 2026 in every build (the playground line)', () => {
+  it('is 1 December 2026 on the terms and the privacy policy (the AI text) and 29 November 2026 on the refund policy in production and on staging; a build without "whop" keeps 25 November on the refund policy, and the terms (option B) and the privacy policy (the playground line) are 1 December 2026 in every build', () => {
     // The Whop wording (feature "whop", in production since go-live, GO-LIVE-WHOP.md step 4) is dated with `updated.whop`:
     // 29 November 2026 on the terms and the refund policy, 30 November 2026 on the privacy policy, whose Whop text gained
     // the sentence about the Whop alert then. legalUpdated is unchanged (2026-11-25), so a build without "whop" (the
@@ -550,7 +602,10 @@ describe('"Last updated"', () => {
     // a build that prints it (production and staging since deploy 3) dates the terms and the privacy policy 1 December.
     // The privacy policy's playground line (approved on 2026-12-01, outside every feature block) dates it 1 December 2026
     // in every build (`updated`; provisional like `updated.ai`: GO-LIVE.md section 12 sets the deploy day on both).
-    const whopDates: Record<string, string> = { 'terms.html': '30 November 2026', 'privacy.html': '1 December 2026', 'refund.html': '29 November 2026' };
+    // Option B (2026-12-01, change 1 of the terms) is text every build prints (`updated`) and feature:pdf text
+    // (`updated.pdf`), both 2026-12-01 (provisional: the day option B goes out, GO-LIVE.md section 13), so every build
+    // dates the terms 1 December 2026.
+    const whopDates: Record<string, string> = { 'terms.html': '1 December 2026', 'privacy.html': '1 December 2026', 'refund.html': '29 November 2026' };
     const aiDates: Record<string, string> = { ...whopDates, 'terms.html': '1 December 2026', 'privacy.html': '1 December 2026' };
     for (const site of [production, staging]) {
       expect(site.features.whop).toBe(true);
@@ -564,11 +619,11 @@ describe('"Last updated"', () => {
     // so every build shows it there; before, a build without either feature (the default build) showed 27 November.
     const privacyWithoutWhop: Array<[RenderedSite, string, string]> = [
       [renderSite({ env: paddleProductionEnv(), now: NOW }), '1 December 2026', '1 December 2026'],
-      [renderSite({ env: deploy2PaddleEnv(), now: NOW }), '30 November 2026', '1 December 2026'],
+      [renderSite({ env: deploy2PaddleEnv(), now: NOW }), '1 December 2026', '1 December 2026'],
       [renderSite({ env: { SITE_FEATURES: 'ai' }, now: NOW }), '1 December 2026', '1 December 2026'],
-      [renderSite({ env: deploy1PaddleEnv(), now: NOW }), '30 November 2026', '1 December 2026'],
-      [renderSite({ env: { SITE_FEATURES: 'pdf,batch,toolkit,email' }, now: NOW }), '30 November 2026', '1 December 2026'],
-      [renderSite({ env: {}, now: NOW }), '30 November 2026', '1 December 2026'],
+      [renderSite({ env: deploy1PaddleEnv(), now: NOW }), '1 December 2026', '1 December 2026'],
+      [renderSite({ env: { SITE_FEATURES: 'pdf,batch,toolkit,email' }, now: NOW }), '1 December 2026', '1 December 2026'],
+      [renderSite({ env: {}, now: NOW }), '1 December 2026', '1 December 2026'],
     ];
     for (const [site, termsDate, privacyDate] of privacyWithoutWhop) {
       expect(site.features.whop).toBe(false);
@@ -586,7 +641,7 @@ describe('"Last updated"', () => {
     // Whop wording dates all three where it is printed. The top-up decision of 2026-11-28 changed the terms
     // only: the privacy policy and the refund policy say nothing that it made untrue.
     expect(siteConfig.legalUpdated).toBe('2026-11-25');
-    expect(read('site/content/terms.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-11-30$[\s\S]*?^---$/m);
+    expect(read('site/content/terms.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-12-01$[\s\S]*?^---$/m);
     expect(read('site/content/privacy.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-12-01$[\s\S]*?^---$/m);
     expect(read('site/content/refund.md').split(/^---$/m)[1]).not.toMatch(/^updated:/m);
     // The feature dates: the chart maker's line of the privacy policy (feature "charts", in production since
@@ -598,7 +653,7 @@ describe('"Last updated"', () => {
     // later day (UTC), GO-LIVE.md section 12 sets `updated.ai` to that day on both pages, and the privacy policy's own
     // `updated` (the playground line, approved on 2026-12-01) with it, and these pins move with them.
     const featureDatesOf: Record<string, string[]> = {
-      terms: ['updated.pdf: 2026-11-30', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-01', 'updated.whop: 2026-11-29'],
+      terms: ['updated.pdf: 2026-12-01', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-01', 'updated.whop: 2026-11-29'],
       privacy: [
         'updated.charts: 2026-11-30',
         'updated.linkcards: 2026-11-30',
@@ -618,11 +673,11 @@ describe('"Last updated"', () => {
     for (const page of ['terms', 'privacy', 'refund']) expect(featureDates(read(`site/content/${page}.md`)), page).toEqual(featureDatesOf[page]);
   });
 
-  it('of the terms is 30 November 2026 in every build without "whop" and without "ai": the four card sizes (and the two top-up lines) are in all of them; with "ai", 1 December 2026', () => {
+  it('of the terms is 1 December 2026 in every build: option B\'s Top-up line (2026-12-01) is in all of them, as are the four card sizes (2026-11-30); the AI text is dated 1 December 2026 too', () => {
     const terms = (env: Record<string, string>): string[] => lastUpdated(html(renderSite({ env, now: NOW }), 'terms.html'));
     const envs: Record<string, string>[] = [{}, { SITE_PDF: 'on' }, { SITE_FEATURES: 'linkcards', SITE_PDF: 'off' }, { SITE_FEATURES: 'pdf,batch,toolkit,email' }, deploy2PaddleEnv()];
     for (const env of envs) {
-      expect(terms(env), JSON.stringify(env)).toEqual(['30 November 2026']);
+      expect(terms(env), JSON.stringify(env)).toEqual(['1 December 2026']);
     }
     // Production's Paddle build prints deploy 3's AI text, dated `updated.ai` (2026-12-01, drafts 16 to 19).
     expect(siteFeatures(paddleProductionEnv()).ai).toBe(true);

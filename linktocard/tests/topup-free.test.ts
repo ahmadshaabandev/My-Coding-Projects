@@ -109,7 +109,7 @@ function mockResend(): Array<{ to: string; subject: string; text: string }> {
 
 const card = (title: string): Record<string, unknown> => ({ html: TINY_HTML, css: TINY_CSS, data: { title, n: '1' } });
 const TOP_UP_OFFER = `You can buy a top-up of ${formatCount(TOPUP.images)} images for ${formatUsd(TOPUP.priceUsd)} (plus tax where it applies) in the dashboard.`;
-const STAYS_FREE = 'A top-up adds images only. You stay on the Free plan, so what you make still carries the small Link To Card mark.';
+const STAYS_FREE = 'A top-up adds images. You stay on the Free plan, so what you make still carries the small Link To Card mark.';
 
 describe('the top-up without a subscription (owner decision of 2026-11-28)', () => {
   it('plans.ts lets every plan buy the top-up and leaves the Free plan as it was', () => {

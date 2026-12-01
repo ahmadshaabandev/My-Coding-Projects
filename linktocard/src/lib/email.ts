@@ -175,7 +175,7 @@ function topUpOffer(plan: Plan): string {
     `You can buy a top-up of ${formatCount(TOPUP.images)} images for ${formatUsd(TOPUP.priceUsd)} (plus tax where it applies) in the dashboard. ` +
     'A top-up is a one-time purchase that you make yourself. We never charge for extra usage automatically.';
   if (!plan.watermark) return offer;
-  return `${offer} A top-up adds images only. You stay on the ${plan.name} plan, so what you make still carries the small ${PRODUCT} mark.`;
+  return `${offer} A top-up adds images. You stay on the ${plan.name} plan, so what you make still carries the small ${PRODUCT} mark.`;
 }
 
 function images(count: number): string {

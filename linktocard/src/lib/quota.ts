@@ -147,7 +147,13 @@ const MAX_RECENT_RENDERS = 100;
 
 /* SQL. Shared convention: ?1 = user id, ?2 = now (epoch ms). */
 
-const USABLE_TOPUP = 'user_id = ?1 AND refunded_at IS NULL AND remaining > 0 AND expires_at > ?2';
+/**
+ * A top-up the account can use now: not refunded or revoked (refunded_at), not used up, not expired. `userId` and
+ * `now` are SQL expressions; here ?1 and ?2. The free brake (src/pdf/guard.ts) applies the same rule to the account
+ * of each browser_usage row, so "holds top-up images" means the same thing in both places.
+ */
+export const usableTopupWhere = (userId: string, now: string): string => `user_id = ${userId} AND refunded_at IS NULL AND remaining > 0 AND expires_at > ${now}`;
+const USABLE_TOPUP = usableTopupWhere('?1', '?2');
 const NEXT_TOPUP = `SELECT id FROM topups WHERE ${USABLE_TOPUP} ORDER BY expires_at, created_at, id LIMIT 1`;
 
 const COUNTERS_SQL = `SELECT
@@ -521,11 +527,13 @@ export async function hasQuota(db: D1Database, user: QuotaUser, now: number): Pr
  * What a PDF can be charged against right now: the usage summary and the largest block that
  * fits in one place (the allowance left, or the fullest usable top-up). A PDF counts as at
  * least PDF.baseUnits images, so it is not rendered when the largest block is smaller.
+ * `holdsTopup`: the account holds at least one usable top-up image (USABLE_TOPUP, remaining >= 1),
+ * which exempts a Free account from the free brake (src/pdf/service.ts preRenderChecks).
  */
-export async function pdfCapacity(db: D1Database, user: QuotaUser, now: number): Promise<{ usage: UsageSummary; largestBlock: number }> {
+export async function pdfCapacity(db: D1Database, user: QuotaUser, now: number): Promise<{ usage: UsageSummary; largestBlock: number; holdsTopup: boolean }> {
   const usage = await getUsage(db, user, now);
   const largestTopup = (await first<{ largest: number }>(db, LARGEST_TOPUP_SQL, user.id, now))?.largest ?? 0;
-  return { usage, largestBlock: Math.max(usage.remaining, largestTopup) };
+  return { usage, largestBlock: Math.max(usage.remaining, largestTopup), holdsTopup: largestTopup >= 1 };
 }
 
 /**

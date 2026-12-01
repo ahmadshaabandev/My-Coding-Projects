@@ -57,11 +57,17 @@ const images = formatCount(TOPUP.images);
 const NOTE = 'Top-ups are not on sale yet.';
 /** What the tokens must say for the plans as they are: every plan can buy one, and Free keeps its watermark. */
 const EVERY_PLAN = `every plan, ${PLANS.free.name} included`;
-const KEEPS_PLAN = `A top-up adds images and nothing else: it is not a subscription and it does not change your plan. On ${PLANS.free.name}, what you make with top-up images still carries the watermark, and the plan's cache time, fonts and other limits stay the same.`;
+/**
+ * The owner's approved wording of 2026-12-01 (option B), character for character, where the build publishes PDFs; a
+ * build without PDFs prints it without the PDF exception and without claiming that a top-up changes nothing else.
+ */
+const KEEPS_PLAN_PDF = `A top-up adds images: it is not a subscription and it does not change your plan. On ${PLANS.free.name}, what you make with top-up images still carries the watermark, and the plan's cache time, fonts and other limits stay the same, except one: while you hold top-up images, your PDFs are not paused by the daily brake on free PDF rendering.`;
+const KEEPS_PLAN_NO_PDF = `A top-up adds images: it is not a subscription and it does not change your plan. On ${PLANS.free.name}, what you make with top-up images still carries the watermark, and the plan's cache time, fonts and other limits stay the same.`;
+const keepsPlan = (site: RenderedSite): string => (site.features.pdf ? KEEPS_PLAN_PDF : KEEPS_PLAN_NO_PDF);
 /** The top-up line of a plan card: the price, the note that shows only while checkout is closed, and on a marked plan that the mark stays. */
 const cardLine = (plan: { watermark: boolean }): string =>
   `<li>Top-ups: ${price} per ${images} images<span ${CLOSED_NOTE_ATTR} hidden> (coming soon)</span>${plan.watermark ? '; the watermark stays' : ''}</li>`;
-const KEEPS_PLAN_SHORT = `A top-up adds images only: it does not change your plan, and on ${PLANS.free.name} the watermark stays.`;
+const KEEPS_PLAN_SHORT = `A top-up adds images: it does not change your plan, and on ${PLANS.free.name} the watermark stays.`;
 
 let builds: Array<[string, RenderedSite]>;
 beforeAll(() => {
@@ -78,8 +84,13 @@ describe('plans.ts decides who can buy the top-up, and the site says so', () => 
     expect(PLANS.free.watermark).toBe(true);
     const { tokens, partials } = listTokens({ env: {}, now: NOW });
     expect(tokens['topup.plans']).toBe(EVERY_PLAN);
-    expect(tokens['topup.keepsPlan']).toBe(KEEPS_PLAN);
+    expect(tokens['topup.keepsPlan']).toBe(KEEPS_PLAN_NO_PDF);
     expect(tokens['topup.keepsPlanShort']).toBe(KEEPS_PLAN_SHORT);
+    const withPdf = listTokens({ env: { SITE_PDF: 'on' }, now: NOW }).tokens;
+    expect(withPdf['topup.keepsPlan']).toBe(KEEPS_PLAN_PDF);
+    expect(withPdf['topup.keepsPlanShort']).toBe(KEEPS_PLAN_SHORT);
+    // No build says that a top-up adds images "only" or "and nothing else" (option B made both untrue).
+    for (const value of [tokens, withPdf].flatMap((t) => [t['topup.keepsPlan'], t['topup.keepsPlanShort']])) expect(value).not.toMatch(/images only|nothing else/);
     expect(partials).toContain('topup-closed-note');
     expect(TOPUP_CLOSED_NOTE).toBe(`<span ${CLOSED_NOTE_ATTR} hidden>${NOTE}</span>`);
   });
@@ -120,7 +131,7 @@ describe('plans.ts decides who can buy the top-up, and the site says so', () => 
       expect(text(box), name).toContain(
         `For accounts on ${EVERY_PLAN}. Top-up images are used only after the month's allowance is used up and stay valid for ${TOPUP.validDays} days from purchase. A top-up is a one-time payment that you start yourself. It is never bought or billed automatically.`,
       );
-      expect(text(box), name).toContain(KEEPS_PLAN);
+      expect(text(box), name).toContain(keepsPlan(site));
       // A build with "whop" (staging) names no Whop product: their names are not known here.
       expect(box, name).toContain(site.features.whop ? 'One-time payment through Whop.' : `Billed by Paddle as &ldquo;${TOPUP.paddleProductName}&rdquo;.`);
       // The same row for every plan in the limits table.
@@ -154,7 +165,7 @@ describe('plans.ts decides who can buy the top-up, and the site says so', () => 
       }
       const limits = main(site, 'docs/limits.html');
       expect(limits, name).toContain(`On ${EVERY_PLAN}, you can buy a top-up of ${images} images for ${price} in the dashboard. ${NOTE}`);
-      expect(limits, name).toContain(KEEPS_PLAN);
+      expect(limits, name).toContain(keepsPlan(site));
       expect(limits, name).toContain(`They are valid for ${TOPUP.validDays} days from the purchase`);
       // The 402 example is the message of a Free account while top-ups are not on sale; the page says what changes.
       expect(limits, name).toContain('to render new ones now, upgrade at https://linktocard.com/pricing.');
@@ -162,15 +173,18 @@ describe('plans.ts decides who can buy the top-up, and the site says so', () => 
     }
   });
 
-  it('the Terms say that every plan can buy a top-up, that it changes nothing else, and when the Free plan stops', () => {
+  it('the Terms say that every plan can buy a top-up, that it does not change the plan, and when the Free plan stops', () => {
     for (const [name, site] of builds) {
       const terms = main(site, 'terms.html');
       expect(terms, name).toContain(
         `Free: ${formatCount(PLANS.free.monthlyImages)} images per month. Free-plan images carry a small mark in one corner. When the monthly allowance and any top-up you bought are used up, new images are not rendered until the next month: it is a hard stop, and nothing is charged automatically.`,
       );
-      expect(terms, name).toContain(
-        `Top-up (optional): ${price} for ${images} extra images, available on ${EVERY_PLAN}. A top-up is only ever bought by you, by hand. It is never billed automatically. Top-up images are used after your monthly allowance runs out and stay valid for ${TOPUP.validDays} days from purchase. A top-up adds images only: it does not change your plan, and Free-plan images keep their mark.`,
-      );
+      // The owner's approved line of 2026-12-01 (option B); a build without PDFs prints its first sentence only.
+      const topupLine = `Top-up (optional): ${price} for ${images} extra images, available on ${EVERY_PLAN}. A top-up is only ever bought by you, by hand. It is never billed automatically. Top-up images are used after your monthly allowance runs out and stay valid for ${TOPUP.validDays} days from purchase. A top-up adds images; it does not change your plan, and Free-plan images keep their mark.`;
+      const brakeLine = ' While you hold top-up images, PDFs you make on the Free plan are not paused by the daily limit on free PDF rendering.';
+      expect(terms, name).toContain(site.features.pdf ? `${topupLine}${brakeLine}` : `${topupLine} `);
+      if (!site.features.pdf) expect(terms, name).not.toContain(brakeLine.trim());
+      expect(terms, name).not.toContain('A top-up adds images only');
     }
   });
 

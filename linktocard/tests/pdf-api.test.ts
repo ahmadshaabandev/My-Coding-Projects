@@ -665,7 +665,7 @@ describe('rate limits', () => {
       const free = await account('free');
       const braked = await postPdf(free.secret, { template: 'invoice', data: unique(INVOICE_DATA) }, limited(browser, overrides));
       expect(braked.status).toBe(429);
-      expect((await errorOf(braked)).message).toContain('Starter and Pro are not affected');
+      expect((await errorOf(braked)).message).toContain('Other PDFs (Starter, Pro, and Free accounts that hold top-up images) are not paused');
       const tool = await call(
         '/api/tools/pdf',
         { method: 'POST', headers: { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.99' }, body: JSON.stringify({ tool: 'invoice', data: {} }) },

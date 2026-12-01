@@ -40,9 +40,13 @@
  *                      PDF.freeBrakeBudgetMultiple daily budgets of browser time in the last 24
  *                      hours (the alarm's budget, src/pdf/alarm.ts; one budget, 20 minutes by
  *                      default, since the owner's caps of 2026-11-30), Free-plan renders and the
- *                      free tools answer 429; Starter and Pro keep rendering, and their own
- *                      browser time never engages it. Read at most once per BRAKE_CHECK_MS per
- *                      isolate.
+ *                      free tools answer 429. Starter and Pro keep rendering, and so do Free
+ *                      accounts that hold a usable top-up image (option B, approved 2026-12-01;
+ *                      src/pdf/service.ts preRenderChecks); the API, signed and bulk renders of
+ *                      both never engage it (a holder's rows are left out of the sum while it
+ *                      holds one). The free tools, the dashboard's Bulk preview included
+ *                      (POST /api/tools/pdf on every plan), stay braked for everyone, and their
+ *                      time always counts. Read at most once per BRAKE_CHECK_MS per isolate.
  *
  * Browser time is X-Browser-Ms-Used, or the measured wall time of the call when the browser did
  * not report it (in practice always: Browser Run reports 0 for PDF quick actions).
@@ -53,7 +57,7 @@ import { DAY_MS, PDF } from '../config';
 import { first, isMissingColumnError, run } from '../db/client';
 import { randomId } from '../lib/crypto';
 import { ApiError, ERROR_STATUS, type ErrorCode } from '../lib/errors';
-import { PDF_PENDING_STALE_MS, type PdfFailureNote, type PdfFailureRange } from '../lib/quota';
+import { PDF_PENDING_STALE_MS, usableTopupWhere, type PdfFailureNote, type PdfFailureRange } from '../lib/quota';
 import { limitsDisabled } from '../inspect/limits';
 import type { Env } from '../types';
 import { BROWSER_MS_SQL, dailyBudgetMs } from './alarm';
@@ -323,6 +327,13 @@ export async function forgetFailure(db: D1Database, cacheKey: string): Promise<v
 
 let brake: { checkedAt: number; engaged: boolean } | null = null;
 
+/** The brake's 429: who is paused (the free tools on every plan, Free accounts without top-up images) and who is not. */
+export const BRAKE_MESSAGE =
+  "PDF rendering is paused in the free tools, the dashboard's Bulk preview included, and on the Free plan for accounts that hold no top-up images: " +
+  'together they used their daily allowance of browser time in the last 24 hours. ' +
+  'It resumes on its own as that use ages out of the 24-hour window, at the latest 24 hours after it stopped. ' +
+  'Other PDFs (Starter, Pro, and Free accounts that hold top-up images) are not paused, and stored PDFs keep working.';
+
 /** Tests only: forget the isolate's last reading of the brake. */
 export function resetFreeBrake(): void {
   brake = null;
@@ -330,15 +341,26 @@ export function resetFreeBrake(): void {
 
 // Browser time of the free tools and of renders made on the Free plan: by the plan recorded with
 // the render (migration 0007), so a paid account that moves to Free later does not bring its paid
-// renders along; rows from before that column by the account's plan today.
+// renders along; rows from before that column by the account's plan today. A row of an account that
+// holds a usable top-up image now (?2: the same rule as src/lib/quota.ts USABLE_TOPUP, through
+// idx_topups_user) is left out: such an account is not braked, so its time does not brake others.
+// The free tools' rows (source 'tool', no account) always count.
+const NOT_A_TOPUP_HOLDER = `NOT EXISTS (SELECT 1 FROM topups WHERE ${usableTopupWhere('b.user_id', '?2')})`;
 const FREE_BROWSER_MS_SQL = `SELECT ${BROWSER_MS_SQL} AS ms
   FROM browser_usage AS b LEFT JOIN users AS u ON u.id = b.user_id
-  WHERE b.created_at > ?1 AND b.created_at <= ?2 AND (b.source = 'tool' OR b.plan = 'free' OR (b.plan IS NULL AND u.plan = 'free'))`;
+  WHERE b.created_at > ?1 AND b.created_at <= ?2
+    AND (b.source = 'tool' OR ((b.plan = 'free' OR (b.plan IS NULL AND u.plan = 'free')) AND ${NOT_A_TOPUP_HOLDER}))`;
 const FREE_BROWSER_MS_BEFORE_0007_SQL = `SELECT ${BROWSER_MS_SQL} AS ms
   FROM browser_usage AS b LEFT JOIN users AS u ON u.id = b.user_id
-  WHERE b.created_at > ?1 AND b.created_at <= ?2 AND (b.source = 'tool' OR u.plan = 'free')`;
+  WHERE b.created_at > ?1 AND b.created_at <= ?2 AND (b.source = 'tool' OR (u.plan = 'free' AND ${NOT_A_TOPUP_HOLDER}))`;
 
-/** 429 for Free-plan renders and the free tools while their browser time of the last 24 hours is too high. */
+/** Tests only: the brake's sum, as deployed (migration 0007) and as before it; ?1 = now - 24 h, ?2 = now. */
+export const FREE_BRAKE_SQL = { current: FREE_BROWSER_MS_SQL, before0007: FREE_BROWSER_MS_BEFORE_0007_SQL } as const;
+
+/**
+ * 429 for the free tools and Free-plan renders while their browser time of the last 24 hours is too high. Callers:
+ * POST /api/tools/pdf for everyone, and preRenderChecks for a Free account that holds no usable top-up image.
+ */
 export async function assertFreeBrowserCapacity(env: Env, now: number): Promise<void> {
   if (limitsDisabled(env)) return;
   if (brake === null || now - brake.checkedAt >= BRAKE_CHECK_MS || now < brake.checkedAt) {
@@ -352,8 +374,7 @@ export async function assertFreeBrowserCapacity(env: Env, now: number): Promise<
   if (!brake.engaged) return;
   throw new ApiError(
     'rate_limited',
-    'PDF rendering on the Free plan and in the free tools is paused: together they used their daily allowance of browser time in the last 24 hours. ' +
-      'It resumes on its own as that use ages out of the 24-hour window, at the latest 24 hours after it stopped. Starter and Pro are not affected, and stored PDFs keep working.',
+    BRAKE_MESSAGE,
     { headers: { 'retry-after': String(BRAKE_RETRY_SECONDS) }, details: { retry_after_seconds: BRAKE_RETRY_SECONDS } },
   );
 }

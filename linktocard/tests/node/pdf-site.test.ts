@@ -275,7 +275,9 @@ describe('/docs/pdf', () => {
     );
     expect(text).toContain(`so failures caused by the document are capped at ${PDF.maxFailedRendersPerDay.free} per UTC day on every plan: What counts:`);
     expect(text).not.toContain('by the plan of the account that owns the template or link');
-    expect(text).toContain(`${PLANS.starter.name} and ${PLANS.pro.name} are not affected, and stored PDFs keep working.`);
+    // Option B (2026-12-01): no "Starter and Pro are not affected" any more, as their Bulk preview is braked with the free tools.
+    expect(text).toContain(`While a ${PLANS.free.name} account holds top-up images, its PDFs through the API and signed links are not paused, and neither are those of ${PLANS.starter.name} and ${PLANS.pro.name}. Stored PDFs keep working.`);
+    expect(text).not.toContain('are not affected, and stored PDFs keep working');
     // @page is dropped by src/pdf/css.ts, also after <!-- or -->; next to the mark the header and footer are plain text.
     expect(text).toContain('A CSS @page rule is removed, with a warning, wherever it is: also inside @media, and also after <!-- or -->');
     expect(text).not.toContain('@page { size: ... } rule does not change it');
@@ -370,8 +372,9 @@ describe('/docs/pdf', () => {
     expect(text).toContain(`Only one of them renders. The others wait for it, up to ${waitSeconds} seconds, and get its result: the stored PDF with credits_used: 0, cached: true and X-LTC-Cache: hit, or, when it failed because of the document, the same answer.`);
     expect(read('src/pdf/service.ts')).toContain('has not finished; this request waited ${Math.round(waitedMs / 1000)} s for it and charged nothing.');
     expect(text).toContain('"An identical request started making this PDF ... s ago and has not finished; this request waited ... s for it and charged nothing."');
-    // The brake: Free and tool time only, an hour's Retry-After, up to 24 hours.
-    expect(guard).toContain("(b.source = 'tool' OR b.plan = 'free' OR (b.plan IS NULL AND u.plan = 'free'))");
+    // The brake: Free and tool time only, an hour's Retry-After, up to 24 hours; since option B (2026-12-01) without
+    // the Free rows of accounts that hold a usable top-up image (tests/pdf-brake-topup.test.ts).
+    expect(guard).toContain("AND (b.source = 'tool' OR ((b.plan = 'free' OR (b.plan IS NULL AND u.plan = 'free')) AND ${NOT_A_TOPUP_HOLDER}))");
     expect(read('src/db/migrations/0007_browser_usage_plan.sql')).toContain('ALTER TABLE browser_usage ADD COLUMN plan TEXT;');
     expect(guard).toContain('const BRAKE_RETRY_SECONDS = 3600;');
     // One daily budget of browser time since the owner's caps of 2026-11-30 (deploy 2): no longer "far more than usual".
@@ -379,7 +382,8 @@ describe('/docs/pdf', () => {
     expect(guard).toContain('engaged: (row?.ms ?? 0) > PDF.freeBrakeBudgetMultiple * dailyBudgetMs(env)');
     expect(guard).toContain('together they used their daily allowance of browser time in the last 24 hours.');
     expect(text).not.toContain('far more browser time than usual');
-    expect(text).toContain(`When ${PLANS.free.name} accounts and the free tools together have used their daily allowance of browser time in the last 24 hours, new PDFs on the ${PLANS.free.name} plan and in the free tools answer 429 rate_limited, with a Retry-After of an hour. Only their own browser time counts toward this brake: PDFs made on ${PLANS.starter.name} and ${PLANS.pro.name} never engage it. It lifts by itself as that use ages out of the last 24 hours, so it can last up to 24 hours after the use stopped.`);
+    expect(text).toContain(`When the free tools and the PDFs made on the ${PLANS.free.name} plan by accounts that hold no top-up images have together used their daily allowance of browser time in the last 24 hours, new PDFs in the free tools and on the ${PLANS.free.name} plan answer 429 rate_limited, with a Retry-After of an hour. It lifts by itself as that use ages out of the last 24 hours, so it can last up to 24 hours after the use stopped. Only that browser time counts toward this brake.`);
+    expect(text).not.toContain('never engage it');
     expect(text).not.toContain('for a while');
     // HEAD of a signed link (src/pdf/service.ts assertPdfWouldRender).
     expect(text).toContain('HEAD never renders and never counts, but it answers what the GET would answer before rendering: 402 when not enough images are left, 429 when the site\'s daily cap on failed renders is reached');
@@ -591,7 +595,7 @@ describe('openapi.yaml (PDF paths)', () => {
     expect(text).toContain(`a timeout, a document the browser cannot render, an unreadable page count), and PDFs that need more images than are left (402 after rendering), are capped at ${free} per UTC day on every plan, per account for this endpoint and per site for signed PDF links; past the cap the answer is 429 until 00:00 UTC. Failures of Browser Run itself never count.`);
     expect(text).toContain(`Such a failure is remembered for ${minutes} minutes: the identical request gets the same answer without being rendered or counted again`);
     expect(text).toContain(`Of identical requests sent at the same time only one renders; the others wait up to ${waitSeconds} seconds for its result.`);
-    expect(text).toContain('HEAD never renders and never counts. It answers what the GET would answer before rendering: 402 when not enough images are left, 429 when the site\'s daily cap on failed renders is reached or, for a Free account, the free brake is on, and the status of a remembered failure (for example 422).');
+    expect(text).toContain('HEAD never renders and never counts. It answers what the GET would answer before rendering: 402 when not enough images are left, 429 when the site\'s daily cap on failed renders is reached or, for a Free account that holds no top-up images, the free brake is on, and the status of a remembered failure (for example 422).');
     expect(text).toContain(`images over ${PDF.maxAssetBytes / (1024 * 1024)} MB together, a PDF over ${mb} MB (details.max_bytes)`);
     expect(text).toContain(`Nothing is stored or charged. When the browser was reached (more than ${PDF.maxPages} pages, a PDF over ${mb} MB, a document it could not render), it counts toward the daily cap on failed renders, and the identical request gets the same answer for ${minutes} minutes without being rendered again.`);
     expect(text).toContain(`render_timeout. Loading or printing the document took longer than ${PDF.renderTimeoutMs / 1000} seconds. Nothing is charged; it counts toward the daily cap on failed renders, and the identical request gets the same answer for ${minutes} minutes`);
@@ -599,7 +603,7 @@ describe('openapi.yaml (PDF paths)', () => {
     expect(text).toContain(`rate_limited. Nothing is charged. One of: a rate limit; the daily cap on failed renders (${free} per UTC day on every plan, per account for POST /v1/pdf and per site for signed links; Retry-After is the time until 00:00 UTC`);
     expect(text).toContain(`sites: ${PDF.maxFailedSignedRendersPerDay.free} for the signed links of all of an account's sites together)`);
     expect(text).toContain(`The signed links of all of an account's sites together are capped at ${PDF.maxFailedSignedRendersPerDay.free} per UTC day on every plan as well.`);
-    expect(text).toContain('the brake on the Free plan and the free tools while they used their daily allowance of browser time in the last 24 hours');
+    expect(text).toContain('the brake on the free tools and on Free accounts that hold no top-up images, while they used their daily allowance of browser time in the last 24 hours');
     expect(text).not.toMatch(/far more browser time|on Free and \d+ on Starter and Pro/);
     expect(text).toContain('details { limit, scope: account, site or sites, period_seconds, retry_after_seconds }');
     expect(text).toContain('renders still running that hold the last places under such a cap (Retry-After of a few seconds, details { limit, scope, running, retry_after_seconds })');

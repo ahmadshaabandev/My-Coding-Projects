@@ -333,7 +333,7 @@ describe('usage and billing', () => {
     expect(billing).toContain("${canBuyTopUp(config, user.plan) ? ` ${topUp} It does not change your plan");
     // The mark line names a top-up only when its button is offered or the account holds a balance.
     expect(billing).toContain("const topUpInPlay = usage.topup_remaining > 0 || actions.some((action) => action.type === 'checkout' && action.item === 'topup');");
-    expect(billing).toContain("Paid plans remove it.${topUpInPlay ? ' A top-up adds images only: the mark stays.' : ''}");
+    expect(billing).toContain("Paid plans remove it.${topUpInPlay ? ' A top-up adds images: the mark stays.' : ''}");
     // Checkout closed: the old notice, which already covers top-ups.
     expect(billing).toContain('Paid plans and top-ups are coming soon, so there is nothing to buy here yet.');
   });

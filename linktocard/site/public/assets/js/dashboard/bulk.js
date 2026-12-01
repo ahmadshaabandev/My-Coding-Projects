@@ -321,7 +321,7 @@ async function setupView(ctx) {
       { class: 'stack' },
       h('div', { class: 'cluster' }, previewButton, previewOpen, previewSave),
       previewStatus,
-      h('p', { class: 'hint' }, 'The preview is made by the free PDF tool, so it carries that tool\'s mark. It is not stored and not counted. The free tool makes a few PDFs per hour and per day from one network.'),
+      h('p', { class: 'hint' }, 'The preview is made by the free PDF tool, so it carries that tool\'s mark. It is not stored and not counted. The free tool makes a few PDFs per hour and per day from one network. While the free PDF tools are paused because of their daily browser time, the preview is paused too, on every plan, and its browser time counts toward that pause.'),
       previewError,
       challenge,
     ),

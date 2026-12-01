@@ -551,26 +551,31 @@ const nameList = (names: string[]): string => (names.length <= 1 ? names.join(''
  * so the site follows a change of the plans:
  *   topup.plans          "every plan, Free included" when every plan can buy one, otherwise the
  *                        names of the plans that can ("Starter and Pro"). Reads after "On" and "on".
- *   topup.keepsPlan      a top-up adds images and changes nothing else; names the plans whose
- *                        output keeps its watermark (the Free plan).
- *   topup.keepsPlanShort the same in one short sentence.
+ *   topup.keepsPlan      a top-up adds images and does not change the plan; names the plans whose
+ *                        output keeps its watermark (the Free plan). With `pdf` it names the one
+ *                        exception the owner approved on 2026-12-01 (option B): while the account
+ *                        holds top-up images, its PDFs are not paused by the free brake
+ *                        (src/pdf/service.ts preRenderChecks). A build without PDFs does not mention them.
+ *   topup.keepsPlanShort the same in one short sentence (approved on 2026-12-01 too).
  */
-function topUpTokens(): Record<string, string> {
+function topUpTokens(pdf: boolean): Record<string, string> {
   const plans = PLAN_ORDER.map((id) => PLANS[id]);
   const buyers = plans.filter((plan) => plan.topUps);
   if (buyers.length === 0) throw new Error('src/billing/plans.ts: no plan can buy the top-up, but the site describes one');
   const free = buyers.filter((plan) => plan.priceUsd === 0).map((plan) => plan.name);
   const everyPlan = free.length > 0 ? `every plan, ${nameList(free)} included` : 'every plan';
   const marked = nameList(buyers.filter((plan) => plan.watermark).map((plan) => plan.name));
-  const addsOnly = 'A top-up adds images and nothing else: it is not a subscription and it does not change your plan.';
+  const adds = 'A top-up adds images: it is not a subscription and it does not change your plan.';
+  const stays = "the plan's cache time, fonts and other limits stay the same";
+  const brakeException = ', except one: while you hold top-up images, your PDFs are not paused by the daily brake on free PDF rendering';
   return {
     'topup.plans': buyers.length === plans.length ? everyPlan : nameList(buyers.map((plan) => plan.name)),
     'topup.keepsPlan': marked
-      ? `${addsOnly} On ${marked}, what you make with top-up images still carries the watermark, and the plan's cache time, fonts and other limits stay the same.`
-      : addsOnly,
+      ? `${adds} On ${marked}, what you make with top-up images still carries the watermark, and ${stays}${pdf ? brakeException : ''}.`
+      : adds,
     'topup.keepsPlanShort': marked
-      ? `A top-up adds images only: it does not change your plan, and on ${marked} the watermark stays.`
-      : 'A top-up adds images only: it does not change your plan.',
+      ? `A top-up adds images: it does not change your plan, and on ${marked} the watermark stays.`
+      : 'A top-up adds images: it does not change your plan.',
   };
 }
 
@@ -679,7 +684,7 @@ function pdfTokens(): Record<string, string> {
   };
 }
 
-function buildTokens(config: SiteConfig, now: Date): Record<string, string> {
+function buildTokens(config: SiteConfig, now: Date, features: SiteFeatures): Record<string, string> {
   const tokens: Record<string, string> = {
     'site.name': config.name,
     'site.url': config.url,
@@ -696,7 +701,7 @@ function buildTokens(config: SiteConfig, now: Date): Record<string, string> {
     'topup.images': formatCount(TOPUP.images),
     'topup.validDays': String(TOPUP.validDays),
     'topup.paddleName': TOPUP.paddleProductName,
-    ...topUpTokens(),
+    ...topUpTokens(features.pdf),
     'limit.maxHtmlKb': String(LIMITS.maxHtmlBytes / KB),
     'limit.maxCssKb': String(LIMITS.maxCssBytes / KB),
     'limit.maxNodes': formatCount(LIMITS.maxNodes),
@@ -1205,7 +1210,7 @@ function tokenContext(paths: Paths, options: BuildOptions): { config: SiteConfig
   const features = siteFeatures(env);
   const switches: SiteSwitches = { ...features, ...siteSettings(env, features) };
   const ctx: TokenContext = {
-    tokens: buildTokens(config, options.now ?? new Date()),
+    tokens: buildTokens(config, options.now ?? new Date(), features),
     legalUpdated: config.legalUpdated,
     placeholders: placeholderTokens(config),
     partials: loadPartials(paths, switches, config),

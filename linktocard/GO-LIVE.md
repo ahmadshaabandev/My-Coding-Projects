@@ -1239,3 +1239,82 @@ section 6 get the date and the Worker version, and the same commit takes the hol
   `wranglerVarProblems`. No test calls both kinds (`tests/node/deploy3-golive.test.ts` checks it), so each test goes or
   stays whole; that check stays too, with the hold's names taken out of it. After the commit, `check:golive` still
   refuses a quoted key with an escape and a `wrangler.json`.
+
+## 13. Option B deploy (top-up exemption from the free brake)
+
+**State: prepared on 2026-12-01 (branch `b-brake`), not deployed. No migration.** Your words of 2026-12-01: "2. Brake:
+option B, as its own small deploy right after deploy 3. Its three wording changes (Terms line 183, the pricing page and
+/docs/limits, and the short homepage/counting-rules version) are approved as written, plus the matching 429 message,
+docs/pdf.md and OpenAPI. Run the full suite before shipping it. 3. Fix the Bulk preview wording (Starter/Pro previews do
+hit the brake) in the same B deploy."
+
+What it changes: a Free account that holds at least one usable top-up image (not refunded or revoked, not expired, at
+least one image left) is not paused by the free brake, and while it holds one its own browser time does not count
+toward the brake (`src/pdf/service.ts` `preRenderChecks`, `src/pdf/guard.ts`). The free tools, the dashboard's Bulk
+preview included, stay braked on every plan; Free accounts without a top-up, Starter and Pro are as before. The approved
+wording of the terms, the pricing page, `/docs/limits`, the home page and the counting rules, and the texts made true to
+match (the brake's 429, `/docs/pdf`, `openapi.yaml`, the Bulk preview hint): README.md changelog, 2026-12-01 "Option B".
+Nothing new is recorded, so the privacy policy does not change. `/api/config` does not change.
+
+**The legal date.** The terms' Top-up line is text every build prints (`updated`) with a sentence on PDFs in a
+`feature:pdf` block (`updated.pdf`); both are 2026-12-01 in the front matter of `site/content/terms.md`, the provisional
+day of this deploy. If it goes out on a later UTC day, set both to that day first, update the pins `npm test` names
+(`tests/node/legal-pages.test.ts`, `tests/node/whop-site.test.ts`: the terms' "Last updated" and `featureDates`), and
+commit; the live terms must then say "Last updated: " with that day.
+
+Steps (engineer, with your OK for step 3):
+
+1. **The commit.** This change on top of the commit that records deploy 3 (section 12, "After the deploy": the deploy 3
+   hold is out of `deploy:production` and `check:golive` there). Record its hash. On that commit:
+
+   ```sh
+   npm ci
+   npm run typecheck
+   npm test
+   npm run smoke
+   npm run check:golive
+   ```
+
+   All four pass; `check:golive` ends without a `FAILED` line. (On the branch before deploy 3 is recorded, `check:golive`
+   fails on the deploy 3 hold alone: do not deploy from there.)
+2. **Staging**, then its check:
+
+   ```sh
+   npm run deploy:staging
+   npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev --checkout closed
+   ```
+
+3. **Production**, with your OK:
+
+   ```sh
+   npm run deploy:production
+   ```
+
+   Write down the `Current Version ID` it prints (also `npx wrangler deployments status --env production`); it goes
+   into README.md ("Status, stated plainly", the changelog) and this section.
+4. **The check:**
+
+   ```sh
+   NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open
+   ```
+
+   It must end with `check:deploy OK (https://linktocard.com)`.
+5. **Live checks** (read only, no account, nothing charged):
+   - `/terms`: once, "A top-up adds images; it does not change your plan, and Free-plan images keep their mark. While
+     you hold top-up images, PDFs you make on the Free plan are not paused by the daily limit on free PDF rendering.",
+     and "Last updated: " with the day of "The legal date" (1 December 2026 if it is still 2026-12-01).
+   - `/pricing` and `/docs/limits`: "A top-up adds images: it is not a subscription and it does not change your plan.
+     On Free, what you make with top-up images still carries the watermark, and the plan's cache time, fonts and other
+     limits stay the same, except one: while you hold top-up images, your PDFs are not paused by the daily brake on
+     free PDF rendering."
+   - The home page (the line under the pricing cards, the FAQ and the counting rules): "A top-up adds images: it does
+     not change your plan, and on Free the watermark stays."
+   - `/docs/pdf` ("Limits"): "When the free tools and the PDFs made on the Free plan by accounts that hold no top-up
+     images have together used their daily allowance of browser time in the last 24 hours, new PDFs in the free tools
+     (the dashboard's Bulk preview included: the free PDF tool makes it, on every plan) and on the Free plan answer 429
+     rate_limited, ..." and no "never engage it" or "Starter and Pro are not affected".
+   - `https://linktocard.com/api/config` is the same as before step 3 (save it before; it may be up to 5 minutes old).
+6. **The way back.** No migration and no new data, so a rollback is clean:
+   `npx wrangler rollback <deploy 3 version> --env production -m "<why>"` brings back deploy 3, site and Worker: Free
+   accounts with top-up images are braked again and the pages say so as before. Then put the branch back to deploy 3's
+   state for the next deploy.

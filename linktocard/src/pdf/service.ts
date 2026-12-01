@@ -9,7 +9,8 @@
  *                  mark + file name
  *   2. R2 lookup   hit -> served, quota untouched
  *   3. pre-checks  less than PDF.baseUnits images left in any one place -> 402; the day's failed
- *                  renders used up -> 429; Free while the free brake is on -> 429 (guard.ts)
+ *                  renders used up -> 429; Free without a usable top-up image while the free
+ *                  brake is on -> 429 (guard.ts)
  *   4. claim       signed links: the site's rate limit (RL_KEY). Then the ledger row of the
  *                  cache key, 'pending' (claimPdf). Held by an identical request -> wait for it
  *                  (looking read-only) and serve its PDF free; its failure remembered -> the
@@ -535,13 +536,17 @@ async function answerRemembered(env: Env, request: PdfRequest, failure: Remember
   if (forget) await forgetFailure(env.DB, cacheKey);
 }
 
-/** The checks every render passes before it claims anything: 402, the failed-render cap, the free brake. */
+/**
+ * The checks every render passes before it claims anything: 402, the failed-render cap, the free brake. The brake
+ * applies to Free accounts that hold no usable top-up image (option B, approved 2026-12-01): a Free account that holds
+ * at least one is not paused by it, and its browser time does not count toward it (src/pdf/guard.ts).
+ */
 async function preRenderChecks(env: Env, request: PdfRequest, now: number): Promise<UsageSummary['plan']> {
   const capacity = await pdfCapacity(env.DB, request.user, now);
   if (capacity.largestBlock < PDF.baseUnits) throw pdfQuotaError(env, capacity.usage, PDF.baseUnits, true);
   const plan = capacity.usage.plan;
   await assertFailedRenderAllowance(env, failureScope(request), plan, now);
-  if (plan === 'free') await assertFreeBrowserCapacity(env, now);
+  if (plan === 'free' && !capacity.holdsTopup) await assertFreeBrowserCapacity(env, now);
   return plan;
 }
 

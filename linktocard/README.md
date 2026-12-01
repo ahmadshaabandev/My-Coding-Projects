@@ -606,15 +606,17 @@ build prints, `updated.<feature>: YYYY-MM-DD` (`updated.batch`, `updated.no-pdf`
 a build with that feature switch prints. A legal page shows the latest of `legalUpdated` and the
 dates that apply to the build, so raising `legalUpdated` at a launch dates every legal page by
 itself. A date that is not a real day, an unknown feature, or the key on a page that is not
-`layout: legal` stops the build. Today `terms.md` has `updated: 2026-11-30` and `privacy.md` `updated: 2026-12-01`
+`layout: legal` stops the build. Today `terms.md` has `updated: 2026-12-01` and `updated.pdf: 2026-12-01` (option B's
+Top-up line, approved on 2026-12-01: "images;" in every build, its sentence on PDFs in a `feature:pdf` block; provisional:
+GO-LIVE.md section 13 sets both to the day option B goes out, UTC) and `privacy.md` `updated: 2026-12-01`
 (the playground line approved on 2026-12-01; provisional like `updated.ai`: GO-LIVE.md section 12 step 2 (a) sets
-both to the deploy day of deploy 3), with `updated.charts` and `updated.linkcards` 2026-11-30 (deploy 1); both have `updated.pdf`,
-`updated.batch`, `updated.toolkit` and `updated.email` 2026-11-30 for the text deploy 2 publishes,
+both to the deploy day of deploy 3), with `updated.charts` and `updated.linkcards` 2026-11-30 (deploy 1); both have
+`updated.batch`, `updated.toolkit` and `updated.email` 2026-11-30, and the privacy policy `updated.pdf` 2026-11-30, for the
+text deploy 2 publishes,
 `updated.ai: 2026-12-01` for their AI text (2026-11-28 before drafts 8 and 9, 2026-11-30 before drafts 16 to 19;
 provisional, the deploy day of deploy 3 if later: GO-LIVE.md section 12) and `updated.whop` (terms 29, privacy 30
 November; the refund policy has `updated.whop: 2026-11-29`). `legalUpdated` stays 2026-11-25. So every build of
-this branch shows the privacy policy 1 December 2026; the terms show 30 November 2026 without the AI text and 1 December
-2026 with it; the refund policy shows 29 November 2026 with `whop`. Live production (deploy 2) shows the terms and the
+this branch shows the privacy policy and the terms 1 December 2026; the refund policy shows 29 November 2026 with `whop`. Live production (deploy 2) shows the terms and the
 privacy policy 30 November 2026 until deploy 3.
 
 `SITE_PDF` switches the PDF pages and blocks of the site (`feature: pdf` front matter,
@@ -934,13 +936,14 @@ rollout and turning them on in production are GO-LIVE.md section 10.
   the limit in `details` and `Retry-After` to the next hour or to 00:00 UTC; with both used up, the
   day's answer. Free-tool and Free-plan renders together stop (429, the free brake below) once their
   browser time of the last 24 hours passes one daily budget (`PDF.freeBrakeBudgetMultiple` 1, 20
-  minutes). Free accounts' PDFs through the API keep counting against their monthly images. A Free
-  account that holds top-up images is still on the Free plan here: its renders are recorded with plan
-  `free`, count toward the 20 minutes and stop with the brake (`src/pdf/service.ts` `preRenderChecks`,
-  `src/pdf/guard.ts` `FREE_BROWSER_MS_SQL`). About 20 prints that run into Browser Run's timeout
-  (about 61 s each) engage the brake for all free use, top-up holders on Free included, for up to 24
-  hours: one Free account's failed renders (20 + 40 a day are allowed), or the free tools' 10 a day
-  from each of two networks.
+  minutes). Free accounts' PDFs through the API keep counting against their monthly images. Since
+  option B (approved 2026-12-01, prepared, not deployed; changelog) a Free account that holds at least
+  one usable top-up image is not paused by the brake, and while it holds one its own browser time does
+  not count toward it (`src/pdf/service.ts` `preRenderChecks`, `src/pdf/guard.ts` `FREE_BROWSER_MS_SQL`);
+  the free tools, the dashboard's Bulk preview included, stay braked on every plan. About 20 prints that
+  run into Browser Run's timeout (about 61 s each) still engage the brake for the free tools and the
+  Free accounts without top-up images for up to 24 hours: one such account's failed renders (20 + 40 a
+  day are allowed), or the free tools' 10 a day from each of two networks.
 - **Renderer.** One `env.BROWSER.quickAction('pdf', options)` call per PDF (`src/pdf/render.ts`).
   The browser only ever receives our own sanitised document as `html`, never a `url`, with
   JavaScript off, `allowRequestPattern: ['^data:']` (no network access), `cacheTTL: 0` and
@@ -1001,8 +1004,12 @@ rollout and turning them on in production are GO-LIVE.md section 10.
     24 hours is over `PDF.freeBrakeBudgetMultiple` daily budgets (1 since the owner's caps of
     2026-11-30, so 20 minutes by default; 5 before), Free-plan renders and the free
     tools answer 429 (`Retry-After: 3600`); renders made on a paid plan never engage it, also
-    after the account moved to Free (`browser_usage.plan`, migration `0007`). It lifts as that
-    use ages out of the 24-hour window, at the latest 24 hours after it stopped.
+    after the account moved to Free (`browser_usage.plan`, migration `0007`). Since option B
+    (2026-12-01) a Free account that holds a usable top-up image (`USABLE_TOPUP` of
+    `src/lib/quota.ts`, at least one image left) skips the brake, and the sum leaves out its rows
+    while it holds one (decided when the sum is read); the free tools (`POST /api/tools/pdf`, the
+    dashboard's Bulk preview included) stay braked for everyone and their time always counts. It
+    lifts as that use ages out of the 24-hour window, at the latest 24 hours after it stopped.
 
   `HEAD` of a signed link runs the same checks a render runs first (402, the site's caps, the
   brake, a remembered failure) and never renders or counts. Identical requests that wait for
@@ -1329,6 +1336,65 @@ it if it is wrong.
   facts on the one-app preview pages beyond the sources their code comments cite.
 
 ## Changelog
+
+- **2026-12-01: Option B: Free accounts that hold top-up images are not paused by the free PDF brake; the approved top-up
+  wording, true brake and Bulk preview texts (prepared, not deployed).** Ahmad's words of 2026-12-01: "2. Brake: option B,
+  as its own small deploy right after deploy 3. Its three wording changes (Terms line 183, the pricing page and
+  /docs/limits, and the short homepage/counting-rules version) are approved as written, plus the matching 429 message,
+  docs/pdf.md and OpenAPI. Run the full suite before shipping it. 3. Fix the Bulk preview wording (Starter/Pro previews do
+  hit the brake) in the same B deploy." Its own deploy right after deploy 3: GO-LIVE.md section 13. Nothing is deployed,
+  pushed or migrated in this change; no migration is needed. No price, quota, limit, stylesheet, template or dependency
+  changed, and nothing new is recorded (the privacy policy is unchanged).
+  - **The rule.** A Free account that holds at least one usable top-up image when a render is checked
+    (`pdfCapacity` in `src/lib/quota.ts` returns `holdsTopup`: the largest usable top-up, `LARGEST_TOPUP_SQL`, has at
+    least 1 image left; no extra query) skips the free brake in `preRenderChecks` (`src/pdf/service.ts`): its
+    `POST /v1/pdf`, signed links (GET and HEAD) and bulk rows keep working while the brake is on. The brake's sum
+    (`FREE_BROWSER_MS_SQL` and `FREE_BROWSER_MS_BEFORE_0007_SQL` in `src/pdf/guard.ts`) leaves out the non-tool rows of
+    accounts that hold a usable top-up image when the sum is read (`?2`, now), with the same rule
+    (`usableTopupWhere`, which also builds `USABLE_TOPUP`: not refunded or revoked, at least one image left, not
+    expired), so a holder's own browser time does not engage the brake for others. The free tools
+    (`POST /api/tools/pdf`, the dashboard's Bulk preview included, on every plan) stay braked, and their time always
+    counts; Free accounts without a top-up (none, expired, used up, refunded or revoked) are braked as before; Starter
+    and Pro are unchanged. The isolate's cached reading (`BRAKE_CHECK_MS`) is unchanged. The query plan uses
+    `idx_browser_usage_created` for the window and `idx_topups_user (user_id, expires_at)` for the correlated check.
+  - **Why "at least one usable top-up image".** The proposal said "a usable block of at least 2 images" (`PDF.baseUnits`);
+    the approved sentence says "while you hold top-up images", which one image makes true. The worst case is the same
+    either way, because failures never take images: per holder, the failed-render caps (20 a day for the account and
+    40 for its signed links, so 60 failed renders a day of about 61 s, about 1.0 browser hour, about $0.09 a day at
+    $0.09 per browser hour, the same bound as Starter and Pro), the Free render rate limit (10 a minute), and its images
+    for successful PDFs.
+  - **Wording, as approved.** The terms' Top-up line (section 6): "A top-up adds images; it does not change your plan,
+    and Free-plan images keep their mark. While you hold top-up images, PDFs you make on the Free plan are not paused by
+    the daily limit on free PDF rendering." The second sentence is in a `feature:pdf` block, so a build without PDFs
+    prints the first alone (every deployed build has `pdf`); dated `updated` and `updated.pdf` 2026-12-01 (provisional:
+    the day option B goes out, GO-LIVE.md section 13), so every build dates the terms 1 December 2026. `topup.keepsPlan`
+    (pricing page, `/docs/limits`): "A top-up adds images: it is not a subscription and it does not change your plan.
+    On Free, what you make with top-up images still carries the watermark, and the plan's cache time, fonts and other
+    limits stay the same, except one: while you hold top-up images, your PDFs are not paused by the daily brake on free
+    PDF rendering." (without PDFs, the same up to "stay the same."); `topup.keepsPlanShort` (home page, counting rules):
+    "A top-up adds images: it does not change your plan, and on Free the watermark stays." "Free" comes from the plans
+    with a watermark (`topUpTokens` in `scripts/build-site.ts`, which now takes the build's `pdf` switch).
+  - **Texts made true to match.** The brake's 429 (`BRAKE_MESSAGE`, `src/pdf/guard.ts`), `/docs/pdf` ("Limits", the
+    HEAD of a signed link and the error table), `openapi.yaml` (the signed link's HEAD and `PdfRateLimited`), and the
+    dashboard's Bulk preview hint (`site/public/assets/js/dashboard/bulk.js`): the preview is made by the free PDF tool
+    on every plan, so it is paused with the free tools and its time counts. No text says any more that Starter and Pro
+    "never engage" the brake or "are not affected". "Images only" went where option B made it untrue: the dashboard's
+    billing hint ("A top-up adds images: the mark stays.") and the quota emails ("A top-up adds images. You stay on the
+    Free plan, ..."). The comment on `topUps` in `src/billing/plans.ts` ("adds images and nothing else") is left as it
+    is: that file is not changed in this deploy.
+  - **Tests.** `tests/pdf-brake-topup.test.ts` (Workers runtime): with the brake on, a holder's `POST /v1/pdf`, signed
+    GET and HEAD and bulk row pass; one with exactly 1 image passes; Free accounts with no, an expired, a used-up or a
+    refunded top-up get the 429 with the new message; the free tool is braked for everyone, a holder and a Starter
+    account (the Bulk preview) included; Starter and Pro render; a holder's heavy time does not engage the brake until
+    its top-up is used up; and both SQL variants leave out holders' rows only (with `?2` as the expiry time). Scratch
+    mutations (each restored byte for byte, checked with `cmp`) made it fail: the exemption removed, the threshold at 2
+    images, the exclusion removed from either SQL variant, and `?1` in place of `?2`. `tests/node/brake-option-b.test.ts`
+    pins `/docs/pdf`, `openapi.yaml`, the Bulk preview hint and the 429 in the production and staging builds, and that
+    no page of either keeps what option B made untrue; `topup-site.test.ts` and `legal-pages.test.ts` pin the approved
+    wording in the production and staging builds and a build without PDFs, and the dates moved
+    (`legal-pages.test.ts`, `whop-site.test.ts`). On this branch: typecheck, `npm test` (Workers 3073 passed, 1
+    skipped; Node 1043 passed) and smoke (115 checks) passed; `check:golive` fails on the deploy 3 hold alone, as before
+    this change, so option B goes out only on top of the commit that records deploy 3 (GO-LIVE.md section 13).
 
 - **2026-12-01: Last changes before deploy 3: privacy line 198 and draft 17b as approved, the home page's own social
   image, the print-size line at 0.5 mm (prepared, not deployed).** Ahmad's words of 2026-12-01: "Approved: privacy

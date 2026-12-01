@@ -345,7 +345,7 @@ describe('the free brake counts Free and free-tool browser time only (G5)', () =
       expect(braked.headers.get('retry-after')).toBe('3600');
       const { message } = await errorOf(braked);
       expect(message).toContain('as that use ages out of the 24-hour window, at the latest 24 hours after it stopped');
-      expect(message).toContain('Starter and Pro are not affected');
+      expect(message).toContain('Other PDFs (Starter, Pro, and Free accounts that hold top-up images) are not paused');
       expect(browser.calls).toEqual([]);
       const starter = await apiKeyFor((await createUser('starter')).id);
       expect((await postPdf(starter.secret, invoice(), limitsOn(browser, withBudget))).status).toBe(200);

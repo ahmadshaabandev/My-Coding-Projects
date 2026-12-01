@@ -206,7 +206,7 @@ describe('quotaWarningEmail', () => {
 
   const topUpPrice = `${formatCount(TOPUP.images)} images for ${formatUsd(TOPUP.priceUsd)}`;
   const NO_AUTO_BILLING = 'We never charge for extra usage automatically.';
-  const STAYS_FREE = 'A top-up adds images only. You stay on the Free plan, so what you make still carries the small Link To Card mark.';
+  const STAYS_FREE = 'A top-up adds images. You stay on the Free plan, so what you make still carries the small Link To Card mark.';
 
   // The emails as they were before 2026-11-28, word for word: what a Free account gets while this
   // deployment's checkout is closed (topUpOnSale false), so nothing is offered that cannot be bought.
