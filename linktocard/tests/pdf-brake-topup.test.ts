@@ -172,6 +172,17 @@ describe('a Free account that holds a usable top-up image is not paused by the f
     }
   });
 
+  it('the brake is one sum: Free-account time alone, with no free-tool time, pauses the free tools and a Starter or Pro Bulk preview (the Bulk hint says "the daily limit on free PDF rendering", not the tools\' own time)', async () => {
+    const free = await freeAccount(null);
+    await usageRow(free.id, 'api', 'free', OVER);
+    expect(await first(env.DB, "SELECT COUNT(*) AS n FROM browser_usage WHERE source = 'tool'")).toEqual({ n: 0 });
+    for (const plan of ['starter', 'pro'] as const) {
+      const browser = mockBrowser();
+      const headers = { 'content-type': 'application/json', 'cf-connecting-ip': '198.51.100.72', origin: new URL(env.APP_URL).origin, cookie: await sessionCookieFor((await createUser(plan)).id) };
+      await expectBraked(await call('/api/tools/pdf', { method: 'POST', headers, body: JSON.stringify({ tool: 'invoice', data: {} }) }, limitsOn(browser, WITH_BUDGET)), browser);
+    }
+  });
+
   it('Starter and Pro are unchanged: they render while the brake is on', async () => {
     await engageBrake();
     for (const plan of ['starter', 'pro'] as const) {

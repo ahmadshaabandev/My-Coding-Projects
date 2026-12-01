@@ -36,8 +36,10 @@ export interface Plan {
   /**
    * Whether the manual top-up (TOPUP) can be bought on this plan. Every plan can since the owner's
    * decision of 2026-11-28 ("$8 top-up without a subscription: yes, allow it"). A top-up adds images
-   * and nothing else: the account stays on its plan, so on Free the corner mark, the cache days and
-   * the per-plan limits stay as they are. The site, the 402 messages and the quota emails read this
+   * and does not change the plan: the account stays on its plan, so on Free the corner mark, the
+   * cache days and the per-plan limits stay as they are, except that while a Free account holds a
+   * usable top-up image its API, signed-link and bulk PDFs are not paused by the free brake
+   * (option B, src/pdf/guard.ts). The site, the 402 messages and the quota emails read this
    * flag; none of them names the plans by hand.
    */
   topUps: boolean;

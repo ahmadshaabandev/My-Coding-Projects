@@ -60,8 +60,8 @@ const BRAKE_DOCS_NO_BATCH =
   'It lifts by itself as that use ages out of the last 24 hours, so it can last up to 24 hours after the use stopped. Only that browser time counts toward this brake. ' +
   `While a ${FREE} account holds top-up images, its PDFs through the API and signed links are not paused, and neither are those of ${STARTER} and ${PRO}. Stored PDFs keep working.`;
 const BULK_PREVIEW_HINT =
-  "The preview is made by the free PDF tool, so it carries that tool's mark. It is not stored and not counted. The free tool makes a few PDFs per hour and per day from one network. " +
-  'While the free PDF tools are paused because of their daily browser time, the preview is paused too, on every plan, and its browser time counts toward that pause.';
+  "The preview is made by the free PDF tool, so it carries that tool's mark. It is not stored and uses none of your images. The free tool makes a few PDFs per hour and per day from one network. " +
+  'While PDF rendering in the free tools is paused by the daily limit on free PDF rendering, the preview is paused too, on every plan, and its browser time counts toward that limit.';
 /** What option B made untrue, in any page of a deployed build. */
 const UNTRUE = [
   'never engage it',
@@ -70,6 +70,8 @@ const UNTRUE = [
   'A top-up adds images only',
   'A top-up adds images and nothing else',
   'top-up holders on Free included',
+  'the pause of the Free plan',
+  `the pause of the ${FREE} plan`,
 ];
 
 let production: RenderedSite;
@@ -134,5 +136,22 @@ describe('option B: the texts that match the approved wording', () => {
       }
       for (const phrase of UNTRUE) expect(site.openapi.includes(phrase), `${name} openapi: "${phrase}"`).toBe(false);
     }
+  });
+
+  it('the runbook, the README and the code comments no longer say what option B made untrue (review round 1)', () => {
+    // Line breaks and comment markers removed, so a phrase that wraps is still found.
+    const flat = (path: string): string => read(path).replace(/\s*\n\s*(?:\*(?!\/)|\/\/)?\s*/g, ' ');
+    const STALE: Array<[string, string]> = [
+      ['GO-LIVE.md', 'their own browser time never engages it'],
+      ['GO-LIVE.md', 'While it is on, Free-plan and free-tool PDFs on staging answer 429'],
+      ['GO-LIVE.md', "a paid account's PDF does not."],
+      ['README.md', 'It adds images and nothing else'],
+      ['src/config.ts', 'Paid plans keep rendering, and their browser time does not count here'],
+      ['src/billing/plans.ts', 'A top-up adds images and nothing else'],
+    ];
+    for (const [path, phrase] of STALE) expect(flat(path).includes(phrase), `${path}: "${phrase}"`).toBe(false);
+    // What they say instead: the holder exception and the Bulk preview.
+    expect(flat('GO-LIVE.md')).toContain('The API, signed and bulk PDFs of Starter and Pro, and since option B (section 13) those of Free accounts that hold top-up images, keep rendering and never engage it');
+    expect(flat('src/config.ts')).toContain("the free tools (the dashboard's Bulk preview included, on every plan) and the PDF renders of Free accounts that hold no usable top-up image");
   });
 });

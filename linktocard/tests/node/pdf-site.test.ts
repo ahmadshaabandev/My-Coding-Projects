@@ -1014,14 +1014,15 @@ describe('PDF errors outside /docs/pdf', () => {
     const n8n = visibleText(article('guides/html-to-pdf-n8n.html'));
     expect(n8n).toContain('retry only 429 and 5xx answers other than 504');
     expect(n8n).toContain(`The same request within ${minutes} minutes gets the same answer without being rendered again, and each retry after that counts toward the daily cap on failed renders.`);
-    expect(n8n).toContain('Too many requests at once, the daily cap on failed renders, or the pause of the');
+    expect(n8n).toContain(`Too many requests at once, the daily cap on failed renders, or, for a ${PLANS.free.name} account that holds no top-up images, the daily brake on free PDF rendering; the message says which`);
     expect(n8n).not.toMatch(/5xx ?A problem on our side ?Retry after a minute/);
     const zapier = visibleText(article('guides/html-to-pdf-zapier-webhooks.html'));
-    expect(zapier).toContain('Too many PDFs at once, the daily cap on failed renders, or the pause of the');
+    expect(zapier).toContain(`Too many PDFs at once, the daily cap on failed renders, or, for a ${PLANS.free.name} account that holds no top-up images, the daily brake on free PDF rendering (the message says which)`);
     expect(zapier).toContain('which can be hours');
     expect(zapier).toContain(`took longer than ${PDF.renderTimeoutMs / 1000} seconds to load or to print: make it smaller or simpler. Sending it again does not help`);
     const stripe = built('guides/invoice-pdf-from-stripe-webhook.html');
     expect(codeBlocks(stripe, 'js').join('\n')).toContain('error.retryable = response.status === 429 || (response.status >= 500 && response.status !== 504);');
     expect(visibleText(stripe)).toContain('Retry only 429 rate_limited and 5xx answers other than 504');
+    expect(visibleText(stripe)).toContain(`or, for a ${PLANS.free.name} account that holds no top-up images, the daily brake on free PDF rendering (an hour); its message says which.`);
   });
 });

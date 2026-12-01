@@ -527,10 +527,12 @@ Staging, for the first real renders:
 - [ ] Optional, to see the budget alarm once: set `PDF_DAILY_BROWSER_MS_BUDGET = "1"` under
       `[env.staging.vars]`, deploy, make one PDF, and expect the email "Link To Card: PDF browser
       time over budget" at `SUPPORT_EMAIL` after the next daily cron (03:17 UTC). A budget that
-      low engages the automatic brake (below) only once Free-account or free-tool PDFs have used
-      that much browser time; a paid account's PDF does not. While it is on, Free-plan and
-      free-tool PDFs on staging answer 429 with `Retry-After: 3600`. Remove the line and deploy
-      again; the brake then lifts within a minute.
+      low engages the automatic brake (below) only once free-tool PDFs and those of Free accounts
+      that hold no top-up images have used that much browser time; a paid account's API, signed or
+      bulk PDF does not (its Bulk preview, made by the free PDF tool, does). While it is on,
+      free-tool PDFs (the Bulk preview included, on every plan) and the Free-plan PDFs of accounts
+      that hold no top-up images answer 429 on staging with `Retry-After: 3600`. Remove the line
+      and deploy again; the brake then lifts within a minute.
 - [ ] Staging is public (workers.dev) with PDFs on as soon as it is deployed: the limits below
       apply there too, and its browser time is billed like production's.
 
@@ -608,14 +610,17 @@ Production, only when you approve PDFs:
       - A failed document is remembered for `PDF.failedRenderMemoryMs` and the identical
         request is answered without rendering, so a failing signed link opened again and again
         uses the browser once per 10 minutes. Identical requests at the same time render once.
-      - The automatic brake: while the browser time of Free-plan renders (by the plan each was
-        made on) and the free tools in the last 24 hours is over `PDF.freeBrakeBudgetMultiple` times the daily budget
+      - The automatic brake: while the browser time of the free tools (the dashboard's Bulk
+        preview included, on every plan) and of Free-plan renders (by the plan each was made on)
+        of accounts that hold no top-up images in the last 24 hours is over `PDF.freeBrakeBudgetMultiple` times the daily budget
         (1 since your caps of 2026-11-30: 20 minutes of browser time with the default budget, about
-        $0.03 a day at most, 10 hours a month, the amount included; 5, or 100 minutes, before), Free-plan
-        renders and the free tools answer 429; it lifts as that use ages out of the 24 hours.
-        Starter and Pro keep rendering, their own browser time never engages it, and stored
-        PDFs keep being served. Lowering `PDF_DAILY_BROWSER_MS_BUDGET` and deploying engages it
-        on purpose once Free or tool PDFs have used that much browser time.
+        $0.03 a day at most, 10 hours a month, the amount included; 5, or 100 minutes, before), the
+        free tools and the Free-plan renders of accounts that hold no top-up images answer 429; it
+        lifts as that use ages out of the 24 hours. The API, signed and bulk PDFs of Starter and
+        Pro, and since option B (section 13) those of Free accounts that hold top-up images, keep
+        rendering and never engage it, and stored PDFs keep being served. Lowering
+        `PDF_DAILY_BROWSER_MS_BUDGET` and deploying engages it on purpose once tool PDFs and the
+        Free-plan PDFs of accounts that hold no top-up images have used that much browser time.
       - To stop PDFs completely, set `PDF_ENABLED = "false"` and deploy. That is a full stop:
         stored PDFs (`/i/...pdf`) and every signed `/v1/pdf` link, including PDFs customers
         have already paid for and invoice links already emailed, answer 503 until it is
@@ -691,8 +696,8 @@ back to `7ad2e85a-6eec-42a6-8b69-41cf25c0fd9a`, or `65d05a46-7193-40bf-9a84-c4c2
   for `GET /v/<unknown id>`. Not checked, as each needs an API key of your account: a PDF through
   `POST /v1/pdf`, a real batch, a toolkit merge and an email-image URL with `open`. Still yours to
   decide (README.md, "Free use, capped"): a Free account that holds top-up images counts as Free for
-  the free brake, and about 20 prints that hit Browser Run's ~61 s timeout engage the brake for all
-  free use for up to 24 hours. The way back is `a94fefcc-4dd2-4277-9b65-0ac75675277f` (deploy 1):
+  the free brake (since decided, 2026-12-01: option B, section 13), and about 20 prints that hit
+  Browser Run's ~61 s timeout engage the brake for all free use for up to 24 hours. The way back is `a94fefcc-4dd2-4277-9b65-0ac75675277f` (deploy 1):
   after it, `/v1/pdf`, `POST /api/tools/pdf`, `/v1/batches`, `/api/batches` and `/v1/pdf-tools/...`
   answer 503, and so does every stored `/i/...pdf`; `/v/...` answers its 503 notice page; batch rows
   still queued fail, uncharged; and the open-field images of emails sent since answer 403 once caches
@@ -1291,7 +1296,9 @@ Steps (engineer, with your OK for step 3):
    ```
 
    Write down the `Current Version ID` it prints (also `npx wrangler deployments status --env production`); it goes
-   into README.md ("Status, stated plainly", the changelog) and this section.
+   into README.md ("Status, stated plainly", the changelog) and this section. In "Status, stated plainly", deploy 2's
+   item then drops its open question on whether a Free account that holds top-up images counts as Free for the free
+   brake (option B decided it); its question on about 20 timed-out prints stays.
 4. **The check:**
 
    ```sh

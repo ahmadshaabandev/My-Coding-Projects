@@ -1140,8 +1140,10 @@ storage.
 - At the limit, new renders answer HTTP 402 with a JSON error. There is no overage billing.
   Stored images keep being served.
 - A top-up is 1,000 images for $8, bought by hand on any plan, the Free plan included (owner
-  decision of 2026-11-28), never automatically. It adds images and nothing else: a Free account
-  that buys one stays on Free, with the corner mark, the 7 cache days and the Free limits.
+  decision of 2026-11-28), never automatically. It adds images and does not change the plan: a Free
+  account that buys one stays on Free, with the corner mark, the 7 cache days and the Free limits,
+  except one since option B: while it holds top-up images, its API, signed-link and bulk PDFs are not
+  paused by the free brake.
   Which plans can buy one is `topUps` in `src/billing/plans.ts`; the site, the 402 messages and
   the quota emails read that flag. A 402 or an email offers a top-up only while checkout is open
   on the deployment (`src/billing/offers.ts`).
@@ -1361,8 +1363,10 @@ it if it is wrong.
     the approved sentence says "while you hold top-up images", which one image makes true. The worst case is the same
     either way, because failures never take images: per holder, the failed-render caps (20 a day for the account and
     40 for its signed links, so 60 failed renders a day of about 61 s, about 1.0 browser hour, about $0.09 a day at
-    $0.09 per browser hour, the same bound as Starter and Pro), the Free render rate limit (10 a minute), and its images
-    for successful PDFs.
+    $0.09 per browser hour, the same bound as Starter and Pro; they count the document's own failures, and Browser
+    Run's own failures never count, on any plan), the Free render rate limit (10 a minute) for its API and signed-link
+    renders (bulk rows skip it, decision D12, and are bounded by `BATCH.maxRows.free`, `BATCH.maxActivePerAccount`
+    and the same failed-render cap), and its images for successful PDFs.
   - **Wording, as approved.** The terms' Top-up line (section 6): "A top-up adds images; it does not change your plan,
     and Free-plan images keep their mark. While you hold top-up images, PDFs you make on the Free plan are not paused by
     the daily limit on free PDF rendering." The second sentence is in a `feature:pdf` block, so a build without PDFs
@@ -1377,11 +1381,16 @@ it if it is wrong.
   - **Texts made true to match.** The brake's 429 (`BRAKE_MESSAGE`, `src/pdf/guard.ts`), `/docs/pdf` ("Limits", the
     HEAD of a signed link and the error table), `openapi.yaml` (the signed link's HEAD and `PdfRateLimited`), and the
     dashboard's Bulk preview hint (`site/public/assets/js/dashboard/bulk.js`): the preview is made by the free PDF tool
-    on every plan, so it is paused with the free tools and its time counts. No text says any more that Starter and Pro
-    "never engage" the brake or "are not affected". "Images only" went where option B made it untrue: the dashboard's
-    billing hint ("A top-up adds images: the mark stays.") and the quota emails ("A top-up adds images. You stay on the
-    Free plan, ..."). The comment on `topUps` in `src/billing/plans.ts` ("adds images and nothing else") is left as it
-    is: that file is not changed in this deploy.
+    on every plan, so it is paused with the free tools and its time counts. No page, no runbook step and no code comment
+    says any more that Starter and Pro "never engage" the brake or "are not affected" without the Bulk preview: the
+    site, GO-LIVE.md section 10 (the brake and the optional staging budget check) and the comment on
+    `PDF.freeBrakeBudgetMultiple` in `src/config.ts` (a comment; the number is unchanged). The PDF guides for n8n, Zapier
+    and Stripe webhooks name the 429 "for a Free account that holds no top-up images, the daily brake on free PDF
+    rendering" in place of "the pause of the Free plan". "Images only" and "nothing else" went where option B made them
+    untrue: the dashboard's billing hint ("A top-up adds images: the mark stays."), the quota emails ("A top-up adds
+    images. You stay on the Free plan, ..."), this README's top-up line ("It adds images and does not change the plan:
+    ..., except one since option B: ...") and the comment on `topUps` in `src/billing/plans.ts` (a comment only; no
+    price, quota or limit changes).
   - **Tests.** `tests/pdf-brake-topup.test.ts` (Workers runtime): with the brake on, a holder's `POST /v1/pdf`, signed
     GET and HEAD and bulk row pass; one with exactly 1 image passes; Free accounts with no, an expired, a used-up or a
     refunded top-up get the 429 with the new message; the free tool is braked for everyone, a holder and a Starter
@@ -1395,6 +1404,19 @@ it if it is wrong.
     (`legal-pages.test.ts`, `whop-site.test.ts`). On this branch: typecheck, `npm test` (Workers 3073 passed, 1
     skipped; Node 1043 passed) and smoke (115 checks) passed; `check:golive` fails on the deploy 3 hold alone, as before
     this change, so option B goes out only on top of the commit that records deploy 3 (GO-LIVE.md section 13).
+  - **Review fixes, round 1.** The Bulk preview hint named the free tools' own time as the cause of the pause, but the
+    brake is one sum (the free tools plus the Free accounts that hold no top-up images), so it now says: "It is not
+    stored and uses none of your images. ... While PDF rendering in the free tools is paused by the daily limit on free
+    PDF rendering, the preview is paused too, on every plan, and its browser time counts toward that limit." The texts
+    listed above under "Texts made true to match" that this round changed: the PDF guides, GO-LIVE.md sections 10, 11
+    (the top-up question marked as decided) and 13 (step 3 drops that question from deploy 2's status item, which is
+    left as it is until then), this README's top-up line and these comments: `PDF.freeBrakeBudgetMultiple`, `topUps`
+    and decision D12 in `src/pdf/service.ts` (no number changed). New tests: `tests/pdf-brake-topup.test.ts`, Free
+    API time alone with no free-tool time pauses a Starter and a Pro Bulk preview; `tests/node/brake-option-b.test.ts`,
+    "the pause of the Free plan" on no page and none of the stale sentences in GO-LIVE.md, this README, `src/config.ts`
+    or `src/billing/plans.ts`; `tests/node/pdf-site.test.ts` pins the guides' new 429 cause. Scratch mutations, each
+    restored byte for byte, made them fail. Typecheck, `npm test` (Workers 3074 passed, 1 skipped; Node 1044 passed) and
+    smoke (115 checks) passed; `check:golive` fails on the deploy 3 hold alone.
 
 - **2026-12-01: Last changes before deploy 3: privacy line 198 and draft 17b as approved, the home page's own social
   image, the print-size line at 0.5 mm (prepared, not deployed).** Ahmad's words of 2026-12-01: "Approved: privacy

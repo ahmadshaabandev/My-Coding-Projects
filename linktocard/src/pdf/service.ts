@@ -581,8 +581,9 @@ async function reserveAndPrint(
     reservation = await reserveFailedRender(env, failureScope(request), plan, now);
     // Batch rows skip RL_PDF_FREE (decision D12): a Free batch is bounded by BATCH.maxRows.free,
     // BATCH.maxActivePerAccount, the allowance checked before it is accepted, the failed-render
-    // cap and the free brake, and the queue consumer paces rows itself and honours Retry-After
-    // when the browser is busy.
+    // cap and, for an account without a usable top-up image, the free brake (option B exempts a
+    // holder), and the queue consumer paces rows itself and honours Retry-After when the browser
+    // is busy.
     if (plan === 'free' && request.source !== 'batch') await enforceRateLimit(env, 'RL_PDF_FREE', user.id);
     const print = await printAttempt(env, preparePdf(job), { userId: user.id, source: request.source, plan }, now);
     if (print.error === null) return { rendered: print.rendered, reservation };
