@@ -7,6 +7,7 @@
  *
  * scripts/build-site.ts merges them into its own tokens, like the other *-site-tokens.ts files.
  */
+import { CANVAS, QR_LADDER, checkGrid, placement, plateModules, qrModules } from '../src/ai/qr-layout';
 import { PLANS, PLAN_ORDER, formatCount } from '../src/billing/plans';
 import { AI, AI_MOTIFS, AI_STYLES, BATCH } from '../src/config';
 
@@ -76,11 +77,77 @@ function paidByText(): string {
 
 const plural = (n: number, word: string): string => `${formatCount(n)} ${word}${n === 1 ? '' : 's'}`;
 
+/**
+ * A link of `chars` characters as a QR code holds it: the URL's href (src/ai/url-safety.ts parseQrUrl), which is
+ * ASCII and starts with a lower-case scheme, so uqr encodes it in byte mode and the code's size depends on the
+ * length alone.
+ */
+export const qrLinkOfLength = (chars: number): string => 'https://example.com/'.padEnd(chars, 'x').slice(0, chars);
+
+/**
+ * The share of the paid PNG's width (AI.qrPaidSide) that one module takes for a link of `chars` characters: the
+ * smallest over every step of QR_LADDER (any step may be the one that verifies; the palette step, the first, is the
+ * smallest), with the modules on whole pixels of the grid the scan check reads (src/ai/qr-layout.ts placement).
+ */
+export function qrPngModuleFraction(chars: number): number {
+  const size = qrModules(qrLinkOfLength(chars));
+  const grid = checkGrid(AI.qrPaidSide);
+  return Math.min(...QR_LADDER.map((step) => placement({ size }, plateModules(size), step, grid).scale / CANVAS));
+}
+
+/** The share of the QR code's SVG file (src/ai/qr.ts qrLayerSvg: plate, quiet zone and code) that one module takes. */
+export const qrSvgModuleFraction = (chars: number): number => 1 / plateModules(qrModules(qrLinkOfLength(chars)));
+
+/** `value` rounded up to a multiple of `step` (a float a hair above a multiple stays on it). */
+const ceilTo = (value: number, step: number): number => Math.round(Math.ceil(value / step - 1e-9) * step * 1000) / 1000;
+
+export interface QrPrintFloors {
+  /** AI.qr.printModuleMm and AI.qr.printLongLinkChars, as the pages print them. */
+  moduleMm: number;
+  longLinkChars: number;
+  /** The smallest printed width, in cm, that keeps every module at least moduleMm: links of up to longLinkChars characters, and longer ones. */
+  pngCm: number;
+  pngLongCm: number;
+  svgCm: number;
+  svgLongCm: number;
+  /** Modules per side of the code of an AI.qr.maxUrlChars-character link. */
+  maxUrlModules: number;
+}
+
+let printFloors: QrPrintFloors | undefined;
+
+/**
+ * The print sizes of /tools/ai-qr-code-art and /docs/ai-images: for each band of link lengths (1 to
+ * AI.qr.printLongLinkChars, and up to AI.qr.maxUrlChars), the largest width any link of the band needs so that every
+ * module is at least AI.qr.printModuleMm, rounded up to 0.5 cm for the PNG and 0.1 cm for the SVG.
+ */
+export function qrPrintFloors(): QrPrintFloors {
+  if (printFloors) return printFloors;
+  const { printModuleMm, printLongLinkChars, maxUrlChars } = AI.qr;
+  if (!(printLongLinkChars >= 1 && printLongLinkChars < maxUrlChars)) throw new Error(`AI.qr.printLongLinkChars must be from 1 to below AI.qr.maxUrlChars, got ${printLongLinkChars}`);
+  const widestCm = (from: number, to: number, fraction: (chars: number) => number): number => {
+    let most = 0;
+    for (let chars = from; chars <= to; chars++) most = Math.max(most, printModuleMm / fraction(chars) / 10);
+    return most;
+  };
+  printFloors = {
+    moduleMm: printModuleMm,
+    longLinkChars: printLongLinkChars,
+    pngCm: ceilTo(widestCm(1, printLongLinkChars, qrPngModuleFraction), 0.5),
+    pngLongCm: ceilTo(widestCm(printLongLinkChars + 1, maxUrlChars, qrPngModuleFraction), 0.5),
+    svgCm: ceilTo(widestCm(1, printLongLinkChars, qrSvgModuleFraction), 0.1),
+    svgLongCm: ceilTo(widestCm(printLongLinkChars + 1, maxUrlChars, qrSvgModuleFraction), 0.1),
+    maxUrlModules: qrModules(qrLinkOfLength(maxUrlChars)),
+  };
+  return printFloors;
+}
+
 export function aiSiteTokens(): Record<string, string> {
   const { cover, header } = AI.coverSizes;
   const percent = AI.qr.minWidthFraction * 100;
   if (!Number.isInteger(Math.round(percent * 1000) / 1000)) throw new Error(`AI.qr.minWidthFraction must be a whole percentage for the site, got ${AI.qr.minWidthFraction}`);
   if (AI.timeoutMs % 1000 !== 0) throw new Error(`AI.timeoutMs must be whole seconds for the site, got ${AI.timeoutMs}`);
+  const print = qrPrintFloors();
   return {
     'ai.styles': AI_STYLES.map((style) => `\`${style}\``).join(', '),
     'ai.motifs': AI_MOTIFS.map((motif) => `\`${motif}\``).join(', '),
@@ -118,6 +185,14 @@ export function aiSiteTokens(): Record<string, string> {
     'ai.qrQuietZoneModules': String(AI.qr.quietZoneModules),
     'ai.qrMinContrast': String(AI.qr.minContrast),
     'ai.qrMinWidthPercent': String(Math.round(percent)),
+    // How wide to print a QR code (qrPrintFloors): every module at least AI.qr.printModuleMm, per band of link lengths.
+    'ai.qrPrintModuleMm': String(print.moduleMm),
+    'ai.qrPrintLongLinkChars': String(print.longLinkChars),
+    'ai.qrPrintPngCm': String(print.pngCm),
+    'ai.qrPrintPngLongCm': String(print.pngLongCm),
+    'ai.qrPrintSvgCm': String(print.svgCm),
+    'ai.qrPrintSvgLongCm': String(print.svgLongCm),
+    'ai.qrMaxUrlModules': String(print.maxUrlModules),
     'ai.abuseRetentionDays': String(AI.abuse.retentionDays),
     // How long the charge of a signed cover URL is remembered (the privacy policy, section 5).
     'ai.signedCoverChargeDays': String(AI.signedCover.chargeMemoryDays),

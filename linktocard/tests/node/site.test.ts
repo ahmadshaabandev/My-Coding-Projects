@@ -82,6 +82,7 @@ describe('built site', () => {
       'assets/js/site.js',
       'assets/js/dashboard.js',
       'assets/img/og.png',
+      'assets/img/og-home.png',
       'assets/fonts/inter-latin-400-normal.woff2',
       'assets/fonts/inter-latin-700-normal.woff2',
       'assets/fonts/jetbrains-mono-latin-400-normal.woff2',
@@ -344,7 +345,7 @@ describe('built site', () => {
     expect(privacy).toMatch(/Messages sent with the contact form also pass through Resend/);
     // src/lib/quota.ts mails warnings at 90% and 100%; src/lib/cleanup.ts drops playground previews after a day.
     expect(privacy).toContain('warnings when your monthly allowance is nearly or fully used');
-    expect(privacy).toContain('Previews from the playground on the home page: about one day.');
+    expect(privacy).toContain('Previews from the playground of the share card builder: about one day.');
   });
 
   it('keeps the comparison pages within what our code and research notes support', () => {

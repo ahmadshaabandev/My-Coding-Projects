@@ -17,7 +17,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { PLANS, formatCount } from '../../src/billing/plans';
 import { AI, AI_MOTIFS, AI_STYLES, BATCH, FEATURE_FLAGS } from '../../src/config';
 import { ERROR_STATUS } from '../../src/lib/errors';
-import { aiSiteTokens } from '../../scripts/ai-site-tokens';
+import { aiSiteTokens, qrLinkOfLength, qrPngModuleFraction, qrPrintFloors, qrSvgModuleFraction } from '../../scripts/ai-site-tokens';
+import { CANVAS, QR_LADDER, checkGrid, placement, plateModules, qrMatrix } from '../../src/ai/qr-layout';
 import { FEATURES, SETTINGS, buildSite, renderSite, siteFeatures, siteSettings, type RenderedSite } from '../../scripts/build-site';
 import { TOOLS, TOOL_LABELS } from '../../site/tools.catalog';
 import { DEPLOY_2_BUILD_ENV, PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES } from './helpers/production-switches';
@@ -1799,5 +1800,93 @@ describe('unpaid images, a stopped cover maker, reused backgrounds, held-until t
       "A cover that was charged is never a failed or cancelled item, also in a paused or cancelled batch. Rarely, when our side could not record a charge at once, its item shows running and is not counted here until it is settled, by a later try, a resume, a cancel, the deletion of its cover or the daily clean-up.",
     );
     expect(read('src/routes/ai.ts')).toContain('  await settleBeforeDelete(c.env, backgroundFor(c), row, Date.now());\n  await deleteAsset(c.env, row);');
+  });
+});
+
+describe('the print sizes of a QR code (owner approval of 2026-12-01: the 0.5 mm line)', () => {
+  // "Print-size line: ship it with the 0.5 mm numbers per your rule." The widths are computed, not typed: from the code
+  // uqr makes (src/ai/qr-layout.ts qrMatrix), the placement of its modules on the pixel grid the scan check reads, and
+  // AI.qr.printModuleMm and AI.qr.printLongLinkChars. Recomputed here with the full encoder, independently of
+  // scripts/ai-site-tokens.ts (which skips uqr's mask choice for speed).
+  const tokens = aiSiteTokens();
+  const grid = checkGrid(AI.qrPaidSide);
+  const lengths = Array.from({ length: AI.qr.maxUrlChars }, (_, index) => index + 1);
+  const sizes = new Map(lengths.map((chars) => [chars, qrMatrix(qrLinkOfLength(chars)).size]));
+  /** Each ladder step's share of the PNG's width for one module. */
+  const stepFractions = (chars: number): number[] => {
+    const size = sizes.get(chars)!;
+    return QR_LADDER.map((step) => placement({ size }, plateModules(size), step, grid).scale / CANVAS);
+  };
+  const isLong = (chars: number): boolean => chars > AI.qr.printLongLinkChars;
+  const cm = (name: string): number => Number(tokens[name]);
+
+  it('computes each token from the code, and today they are the approved numbers', () => {
+    expect(qrLinkOfLength(AI.qr.maxUrlChars)).toHaveLength(AI.qr.maxUrlChars);
+    expect(new URL(qrLinkOfLength(AI.qr.maxUrlChars)).href).toBe(qrLinkOfLength(AI.qr.maxUrlChars));
+    for (const chars of lengths) {
+      const fractions = stepFractions(chars);
+      // The palette step (the first) is the print worst case: no later step draws smaller modules.
+      expect(Math.min(...fractions), `${chars}`).toBe(fractions[0]);
+      // The modules sit on whole pixels of the grid (and of the 2048 px PNG, three times it).
+      expect(Math.abs(fractions[0]! * grid - Math.round(fractions[0]! * grid)), `${chars}`).toBeLessThan(1e-9);
+      expect(qrPngModuleFraction(chars), `${chars}`).toBe(fractions[0]);
+      expect(qrSvgModuleFraction(chars), `${chars}`).toBe(1 / (sizes.get(chars)! + 2 * AI.qr.quietZoneModules + 2));
+    }
+    const widest = (long: boolean, fraction: (chars: number) => number): number =>
+      Math.max(...lengths.filter((chars) => isLong(chars) === long).map((chars) => AI.qr.printModuleMm / fraction(chars) / 10));
+    const up = (value: number, step: number): number => Math.round(Math.ceil(value / step - 1e-9) * step * 1000) / 1000;
+    const png = (chars: number): number => stepFractions(chars)[0]!;
+    const svg = (chars: number): number => 1 / (sizes.get(chars)! + 2 * AI.qr.quietZoneModules + 2);
+    expect(cm('ai.qrPrintPngCm')).toBe(up(widest(false, png), 0.5));
+    expect(cm('ai.qrPrintPngLongCm')).toBe(up(widest(true, png), 0.5));
+    expect(cm('ai.qrPrintSvgCm')).toBe(up(widest(false, svg), 0.1));
+    expect(cm('ai.qrPrintSvgLongCm')).toBe(up(widest(true, svg), 0.1));
+    expect(Number(tokens['ai.qrMaxUrlModules'])).toBe(sizes.get(AI.qr.maxUrlChars));
+    expect(Number(tokens['ai.qrPrintModuleMm'])).toBe(AI.qr.printModuleMm);
+    expect(Number(tokens['ai.qrPrintLongLinkChars'])).toBe(AI.qr.printLongLinkChars);
+    expect(qrPrintFloors()).toEqual({
+      moduleMm: AI.qr.printModuleMm,
+      longLinkChars: AI.qr.printLongLinkChars,
+      pngCm: cm('ai.qrPrintPngCm'),
+      pngLongCm: cm('ai.qrPrintPngLongCm'),
+      svgCm: cm('ai.qrPrintSvgCm'),
+      svgLongCm: cm('ai.qrPrintSvgLongCm'),
+      maxUrlModules: sizes.get(AI.qr.maxUrlChars),
+    });
+    // The numbers the owner approved (computed at 0c13c40): a change of the code, the grid or AI.qr moves them, and
+    // the page text with them; this pin says so in the test run.
+    const printed = ['ai.qrPrintModuleMm', 'ai.qrPrintLongLinkChars', 'ai.qrPrintPngCm', 'ai.qrPrintPngLongCm', 'ai.qrPrintSvgCm', 'ai.qrPrintSvgLongCm', 'ai.qrMaxUrlModules'];
+    expect(printed.map((name) => tokens[name])).toEqual(['0.5', '240', '7', '11.5', '4', '5.8', '105']);
+  }, 60_000);
+
+  it('keeps every module of every link length at least AI.qr.printModuleMm at the published widths, PNG and SVG', () => {
+    for (const chars of lengths) {
+      const pngMm = cm(isLong(chars) ? 'ai.qrPrintPngLongCm' : 'ai.qrPrintPngCm') * 10;
+      const svgMm = cm(isLong(chars) ? 'ai.qrPrintSvgLongCm' : 'ai.qrPrintSvgCm') * 10;
+      for (const fraction of stepFractions(chars)) expect(pngMm * fraction, `PNG, ${chars} characters`).toBeGreaterThanOrEqual(AI.qr.printModuleMm - 1e-9);
+      expect(svgMm / (sizes.get(chars)! + 2 * AI.qr.quietZoneModules + 2), `SVG, ${chars} characters`).toBeGreaterThanOrEqual(AI.qr.printModuleMm - 1e-9);
+    }
+    // And the published width is no wider than needed: some link of each band needs it (rounding up aside).
+    for (const [name, long, step] of [['ai.qrPrintPngCm', false, 0.5], ['ai.qrPrintPngLongCm', true, 0.5]] as const) {
+      const needed = Math.max(...lengths.filter((chars) => isLong(chars) === long).map((chars) => AI.qr.printModuleMm / stepFractions(chars)[0]! / 10));
+      expect(cm(name) - needed, name).toBeLessThan(step);
+    }
+  }, 60_000);
+
+  it('prints the approved wording on the tool page and in the docs, with the numbers of today', () => {
+    const t = (name: string): string => tokens[name]!;
+    const tool = `Long links make denser codes with smaller squares. So that every square is at least ${t('ai.qrPrintModuleMm')} mm, print the PNG at least ${t('ai.qrPrintPngCm')} cm wide, or ${t('ai.qrPrintPngLongCm')} cm if your link is longer than ${t('ai.qrPrintLongLinkChars')} characters. Print the SVG at least ${t('ai.qrPrintSvgCm')} cm wide, or ${t('ai.qrPrintSvgLongCm')} cm for a longer link. Then scan a printed copy with your phones.`;
+    const docs = `A longer link makes a code with more, smaller squares: a ${t('ai.maxUrlChars')}-character link needs ${t('ai.qrMaxUrlModules')} across. To keep every square at least ${t('ai.qrPrintModuleMm')} mm in print, print the PNG at least ${t('ai.qrPrintPngCm')} cm wide for a link of up to ${t('ai.qrPrintLongLinkChars')} characters, and at least ${t('ai.qrPrintPngLongCm')} cm for a longer one. For the SVG, print the whole file at least ${t('ai.qrPrintSvgCm')} cm and ${t('ai.qrPrintSvgLongCm')} cm wide.`;
+    // The owner's words, character for character, with the values of 0c13c40.
+    expect(tool).toBe('Long links make denser codes with smaller squares. So that every square is at least 0.5 mm, print the PNG at least 7 cm wide, or 11.5 cm if your link is longer than 240 characters. Print the SVG at least 4 cm wide, or 5.8 cm for a longer link. Then scan a printed copy with your phones.');
+    expect(docs).toBe('A longer link makes a code with more, smaller squares: a 512-character link needs 105 across. To keep every square at least 0.5 mm in print, print the PNG at least 7 cm wide for a link of up to 240 characters, and at least 11.5 cm for a longer one. For the SVG, print the whole file at least 4 cm and 5.8 cm wide.');
+    for (const [name, site] of [['staging', staging], ['production', production], ['ai only', aiOnly]] as const) {
+      const toolPage = page(site, 'tools/ai-qr-code-art.html');
+      expect(toolPage, name).toContain(`<li>No check covers every phone camera, printer and screen. Scan the code with the phones you have before you print many copies.</li>\n<li>${tool}</li>`);
+      const docsText = text(mainOf(page(site, 'docs/ai-images.html')));
+      expect(docsText, name).toContain(`No check covers every phone camera, printer and screen, so scan it with your own phones before you print. ${docs}`);
+      expect(docsText.split(docs), name).toHaveLength(2);
+    }
+    expect(read('site/pages/tools/ai-qr-code-art.html')).toContain('[[ai.qrPrintPngCm]] cm wide, or [[ai.qrPrintPngLongCm]] cm if your link is longer than [[ai.qrPrintLongLinkChars]] characters.');
   });
 });

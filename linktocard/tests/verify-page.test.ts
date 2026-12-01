@@ -454,6 +454,7 @@ describe("the site's header, footer and layout", () => {
         .replace(/\{\{description\}\}/g, 'Verification record of a certificate issued through Link To Card.')
         .replace('{{robots}}', '<meta name="robots" content="noindex">\n')
         .replace(/\{\{canonical\}\}/g, `${siteConfig.url}/v/${ID}`)
+        .replace(/\{\{image\}\}/g, '/assets/img/og.png')
         .replace('{{body}}', main),
       SITE_TOKENS,
       { ...partials, header: headerPartial.replace(FEATURE_BLOCK, ''), footer: standInFooterSource(footerPartial) },

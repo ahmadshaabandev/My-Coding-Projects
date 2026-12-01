@@ -14,8 +14,9 @@ docs page) is live there since 2026-11-30 (Worker version `a94fefcc-4dd2-4277-9b
 the invoice and certificate generators, the PDF toolkit API, bulk documents and email images, with the
 free-use caps Ahmad approved on 2026-11-30) is live there since the same day (Worker version
 `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`). Deploy 3 (the AI image tools: the OG image generator, bulk blog covers and AI
-QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30, held until Ahmad does the phone QR scan
-(Whop's rules on AI images: confirmed by Ahmad in writing on 2026-11-30, GO-LIVE.md section 12 step 1 (a)).
+QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30; Ahmad's phone QR scan passed on 2026-12-01
+(GO-LIVE.md section 12 step 1 (b)), and Whop's rules on AI images were confirmed by Ahmad in writing on 2026-11-30
+(step 1 (a)).
 
 ## Status, stated plainly
 
@@ -24,7 +25,7 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30, held un
   per account per day). Lower the staging AI cap. Drafts 8 and 9 approved. AI pages may be indexed. I allow migration
   0009_ai.sql to be applied once, at deploy 3 only. Do not deploy 3 until I confirm Whop's rules on AI images and do
   the phone QR scan."). Whop's rules: confirmed in writing on 2026-11-30 (GO-LIVE.md section 12, step 1 (a)); the phone
-  QR scan remains. The AI image tools: the OG image generator, bulk blog covers and AI QR code art
+  QR scan: passed on 2026-12-01, every code on an iPhone and an Android phone, printed and on screen (step 1 (b)). The AI image tools: the OG image generator, bulk blog covers and AI QR code art
   (`/tools/og-image-generator`, `/tools/bulk-blog-covers`, `/tools/ai-qr-code-art`), `/docs/ai-images`, the dashboard's
   AI images tab and the `/v1/ai/...` API. In the repository, not in production: `AI_ENABLED` is `"true"` in
   `[env.production.vars]` (`AI_PROVIDER = "workers-ai"` and the `AI` binding were there already), and
@@ -1325,6 +1326,41 @@ it if it is wrong.
   facts on the one-app preview pages beyond the sources their code comments cite.
 
 ## Changelog
+
+- **2026-12-01: Last changes before deploy 3: privacy line 198 and draft 17b as approved, the home page's own social
+  image, the print-size line at 0.5 mm (prepared, not deployed).** Ahmad's words of 2026-12-01: "Approved: privacy
+  line 198 → "playground of the share card builder", and the corrected 17b grammar ("…also counts"). Homepage social
+  image: make a new hub image in the same style as the current one (no restyling), and keep the old share-card image
+  on /tools/share-card-builder.", and after the phone QR scan: "QR scan result: all codes worked on both iPhone and
+  Android, including code 4 (the link ended in last=END-OF-LINK-7Q4Z) on the printed A4 page 1 at 7 cm, and all four
+  on-screen PNGs." and "Print-size line: ship it with the 0.5 mm numbers per your rule." Nothing is deployed, pushed
+  or migrated in this change. No price, quota, limit, stylesheet or dependency changed.
+  - **Legal text.** `site/content/privacy.md` section 5: "Previews from the playground of the share card builder:
+    about one day." (it said "on the home page"); no feature's text, so the privacy policy's own `updated` is
+    2026-12-01 and every build dates it 1 December 2026 (provisional like `updated.ai`: GO-LIVE.md section 12 step 2
+    (a) now sets both to the deploy day). `site/content/terms.md`, draft 17b: "A request that answers with an error
+    from our side after its image was counted also counts; that image is in the AI images tab too." No other legal
+    wording changed. Both approvals are recorded in GO-LIVE.md section 12 step 1 (d), and the date pins moved
+    (`tests/node/legal-pages.test.ts`, `whop-site.test.ts`, `charts-site.test.ts`, `home-tools.test.ts`, `site.test.ts`).
+  - **The phone QR scan passed** (GO-LIVE.md section 12 step 1 (b), GO-LIVE-AI.md "Real phones"). The deploy 3 guard is
+    unchanged: `DEPLOY3_OWNER_CONFIRMED` is still set only in step 6.
+  - **The home page's social image.** A page may name its own social image in its front matter
+    (`image: /assets/img/<name>.png`, the `{{image}}` slot of `site/layouts/base.html`; the file must be in
+    `site/public`). `site/pages/index.html` names `/assets/img/og-home.png`, the same "blog" starter card as `og.png`
+    with the hub's words ("Free and paid tools for images, PDFs and automation" / "Share cards, link previews, PDF
+    tools, AI images and an API."); every other page, `/tools/share-card-builder` included, keeps `og.png`.
+    `scripts/render-samples.mjs` renders both (`--social <dir>` renders only these two, to compare): its render of
+    both is byte for byte the committed files. `tests/node/home-tools.test.ts` checks the four builds (default,
+    staging, production before and with deploy 3) and the PNG's 1200x630 size.
+  - **The print-size line.** `/tools/ai-qr-code-art` and `/docs/ai-images` say how wide to print a code so that every
+    module is at least 0.5 mm: the PNG at least 7 cm wide (11.5 cm for a link longer than 240 characters), the SVG
+    at least 4 cm (5.8 cm). The two new numbers are `AI.qr.printModuleMm` (0.5) and `AI.qr.printLongLinkChars` (240);
+    the widths and the 105 modules of a 512-character link are computed (`qrPrintFloors` in
+    `scripts/ai-site-tokens.ts`) from the new render-free `src/ai/qr-layout.ts` (the code, the ladder and the
+    placement on the scan check's pixel grid, moved from `src/ai/qr.ts` with no change: the PNG and SVG bytes of
+    codes of 20, 240, 241, 439 and 512 characters are the same before and after). `tests/node/ai-site.test.ts`
+    checks the tokens against the code, the approved wording, and every link length from 1 to 512 at the published
+    widths (a scratch mutation of the rounding made it fail).
 
 - **2026-12-01: Homepage hub review fixes, round 2, and the deploy 3 legal round merged into this branch (staging
   only, not deployed).**

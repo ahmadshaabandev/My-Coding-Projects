@@ -1,10 +1,13 @@
 #!/usr/bin/env node
-// Renders the starter-template gallery samples and the site's own og.png with the real
-// renderer in real workerd. It starts `wrangler dev` for the dev-only samples worker
+// Renders the starter-template gallery samples and the site's own social images (og.png for every
+// page, og-home.png for the home page) with the real renderer in real workerd. It starts `wrangler dev` for the dev-only samples worker
 // (scripts/samples-worker.mts, scripts/samples.wrangler.toml), fetches the cards over HTTP,
 // writes the files and stops the process it started.
 //
-//   node scripts/render-samples.mjs                  site/public/assets/img/samples/<id>.png + og.png
+//   node scripts/render-samples.mjs                  site/public/assets/img/samples/<id>.png, og.png
+//                                                    and og-home.png
+//   node scripts/render-samples.mjs --social <dir>   only og.png and og-home.png, into <dir> (to compare
+//                                                    them with the site's copies; writes no site file)
 //   node scripts/render-samples.mjs --review <dir>   also every review variant (sizes, long title,
 //                                                    title only, dark theme, with image) into <dir>
 //   node scripts/render-samples.mjs --bench          warm render time per template at 1200x630
@@ -24,6 +27,7 @@ const port = Number(option('--port', 8798))
 const externalBase = option('--base', '')
 const base = externalBase || `http://127.0.0.1:${port}`
 const reviewDir = option('--review', '')
+const socialDir = option('--social', '')
 const imgDir = path.join(root, 'site/public/assets/img')
 
 // Must match DEMO_IMAGE_URL in scripts/samples-worker.mts (the only image that worker resolves;
@@ -38,6 +42,20 @@ const OG_CARD = {
     site: 'linktocard.com',
   },
 }
+
+// The home page's own social image (front matter `image:` of site/pages/index.html): the same card as OG_CARD
+// with the hub's words. Every other page keeps og.png.
+const HOME_CARD = {
+  template: 'blog',
+  data: {
+    title: 'Free and paid tools for images, PDFs and automation',
+    description: 'Share cards, link previews, PDF tools, AI images and an API.',
+    site: 'linktocard.com',
+  },
+}
+
+/** The site's social images, by file name in site/public/assets/img. */
+const SOCIAL_CARDS = { 'og.png': OG_CARD, 'og-home.png': HOME_CARD }
 
 // Exactly 140 and 200 characters: the longest title the starter templates promise to fit, and an overlong description.
 const LONG_DATA = {
@@ -138,13 +156,19 @@ function save(file, bytes) {
   console.log(`${path.relative(root, file).padEnd(46)} ${kB(bytes)}`)
 }
 
+async function writeSocialImages(dir) {
+  for (const [file, card] of Object.entries(SOCIAL_CARDS)) {
+    const { bytes } = await render(card.template, { data: card.data })
+    save(path.join(dir, file), bytes)
+  }
+}
+
 async function writeSiteFiles(templates) {
   for (const { id, sample } of templates) {
     const { bytes } = await render(id, { data: sample })
     save(path.join(imgDir, 'samples', `${id}.png`), bytes)
   }
-  const { bytes } = await render(OG_CARD.template, { data: OG_CARD.data })
-  save(path.join(imgDir, 'og.png'), bytes)
+  await writeSocialImages(imgDir)
 }
 
 async function writeReview(templates, dir) {
@@ -170,7 +194,8 @@ async function bench(templates) {
 const stop = externalBase ? async () => {} : await startServer()
 try {
   const templates = await (await fetch(`${base}/templates`)).json()
-  if (!flag('--no-write')) await writeSiteFiles(templates)
+  if (socialDir) await writeSocialImages(path.resolve(socialDir))
+  else if (!flag('--no-write')) await writeSiteFiles(templates)
   if (reviewDir) await writeReview(templates, path.resolve(reviewDir))
   if (flag('--bench')) await bench(templates)
 } finally {

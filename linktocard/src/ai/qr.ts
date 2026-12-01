@@ -13,7 +13,6 @@
  * url_refused, reason too_long_to_scan). The step that passed is recorded.
  */
 import jsQR from 'jsqr';
-import { encode } from 'uqr';
 import { AI } from '../config';
 import { ApiError } from '../lib/errors';
 import { qrPathData } from '../lib/qr';
@@ -21,29 +20,10 @@ import { rasterize } from '../render/engine';
 import { encodePng } from '../render/png-writer';
 import { stampWatermark, watermarkMarkup } from '../render/watermark';
 import { dataUri, type PixelImage } from './compose';
+import { CANVAS, PAD_MODULES, QR_LADDER, checkGrid, placement, plateModules, qrMatrix, type QrMatrix, type QrStep, type QrStepName } from './qr-layout';
 
-export type QrStepName = 'palette' | 'larger' | 'plain';
-
-export interface QrStep {
-  name: QrStepName;
-  /** Share of the image width the code's modules take (at least AI.qr.minWidthFraction). */
-  moduleFraction: number;
-  /** Fixed colours; otherwise derived from the palette (qrColours). */
-  colours?: { dark: string; light: string };
-}
-
-export const QR_LADDER: readonly QrStep[] = [
-  { name: 'palette', moduleFraction: 0.46 },
-  { name: 'larger', moduleFraction: 0.6 },
-  { name: 'plain', moduleFraction: 0.72, colours: { dark: '#000000', light: '#ffffff' } },
-];
-
-/** The composition's own coordinate space; it is rasterised at any width. */
-const CANVAS = 1024;
-/** Plate padding beyond the quiet zone, in modules (the rounded corners stay inside it). */
-const PAD_MODULES = 1;
-/** The plate never takes more than this share of the width, so the corner mark (3.7% of the width) stays off it. */
-const MAX_PLATE_FRACTION = 0.92;
+// The code, the ladder and the placement live in ./qr-layout (no renderer there, so the site build reads them too).
+export { QR_LADDER, qrMatrix, type QrMatrix, type QrStep, type QrStepName };
 
 /* ------------------------------------------------------------------ */
 /* Colours                                                             */
@@ -94,28 +74,10 @@ export function qrColours(palette: readonly string[]): { dark: string; light: st
 /* The code                                                            */
 /* ------------------------------------------------------------------ */
 
-export interface QrMatrix {
-  rows: boolean[][];
-  /** Modules per side, without the quiet zone. */
-  size: number;
-  version: number;
-}
-
-/** The smallest code that holds the text at error correction Q (uqr; Q is never boosted down). */
-export function qrMatrix(text: string): QrMatrix {
-  try {
-    const qr = encode(text, { ecc: AI.qr.ecc, boostEcc: false, border: 0 });
-    return { rows: qr.data, size: qr.size, version: qr.version };
-  } catch (error) {
-    if (error instanceof RangeError) throw new ApiError('url_refused', 'This URL is too long for a QR code.', { details: { reason: 'too_long' } });
-    throw error;
-  }
-}
-
 /** The plate and modules in module units (side = size + 2 quiet + 2 pad), as SVG markup. */
 function qrMarkup(matrix: QrMatrix, colours: { dark: string; light: string }): { markup: string; side: number } {
   const quiet = AI.qr.quietZoneModules;
-  const side = matrix.size + 2 * (quiet + PAD_MODULES);
+  const side = plateModules(matrix.size);
   // Rows of qrPathData are 1-unit strokes centred on y: shifting by half a module puts row y at [y, y + 1].
   const markup =
     `<rect x="0" y="0" width="${side}" height="${side}" rx="${PAD_MODULES}" fill="${colours.light}"/>` +
@@ -136,27 +98,6 @@ export interface QrComposition {
   colours: { dark: string; light: string };
   /** The modules' share of the width, as drawn. */
   moduleFraction: number;
-}
-
-/**
- * Canvas units per module and the plate's offset. With `grid` (a raster width), every module is a
- * whole number of pixels at that width and starts on a pixel edge, so the smallest size checked
- * has no blurred or uneven modules; three times that width is then whole pixels too.
- */
-function placement(matrix: QrMatrix, side: number, step: QrStep, grid?: number): { scale: number; offset: number } {
-  if (grid !== undefined && grid > 0) {
-    const unit = CANVAS / grid;
-    const most = Math.floor((MAX_PLATE_FRACTION * grid) / side);
-    const least = Math.max(1, Math.ceil((AI.qr.minWidthFraction * grid) / matrix.size));
-    const wanted = Math.round((Math.max(step.moduleFraction, AI.qr.minWidthFraction) * grid) / matrix.size);
-    if (least <= most) {
-      const pixels = Math.min(Math.max(wanted, least), most);
-      return { scale: pixels * unit, offset: Math.floor((grid - side * pixels) / 2) * unit };
-    }
-  }
-  const wanted = (Math.max(step.moduleFraction, AI.qr.minWidthFraction) * CANVAS) / matrix.size;
-  const scale = Math.min(wanted, (MAX_PLATE_FRACTION * CANVAS) / side);
-  return { scale, offset: (CANVAS - side * scale) / 2 };
 }
 
 /** The background, the plate and the code in one square SVG (CANVAS units). */
@@ -215,7 +156,7 @@ export async function composeVerifiedQr(
 ): Promise<VerifiedQr> {
   const matrix = qrMatrix(text);
   const ladder = options.ladder ?? QR_LADDER;
-  const smallSide = Math.round(options.side * AI.qr.verifyScale);
+  const smallSide = checkGrid(options.side);
   for (const [index, step] of ladder.entries()) {
     // Modules on whole pixels at the small size (and so at three times it): no blurred modules.
     const composition = await composeQrSvg(matrix, background, step, options.palette, options.mark, smallSide);

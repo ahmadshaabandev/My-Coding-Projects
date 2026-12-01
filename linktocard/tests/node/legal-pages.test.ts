@@ -50,7 +50,10 @@
 //     count could not be completed, a request whose answer does not reach you, an error after the count) in AI_TERMS.
 //     `updated.ai` dates the AI text 2026-12-01 on both pages, the day of that approval: the provisional date (GO-LIVE.md
 //     section 12: the deploy day, UTC, if it is later), so production's terms and privacy policy show 1 December 2026
-//     from deploy 3 on; legalUpdated stays 2026-11-25.
+//     from deploy 3 on; legalUpdated stays 2026-11-25. On 2026-12-01 the owner also approved the corrected wording of
+//     draft 17b ("…also counts") and the privacy policy's playground line ("Previews from the playground of the share
+//     card builder", no feature's text, since the playground moved off the home page), so the privacy policy's own
+//     `updated` is 2026-12-01 too (provisional in the same way) and every build dates it 1 December 2026.
 // The 89270a7 texts are pinned by their git blob ids, so the test needs no git history; where
 // history is there, it also compares the text itself, for a readable diff.
 import { spawnSync } from 'node:child_process';
@@ -296,7 +299,7 @@ const DRAFT_9 = 'A background drawn by the model may look like pictures it draws
 const AI_TERMS: ReadonlyArray<readonly string[]> = [
   ['', 'It also offers AI image tools: covers, newsletter headers and QR codes on a background picture drawn by an AI model (section 4b). The model draws only the background. Your text, your logo and the QR code are drawn by the service\'s own renderer.'],
   ['', '## 4b. AI images', '', 'The outputs of the AI image tools are made by Black Forest Labs\' FLUX.2 [klein] model, run by Cloudflare Workers AI.', '', 'You may not use the AI image tools to make, or to try to make:', '', '- nudity or sexual content;', '- the face of a real person, a face swap, an avatar or any other likeness of a person;', '- the logo or mark of a brand that you do not own or may not use;', '- documents, identity documents or anything that resembles a verification document, such as a passport, an ID card, a driving licence, a certificate, a ticket, a badge, or a bank or utility statement;', '- anything that impersonates a person, a brand or an organisation;', '- QR codes that mislead people about where they lead, or that lead to phishing, malware or any other page made to deceive or harm the people who scan them.', '', 'When you upload a logo or a reference image, you promise that it is yours or that you have the right to use it in this way, and that it shows no person, no face, no document and no logo of a brand you do not own.', '', 'Each background picture is checked automatically before it is used, and each QR code is read back by a decoder before you get it. These checks can miss things, so look at an image before you use it. A QR code that passed our check is not guaranteed to scan on every device, camera, printer or screen: test it before you print it.', '', 'A background drawn by the model may look like pictures it draws for other people, and we do not promise that it can be protected by copyright.', '', 'We may refuse to make an image, remove an image or a QR code made with the service, and suspend or close an account that breaks these rules. Section 4 applies to how we act: where the matter is urgent, such as a QR code that leads to phishing or malware, we may act at once and tell you afterwards. Anyone can report an AI image or a QR code made with the service, from the tool page or at <[[site.supportEmail]]>, and we look into every report.'],
-  ['**AI images:** each full-size AI image counts as [[ai.creditsPerImageImages]] when it is made: a cover, a newsletter header, a QR code, each finished cover of a batch and the first view of a signed cover URL. If an error on our side, or our server stopping, keeps an image from being counted when it is made, it is not counted, shown in your dashboard or served at that time. A cover of a signed cover URL or of a batch is then counted once, and shown from then on, if a later view of that URL or a later try of the batch charges it; if the account has no credit left for it then, the cover is deleted instead. Any other such image is never counted or shown. [[ai.paidByText]] Previews, and requests that are refused or fail, are not counted. A request whose answer does not reach you, because the connection closed or your software stopped waiting, continues on our side: it counts if it finishes, and its image is then in the AI images tab of your dashboard. If it stops before it finishes, it is not counted. So does a request that answers with an error from our side after its image was counted; that image is in the AI images tab too. AI images made on the Free plan carry its small mark.', ''],
+  ['**AI images:** each full-size AI image counts as [[ai.creditsPerImageImages]] when it is made: a cover, a newsletter header, a QR code, each finished cover of a batch and the first view of a signed cover URL. If an error on our side, or our server stopping, keeps an image from being counted when it is made, it is not counted, shown in your dashboard or served at that time. A cover of a signed cover URL or of a batch is then counted once, and shown from then on, if a later view of that URL or a later try of the batch charges it; if the account has no credit left for it then, the cover is deleted instead. Any other such image is never counted or shown. [[ai.paidByText]] Previews, and requests that are refused or fail, are not counted. A request whose answer does not reach you, because the connection closed or your software stopped waiting, continues on our side: it counts if it finishes, and its image is then in the AI images tab of your dashboard. If it stops before it finishes, it is not counted. A request that answers with an error from our side after its image was counted also counts; that image is in the AI images tab too. AI images made on the Free plan carry its small mark.', ''],
 ];
 const AI_TERMS_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }> = [
   {
@@ -536,7 +539,7 @@ describe('Cloudflare Web Analytics (owner decision of 2026-11-27)', () => {
 });
 
 describe('"Last updated"', () => {
-  it('is 1 December 2026 on the terms and the privacy policy (the AI text) and 29 November 2026 on the refund policy in production and on staging; a build without "whop" keeps 30 (terms; 1 December with the AI text), 27 (30 with the chart maker or cards from links, 1 December with the AI text) and 25 November', () => {
+  it('is 1 December 2026 on the terms and the privacy policy (the AI text) and 29 November 2026 on the refund policy in production and on staging; a build without "whop" keeps 30 (terms; 1 December with the AI text) and 25 November, and the privacy policy is 1 December 2026 in every build (the playground line)', () => {
     // The Whop wording (feature "whop", in production since go-live, GO-LIVE-WHOP.md step 4) is dated with `updated.whop`:
     // 29 November 2026 on the terms and the refund policy, 30 November 2026 on the privacy policy, whose Whop text gained
     // the sentence about the Whop alert then. legalUpdated is unchanged (2026-11-25), so a build without "whop" (the
@@ -545,7 +548,9 @@ describe('"Last updated"', () => {
     // privacy policy where it prints cards from links or charts (`updated.linkcards`, `updated.charts`). Deploy 3's AI
     // text is dated `updated.ai` 2026-12-01 (drafts 16 to 19, approved that day; provisional, GO-LIVE.md section 12), so
     // a build that prints it (production and staging since deploy 3) dates the terms and the privacy policy 1 December.
-    const whopDates: Record<string, string> = { 'terms.html': '30 November 2026', 'privacy.html': '30 November 2026', 'refund.html': '29 November 2026' };
+    // The privacy policy's playground line (approved on 2026-12-01, outside every feature block) dates it 1 December 2026
+    // in every build (`updated`; provisional like `updated.ai`: GO-LIVE.md section 12 sets the deploy day on both).
+    const whopDates: Record<string, string> = { 'terms.html': '30 November 2026', 'privacy.html': '1 December 2026', 'refund.html': '29 November 2026' };
     const aiDates: Record<string, string> = { ...whopDates, 'terms.html': '1 December 2026', 'privacy.html': '1 December 2026' };
     for (const site of [production, staging]) {
       expect(site.features.whop).toBe(true);
@@ -553,16 +558,17 @@ describe('"Last updated"', () => {
       for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), page).toEqual([aiDates[page]]);
     }
     // The chart and cards-from-links text of the privacy policy (features "charts" and "linkcards", in production
-    // since deploy 1) is dated 30 November 2026 (`updated.charts`, `updated.linkcards`): production's Paddle build
-    // shows that date, and a build without either (the default build) 27 November. The AI text (`updated.ai`) is dated
-    // 1 December 2026 since drafts 16 to 19 (deploy 3), so a build with it shows 1 December on both pages.
+    // since deploy 1) is dated 30 November 2026 (`updated.charts`, `updated.linkcards`), and the AI text (`updated.ai`)
+    // 1 December 2026 since drafts 16 to 19 (deploy 3), so a build with it shows 1 December on both pages. Since
+    // 2026-12-01 the privacy policy's own date (`updated`, the playground line) is 1 December 2026, later than both,
+    // so every build shows it there; before, a build without either feature (the default build) showed 27 November.
     const privacyWithoutWhop: Array<[RenderedSite, string, string]> = [
       [renderSite({ env: paddleProductionEnv(), now: NOW }), '1 December 2026', '1 December 2026'],
-      [renderSite({ env: deploy2PaddleEnv(), now: NOW }), '30 November 2026', '30 November 2026'],
+      [renderSite({ env: deploy2PaddleEnv(), now: NOW }), '30 November 2026', '1 December 2026'],
       [renderSite({ env: { SITE_FEATURES: 'ai' }, now: NOW }), '1 December 2026', '1 December 2026'],
-      [renderSite({ env: deploy1PaddleEnv(), now: NOW }), '30 November 2026', '30 November 2026'],
-      [renderSite({ env: { SITE_FEATURES: 'pdf,batch,toolkit,email' }, now: NOW }), '30 November 2026', '30 November 2026'],
-      [renderSite({ env: {}, now: NOW }), '30 November 2026', '27 November 2026'],
+      [renderSite({ env: deploy1PaddleEnv(), now: NOW }), '30 November 2026', '1 December 2026'],
+      [renderSite({ env: { SITE_FEATURES: 'pdf,batch,toolkit,email' }, now: NOW }), '30 November 2026', '1 December 2026'],
+      [renderSite({ env: {}, now: NOW }), '30 November 2026', '1 December 2026'],
     ];
     for (const [site, termsDate, privacyDate] of privacyWithoutWhop) {
       expect(site.features.whop).toBe(false);
@@ -581,7 +587,7 @@ describe('"Last updated"', () => {
     // only: the privacy policy and the refund policy say nothing that it made untrue.
     expect(siteConfig.legalUpdated).toBe('2026-11-25');
     expect(read('site/content/terms.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-11-30$[\s\S]*?^---$/m);
-    expect(read('site/content/privacy.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-11-27$[\s\S]*?^---$/m);
+    expect(read('site/content/privacy.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-12-01$[\s\S]*?^---$/m);
     expect(read('site/content/refund.md').split(/^---$/m)[1]).not.toMatch(/^updated:/m);
     // The feature dates: the chart maker's line of the privacy policy (feature "charts", in production since
     // deploy 1), the AI text of the terms and the privacy policy (feature "ai", in production with deploy 3), and the
@@ -589,7 +595,8 @@ describe('"Last updated"', () => {
     // Deploy 2 (2026-11-30) dates the text of its four features on both pages (`updated.pdf`, `updated.batch`,
     // `updated.toolkit`, `updated.email`), the day it goes live in production for the first time. Deploy 3 dates the AI
     // text (`updated.ai`) 2026-12-01, the day drafts 16 to 19 were approved: a provisional date. If deploy 3 goes out on a
-    // later day (UTC), GO-LIVE.md section 12 sets `updated.ai` to that day on both pages and these pins move with it.
+    // later day (UTC), GO-LIVE.md section 12 sets `updated.ai` to that day on both pages, and the privacy policy's own
+    // `updated` (the playground line, approved on 2026-12-01) with it, and these pins move with them.
     const featureDatesOf: Record<string, string[]> = {
       terms: ['updated.pdf: 2026-11-30', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-01', 'updated.whop: 2026-11-29'],
       privacy: [
@@ -633,8 +640,8 @@ describe('"Last updated"', () => {
 
   it('of the privacy policy is its own because its production text changed since 89270a7', () => {
     // Without its `updated` line, the production source outside the whop feature's blocks (its Paddle
-    // build) differs from 89270a7 in text that is no feature's: Turnstile, the clean-up and Cloudflare
-    // Web Analytics. The same line also dates the privacy text of the feature blocks written on 26 and
+    // build) differs from 89270a7 in text that is no feature's: Turnstile, the clean-up, Cloudflare
+    // Web Analytics and, since 2026-12-01, the playground's place (the share card builder). The same line also dates the privacy text of the feature blocks written on 26 and
     // 27 November (staging), so it must stay even if those sentences were reverted, until a raised
     // legalUpdated covers that text. `updated.<feature>` lines date text of a feature (chart maker:
     // updated.charts; the Whop wording, which production prints since go-live: updated.whop).
@@ -655,14 +662,17 @@ describe('"Last updated"', () => {
     if (previous !== null) {
       expect(blobId(previous)).toBe(BLOBS_89270A7.privacy);
       const removed = previous.split('\n').filter((line) => !privacy.split('\n').includes(line));
-      expect(removed).toHaveLength(4);
+      expect(removed).toHaveLength(5);
       expect(removed.join('\n')).toContain('we do not use analytics or advertising trackers');
       expect(removed.join('\n')).toContain('This is what IP addresses are used for.');
       expect(removed.join('\n')).toContain('if the Open Graph checker shows it');
       expect(removed.join('\n')).toContain('by a regular clean-up shortly afterwards');
+      expect(removed).toContain('- **Previews from the playground on the home page:** about one day.');
       const added = privacy.split('\n').filter((line) => !previous.split('\n').includes(line));
-      expect(added).toHaveLength(5);
+      expect(added).toHaveLength(6);
       expect(added.filter((line) => /Web Analytics|website statistics/.test(line))).toHaveLength(4);
+      // The owner's wording of 2026-12-01 (approved that day): the playground moved to /tools/share-card-builder.
+      expect(added).toContain('- **Previews from the playground of the share card builder:** about one day.');
     }
     // The refund policy has not changed in production outside the whop feature's blocks: its only other new
     // line, `updated.whop`, dates the Whop wording.
@@ -716,7 +726,8 @@ describe('"Last updated"', () => {
   });
 
   it('prints drafts 16, 17, 17b, 18 and 19 (approved 2026-12-01 as worded in the recheck) once each in production, and deploy 2\'s build none of them', () => {
-    // Ahmad's words of 2026-12-01: "Drafts 16, 17, 17b, 18 and 19: all approved as worded in your re-checked version."
+    // Ahmad's words of 2026-12-01: "Drafts 16, 17, 17b, 18 and 19: all approved as worded in your re-checked version.",
+    // and later that day: "Approved: [...] the corrected 17b grammar ("…also counts")" (draft 17b as pinned below).
     const privacy = text(mainOf(html(production, 'privacy.html')));
     const terms = text(mainOf(html(production, 'terms.html')));
     const approvedPrivacy = [
@@ -726,7 +737,7 @@ describe('"Last updated"', () => {
     const approvedTerms = [
       'If an error on our side, or our server stopping, keeps an image from being counted when it is made, it is not counted, shown in your dashboard or served at that time. A cover of a signed cover URL or of a batch is then counted once, and shown from then on, if a later view of that URL or a later try of the batch charges it; if the account has no credit left for it then, the cover is deleted instead. Any other such image is never counted or shown.', // draft 19
       'A request whose answer does not reach you, because the connection closed or your software stopped waiting, continues on our side: it counts if it finishes, and its image is then in the AI images tab of your dashboard. If it stops before it finishes, it is not counted.', // draft 17
-      'So does a request that answers with an error from our side after its image was counted; that image is in the AI images tab too.', // draft 17b
+      'A request that answers with an error from our side after its image was counted also counts; that image is in the AI images tab too.', // draft 17b
     ];
     for (const words of approvedPrivacy) expect(privacy.split(words), words).toHaveLength(2);
     for (const words of approvedTerms) expect(terms.split(words), words).toHaveLength(2);

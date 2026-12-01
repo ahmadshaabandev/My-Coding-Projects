@@ -206,6 +206,39 @@ describe('the home page with every feature of the staging build', () => {
   });
 });
 
+describe("the home page's social image (owner's approval of 2026-12-01)", () => {
+  // "Homepage social image: make a new hub image in the same style as the current one (no restyling), and keep the old
+  // share-card image on /tools/share-card-builder." site/pages/index.html names og-home.png in its front matter
+  // (`image:`); every other page keeps og.png, the image the site had before.
+  const socialImages = (html: string): string[] => [...html.matchAll(/<meta (?:property="og:image"|name="twitter:image") content="([^"]*)">/g)].map((match) => match[1]!);
+
+  it('is og-home.png on the home page and og.png on every other page, in the four builds', () => {
+    for (const [name, site] of VARIANTS) {
+      const origin = site.config.url;
+      expect(socialImages(home(site)), name).toEqual([`${origin}/assets/img/og-home.png`, `${origin}/assets/img/og-home.png`]);
+      expect(socialImages(page(site, 'tools/share-card-builder.html')), name).toEqual([`${origin}/assets/img/og.png`, `${origin}/assets/img/og.png`]);
+      for (const entry of site.pages) {
+        if (entry.outPath === 'index.html') continue;
+        expect(socialImages(entry.html), `${name}: ${entry.outPath}`).toEqual([`${origin}/assets/img/og.png`, `${origin}/assets/img/og.png`]);
+      }
+    }
+  });
+
+  it('is a 1200x630 PNG in site/public, rendered by scripts/render-samples.mjs like og.png', () => {
+    for (const file of ['og.png', 'og-home.png']) {
+      const png = readFileSync(join(ROOT, 'site/public/assets/img', file));
+      expect(png.subarray(0, 8).toString('hex'), file).toBe('89504e470d0a1a0a');
+      expect(png.subarray(12, 16).toString('latin1'), file).toBe('IHDR');
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)], file).toEqual([1200, 630]);
+    }
+    const script = read('scripts/render-samples.mjs');
+    expect(script).toContain("const SOCIAL_CARDS = { 'og.png': OG_CARD, 'og-home.png': HOME_CARD }");
+    expect(script).toContain("title: 'Free and paid tools for images, PDFs and automation',");
+    expect(script).toContain("description: 'Share cards, link previews, PDF tools, AI images and an API.',");
+    expect(read('site/pages/index.html').split(/^---$/m)[1]).toMatch(/^image: \/assets\/img\/og-home\.png$/m);
+  });
+});
+
 describe('every build', () => {
   const builds: Array<[string, RenderedSite]> = [
     ['staging', staging],
@@ -967,7 +1000,7 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
       expect(page(staging, 'tools.html')).toContain('<dt><a href="/tools/share-card-builder#playground">Card playground</a></dt>');
     });
 
-    it('is where /docs/limits and /docs/api place the playground; only /privacy still names the home page, waiting for the owner (CONTENT-0-1, SEO-0-3)', () => {
+    it('is where /docs/limits, /docs/api and /privacy place the playground (CONTENT-0-1, SEO-0-3; /privacy approved on 2026-12-01)', () => {
       for (const [name, site] of VARIANTS) {
         const limits = page(site, 'docs/limits.html');
         expect(limits, name).toContain('<li>Previews in the dashboard and the playground of the <a href="/tools/share-card-builder">share card builder</a> are never counted.</li>');
@@ -976,12 +1009,12 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
           expect(docs, name).toMatch(/<tr><th scope="row">Per IP address \(IPv6: per \/64 network\), share card builder playground(?:<\/th>|;)/);
           expect(docs, name).toMatch(/share card builder playground[^<]*<\/th><td>30 requests per minute<\/td>/);
         }
-        // No published page puts the playground on the home page, but /privacy: a legal page, whose draft waits for the owner.
+        // No published page puts the playground on the home page. /privacy names the share card builder since the
+        // owner approved its line on 2026-12-01.
         for (const entry of site.pages) {
-          if (entry.outPath === 'privacy.html') continue;
           expect(entry.html, `${name}: ${entry.outPath}`).not.toMatch(/homepage playground|playground on the home page|home page&rsquo;s playground/i);
         }
-        expect(page(site, 'privacy.html'), name).toContain('Previews from the playground on the home page:');
+        expect(page(site, 'privacy.html'), name).toContain('<li><strong>Previews from the playground of the share card builder:</strong> about one day.</li>');
       }
     });
   });

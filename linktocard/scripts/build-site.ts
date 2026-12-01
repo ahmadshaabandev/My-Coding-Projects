@@ -58,6 +58,10 @@
  *     as it is: write only positive blocks (feature:x) that add whole lines, never no-x blocks, which
  *     would put both versions of a line into that copy. Page links hash the published bytes
  *     (versionAssetLinks()), so each build's ?v= follows its own copy of a script.
+ *   - `image: /assets/img/<name>.png` in a page's front matter is the page's social image (og:image and
+ *     twitter:image, the {{image}} slot of site/layouts/base.html) instead of /assets/img/og.png, the
+ *     image of every other page. The file must be in site/public; the home page has its own (og-home.png,
+ *     rendered by scripts/render-samples.mjs like og.png).
  *   - `styles: name` in a page's front matter adds /assets/css/name.css (comma list) at the start of
  *     the page's body, for a stylesheet that only that feature's pages load, so it can stay out of
  *     other builds. It is not in <head> because site/layouts/base.html is copied by the Worker's own
@@ -219,6 +223,8 @@ interface PageSource {
   scripts: string[];
   /** Extra stylesheets (front matter `styles:`), loaded after site.css. */
   styles: string[];
+  /** The social image's path (front matter `image:`; DEFAULT_SOCIAL_IMAGE when it has none). */
+  image: string;
   content: string;
   /** The page's "Last updated" date in this build, YYYY-MM-DD: legalUpdated, or a later one of its front matter (pageUpdated()). */
   updated: string;
@@ -1294,6 +1300,9 @@ function pageUpdated(data: Record<string, string>, layout: Layout, ctx: TokenCon
   return latest;
 }
 
+/** The social image of every page without an `image:` of its own (site/layouts/base.html, {{image}}). */
+const DEFAULT_SOCIAL_IMAGE = '/assets/img/og.png';
+
 /** A page, or null when its front matter names a feature this build leaves out. */
 function loadPage(root: string, rel: string, kind: 'content' | 'page', ctx: TokenContext): PageSource | null {
   const source = display(join(root, rel));
@@ -1325,6 +1334,8 @@ function loadPage(root: string, rel: string, kind: 'content' | 'page', ctx: Toke
   if (Number.isNaN(order)) throw new Error(`${source}: "order" must be a number`);
   // `noindex: true` in every build, `noindex: <switch>` (no-ai-index, ...) in the builds where the switch holds.
   const noindex = data.noindex === undefined ? false : data.noindex === 'true' || switchedOn(parseSwitch(data.noindex, `${source}: "noindex"`), ctx.switches);
+  const image = data.image ?? DEFAULT_SOCIAL_IMAGE;
+  if (!/^\/assets\/img\/[a-z0-9][a-z0-9-]*\.png$/.test(image)) throw new Error(`${source}: "image" must be a PNG of /assets/img/, such as /assets/img/og.png, not "${image}"`);
   const expanded = expand(body, pageCtx, source, 'html');
   const content = kind === 'content' ? renderMarkdown(expanded) : expanded;
   return {
@@ -1340,6 +1351,7 @@ function loadPage(root: string, rel: string, kind: 'content' | 'page', ctx: Toke
     indexed: !noindex && !unlaunched,
     scripts: (data.scripts ?? '').split(',').map((name) => name.trim()).filter(Boolean),
     styles: (data.styles ?? '').split(',').map((name) => name.trim()).filter(Boolean),
+    image,
     content: unlaunched ? unlaunchedNotice(data.unlaunched ?? '', pageCtx, source) + content : content,
     updated,
     unlaunched,
@@ -1373,6 +1385,9 @@ function loadPages(paths: Paths, ctx: TokenContext): PageSource[] {
     const other = seen.get(page.outPath);
     if (other) throw new Error(`${page.source}: writes ${page.outPath}, which ${other} already writes`);
     seen.set(page.outPath, page.source);
+    if (page.image !== DEFAULT_SOCIAL_IMAGE && !existsSync(join(paths.siteDir, 'public', page.image))) {
+      throw new Error(`${page.source}: its "image" ${page.image} is not in site/public`);
+    }
   }
   // Every page the sources can make, built or not, so that only links to the site's own pages are unlinked.
   const sourceUrls = new Set([...pageFiles, ...contentFiles].map(urlOf));
@@ -1435,6 +1450,7 @@ function renderPage(page: PageSource, layouts: Record<Layout | 'base', string>, 
       title: escapeHtml(title),
       description: escapeHtml(page.description),
       canonical: `${config.url}${page.url}`,
+      image: page.image,
       robots: page.indexed ? '' : '<meta name="robots" content="noindex">\n',
       body,
       scripts: page.scripts.map((name) => `<script type="module" src="/assets/js/${name}.js"></script>`).join('\n'),

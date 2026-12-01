@@ -200,13 +200,14 @@ describe("the runbook keeps the owner's deploy 3 decisions in its numbered order
     const words = '"Use the actual deploy day as the date."';
     expect(flat(two)).toContain(words);
     // (a) the date and its pins, committed, then (b) the suites on that commit.
-    const date = flat(two).indexOf('Set `updated.ai` in the front matter of `site/content/terms.md` and `site/content/privacy.md` to that day, update the pins "The legal date" lists, and commit');
+    // Since 2026-12-01 also the privacy policy's own `updated` (its playground line, approved that day, is in every build).
+    const date = flat(two).indexOf('Set `updated.ai` in the front matter of `site/content/terms.md` and `site/content/privacy.md`, and `updated` in that of `site/content/privacy.md`, to that day, update the pins "The legal date" lists, and commit');
     const suites = two.indexOf('npm test');
     expect(date).toBeGreaterThan(0);
     expect(suites).toBeGreaterThan(two.indexOf('(b) Then, on that commit'));
     expect(flat(two)).toContain('If the deploy slips to another UTC day before step 5, do (a) again with the new day, then (b) and step 3 on the new commit.');
     // "The legal date" says the same; no step before 2 changes the date, and step 9 accepts no other day.
-    expect(flat(section('**The legal date.**', 'In this order'))).toContain('So the first part of step 2, (a), sets `updated.ai` on both pages to the deploy day (UTC)');
+    expect(flat(section('**The legal date.**', 'In this order'))).toContain('So the first part of step 2, (a), sets `updated.ai` on both pages, and `updated` on the privacy policy, to the deploy day (UTC)');
     // (Fourth review, OPS-R4-2: this pin read "with the deploy day, the day step 2 (a) set, exactly"; step 9 now checks
     // the step 2 (a) day alone, which step 2 keeps the day step 7 ran.)
     expect(flat(step(9))).toContain('both say "Last updated: " with the day step 2 (a) set, exactly, which step 2 keeps the day step 7 ran (UTC)');
@@ -370,14 +371,15 @@ describe("the runbook keeps the owner's deploy 3 decisions in its numbered order
 
   it('"The legal date" names what each date pin of whop-site and charts-site covers (REGRESSION-0-3)', () => {
     const legalDate = flat(section('**The legal date.**', 'In this order'));
-    expect(legalDate).toContain('`tests/node/whop-site.test.ts` ("Last updated" of the terms and the privacy policy, on staging, in production and in production\'s Paddle build)');
-    expect(legalDate).toContain('`tests/node/charts-site.test.ts` (the privacy policy\'s "Last updated", on staging and in production)');
+    // Since 2026-12-01 the privacy policy's own date (the playground line) is pinned in more builds too.
+    expect(legalDate).toContain('`tests/node/whop-site.test.ts` ("Last updated" of the terms and the privacy policy, on staging, in production, in production\'s Paddle build and, for the privacy policy, in the plain build)');
+    expect(legalDate).toContain('`tests/node/charts-site.test.ts` (the privacy policy\'s "Last updated", on staging, in production and in the build with the chart maker alone)');
     expect(legalDate).not.toContain('(the privacy policy\'s "Last updated" in production)');
     // What the two suites pin: whop-site the terms and the privacy policy on staging, production and the Paddle build;
     // charts-site the privacy policy on staging and production.
     const whop = read('tests/node/whop-site.test.ts');
     for (const file of ['terms', 'privacy']) expect(whop).toMatch(new RegExp(`\\['${file}', '[\\d-]+', '[^']+', '[^']+', '[^']+'\\]`));
-    for (const build of ['staging', 'production', 'paddleProduction']) expect(whop).toContain(`expect(text(mainOf(page(${build}, \`\${file}.html\`))), file).toContain(`);
+    for (const build of ['staging', 'production', 'paddleProduction', 'plain']) expect(whop).toContain(`expect(text(mainOf(page(${build}, \`\${file}.html\`))), file).toContain(`);
     expect(read('tests/node/charts-site.test.ts')).toMatch(/for \(const site of \[staging, production\]\) \{\n\s+expect\(text\(page\(site, 'privacy\.html'\)\)\)\.toContain\(sentence\);\n\s+expect\(text\(page\(site, 'privacy\.html'\)\)\)\.toContain\('Last updated: [^']+'\);/);
   });
 });

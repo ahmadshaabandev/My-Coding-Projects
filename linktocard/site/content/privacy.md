@@ -2,7 +2,7 @@
 title: Privacy Policy
 description: What personal data [[site.name]] collects, why, who processes it, how long it is kept and how to ask for it to be corrected or deleted.
 layout: legal
-updated: 2026-11-27
+updated: 2026-12-01
 updated.charts: 2026-11-30
 updated.linkcards: 2026-11-30
 updated.pdf: 2026-11-30
@@ -195,7 +195,7 @@ We may also disclose data if the law requires it, or if it is needed to protect 
 - **Refused QR links and abuse reports:** [[ai.abuseRetentionDays]] days.
 - **Abuse reports in our support mailbox:** deleted once the matter is handled, and at the latest [[ai.abuseRetentionDays]] days after the report.
 <!-- /feature:ai -->
-- **Previews from the playground on the home page:** about one day.
+- **Previews from the playground of the share card builder:** about one day.
 - **Open Graph checker results** (the address checked and the tags and measurements read from it): 10 minutes. The count of checks per IP address or network: until the end of that hour; per API key: until the end of that day (UTC). Expired entries are deleted by the daily clean-up, normally within a day.
 - **Sign-in links:** valid for a few minutes, and usable once.
 - **Sessions:** 30 days, or until you sign out.

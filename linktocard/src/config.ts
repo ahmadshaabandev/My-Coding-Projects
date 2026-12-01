@@ -893,6 +893,14 @@ export const AI = {
     minWidthFraction: 0.42,
     /** Scans at full size and at this fraction of it must decode to exactly the encoded URL. */
     verifyScale: 1 / 3,
+    /**
+     * Print sizes (/tools/ai-qr-code-art, /docs/ai-images): the smallest printed width of one module (square of the
+     * code), in millimetres, and the link length in characters above which the pages give the larger widths. Set
+     * with the owner's phone scan of 2026-12-01 (every test code read on an iPhone and an Android phone, printed on
+     * A4 and on screen). The widths themselves are computed from the code (scripts/ai-site-tokens.ts qrPrintFloors).
+     */
+    printModuleMm: 0.5,
+    printLongLinkChars: 240,
   },
   /** URL shorteners refused as QR targets (the host or a parent domain). Fixed list. */
   shorteners: [

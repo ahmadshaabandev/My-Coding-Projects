@@ -238,8 +238,8 @@ each sale (check the current rate on Paddle's pricing page).
 ## 6. Paddle live
 
 **Next: deploy 3 of the rollout (the AI image tools), prepared on 2026-11-30, not deployed and not migrated**
-(section 12). It waits for your phone QR scan (Whop's rules on AI images: confirmed in writing on 2026-11-30,
-section 12 step 1 (a)); `0009_ai.sql` is applied once, right before it. Its way back is `269d8f7f-bf0f-4d7c-9376-6b996659b5ea` (deploy 2, below).
+(section 12). Your phone QR scan passed on 2026-12-01 (section 12 step 1 (b)), and Whop's rules on AI images were
+confirmed in writing on 2026-11-30 (step 1 (a)); `0009_ai.sql` is applied once, right before it. Its way back is `269d8f7f-bf0f-4d7c-9376-6b996659b5ea` (deploy 2, below).
 
 **State on 2026-11-30, deploy 2 of the rollout: production version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`**, deployed 10:19:54 UTC
 from commit `d509abd`: PDF documents with HTML to PDF and the invoice and certificate generators, bulk
@@ -702,8 +702,8 @@ back to `7ad2e85a-6eec-42a6-8b69-41cf25c0fd9a`, or `65d05a46-7193-40bf-9a84-c4c2
 - **Deploy 3 of the rollout (prepared 2026-11-30, not deployed):** the AI image tools, built on 2026-11-28 and on
   staging since then. Your words of 2026-11-30 approve their numbers, drafts 8 and 9, indexing and migration
   `0009_ai.sql` "once, at deploy 3 only", and hold the deploy until you confirm Whop's rules on AI images and do the
-  phone QR scan. Whop's rules: confirmed in writing on 2026-11-30 (section 12, step 1 (a)); the phone QR scan
-  remains. The change is made: `AI_ENABLED = "true"` under `[env.production.vars]`, and `ai` in `SITE_FEATURES=`
+  phone QR scan. Whop's rules: confirmed in writing on 2026-11-30 (section 12, step 1 (a)); the phone QR scan:
+  passed on 2026-12-01 (step 1 (b)). The change is made: `AI_ENABLED = "true"` under `[env.production.vars]`, and `ai` in `SITE_FEATURES=`
   of `deploy:production` with `SITE_AI_INDEX=on` and `SITE_WEB_RISK=off`. The runbook, in order, is section 12; the
   checklist of the tools themselves is [GO-LIVE-AI.md](GO-LIVE-AI.md).
 - **Unchanged:** Paddle, the webhook and `CHECKOUT_ENABLED`.
@@ -889,8 +889,8 @@ For each tool you approve, in one change:
 1 credit per image, Free plan images don't pay, 3 previews per IP per day, $2.20 daily global cap, 100 per account per
 day). Lower the staging AI cap. Drafts 8 and 9 approved. AI pages may be indexed. I allow migration 0009_ai.sql to be
 applied once, at deploy 3 only. Do not deploy 3 until I confirm Whop's rules on AI images and do the phone QR scan."
-Whop's rules on AI images: confirmed in writing on 2026-11-30 (step 1 (a)). The phone QR scan remains (step 1 (b)), and
-so does the guard: `DEPLOY3_OWNER_CONFIRMED` still needs both, so it is set only after the scan (step 6).
+Whop's rules on AI images: confirmed in writing on 2026-11-30 (step 1 (a)). The phone QR scan: passed on 2026-12-01
+(step 1 (b)). The guard is unchanged: `DEPLOY3_OWNER_CONFIRMED` needs both, and is set in step 6.
 Deploy 3 is the OG image generator, bulk blog covers and AI QR code art (`/tools/og-image-generator`,
 `/tools/bulk-blog-covers`, `/tools/ai-qr-code-art`), `/docs/ai-images` and the `/v1/ai/...` API. The change is in the
 repository: `AI_ENABLED = "true"` under `[env.production.vars]` (`AI_PROVIDER = "workers-ai"` and `[env.production.ai]`
@@ -903,6 +903,8 @@ state, "Another production deploy before deploy 3" below), and the guard below r
 terms and the privacy policy print their AI text with drafts 8 and 9, and the privacy policy with drafts 12 to 15 too
 (draft 15 since 2026-12-01 in draft 16's wording, step 1 (d)); since 2026-12-01 both also print drafts 16 to 19 (the
 privacy policy 16 and 18, the terms 17, 17b and 19, step 1 (d)), dated `updated.ai`: 2026-12-01 until step 2 sets the deploy day ("The legal date").
+Since 2026-12-01 the privacy policy also says, in every build, where the playground's previews come from (section 5:
+"the playground of the share card builder", step 1 (d)), dated by its own `updated`, also 2026-12-01 until step 2.
 
 **The deploy 3 guard (your words of 2026-11-30: "land the pre-deploy guard first, so npm run deploy:production refuses
 deploy 3 until I confirm").** `deploy:production` runs `scripts/deploy3-guard.ts` first, then `check:golive`, and both
@@ -1002,15 +1004,19 @@ waits for deploy 3's change; either way the secret comes only after the site key
 Draft 12 (approved on 2026-11-30, step 1 (d)) is the privacy policy's Turnstile sentence for the time before this.
 
 **The legal date.** `updated.ai: 2026-12-01` in the front matter of `site/content/terms.md` and
-`site/content/privacy.md` is provisional: it is the day you approved drafts 16, 17, 17b, 18 and 19, the last change to
-the AI text (drafts 8 and 9, and 12 to 15, were approved on 2026-11-30). Your words of 2026-11-30: "Use the actual
-deploy day as the date.", and of 2026-12-01: "set the AI pages' legal date to the deploy-3 day". So the first part of step 2, (a), sets `updated.ai` on both pages
-to the deploy day (UTC) and updates the pins that name the date, and its suites, (b), run on that commit:
-`tests/node/legal-pages.test.ts` (the `updated.ai` lines of the front matter, and "Last updated" of the terms and the
-privacy policy in production, on staging and in production's Paddle build), `tests/node/ai-site.test.ts` (`updated.ai`),
-`tests/node/whop-site.test.ts` ("Last updated" of the terms and the privacy policy, on staging, in production and in
-production's Paddle build) and `tests/node/charts-site.test.ts` (the privacy policy's "Last updated", on staging and in
-production).
+`site/content/privacy.md`, and the privacy policy's own `updated: 2026-12-01`, are provisional: 2026-12-01 is the day
+you approved drafts 16, 17, 17b, 18 and 19, the last change to the AI text (drafts 8 and 9, and 12 to 15, were approved
+on 2026-11-30), and the corrected 17b and the privacy policy's playground line (no feature's text, so it dates the
+privacy policy in every build). Your words of 2026-11-30: "Use the actual
+deploy day as the date.", and of 2026-12-01: "set the AI pages' legal date to the deploy-3 day". So the first part of step 2, (a), sets `updated.ai` on both pages,
+and `updated` on the privacy policy, to the deploy day (UTC) and updates the pins that name the date, and its suites,
+(b), run on that commit: `tests/node/legal-pages.test.ts` (the `updated.ai` lines of the front matter, the privacy
+policy's `updated` line, and "Last updated" of the terms and the privacy policy in production, on staging, in
+production's Paddle build and, for the privacy policy, in every other build it lists), `tests/node/ai-site.test.ts`
+(`updated.ai`), `tests/node/whop-site.test.ts` ("Last updated" of the terms and the privacy policy, on staging, in
+production, in production's Paddle build and, for the privacy policy, in the plain build) and
+`tests/node/charts-site.test.ts` (the privacy policy's "Last updated", on staging, in production and in the build with
+the chart maker alone).
 `npm test` names the ones of the day. If deploy 3 goes out on 2026-12-01, nothing changes. Step 9 checks the date the
 pages show. No email to account holders goes out (step 1 (c)).
 
@@ -1025,7 +1031,9 @@ In this order, each step after the one before has passed:
    the customer uploads is theirs to have rights to, Terms section 4 and "You are responsible for your content"). If
    Whop's rules change before deploy 3, this confirmation no longer holds: stop and ask again.
    (b) The phone QR scan of [GO-LIVE-AI.md](GO-LIVE-AI.md) ("Real phones"): every code opens exactly its URL, on an
-   iPhone and an Android phone, printed and on screen. (c) The email to account holders: **decided on 2026-11-30**,
+   iPhone and an Android phone, printed and on screen. **Passed on 2026-12-01**, in your words: "QR scan result: all codes worked on both iPhone and Android, including code 4 (the link ended in last=END-OF-LINK-7Q4Z) on the printed A4 page 1 at 7 cm, and all four on-screen PNGs."
+   The print sizes the pages give (`AI.qr.printModuleMm` 0.5 mm, `AI.qr.printLongLinkChars` 240) were set with it
+   ("Print-size line: ship it with the 0.5 mm numbers per your rule."). (c) The email to account holders: **decided on 2026-11-30**,
    in your words: "Skip the account-holder email if the only production account is mine". Production's only account is
    yours (checked read only on 2026-11-30: one row in `users`, the Free plan, no top-up, no render), so no email goes
    out. Before step 4, before anything that cannot be undone, you list the accounts again, read only, in your own
@@ -1049,15 +1057,20 @@ In this order, each step after the one before has passed:
    (section 5: a full-size AI image whose charge could not be completed is not shown or served until it is paid for);
    in `site/content/terms.md`, draft 19 (an image whose count could not be completed when it was made), draft 17 (a
    request whose answer does not reach you continues on our side and counts if it finishes) and draft 17b (a request
-   that answers with an error from our side after its image was counted). They are pinned in
-   `tests/node/legal-pages.test.ts`. Why first: (a) and (b) are your
+   that answers with an error from our side after its image was counted). Also **approved on 2026-12-01**, in your
+   words: "Approved: privacy line 198 → "playground of the share card builder", and the corrected 17b grammar
+   ("…also counts")": in `site/content/terms.md`, draft 17b now reads "A request that answers with an error from our
+   side after its image was counted also counts; that image is in the AI images tab too."; in
+   `site/content/privacy.md` (section 5, every build), "Previews from the playground of the share card builder: about
+   one day." in place of "on the home page", so the privacy policy's own `updated` is 2026-12-01 ("The legal date").
+   They are pinned in `tests/node/legal-pages.test.ts`. Why first: (a) and (b) are your
    conditions for deploy 3, the migration of step 5 is allowed once, at deploy 3 only, and (c) and (d) decide what goes
    out with it.
    `DEPLOY3_OWNER_CONFIRMED` (step 6) stands for (a) and (b) only.
 2. **The legal date, then the suites** (engineer). (a) Your words: "Use the actual deploy day as the date." The deploy
    day is the UTC day steps 2 to 7 run on, so start early in it. Set `updated.ai` in the front matter of
-   `site/content/terms.md` and `site/content/privacy.md` to that day, update the pins "The legal date" lists, and
-   commit; on 2026-12-01 there is nothing to change. (b) Then, on that commit, which is the commit to deploy:
+   `site/content/terms.md` and `site/content/privacy.md`, and `updated` in that of `site/content/privacy.md`, to that
+   day, update the pins "The legal date" lists, and commit; on 2026-12-01 there is nothing to change. (b) Then, on that commit, which is the commit to deploy:
 
    ```sh
    npm run typecheck
