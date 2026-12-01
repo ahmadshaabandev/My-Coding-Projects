@@ -1274,8 +1274,18 @@ commit took the hold out and kept the checks of how `wrangler.toml` is read ("Th
 
 ## 13. Option B deploy (top-up exemption from the free brake)
 
-**State: prepared on 2026-12-01 (branch `b-brake`, on top of the deploy 3 records since merge `2dbbd26`; review
-round 2 the same day), not deployed. No migration.** Your words of 2026-12-01: "2. Brake:
+**State: deployed on 2026-12-01 (built on branch `b-brake`, on top of the deploy 3 records since merge `2dbbd26`;
+review round 2 the same day), from commit `90f8513`: production Worker `a1d5479d-152a-4ebb-a910-f9864a3e1cad` at 100%,
+created 18:17:55 UTC. No migration.** How it ran: step 1 on `90f8513` in a clean checkout: typecheck, `npm test`
+(Workers 110 files, 3082 passed, 1 skipped; Node 46 files, 1034 passed), smoke (115 checks) and `check:golive`
+(passed, no `FAILED` line). Step 2: staging version `d533e53f-53bd-471c-8c60-7eb7dced5723`, `check:deploy --checkout
+closed` OK (36 ok, 0 failed). Step 3: the read-only check answered `topups` 0 and `rows` 0 (at 18:08 and again at
+18:17 UTC), then `npm run deploy:production`. Step 4: `check:deploy --checkout open`: 36 ok, 0 failed (API key and
+signed URL checks skipped, no key set), `check:deploy OK (https://linktocard.com)`. Step 5: `/terms` has the approved
+Top-up line once and no "adds images only" (the edge served the old page for about 30 seconds after the deploy),
+"Last updated: 1 December 2026"; `/pricing` and `/docs/limits` the approved `topup.keepsPlan`; the home page the
+approved short line three times; `/docs/pdf` the new "Limits" sentence and no "never engage it" or "Starter and Pro
+are not affected"; `/api/config` unchanged. The way back is deploy 3, `5584884f-60cf-4910-99d3-51617b908a95` (step 6). Your words of 2026-12-01: "2. Brake:
 option B, as its own small deploy right after deploy 3. Its three wording changes (Terms line 183, the pricing page and
 /docs/limits, and the short homepage/counting-rules version) are approved as written, plus the matching 429 message,
 docs/pdf.md and OpenAPI. Run the full suite before shipping it. 3. Fix the Bulk preview wording (Starter/Pro previews do

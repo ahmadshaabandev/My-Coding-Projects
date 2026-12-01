@@ -51,7 +51,9 @@ on 2026-11-30 (step 1 (a)).
   only after the deploy, production's AI tables were empty (`ai_assets`, `ai_batches`, `ai_abuse_log`, `ai_presets`,
   `ai_url_blocklist`: 0 rows each). **Still to do, Ahmad's:** the paid test of step 9, one full-size cover and one QR
   code with credits, the QR code scanned with two phones; their sign-in account is on Pro, so no top-up is needed first.
-  **Next, separate:** option B (the top-up exemption from the free brake), built as its own deploy; not done.
+  **Then option B** (the top-up exemption from the free brake) went out as its own deploy the same day: production
+  Worker `a1d5479d-152a-4ebb-a910-f9864a3e1cad` from commit `90f8513`, `check:deploy OK`, live checks passed; the way
+  back is deploy 3, `5584884f-60cf-4910-99d3-51617b908a95` (GO-LIVE.md section 13; changelog, 2026-12-01 "Option B").
   The AI image tools: the OG image generator, bulk blog covers and AI QR code art
   (`/tools/og-image-generator`, `/tools/bulk-blog-covers`, `/tools/ai-qr-code-art`), `/docs/ai-images`, the dashboard's
   AI images tab and the `/v1/ai/...` API. `AI_ENABLED` is `"true"` in `[env.production.vars]` (`AI_PROVIDER =
@@ -148,9 +150,10 @@ on 2026-11-30 (step 1 (a)).
   `/v1/ai/usage` still answers 503 `not_configured`; and `/tools/og-image-generator`,
   `/tools/ai-qr-code` and `/docs/ai` still answer 404. **Not checked**, as each needs an API key of
   Ahmad's account: a PDF through `POST /v1/pdf`, a real batch, a toolkit merge and an email-image URL
-  with `open`. Still open for Ahmad, as before the deploy ("PDF documents", "Free use, capped"): a
-  Free account that holds top-up images counts as Free for the free brake, and about 20 prints that
-  hit Browser Run's ~61 s timeout engage the brake for all free use for up to 24 hours. The way back
+  with `open`. Still open for Ahmad, as before the deploy ("PDF documents", "Free use, capped"): about
+  20 prints that hit Browser Run's ~61 s timeout engage the brake for the free tools and for Free
+  accounts without top-up images for up to 24 hours. (Whether a Free account that holds top-up images
+  counts as Free for the free brake was decided on 2026-12-01: option B, live since then.) The way back
   is `a94fefcc-4dd2-4277-9b65-0ac75675277f` (deploy 1; GO-LIVE-PAID.md, "If something is wrong");
   after it, `/v1/pdf` (signed PDF links included), `POST /api/tools/pdf`, `/v1/batches`,
   `/api/batches` and `/v1/pdf-tools/...` answer 503 `not_configured`, and so does every stored
@@ -1389,7 +1392,9 @@ it if it is wrong.
 ## Changelog
 
 - **2026-12-01: Option B: Free accounts that hold top-up images are not paused by the free PDF brake; the approved top-up
-  wording, true brake and Bulk preview texts (prepared, not deployed).** Ahmad's words of 2026-12-01: "2. Brake: option B,
+  wording, true brake and Bulk preview texts (live since 2026-12-01: production Worker
+  `a1d5479d-152a-4ebb-a910-f9864a3e1cad` from commit `90f8513`, created 18:17:55 UTC, `check:deploy OK`; staging
+  `d533e53f-53bd-471c-8c60-7eb7dced5723`; GO-LIVE.md section 13 records each step).** Ahmad's words of 2026-12-01: "2. Brake: option B,
   as its own small deploy right after deploy 3. Its three wording changes (Terms line 183, the pricing page and
   /docs/limits, and the short homepage/counting-rules version) are approved as written, plus the matching 429 message,
   docs/pdf.md and OpenAPI. Run the full suite before shipping it. 3. Fix the Bulk preview wording (Starter/Pro previews do
