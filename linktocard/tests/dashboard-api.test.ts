@@ -244,6 +244,25 @@ describe('GET /api/config and /api/me', () => {
     expect(freeMe.user).toMatchObject({ plan: 'free', subscription: null, has_billing: false });
     expect(freeMe.topups).toEqual([]);
   });
+
+  it("gives the plan in force in usage.plan: Free once a cancellation has taken effect, on the very load that settles it (the Bulk preview's note goes by it)", async () => {
+    const { user, cookie } = await signedIn('pro');
+    const now = Date.now();
+    // The scheduled cancellation took effect a second ago; the provider's final event has not arrived.
+    await run(
+      env.DB,
+      `UPDATE users SET paddle_customer_id = 'ctm_ended', paddle_subscription_id = 'sub_ended', subscription_status = 'active',
+       period_start = ?1, period_end = ?2, cancel_at = ?2 WHERE id = ?3`,
+      now - 30 * DAY_MS,
+      now - 1000,
+      user.id,
+    );
+    const first = await json<{ user: { plan: string }; usage: { plan: string } }>(await dashboard(cookie, 'GET', '/api/me'));
+    // user.plan is the row as the request read it; usage.plan is what the brake and a batch go by.
+    expect([first.user.plan, first.usage.plan]).toEqual(['pro', 'free']);
+    const next = await json<{ user: { plan: string }; usage: { plan: string } }>(await dashboard(cookie, 'GET', '/api/me'));
+    expect([next.user.plan, next.usage.plan]).toEqual(['free', 'free']);
+  });
 });
 
 describe('API keys', () => {

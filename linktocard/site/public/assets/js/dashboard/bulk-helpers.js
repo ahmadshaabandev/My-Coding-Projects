@@ -296,7 +296,7 @@ export function batchRequest({ template, rows, verify = false, format, landscape
  * also stops the batch's rows of an account that holds no top-up image when they are made (a row
  * it stops fails at once, before anything is charged: src/batch/consumer.ts retryDecision), so the
  * note says so there, for whichever 429 it was.
- * @param {string} planId the account's plan id ('free', 'starter', 'pro')
+ * @param {string} planId the account's plan in force ('free', 'starter', 'pro'; /api/me usage.plan)
  */
 export function previewLimitNote(planId) {
   const optional = 'The preview is optional: you can still start the batch.';

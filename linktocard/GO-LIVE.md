@@ -629,7 +629,8 @@ Production, only when you approve PDFs:
         lifts as that use ages out of the 24 hours. The API, signed and bulk PDFs of Starter and
         Pro keep rendering and their browser time never counts toward it. Since option B (section
         13) the same PDFs of a Free account that holds a top-up image keep rendering, and the browser
-        time of those it makes while it holds one never counts, also after it stops holding one
+        time of those it makes while it holds one (checked once per request, before it renders or
+        waits) never counts, also after it stops holding one
         (it is recorded with each render, `browser_usage.plan` `free_topup`); those it made while it
         held none count, also after it buys one. Stored PDFs keep being served. Lowering
         `PDF_DAILY_BROWSER_MS_BUDGET` and deploying engages it on purpose once tool PDFs and the
@@ -1282,8 +1283,9 @@ hit the brake) in the same B deploy."
 
 What it changes: a Free account that holds at least one usable top-up image (not refunded or revoked, not expired, at
 least one image left) is not paused by the free brake, and the browser time of the PDFs it makes while it holds one
-never counts toward the brake, also after it stops holding one (`src/pdf/service.ts` `preRenderChecks`,
-`src/pdf/guard.ts`). Whether a render counts is decided when it is made and recorded with it: `browser_usage.plan` is
+(checked once per request, before it renders or waits for an identical one) never counts toward the brake, also
+after it stops holding one (`src/pdf/service.ts` `preRenderChecks`, `src/pdf/guard.ts`). Whether a render counts is
+decided when it is made and recorded with it: `browser_usage.plan` is
 `free_topup` for a Free render of an account that held a usable top-up image (review round 2; before it, holders' rows
 were left out only while they still held one, so a holder that used up its top-up, or whose top-up expired or was
 refunded, brought its last 24 hours back into the sum at once). A Free account's PDFs made while it held none count,
@@ -1352,10 +1354,10 @@ Steps (engineer, with your OK for step 3):
      free PDF rendering."
    - The home page (the line under the pricing cards, the FAQ and the counting rules): "A top-up adds images: it does
      not change your plan, and on Free the watermark stays."
-   - `/docs/pdf` ("Limits"): "When the free tools and the PDFs made on the Free plan by accounts that hold no top-up
-     images have together used their daily allowance of browser time in the last 24 hours, new PDFs in the free tools
-     (the dashboard's Bulk preview included: the free PDF tool makes it, on every plan) and on the Free plan answer 429
-     rate_limited, ..." and no "never engage it" or "Starter and Pro are not affected".
+   - `/docs/pdf` ("Limits"): "When the free tools and the PDFs made on the Free plan while their accounts held no
+     top-up images have together used their daily allowance of browser time in the last 24 hours, new PDFs in the
+     free tools (the dashboard's Bulk preview included: the free PDF tool makes it, on every plan) and on the Free plan
+     answer 429 rate_limited, ..." and no "never engage it" or "Starter and Pro are not affected".
    - `https://linktocard.com/api/config` is the same as before step 3 (save it before; it may be up to 5 minutes old).
 6. **The way back.** No migration, so a rollback is clean:
    `npx wrangler rollback 5584884f-60cf-4910-99d3-51617b908a95 --env production -m "<why>"` brings back deploy 3, site and Worker: Free

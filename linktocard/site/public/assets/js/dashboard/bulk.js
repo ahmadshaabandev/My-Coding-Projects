@@ -590,8 +590,10 @@ async function setupView(ctx) {
         return;
       }
       const message = typeof error.message === 'string' && error.message ? error.message : fallbackMessage(response.status);
-      // The free tool's limits are per network, signed in or not; the batch itself is made on the account's plan.
-      showError(previewError, { message: error.code === 'rate_limited' ? `${message} ${previewLimitNote(ctx.me.user.plan)}` : message });
+      // The free tool's limits are per network, signed in or not; the batch itself is made on the account's plan: the plan
+      // in force (usage.plan), which is already Free once a cancellation has taken effect, even before the provider's final
+      // event changes user.plan (src/lib/quota.ts planInForce).
+      showError(previewError, { message: error.code === 'rate_limited' ? `${message} ${previewLimitNote(ctx.me.usage?.plan ?? ctx.me.user.plan)}` : message });
     } catch {
       previewStatus.textContent = '';
       showError(previewError, { message: 'The server could not be reached. Check your connection and try again.' });

@@ -49,13 +49,13 @@ const STARTER = PLANS.starter.name;
 const PRO = PLANS.pro.name;
 /** /docs/pdf, "Limits", in a build with bulk documents (both deployed builds). */
 const BRAKE_DOCS_BATCH =
-  `When the free tools and the PDFs made on the ${FREE} plan by accounts that hold no top-up images have together used their daily allowance of browser time in the last 24 hours, ` +
+  `When the free tools and the PDFs made on the ${FREE} plan while their accounts held no top-up images have together used their daily allowance of browser time in the last 24 hours, ` +
   `new PDFs in the free tools (the dashboard's Bulk preview included: the free PDF tool makes it, on every plan) and on the ${FREE} plan answer 429 rate_limited, with a Retry-After of an hour. ` +
   'It lifts by itself as that use ages out of the last 24 hours, so it can last up to 24 hours after the use stopped. Only that browser time counts toward this brake. ' +
   `While a ${FREE} account holds top-up images, its PDFs through the API, signed links and bulk documents are not paused, and neither are those of ${STARTER} and ${PRO}. Stored PDFs keep working.`;
 /** The same in a build with PDFs and without bulk documents. */
 const BRAKE_DOCS_NO_BATCH =
-  `When the free tools and the PDFs made on the ${FREE} plan by accounts that hold no top-up images have together used their daily allowance of browser time in the last 24 hours, ` +
+  `When the free tools and the PDFs made on the ${FREE} plan while their accounts held no top-up images have together used their daily allowance of browser time in the last 24 hours, ` +
   `new PDFs in the free tools and on the ${FREE} plan answer 429 rate_limited, with a Retry-After of an hour. ` +
   'It lifts by itself as that use ages out of the last 24 hours, so it can last up to 24 hours after the use stopped. Only that browser time counts toward this brake. ' +
   `While a ${FREE} account holds top-up images, its PDFs through the API and signed links are not paused, and neither are those of ${STARTER} and ${PRO}. Stored PDFs keep working.`;
@@ -72,6 +72,10 @@ const UNTRUE = [
   'top-up holders on Free included',
   'the pause of the Free plan',
   `the pause of the ${FREE} plan`,
+  // Review of round 2: whether a PDF counts is decided when it is made, so the counting rule cannot be by whether the
+  // account holds top-up images now.
+  'by accounts that hold no top-up images have together used',
+  'while they used their daily allowance',
 ];
 
 let production: RenderedSite;
@@ -104,7 +108,7 @@ describe('option B: the texts that match the approved wording', () => {
   it('openapi.yaml says the same of the 429 and of HEAD', () => {
     for (const site of [production, staging]) {
       const yaml = site.openapi.replace(/\s+/g, ' ');
-      expect(yaml).toContain('the brake on the free tools and on Free accounts that hold no top-up images, while they used their daily allowance of browser time in the last 24 hours (Retry-After 3600; it lifts as that use ages out of the 24-hour window)');
+      expect(yaml).toContain('the brake on the free tools and on Free accounts that hold no top-up images, once the free tools and the Free-plan PDFs made while their accounts held no top-up images have together used their daily allowance of browser time in the last 24 hours (Retry-After 3600; it lifts as that use ages out of the 24-hour window)');
       expect(yaml).toContain("429 when the site's daily cap on failed renders is reached or, for a Free account that holds no top-up images, the free brake is on, and the status of a remembered failure (for example 422).");
       expect(yaml).not.toContain('for a Free account, the free brake is on');
     }
@@ -123,6 +127,8 @@ describe('option B: the texts that match the approved wording', () => {
     expect(guard).toContain("\"PDF rendering is paused in the free tools, the dashboard's Bulk preview included, and on the Free plan for accounts that hold no top-up images: \" +");
     expect(guard).toContain("'Other PDFs (Starter, Pro, and Free accounts that hold top-up images) are not paused, and stored PDFs keep working.';");
     expect(guard).not.toContain('Starter and Pro are not affected');
+    // What counts is decided when each PDF is made: "together they used" read as the accounts that hold none now.
+    expect(guard).not.toContain('together they used');
     expect(read('site/public/assets/js/dashboard/billing.js')).toContain("' A top-up adds images: the mark stays.'");
     expect(read('src/lib/email.ts')).toContain('A top-up adds images. You stay on the ${plan.name} plan');
     expect(read('src/pdf/service.ts')).toContain("if (plan === 'free' && !capacity.holdsTopup) await assertFreeBrowserCapacity(env, now);");
@@ -169,9 +175,9 @@ describe('option B: the texts that match the approved wording', () => {
     for (const [path, phrase] of STALE) expect(flat(path).includes(phrase), `${path}: "${phrase}"`).toBe(false);
     // What they say instead: the holder exception and the Bulk preview.
     expect(flat('GO-LIVE.md')).toContain(
-      'The API, signed and bulk PDFs of Starter and Pro keep rendering and their browser time never counts toward it. Since option B (section 13) the same PDFs of a Free account that holds a top-up image keep rendering, and the browser time of those it makes while it holds one never counts, also after it stops holding one',
+      'The API, signed and bulk PDFs of Starter and Pro keep rendering and their browser time never counts toward it. Since option B (section 13) the same PDFs of a Free account that holds a top-up image keep rendering, and the browser time of those it makes while it holds one (checked once per request, before it renders or waits) never counts, also after it stops holding one',
     );
-    expect(flat('README.md')).toContain('and a render it makes while it holds one is recorded as such (`browser_usage.plan` `free_topup`) and never counts');
+    expect(flat('README.md')).toContain('and a render it makes while it holds one (checked once per request, before it renders or waits) is recorded as such (`browser_usage.plan` `free_topup`) and never counts');
     expect(flat('src/config.ts')).toContain("the free tools (the dashboard's Bulk preview included, on every plan) and the PDF renders of Free accounts that hold no usable top-up image");
   });
 
@@ -211,8 +217,9 @@ describe("option B, review round 2: the Bulk preview's 429 note is true for each
     expect(helpers.previewLimitNote('free')).toBe(
       `${OPTIONAL} On the Free plan, while you hold no top-up images and the daily limit on free PDF rendering is reached, its rows are paused too: such a row fails and uses none of your images.`,
     );
-    // The note follows every 429 of the preview, with the account's plan.
-    expect(read('site/public/assets/js/dashboard/bulk.js')).toContain("error.code === 'rate_limited' ? `${message} ${previewLimitNote(ctx.me.user.plan)}` : message");
+    // The note follows every 429 of the preview, with the account's plan in force (/api/me usage.plan: the brake and the
+    // batch go by it, and it is Free as soon as a cancellation has taken effect, before user.plan follows).
+    expect(read('site/public/assets/js/dashboard/bulk.js')).toContain("error.code === 'rate_limited' ? `${message} ${previewLimitNote(ctx.me.usage?.plan ?? ctx.me.user.plan)}` : message");
     // What makes the Free sentence true: a batch row of a Free account without a usable top-up image passes the brake
     // check before anything is charged, and a brake 429 (an hour) is longer than a row's whole retry budget, so it fails at once.
     expect(read('src/pdf/service.ts')).toContain("if (plan === 'free' && !capacity.holdsTopup) await assertFreeBrowserCapacity(env, now);");

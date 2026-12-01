@@ -98,7 +98,7 @@ describe('a Free account that holds a usable top-up image is not paused by the f
   it('the brake message says who is paused and who is not', () => {
     expect(BRAKE_MESSAGE).toBe(
       "PDF rendering is paused in the free tools, the dashboard's Bulk preview included, and on the Free plan for accounts that hold no top-up images: " +
-        'together they used their daily allowance of browser time in the last 24 hours. ' +
+        'the free tools and the Free-plan PDFs made while their accounts held no top-up images together used their daily allowance of browser time in the last 24 hours. ' +
         'It resumes on its own as that use ages out of the 24-hour window, at the latest 24 hours after it stopped. ' +
         'Other PDFs (Starter, Pro, and Free accounts that hold top-up images) are not paused, and stored PDFs keep working.',
     );
@@ -283,6 +283,28 @@ describe("whether a render's browser time counts toward the brake is decided whe
       expect((await postPdf(holder.secret, invoice(), limitsOn(light(), WITH_BUDGET))).status).toBe(200);
     }
   });
+
+  it.each([
+    ['a holder', 'usable', FREE_TOPUP_USAGE_PLAN],
+    ['a Free account without a top-up', null, 'free'],
+  ] as const)(
+    'a paid PDF of %s whose stored object is gone is rendered again with the same holder status recorded (renderPaidAgain)',
+    async (_who, topup, plan) => {
+      const account = await freeAccount(topup);
+      const body = invoice();
+      const browser = light();
+      expect((await postPdf(account.secret, body, limitsOn(browser, WITH_BUDGET))).status).toBe(200);
+      const stored = await env.BUCKET.list({ prefix: `r/${account.id}/` });
+      expect(stored.objects).toHaveLength(1);
+      await env.BUCKET.delete(stored.objects[0]!.key);
+      // The same request again: the ledger says paid, the object is missing, so after PAID_OBJECT_GRACE_MS it is
+      // rendered again, free, through renderPaidAgain with the holder status preRenderChecks decided for it.
+      expect((await postPdf(account.secret, body, limitsOn(browser, WITH_BUDGET))).status).toBe(200);
+      expect(browser.calls).toHaveLength(2);
+      expect(await all(env.DB, 'SELECT plan FROM browser_usage WHERE user_id = ?1', account.id)).toEqual([{ plan }, { plan }]);
+    },
+    20_000,
+  );
 
   it('the browser time of Starter and Pro renders never counts, also with a top-up and after a move to Free', async () => {
     for (const plan of ['starter', 'pro'] as const) {

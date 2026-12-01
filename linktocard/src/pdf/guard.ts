@@ -333,7 +333,7 @@ let brake: { checkedAt: number; engaged: boolean } | null = null;
 /** The brake's 429: who is paused (the free tools on every plan, Free accounts without top-up images) and who is not. */
 export const BRAKE_MESSAGE =
   "PDF rendering is paused in the free tools, the dashboard's Bulk preview included, and on the Free plan for accounts that hold no top-up images: " +
-  'together they used their daily allowance of browser time in the last 24 hours. ' +
+  'the free tools and the Free-plan PDFs made while their accounts held no top-up images together used their daily allowance of browser time in the last 24 hours. ' +
   'It resumes on its own as that use ages out of the 24-hour window, at the latest 24 hours after it stopped. ' +
   'Other PDFs (Starter, Pro, and Free accounts that hold top-up images) are not paused, and stored PDFs keep working.';
 

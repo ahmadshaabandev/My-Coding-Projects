@@ -4363,8 +4363,9 @@ components:
         account's sites together); renders still running that hold the last places
         under such a cap (Retry-After of a few seconds, details { limit, scope, running,
         retry_after_seconds }); the brake on the free tools and on Free accounts that hold no
-        top-up images, while they used their daily allowance of browser time in the last 24 hours
-        (Retry-After 3600; it lifts as that use ages out of the 24-hour window); an identical
+        top-up images, once the free tools and the Free-plan PDFs made while their accounts held
+        no top-up images have together used their daily allowance of browser time in the last 24
+        hours (Retry-After 3600; it lifts as that use ages out of the 24-hour window); an identical
         request still making this PDF after 90 seconds (Retry-After until its place can be
         taken over); or the renderer busy for a moment.
       headers:

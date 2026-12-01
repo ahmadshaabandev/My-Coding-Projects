@@ -1040,7 +1040,8 @@ rollout and turning them on in production are GO-LIVE.md section 10.
     migration `0007`), while the dashboard's Bulk preview is a free-tool render on every plan and
     always counts. Since option B (2026-12-01) a Free account that holds a usable top-up image
     (`USABLE_TOPUP` of `src/lib/quota.ts`, at least one image left) skips the brake, and a render it
-    makes while it holds one is recorded as such (`browser_usage.plan` `free_topup`) and never
+    makes while it holds one (checked once per request, before it renders or waits) is recorded as such
+    (`browser_usage.plan` `free_topup`) and never
     counts, also after the top-up is used up, expires or is refunded or revoked; a render a Free
     account makes while it holds none counts, also after it buys one. Rows without a recorded plan
     (before `0007`) go by the account today, as before. The free tools (`POST /api/tools/pdf`, the
@@ -1530,7 +1531,28 @@ it if it is wrong.
     and this README add to "at most 20 + 40 browser calls in flight" per account that for at most a few minutes after
     00:00 UTC it is up to twice that (the failed-render places are counted per UTC day). `tests/node/brake-option-b.test.ts`
     pins these: the two stale phrases, the 00:00 UTC note after each of these in-flight bounds, and no doc
-    comment directly followed by another in `bulk-helpers.js`; putting back each file's old text made it fail.
+    comment directly followed by another in `bulk-helpers.js`; putting back each file's old text made it fail. Run on
+    that commit (`8678087`, in a clean copy, by the review that followed): typecheck, `npm test` (Workers 3079 passed,
+    1 skipped; Node 1034 passed: the two new tests above) and `check:golive` (no `FAILED` line) passed.
+  - **Review of round 2, fixes, round 2.** `/docs/pdf` ("Limits") counted "the PDFs made on the Free plan by accounts
+    that hold no top-up images", which since round 2 is no longer exactly true: whether a PDF counts is decided when it
+    is made, so a PDF made while the account held none keeps counting after it buys a top-up, and a holder's PDFs do
+    not come back into the sum when its top-up ends. It now says "the PDFs made on the Free plan while their accounts
+    held no top-up images"; the brake's 429 (`BRAKE_MESSAGE`) and the `openapi.yaml` 429 say the same instead of
+    "together they used" and "while they used" (the words on who is paused are unchanged), and GO-LIVE.md section 13
+    quotes the new `/docs/pdf` words. The Bulk preview's note after a 429 goes by `/api/me` `usage.plan`, the plan in
+    force, not `user.plan`: on the first load after a scheduled cancellation took effect without the provider's final
+    event, `user.plan` still says Starter or Pro while the brake and the batch already treat the account as Free. This
+    README and GO-LIVE.md sections 10 and 13 say that a holder's status is checked once per request, before it renders
+    or waits. Tests: `tests/pdf-brake-topup.test.ts` renders a paid PDF again after its stored object is deleted
+    (`renderPaidAgain`) for a holder (`free_topup` twice) and for a Free account without a top-up (`free` twice);
+    `tests/dashboard-api.test.ts` checks `user.plan` and `usage.plan` on that first load and the next;
+    `tests/node/brake-option-b.test.ts` and `tests/node/pdf-site.test.ts` pin the new sentences and refuse the old
+    ones. Scratch mutations, each restored byte for byte (checked with `cmp`): recording `holdsTopup: false` in
+    `renderPaidAgainLocked` (it passed the whole suite before) fails the new holder test, and putting back the old
+    `/docs/pdf`, `BRAKE_MESSAGE`, `openapi.yaml`, `bulk.js`, GO-LIVE.md or README text fails the Node pins. Typecheck,
+    `npm test` (Workers 3082 passed, 1 skipped; Node 1034 passed), smoke (115 checks) and `check:golive` (no `FAILED`
+    line) passed.
 - **2026-12-01: Tool rollout, deploy 3: the AI image tools are live in production (Worker
   `5584884f-60cf-4910-99d3-51617b908a95`); the deploy 3 hold is taken out, the wrangler-read checks stay.** Ahmad's
   words of 2026-12-01: "QR scan result: all codes worked on both iPhone and Android, including code 4 (the link ended
