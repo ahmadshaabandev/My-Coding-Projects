@@ -63,7 +63,7 @@ const paddleProductionEnv = { ...productionEnv, SITE_FEATURES: (productionEnv.SI
 /**
  * The features staging published before production. Deploy 1 of the owner's rollout (2026-11-30) moved linkcards,
  * charts and integrations to production (DEPLOY_1), deploy 2 (2026-11-30) pdf, batch, toolkit and email (DEPLOY_2),
- * and deploy 3 (prepared, not deployed) ai (DEPLOY_3): no feature is staging-only any more.
+ * and deploy 3 (2026-12-01) ai (DEPLOY_3): no feature is staging-only any more.
  */
 const STAGING_ONLY: readonly Feature[] = [];
 const DEPLOY_1 = ['linkcards', 'charts', 'integrations'] as const;

@@ -10,7 +10,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { PLANS, PLAN_ORDER, TOPUP, formatCount, formatUsd } from '../../src/billing/plans';
 import { INSPECT, LIMITS, RATE_LIMITS, type RateLimitName } from '../../src/config';
 import { buildSite, findPlaceholders, listTokens, rateLimitFeature, renderSite, type RenderedSite } from '../../scripts/build-site';
-import { MIGRATION, OWNER_CONFIRMED } from '../../scripts/deploy3-guard';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-22T12:00:00Z');
@@ -740,9 +739,9 @@ describe('go-live placeholder check', () => {
     expect(failing.status).toBe(1);
     expect(failing.output).toContain('LEGAL_NAME');
     expect(failing.output).toContain('LEGAL_ADDRESS');
-    // Since the deploy 3 commit, check:golive also holds deploy 3 until the shell says the owner confirmed and
-    // 0009_ai.sql is applied (tests/node/deploy3-golive.test.ts); here both are said, so only the placeholders count.
-    const passing = cli(['--check-golive'], { [OWNER_CONFIRMED.name]: OWNER_CONFIRMED.value, [MIGRATION.name]: MIGRATION.value });
+    // With the placeholders filled it passes, with no deploy 3 variable: the deploy 3 hold was taken out once deploy 3
+    // was live (2026-12-01, GO-LIVE.md section 12, "After the deploy").
+    const passing = cli(['--check-golive'], {});
     expect(passing.output).toContain('Go-live check passed');
     expect(passing.status).toBe(0);
   });

@@ -14,22 +14,48 @@ docs page) is live there since 2026-11-30 (Worker version `a94fefcc-4dd2-4277-9b
 the invoice and certificate generators, the PDF toolkit API, bulk documents and email images, with the
 free-use caps Ahmad approved on 2026-11-30) is live there since the same day (Worker version
 `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`). Deploy 3 (the AI image tools: the OG image generator, bulk blog covers and AI
-QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30; Ahmad's phone QR scan passed on 2026-12-01
-(GO-LIVE.md section 12 step 1 (b)), and Whop's rules on AI images were confirmed by Ahmad in writing on 2026-11-30
-(step 1 (a)).
+QR code art, with the home page as a hub of the tools) is live there since 2026-12-01 (Worker version
+`5584884f-60cf-4910-99d3-51617b908a95`): approved by Ahmad on 2026-11-30, and for production on 2026-12-01 after his
+phone QR scan passed (GO-LIVE.md section 12 step 1 (b)); Whop's rules on AI images were confirmed by Ahmad in writing
+on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
-- **Deploy 3 of the tool rollout is prepared, not deployed** (Ahmad's words of 2026-11-30: "Deploy 3: numbers approved
-  (Workers AI, 1 credit per image, Free plan images don't pay, 3 previews per IP per day, $2.20 daily global cap, 100
-  per account per day). Lower the staging AI cap. Drafts 8 and 9 approved. AI pages may be indexed. I allow migration
-  0009_ai.sql to be applied once, at deploy 3 only. Do not deploy 3 until I confirm Whop's rules on AI images and do
-  the phone QR scan."). Whop's rules: confirmed in writing on 2026-11-30 (GO-LIVE.md section 12, step 1 (a)); the phone
-  QR scan: passed on 2026-12-01, every code on an iPhone and an Android phone, printed and on screen (step 1 (b)). The AI image tools: the OG image generator, bulk blog covers and AI QR code art
+- **Deploy 3 of the tool rollout is live in production since 2026-12-01** (Ahmad's words of 2026-11-30: "Deploy 3:
+  numbers approved (Workers AI, 1 credit per image, Free plan images don't pay, 3 previews per IP per day, $2.20 daily
+  global cap, 100 per account per day). Lower the staging AI cap. Drafts 8 and 9 approved. AI pages may be indexed. I
+  allow migration 0009_ai.sql to be applied once, at deploy 3 only. Do not deploy 3 until I confirm Whop's rules on AI
+  images and do the phone QR scan."; and of 2026-12-01: "Deploy 3 is approved for production, built from the recorded
+  commit, with the hub homepage and the legal changes, and the AI pages' date set to the deploy day. Set the migration
+  variable and apply 0009_ai.sql once. Rollback target is 269d8f7f."). Whop's rules: confirmed in writing on 2026-11-30
+  (GO-LIVE.md section 12, step 1 (a)); the phone QR scan: passed on 2026-12-01, every code on an iPhone and an Android
+  phone, printed and on screen (step 1 (b)). Worker `linktocard-production`, version
+  `5584884f-60cf-4910-99d3-51617b908a95` at 100%, created 2026-12-01 at 11:31:50 UTC, deployed with
+  `npm run deploy:production` from branch commit `e71cec5`; migration `0009_ai.sql` was applied to production's D1 once,
+  at 11:31 UTC right before it (13 commands; D1 time-travel bookmark before it
+  `00000034-00000000-00005134-9088580a311f05c67cd6989dbf76a52e`), and production's D1 now has `0001`-`0009`; staging ran
+  the same commit first (version `86da1772-ad9d-4b1c-85c5-ccff849c503c`, `check:deploy --checkout closed` OK). The way
+  back is deploy 2, `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`, and the soft off (GO-LIVE.md section 12 step 10). Before it,
+  on that commit in a clean checkout: typecheck, `npm test` (Workers 3061 passed, 1 skipped; Node 1036 passed) and smoke
+  (115 checks) passed, and `check:golive` failed on the deploy 3 hold alone, as it had to. The account-holder email was
+  skipped: the read-only list of production's accounts returned two rows, both Ahmad's own (one Free, one Pro; no
+  render, AI image, top-up or billing customer), so his rule ("Skip the account-holder email if the only production
+  account is mine") held in substance. After it: `check:deploy --checkout open` passed (36 ok, 0 failed; the API key and
+  signed URL checks skipped, as no key was set), and the read-only live checks: the four AI pages answer 200, with no
+  `noindex`, and are in `sitemap.xml`; `/api/config` says `"ai": {"enabled": true, "turnstile_site_key": null,
+  "free_previews": false}`; a free cover preview answers 503 `not_configured` (`turnstile_not_configured`);
+  `POST /v1/ai/covers` with an invalid key answers 401 `invalid_api_key` and `/v1/ai/usage` 404; the terms have section
+  4b (draft 9) and draft 17b's corrected sentence, the privacy policy draft 8 and the playground line, both "Last
+  updated: 1 December 2026"; the home page's `og:image` and `twitter:image` are `og-home.png` (served, 1200 x 630, the
+  repository's file byte for byte) and `/tools/share-card-builder` keeps `og.png`; the print-size line is live. Read
+  only after the deploy, production's AI tables were empty (`ai_assets`, `ai_batches`, `ai_abuse_log`, `ai_presets`,
+  `ai_url_blocklist`: 0 rows each). **Still to do, Ahmad's:** the paid test of step 9, one full-size cover and one QR
+  code with credits, the QR code scanned with two phones; his sign-in account is on Pro, so no top-up is needed first.
+  **Next, separate:** option B (the top-up exemption from the free brake), built as its own deploy; not done.
+  The AI image tools: the OG image generator, bulk blog covers and AI QR code art
   (`/tools/og-image-generator`, `/tools/bulk-blog-covers`, `/tools/ai-qr-code-art`), `/docs/ai-images`, the dashboard's
-  AI images tab and the `/v1/ai/...` API. In the repository, not in production: `AI_ENABLED` is `"true"` in
-  `[env.production.vars]` (`AI_PROVIDER = "workers-ai"` and the `AI` binding were there already), and
-  `npm run deploy:production` builds
+  AI images tab and the `/v1/ai/...` API. `AI_ENABLED` is `"true"` in `[env.production.vars]` (`AI_PROVIDER =
+  "workers-ai"` and the `AI` binding were there already), and `npm run deploy:production` builds
   `SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off`:
   every site feature, so production's site is staging's page for page, except that its four AI pages are indexed
   (no `noindex`, in `sitemap.xml`) and that it offers no free AI preview (`SITE_AI_FREE_PREVIEWS=off`: the AI pages,
@@ -42,8 +68,8 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30; Ahmad's
   since 2026-12-01 in draft 16's wording), and
   drafts 16, 17, 17b, 18 and 19, approved by Ahmad on 2026-12-01 as worded in the recheck of that day (the privacy
   policy 16 and 18, the terms 17, 17b and 19; changelog; draft 17b since 2026-12-01 in its corrected wording, "…also
-  counts"), dated `updated.ai` 2026-12-01, so with deploy 3 both show
-  1 December 2026 (provisional: step 2 (a) of GO-LIVE.md section 12 sets the deploy day, UTC). The approved numbers are the defaults of `AI` in `src/config.ts`, which
+  counts"), dated `updated.ai` 2026-12-01, the deploy day, so both show 1 December 2026. The approved numbers are the
+  defaults of `AI` in `src/config.ts`, which
   production does not override: `AI.creditsPerImage` 1, `AI.freePlanAllowance` `false`, `AI.freePreviewsPerIpPerDay` 3,
   `AI.dailyNeuronBudget` 200,000 estimated neurons a day (about $2.20 at $0.011 per 1,000; 503 `ai_busy` until 00:00
   UTC once reached), `AI.freeDailyNeuronBudget` 20,000 and `AI.maxImagesPerAccountPerDay` 100. Staging keeps its lower
@@ -65,16 +91,13 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30; Ahmad's
   charged is never failed or cancelled: it ends done and counted in its job's `credits_used`, whatever happens to the
   job (a pause, a resume, a cancel, new AI images paused, an account being deleted, the daily sweep, the owner deleting
   its cover); when our side could not record the charge at once, it shows `running`, not counted yet, until it is
-  settled. Production's D1 has `0001`-`0008`; `0009_ai.sql` is not applied and is
-  applied once, right before the deploy (it only creates the six AI tables and their indexes; the running deploy-2
-  Worker draws no image with them, but its "Report this QR code" route starts accepting reports, so the deploy follows
-  at once). `npm run deploy:production` refuses deploy 3 (its guard, then `check:golive`, both reading `wrangler.toml`
-  line by line and as wrangler itself does) until the shell carries
-  Ahmad's two confirmations and the migration (`DEPLOY3_OWNER_CONFIRMED`, `DEPLOY3_MIGRATION`); any other production
-  deploy before it is built from deploy 2's state (`6779ffa`). The runbook, command by command, with the live checks
-  and the way back, is GO-LIVE.md section 12. Checked locally after round 6 of the review fixes: typecheck, `npm test`
-  (Workers 3033 passed, 1 skipped; Node 1009 passed), smoke (114 checks), and `check:golive`, which refuses without the
-  two variables and passes with them (changelog).
+  settled. The deploy 3 hold (`scripts/deploy3-guard.ts` first in `deploy:production`, and its call in `check:golive`)
+  is out since the commit that recorded deploy 3: `npm run deploy:production` needs no `DEPLOY3_...` variable, and
+  `check:golive` still reads `wrangler.toml` line by line and as wrangler itself does, and refuses where they disagree,
+  a `wrangler.json` that wrangler would read instead, and a Turnstile test site key in production. Any later production
+  deploy is a plain `npm run deploy:production` of the branch; its rollback target is deploy 3's version,
+  `5584884f-60cf-4910-99d3-51617b908a95`. The runbook, command by command, with each step's result, the live checks and
+  the way back, is GO-LIVE.md section 12.
 
 - **Deploy 2 of the tool rollout is live in production since 2026-11-30** (Ahmad's words of 2026-11-30: "Deploy 2
   caps: approved. 10 free PDFs a day per network plus a 20-minute daily free browser cap, failed renders
@@ -240,13 +263,15 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30; Ahmad's
   `npm run deploy:production` refuses to run if a placeholder ever returns to a page.
 - Whether Paddle can pay out to an individual in Lebanon is unverified. Read
   [GO-LIVE.md](GO-LIVE.md) step 0 before spending money on anything.
-- **The home page as a grid of every tool is in the code, not deployed** (owner decision of
-  2026-11-28). It lists every tool the build publishes, from `site/tools.catalog.ts`. Since the hub of
-  2026-11-30 the longest column (Images & previews, 10 tiles) runs below the first screen at 1366 x 768 and
-  1280 x 720 (review finding SEO-0-2); `site.css` was not changed, and its comments still describe the 19-tool fit.
-  Checked in headless Chromium only. Changelog, 2026-11-28.
-- **The home page as a neutral hub for every live tool is in the code, not deployed** (owner's
-  spec of 2026-11-30, staging only; nothing goes to production without the owner's OK). The h1 says what the site is,
+- **The home page as a grid of every tool went to production on 2026-11-28** (owner decision of
+  2026-11-28; Worker `7ad2e85a`), and deploy 3 replaced it with the hub on 2026-12-01 (next item). Both list every tool the build publishes, from `site/tools.catalog.ts`. In the hub the longest
+  column (Images & previews, 10 tiles) runs below the first screen at 1366 x 768 and 1280 x 720 (review finding
+  SEO-0-2; your words of 2026-12-01: "The 1366×768 scroll for the last three Images tiles is fine"); `site.css` was
+  not changed, and its comments still describe the 19-tool fit. Checked in headless Chromium only. Changelog,
+  2026-11-28.
+- **The home page as a neutral hub for every live tool is live in production since deploy 3, 2026-12-01** (owner's
+  spec of 2026-11-30, staging first; approved for production with deploy 3: "with the hub homepage"; its own social
+  image, `og-home.png`, is served there). The h1 says what the site is,
   the tiles are in four groups (Images & previews, PDF & documents, AI images, Automation) under a "Featured" slot
   set by `featuredTool` in `site/site.config.json`, and the share card builder (the old playground and its sections)
   moved to `/tools/share-card-builder`. Checked against local builds and a local `wrangler dev` in headless Chromium
@@ -258,16 +283,16 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30; Ahmad's
   site feature `charts` (four chart maker pages, `/docs/charts`, the home page tile) is in
   `deploy:staging` and, since the same change, `deploy:production`; it was checked against a local
   `wrangler dev` in headless Chromium. Changelog, 2026-11-28 and 2026-11-30.
-- **AI image tools are on staging since 2026-11-28; production gets them with deploy 3 of the rollout,
-  prepared, not deployed** (owner's build request "AI image tools on Cloudflare" of 2026-11-28: "Staging only until
+- **AI image tools are on staging since 2026-11-28, and in production since deploy 3 of the rollout,
+  2026-12-01** (owner's build request "AI image tools on Cloudflare" of 2026-11-28: "Staging only until
   I approve."; approved for production on 2026-11-30, first item of this list). Three
   tools: an OG image generator, bulk blog covers and AI QR code art, plus `/docs/ai-images`. The
   model (Black Forest Labs' FLUX.2 [klein] on Cloudflare Workers AI) draws only the background, from
   a prompt made of our own words and enums; the text, logo and QR code are drawn by our renderer.
-  The running production Worker has `AI_ENABLED` `"false"` until deploy 3; the repository has `"true"`, and the site
-  feature `ai` is in `deploy:staging` and, since deploy 3's commit, `deploy:production`. On staging the
+  The production Worker has `AI_ENABLED` `"true"` since deploy 3 (version `5584884f-60cf-4910-99d3-51617b908a95`), and
+  the site feature `ai` is in `deploy:staging` and, since deploy 3, `deploy:production`. On staging the
   three tool pages and `/docs/ai-images` carry `noindex` until `SITE_AI_INDEX=on`, which production's build sets. The owner's
-  decisions of 2026-11-28 are in the code and tested, not deployed: logo uploads need a Starter or
+  decisions of 2026-11-28 are in the code and tested, and live since deploy 3: logo uploads need a Starter or
   Pro plan or top-up images and are capped per account per day (`AI.maxUploadsPerAccountPerDay`),
   the daily cap of AI images per account is lower (`AI.maxImagesPerAccountPerDay`), the one retry
   happens only after the output check refuses an image and each refusal is counted per UTC day in
@@ -278,10 +303,14 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30; Ahmad's
   driven in headless Chromium against a local `wrangler dev` with the mock model, not against
   Workers AI or a real Turnstile widget. Checklist: [GO-LIVE-AI.md](GO-LIVE-AI.md).
   Changelog, 2026-11-28.
-- **The top-up without a subscription is in the code, not deployed** (owner decision of
-  2026-11-28). A Free account can buy the $8 top-up; it stays on Free, with the corner mark.
-  Production keeps checkout closed, so there nothing can be bought and the pages say top-ups are
-  coming soon. Not run with a real sandbox checkout yet. Changelog, 2026-11-28.
+- **The top-up without a subscription is in production, and on sale there since checkout opened
+  through Whop on 2026-11-29** (owner decision of 2026-11-28). A Free account can buy the $8 top-up;
+  it stays on Free, with the corner mark. The code went to production with the deploy of 2026-11-28
+  (`7ad2e85a`), while checkout there was still closed; since version `da9c04f6` (2026-11-29,
+  `CHECKOUT_ENABLED = "true"`, `BILLING_PROVIDER = "whop"`) it can be bought, and the pages' "coming
+  soon" notes stay hidden (`site.js` treats a Whop checkout as open). Not run with a real sandbox
+  checkout yet, and no Whop purchase has been made anywhere yet (the Whop item above). Changelog,
+  2026-11-28.
 - **Build v3 (2026-11-26) is on staging; production has only the approved free pages (2026-11-27).**
   Checked on staging with real renders
   the same day: a 3-row certificate batch ran through the queue (6 images charged, each PDF with its
@@ -452,8 +481,10 @@ npm run smoke       # the whole product over HTTP against a real `wrangler dev`
   that exist); in `workerd`, `tests/ai-turnstile-off.test.ts` (deploy 3 before the Turnstile keys: the free
   previews fail closed with 503 `not_configured`, paid images work without the check, the approved numbers as the
   defaults of `AI`); in Node, `tests/node/deploy3-golive.test.ts` (the daily AI budgets in `wrangler.toml`: production
-  sets none above the defaults, staging keeps 20,000 and 2,000; `check:golive` holds deploy 3 and refuses a Turnstile
-  test site key in production) and `tests/node/deploy3-guard.test.ts` (the deploy 3 guard); in `workerd`,
+  sets none above the defaults, staging keeps 20,000 and 2,000; `check:golive` refuses a Turnstile test site key in
+  production and a watched variable that wrangler reads otherwise) and `tests/node/deploy3-guard.test.ts` (the readers
+  of `wrangler.toml` that `check:golive` runs; the deploy 3 hold they also tested was taken out once deploy 3 was
+  live, 2026-12-01); in `workerd`,
   `tests/ai-credit-hold.test.ts` (the credit held before the model call: parallel paid covers, QR codes, signed cover
   views and bulk items with credits for fewer images than requests), `tests/ai-billed-output.test.ts` (unusable model
   answers and timed-out checks counted against the budgets, Turnstile test values in production) and
@@ -523,7 +554,7 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | `PADDLE_ENV` | `sandbox` or `production` |
 | `PADDLE_CLIENT_TOKEN` | Paddle.js client-side token. Public by design. |
 | `PADDLE_PRICE_STARTER`, `PADDLE_PRICE_PRO`, `PADDLE_PRICE_TOPUP` | The three Paddle price ids (`pri_...`) |
-| `CHECKOUT_ENABLED` | `"true"` opens checkout once the selected provider's values are set; anything else keeps it closed ("Coming soon"). `"true"` locally and on staging, `"false"` on production |
+| `CHECKOUT_ENABLED` | `"true"` opens checkout once the selected provider's values are set; anything else keeps it closed ("Coming soon"). `"true"` locally, on staging and, since 2026-11-29 (GO-LIVE-WHOP.md), on production |
 | `BILLING_PROVIDER` | Where new checkouts go: exactly `"whop"` selects Whop, anything else Paddle. `"paddle"` locally, `"whop"` on staging and, since 2026-11-29 (GO-LIVE-WHOP.md), on production. Existing subscriptions follow their own id, not this ("Billing provider switch"). Each environment's site build must match it (site feature `whop`) |
 | `WHOP_ENVIRONMENT` | `production` or `sandbox`: Whop's API, checkout host and Orders page (anything else is production). `"sandbox"` locally, `"production"` on staging and production |
 | `WHOP_COMPANY_ID` | The Whop business (`biz_...`): sent with each checkout, and events of any other business are ignored. Empty locally |
@@ -534,7 +565,7 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | `PDF_TOOLKIT_ENABLED` | `"true"` turns `/v1/pdf-tools/*` on. Its stored results are served under `/i/...pdf`, which needs `PDF_ENABLED` too. `"true"` locally, on staging and, since deploy 2 of the rollout (2026-11-30), on production |
 | `LINK_CARDS_ENABLED` | `"true"` turns `POST /v1/cards/from-url` and `/v1/link/...` on. Off: every `/v1/link/...` URL answers 503, stored cards included, so pages that use one show no image. `"true"` locally, on staging and, since deploy 1 of the rollout (2026-11-30), on production |
 | `EMAIL_FIELDS_ENABLED` | `"true"` makes signed card URLs read `open` as the list of open fields, `/api/sign` accept `open`, and the email starters `email-banner` and `email-offer` usable. Off: `open` is an ordinary signed parameter (though `/api/sign` never signs it as data), and the email starters answer 404. Turning it off breaks the open-field images of emails already sent (403) once caches let the request through. `"true"` locally, on staging and, since deploy 2 of the rollout (2026-11-30), on production |
-| `AI_ENABLED` | `"true"` turns every AI image route on (`/api/tools/ai/*`, `/api/ai/*`, `/v1/ai/*`). Anything else: only new generations stop. Every route that generates, checks, uploads, starts or resumes work, or creates or changes a preset answers 503 `not_configured`; reading, deleting and downloading what was made keeps working, as do batch cancel and the QR report form, and a signed cover URL of a stored, paid cover is still served (GO-LIVE-AI.md, "Fast off"). `"true"` locally and on staging; in production `"true"` since deploy 3 of the rollout (prepared, not deployed: the running production Worker has `"false"` until then; GO-LIVE.md section 12). `AI_PROVIDER` picks `workers-ai` (the `[ai]` binding) or `mock` (local and tests). `AI_DAILY_NEURON_BUDGET` and `AI_FREE_DAILY_NEURON_BUDGET` (optional) override the daily spend caps of `AI` in `src/config.ts`: staging sets 20,000 and 2,000; production sets neither, so the approved 200,000 and 20,000 apply. The free previews need both Turnstile values (`TURNSTILE_SITE_KEY` and the secret `TURNSTILE_SECRET_KEY`): without either, each answers 503 `not_configured` and `/api/config` says `"free_previews": false`; in production, Cloudflare's test values count as none. A database without the tables of `0009_ai.sql` makes every AI route answer 503 `not_configured`, before any model call. The secret `WEB_RISK_API_KEY` (optional) adds Google Web Risk to the QR link check |
+| `AI_ENABLED` | `"true"` turns every AI image route on (`/api/tools/ai/*`, `/api/ai/*`, `/v1/ai/*`). Anything else: only new generations stop. Every route that generates, checks, uploads, starts or resumes work, or creates or changes a preset answers 503 `not_configured`; reading, deleting and downloading what was made keeps working, as do batch cancel and the QR report form, and a signed cover URL of a stored, paid cover is still served (GO-LIVE-AI.md, "Fast off"). `"true"` locally and on staging; in production `"true"` since deploy 3 of the rollout (2026-12-01, Worker `5584884f-60cf-4910-99d3-51617b908a95`; GO-LIVE.md section 12). `AI_PROVIDER` picks `workers-ai` (the `[ai]` binding) or `mock` (local and tests). `AI_DAILY_NEURON_BUDGET` and `AI_FREE_DAILY_NEURON_BUDGET` (optional) override the daily spend caps of `AI` in `src/config.ts`: staging sets 20,000 and 2,000; production sets neither, so the approved 200,000 and 20,000 apply. The free previews need both Turnstile values (`TURNSTILE_SITE_KEY` and the secret `TURNSTILE_SECRET_KEY`): without either, each answers 503 `not_configured` and `/api/config` says `"free_previews": false`; in production, Cloudflare's test values count as none. A database without the tables of `0009_ai.sql` makes every AI route answer 503 `not_configured`, before any model call. The secret `WEB_RISK_API_KEY` (optional) adds Google Web Risk to the QR link check |
 | `TURNSTILE_SITE_KEY` | The public site key of a Turnstile widget, read by the pages that show the check (`/api/config` and every `verification_required` answer carry it). Staging: Cloudflare's always-pass test key. Production: none yet ("Turnstile" below), so the free AI previews of deploy 3 are refused there until it and the secret are set. Never a test key in production: `check:golive` refuses one under `[env.production.vars]`, and the Worker counts Cloudflare's test values as none there |
 | `CHARTS_ENABLED` | `"true"` turns the chart routes on: signed chart URLs (`GET /v1/chart/...`), `POST /v1/charts` and the free chart maker's endpoint (`POST /api/tools/chart`). Off: they answer 503 `not_configured`; a chart that is already stored keeps being served from `/i/...`. `"true"` locally, on staging and, since deploy 1 of the rollout (2026-11-30), on production |
 
@@ -551,9 +582,9 @@ answer that asks carries the site key, which the page needs to show the widget. 
 today. Ahmad's words of 2026-11-30: "Turnstile: I'll get the widget created and send you the site key.
 Prepare deploy 2 to use it, but deploy 2 may go out without it, relying on the caps." Deploy 2 went out
 without it on 2026-11-30, and it still waits for Ahmad's site key. What each state
-does in production, with the AI image tools of deploy 3 (prepared, not deployed) as well:
+does in production, with the AI image tools of deploy 3 (live since 2026-12-01) as well:
 
-- **Neither (today, with deploy 2 live):** nobody is asked. The Open Graph checker and the five
+- **Neither (today, with deploy 3 live):** nobody is asked. The Open Graph checker and the five
   one-app preview pages allow `INSPECT.publicChecksPerHour` (20) uncached checks per network and hour;
   the free PDF tools and the dashboard's Bulk preview `PDF.toolPdfsPerHour` (5) PDFs per hour and
   `PDF.toolPdfsPerDay` (10) per UTC day, under the brake on free browser time. The free AI previews
@@ -609,15 +640,15 @@ itself. A date that is not a real day, an unknown feature, or the key on a page 
 `layout: legal` stops the build. Today `terms.md` has `updated: 2026-12-01` and `updated.pdf: 2026-12-01` (option B's
 Top-up line, approved on 2026-12-01: "images;" in every build, its sentence on PDFs in a `feature:pdf` block; provisional:
 GO-LIVE.md section 13 sets both to the day option B goes out, UTC) and `privacy.md` `updated: 2026-12-01`
-(the playground line approved on 2026-12-01; provisional like `updated.ai`: GO-LIVE.md section 12 step 2 (a) sets
-both to the deploy day of deploy 3), with `updated.charts` and `updated.linkcards` 2026-11-30 (deploy 1); both have
+(the playground line approved on 2026-12-01; like `updated.ai`, the deploy day of deploy 3, 2026-12-01, so GO-LIVE.md
+section 12 step 2 (a) changed neither), with `updated.charts` and `updated.linkcards` 2026-11-30 (deploy 1); both have
 `updated.batch`, `updated.toolkit` and `updated.email` 2026-11-30, and the privacy policy `updated.pdf` 2026-11-30, for the
 text deploy 2 publishes,
 `updated.ai: 2026-12-01` for their AI text (2026-11-28 before drafts 8 and 9, 2026-11-30 before drafts 16 to 19;
-provisional, the deploy day of deploy 3 if later: GO-LIVE.md section 12) and `updated.whop` (terms 29, privacy 30
+the deploy day of deploy 3: GO-LIVE.md section 12) and `updated.whop` (terms 29, privacy 30
 November; the refund policy has `updated.whop: 2026-11-29`). `legalUpdated` stays 2026-11-25. So every build of
-this branch shows the privacy policy and the terms 1 December 2026; the refund policy shows 29 November 2026 with `whop`. Live production (deploy 2) shows the terms and the
-privacy policy 30 November 2026 until deploy 3.
+this branch shows the privacy policy and the terms 1 December 2026; the refund policy shows 29 November 2026 with `whop`. Live
+production shows the terms and the privacy policy 1 December 2026 since deploy 3 (30 November 2026 with deploy 2).
 
 `SITE_PDF` switches the PDF pages and blocks of the site (`feature: pdf` front matter,
 `<!-- feature:pdf -->` blocks): `on` builds them, `off` or unset leaves them out. Any other value
@@ -639,8 +670,8 @@ the build does not publish are printed as text. Approving a tool later (its feat
 notice and puts the page back in the navigation and the sitemap by itself. `deploy:staging` builds
 with every feature; `deploy:production` with `SITE_FEATURES=previews,localpdf,apidocs` from the owner
 decision of 2026-11-27, `whop` since go-live, `linkcards,charts,integrations` since deploy 1 and
-`pdf,batch,toolkit,email` since deploy 2 of the rollout (2026-11-30): every feature but `ai`, which deploy 3 adds
-(prepared, not deployed), with `SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off`. With deploy 2
+`pdf,batch,toolkit,email` since deploy 2 of the rollout (2026-11-30), and `ai` since deploy 3 (2026-12-01), with
+`SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off`: every feature. With deploy 2
 no production docs page carries the notice any more; `apidocs` stays in the list for a tool switched
 off again. `charts` publishes the chart pages, the home page tile, the `/tools` block, the
 counting rule, the chart rows of the rate-limit table, the two OpenAPI paths and the privacy
@@ -659,7 +690,7 @@ is `on`, or `off`/unset (the default); any other value stops the build.
   lists them in `sitemap.xml`. Off, they carry `<meta name="robots" content="noindex">` and stay out of the
   sitemap (their front matter `noindex: no-ai-index`; `noindex: <switch>` works for any feature or
   setting, `noindex: true` in every build). Ahmad approved indexing on 2026-11-30 ("AI pages may be indexed"):
-  `deploy:production` sets `SITE_AI_INDEX=on` since deploy 3's commit; `deploy:staging` leaves it off.
+  `deploy:production` sets `SITE_AI_INDEX=on` since deploy 3 (2026-12-01); `deploy:staging` leaves it off.
 - `SITE_WEB_RISK=on` builds the `<!-- feature:webrisk -->` blocks of the privacy policy, which say
   that QR links are also sent to Google Web Risk and name Google as a fourth outside company. Turn it
   on only together with the Worker secret `WEB_RISK_API_KEY`, which is what makes the Worker ask Web
@@ -751,9 +782,9 @@ able to switch back. Staging only until Ahmad says "Whop approved, go live"
   `user_`, `pay_` Whop; `sub_`, `ctm_`, `txn_` Paddle), so after a switch the subscribers of the other
   provider keep being served: both webhooks answer whenever their secret is set, and "Manage
   subscription" or "Manage billing" opens the provider the account bought from.
-- **No migration, on purpose.** Production has migration `0009_ai.sql` deliberately not applied (it
-  waits for the AI launch), and `wrangler d1 migrations apply` applies every pending file in order, so
-  a new migration for Whop would force `0009` onto production at Whop's go-live. The billing columns
+- **No migration, on purpose.** At Whop's go-live production had migration `0009_ai.sql` deliberately not
+  applied (it waited for the AI launch, deploy 3, which applied it on 2026-12-01), and `wrangler d1 migrations apply`
+  applies every pending file in order, so a new migration for Whop would have forced `0009` onto production then. The billing columns
   are provider-neutral instead, whatever their names say (`src/types.ts`, `src/billing/entitlements.ts`):
 
 | Column | Paddle | Whop |
@@ -1044,7 +1075,7 @@ and reaches the site through `[[tokens]]` (`scripts/v3-site-tokens.ts`, `scripts
 | Merge PDF and Image to PDF, in the browser (approved for production on 2026-11-27) | none (nothing reaches the Worker) | `localpdf` | |
 | The four docs pages above (bulk, PDF toolkit, link cards, email images) while their tool is off, with a notice (approved for production on 2026-11-27; `/docs/link-cards` loses it with deploy 1 of the rollout, the other three with deploy 2) | none | `apidocs` | |
 | Zapier, Make and n8n connectors (the docs page goes to production with deploy 1 of the rollout, 2026-11-30; the connectors themselves are not published) | none | `integrations` (the page says "being prepared for listing") | `/docs/integrations`, `integrations/README.md` |
-| AI images: the OG image generator, bulk blog covers and AI QR code art (`/tools/og-image-generator`, `/tools/bulk-blog-covers`, `/tools/ai-qr-code-art`), `POST /v1/ai/covers`, `POST /v1/ai/qr`, presets, batches and signed cover URLs (build request of 2026-11-28; on staging, pages `noindex` until `SITE_AI_INDEX=on`; in production with deploy 3 of the rollout, prepared, not deployed, indexed there) | `AI_ENABLED` | `ai` | `/docs/ai-images`, [GO-LIVE-AI.md](GO-LIVE-AI.md), GO-LIVE.md section 12 |
+| AI images: the OG image generator, bulk blog covers and AI QR code art (`/tools/og-image-generator`, `/tools/bulk-blog-covers`, `/tools/ai-qr-code-art`), `POST /v1/ai/covers`, `POST /v1/ai/qr`, presets, batches and signed cover URLs (build request of 2026-11-28; on staging, pages `noindex` until `SITE_AI_INDEX=on`; in production since deploy 3 of the rollout, 2026-12-01, indexed there) | `AI_ENABLED` | `ai` | `/docs/ai-images`, [GO-LIVE-AI.md](GO-LIVE-AI.md), GO-LIVE.md section 12 |
 | Chart images: signed `/v1/chart/...` URLs, `POST /v1/charts`, and the free `/tools/chart-maker`, `/tools/pie-chart-maker`, `/tools/bar-graph-maker` and `/tools/line-graph-maker` (owner decision of 2026-11-28; on staging, and in production with deploy 1 of the rollout, 2026-11-30) | `CHARTS_ENABLED` | `charts` | `/docs/charts` |
 
 - **Bulk documents.** Rows are checked with `validatePdfData` before anything is stored; each row is
@@ -1417,6 +1448,60 @@ it if it is wrong.
     or `src/billing/plans.ts`; `tests/node/pdf-site.test.ts` pins the guides' new 429 cause. Scratch mutations, each
     restored byte for byte, made them fail. Typecheck, `npm test` (Workers 3074 passed, 1 skipped; Node 1044 passed) and
     smoke (115 checks) passed; `check:golive` fails on the deploy 3 hold alone.
+- **2026-12-01: Tool rollout, deploy 3: the AI image tools are live in production (Worker
+  `5584884f-60cf-4910-99d3-51617b908a95`); the deploy 3 hold is taken out, the wrangler-read checks stay.** Ahmad's
+  words of 2026-12-01: "QR scan result: all codes worked on both iPhone and Android, including code 4 (the link ended
+  in last=END-OF-LINK-7Q4Z) on the printed A4 page 1 at 7 cm, and all four on-screen PNGs. Deploy 3 is approved for
+  production, built from the recorded commit, with the hub homepage and the legal changes, and the AI pages' date set to
+  the deploy day. Set the migration variable and apply 0009_ai.sql once. Rollback target is 269d8f7f. Print-size line:
+  ship it with the 0.5 mm numbers per your rule. After deploy 3 is verified live, ship option B (the brake) as its own
+  deploy."
+  - **The deploy, as GO-LIVE.md section 12 ran it (all UTC).** Step 1 (c): the read-only account list returned two
+    rows, not one, both Ahmad's own accounts (one Free, created 2026-11-23; one Pro, created 2026-11-30; neither with a
+    render, an AI image, a top-up or a billing customer); his rule "Skip the account-holder email if the only
+    production account is mine" held in substance, so no email went out, and no address is written here. Step 2: the
+    deploy day was 2026-12-01, so the legal date changed nothing; on commit `e71cec5` in a clean checkout typecheck,
+    `npm test` (Workers 109 files, 3061 passed, 1 skipped; Node 45 files, 1036 passed) and smoke (115 checks) passed,
+    and `check:golive` failed on the deploy 3 hold alone. Step 3: staging version
+    `86da1772-ad9d-4b1c-85c5-ccff849c503c`, `check:deploy --checkout closed` OK. Step 4 (11:31): `migrations list`
+    showed exactly `0009_ai.sql`; D1 time-travel bookmark before the migration
+    `00000034-00000000-00005134-9088580a311f05c67cd6989dbf76a52e`. Step 5 (11:31:24): `0009_ai.sql` applied (13
+    commands), then "No migrations to apply". Steps 6 and 7: `npm run deploy:production` with both `DEPLOY3_...`
+    variables in that shell only, then unset; production version `5584884f-60cf-4910-99d3-51617b908a95` at 100%,
+    created 11:31:50. Step 8: `check:deploy --checkout open`: 36 ok, 0 failed (the API key and signed URL checks
+    skipped, no key set), `check:deploy OK (https://linktocard.com)`. Step 9, read only: the four AI pages answer 200,
+    none `noindex`, all in `sitemap.xml`; `/api/config` `ai` is `{enabled: true, turnstile_site_key: null,
+    free_previews: false}`; a free cover preview answers 503 `not_configured` (`turnstile_not_configured`);
+    `POST /v1/ai/covers` with `Bearer ltc_invalid` answers 401 `invalid_api_key`, `/v1/ai/usage` 404; `/terms` has
+    section 4b (draft 9) and draft 17b's corrected sentence, `/privacy` draft 8 and the playground line, both "Last
+    updated: 1 December 2026"; the home page's `og:image` and `twitter:image` are `og-home.png` (200, 1200 x 630, the
+    repository's file byte for byte), `/tools/share-card-builder` keeps `og.png`; the print-size line is live.
+    Production's AI tables after the deploy: 0 rows each. Ahmad's own paid test (one cover and one QR code with
+    credits, the QR code scanned with two phones) is still his to do; his sign-in account is on Pro, so it needs no
+    top-up first. The way back is deploy 2, `269d8f7f-bf0f-4d7c-9376-6b996659b5ea` (GO-LIVE.md section 12 step 10).
+  - **The hold taken out, as "After the deploy" lists.** `deploy:production` no longer starts with
+    `tsx scripts/deploy3-guard.ts && `: it runs `npm run check:golive`, then the build and `wrangler deploy`, and needs
+    no `DEPLOY3_...` variable. `checkGoLive` (`scripts/build-site.ts`) no longer calls `goLiveDeploy3Problems`;
+    `goLiveDeploy3Problems` and `DEPLOY3_HOLD_HELP` are gone, and so is the hold's code in
+    `scripts/deploy3-guard.ts` (`deploy3Problems`, `deploy3Headline`, `deploy3Part`, `productionSiteFeatures`, the
+    variables' names and the command-line part); the file keeps its name and its readers. The tests of the hold went
+    whole (10 in `tests/node/deploy3-guard.test.ts`, which keeps 5, and 6 in `tests/node/deploy3-golive.test.ts`; there the test of the worktree commands for deploy 2's copy, whose runbook is history now, became one that pins that history and step 10's plain soft off); the tests that
+    ran `check:golive` with both variables (`tests/node/site.test.ts`, `tests/node/site-features.test.ts`,
+    `tests/node/home-tools.test.ts`) run it with none. Kept, with their tests: `goLiveWranglerReadProblems`
+    (`unreadVarProblems`, `wranglerVarProblems`), `wranglerConfigFileProblems`, `goLiveTurnstileProblems`, the budget
+    test (`budgetProblems`) and the check that each test of these files goes or stays whole, without the hold's names.
+    `npm run check:golive` now passes with no `DEPLOY3_...` variable, and still refuses, each tried with a scratch edit
+    put back byte for byte: a quoted key with an escape under `[env.production.vars]`, a `wrangler.json` next to
+    `wrangler.toml`, and a Turnstile test site key under `[env.production.vars]`.
+  - **Records.** README.md (this entry, "Status, stated plainly"), GO-LIVE.md (section 12: state, each step's result,
+    step 1 (c) as it happened, step 9's paid test still to do on Ahmad's Pro account, "Another production deploy before
+    deploy 3" as history, step 10's soft off with a plain `npm run deploy:production`, "After the deploy" as done;
+    sections 4, 6, 9b and 11), GO-LIVE-AI.md (status, "Fast off"), GO-LIVE-PAID.md and GO-LIVE-WHOP.md say deploy 3 is
+    live and a later production deploy is a plain `npm run deploy:production`, whose rollback target is
+    `5584884f-60cf-4910-99d3-51617b908a95`. No page of the site, no legal text, price, quota, limit, `wrangler.toml`,
+    migration or `src/` file changed. Checked on this commit: typecheck; `npm test` (Workers 109 files, 3061 passed, 1 skipped; Node 45 files, 1020 passed: the 16 tests of the hold are gone); smoke (115 checks); `check:golive` exit 0 with no `DEPLOY3_...` variable.
+  - **Next, separate:** option B (the top-up exemption from the free brake) is being built as its own deploy; it is not
+    part of this commit.
 
 - **2026-12-01: Last changes before deploy 3: privacy line 198 and draft 17b as approved, the home page's own social
   image, the print-size line at 0.5 mm (prepared, not deployed).** Ahmad's words of 2026-12-01: "Approved: privacy

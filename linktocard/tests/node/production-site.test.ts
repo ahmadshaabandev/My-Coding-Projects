@@ -13,7 +13,7 @@
 //     and certificate generators and three PDF guides), bulk documents (batch: /docs/bulk), the PDF toolkit API
 //     (toolkit: /docs/pdf-tools) and email images (email: /docs/email-images and its guide). The three docs pages
 //     production published with a "not switched on yet" notice since 2026-11-27 (apidocs) lose it;
-//   - deploy 3 of the same rollout (2026-11-30, prepared, not deployed): the AI image tools (ai: the OG image
+//   - deploy 3 of the same rollout (approved 2026-11-30, deployed 2026-12-01): the AI image tools (ai: the OG image
 //     generator, bulk blog covers, AI QR code art and /docs/ai-images), indexed (SITE_AI_INDEX=on: "AI pages may be
 //     indexed"), on staging since 2026-11-28 (tests/node/ai-site.test.ts), without free previews
 //     (SITE_AI_FREE_PREVIEWS=off: it goes out before the Turnstile keys, so every AI image needs an account and a credit);
@@ -96,7 +96,7 @@ const DEPLOY_2_PAGES: Readonly<Record<string, Feature>> = {
   'guides/personalized-email-images.html': 'email',
 };
 /**
- * The pages deploy 3 of the rollout publishes (2026-11-30, prepared), with their site feature: indexed (SITE_AI_INDEX=on),
+ * The pages deploy 3 of the rollout publishes (deployed 2026-12-01), with their site feature: indexed (SITE_AI_INDEX=on),
  * in sitemap.xml, the three tool pages and /docs/ai-images. None was in production before.
  */
 const DEPLOY_3_PAGES: Readonly<Record<string, Feature>> = {
