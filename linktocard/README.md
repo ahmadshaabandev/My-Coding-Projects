@@ -37,7 +37,8 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30, held un
   and 17 files (the AI scripts and stylesheets, the dashboard's AI tab and ten example images), the three AI tiles of
   the home page, `/docs/ai-images` in the docs navigation, "Generate a cover" on the six link preview checkers, the AI
   rule of "What counts as an image?", ten `/v1/ai/...` paths in `openapi.yaml`, and the AI text of the terms (section
-  4b) and the privacy policy with drafts 8 and 9, and in the privacy policy drafts 12 to 15 too (changelog), and
+  4b) and the privacy policy with drafts 8 and 9, and in the privacy policy drafts 12 to 15 too (changelog; draft 15
+  since 2026-12-01 in draft 16's wording), and
   drafts 16, 17, 17b, 18 and 19, approved by Ahmad on 2026-12-01 as worded in the recheck of that day (the privacy
   policy 16 and 18, the terms 17, 17b and 19; changelog), dated `updated.ai` 2026-12-01, so with deploy 3 both show
   1 December 2026 (provisional: step 2 (a) of GO-LIVE.md section 12 sets the deploy day, UTC). The approved numbers are the defaults of `AI` in `src/config.ts`, which
@@ -1122,9 +1123,11 @@ storage.
 - Emails go out once at 90% and once at 100% of the allowance in each period (once more after
   an upgrade inside the period, for the new allowance). The notice is claimed after the image is
   charged; if that claim fails on a database error, the error is logged (`quota_notice_claim_failed`)
-  and the request still answers with its image, and the next image taken from the allowance past the
-  threshold sends the notice (never twice). A claim that fails on the allowance's last image has no
-  such next image, so that period's notice is then not sent (`src/lib/quota.ts` `claimNotice`).
+  and the request still answers with its image. If the claim failed before it was written, the next
+  image taken from the allowance past the threshold sends the notice (never twice); if it was written
+  and only its answer was lost, that notice is not sent. A claim that fails on the allowance's last
+  image has no such next image, so that period's notice is then not sent; when both notices are due
+  and the 100% claim fails, neither is sent (`src/lib/quota.ts` `claimNotice`, `claimNotices`).
 - Build v3 (where switched on): each document of a batch counts like a PDF of its pages; a
   toolkit result one image per started block of `PDF_TOOLKIT.pagesPerUnit` pages (split: per
   file; `fields`: nothing), every request; a card from a link one image like any card; an email
@@ -1307,6 +1310,46 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-01: Deploy 3 legal round review fixes, round 1: the notice step's lost-answer case stated, no 90% notice
+  at 100%, the PDF path's 100% claim pinned, the runbooks on draft 15 and the date pins (prepared, not deployed).**
+  The review of the legal round confirmed two findings about one gap (MONEY-0-1, REGRESSION-0-1) and four nits, all
+  fixed here. No legal page changed: drafts 16 to 19 stay word for word as approved. Nothing is deployed, pushed or
+  migrated; the brake (option B), the Bulk preview wording and the print-size line are still not part of this round.
+  - **A notice claim that was written and whose answer was lost** (MONEY-0-1, REGRESSION-0-1). The status bullet, the
+    entry below, the `claimNotice` comment, the log line and the header of `tests/quota-notice-claim.test.ts` said,
+    without condition, that a failed claim leaves `notified_*` below the allowance so the next charge sends the
+    notice. That holds only when the claim failed before it was written. When the claim's UPDATE committed and only
+    its answer was lost, `notified_*` already holds the allowance and that period's notice is not sent. Each now says
+    so, and the log line says "may not have been claimed; if it was not, the next charge past it tries again". No
+    money changes: the image is counted once and no notice is sent twice.
+  - **No 90% notice at 100%** (MONEY-0-2). When both notices were due on one take (a PDF or toolkit block that
+    crosses both, or an earlier failed 90% claim) and only the 100% claim failed, the charge reported `crossed90`
+    alone, and the callers sent the 90% email ("You are close to your image allowance") with the allowance used up.
+    The new `claimNotices` (`src/lib/quota.ts`, used by `chargeRender` and `chargeClaimedPdf`) reports neither notice
+    then. With both claims succeeding, both are reported and the callers send the 100% notice, as before.
+  - **The PDF path's 100% claim** (MONEY-0-3) is now pinned: a block that reaches 100% with both claims failing is
+    charged once, logs twice and writes no flag.
+  - **Runbooks** (LEGAL-0-1, REGRESSION-0-3). GO-LIVE.md section 12 (its opening and step 1 (d)), the GO-LIVE-AI.md
+    "Legal drafts" row and the deploy 3 summary at the top of this README said draft 15 is in the privacy policy word
+    for word; draft 16 replaced its sentence on 2026-12-01, and each now says so. "The legal date" now says what the
+    date pins of `tests/node/whop-site.test.ts` (the terms and the privacy policy, on staging, in production and in
+    production's Paddle build) and `tests/node/charts-site.test.ts` (the privacy policy, on staging and in
+    production) cover.
+  - **Tests:** `tests/quota-notice-claim.test.ts` gains 5 cases (11 in all): the lost answer of the 90% claim (logged
+    with "may not have been claimed", `notified_90` holds the allowance, no notice later); `chargeRender` and
+    `chargePdf` with only the 100% claim failing when both are due (neither reported; both reported when both
+    succeed); `chargePdf` with both claims failing on the block that reaches 100%; `GET /v1/og` with the 100% claim
+    failing at 99 of 100 (200, the image, counted once, no email). `tests/ai-helpers.ts` gains `lostRunAnswerDb` (a
+    statement's `run()` commits, then rejects). `tests/node/deploy3-golive.test.ts`: one pin updated (section 12's
+    opening) and 2 new cases (LEGAL-0-1, REGRESSION-0-3). Scratch mutations, each restored byte for byte (sha256):
+    the old log text fails the lost-answer case; `claimNotices` returning `crossed90` alone fails the 3 both-due
+    cases; the PDF path's 100% claim put back to `claimFlag` fails the 2 PDF 100% cases; the three runbooks as they
+    were fail the 3 runbook cases.
+  - **Checked locally:** typecheck; `npm test`: Workers 3059 passed, 1 skipped (109 files), Node 1013 passed (45
+    files); smoke: 114 checks; `check:golive` fails on the deploy 3 hold alone without the `DEPLOY3_*` variables (both
+    lines) and with `DEPLOY3_MIGRATION` only (the owner confirmation line), and passes with both; the guard refuses
+    without them.
+
 - **2026-12-01: Deploy 3 legal round: drafts 16 to 19 approved on 2026-12-01 applied, provisional legal date
   2026-12-01, a failed usage notice step no longer fails a paid request (prepared, not deployed).**
   Ahmad's decision of 2026-12-01: "Drafts 16, 17, 17b, 18 and 19: all approved as worded in your re-checked version.
@@ -1333,12 +1376,17 @@ it if it is wrong.
     whose image was already counted, marked paid and served answered 500 (an image, a PDF, a toolkit result, an
     email image, an AI cover, QR code, signed cover or batch cover). The new `claimNotice` logs it
     (`quota_notice_claim_failed`, the threshold and the user id, no email address) and reads it as "not crossed", so
-    the charge returns `charged` and the request answers with its image. `notified_*` stays below the allowance, so
-    the next take from the allowance past the threshold claims the notice and sends it, once. A claim that fails on
-    the allowance's last image has no next take from that allowance (top-ups do not claim), so that period's notice
-    is not sent. The take itself is unchanged: a D1 error on the take batch still throws, and a lost answer after its
-    commit still answers with an error while the image is counted (the case draft 17b describes). No caller relied
-    on the claim's throw: each handled it as an unknown charge, which it now is not.
+    the charge returns `charged` and the request answers with its image. If the claim failed before it was written,
+    `notified_*` stays below the allowance, so the next take from the allowance past the threshold claims the notice
+    and sends it, once; if it was written and only its answer was lost, `notified_*` already holds the allowance and
+    that notice is not sent (the log line says "may not have been claimed"). A claim that fails on the allowance's
+    last image has no next take from that allowance (top-ups do not claim), so that period's notice is not sent. When
+    both notices are due on one take (a PDF or toolkit block that crosses both, or an earlier failed 90% claim) and
+    the 100% claim does not succeed, `claimNotices` reports neither, so no 90% email ("You are close to your image
+    allowance") goes out when the allowance is used up. The take itself is unchanged: a D1 error on the take batch
+    still throws, and a lost answer after its commit still answers with an error while the image is counted (the
+    case draft 17b describes). No caller relied on the claim's throw: each handled it as an unknown charge, which it
+    now is not.
   - **Pins updated on purpose:** `tests/node/legal-pages.test.ts` (AI_TERMS, AI_PRIVACY, the draft 15 sentence in the
     drafts 12 to 15 list now in draft 16's wording, the `updated.ai` lines, "Last updated" with the AI text), a new
     case there that prints the five drafts once each in production and none in deploy 2's build,

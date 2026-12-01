@@ -355,7 +355,30 @@ describe("the runbook keeps the owner's deploy 3 decisions in its numbered order
     expect(nine).not.toContain('does not yet say');
     expect(nine).toContain('are drafts 13 and 14: approved by Ahmad on 2026-11-30 and in `site/content/privacy.md`');
     expect(nine).toContain("deleted by section 7's weekly step for the abuse reports, which keeps draft 14 true");
-    expect(flat(twelve.slice(0, twelve.indexOf('**The deploy 3 guard')))).toContain('print their AI text with drafts 8 and 9, and the privacy policy with drafts 12 to 15 too (step 1 (d))');
+    expect(flat(twelve.slice(0, twelve.indexOf('**The deploy 3 guard')))).toContain("print their AI text with drafts 8 and 9, and the privacy policy with drafts 12 to 15 too (draft 15 since 2026-12-01 in draft 16's wording, step 1 (d))");
+  });
+
+  it("says draft 15's sentence was replaced by draft 16's, wherever it lists drafts 12 to 15 as in the page (LEGAL-0-1)", () => {
+    // Draft 16 (approved 2026-12-01) replaced draft 15's "with your account ID if you were signed in" in privacy.md.
+    const privacy = read('site/content/privacy.md');
+    expect(privacy).not.toContain('with your account ID if you were signed in');
+    expect(privacy).toContain('with your account ID if it came from a full-size QR code request, signed in or with an API key');
+    expect(flat(step(1))).toContain("draft 15 (a refused QR link keeps the signed-in account's ID, removed when the account is deleted; since 2026-12-01 no longer in the page word for word: draft 16 below replaced its sentence)");
+    expect(flat(read('GO-LIVE-AI.md'))).toContain("are in `site/content/privacy.md` word for word, draft 15 since 2026-12-01 in draft 16's wording (draft 16 replaced its sentence);");
+    expect(flat(read('README.md'))).toContain("in the privacy policy drafts 12 to 15 too (changelog; draft 15 since 2026-12-01 in draft 16's wording)");
+  });
+
+  it('"The legal date" names what each date pin of whop-site and charts-site covers (REGRESSION-0-3)', () => {
+    const legalDate = flat(section('**The legal date.**', 'In this order'));
+    expect(legalDate).toContain('`tests/node/whop-site.test.ts` ("Last updated" of the terms and the privacy policy, on staging, in production and in production\'s Paddle build)');
+    expect(legalDate).toContain('`tests/node/charts-site.test.ts` (the privacy policy\'s "Last updated", on staging and in production)');
+    expect(legalDate).not.toContain('(the privacy policy\'s "Last updated" in production)');
+    // What the two suites pin: whop-site the terms and the privacy policy on staging, production and the Paddle build;
+    // charts-site the privacy policy on staging and production.
+    const whop = read('tests/node/whop-site.test.ts');
+    for (const file of ['terms', 'privacy']) expect(whop).toMatch(new RegExp(`\\['${file}', '[\\d-]+', '[^']+', '[^']+', '[^']+'\\]`));
+    for (const build of ['staging', 'production', 'paddleProduction']) expect(whop).toContain(`expect(text(mainOf(page(${build}, \`\${file}.html\`))), file).toContain(`);
+    expect(read('tests/node/charts-site.test.ts')).toMatch(/for \(const site of \[staging, production\]\) \{\n\s+expect\(text\(page\(site, 'privacy\.html'\)\)\)\.toContain\(sentence\);\n\s+expect\(text\(page\(site, 'privacy\.html'\)\)\)\.toContain\('Last updated: [^']+'\);/);
   });
 });
 

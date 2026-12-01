@@ -901,8 +901,8 @@ preview on the pages, as production has no Turnstile yet). So **from this commit
 deploy 3**: no other deploy of this branch goes out before it (another production deploy is built from deploy 2's
 state, "Another production deploy before deploy 3" below), and the guard below refuses it until steps 1 to 6. The
 terms and the privacy policy print their AI text with drafts 8 and 9, and the privacy policy with drafts 12 to 15 too
-(step 1 (d)); since 2026-12-01 both also print drafts 16 to 19 (the privacy policy 16 and 18, the terms 17, 17b and
-19, step 1 (d)), dated `updated.ai`: 2026-12-01 until step 2 sets the deploy day ("The legal date").
+(draft 15 since 2026-12-01 in draft 16's wording, step 1 (d)); since 2026-12-01 both also print drafts 16 to 19 (the
+privacy policy 16 and 18, the terms 17, 17b and 19, step 1 (d)), dated `updated.ai`: 2026-12-01 until step 2 sets the deploy day ("The legal date").
 
 **The deploy 3 guard (your words of 2026-11-30: "land the pre-deploy guard first, so npm run deploy:production refuses
 deploy 3 until I confirm").** `deploy:production` runs `scripts/deploy3-guard.ts` first, then `check:golive`, and both
@@ -1008,7 +1008,9 @@ deploy day as the date.", and of 2026-12-01: "set the AI pages' legal date to th
 to the deploy day (UTC) and updates the pins that name the date, and its suites, (b), run on that commit:
 `tests/node/legal-pages.test.ts` (the `updated.ai` lines of the front matter, and "Last updated" of the terms and the
 privacy policy in production, on staging and in production's Paddle build), `tests/node/ai-site.test.ts` (`updated.ai`),
-`tests/node/whop-site.test.ts` and `tests/node/charts-site.test.ts` (the privacy policy's "Last updated" in production).
+`tests/node/whop-site.test.ts` ("Last updated" of the terms and the privacy policy, on staging, in production and in
+production's Paddle build) and `tests/node/charts-site.test.ts` (the privacy policy's "Last updated", on staging and in
+production).
 `npm test` names the ones of the day. If deploy 3 goes out on 2026-12-01, nothing changes. Step 9 checks the date the
 pages show. No email to account holders goes out (step 1 (c)).
 
@@ -1038,8 +1040,9 @@ In this order, each step after the one before has passed:
    latest `AI.abuse.retentionDays` days after the report; `AI.abuse.retentionDays` in `src/config.ts` is 90, so the
    database copy and the refused QR links are deleted after 90 days too; nothing in the code deletes mail, so the
    mailbox copy is deleted by section 7's weekly step for the abuse reports, which holds from step 5 on), draft 15
-   (a refused QR link keeps the signed-in account's ID, removed when the account is deleted) and draft 12 (the cookies
-   section's Turnstile sentence). Drafts 16, 17, 17b, 18 and 19: **approved on 2026-12-01** ("Drafts 16, 17, 17b, 18
+   (a refused QR link keeps the signed-in account's ID, removed when the account is deleted; since 2026-12-01 no longer
+   in the page word for word: draft 16 below replaced its sentence) and draft 12 (the cookies section's Turnstile
+   sentence). Drafts 16, 17, 17b, 18 and 19: **approved on 2026-12-01** ("Drafts 16, 17, 17b, 18
    and 19: all approved as worded in your re-checked version"), as worded in the recheck of 2026-12-01 at `bd248a0`,
    and in the pages word for word: in `site/content/privacy.md`, draft 16 (a refused QR link keeps the account ID if it
    came from a full-size QR code request, signed in or with an API key; a refused free preview keeps none) and draft 18
