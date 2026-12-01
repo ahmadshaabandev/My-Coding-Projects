@@ -250,6 +250,18 @@ export const PDF = {
    */
   maxFailedSignedRendersPerDay: { free: 40, paid: 40 },
   /**
+   * PDF renders of one account that may be in the browser at the same time, by the owner's plan: POST /v1/pdf, bulk
+   * rows and the signed links of all of the account's sites together (src/pdf/guard.ts, counter "pdfc:<user id>").
+   * `free` is the Free plan, also while the account holds top-up images; `paid` is Starter and Pro. A render holds its
+   * place only while its browser call runs (taken right before it, in the batch that takes its failed-render places;
+   * freed when it ends), and a render cut off before it ends frees its place after PDF_PENDING_STALE_MS, not at the
+   * day's end. Past it, a new render answers 429 for a few seconds; a bulk row waits in the queue. The free tools and
+   * the dashboard's Bulk preview (no account) are not under it. The interim bound on Browser Run's own failures, which
+   * no daily cap counts: per account, browser calls at once x their length is what they can cost. Owner's decision of
+   * 2026-12-01: "Ship the interim concurrency limit now (3 renders at once on Free incl. top-up holders, 10 on paid)."
+   */
+  maxRendersInFlight: { free: 3, paid: 10 },
+  /**
    * Automatic brake: while the free tools (the dashboard's Bulk preview included, on every plan)
    * and the PDF renders made on the Free plan while the account held no usable top-up image
    * (decided when each is made, browser_usage.plan) in the last 24 hours used more than this many

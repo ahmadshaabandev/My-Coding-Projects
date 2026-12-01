@@ -442,12 +442,23 @@ export function cancelClaimedRow(db: D1Database, claim: RowClaim, now: number): 
 
 /**
  * Back to queued for a retry (the queue message is retried with a delay); the reason stays as
- * the row's last error, so GET /v1/batches/{id} can say why it is waiting.
+ * the row's last error, so GET /v1/batches/{id} can say why it is waiting. `uncounted`: this
+ * claim does not count as one of the row's tries (attempts goes back by one), for a row that was
+ * only told to wait before anything reached the browser (the account's PDF renders at once). Safe
+ * for the claim rule: the row is queued again, so no claim holds it until the next one, which
+ * takes this attempt number again.
  */
-export async function releaseRow(db: D1Database, claim: RowClaim, error: RowError, creditsUsed: number | null = null): Promise<boolean> {
+export async function releaseRow(
+  db: D1Database,
+  claim: RowClaim,
+  error: RowError,
+  creditsUsed: number | null = null,
+  options: { uncounted?: boolean } = {},
+): Promise<boolean> {
+  const uncount = options.uncounted === true ? ', attempts = attempts - 1' : '';
   const changes = await run(
     db,
-    `UPDATE batch_rows SET status = 'queued', claimed_at = NULL, error_code = ?4, error_message = ?5, ${keepCharge(6)} WHERE batch_id = ?1 AND idx = ?2 AND status = 'running' AND attempts = ?3`,
+    `UPDATE batch_rows SET status = 'queued', claimed_at = NULL, error_code = ?4, error_message = ?5, ${keepCharge(6)}${uncount} WHERE batch_id = ?1 AND idx = ?2 AND status = 'running' AND attempts = ?3`,
     claim.batchId,
     claim.index,
     claim.attempt,

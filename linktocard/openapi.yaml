@@ -428,6 +428,11 @@ paths:
         identical request gets the same answer without being rendered or counted again (a
         remembered 402 is checked again against what is left now). Of identical requests sent
         at the same time only one renders; the others wait up to 90 seconds for its result.
+
+        An account can have at most 3 PDF renders running at the same time on the Free plan
+        (also while it holds top-up images) and 10 on Starter and Pro, for this endpoint and its
+        signed PDF links together; more answer 429 for a few seconds. Identical requests render
+        once and do not use extra places.
       security:
         - apiKey: []
       requestBody:
@@ -561,7 +566,8 @@ paths:
         HEAD never renders and never counts. It answers what the GET would answer before
         rendering: 402 when not enough images are left, 429 when the site's daily cap on failed
         renders is reached or, for a Free account that holds no top-up images, the free brake is
-        on, and the status of a remembered failure (for example 422).
+        on, and the status of a remembered failure (for example 422). It does not check the limit
+        on PDF renders at once (see POST /v1/pdf), which lasts only a few seconds.
       security: []
       parameters:
         - name: site_id
@@ -760,7 +766,9 @@ paths:
 
         A document whose render fails because the renderer was busy or failed is tried again, at most
         3 times in all. When the images run out during the batch, the remaining rows fail with
-        quota_exceeded and the batch ends as "partial".
+        quota_exceeded and the batch ends as "partial". Rows share the account's PDF renders at
+        once with POST /v1/pdf and signed PDF links: a row that meets that limit waits in the queue
+        and is tried again a few seconds later, without using one of its tries.
       security:
         - apiKey: []
       requestBody:
@@ -4367,7 +4375,9 @@ components:
         no top-up images have together used their daily allowance of browser time in the last 24
         hours (Retry-After 3600; it lifts as that use ages out of the 24-hour window); an identical
         request still making this PDF after 90 seconds (Retry-After until its place can be
-        taken over); or the renderer busy for a moment.
+        taken over); the account's PDF renders at once, when as many are running as its plan
+        allows (3 on Free, also with top-up images, and 10 on Starter and Pro; Retry-After of a
+        few seconds, details { limit, retry_after_seconds }); or the renderer busy for a moment.
       headers:
         Retry-After:
           $ref: "#/components/headers/Retry-After"

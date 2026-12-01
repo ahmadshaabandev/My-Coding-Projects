@@ -599,6 +599,13 @@ function pdfDuplicateWaitMs(): number {
   return callTimeoutMs + 15_000;
 }
 
+/**
+ * How long a render that was cut off before it ended keeps its place among the account's renders at once:
+ * PDF_PENDING_STALE_MS in src/lib/quota.ts (180_000), which does not load outside the Worker, so it is repeated here;
+ * tests/node/pdf-site.test.ts checks that both still read this way.
+ */
+const PDF_PENDING_STALE_MS = 180_000;
+
 /** The in-browser PDF tools (LOCAL_PDF). The toolkit numbers they point to come from scripts/v3-site-tokens.ts. */
 function localPdfTokens(): Record<string, string> {
   return {
@@ -669,6 +676,10 @@ function pdfTokens(): Record<string, string> {
     'pdf.failedRendersPerDay': failedRendersPerDayText(PDF.maxFailedRendersPerDay),
     'pdf.failedSignedRendersPerDay': failedRendersPerDayText(PDF.maxFailedSignedRendersPerDay),
     'pdf.failedRendersPerSite': PDF.maxFailedRendersPerDay.free === PDF.maxFailedRendersPerDay.paid ? String(PDF.maxFailedRendersPerDay.free) : `${PDF.maxFailedRendersPerDay.free} or ${PDF.maxFailedRendersPerDay.paid}`,
+    // Renders at once (PDF.maxRendersInFlight); a render cut off before it ended holds its place until PDF_PENDING_STALE_MS.
+    'pdf.rendersInFlightFree': String(PDF.maxRendersInFlight.free),
+    'pdf.rendersInFlightPaid': String(PDF.maxRendersInFlight.paid),
+    'pdf.rendersInFlightStaleMinutes': String(PDF_PENDING_STALE_MS / 60_000),
     'pdf.browserUsageRetentionDays': String(PDF.browserUsageRetentionDays),
     'pdf.formats': PDF.formats.join(', '),
     'pdf.defaultFormat': PDF.defaultFormat,
@@ -1028,7 +1039,7 @@ function pdfUnitsTable(): string {
   );
 }
 
-function pdfLimitsTable(): string {
+function pdfLimitsTable(site: SiteFeatures): string {
   const formats = PDF.formats.map((format) => (format === PDF.defaultFormat ? `${format} (default)` : format)).join(', ');
   return htmlTable(
     ['Limit', 'Value'],
@@ -1054,6 +1065,11 @@ function pdfLimitsTable(): string {
         `${failedRendersPerDayText(PDF.maxFailedRendersPerDay)}, ` +
           'per account for POST /v1/pdf and per site for signed PDF links; then new PDFs there answer HTTP 429 until 00:00 UTC. ' +
           `Signed PDF links of all of an account's sites together: ${failedRendersPerDayText(PDF.maxFailedSignedRendersPerDay)}`,
+      ],
+      [
+        `Renders at once (${site.batch ? 'POST /v1/pdf, bulk documents and signed PDF links' : 'POST /v1/pdf and signed PDF links'} of an account together)`,
+        `${PDF.maxRendersInFlight.free} on ${PLANS.free.name}, also with top-up images, and ${PDF.maxRendersInFlight.paid} on ${PLANS.starter.name} and ${PLANS.pro.name}; ` +
+          'more answer HTTP 429 for a few seconds, and identical requests render once',
       ],
       ['A failed document sent again', `the same answer, without rendering or counting, for ${PDF.failedRenderMemoryMs / 60_000} minutes`],
       ['Request body', `${inUnits(PDF.maxRequestBodyBytes, MB)} MB`],
@@ -1188,7 +1204,7 @@ function loadPartials(paths: Paths, features: SiteSwitches, config: SiteConfig):
     'template-gallery': templateGallery(paths.siteDir),
     // Used only by `feature: pdf` pages; harmless to build when the feature is off.
     'pdf-units-table': pdfUnitsTable(),
-    'pdf-limits-table': pdfLimitsTable(),
+    'pdf-limits-table': pdfLimitsTable(features),
     'pdf-templates': pdfTemplateList(),
     'pdf-format-options': pdfFormatOptions(),
     // The style and motif <option>s of the AI image pages (scripts/ai-site-tokens.ts).

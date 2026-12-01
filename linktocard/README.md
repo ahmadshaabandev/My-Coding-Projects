@@ -1391,6 +1391,54 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-01: PDF renders at once: at most 3 per Free account (top-up holders included) and 10 on Starter and Pro,
+  across the API, bulk rows and signed links (prepared on branch `pdf-inflight`, not deployed; GO-LIVE.md section
+  14).** Ahmad's words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3 renders at
+  once on Free incl. top-up holders, 10 on paid). Then build the per-account daily browser-time cap with your draft
+  limits [...] plus the hourly per-account cost alert, along with your Terms sentence." This is the first part; the
+  daily browser-time cap and the hourly alert are still to come. Nothing is deployed, pushed or migrated in this
+  change; no migration is needed, no price, quota, stylesheet, template or dependency changed, and the legal pages are
+  unchanged.
+  - **Why.** Browser Run's own failures ('provider' and 'busy', `src/pdf/render.ts` `failureCause`) give their
+    failed-render place back and count under no daily cap. The only per-account bound on browser calls in flight was
+    the failed-render places: 20 for `POST /v1/pdf` and bulk rows, 40 for the signed links of all sites, 60 per account
+    on any plan. At $0.09 per browser hour and 75 s per call around the clock, that is about 60 x 24 h = 1,440
+    browser hours, $129.60 a day per account at most (the report after deploy 3). With this limit: about 3 x $2.16 =
+    $6.48 a day on Free (top-up holders included, whom option B exempts from the free brake) and 10 x $2.16 = $21.60 on
+    Starter and Pro. Whether a customer can cause such failures on purpose is still unverified.
+  - **The rule.** `PDF.maxRendersInFlight` (`src/config.ts`, `{ free: 3, paid: 10 }`). A render takes a place
+    `pdfc:<user id>:r:<id>` in `tool_usage` in the same D1 batch as its failed-render places, last in their chain, so a
+    render holds all of its places or none and concurrent requests cannot pass the limit (`src/pdf/guard.ts`
+    `reserveFailedRender`). Unlike a failed-render place it has no daily part: only places still alive count, and it
+    is deleted with the failed-render places on every way out (a PDF, a document failure kept, a provider or busy
+    failure given back, an error thrown before or after the call, a 402 after rendering). A render cut off before it
+    ends stops holding its place after `PDF_PENDING_STALE_MS` (3 minutes). The reservation moved from before the Free
+    render rate limit and the image downloads to right before the one `quickAction` call (`printAttempt`'s
+    `beforeBrowser` in `src/pdf/service.ts`), so a request refused earlier (402, the failed-render cap, the brake,
+    `RL_PDF_FREE`, a template error, an image that cannot be downloaded) never holds a place. Identical requests that
+    wait for one render take none, `HEAD` of a signed link takes none and does not check it, and the free tools and the
+    dashboard's Bulk preview (no account) are not under it.
+  - **The answer.** 429 `rate_limited`, `Retry-After: 5` (the same short wait as "renders still running": a normal
+    PDF takes 0.23-1.2 s, so a place usually frees within seconds, and a client that follows it tries at most 12 times
+    a minute), `details` `{ limit, retry_after_seconds }`, message "3 PDF renders are already running for this account,
+    the most that may run at once on your plan. Retry in a few seconds: a render that ends frees its place." (10 on
+    Starter and Pro). Nothing is counted or charged.
+  - **Bulk rows.** The consumer (`src/batch/consumer.ts` `waitForPlace`) puts a row that meets the limit back in the
+    queue after the Retry-After without using one of its tries (`releaseRow` with `uncounted`: `attempts` goes back by
+    one), and on the message's last delivery sends the row again as a new message, so it is never failed for it unless
+    the queue cannot take it.
+  - **Pages.** `/docs/pdf`: a "Renders at once" bullet under "Limits", a row of the PDF limits table, the 429 row and a
+    sentence on `HEAD`; `/docs/bulk`: a bullet and its attempts row; `openapi.yaml`: `POST /v1/pdf`, the signed link,
+    `PdfRateLimited` and `POST /v1/batches`. Numbers through `[[pdf.rendersInFlightFree]]`,
+    `[[pdf.rendersInFlightPaid]]` and `[[pdf.rendersInFlightStaleMinutes]]`; `tests/node/pdf-inflight-site.test.ts`
+    checks them and `openapi.yaml` against `src/config.ts`.
+  - **Tests.** `tests/pdf-inflight.test.ts` (21): exactly 3 at once on Free with and without a top-up and 10 on
+    Starter and Pro, the 429 and its Retry-After; 8 requests at once with a slow database; the limit shared by the API,
+    signed links of two sites and a bulk row; places freed after each way out; the stale window; identical requests,
+    `HEAD`, the free tools and refused requests take none; bulk rows retried without using tries, also on the last
+    delivery. Mutations caught and restored byte for byte: the limit off by one, the place not freed on a provider
+    failure, and the place taken outside the batch (a read then an insert, or its own statement after the batch).
+
 - **2026-12-01: Option B: Free accounts that hold top-up images are not paused by the free PDF brake; the approved top-up
   wording, true brake and Bulk preview texts (live since 2026-12-01: production Worker
   `a1d5479d-152a-4ebb-a910-f9864a3e1cad` from commit `90f8513`, created 18:17:55 UTC, `check:deploy OK`; staging
