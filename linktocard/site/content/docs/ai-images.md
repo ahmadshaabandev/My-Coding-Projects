@@ -184,6 +184,7 @@ A credit here is one image of your allowance, the same unit as a card image.
 - A refused, flagged or failed request, one that answers 504 because the model took too long, and a QR code that does not read back are never charged.
 <!-- /feature:no-ai-free-previews -->
 - A request whose client disconnects or times out before the answer is not one of these: it goes on working, and if its image is made, it is charged [[ai.creditsPerImageText]] and listed in the AI images tab of your dashboard. A request can take up to [[ai.requestMaxText]]; let your client wait that long rather than send it again.
+- A request that answers with an error from our side after its image was counted is not one of these either: the image counts and is listed in the AI images tab of your dashboard.
 - A cover or QR code is served from its `/i/ai/` address, and listed in the AI images tab of your dashboard, only once it is paid for. One whose charge did not complete (its request stopped, or failed on our side, after storing it) costs nothing: its address, and the SVG of a QR code, answer 404, and it is not listed. A signed cover is charged once by a later view (see [Signed cover URLs](#signed-cover-urls)), and a cover of a batch by the batch&rsquo;s next try at it; it is served from then on.
 - On the [[plan.free.name]] plan, a full-size AI image carries the corner mark, like every image made on that plan.
 

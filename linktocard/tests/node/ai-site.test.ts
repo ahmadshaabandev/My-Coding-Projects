@@ -1303,6 +1303,9 @@ describe('held credits, a client that goes away, a reused QR background and a si
       const counts = section(docs, 'what-counts');
       expect(counts, name).toContain(`A request whose client disconnects or times out before the answer is not one of these: it goes on working, and if its image is made, it is charged ${credits} and listed in the AI images tab of your dashboard. A request can take up to ${requestMax}; let your client wait that long rather than send it again.`);
       expect(counts, name).toContain('one that answers 504 because the model took too long');
+      // Terms draft 17b (approved 2026-12-01): a request that answers with an error after its image was counted (a lost
+      // answer to a committed take, src/lib/quota.ts chargeRender) counts, so "failed ... never charged" has this exception.
+      expect(counts, name).toContain('A request that answers with an error from our side after its image was counted is not one of these either: the image counts and is listed in the AI images tab of your dashboard.');
       const limits = section(docs, 'limits');
       expect(limits, name).toContain(`One request, until its answer Up to ${requestMax}`);
       expect(limits, name).not.toMatch(/Time to draw one background/);

@@ -4,7 +4,8 @@
 // D1 error on that claim used to throw, so a request whose image was counted, marked paid and served answered 500.
 // Now the failed claim is logged and read as "not crossed": the request answers with its image, and the image is
 // counted once. If the claim failed before it was written, the next charge from the allowance past the threshold
-// claims the notice and sends it, once; if it was written and only its answer was lost, that notice is not sent (the
+// claims the notice and sends it, once (unless the failed claim was on the allowance's last image, which is always so at
+// 100%: then no later charge from the allowance claims it, and the log line says so); if it was written and only its answer was lost, that notice is not sent (the
 // log line says "may not have been claimed"). When both notices are due and the 100% claim fails, neither is
 // reported, so no 90% email goes out at 100% (claimNotices). A D1 error on the take itself still throws, as before
 // (the lost-answer case is intentional; terms draft 17b describes it).
