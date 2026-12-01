@@ -178,7 +178,7 @@ describe('option B: the texts that match the approved wording', () => {
       'The API, signed and bulk PDFs of Starter and Pro keep rendering and their browser time never counts toward it. Since option B (section 13) the same PDFs of a Free account that holds a top-up image keep rendering, and the browser time of those it makes while it holds one (checked once per request, before it renders or waits) never counts, also after it stops holding one',
     );
     expect(flat('README.md')).toContain('and a render it makes while it holds one (checked once per request, before it renders or waits) is recorded as such (`browser_usage.plan` `free_topup`) and never counts');
-    expect(flat('src/config.ts')).toContain("the free tools (the dashboard's Bulk preview included, on every plan) and the PDF renders of Free accounts that hold no usable top-up image");
+    expect(flat('src/config.ts')).toContain("the free tools (the dashboard's Bulk preview included, on every plan) and the PDF renders made on the Free plan while the account held no usable top-up image (decided when each is made, browser_usage.plan)");
   });
 
   it('each "20 + 40 browser calls in flight" bound says it doubles for a few minutes after 00:00 UTC (the places are counted per UTC day)', () => {

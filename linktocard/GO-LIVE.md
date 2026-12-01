@@ -1294,9 +1294,10 @@ included, and count as they do under deploy 3. The free tools, the dashboard's B
 every plan; Free accounts without a top-up, Starter and Pro are as before. The approved
 wording of the terms, the pricing page, `/docs/limits`, the home page and the counting rules, and the texts made true to
 match (the brake's 429, `/docs/pdf`, `openapi.yaml`, the Bulk preview hint): README.md changelog, 2026-12-01 "Option B".
-No new kind of data is recorded: the record of each PDF render already holds the account's plan at the time, and
-`free_topup` in that column also says that the Free account held a usable top-up image then, which the top-up records
-already show. The privacy policy is not changed in this deploy (its records-of-PDF-renders line says "its plan at the
+One more fact is recorded per render: the record of each PDF render already holds the account's plan at the time, and
+`free_topup` in that column also says that the Free account held a usable top-up image then. The top-up records show
+that for a past render only while its ledger rows last (7 days on Free), and `browser_usage` rows are kept
+`PDF.browserUsageRetentionDays` (90) days. The privacy policy is not changed in this deploy (its records-of-PDF-renders line says "its plan at the
 time"; whether to name the top-up there is yours to decide). `/api/config` does not change.
 
 **The legal date.** The terms' Top-up line is text every build prints (`updated`) with a sentence on PDFs in a
@@ -1327,7 +1328,16 @@ Steps (engineer, with your OK for step 3):
    npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev --checkout closed
    ```
 
-3. **Production**, with your OK:
+3. **Production**, with your OK. First, read only: no Free render of the last 24 hours may come from an account that
+   holds or held a top-up, because rows recorded before this deploy say `free` for holders too and would count, which
+   the brake's 429 and `/docs/pdf` ("made while their accounts held no top-up images") would then not say:
+
+   ```sh
+   npx wrangler d1 execute DB --env production --remote --command "SELECT (SELECT COUNT(*) FROM topups) AS topups, (SELECT COUNT(*) FROM browser_usage AS b WHERE b.created_at > (unixepoch() - 86400) * 1000 AND (b.plan = 'free' OR b.plan IS NULL) AND b.user_id IN (SELECT user_id FROM topups)) AS rows"
+   ```
+
+   It must answer `rows` 0 (with `topups` 0 nothing can be a holder at all). Otherwise wait until those rows are more
+   than 24 hours old. Then:
 
    ```sh
    npm run deploy:production

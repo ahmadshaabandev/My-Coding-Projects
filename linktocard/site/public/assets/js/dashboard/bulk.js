@@ -591,8 +591,8 @@ async function setupView(ctx) {
       }
       const message = typeof error.message === 'string' && error.message ? error.message : fallbackMessage(response.status);
       // The free tool's limits are per network, signed in or not; the batch itself is made on the account's plan: the plan
-      // in force (usage.plan), which is already Free once a cancellation has taken effect, even before the provider's final
-      // event changes user.plan (src/lib/quota.ts planInForce).
+      // in force (usage.plan): Free once a cancellation has taken effect, also in the /api/me response whose own read
+      // settled the row, where user.plan is still the row as read before the settle (src/lib/quota.ts planInForce).
       showError(previewError, { message: error.code === 'rate_limited' ? `${message} ${previewLimitNote(ctx.me.usage?.plan ?? ctx.me.user.plan)}` : message });
     } catch {
       previewStatus.textContent = '';

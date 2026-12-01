@@ -251,11 +251,13 @@ export const PDF = {
   maxFailedSignedRendersPerDay: { free: 40, paid: 40 },
   /**
    * Automatic brake: while the free tools (the dashboard's Bulk preview included, on every plan)
-   * and the PDF renders of Free accounts that hold no usable top-up image in the last 24 hours
-   * used more than this many daily budgets of browser time (PDF_DAILY_BROWSER_MS_BUDGET or
-   * dailyBrowserMsBudget), the free tools and those Free-plan renders answer 429. The API, signed
-   * and bulk renders of paid plans, and since option B of Free accounts that hold a usable top-up
-   * image, keep rendering, and their browser time does not count here (src/pdf/guard.ts). 1 since the owner's
+   * and the PDF renders made on the Free plan while the account held no usable top-up image
+   * (decided when each is made, browser_usage.plan) in the last 24 hours used more than this many
+   * daily budgets of browser time (PDF_DAILY_BROWSER_MS_BUDGET or dailyBrowserMsBudget), the free
+   * tools and the Free-plan renders of accounts that hold no usable top-up image answer 429. The
+   * API, signed and bulk renders of paid plans, and since option B those a Free account makes
+   * while it holds a usable top-up image, keep rendering, and their browser time never counts here
+   * (src/pdf/guard.ts). 1 since the owner's
    * caps of 2026-11-30 (deploy 2): free use stops once it has used one daily budget (20 minutes
    * unless PDF_DAILY_BROWSER_MS_BUDGET sets another) of browser time in the last 24 hours.
    */
