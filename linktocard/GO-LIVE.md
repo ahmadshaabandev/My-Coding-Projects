@@ -447,7 +447,7 @@ visitors are asked to confirm they are human from the 6th check in an hour.
 
 Prepared, not switched on (2026-11-30): production has neither key, and deploy 2 of the tool rollout
 went out without them on 2026-11-30, as Ahmad's words allowed; the site key is still to come from
-him. The free AI previews of deploy 3 (section 12) need it on every preview: until both keys are set they
+them. The free AI previews of deploy 3 (section 12) need it on every preview: until both keys are set they
 are refused (503 `not_configured`), and production's AI pages offer none (`SITE_AI_FREE_PREVIEWS=off`); paid AI
 images do not need it. The steps, what visitors see after each, and the way back are in GO-LIVE-PAID.md, "Step 2 in
 detail", and README.md, "Turnstile". The order matters: the site key deployed first, the secret only
@@ -527,8 +527,8 @@ Staging, for the first real renders:
 - [ ] Optional, to see the budget alarm once: set `PDF_DAILY_BROWSER_MS_BUDGET = "1"` under
       `[env.staging.vars]`, deploy, make one PDF, and expect the email "Link To Card: PDF browser
       time over budget" at `SUPPORT_EMAIL` after the next daily cron (03:17 UTC). A budget that
-      low engages the automatic brake (below) only once free-tool PDFs and those of Free accounts
-      that hold no top-up images have used that much browser time; a paid account's API, signed or
+      low engages the automatic brake (below) only once free-tool PDFs and those Free accounts made
+      while they held no top-up images have used that much browser time; a paid account's API, signed or
       bulk PDF does not (its Bulk preview, made by the free PDF tool, does). While it is on,
       free-tool PDFs (the Bulk preview included, on every plan) and the Free-plan PDFs of accounts
       that hold no top-up images answer 429 on staging with `Retry-After: 3600`. Remove the line
@@ -547,7 +547,8 @@ Production, only when you approve PDFs:
       without it, relying on the caps." Without it the free tools are limited only per IPv4 address
       or IPv6 /64: `PDF.toolPdfsPerHour` (5) PDFs per hour and `PDF.toolPdfsPerDay` (10) per UTC day
       from each, so one visitor with many IPv6 networks gets 10 from each network; the brake on free
-      browser time (below: 20 minutes in 24 hours for all free use together) bounds them all.
+      browser time (below: 20 minutes in 24 hours for the free tools and the Free-plan PDFs together; since
+      option B, section 13, only Free-plan PDFs made without a top-up image count) bounds them all.
       Deploy 2 went out without Turnstile on 2026-11-30; it is still not set in production.
 - [x] `wrangler.toml`, `[env.production.vars]`: `PDF_ENABLED = "true"` (deploy 2, with
       `BATCH_ENABLED`, `PDF_TOOLKIT_ENABLED` and `EMAIL_FIELDS_ENABLED`).
@@ -600,27 +601,37 @@ Production, only when you approve PDFs:
         per account for `POST /v1/pdf`, and per site for signed PDF links, so visitors of a
         failing link can stop only that site's new signed PDFs. Signed links of all of an
         account's sites together have `PDF.maxFailedSignedRendersPerDay` (40 on every plan; a
-        re-created site starts no new count), so one account's failures stay below
+        re-created site starts no new count), so one account's counted failures stay below
         `maxFailedRendersPerDay + maxFailedSignedRendersPerDay` (60) a day: at the measured 61 s
         of a print that cannot finish, about 1 browser hour, or $0.09, a day at worst on any plan
-        (10 hours on a paid plan before 2026-11-30, with 200 and 400).
+        for those failures (10 hours on a paid plan before 2026-11-30, with 200 and 400).
         Then 429 until 00:00 UTC. A render cut off before it ends counts as a failure.
         Browser Run's own errors (5xx that is not a timeout, 400, unreachable, busy, a body that
-        stopped) do not count, so an outage on Cloudflare's side locks nobody out.
+        stopped) do not count, so an outage on Cloudflare's side locks nobody out. They are not in
+        that $0.09 bound either, and the brake bounds them only for the free tools and the Free
+        accounts without top-up images. What bounds them: each render holds its place under the caps until
+        its browser call ends, so one account has at most 20 + 40 browser calls in flight at once
+        (`POST /v1/pdf` and bulk rows; signed links), and Free API and signed renders, top-up holders'
+        included, have the Free render rate limit (10 a minute). Whether a customer can make Browser
+        Run fail like that on purpose is not verified: the report made after deploy 3, a separate
+        open item.
       - A failed document is remembered for `PDF.failedRenderMemoryMs` and the identical
         request is answered without rendering, so a failing signed link opened again and again
         uses the browser once per 10 minutes. Identical requests at the same time render once.
       - The automatic brake: while the browser time of the free tools (the dashboard's Bulk
-        preview included, on every plan) and of Free-plan renders (by the plan each was made on)
-        of accounts that hold no top-up images in the last 24 hours is over `PDF.freeBrakeBudgetMultiple` times the daily budget
+        preview included, on every plan) and of Free-plan renders made without a top-up image (by
+        the plan and top-up status recorded with each) in the last 24 hours is over `PDF.freeBrakeBudgetMultiple` times the daily budget
         (1 since your caps of 2026-11-30: 20 minutes of browser time with the default budget, about
         $0.03 a day at most, 10 hours a month, the amount included; 5, or 100 minutes, before), the
         free tools and the Free-plan renders of accounts that hold no top-up images answer 429; it
         lifts as that use ages out of the 24 hours. The API, signed and bulk PDFs of Starter and
-        Pro, and since option B (section 13) those of Free accounts that hold top-up images, keep
-        rendering and never engage it, and stored PDFs keep being served. Lowering
+        Pro keep rendering and their browser time never counts toward it. Since option B (section
+        13) the same PDFs of a Free account that holds a top-up image keep rendering, and the browser
+        time of those it makes while it holds one never counts, also after it stops holding one
+        (it is recorded with each render, `browser_usage.plan` `free_topup`); those it made while it
+        held none count, also after it buys one. Stored PDFs keep being served. Lowering
         `PDF_DAILY_BROWSER_MS_BUDGET` and deploying engages it on purpose once tool PDFs and the
-        Free-plan PDFs of accounts that hold no top-up images have used that much browser time.
+        Free-plan PDFs made without a top-up image have used that much browser time.
       - To stop PDFs completely, set `PDF_ENABLED = "false"` and deploy. That is a full stop:
         stored PDFs (`/i/...pdf`) and every signed `/v1/pdf` link, including PDFs customers
         have already paid for and invoice links already emailed, answer 503 until it is
@@ -697,7 +708,8 @@ back to `7ad2e85a-6eec-42a6-8b69-41cf25c0fd9a`, or `65d05a46-7193-40bf-9a84-c4c2
   `POST /v1/pdf`, a real batch, a toolkit merge and an email-image URL with `open`. Still yours to
   decide (README.md, "Free use, capped"): a Free account that holds top-up images counts as Free for
   the free brake (since decided, 2026-12-01: option B, section 13), and about 20 prints that hit
-  Browser Run's ~61 s timeout engage the brake for all free use for up to 24 hours. The way back is `a94fefcc-4dd2-4277-9b65-0ac75675277f` (deploy 1):
+  Browser Run's ~61 s timeout engage the brake for all free use for up to 24 hours (since option B:
+  for the free tools and the Free accounts without top-up images). The way back is `a94fefcc-4dd2-4277-9b65-0ac75675277f` (deploy 1):
   after it, `/v1/pdf`, `POST /api/tools/pdf`, `/v1/batches`, `/api/batches` and `/v1/pdf-tools/...`
   answer 503, and so does every stored `/i/...pdf`; `/v/...` answers its 503 notice page; batch rows
   still queued fail, uncharged; and the open-field images of emails sent since answer 403 once caches
@@ -1259,19 +1271,29 @@ commit took the hold out and kept the checks of how `wrangler.toml` is read ("Th
 
 ## 13. Option B deploy (top-up exemption from the free brake)
 
-**State: prepared on 2026-12-01 (branch `b-brake`), not deployed. No migration.** Your words of 2026-12-01: "2. Brake:
+**State: prepared on 2026-12-01 (branch `b-brake`, on top of the deploy 3 records since merge `2dbbd26`; review
+round 2 the same day), not deployed. No migration.** Your words of 2026-12-01: "2. Brake:
 option B, as its own small deploy right after deploy 3. Its three wording changes (Terms line 183, the pricing page and
 /docs/limits, and the short homepage/counting-rules version) are approved as written, plus the matching 429 message,
 docs/pdf.md and OpenAPI. Run the full suite before shipping it. 3. Fix the Bulk preview wording (Starter/Pro previews do
 hit the brake) in the same B deploy."
 
 What it changes: a Free account that holds at least one usable top-up image (not refunded or revoked, not expired, at
-least one image left) is not paused by the free brake, and while it holds one its own browser time does not count
-toward the brake (`src/pdf/service.ts` `preRenderChecks`, `src/pdf/guard.ts`). The free tools, the dashboard's Bulk
-preview included, stay braked on every plan; Free accounts without a top-up, Starter and Pro are as before. The approved
+least one image left) is not paused by the free brake, and the browser time of the PDFs it makes while it holds one
+never counts toward the brake, also after it stops holding one (`src/pdf/service.ts` `preRenderChecks`,
+`src/pdf/guard.ts`). Whether a render counts is decided when it is made and recorded with it: `browser_usage.plan` is
+`free_topup` for a Free render of an account that held a usable top-up image (review round 2; before it, holders' rows
+were left out only while they still held one, so a holder that used up its top-up, or whose top-up expired or was
+refunded, brought its last 24 hours back into the sum at once). A Free account's PDFs made while it held none count,
+also after it buys a top-up. Rows already recorded before this deploy say `free` for every Free render, holders'
+included, and count as they do under deploy 3. The free tools, the dashboard's Bulk preview included, stay braked on
+every plan; Free accounts without a top-up, Starter and Pro are as before. The approved
 wording of the terms, the pricing page, `/docs/limits`, the home page and the counting rules, and the texts made true to
 match (the brake's 429, `/docs/pdf`, `openapi.yaml`, the Bulk preview hint): README.md changelog, 2026-12-01 "Option B".
-Nothing new is recorded, so the privacy policy does not change. `/api/config` does not change.
+No new kind of data is recorded: the record of each PDF render already holds the account's plan at the time, and
+`free_topup` in that column also says that the Free account held a usable top-up image then, which the top-up records
+already show. The privacy policy is not changed in this deploy (its records-of-PDF-renders line says "its plan at the
+time"; whether to name the top-up there is yours to decide). `/api/config` does not change.
 
 **The legal date.** The terms' Top-up line is text every build prints (`updated`) with a sentence on PDFs in a
 `feature:pdf` block (`updated.pdf`); both are 2026-12-01 in the front matter of `site/content/terms.md`, the provisional
@@ -1281,8 +1303,8 @@ commit; the live terms must then say "Last updated: " with that day.
 
 Steps (engineer, with your OK for step 3):
 
-1. **The commit.** This change on top of the commit that records deploy 3 (section 12, "After the deploy": the deploy 3
-   hold is out of `deploy:production` and `check:golive` there). Record its hash. On that commit:
+1. **The commit.** This change is on top of the commit that records deploy 3 (section 12, "After the deploy": the
+   deploy 3 hold is out of `deploy:production` and `check:golive`; merge `2dbbd26`). Record the hash you deploy. On it:
 
    ```sh
    npm ci
@@ -1292,8 +1314,8 @@ Steps (engineer, with your OK for step 3):
    npm run check:golive
    ```
 
-   All four pass; `check:golive` ends without a `FAILED` line. (On the branch before deploy 3 is recorded, `check:golive`
-   fails on the deploy 3 hold alone: do not deploy from there.)
+   All four pass; `check:golive` ends without a `FAILED` line. (Before the merge of the deploy 3 records, `check:golive`
+   failed on the deploy 3 hold alone: never deploy a commit of the branch from before `2dbbd26`.)
 2. **Staging**, then its check:
 
    ```sh
@@ -1333,7 +1355,10 @@ Steps (engineer, with your OK for step 3):
      (the dashboard's Bulk preview included: the free PDF tool makes it, on every plan) and on the Free plan answer 429
      rate_limited, ..." and no "never engage it" or "Starter and Pro are not affected".
    - `https://linktocard.com/api/config` is the same as before step 3 (save it before; it may be up to 5 minutes old).
-6. **The way back.** No migration and no new data, so a rollback is clean:
+6. **The way back.** No migration, so a rollback is clean:
    `npx wrangler rollback 5584884f-60cf-4910-99d3-51617b908a95 --env production -m "<why>"` brings back deploy 3, site and Worker: Free
-   accounts with top-up images are braked again and the pages say so as before. Then put the branch back to deploy 3's
+   accounts with top-up images are braked again and the pages say so as before. The only new data are the
+   `browser_usage` rows with plan `free_topup` written in the meantime: deploy 3's brake counts `free` rows and rows
+   without a plan, so it leaves those out, and they age out of its 24-hour window within a day (the daily cleanup
+   deletes them with the other rows after `PDF.browserUsageRetentionDays`). Then put the branch back to deploy 3's
    state for the next deploy.

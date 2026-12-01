@@ -10,7 +10,7 @@ unlaunched: **Not switched on yet on [[site.host]].** Bulk documents have not la
 
 A batch makes one PDF for every row of your data: the same template, a different row each time. Certificates for everyone who finished a course, an invoice for every customer of the month, a report for every location. You send the rows as JSON, the documents are made in the background, and you follow the progress, then download each PDF or all of them as ZIP files.
 
-The dashboard does the same from a CSV file (**Bulk documents**). It reads the file in your browser and does not upload it: only the values you match to template fields are sent, row 1 for a preview<!-- feature:pdf --> made by the free PDF tool (with that tool's mark, not stored and not counted)<!-- /feature:pdf --><!-- feature:no-pdf --> (with the "[[pdf.freeMark]]" line, not stored and not counted)<!-- /feature:no-pdf --> and every row when you start the batch. It reads at most [[batch.maxCsvColumns]] columns.
+The dashboard does the same from a CSV file (**Bulk documents**). It reads the file in your browser and does not upload it: only the values you match to template fields are sent, row 1 for a preview<!-- feature:pdf --> made by the free PDF tool (with that tool's mark; it is not stored and uses none of your images)<!-- /feature:pdf --><!-- feature:no-pdf --> (with the "[[pdf.freeMark]]" line; it is not stored and uses none of your images)<!-- /feature:no-pdf --> and every row when you start the batch. It reads at most [[batch.maxCsvColumns]] columns.
 
 ## How a batch runs
 

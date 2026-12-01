@@ -291,6 +291,12 @@ export interface BrowserUsageRow {
   /** Pages of the PDF it returned; null without a readable PDF. */
   pages: number | null;
   created_at: number;
+  /**
+   * Migration 0007: the plan the render was made on ('free', 'starter', 'pro'), or 'free_topup' for a Free account that
+   * held a usable top-up image (src/pdf/guard.ts FREE_TOPUP_USAGE_PLAN; not a plan id). Null for the free tools and for
+   * rows written without the column. Read only by the free brake's sum.
+   */
+  plan?: string | null;
 }
 
 /** A fixed-window counter: per-IP hourly checks, per-key daily inspections. */

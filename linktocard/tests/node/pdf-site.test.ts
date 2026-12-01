@@ -373,8 +373,10 @@ describe('/docs/pdf', () => {
     expect(read('src/pdf/service.ts')).toContain('has not finished; this request waited ${Math.round(waitedMs / 1000)} s for it and charged nothing.');
     expect(text).toContain('"An identical request started making this PDF ... s ago and has not finished; this request waited ... s for it and charged nothing."');
     // The brake: Free and tool time only, an hour's Retry-After, up to 24 hours; since option B (2026-12-01) without
-    // the Free rows of accounts that hold a usable top-up image (tests/pdf-brake-topup.test.ts).
-    expect(guard).toContain("AND (b.source = 'tool' OR ((b.plan = 'free' OR (b.plan IS NULL AND u.plan = 'free')) AND ${NOT_A_TOPUP_HOLDER}))");
+    // the Free renders made while the account held a usable top-up image, recorded as such when they are made (review
+    // round 2), and for rows without a recorded plan without those of accounts that hold one now (tests/pdf-brake-topup.test.ts).
+    expect(guard).toContain("AND (b.source = 'tool' OR b.plan = 'free' OR (b.plan IS NULL AND u.plan = 'free' AND ${NOT_A_TOPUP_HOLDER_NOW}))");
+    expect(guard).toContain("export const FREE_TOPUP_USAGE_PLAN = 'free_topup';");
     expect(read('src/db/migrations/0007_browser_usage_plan.sql')).toContain('ALTER TABLE browser_usage ADD COLUMN plan TEXT;');
     expect(guard).toContain('const BRAKE_RETRY_SECONDS = 3600;');
     // One daily budget of browser time since the owner's caps of 2026-11-30 (deploy 2): no longer "far more than usual".

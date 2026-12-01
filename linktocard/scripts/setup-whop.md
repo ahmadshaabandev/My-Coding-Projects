@@ -18,7 +18,7 @@ help centre ("Sales Tax and VAT", "VAT and GST Registration Details") and the se
 (whop.com/seller-terms, "Last Updated July 14th 2026"). Nobody opened the Whop dashboard while this
 was written: menu names are the ones those pages use and may read differently on screen. The one
 dashboard fact taken from Ahmad: the webhook form's **API version** offers dated versions only, and
-the webhook he registered in the live business is on `2026-11-25`.
+the webhook they registered in the live business is on `2026-11-25`.
 
 ## 0. Read first: staging charges real money
 

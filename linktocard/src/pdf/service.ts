@@ -63,6 +63,7 @@ import {
   documentFailureNote,
   failureRange,
   forgetFailure,
+  FREE_TOPUP_USAGE_PLAN,
   giveBackFailedRender,
   keepFailedRender,
   quotaFailureNote,
@@ -222,6 +223,25 @@ export interface RenderAttempt {
   source: 'api' | 'signed' | 'tool' | 'batch';
   /** The account's plan in force for this render (browser_usage.plan); none for the free tools. */
   plan?: UsageSummary['plan'] | null;
+  /**
+   * The account held a usable top-up image when preRenderChecks checked this render (RenderPlan.holdsTopup). On the Free
+   * plan it is recorded as FREE_TOPUP_USAGE_PLAN, so the render's browser time never counts toward the free brake.
+   */
+  holdsTopup?: boolean;
+}
+
+/** What preRenderChecks decided for one render, used by every later step of it. */
+interface RenderPlan {
+  /** The account's plan in force (the failed-render caps, RL_PDF_FREE, browser_usage.plan). */
+  plan: UsageSummary['plan'];
+  /** It holds at least one usable top-up image (pdfCapacity): on Free, the free brake is skipped and the time not counted. */
+  holdsTopup: boolean;
+}
+
+/** browser_usage.plan of an attempt: the plan, or FREE_TOPUP_USAGE_PLAN for a Free account that held a usable top-up image. */
+export function browserUsagePlan(attempt: RenderAttempt): string | null {
+  if (attempt.plan === 'free' && attempt.holdsTopup === true) return FREE_TOPUP_USAGE_PLAN;
+  return attempt.plan ?? null;
 }
 
 /** Steps 4 of the module comment: pure, throws template_error / invalid_request before anything is downloaded. */
@@ -246,7 +266,7 @@ async function recordBrowserUsage(
       db,
       'INSERT INTO browser_usage (id, user_id, source, status, browser_ms, wall_ms, pages, created_at, plan) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)',
       ...values,
-      attempt.plan ?? null,
+      browserUsagePlan(attempt),
     ).catch(async (error: unknown) => {
       // Deployed before migration 0007: the row is still recorded, without the plan.
       if (!isMissingColumnError(error)) throw error;
@@ -539,15 +559,16 @@ async function answerRemembered(env: Env, request: PdfRequest, failure: Remember
 /**
  * The checks every render passes before it claims anything: 402, the failed-render cap, the free brake. The brake
  * applies to Free accounts that hold no usable top-up image (option B, approved 2026-12-01): a Free account that holds
- * at least one is not paused by it, and its browser time does not count toward it (src/pdf/guard.ts).
+ * at least one is not paused by it, and the render's browser time is recorded so that it never counts toward the brake
+ * (RenderPlan.holdsTopup, passed on to the browser_usage row; src/pdf/guard.ts FREE_TOPUP_USAGE_PLAN).
  */
-async function preRenderChecks(env: Env, request: PdfRequest, now: number): Promise<UsageSummary['plan']> {
+async function preRenderChecks(env: Env, request: PdfRequest, now: number): Promise<RenderPlan> {
   const capacity = await pdfCapacity(env.DB, request.user, now);
   if (capacity.largestBlock < PDF.baseUnits) throw pdfQuotaError(env, capacity.usage, PDF.baseUnits, true);
   const plan = capacity.usage.plan;
   await assertFailedRenderAllowance(env, failureScope(request), plan, now);
   if (plan === 'free' && !capacity.holdsTopup) await assertFreeBrowserCapacity(env, now);
-  return plan;
+  return { plan, holdsTopup: capacity.holdsTopup };
 }
 
 /**
@@ -570,11 +591,12 @@ async function reserveAndPrint(
   env: Env,
   request: PdfRequest,
   cacheKey: string,
-  plan: UsageSummary['plan'],
+  checked: RenderPlan,
   now: number,
   release: (note?: PdfFailureNote) => Promise<void>,
 ): Promise<{ rendered: RenderedPdf; reservation: FailedRenderReservation }> {
   const { user, job } = request;
+  const { plan, holdsTopup } = checked;
   let reservation: FailedRenderReservation = null;
   let settled = false;
   try {
@@ -585,7 +607,7 @@ async function reserveAndPrint(
     // holder), and the queue consumer paces rows itself and honours Retry-After when the browser
     // is busy.
     if (plan === 'free' && request.source !== 'batch') await enforceRateLimit(env, 'RL_PDF_FREE', user.id);
-    const print = await printAttempt(env, preparePdf(job), { userId: user.id, source: request.source, plan }, now);
+    const print = await printAttempt(env, preparePdf(job), { userId: user.id, source: request.source, plan, holdsTopup }, now);
     if (print.error === null) return { rendered: print.rendered, reservation };
     settled = true;
     // Only the document's own failures count and are remembered; Browser Run failing or busy is not the customer's doing.
@@ -607,7 +629,7 @@ async function reserveAndPrint(
 }
 
 /** Steps 5-11 for a claim this request holds; its time is the claim's (createdAt). */
-async function renderClaimed(env: Env, background: Background, request: PdfRequest, claim: PdfClaim, plan: UsageSummary['plan']): Promise<PdfResult> {
+async function renderClaimed(env: Env, background: Background, request: PdfRequest, claim: PdfClaim, checked: RenderPlan): Promise<PdfResult> {
   const { user, job } = request;
   const { cacheKey, createdAt: now } = claim;
   let held = true;
@@ -617,7 +639,7 @@ async function renderClaimed(env: Env, background: Background, request: PdfReque
     await releasePdfClaim(env.DB, claim, note).catch((error: unknown) => console.error(`releasing the PDF claim of ${cacheKey} failed:`, error));
   };
 
-  const { rendered, reservation } = await reserveAndPrint(env, request, cacheKey, plan, now, release);
+  const { rendered, reservation } = await reserveAndPrint(env, request, cacheKey, checked, now, release);
   const units = pdfUnits(rendered.pages);
   const ttlMs = getPlan(user.plan).cacheDays * DAY_MS;
   const pdf: StoredPdf = {
@@ -688,9 +710,9 @@ async function lockPaidAgain(db: D1Database, cacheKey: string, now: number): Pro
 }
 
 /** A paid PDF whose R2 object is gone (a failed write): rendered again under its lock, stored, never charged again. */
-async function renderPaidAgain(env: Env, request: PdfRequest, ledger: PdfLedgerState, cacheKey: string, plan: UsageSummary['plan'], now: number): Promise<PdfResult> {
+async function renderPaidAgain(env: Env, request: PdfRequest, ledger: PdfLedgerState, cacheKey: string, checked: RenderPlan, now: number): Promise<PdfResult> {
   try {
-    return await renderPaidAgainLocked(env, request, ledger, cacheKey, plan, now);
+    return await renderPaidAgainLocked(env, request, ledger, cacheKey, checked, now);
   } finally {
     await run(env.DB, 'DELETE FROM tool_usage WHERE bucket = ?1', paidAgainLock(cacheKey)).catch((error: unknown) =>
       console.error(`releasing the lock of ${cacheKey}.pdf failed:`, error),
@@ -698,9 +720,9 @@ async function renderPaidAgain(env: Env, request: PdfRequest, ledger: PdfLedgerS
   }
 }
 
-async function renderPaidAgainLocked(env: Env, request: PdfRequest, ledger: PdfLedgerState, cacheKey: string, plan: UsageSummary['plan'], now: number): Promise<PdfResult> {
+async function renderPaidAgainLocked(env: Env, request: PdfRequest, ledger: PdfLedgerState, cacheKey: string, checked: RenderPlan, now: number): Promise<PdfResult> {
   const { user, job } = request;
-  const { rendered, reservation } = await reserveAndPrint(env, request, cacheKey, plan, now, async () => undefined);
+  const { rendered, reservation } = await reserveAndPrint(env, request, cacheKey, checked, now, async () => undefined);
   await giveBackFailedRender(env, reservation);
   const pdf: StoredPdf = {
     cacheKey,
@@ -747,7 +769,8 @@ async function renderAndCharge(
   options: { withBody: boolean; maxWaitMs: number },
 ): Promise<PdfResult> {
   const { user, job } = request;
-  const plan = await preRenderChecks(env, request, now);
+  // The plan and holder status of this render, decided once (also for a render made after waiting for an identical one).
+  const checked = await preRenderChecks(env, request, now);
   // Signed links: the site's render rate limit, for every request that renders or waits for an
   // identical one (a waiter looks at the ledger for up to PDF_DUPLICATE_WAIT_MS).
   if (request.renderRateLimitKey) await enforceRateLimit(env, 'RL_KEY', request.renderRateLimitKey);
@@ -770,7 +793,7 @@ async function renderAndCharge(
   let paidMissingSince: number | null = null;
   let attempt = await claim(now);
   for (;;) {
-    if (attempt.status === 'claimed') return untilSettled(background, renderClaimed(env, background, request, attempt.claim, plan));
+    if (attempt.status === 'claimed') return untilSettled(background, renderClaimed(env, background, request, attempt.claim, checked));
     if (attempt.status === 'remembered') {
       // Throws the remembered answer; returns only when a remembered 402 fits now (and is forgotten).
       await answerRemembered(env, request, recallFailure(cacheKey, attempt.row), cacheKey, now, true);
@@ -783,7 +806,7 @@ async function renderAndCharge(
       if (stored) return storedResult(stored);
       paidMissingSince ??= slept;
       if (slept - paidMissingSince >= PAID_OBJECT_GRACE_MS && (await lockPaidAgain(env.DB, cacheKey, at()))) {
-        return untilSettled(background, renderPaidAgain(env, request, attempt.ledger, cacheKey, plan, at()));
+        return untilSettled(background, renderPaidAgain(env, request, attempt.ledger, cacheKey, checked, at()));
       }
     }
     const waited = waitedMs();

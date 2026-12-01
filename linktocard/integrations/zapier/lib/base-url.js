@@ -7,7 +7,7 @@ const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
 
 /**
  * The origin every request goes to: https://linktocard.com, or the LTC_BASE_URL environment
- * variable when it is set. Users never see or set it; Ahmad sets it on a version he alone uses
+ * variable when it is set. Users never see or set it; Ahmad sets it on a version only they use
  * (`zapier-platform env:set <version> LTC_BASE_URL=...`) to try the app against staging, or in a
  * local .env for `zapier-platform invoke`.
  *

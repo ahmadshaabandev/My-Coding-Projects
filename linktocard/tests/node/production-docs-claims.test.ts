@@ -212,7 +212,7 @@ describe('tools a build does not publish (audit F3)', () => {
   it('the bulk page names the free PDF tool only where it is published, and says what the preview carries everywhere', () => {
     expect(deploy1.pages.map((page) => page.url)).not.toContain('/tools/html-to-pdf');
     expect(article(deploy1, 'docs/bulk.html')).not.toContain('free PDF tool');
-    expect(article(deploy1, 'docs/bulk.html')).toContain(`row 1 for a preview (with the "${PDF.freeMark}" line, not stored and not counted) and every row when you start the batch.`);
+    expect(article(deploy1, 'docs/bulk.html')).toContain(`row 1 for a preview (with the "${PDF.freeMark}" line; it is not stored and uses none of your images) and every row when you start the batch.`);
     // The preview is made by POST /api/tools/pdf, the free PDF tools' endpoint, which marks every
     // page of every PDF with that line (tests/pdf-tools.test.ts).
     expect(read('site/public/assets/js/dashboard/bulk.js')).toContain("const PREVIEW_PATH = '/api/tools/pdf';");
@@ -220,7 +220,7 @@ describe('tools a build does not publish (audit F3)', () => {
     // Staging, and production since deploy 2, publish the free PDF tools and name them.
     for (const site of [staging, production]) {
       expect(site.pages.map((page) => page.url)).toContain('/tools/html-to-pdf');
-      expect(article(site, 'docs/bulk.html')).toContain("row 1 for a preview made by the free PDF tool (with that tool's mark, not stored and not counted) and every row when you start the batch.");
+      expect(article(site, 'docs/bulk.html')).toContain("row 1 for a preview made by the free PDF tool (with that tool's mark; it is not stored and uses none of your images) and every row when you start the batch.");
     }
   });
 });

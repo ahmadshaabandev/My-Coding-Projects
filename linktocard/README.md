@@ -15,7 +15,7 @@ the invoice and certificate generators, the PDF toolkit API, bulk documents and 
 free-use caps Ahmad approved on 2026-11-30) is live there since the same day (Worker version
 `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`). Deploy 3 (the AI image tools: the OG image generator, bulk blog covers and AI
 QR code art, with the home page as a hub of the tools) is live there since 2026-12-01 (Worker version
-`5584884f-60cf-4910-99d3-51617b908a95`): approved by Ahmad on 2026-11-30, and for production on 2026-12-01 after his
+`5584884f-60cf-4910-99d3-51617b908a95`): approved by Ahmad on 2026-11-30, and for production on 2026-12-01 after their
 phone QR scan passed (GO-LIVE.md section 12 step 1 (b)); Whop's rules on AI images were confirmed by Ahmad in writing
 on 2026-11-30 (step 1 (a)).
 
@@ -39,7 +39,7 @@ on 2026-11-30 (step 1 (a)).
   on that commit in a clean checkout: typecheck, `npm test` (Workers 3061 passed, 1 skipped; Node 1036 passed) and smoke
   (115 checks) passed, and `check:golive` failed on the deploy 3 hold alone, as it had to. The account-holder email was
   skipped: the read-only list of production's accounts returned two rows, both Ahmad's own (one Free, one Pro; no
-  render, AI image, top-up or billing customer), so his rule ("Skip the account-holder email if the only production
+  render, AI image, top-up or billing customer), so their rule ("Skip the account-holder email if the only production
   account is mine") held in substance. After it: `check:deploy --checkout open` passed (36 ok, 0 failed; the API key and
   signed URL checks skipped, as no key was set), and the read-only live checks: the four AI pages answer 200, with no
   `noindex`, and are in `sitemap.xml`; `/api/config` says `"ai": {"enabled": true, "turnstile_site_key": null,
@@ -50,7 +50,7 @@ on 2026-11-30 (step 1 (a)).
   repository's file byte for byte) and `/tools/share-card-builder` keeps `og.png`; the print-size line is live. Read
   only after the deploy, production's AI tables were empty (`ai_assets`, `ai_batches`, `ai_abuse_log`, `ai_presets`,
   `ai_url_blocklist`: 0 rows each). **Still to do, Ahmad's:** the paid test of step 9, one full-size cover and one QR
-  code with credits, the QR code scanned with two phones; his sign-in account is on Pro, so no top-up is needed first.
+  code with credits, the QR code scanned with two phones; their sign-in account is on Pro, so no top-up is needed first.
   **Next, separate:** option B (the top-up exemption from the free brake), built as its own deploy; not done.
   The AI image tools: the OG image generator, bulk blog covers and AI QR code art
   (`/tools/og-image-generator`, `/tools/bulk-blog-covers`, `/tools/ai-qr-code-art`), `/docs/ai-images`, the dashboard's
@@ -124,7 +124,7 @@ on 2026-11-30 (step 1 (a)).
   20 minutes; failed renders are capped at 20 per account or site and 40 for an account's signed links
   per UTC day on every plan. Turnstile is prepared, not switched on (no site key, no secret; "Turnstile"
   under "Secrets and configuration"): deploy 2 went out without it, as Ahmad's words allowed ("deploy 2
-  may go out without it, relying on the caps"), and it waits for his site key. `AI_ENABLED` stays
+  may go out without it, relying on the caps"), and it waits for their site key. `AI_ENABLED` stays
   `"false"`; `LINK_CARDS_ENABLED` and `CHARTS_ENABLED` stay `"true"`; nothing
   Whop or Paddle, no binding, no secret and no staging setting changes. Production already has what it
   needs: the `BROWSER` binding, the queue `linktocard-batch-production` and migrations `0006`-`0008`
@@ -611,7 +611,7 @@ TURNSTILE_SITE_KEY = "<the site key Ahmad sends>"
 ```
 
 then `npm run deploy:production`; only after that deploy, Ahmad runs
-`npx wrangler secret put TURNSTILE_SECRET_KEY --env production` himself. Never the other order: the
+`npx wrangler secret put TURNSTILE_SECRET_KEY --env production` themselves. Never the other order: the
 secret without the site key makes the Worker ask for a check the pages cannot show ("A verification
 step is needed, but it could not be shown"), so the free PDF tools would stop after 2 PDFs an hour and
 the checker after 5 checks. The way back is `npx wrangler secret delete TURNSTILE_SECRET_KEY --env
@@ -969,9 +969,10 @@ rollout and turning them on in production are GO-LIVE.md section 10.
   browser time of the last 24 hours passes one daily budget (`PDF.freeBrakeBudgetMultiple` 1, 20
   minutes). Free accounts' PDFs through the API keep counting against their monthly images. Since
   option B (approved 2026-12-01, prepared, not deployed; changelog) a Free account that holds at least
-  one usable top-up image is not paused by the brake, and while it holds one its own browser time does
-  not count toward it (`src/pdf/service.ts` `preRenderChecks`, `src/pdf/guard.ts` `FREE_BROWSER_MS_SQL`);
-  the free tools, the dashboard's Bulk preview included, stay braked on every plan. About 20 prints that
+  one usable top-up image is not paused by the brake, and the browser time of the PDFs it makes while it
+  holds one never counts toward it, also after it stops holding one (decided when each PDF is made:
+  `src/pdf/service.ts` `preRenderChecks`, `src/pdf/guard.ts` `FREE_TOPUP_USAGE_PLAN`); the free tools,
+  the dashboard's Bulk preview included, stay braked on every plan. About 20 prints that
   run into Browser Run's timeout (about 61 s each) still engage the brake for the free tools and the
   Free accounts without top-up images for up to 24 hours: one such account's failed renders (20 + 40 a
   day are allowed), or the free tools' 10 a day from each of two networks.
@@ -1034,13 +1035,27 @@ rollout and turning them on in production are GO-LIVE.md section 10.
   - the free brake: while the browser time of Free-plan renders and the free tools in the last
     24 hours is over `PDF.freeBrakeBudgetMultiple` daily budgets (1 since the owner's caps of
     2026-11-30, so 20 minutes by default; 5 before), Free-plan renders and the free
-    tools answer 429 (`Retry-After: 3600`); renders made on a paid plan never engage it, also
-    after the account moved to Free (`browser_usage.plan`, migration `0007`). Since option B
-    (2026-12-01) a Free account that holds a usable top-up image (`USABLE_TOPUP` of
-    `src/lib/quota.ts`, at least one image left) skips the brake, and the sum leaves out its rows
-    while it holds one (decided when the sum is read); the free tools (`POST /api/tools/pdf`, the
+    tools answer 429 (`Retry-After: 3600`); the API, signed-link and bulk renders made on a paid
+    plan never count toward it, also after the account moved to Free (`browser_usage.plan`,
+    migration `0007`), while the dashboard's Bulk preview is a free-tool render on every plan and
+    always counts. Since option B (2026-12-01) a Free account that holds a usable top-up image
+    (`USABLE_TOPUP` of `src/lib/quota.ts`, at least one image left) skips the brake, and a render it
+    makes while it holds one is recorded as such (`browser_usage.plan` `free_topup`) and never
+    counts, also after the top-up is used up, expires or is refunded or revoked; a render a Free
+    account makes while it holds none counts, also after it buys one. Rows without a recorded plan
+    (before `0007`) go by the account today, as before. The free tools (`POST /api/tools/pdf`, the
     dashboard's Bulk preview included) stay braked for everyone and their time always counts. It
     lifts as that use ages out of the 24-hour window, at the latest 24 hours after it stopped.
+  - what none of the three bounds: Browser Run's own failures (5xx without a timeout, 400,
+    unreachable, busy, a body that stopped) count under no failed-render cap, are not remembered,
+    and on Starter and Pro and for a Free account that holds a top-up image are not braked
+    either, so the caps' bound of about $0.09 a day per account (60 failed renders of about 61 s)
+    does not cover them. What does bound them: a render
+    holds its place under the caps until its browser call ends, so one account has at most 20 + 40
+    browser calls in flight at once (`POST /v1/pdf` and bulk rows; signed links), and Free API and
+    signed renders have the Free render rate limit (10 a minute). Whether a customer can make
+    Browser Run fail like that on purpose is not verified; the report made after deploy 3 on these
+    failures is a separate open item.
 
   `HEAD` of a signed link runs the same checks a render runs first (402, the site's caps, the
   brake, a remembered failure) and never renders or counts. Identical requests that wait for
@@ -1381,23 +1396,28 @@ it if it is wrong.
   - **The rule.** A Free account that holds at least one usable top-up image when a render is checked
     (`pdfCapacity` in `src/lib/quota.ts` returns `holdsTopup`: the largest usable top-up, `LARGEST_TOPUP_SQL`, has at
     least 1 image left; no extra query) skips the free brake in `preRenderChecks` (`src/pdf/service.ts`): its
-    `POST /v1/pdf`, signed links (GET and HEAD) and bulk rows keep working while the brake is on. The brake's sum
-    (`FREE_BROWSER_MS_SQL` and `FREE_BROWSER_MS_BEFORE_0007_SQL` in `src/pdf/guard.ts`) leaves out the non-tool rows of
-    accounts that hold a usable top-up image when the sum is read (`?2`, now), with the same rule
-    (`usableTopupWhere`, which also builds `USABLE_TOPUP`: not refunded or revoked, at least one image left, not
-    expired), so a holder's own browser time does not engage the brake for others. The free tools
+    `POST /v1/pdf`, signed links (GET and HEAD) and bulk rows keep working while the brake is on. A holder's own browser
+    time does not engage the brake for others: since review round 2 (below) this is decided when each render is made and
+    recorded with it (`browser_usage.plan` `free_topup`), not when the sum is read. The holder rule is `usableTopupWhere`,
+    which also builds `USABLE_TOPUP`: not refunded or revoked, at least one image left, not expired. The free tools
     (`POST /api/tools/pdf`, the dashboard's Bulk preview included, on every plan) stay braked, and their time always
     counts; Free accounts without a top-up (none, expired, used up, refunded or revoked) are braked as before; Starter
     and Pro are unchanged. The isolate's cached reading (`BRAKE_CHECK_MS`) is unchanged. The query plan uses
-    `idx_browser_usage_created` for the window and `idx_topups_user (user_id, expires_at)` for the correlated check.
+    `idx_browser_usage_created` for the window and `idx_topups_user (user_id, expires_at)` for the correlated check
+    (since round 2 only for rows without a recorded plan).
   - **Why "at least one usable top-up image".** The proposal said "a usable block of at least 2 images" (`PDF.baseUnits`);
     the approved sentence says "while you hold top-up images", which one image makes true. The worst case is the same
     either way, because failures never take images: per holder, the failed-render caps (20 a day for the account and
     40 for its signed links, so 60 failed renders a day of about 61 s, about 1.0 browser hour, about $0.09 a day at
-    $0.09 per browser hour, the same bound as Starter and Pro; they count the document's own failures, and Browser
-    Run's own failures never count, on any plan), the Free render rate limit (10 a minute) for its API and signed-link
-    renders (bulk rows skip it, decision D12, and are bounded by `BATCH.maxRows.free`, `BATCH.maxActivePerAccount`
-    and the same failed-render cap), and its images for successful PDFs.
+    $0.09 per browser hour, the same bound as Starter and Pro; they count the document's own failures only), the Free
+    render rate limit (10 a minute) for its API and signed-link renders (bulk rows skip it, decision D12, and are
+    bounded by `BATCH.maxRows.free`, `BATCH.maxActivePerAccount` and the same failed-render cap), and its images for
+    successful PDFs. Browser Run's own failures (5xx without a timeout, 400, unreachable, busy, a body that stopped)
+    count under no cap on any plan, and a holder is not braked, so the $0.09 a day does not cover them: what bounds
+    them is at most 20 + 40 browser calls in flight per account at once (each render holds its place under the caps
+    until its browser call ends) and, for a holder's API and signed renders, the Free render rate limit (10 a minute).
+    Whether a customer can cause such failures on purpose is not verified (the report made after deploy 3; a separate
+    open item).
   - **Wording, as approved.** The terms' Top-up line (section 6): "A top-up adds images; it does not change your plan,
     and Free-plan images keep their mark. While you hold top-up images, PDFs you make on the Free plan are not paused by
     the daily limit on free PDF rendering." The second sentence is in a `feature:pdf` block, so a build without PDFs
@@ -1433,8 +1453,10 @@ it if it is wrong.
     no page of either keeps what option B made untrue; `topup-site.test.ts` and `legal-pages.test.ts` pin the approved
     wording in the production and staging builds and a build without PDFs, and the dates moved
     (`legal-pages.test.ts`, `whop-site.test.ts`). On this branch: typecheck, `npm test` (Workers 3073 passed, 1
-    skipped; Node 1043 passed) and smoke (115 checks) passed; `check:golive` fails on the deploy 3 hold alone, as before
-    this change, so option B goes out only on top of the commit that records deploy 3 (GO-LIVE.md section 13).
+    skipped; Node 1043 passed) and smoke (115 checks) passed; `check:golive` then failed on the deploy 3 hold alone, so
+    option B was to go out only on top of the commit that records deploy 3 (GO-LIVE.md section 13). It is on top of it
+    now: merge `2dbbd26` brought in the deploy 3 records (deploy 3 live as `5584884f`, the hold taken out), and
+    `check:golive` passes on this branch (round 2, below).
   - **Review fixes, round 1.** The Bulk preview hint named the free tools' own time as the cause of the pause, but the
     brake is one sum (the free tools plus the Free accounts that hold no top-up images), so it now says: "It is not
     stored and uses none of your images. ... While PDF rendering in the free tools is paused by the daily limit on free
@@ -1447,7 +1469,49 @@ it if it is wrong.
     "the pause of the Free plan" on no page and none of the stale sentences in GO-LIVE.md, this README, `src/config.ts`
     or `src/billing/plans.ts`; `tests/node/pdf-site.test.ts` pins the guides' new 429 cause. Scratch mutations, each
     restored byte for byte, made them fail. Typecheck, `npm test` (Workers 3074 passed, 1 skipped; Node 1044 passed) and
-    smoke (115 checks) passed; `check:golive` fails on the deploy 3 hold alone.
+    smoke (115 checks) passed; `check:golive` failed on the deploy 3 hold alone (before the merge of the deploy 3
+    records).
+  - **Review fixes, round 2.** The holder status is decided when a render is made, not when the sum is read. Before,
+    the brake's sum left out a holder's rows only while it still held a usable top-up image, so a holder that used up
+    its last image (a heavy legitimate holder is enough), or whose top-up expired or was refunded or revoked, brought
+    all its browser time of the last 24 hours back into the sum at once, which could pause the free tools, every plan's
+    Bulk preview and the Free accounts without top-up images for up to 24 hours. Now `preRenderChecks` returns the plan
+    and the holder status it used (`RenderPlan`), they go with the render to its `browser_usage` row
+    (`RenderAttempt.holdsTopup`, `browserUsagePlan` in `src/pdf/service.ts`), and a Free render of a holder is recorded
+    with plan `free_topup` (`FREE_TOPUP_USAGE_PLAN`, `src/pdf/guard.ts`; not a plan id, never mapped through `PLANS`;
+    the column has no constraint, so no migration). `FREE_BROWSER_MS_SQL` counts the free tools' rows, rows recorded as
+    `free` (also after the account buys a top-up) and, for rows without a recorded plan, the account's plan today
+    without accounts that hold a usable top-up image now (the rule from before, also all of
+    `FREE_BROWSER_MS_BEFORE_0007_SQL`); `free_topup`, `starter` and `pro` rows never count. The brake's sum is the only
+    reader of `browser_usage.plan` (the alarm and the cleanup do not read it, deleting an account only clears the
+    rows' `user_id`, and no route shows it). Rows already recorded before this deploy say `free` for holders too and count, as under deploy 3; after a
+    rollback to deploy 3, its brake leaves the `free_topup` rows out (GO-LIVE.md section 13). Nits: GO-LIVE.md section
+    10 no longer says the brake covers "all free use" or that holders' PDFs "never engage it" (it says when their time
+    counts), section 11 marks the timed-out prints' "all free use" as changed by option B, section 13 is updated for
+    the merge and for the new plan value; this README's brake item says the API, signed-link and bulk renders of a
+    paid plan never count while a paid account's Bulk preview does; `/docs/bulk` says the preview "is not stored and
+    uses none of your images" (in place of "not counted"); the Bulk preview's note after a 429 now depends on the plan
+    (`previewLimitNote` in `site/public/assets/js/dashboard/bulk-helpers.js`): on Starter and Pro "The preview is
+    optional: you can still start the batch." as before, true for every 429 the preview can get (the free tool's
+    limits and the brake do not apply to those batches); on Free it adds "On the Free plan, while you hold no top-up
+    images and the daily limit on free PDF rendering is reached, its rows are paused too: such a row fails and uses none
+    of your images." The $0.09 a day of the failed-render caps is no longer said to bound Browser Run's own failures:
+    this README ("Cost tracking" and the option B rule) and GO-LIVE.md section 10 say what does (at most 20 + 40
+    browser calls in flight per account, the Free render rate limit for Free API and signed renders) and point to the
+    report made after deploy 3 as a separate open item. The owner is "they" in this README, GO-LIVE.md, GO-LIVE-AI.md,
+    GO-LIVE-PAID.md, GO-LIVE-WHOP.md, `scripts/setup-whop.md` and a comment in `integrations/zapier` (quoted words
+    unchanged). Tests: `tests/pdf-brake-topup.test.ts` replaces "once its top-up is used up, the same time counts" with
+    a holder's heavy time engaging the brake neither while it holds nor after its top-up is used up, expired or refunded
+    (its row says `free_topup`); a Free account's time made without a top-up counting after it buys one (it is then not
+    paused itself); the free tool's time counting when an anonymous visitor, a holder or a Starter account makes it;
+    Starter and Pro time never counting, with a top-up and after a move to Free; and both SQL variants row by row.
+    Scratch mutations, each restored byte for byte (checked with `cmp`): recording `free` for holders failed the three
+    holder tests (also with the row assertion taken out, on the brake itself), the read-time rule restored in
+    `FREE_BROWSER_MS_SQL` failed the after-it-buys test and the SQL test, and both together failed five.
+    `tests/node/brake-option-b.test.ts` pins the plan-dependent Bulk note and the round's stale phrases;
+    `tests/node/pdf-site.test.ts` and `tests/node/production-docs-claims.test.ts` pin the new SQL and the `/docs/bulk`
+    sentence. Typecheck, `npm test` (Workers 3079 passed, 1 skipped; Node 1032 passed), smoke (115 checks) and
+    `check:golive` passed, the last with no `FAILED` line now that the deploy 3 hold is out.
 - **2026-12-01: Tool rollout, deploy 3: the AI image tools are live in production (Worker
   `5584884f-60cf-4910-99d3-51617b908a95`); the deploy 3 hold is taken out, the wrangler-read checks stay.** Ahmad's
   words of 2026-12-01: "QR scan result: all codes worked on both iPhone and Android, including code 4 (the link ended
@@ -1458,7 +1522,7 @@ it if it is wrong.
   deploy."
   - **The deploy, as GO-LIVE.md section 12 ran it (all UTC).** Step 1 (c): the read-only account list returned two
     rows, not one, both Ahmad's own accounts (one Free, created 2026-11-23; one Pro, created 2026-11-30; neither with a
-    render, an AI image, a top-up or a billing customer); his rule "Skip the account-holder email if the only
+    render, an AI image, a top-up or a billing customer); their rule "Skip the account-holder email if the only
     production account is mine" held in substance, so no email went out, and no address is written here. Step 2: the
     deploy day was 2026-12-01, so the legal date changed nothing; on commit `e71cec5` in a clean checkout typecheck,
     `npm test` (Workers 109 files, 3061 passed, 1 skipped; Node 45 files, 1036 passed) and smoke (115 checks) passed,
@@ -1477,7 +1541,7 @@ it if it is wrong.
     updated: 1 December 2026"; the home page's `og:image` and `twitter:image` are `og-home.png` (200, 1200 x 630, the
     repository's file byte for byte), `/tools/share-card-builder` keeps `og.png`; the print-size line is live.
     Production's AI tables after the deploy: 0 rows each. Ahmad's own paid test (one cover and one QR code with
-    credits, the QR code scanned with two phones) is still his to do; his sign-in account is on Pro, so it needs no
+    credits, the QR code scanned with two phones) is still theirs to do; their sign-in account is on Pro, so it needs no
     top-up first. The way back is deploy 2, `269d8f7f-bf0f-4d7c-9376-6b996659b5ea` (GO-LIVE.md section 12 step 10).
   - **The hold taken out, as "After the deploy" lists.** `deploy:production` no longer starts with
     `tsx scripts/deploy3-guard.ts && `: it runs `npm run check:golive`, then the build and `wrangler deploy`, and needs
@@ -2279,7 +2343,7 @@ it if it is wrong.
   - **No email to account holders.** Production's only account is Ahmad's own (checked read only on 2026-11-30: one
     row in `users`, the Free plan, no top-up, no render), so privacy section 11 and terms section 12 call for no email.
     GO-LIVE.md section 12 step 1 (c) counts again before the deploy; any other account goes to Ahmad first. (Round 3
-    above: before step 4, Ahmad lists the accounts read only; exactly one row, his own, or stop.)
+    above: before step 4, Ahmad lists the accounts read only; exactly one row, their own, or stop.)
   - **The legal date** stays `updated.ai: 2026-11-30` for now; if deploy 3 goes out on a later day (UTC), that day
     replaces it on the terms and the privacy policy before the deploy (GO-LIVE.md section 12, "The legal date").
     (Round 3 above: step 2 (a) sets it, before the suites run on that commit, and step 9 requires that day. The
@@ -2511,7 +2575,7 @@ it if it is wrong.
   failed renders on paid accounts 20 and 40. Free plan images keep paying for PDFs, so draft 11 is not
   needed." "Turnstile: I'll get the widget created and send you the site key. Prepare deploy 2 to use
   it, but deploy 2 may go out without it, relying on the caps." "Deploy 2 legal: approved, the existing
-  text plus file drafts 1, 7 and 10." What a render costs, as he was told: Browser Run $0.09 per
+  text plus file drafts 1, 7 and 10." What a render costs, as they were told: Browser Run $0.09 per
   browser hour after 10 included hours a month; 0.23-1.2 s per PDF measured on staging, so about
   $0.000006-$0.00003 per PDF; a print that cannot finish takes about 61 s, or $0.0015.
   - **Switches and build.** `[env.production.vars]`: `PDF_ENABLED`, `BATCH_ENABLED`,
@@ -2641,9 +2705,9 @@ it if it is wrong.
   while the record lasts; the free pages count and store nothing); and "four fixed sizes" instead of
   "three" in every build (there are four card sizes). Dates: `updated` of `terms.md` and
   `updated.charts`/`updated.linkcards` of `privacy.md` are 2026-11-30, so production's terms and privacy
-  policy show 30 November 2026; the refund policy keeps 29 November. At his request the integrations
+  policy show 30 November 2026; the refund policy keeps 29 November. At their request the integrations
   page no longer names the n8n package (`n8n-nodes-linktocard` is not registered on npm yet; a test in
-  `v3-docs-draft` keeps the name out until it is published). Also at his request, staging's own Workers
+  `v3-docs-draft` keeps the name out until it is published). Also at their request, staging's own Workers
   AI budgets are lower than production's: `AI_DAILY_NEURON_BUDGET = "20000"` and
   `AI_FREE_DAILY_NEURON_BUDGET = "2000"` under `[env.staging.vars]` (about $0.22 a day at most).
   `PDF_ENABLED`, `EMAIL_FIELDS_ENABLED`, `BATCH_ENABLED`, `PDF_TOOLKIT_ENABLED` and `AI_ENABLED`
@@ -2755,17 +2819,17 @@ it if it is wrong.
   `payment.succeeded` to the production webhook answered 200 `ignored:unknown_plan` at 23:46:25 UTC
   (check 4); the webhook `hook_rtIroeI9K5hzY` read in Whop: enabled, API version `2026-11-25`, the
   eight events, subaccount events off; the three plans read in Whop: $9/month, $29/month, $8
-  one-time, USD, tax-exclusive, hidden from the store page; the real purchase of check 5 skipped for now, his decision ("the first real customer will
+  one-time, USD, tax-exclusive, hidden from the store page; the real purchase of check 5 skipped for now, their decision ("the first real customer will
   be the test"); the new privacy sentence approved ("keep the new wording"). Paddle unchanged;
   `AI_ENABLED` unchanged (`"false"`).
 
 - **2026-11-29: Whop go-live decisions, recorded before the production deploy** (owner's words: "Whop
   approved, go live"; GO-LIVE-WHOP.md "Before you start"). Ahmad's written answers in the Claude Code
   session the same day:
-  - **Account-holder email: skipped.** His answer: "Skip: it's my own account". Production has one
+  - **Account-holder email: skipped.** Their answer: "Skip: it's my own account". Production has one
     account holder (the count query of GO-LIVE-WHOP.md, run on 2026-11-29), Ahmad's own, so the email
     that privacy section 11 and terms section 12 promise before a new processor takes effect would go
-    only to him. This is the written decision the checklist asks for; the effective day of the Whop
+    only to them. This is the written decision the checklist asks for; the effective day of the Whop
     text is 2026-11-29 (`updated.whop` of the three legal pages).
   - **Whop tax mode of the live business:** "Whop collects and remits". It covers only the
     jurisdictions Whop supports (seller terms section 6A); tax owed anywhere else stays Ahmad's.
@@ -3188,7 +3252,7 @@ it if it is wrong.
 All of it. The code, tests, site design, documentation, legal page drafts and research
 notes in this repository were written with AI coding tools (Claude Code), working from
 Ahmad Shaaban's written build request. Ahmad reviews every deliverable before it ships and
-submits every account application himself.
+submits every account application themselves.
 
 What that means in practice:
 

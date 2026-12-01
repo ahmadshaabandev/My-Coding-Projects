@@ -7,7 +7,7 @@
 // Builds are rendered in memory, so site/dist is left alone.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { renderSite, type RenderedSite } from '../../scripts/build-site';
 import { PLANS } from '../../src/billing/plans';
@@ -148,10 +148,45 @@ describe('option B: the texts that match the approved wording', () => {
       ['README.md', 'It adds images and nothing else'],
       ['src/config.ts', 'Paid plans keep rendering, and their browser time does not count here'],
       ['src/billing/plans.ts', 'A top-up adds images and nothing else'],
+      // Review round 2: a holder's time is decided when it renders, so "never engage it" for holders is now true only as
+      // "never counts"; the brake does not bound all free use; a paid account's Bulk preview counts.
+      ['GO-LIVE.md', 'keep rendering and never engage it'],
+      ['GO-LIVE.md', '20 minutes in 24 hours for all free use together'],
+      ['GO-LIVE.md', 'while it holds one its own browser time does not count'],
+      ['GO-LIVE.md', "so one account's failures stay below"],
+      ['GO-LIVE.md', 'Nothing new is recorded, so the privacy policy does not change.'],
+      ['GO-LIVE.md', 'No migration and no new data, so a rollback is clean'],
+      ['README.md', 'renders made on a paid plan never engage it'],
+      ['README.md', 'decided when the sum is read'],
+      ['README.md', 'while it holds one its own browser time does not count'],
+      ['src/pdf/guard.ts', 'both never engage it'],
+      ['src/pdf/service.ts', 'and its browser time does not count toward it'],
     ];
     for (const [path, phrase] of STALE) expect(flat(path).includes(phrase), `${path}: "${phrase}"`).toBe(false);
     // What they say instead: the holder exception and the Bulk preview.
-    expect(flat('GO-LIVE.md')).toContain('The API, signed and bulk PDFs of Starter and Pro, and since option B (section 13) those of Free accounts that hold top-up images, keep rendering and never engage it');
+    expect(flat('GO-LIVE.md')).toContain(
+      'The API, signed and bulk PDFs of Starter and Pro keep rendering and their browser time never counts toward it. Since option B (section 13) the same PDFs of a Free account that holds a top-up image keep rendering, and the browser time of those it makes while it holds one never counts, also after it stops holding one',
+    );
+    expect(flat('README.md')).toContain('and a render it makes while it holds one is recorded as such (`browser_usage.plan` `free_topup`) and never counts');
     expect(flat('src/config.ts')).toContain("the free tools (the dashboard's Bulk preview included, on every plan) and the PDF renders of Free accounts that hold no usable top-up image");
+  });
+});
+
+describe("option B, review round 2: the Bulk preview's 429 note is true for each plan it can be shown on", () => {
+  type Helpers = { previewLimitNote(planId: string): string };
+  const OPTIONAL = 'The preview is optional: you can still start the batch.';
+
+  it('on Starter and Pro the batch is held back by none of the limits a preview can hit; on Free it says when its rows are paused too', async () => {
+    const helpers = (await import(pathToFileURL(join(ROOT, 'site/public/assets/js/dashboard/bulk-helpers.js')).href)) as Helpers;
+    for (const plan of Object.keys(PLANS).filter((id) => id !== 'free')) expect(helpers.previewLimitNote(plan)).toBe(OPTIONAL);
+    expect(helpers.previewLimitNote('free')).toBe(
+      `${OPTIONAL} On the Free plan, while you hold no top-up images and the daily limit on free PDF rendering is reached, its rows are paused too: such a row fails and uses none of your images.`,
+    );
+    // The note follows every 429 of the preview, with the account's plan.
+    expect(read('site/public/assets/js/dashboard/bulk.js')).toContain("error.code === 'rate_limited' ? `${message} ${previewLimitNote(ctx.me.user.plan)}` : message");
+    // What makes the Free sentence true: a batch row of a Free account without a usable top-up image passes the brake
+    // check before anything is charged, and a brake 429 (an hour) is longer than a row's whole retry budget, so it fails at once.
+    expect(read('src/pdf/service.ts')).toContain("if (plan === 'free' && !capacity.holdsTopup) await assertFreeBrowserCapacity(env, now);");
+    expect(read('src/batch/consumer.ts')).toContain('if ((retryAfterSeconds ?? 0) > settings.maxRowAttempts * settings.retryDelaySeconds) return { retry: false };');
   });
 });

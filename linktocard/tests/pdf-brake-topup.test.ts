@@ -1,9 +1,10 @@
 // Option B of the free brake (owner's decision of 2026-12-01): a Free account that holds at least one usable top-up
-// image (src/lib/quota.ts USABLE_TOPUP, remaining >= 1) is not paused by the free brake, and while it holds one its
-// own browser time does not count toward the brake. Free accounts without one (no top-up, expired, used up,
-// refunded or revoked) are braked as before, the free tools (POST /api/tools/pdf, the dashboard's Bulk preview
-// included) are braked for everyone, and Starter and Pro are unchanged. src/pdf/service.ts preRenderChecks and
-// src/pdf/guard.ts FREE_BRAKE_SQL.
+// image (src/lib/quota.ts USABLE_TOPUP, remaining >= 1) is not paused by the free brake, and the browser time of a
+// render it makes while it holds one never counts toward the brake, also after it stops holding one (review round 2:
+// decided when the render is made and recorded with it, src/pdf/guard.ts FREE_TOPUP_USAGE_PLAN). Free accounts without
+// one (no top-up, expired, used up, refunded or revoked) are braked as before and their time counts, also after they
+// buy one; the free tools (POST /api/tools/pdf, the dashboard's Bulk preview included) are braked for everyone and their
+// time counts; Starter and Pro are unchanged. src/pdf/service.ts preRenderChecks and src/pdf/guard.ts FREE_BRAKE_SQL.
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { batchPdfJob, batchRenderResult } from '../src/batch/render';
@@ -11,7 +12,7 @@ import { listBatchRows } from '../src/batch/store';
 import type { BatchRender } from '../src/batch/types';
 import { DAY_MS, PDF } from '../src/config';
 import { first, run } from '../src/db/client';
-import { BRAKE_MESSAGE, FREE_BRAKE_SQL, resetFreeBrake } from '../src/pdf/guard';
+import { BRAKE_MESSAGE, FREE_BRAKE_SQL, FREE_TOPUP_USAGE_PLAN, resetFreeBrake } from '../src/pdf/guard';
 import { getPdf } from '../src/pdf/service';
 import type { PlanId } from '../src/billing/plans';
 import { apiKeyFor, call, createSite, createUser, errorOf, sessionCookieFor } from './app-helpers';
@@ -51,7 +52,7 @@ async function addTopup(userId: string, state: TopupState, now: number = Date.no
   );
 }
 
-async function usageRow(userId: string | null, source: 'api' | 'signed' | 'batch' | 'tool', plan: PlanId | null, wallMs: number, createdAt: number = Date.now() - 60_000): Promise<void> {
+async function usageRow(userId: string | null, source: 'api' | 'signed' | 'batch' | 'tool', plan: PlanId | typeof FREE_TOPUP_USAGE_PLAN | null, wallMs: number, createdAt: number = Date.now() - 60_000): Promise<void> {
   await run(
     env.DB,
     'INSERT INTO browser_usage (id, user_id, source, status, browser_ms, wall_ms, pages, created_at, plan) VALUES (?1, ?2, ?3, 422, 0, ?4, NULL, ?5, ?6)',
@@ -193,23 +194,104 @@ describe('a Free account that holds a usable top-up image is not paused by the f
     }
   });
 
-  it("a holder's heavy browser time does not engage the brake for others; once its top-up is used up, the same time counts", async () => {
-    const holder = await freeAccount('usable');
-    const heavy = mockBrowser(() => pdfResponse('1-page', OVER));
-    expect((await postPdf(holder.secret, invoice(), limitsOn(heavy, WITH_BUDGET))).status).toBe(200);
-    expect(await first(env.DB, 'SELECT plan, browser_ms FROM browser_usage WHERE user_id = ?1', holder.id)).toEqual({ plan: 'free', browser_ms: OVER });
-    resetFreeBrake();
-    const other = await freeAccount(null);
-    expect((await postPdf(other.secret, invoice(), limitsOn(mockBrowser(), WITH_BUDGET))).status).toBe(200);
+});
 
-    await run(env.DB, 'UPDATE topups SET remaining = 0 WHERE user_id = ?1', holder.id);
+describe("whether a render's browser time counts toward the brake is decided when it is made (option B, review round 2)", () => {
+  /** A PDF whose browser time is over the brake's budget on its own. */
+  const heavy = (): MockBrowser => mockBrowser(() => pdfResponse('1-page', OVER));
+  /** A PDF that adds next to nothing (1 ms), so a probe does not engage the brake itself. */
+  const light = (): MockBrowser => mockBrowser(() => pdfResponse('1-page', 1));
+  let ip = 0;
+  const tool = async (browser: MockBrowser, cookie: string | null = null): Promise<Response> => {
+    const headers: Record<string, string> = { 'content-type': 'application/json', 'cf-connecting-ip': `198.51.100.${100 + ++ip}`, origin: new URL(env.APP_URL).origin };
+    if (cookie) headers.cookie = cookie;
+    return call('/api/tools/pdf', { method: 'POST', headers, body: JSON.stringify({ tool: 'invoice', data: {} }) }, limitsOn(browser, WITH_BUDGET));
+  };
+  /** Whether the brake is engaged now, read afresh: a Free account without a top-up probes it with a light PDF. */
+  const braked = async (): Promise<boolean> => {
     resetFreeBrake();
-    const none = mockBrowser();
-    await expectBraked(await postPdf(other.secret, invoice(), limitsOn(none, WITH_BUDGET)), none);
+    const probe = await freeAccount(null);
+    const browser = light();
+    const response = await postPdf(probe.secret, invoice(), limitsOn(browser, WITH_BUDGET));
+    if (response.status === 429) await expectBraked(response, browser);
+    else expect(response.status).toBe(200);
+    return response.status === 429;
+  };
+  const planOf = async (userId: string): Promise<unknown> => first(env.DB, 'SELECT plan, browser_ms FROM browser_usage WHERE user_id = ?1', userId);
+  /** Ends a holder's only top-up the way the task names: its last image used, expired, refunded or revoked (refunded_at). */
+  const endTopup = async (userId: string, end: 'used up' | 'expired' | 'refunded'): Promise<void> => {
+    const now = Date.now();
+    if (end === 'used up') await run(env.DB, 'UPDATE topups SET remaining = 0 WHERE user_id = ?1', userId);
+    if (end === 'expired') await run(env.DB, 'UPDATE topups SET expires_at = ?2 WHERE user_id = ?1', userId, now - 1);
+    if (end === 'refunded') await run(env.DB, 'UPDATE topups SET refunded_at = ?2 WHERE user_id = ?1', userId, now - 1);
+  };
+
+  it.each(['used up', 'expired', 'refunded'] as const)(
+    "a holder's heavy browser time is recorded as made while it held a top-up: it engages the brake neither while it holds one nor after its top-up is %s",
+    async (end) => {
+      const holder = await freeAccount('usable');
+      expect((await postPdf(holder.secret, invoice(), limitsOn(heavy(), WITH_BUDGET))).status).toBe(200);
+      expect(await planOf(holder.id)).toEqual({ plan: FREE_TOPUP_USAGE_PLAN, browser_ms: OVER });
+      expect(await braked()).toBe(false);
+
+      await endTopup(holder.id, end);
+      expect(await braked()).toBe(false);
+      // The free tools are not paused by it either, and the former holder, now braked like any Free account without a
+      // top-up, is not paused by its own earlier time.
+      resetFreeBrake();
+      expect((await tool(light())).status).toBe(200);
+      resetFreeBrake();
+      expect((await postPdf(holder.secret, invoice(), limitsOn(light(), WITH_BUDGET))).status).toBe(200);
+    },
+  );
+
+  it("a Free account's browser time made while it held no top-up image counts, also after it buys one; once a holder, it is not paused itself", async () => {
+    const buyer = await freeAccount(null);
+    expect((await postPdf(buyer.secret, invoice(), limitsOn(heavy(), WITH_BUDGET))).status).toBe(200);
+    expect(await planOf(buyer.id)).toEqual({ plan: 'free', browser_ms: OVER });
+    await addTopup(buyer.id, 'usable');
+    expect(await braked()).toBe(true);
+    resetFreeBrake();
+    const none = light();
+    await expectBraked(await tool(none), none);
+    // The exemption itself: the buyer now holds a usable top-up image, so its own PDFs are not paused.
+    resetFreeBrake();
+    const browser = light();
+    expect((await postPdf(buyer.secret, invoice(), limitsOn(browser, WITH_BUDGET))).status).toBe(200);
+    expect(browser.calls).toHaveLength(1);
+  });
+
+  it("the free tools' browser time counts, also when a holder or a Starter account makes the PDF (the Bulk preview)", async () => {
+    const holder = await freeAccount('usable');
+    const starter = await createUser('starter');
+    for (const cookie of [null, await sessionCookieFor(holder.id), await sessionCookieFor(starter.id)]) {
+      await run(env.DB, 'DELETE FROM browser_usage');
+      resetFreeBrake();
+      expect((await tool(heavy(), cookie)).status).toBe(200);
+      expect(await first(env.DB, "SELECT user_id, plan, browser_ms FROM browser_usage WHERE source = 'tool'")).toEqual({ user_id: null, plan: null, browser_ms: OVER });
+      expect(await braked()).toBe(true);
+      // A holder's own PDFs are not paused by it.
+      resetFreeBrake();
+      expect((await postPdf(holder.secret, invoice(), limitsOn(light(), WITH_BUDGET))).status).toBe(200);
+    }
+  });
+
+  it('the browser time of Starter and Pro renders never counts, also with a top-up and after a move to Free', async () => {
+    for (const plan of ['starter', 'pro'] as const) {
+      await run(env.DB, 'DELETE FROM browser_usage');
+      const user = await createUser(plan);
+      if (plan === 'pro') await addTopup(user.id, 'usable');
+      const key = await apiKeyFor(user.id);
+      expect((await postPdf(key.secret, invoice(), limitsOn(heavy(), WITH_BUDGET))).status).toBe(200);
+      expect(await planOf(user.id)).toEqual({ plan, browser_ms: OVER });
+      expect(await braked()).toBe(false);
+      await run(env.DB, "UPDATE users SET plan = 'free' WHERE id = ?1", user.id);
+      expect(await braked()).toBe(false);
+    }
   });
 });
 
-describe("the brake's sum leaves out the rows of accounts that hold a usable top-up image, in both SQL variants", () => {
+describe("the brake's sum, in both SQL variants: by the holder status recorded with each row, and for rows without one by the account today", () => {
   it.each(Object.keys(FREE_BRAKE_SQL) as Array<keyof typeof FREE_BRAKE_SQL>)('%s', async (variant) => {
     const now = Date.now();
     const user = async (plan: PlanId, topup: TopupState | null, expiresAt?: number): Promise<string> => {
@@ -217,26 +299,39 @@ describe("the brake's sum leaves out the rows of accounts that hold a usable top
       if (topup) await addTopup(created.id, topup, now, expiresAt);
       return created.id;
     };
-    // Powers of two, so the sum says which rows counted.
+    const HOUR = 3600_000;
+    // Powers of two, so the sum says which rows counted. A row's third value is the plan recorded with it.
     await usageRow(null, 'tool', null, 1);
     await usageRow(await user('free', null), 'api', 'free', 2);
-    await usageRow(await user('free', 'expired'), 'signed', 'free', 4);
-    await usageRow(await user('free', 'used up'), 'batch', 'free', 8);
-    await usageRow(await user('free', 'refunded'), 'api', 'free', 16);
-    // A holder whose only top-up image expires in an hour, and one with a large top-up.
-    const soon = await user('free', 'one image', now + 3600_000);
-    await usageRow(soon, 'api', 'free', 32);
-    const holder = await user('free', 'usable');
-    await usageRow(holder, 'signed', 'free', 64);
-    await usageRow(holder, 'batch', 'free', 128);
-    await usageRow(await user('starter', null), 'api', 'starter', 256);
-    await usageRow(await user('pro', 'usable'), 'api', 'pro', 512);
+    // Made without a top-up, by an account that holds one now.
+    await usageRow(await user('free', 'usable'), 'signed', 'free', 4);
+    // Made while holding one, by accounts whose top-up is now used up, expired, refunded, or still usable.
+    await usageRow(await user('free', 'used up'), 'batch', FREE_TOPUP_USAGE_PLAN, 8);
+    await usageRow(await user('free', 'expired'), 'api', FREE_TOPUP_USAGE_PLAN, 16);
+    await usageRow(await user('free', 'refunded'), 'signed', FREE_TOPUP_USAGE_PLAN, 32);
+    await usageRow(await user('free', 'usable'), 'api', FREE_TOPUP_USAGE_PLAN, 64);
+    // No plan recorded (before migration 0007): the account today decides, holders left out while they hold one.
+    await usageRow(await user('free', 'usable'), 'api', null, 128);
+    await usageRow(await user('free', null), 'api', null, 256);
+    // Accounts whose only top-up image expires in an hour: one row without a recorded plan, one recorded as a holder's.
+    await usageRow(await user('free', 'one image', now + HOUR), 'api', null, 512);
+    await usageRow(await user('free', 'one image', now + HOUR), 'api', FREE_TOPUP_USAGE_PLAN, 1024);
+    await usageRow(await user('starter', null), 'api', 'starter', 2048);
+    await usageRow(await user('pro', 'usable'), 'api', 'pro', 4096);
+    // Made on Starter by an account that is on Free now.
+    await usageRow(await user('free', null), 'api', 'starter', 8192);
     // Older than 24 hours: never counts.
-    await usageRow(await user('free', null), 'api', 'free', 1024, now - DAY_MS - 1);
+    await usageRow(await user('free', null), 'api', 'free', 16384, now - DAY_MS - 1);
 
     const sum = async (at: number): Promise<number> => (await first<{ ms: number }>(env.DB, FREE_BRAKE_SQL[variant], at - DAY_MS, at))?.ms ?? -1;
-    expect(await sum(now)).toBe(1 + 2 + 4 + 8 + 16);
-    // ?2 is "now" for the top-ups too: two hours later the first holder's image has expired, and its row counts.
-    expect(await sum(now + 2 * 3600_000)).toBe(1 + 2 + 4 + 8 + 16 + 32);
+    if (variant === 'current') {
+      expect(await sum(now)).toBe(1 + 2 + 4 + 256);
+      // Two hours later only the row without a recorded plan of the account whose image expired counts too.
+      expect(await sum(now + 2 * HOUR)).toBe(1 + 2 + 4 + 256 + 512);
+    } else {
+      // Without the column every account row goes by the account today: its plan, and whether it holds a top-up now.
+      expect(await sum(now)).toBe(1 + 2 + 8 + 16 + 32 + 256 + 8192);
+      expect(await sum(now + 2 * HOUR)).toBe(1 + 2 + 8 + 16 + 32 + 256 + 512 + 1024 + 8192);
+    }
   });
 });
