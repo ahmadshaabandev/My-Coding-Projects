@@ -149,8 +149,11 @@ const MAX_RECENT_RENDERS = 100;
 
 /**
  * A top-up the account can use now: not refunded or revoked (refunded_at), not used up, not expired. `userId` and
- * `now` are SQL expressions; here ?1 and ?2. The free brake (src/pdf/guard.ts) applies the same rule to the account
- * of each browser_usage row, so "holds top-up images" means the same thing in both places.
+ * `now` are SQL expressions; here ?1 and ?2. pdfCapacity's holdsTopup (LARGEST_TOPUP_SQL below) applies this rule when
+ * each render is checked: such a Free render skips the free brake and is recorded as 'free_topup' (browser_usage.plan,
+ * src/pdf/service.ts browserUsagePlan), which never counts toward it. The brake's sum (src/pdf/guard.ts) applies the
+ * rule to the account of a browser_usage row only for rows without a recorded plan, and, on a database before
+ * migration 0007, to every row of an account now on Free. So "holds top-up images" means the same thing in both places.
  */
 export const usableTopupWhere = (userId: string, now: string): string => `user_id = ${userId} AND refunded_at IS NULL AND remaining > 0 AND expires_at > ${now}`;
 const USABLE_TOPUP = usableTopupWhere('?1', '?2');

@@ -290,13 +290,6 @@ export function batchRequest({ template, rows, verify = false, format, landscape
 }
 
 /**
- * The body of POST /api/tools/pdf that previews one row: watermarked, never stored, and it uses
- * none of the account's images. The invoice and certificate starters go by id; any other template sends its own
- * source to html-to-pdf, with the starter's paper and orientation unless others were chosen.
- * Verification fields are left out: they exist only once the batch runs.
- * @param template { id, starter: boolean, html?, css?, default_pdf?: { format, landscape } }
- */
-/**
  * What follows the message of a 429 from the preview (the free tool's own limits per network, its
  * burst limit, or the free brake). The batch is made on the account's plan: none of the free tool's
  * limits apply to it, and on Starter and Pro the free brake does not either. On Free the brake
@@ -311,6 +304,13 @@ export function previewLimitNote(planId) {
   return `${optional} On the Free plan, while you hold no top-up images and the daily limit on free PDF rendering is reached, its rows are paused too: such a row fails and uses none of your images.`;
 }
 
+/**
+ * The body of POST /api/tools/pdf that previews one row: watermarked, never stored, and it uses
+ * none of the account's images. The invoice and certificate starters go by id; any other template sends its own
+ * source to html-to-pdf, with the starter's paper and orientation unless others were chosen.
+ * Verification fields are left out: they exist only once the batch runs.
+ * @param template { id, starter: boolean, html?, css?, default_pdf?: { format, landscape } }
+ */
 export function previewRequest(template, data, { format, landscape } = {}) {
   const clean = Object.fromEntries(Object.entries(data ?? {}).filter(([key]) => !VERIFICATION_KEYS.includes(key)));
   let body;

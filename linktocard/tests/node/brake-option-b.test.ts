@@ -161,6 +161,10 @@ describe('option B: the texts that match the approved wording', () => {
       ['README.md', 'while it holds one its own browser time does not count'],
       ['src/pdf/guard.ts', 'both never engage it'],
       ['src/pdf/service.ts', 'and its browser time does not count toward it'],
+      // Round 2 review, round 1: a holder's renders are recorded as `free_topup`; the brake re-checks the account only
+      // for rows without a recorded plan.
+      ['README.md', 'nothing new is recorded (the privacy policy is unchanged)'],
+      ['src/lib/quota.ts', 'applies the same rule to the account of each browser_usage row'],
     ];
     for (const [path, phrase] of STALE) expect(flat(path).includes(phrase), `${path}: "${phrase}"`).toBe(false);
     // What they say instead: the holder exception and the Bulk preview.
@@ -169,6 +173,31 @@ describe('option B: the texts that match the approved wording', () => {
     );
     expect(flat('README.md')).toContain('and a render it makes while it holds one is recorded as such (`browser_usage.plan` `free_topup`) and never counts');
     expect(flat('src/config.ts')).toContain("the free tools (the dashboard's Bulk preview included, on every plan) and the PDF renders of Free accounts that hold no usable top-up image");
+  });
+
+  it('each "20 + 40 browser calls in flight" bound says it doubles for a few minutes after 00:00 UTC (the places are counted per UTC day)', () => {
+    const flat = (path: string): string => read(path).replace(/\s*\n\s*/g, ' ');
+    for (const path of ['GO-LIVE.md', 'README.md']) {
+      const text = flat(path);
+      const at = [...text.matchAll(/20 \+ 40 browser calls in flight/g)].map((match) => match.index);
+      expect(at.length, path).toBeGreaterThan(0);
+      for (const index of at) expect(text.slice(index, index + 400), `${path} at ${index}`).toMatch(/up to twice that/);
+    }
+    expect(read('src/pdf/guard.ts')).toContain('`${COUNTER_PREFIX[kind]}:${id}:${day}`');
+  });
+});
+
+describe('the Bulk helpers keep each doc comment directly above its own function', () => {
+  it('no two doc comments are back to back, and previewRequest and previewLimitNote each have their own', () => {
+    const source = read('site/public/assets/js/dashboard/bulk-helpers.js');
+    // A doc comment (/** ... */) followed by nothing but white space and another one.
+    expect(source).not.toMatch(/\/\*\*(?:(?!\*\/)[\s\S])*\*\/\s*\/\*\*/);
+    const docAbove = (fn: string): string => {
+      const match = new RegExp(`/\\*\\*((?:(?!\\*/)[\\s\\S])*)\\*/\\nexport function ${fn}\\(`).exec(source);
+      return match?.[1] ?? '';
+    };
+    expect(docAbove('previewRequest')).toContain('The body of POST /api/tools/pdf that previews one row');
+    expect(docAbove('previewLimitNote')).toContain('What follows the message of a 429 from the preview');
   });
 });
 

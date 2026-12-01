@@ -1052,7 +1052,9 @@ rollout and turning them on in production are GO-LIVE.md section 10.
     either, so the caps' bound of about $0.09 a day per account (60 failed renders of about 61 s)
     does not cover them. What does bound them: a render
     holds its place under the caps until its browser call ends, so one account has at most 20 + 40
-    browser calls in flight at once (`POST /v1/pdf` and bulk rows; signed links), and Free API and
+    browser calls in flight at once (`POST /v1/pdf` and bulk rows; signed links; the places are counted
+    per UTC day, so for at most a few minutes after 00:00 UTC, while calls that took their place the day
+    before are still running, up to twice that), and Free API and
     signed renders have the Free render rate limit (10 a minute). Whether a customer can make
     Browser Run fail like that on purpose is not verified; the report made after deploy 3 on these
     failures is a separate open item.
@@ -1392,7 +1394,10 @@ it if it is wrong.
   docs/pdf.md and OpenAPI. Run the full suite before shipping it. 3. Fix the Bulk preview wording (Starter/Pro previews do
   hit the brake) in the same B deploy." Its own deploy right after deploy 3: GO-LIVE.md section 13. Nothing is deployed,
   pushed or migrated in this change; no migration is needed. No price, quota, limit, stylesheet, template or dependency
-  changed, and nothing new is recorded (the privacy policy is unchanged).
+  changed, and no new kind of data is recorded: since review round 2 (below) a Free render made while the account
+  holds a usable top-up image is recorded with `browser_usage.plan` `free_topup`, which also says that the account held
+  one then. The privacy policy is unchanged; whether to name the top-up there is the owner's decision (GO-LIVE.md
+  section 13).
   - **The rule.** A Free account that holds at least one usable top-up image when a render is checked
     (`pdfCapacity` in `src/lib/quota.ts` returns `holdsTopup`: the largest usable top-up, `LARGEST_TOPUP_SQL`, has at
     least 1 image left; no extra query) skips the free brake in `preRenderChecks` (`src/pdf/service.ts`): its
@@ -1415,7 +1420,9 @@ it if it is wrong.
     successful PDFs. Browser Run's own failures (5xx without a timeout, 400, unreachable, busy, a body that stopped)
     count under no cap on any plan, and a holder is not braked, so the $0.09 a day does not cover them: what bounds
     them is at most 20 + 40 browser calls in flight per account at once (each render holds its place under the caps
-    until its browser call ends) and, for a holder's API and signed renders, the Free render rate limit (10 a minute).
+    until its browser call ends; the places are counted per UTC day, so for at most a few minutes after 00:00 UTC,
+    while calls that took their place the day before are still running, up to twice that) and, for a holder's API and
+    signed renders, the Free render rate limit (10 a minute).
     Whether a customer can cause such failures on purpose is not verified (the report made after deploy 3; a separate
     open item).
   - **Wording, as approved.** The terms' Top-up line (section 6): "A top-up adds images; it does not change your plan,
@@ -1497,7 +1504,8 @@ it if it is wrong.
     images and the daily limit on free PDF rendering is reached, its rows are paused too: such a row fails and uses none
     of your images." The $0.09 a day of the failed-render caps is no longer said to bound Browser Run's own failures:
     this README ("Cost tracking" and the option B rule) and GO-LIVE.md section 10 say what does (at most 20 + 40
-    browser calls in flight per account, the Free render rate limit for Free API and signed renders) and point to the
+    browser calls in flight per account, up to twice that for at most a few minutes after 00:00 UTC, the Free render
+    rate limit for Free API and signed renders) and point to the
     report made after deploy 3 as a separate open item. The owner is "they" in this README, GO-LIVE.md, GO-LIVE-AI.md,
     GO-LIVE-PAID.md, GO-LIVE-WHOP.md, `scripts/setup-whop.md` and a comment in `integrations/zapier` (quoted words
     unchanged). Tests: `tests/pdf-brake-topup.test.ts` replaces "once its top-up is used up, the same time counts" with
@@ -1512,6 +1520,17 @@ it if it is wrong.
     `tests/node/pdf-site.test.ts` and `tests/node/production-docs-claims.test.ts` pin the new SQL and the `/docs/bulk`
     sentence. Typecheck, `npm test` (Workers 3079 passed, 1 skipped; Node 1032 passed), smoke (115 checks) and
     `check:golive` passed, the last with no `FAILED` line now that the deploy 3 hold is out.
+  - **Review of round 2, fixes, round 1 (nits only).** `tests/pdf-brake-topup.test.ts` now checks that a holder's
+    signed-link render and bulk row are recorded with plan `free_topup`, not only its `POST /v1/pdf` renders; recording
+    a holder's batch or signed renders as `free` (scratch mutations, restored byte for byte) passed the whole suite
+    before and now fails it. The lead paragraph of this entry no longer says "nothing new is recorded": it says what
+    GO-LIVE.md section 13 says. The `usableTopupWhere` comment in `src/lib/quota.ts` says the rule is applied when each
+    render is checked and, in the brake's sum, to rows without a recorded plan (not to `free` or `free_topup` rows). `previewLimitNote` in
+    `bulk-helpers.js` moved above `previewRequest`'s doc comment, so each function has its own. GO-LIVE.md section 10
+    and this README add to "at most 20 + 40 browser calls in flight" per account that for at most a few minutes after
+    00:00 UTC it is up to twice that (the failed-render places are counted per UTC day). `tests/node/brake-option-b.test.ts`
+    pins these: the two stale phrases, the 00:00 UTC note after each of these in-flight bounds, and no doc
+    comment directly followed by another in `bulk-helpers.js`; putting back each file's old text made it fail.
 - **2026-12-01: Tool rollout, deploy 3: the AI image tools are live in production (Worker
   `5584884f-60cf-4910-99d3-51617b908a95`); the deploy 3 hold is taken out, the wrangler-read checks stay.** Ahmad's
   words of 2026-12-01: "QR scan result: all codes worked on both iPhone and Android, including code 4 (the link ended

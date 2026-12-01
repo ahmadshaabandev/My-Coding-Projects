@@ -11,7 +11,7 @@ import { batchPdfJob, batchRenderResult } from '../src/batch/render';
 import { listBatchRows } from '../src/batch/store';
 import type { BatchRender } from '../src/batch/types';
 import { DAY_MS, PDF } from '../src/config';
-import { first, run } from '../src/db/client';
+import { all, first, run } from '../src/db/client';
 import { BRAKE_MESSAGE, FREE_BRAKE_SQL, FREE_TOPUP_USAGE_PLAN, resetFreeBrake } from '../src/pdf/guard';
 import { getPdf } from '../src/pdf/service';
 import type { PlanId } from '../src/billing/plans';
@@ -116,6 +116,12 @@ describe('a Free account that holds a usable top-up image is not paused by the f
     expect((await call(holderLink, { method: 'HEAD' }, limitsOn(browser, WITH_BUDGET))).status).toBe(200);
     expect((await call(holderLink, {}, limitsOn(browser, WITH_BUDGET))).status).toBe(200);
     expect(browser.calls).toHaveLength(2);
+    // Each of these renders is recorded as made while the account held a top-up, so none of its time counts toward the
+    // brake (src/pdf/service.ts browserUsagePlan), the signed link's as well as POST /v1/pdf's.
+    expect(await all(env.DB, 'SELECT source, plan FROM browser_usage WHERE user_id = ?1 ORDER BY source', holder.id)).toEqual([
+      { source: 'api', plan: FREE_TOPUP_USAGE_PLAN },
+      { source: 'signed', plan: FREE_TOPUP_USAGE_PLAN },
+    ]);
 
     const none = mockBrowser();
     await expectBraked(await postPdf(other.secret, invoice(), limitsOn(none, WITH_BUDGET)), none);
@@ -142,6 +148,8 @@ describe('a Free account that holds a usable top-up image is not paused by the f
       expect(row).toMatchObject(expected.error ? { status: expected.status, error: expected.error } : { status: expected.status });
       expect(browser.calls).toHaveLength(expected.status === 'done' ? 1 : 0);
     }
+    // The holder's bulk row is recorded as made while it held a top-up, so its time does not count toward the brake.
+    expect(await all(env.DB, 'SELECT source, plan FROM browser_usage WHERE user_id = ?1', holderUser.id)).toEqual([{ source: 'batch', plan: FREE_TOPUP_USAGE_PLAN }]);
   });
 
   it('a holder of exactly 1 usable top-up image is exempt (its PDF is paid from the allowance)', async () => {

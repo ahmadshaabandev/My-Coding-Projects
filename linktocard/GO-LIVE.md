@@ -611,7 +611,9 @@ Production, only when you approve PDFs:
         that $0.09 bound either, and the brake bounds them only for the free tools and the Free
         accounts without top-up images. What bounds them: each render holds its place under the caps until
         its browser call ends, so one account has at most 20 + 40 browser calls in flight at once
-        (`POST /v1/pdf` and bulk rows; signed links), and Free API and signed renders, top-up holders'
+        (`POST /v1/pdf` and bulk rows; signed links; the places are counted per UTC day, so for at
+        most a few minutes after 00:00 UTC, while calls that took their place the day before are
+        still running, up to twice that), and Free API and signed renders, top-up holders'
         included, have the Free render rate limit (10 a minute). Whether a customer can make Browser
         Run fail like that on purpose is not verified: the report made after deploy 3, a separate
         open item.
