@@ -1057,7 +1057,8 @@ In this order, each step after the one before has passed:
    (section 5: a full-size AI image whose charge could not be completed is not shown or served until it is paid for);
    in `site/content/terms.md`, draft 19 (an image whose count could not be completed when it was made), draft 17 (a
    request whose answer does not reach you continues on our side and counts if it finishes) and draft 17b (a request
-   that answers with an error from our side after its image was counted). Also **approved on 2026-12-01**, in your
+   that answers with an error from our side after its image was counted; since 2026-12-01 in its corrected wording,
+   below). Also **approved on 2026-12-01**, in your
    words: "Approved: privacy line 198 → "playground of the share card builder", and the corrected 17b grammar
    ("…also counts")": in `site/content/terms.md`, draft 17b now reads "A request that answers with an error from our
    side after its image was counted also counts; that image is in the AI images tab too."; in

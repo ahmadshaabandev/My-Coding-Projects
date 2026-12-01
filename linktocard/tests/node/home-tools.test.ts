@@ -224,13 +224,20 @@ describe("the home page's social image (owner's approval of 2026-12-01)", () => 
     }
   });
 
-  it('is a 1200x630 PNG in site/public, rendered by scripts/render-samples.mjs like og.png', () => {
+  // What this test checks: both files are 1200x630 PNGs, og-home.png is not og.png's bytes, and the script holds
+  // HOME_CARD's words. It does not re-render: comparing the committed PNGs with `render-samples.mjs --social <dir>` is a
+  // manual step (README), as rendering needs wrangler.
+  it('is a 1200x630 PNG in site/public other than og.png, and scripts/render-samples.mjs holds its words (the render compare is manual)', () => {
+    const pngs = new Map<string, Buffer>();
     for (const file of ['og.png', 'og-home.png']) {
       const png = readFileSync(join(ROOT, 'site/public/assets/img', file));
       expect(png.subarray(0, 8).toString('hex'), file).toBe('89504e470d0a1a0a');
       expect(png.subarray(12, 16).toString('latin1'), file).toBe('IHDR');
       expect([png.readUInt32BE(16), png.readUInt32BE(20)], file).toEqual([1200, 630]);
+      pngs.set(file, png);
     }
+    // The owner kept the old share-card image for /tools/share-card-builder and asked for a new one for the hub.
+    expect(pngs.get('og-home.png')!.equals(pngs.get('og.png')!)).toBe(false);
     const script = read('scripts/render-samples.mjs');
     expect(script).toContain("const SOCIAL_CARDS = { 'og.png': OG_CARD, 'og-home.png': HOME_CARD }");
     expect(script).toContain("title: 'Free and paid tools for images, PDFs and automation',");

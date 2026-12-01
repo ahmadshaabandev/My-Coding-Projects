@@ -41,7 +41,8 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30; Ahmad's
   4b) and the privacy policy with drafts 8 and 9, and in the privacy policy drafts 12 to 15 too (changelog; draft 15
   since 2026-12-01 in draft 16's wording), and
   drafts 16, 17, 17b, 18 and 19, approved by Ahmad on 2026-12-01 as worded in the recheck of that day (the privacy
-  policy 16 and 18, the terms 17, 17b and 19; changelog), dated `updated.ai` 2026-12-01, so with deploy 3 both show
+  policy 16 and 18, the terms 17, 17b and 19; changelog; draft 17b since 2026-12-01 in its corrected wording, "…also
+  counts"), dated `updated.ai` 2026-12-01, so with deploy 3 both show
   1 December 2026 (provisional: step 2 (a) of GO-LIVE.md section 12 sets the deploy day, UTC). The approved numbers are the defaults of `AI` in `src/config.ts`, which
   production does not override: `AI.creditsPerImage` 1, `AI.freePlanAllowance` `false`, `AI.freePreviewsPerIpPerDay` 3,
   `AI.dailyNeuronBudget` 200,000 estimated neurons a day (about $2.20 at $0.011 per 1,000; 503 `ai_busy` until 00:00
@@ -1351,7 +1352,7 @@ it if it is wrong.
     tools, AI images and an API."); every other page, `/tools/share-card-builder` included, keeps `og.png`.
     `scripts/render-samples.mjs` renders both (`--social <dir>` renders only these two, to compare): its render of
     both is byte for byte the committed files. `tests/node/home-tools.test.ts` checks the four builds (default,
-    staging, production before and with deploy 3) and the PNG's 1200x630 size.
+    staging, production before and with deploy 3), the PNG's 1200x630 size and that its bytes are not `og.png`'s.
   - **The print-size line.** `/tools/ai-qr-code-art` and `/docs/ai-images` say how wide to print a code so that every
     module is at least 0.5 mm: the PNG at least 7 cm wide (11.5 cm for a link longer than 240 characters), the SVG
     at least 4 cm (5.8 cm). The two new numbers are `AI.qr.printModuleMm` (0.5) and `AI.qr.printLongLinkChars` (240);

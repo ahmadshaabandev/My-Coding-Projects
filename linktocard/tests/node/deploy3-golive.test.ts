@@ -369,6 +369,30 @@ describe("the runbook keeps the owner's deploy 3 decisions in its numbered order
     expect(flat(read('README.md'))).toContain("in the privacy policy drafts 12 to 15 too (changelog; draft 15 since 2026-12-01 in draft 16's wording)");
   });
 
+  it("says draft 17b is in its corrected wording, and names the playground line, wherever drafts 16 to 19 are listed as worded in the recheck (TEXT-0-1, TEXT-0-2)", () => {
+    // Approved on 2026-12-01: "the corrected 17b grammar ("…also counts")" and "privacy line 198 → "playground of the
+    // share card builder"". The sentences are read from the pages, so the checklist quotes what they hold.
+    const terms = read('site/content/terms.md');
+    const privacy = read('site/content/privacy.md');
+    const draft17b = /A request that answers with an error from our side after its image was counted[^.]*\./.exec(terms)?.[0];
+    expect(draft17b).toBe('A request that answers with an error from our side after its image was counted also counts; that image is in the AI images tab too.');
+    const playground = /^- \*\*(Previews from the playground[^*]*)\*\*( [^\n]*)$/m.exec(privacy);
+    expect(playground).not.toBeNull();
+    const playgroundLine = `${playground![1]}${playground![2]}`;
+    expect(playgroundLine).toBe('Previews from the playground of the share card builder: about one day.');
+    for (const file of ['GO-LIVE-AI.md', 'GO-LIVE.md', 'README.md']) expect(read(file), file).not.toContain('So does a request');
+
+    const row = flat(read('GO-LIVE-AI.md').split('\n').find((line) => line.startsWith('| Legal drafts |'))!);
+    expect(row).toContain('`site/content/terms.md` (17, 17b, 19) word for word, draft 17b since 2026-12-01 in its corrected wording');
+    expect(row).toContain(`"${draft17b}"`);
+    expect(row).toContain(`"${playgroundLine}" in place of "on the home page", so the privacy policy's own \`updated\` is 2026-12-01 too.`);
+    expect(row).toContain("`updated.ai` of both pages and the privacy policy's `updated` (2026-12-01, the day of those approvals, provisional) become the day deploy 3 goes out (UTC)");
+
+    expect(flat(step(1))).toContain('draft 17b (a request that answers with an error from our side after its image was counted; since 2026-12-01 in its corrected wording, below)');
+    expect(flat(step(1))).toContain(`draft 17b now reads "${draft17b}"`);
+    expect(flat(read('README.md'))).toContain('(the privacy policy 16 and 18, the terms 17, 17b and 19; changelog; draft 17b since 2026-12-01 in its corrected wording, "…also counts")');
+  });
+
   it('"The legal date" names what each date pin of whop-site and charts-site covers (REGRESSION-0-3)', () => {
     const legalDate = flat(section('**The legal date.**', 'In this order'));
     // Since 2026-12-01 the privacy policy's own date (the playground line) is pinned in more builds too.
