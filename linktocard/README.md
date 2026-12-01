@@ -606,14 +606,16 @@ build prints, `updated.<feature>: YYYY-MM-DD` (`updated.batch`, `updated.no-pdf`
 a build with that feature switch prints. A legal page shows the latest of `legalUpdated` and the
 dates that apply to the build, so raising `legalUpdated` at a launch dates every legal page by
 itself. A date that is not a real day, an unknown feature, or the key on a page that is not
-`layout: legal` stops the build. Today `terms.md` has `updated: 2026-11-30` and `privacy.md` `updated: 2026-11-27`
-with `updated.charts` and `updated.linkcards` 2026-11-30 (deploy 1); both have `updated.pdf`,
+`layout: legal` stops the build. Today `terms.md` has `updated: 2026-11-30` and `privacy.md` `updated: 2026-12-01`
+(the playground line approved on 2026-12-01; provisional like `updated.ai`: GO-LIVE.md section 12 step 2 (a) sets
+both to the deploy day of deploy 3), with `updated.charts` and `updated.linkcards` 2026-11-30 (deploy 1); both have `updated.pdf`,
 `updated.batch`, `updated.toolkit` and `updated.email` 2026-11-30 for the text deploy 2 publishes,
 `updated.ai: 2026-12-01` for their AI text (2026-11-28 before drafts 8 and 9, 2026-11-30 before drafts 16 to 19;
 provisional, the deploy day of deploy 3 if later: GO-LIVE.md section 12) and `updated.whop` (terms 29, privacy 30
-November; the refund policy has `updated.whop: 2026-11-29`). `legalUpdated` stays 2026-11-25. So production shows the
-terms and the privacy policy 30 November 2026 and the refund policy 29 November 2026, with and without deploy 2; with
-deploy 3's AI text the terms and the privacy policy show 1 December 2026.
+November; the refund policy has `updated.whop: 2026-11-29`). `legalUpdated` stays 2026-11-25. So every build of
+this branch shows the privacy policy 1 December 2026; the terms show 30 November 2026 without the AI text and 1 December
+2026 with it; the refund policy shows 29 November 2026 with `whop`. Live production (deploy 2) shows the terms and the
+privacy policy 30 November 2026 until deploy 3.
 
 `SITE_PDF` switches the PDF pages and blocks of the site (`feature: pdf` front matter,
 `<!-- feature:pdf -->` blocks): `on` builds them, `off` or unset leaves them out. Any other value
@@ -1341,8 +1343,9 @@ it if it is wrong.
     2026-12-01 and every build dates it 1 December 2026 (provisional like `updated.ai`: GO-LIVE.md section 12 step 2
     (a) now sets both to the deploy day). `site/content/terms.md`, draft 17b: "A request that answers with an error
     from our side after its image was counted also counts; that image is in the AI images tab too." No other legal
-    wording changed. Both approvals are recorded in GO-LIVE.md section 12 step 1 (d), and the date pins moved
-    (`tests/node/legal-pages.test.ts`, `whop-site.test.ts`, `charts-site.test.ts`, `home-tools.test.ts`, `site.test.ts`).
+    wording changed. Both approvals are recorded in GO-LIVE.md section 12 step 1 (d). The date pins moved
+    (`tests/node/legal-pages.test.ts`, `whop-site.test.ts`, `charts-site.test.ts`), and so did the pins of the
+    playground line (`home-tools.test.ts`, `site.test.ts`).
   - **The phone QR scan passed** (GO-LIVE.md section 12 step 1 (b), GO-LIVE-AI.md "Real phones"). The deploy 3 guard is
     unchanged: `DEPLOY3_OWNER_CONFIRMED` is still set only in step 6.
   - **The home page's social image.** A page may name its own social image in its front matter
@@ -1353,6 +1356,9 @@ it if it is wrong.
     `scripts/render-samples.mjs` renders both (`--social <dir>` renders only these two, to compare): its render of
     both is byte for byte the committed files. `tests/node/home-tools.test.ts` checks the four builds (default,
     staging, production before and with deploy 3), the PNG's 1200x630 size and that its bytes are not `og.png`'s.
+    Its words name PDF tools and AI images, so they assume a build with `pdf` and `ai` (both production builds from
+    deploy 3 on); a build that leaves either out should point `index.html`'s `image:` back to `og.png` or get a card
+    without those words.
   - **The print-size line.** `/tools/ai-qr-code-art` and `/docs/ai-images` say how wide to print a code so that every
     module is at least 0.5 mm: the PNG at least 7 cm wide (11.5 cm for a link longer than 240 characters), the SVG
     at least 4 cm (5.8 cm). The two new numbers are `AI.qr.printModuleMm` (0.5) and `AI.qr.printLongLinkChars` (240);
