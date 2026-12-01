@@ -16,7 +16,7 @@ import { DAY_MS } from '../src/config';
 import { all, first } from '../src/db/client';
 import { chargePdf, chargeRender, type ChargeResult, type PdfCharge, type RenderCharge } from '../src/lib/quota';
 import type { UsagePeriodRow, UserRow } from '../src/types';
-import { failingDb, lostAnswerDb, lostRunAnswerDb, mockOutbound, postAccount, resetAi, type Outbound } from './ai-helpers';
+import { addTopup, failingDb, lostAnswerDb, lostRunAnswerDb, mockOutbound, postAccount, resetAi, type Outbound } from './ai-helpers';
 import { bytesOf, call, createSite, createTemplate, createUser, isPng, sessionCookieFor, setUsed, signedPath, usageOf } from './app-helpers';
 
 let outbound: Outbound;
@@ -63,6 +63,10 @@ function claimLogs(user: UserRow): string[] {
   return lines.filter((line: string) => line.startsWith('quota_notice_claim_failed:') && line.includes(user.id));
 }
 
+/** The two endings of that log line (src/lib/quota.ts claimNotice): a later take can still claim it, or none can. */
+const RETRIED = 'may not have been claimed; if it was not, the next charge from the allowance past it tries again';
+const LAST_IMAGE = "may not have been claimed; this charge used the allowance's last image, so no later charge tries again: if it was not claimed, it is not sent for this allowance";
+
 const notices = (user: UserRow, percent: 90 | 100): Outbound['emails'] => outbound.emails.filter((mail) => mail.to === user.email && mail.subject.includes(`${percent}%`));
 
 describe('chargeRender: a failed notice claim after a committed take', () => {
@@ -74,6 +78,8 @@ describe('chargeRender: a failed notice claim after a committed take', () => {
     expect(await periodOf(user)).toMatchObject({ used: FREE * 0.9, notified_90: 0, notified_100: 0 });
     expect(claimLogs(user)).toHaveLength(1);
     expect(claimLogs(user)[0]).toContain('90%');
+    expect(claimLogs(user)[0]).toContain(RETRIED);
+    expect(claimLogs(user)[0]).not.toContain('last image');
     // The claim failed before it was written: notified_90 is still below the allowance, so the next take past 90% claims it.
     expect(charged(await chargeRender(env.DB, user, render(), Date.now()))).toMatchObject({ crossed90: true, crossed100: false, usage: { used: FREE * 0.9 + 1 } });
     expect(charged(await chargeRender(env.DB, user, render(), Date.now()))).toMatchObject({ crossed90: false, crossed100: false });
@@ -87,7 +93,24 @@ describe('chargeRender: a failed notice claim after a committed take', () => {
     expect(result).toMatchObject({ chargedTo: 'plan', crossed90: false, crossed100: false, usage: { used: FREE } });
     expect(await periodOf(user)).toMatchObject({ used: FREE, notified_90: 0, notified_100: 0 });
     expect(claimLogs(user)).toHaveLength(2);
+    for (const line of claimLogs(user)) expect(line).toContain(LAST_IMAGE);
     expect(await all(env.DB, "SELECT cache_key FROM renders WHERE user_id = ?1 AND charged_to = 'plan'", user.id)).toHaveLength(1);
+  });
+
+  it('logs that no later charge tries again when the 100% claim fails on the last image: top-up charges never claim it', async () => {
+    const user = await createUser('free');
+    await setUsed(user, FREE - 1);
+    await addTopup(user.id, 3);
+    expect(charged(await chargeRender(failingDb(env.DB, is100Claim), user, render(), Date.now()))).toMatchObject({ chargedTo: 'plan', crossed100: false, usage: { used: FREE } });
+    expect(claimLogs(user)).toHaveLength(1);
+    expect(claimLogs(user)[0]).toContain('the 100% notice of user');
+    expect(claimLogs(user)[0]).toContain(LAST_IMAGE);
+    expect(claimLogs(user)[0]).not.toContain('the next charge');
+    // What the log line says: the charges after it come from the top-up, which never claims a notice.
+    for (let i = 0; i < 3; i++) {
+      expect(charged(await chargeRender(env.DB, user, render(), Date.now()))).toMatchObject({ chargedTo: 'topup', crossed90: false, crossed100: false });
+    }
+    expect(await periodOf(user)).toMatchObject({ used: FREE, topup_used: 3, notified_100: 0 });
   });
 
   it('logs "may not have been claimed" when the 90% claim was written and only its answer was lost: that notice is not sent', async () => {
@@ -99,7 +122,7 @@ describe('chargeRender: a failed notice claim after a committed take', () => {
     expect(await periodOf(user)).toMatchObject({ used: FREE * 0.9, notified_90: FREE, notified_100: 0 });
     expect(claimLogs(user)).toHaveLength(1);
     expect(claimLogs(user)[0]).toContain('the 90% notice of user');
-    expect(claimLogs(user)[0]).toContain('may not have been claimed; if it was not, the next charge past it tries again');
+    expect(claimLogs(user)[0]).toContain(RETRIED);
     expect(charged(await chargeRender(env.DB, user, render(), Date.now()))).toMatchObject({ crossed90: false, crossed100: false });
     expect(await periodOf(user)).toMatchObject({ used: FREE * 0.9 + 1, notified_90: FREE });
   });
@@ -113,6 +136,7 @@ describe('chargeRender: a failed notice claim after a committed take', () => {
     expect(await periodOf(user)).toMatchObject({ used: FREE, notified_90: FREE, notified_100: 0 });
     expect(claimLogs(user)).toHaveLength(1);
     expect(claimLogs(user)[0]).toContain('100%');
+    expect(claimLogs(user)[0]).toContain(LAST_IMAGE);
     // Both claims succeeding on such a take: both reported, and the callers send the 100% notice.
     const other = await createUser('free');
     await setUsed(other, FREE - 1);
@@ -139,6 +163,7 @@ describe('chargePdf: a failed notice claim after a paid block', () => {
     expect(result).toMatchObject({ chargedTo: 'plan', crossed90: false, usage: { used: FREE * 0.9 } });
     expect(await periodOf(user)).toMatchObject({ notified_90: 0 });
     expect(claimLogs(user)).toHaveLength(1);
+    expect(claimLogs(user)[0]).toContain(RETRIED);
     expect(charged(await chargePdf(env.DB, user, pdf(1), Date.now()))).toMatchObject({ crossed90: true, usage: { used: FREE * 0.9 + 1 } });
     expect(charged(await chargePdf(env.DB, user, pdf(1), Date.now()))).toMatchObject({ crossed90: false });
   });
@@ -161,10 +186,27 @@ describe('chargePdf: a failed notice claim after a paid block', () => {
     expect(result).toMatchObject({ chargedTo: 'plan', crossed90: false, crossed100: false, usage: { used: FREE } });
     expect(await periodOf(user)).toMatchObject({ used: FREE, notified_90: FREE, notified_100: 0 });
     expect(claimLogs(user)).toHaveLength(1);
+    expect(claimLogs(user)[0]).toContain('the 100% notice of user');
+    expect(claimLogs(user)[0]).toContain(LAST_IMAGE);
     // The same block with both claims succeeding reports both (the callers send the 100% notice).
     const other = await createUser('free');
     await setUsed(other, FREE - units);
     expect(charged(await chargePdf(env.DB, other, pdf(units), Date.now()))).toMatchObject({ crossed90: true, crossed100: true, usage: { used: FREE } });
+  });
+});
+
+describe('chargePdf: a failed 90% claim on the block that reaches 100%', () => {
+  it('logs that no later charge tries again: the 90% notice is not sent, the 100% one is', async () => {
+    const user = await createUser('free');
+    const units = FREE * 0.15;
+    await setUsed(user, FREE - units);
+    const result = charged(await chargePdf(failingDb(env.DB, is90Claim), user, pdf(units), Date.now()));
+    expect(result).toMatchObject({ chargedTo: 'plan', crossed90: false, crossed100: true, usage: { used: FREE } });
+    expect(claimLogs(user)).toHaveLength(1);
+    expect(claimLogs(user)[0]).toContain('the 90% notice of user');
+    expect(claimLogs(user)[0]).toContain(LAST_IMAGE);
+    expect(await chargeRender(env.DB, user, render(), Date.now())).toMatchObject({ status: 'quota_exceeded' });
+    expect(await periodOf(user)).toMatchObject({ used: FREE, notified_90: 0, notified_100: FREE });
   });
 });
 

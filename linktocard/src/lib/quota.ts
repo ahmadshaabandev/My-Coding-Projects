@@ -644,14 +644,18 @@ async function claimFlag(db: D1Database, sql: string, userId: string, period: Pe
  * goes out then. If the claim was written and only its answer was lost, notified_* already holds the allowance, so no
  * later take claims it and that period's notice is not sent. The claim is the only thing that sends a notice, so it is
  * never sent twice. A claim that fails on the allowance's last image has no next take from that allowance (top-ups do
- * not claim), so that period's notice is not sent either. (The take itself still throws on a D1 error: see
- * chargeRender.)
+ * not claim), so that period's notice is not sent either. That is always so for the 100% notice (crossed100 needs
+ * used >= allowance, and no allowance take goes past the allowance) and for a 90% claim on the last image, and the log
+ * line says which case it is (`lastImage`). (The take itself still throws on a D1 error: see chargeRender.)
  */
-async function claimNotice(db: D1Database, sql: string, threshold: 90 | 100, userId: string, period: Period, limit: number): Promise<boolean> {
+async function claimNotice(db: D1Database, sql: string, threshold: 90 | 100, userId: string, period: Period, limit: number, lastImage: boolean): Promise<boolean> {
   try {
     return await claimFlag(db, sql, userId, period, limit);
   } catch (error) {
-    console.error(`quota_notice_claim_failed: the ${threshold}% notice of user ${userId} may not have been claimed; if it was not, the next charge past it tries again:`, error instanceof Error ? error.message : error);
+    const after = lastImage
+      ? "this charge used the allowance's last image, so no later charge tries again: if it was not claimed, it is not sent for this allowance"
+      : 'if it was not, the next charge from the allowance past it tries again';
+    console.error(`quota_notice_claim_failed: the ${threshold}% notice of user ${userId} may not have been claimed; ${after}:`, error instanceof Error ? error.message : error);
     return false;
   }
 }
@@ -662,9 +666,11 @@ async function claimNotice(db: D1Database, sql: string, threshold: 90 | 100, use
  * not succeed then, crossed90 is reported false too: no notice now, rather than the 90% one ("You are close to your
  * image allowance") when the allowance is used up.
  */
-async function claimNotices(db: D1Database, userId: string, period: Period, due: { crossed90: boolean; crossed100: boolean; limit: number }): Promise<{ crossed90: boolean; crossed100: boolean }> {
-  const claimed90 = due.crossed90 && (await claimNotice(db, CLAIM_NOTIFIED_90_SQL, 90, userId, period, due.limit));
-  const crossed100 = due.crossed100 && (await claimNotice(db, CLAIM_NOTIFIED_100_SQL, 100, userId, period, due.limit));
+async function claimNotices(db: D1Database, userId: string, period: Period, due: { crossed90: boolean; crossed100: boolean; limit: number; used: number }): Promise<{ crossed90: boolean; crossed100: boolean }> {
+  // No allowance take goes past the allowance, so a take that reached it was the allowance's last one.
+  const lastImage = due.used >= due.limit;
+  const claimed90 = due.crossed90 && (await claimNotice(db, CLAIM_NOTIFIED_90_SQL, 90, userId, period, due.limit, lastImage));
+  const crossed100 = due.crossed100 && (await claimNotice(db, CLAIM_NOTIFIED_100_SQL, 100, userId, period, due.limit, lastImage));
   return { crossed90: claimed90 && (crossed100 || !due.crossed100), crossed100 };
 }
 
@@ -771,9 +777,9 @@ export async function recordUnchargedRender(db: D1Database, user: QuotaUser, ren
   return claimed !== null ? 'recorded' : 'duplicate';
 }
 
-function crossedThresholds(taken: AllowanceRow): { crossed90: boolean; crossed100: boolean; limit: number } {
+function crossedThresholds(taken: AllowanceRow): { crossed90: boolean; crossed100: boolean; limit: number; used: number } {
   const { used, allowance: limit, notified_90: notified90, notified_100: notified100 } = taken;
-  return { crossed90: notified90 < limit && used * 10 >= limit * 9, crossed100: notified100 < limit && used >= limit, limit };
+  return { crossed90: notified90 < limit && used * 10 >= limit * 9, crossed100: notified100 < limit && used >= limit, limit, used };
 }
 
 /** What a PDF claim records before the PDF exists; the bytes are filled in when it is paid. */

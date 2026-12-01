@@ -1126,8 +1126,9 @@ storage.
   and the request still answers with its image. If the claim failed before it was written, the next
   image taken from the allowance past the threshold sends the notice (never twice); if it was written
   and only its answer was lost, that notice is not sent. A claim that fails on the allowance's last
-  image has no such next image, so that period's notice is then not sent; when both notices are due
-  and the 100% claim fails, neither is sent (`src/lib/quota.ts` `claimNotice`, `claimNotices`).
+  image has no such next image, so that period's notice is then not sent (always so for the 100%
+  notice; the log line says which case it is); when both notices are due and the 100% claim fails,
+  neither is sent (`src/lib/quota.ts` `claimNotice`, `claimNotices`).
 - Build v3 (where switched on): each document of a batch counts like a PDF of its pages; a
   toolkit result one image per started block of `PDF_TOOLKIT.pagesPerUnit` pages (split: per
   file; `fields`: nothing), every request; a card from a link one image like any card; an email
@@ -1309,6 +1310,22 @@ it if it is wrong.
   facts on the one-app preview pages beyond the sources their code comments cite.
 
 ## Changelog
+
+- **2026-12-01: Deploy 3 legal round review fixes, round 2: the notice log line on the allowance's last image
+  (prepared, not deployed).** The review of round 1 confirmed one nit, reported twice (MONEY-1-1, REGRESSION-1-1),
+  fixed here. No legal page changed: drafts 16 to 19 stay word for word as approved. Nothing is deployed, pushed or
+  migrated; the brake (option B), the Bulk preview wording and the print-size line are still not part of this round.
+  - **The `quota_notice_claim_failed` log line** (`src/lib/quota.ts` `claimNotice`) said for both thresholds "if it
+    was not, the next charge past it tries again". No allowance take goes past the allowance, so a take that reaches
+    it is the allowance's last one, and top-ups never claim a notice: a failed 100% claim, or a 90% claim that fails
+    on the last image, is never tried again. The line now says so in that case ("this charge used the allowance's
+    last image, so no later charge tries again: if it was not claimed, it is not sent for this allowance"), and
+    otherwise "if it was not, the next charge from the allowance past it tries again". `claimNotices` decides which
+    from the take's `used` and allowance. Only the log text changes: charging, claiming and sending are as before.
+  - **Tests** (`tests/quota-notice-claim.test.ts`): each failed-claim case pins its ending; a new case charges a Free
+    account's last image with a failed 100% claim and a top-up, and shows the three top-up charges after it claim
+    nothing (`notified_100` stays 0); another has a block reach 100% with only the 90% claim failing (the 100%
+    notice is claimed, the 90% one is not, and the next render is `quota_exceeded`).
 
 - **2026-12-01: Deploy 3 legal round review fixes, round 1: the notice step's lost-answer case stated, no 90% notice
   at 100%, the PDF path's 100% claim pinned, the runbooks on draft 15 and the date pins (prepared, not deployed).**
