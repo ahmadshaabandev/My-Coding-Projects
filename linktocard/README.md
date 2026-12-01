@@ -37,9 +37,11 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30, held un
   and 17 files (the AI scripts and stylesheets, the dashboard's AI tab and ten example images), the three AI tiles of
   the home page, `/docs/ai-images` in the docs navigation, "Generate a cover" on the six link preview checkers, the AI
   rule of "What counts as an image?", ten `/v1/ai/...` paths in `openapi.yaml`, and the AI text of the terms (section
-  4b) and the privacy policy with drafts 8 and 9, and in the privacy policy drafts 12 to 15 too (changelog), dated
-  `updated.ai` 2026-11-30, so both still show 30 November 2026 (provisional: step 2 (a) of GO-LIVE.md section 12 sets
-  the deploy day, UTC). Drafts 16 and 17 (optional, of the third review) and drafts 18 and 19 (optional, of the fourth) wait for Ahmad and are not applied. The approved numbers are the defaults of `AI` in `src/config.ts`, which
+  4b) and the privacy policy with drafts 8 and 9, and in the privacy policy drafts 12 to 15 too (changelog; draft 15
+  since 2026-12-01 in draft 16's wording), and
+  drafts 16, 17, 17b, 18 and 19, approved by Ahmad on 2026-12-01 as worded in the recheck of that day (the privacy
+  policy 16 and 18, the terms 17, 17b and 19; changelog), dated `updated.ai` 2026-12-01, so with deploy 3 both show
+  1 December 2026 (provisional: step 2 (a) of GO-LIVE.md section 12 sets the deploy day, UTC). The approved numbers are the defaults of `AI` in `src/config.ts`, which
   production does not override: `AI.creditsPerImage` 1, `AI.freePlanAllowance` `false`, `AI.freePreviewsPerIpPerDay` 3,
   `AI.dailyNeuronBudget` 200,000 estimated neurons a day (about $2.20 at $0.011 per 1,000; 503 `ai_busy` until 00:00
   UTC once reached), `AI.freeDailyNeuronBudget` 20,000 and `AI.maxImagesPerAccountPerDay` 100. Staging keeps its lower
@@ -605,11 +607,11 @@ itself. A date that is not a real day, an unknown feature, or the key on a page 
 `layout: legal` stops the build. Today `terms.md` has `updated: 2026-11-30` and `privacy.md` `updated: 2026-11-27`
 with `updated.charts` and `updated.linkcards` 2026-11-30 (deploy 1); both have `updated.pdf`,
 `updated.batch`, `updated.toolkit` and `updated.email` 2026-11-30 for the text deploy 2 publishes,
-`updated.ai: 2026-11-30` for their AI text (2026-11-28 before drafts 8 and 9; provisional, the deploy day of deploy 3
-if later: GO-LIVE.md section 12) and `updated.whop` (terms 29, privacy 30 November; the
-refund policy has `updated.whop: 2026-11-29`). `legalUpdated` stays 2026-11-25. So production shows the
-terms and the privacy policy 30 November 2026 and the refund policy 29 November 2026, with and without
-deploy 2.
+`updated.ai: 2026-12-01` for their AI text (2026-11-28 before drafts 8 and 9, 2026-11-30 before drafts 16 to 19;
+provisional, the deploy day of deploy 3 if later: GO-LIVE.md section 12) and `updated.whop` (terms 29, privacy 30
+November; the refund policy has `updated.whop: 2026-11-29`). `legalUpdated` stays 2026-11-25. So production shows the
+terms and the privacy policy 30 November 2026 and the refund policy 29 November 2026, with and without deploy 2; with
+deploy 3's AI text the terms and the privacy policy show 1 December 2026.
 
 `SITE_PDF` switches the PDF pages and blocks of the site (`feature: pdf` front matter,
 `<!-- feature:pdf -->` blocks): `on` builds them, `off` or unset leaves them out. Any other value
@@ -1134,7 +1136,14 @@ storage.
   on the deployment (`src/billing/offers.ts`).
 - Dashboard previews and the share card builder's playground (`/tools/share-card-builder`, on the home page before 2026-11-30) are not counted.
 - Emails go out once at 90% and once at 100% of the allowance in each period (once more after
-  an upgrade inside the period, for the new allowance).
+  an upgrade inside the period, for the new allowance). The notice is claimed after the image is
+  charged; if that claim fails on a database error, the error is logged (`quota_notice_claim_failed`)
+  and the request still answers with its image. If the claim failed before it was written, the next
+  image taken from the allowance past the threshold sends the notice (never twice); if it was written
+  and only its answer was lost, that notice is not sent. A claim that fails on the allowance's last
+  image has no such next image, so that period's notice is then not sent (always so for the 100%
+  notice; the log line says which case it is); when both notices are due and the 100% claim fails,
+  neither is sent (`src/lib/quota.ts` `claimNotice`, `claimNotices`).
 - Build v3 (where switched on): each document of a batch counts like a PDF of its pages; a
   toolkit result one image per started block of `PDF_TOOLKIT.pagesPerUnit` pages (split: per
   file; `fields`: nothing), every request; a card from a link one image like any card; an email
@@ -1317,6 +1326,18 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-01: Homepage hub review fixes, round 2, and the deploy 3 legal round merged into this branch (staging
+  only, not deployed).**
+  - Homepage round 2 (`3bdf5f8`, nits BEHAVIOUR-1-1 and SEO-1-1): the forwarding of `/#playground`, `/#meta-tag`,
+    `/#how-it-works` and `/#templates` keeps the query string as well as the hash (`/?ref=x#playground` becomes
+    `/tools/share-card-builder?ref=x#playground`), and every `url` in the home page's ItemList is the page's canonical
+    address without a fragment (the Share card builder item is `https://linktocard.com/tools/share-card-builder`); the
+    tiles' links are unchanged. The final review of `3bdf5f8` confirmed no serious finding.
+  - The deploy 3 legal round (branch `d3-legal-round`, `1c252ac` to `46e1f9b`, entries below) is merged without a
+    rebase: drafts 16, 17, 17b, 18 and 19 approved on 2026-12-01, the provisional legal date 2026-12-01, the usage
+    notice fix and its review fixes.
+  - Still waiting for the owner, so not applied: the privacy policy's line on playground previews (it still says "on
+    the home page"), the corrected wording of draft 17b, and a new social image for the home page.
 - **2026-12-01: Homepage hub review fixes, round 1 (staging only, not deployed).** The review of `5ba6d65` raised two
   serious findings and six nits. No price, quota, limit, legal page, billing code or dependency changed.
   - **BEHAVIOUR-0-1 (the featured slot blocked production for most tools).** Only a deploy build (the feature set of
@@ -1390,6 +1411,117 @@ it if it is wrong.
     `/tools/share-card-builder`.
   Where AI was used: written and checked with AI tools (Claude Code). Ahmad decided the change and reviews it on
   staging before anything goes to production.
+- **2026-12-01: Deploy 3 legal round review fixes, round 2: the notice log line on the allowance's last image
+  (prepared, not deployed).** The review of round 1 confirmed one nit, reported twice (MONEY-1-1, REGRESSION-1-1),
+  fixed here. No legal page changed: drafts 16 to 19 stay word for word as approved. Nothing is deployed, pushed or
+  migrated; the brake (option B), the Bulk preview wording and the print-size line are still not part of this round.
+  - **The `quota_notice_claim_failed` log line** (`src/lib/quota.ts` `claimNotice`) said for both thresholds "if it
+    was not, the next charge past it tries again". No allowance take goes past the allowance, so a take that reaches
+    it is the allowance's last one, and top-ups never claim a notice: a failed 100% claim, or a 90% claim that fails
+    on the last image, is never tried again. The line now says so in that case ("this charge used the allowance's
+    last image, so no later charge tries again: if it was not claimed, it is not sent for this allowance"), and
+    otherwise "if it was not, the next charge from the allowance past it tries again". `claimNotices` decides which
+    from the take's `used` and allowance. Only the log text changes: charging, claiming and sending are as before.
+  - **Tests** (`tests/quota-notice-claim.test.ts`): each failed-claim case pins its ending; a new case charges a Free
+    account's last image with a failed 100% claim and a top-up, and shows the three top-up charges after it claim
+    nothing (`notified_100` stays 0); another has a block reach 100% with only the 90% claim failing (the 100%
+    notice is claimed, the 90% one is not, and the next render is `quota_exceeded`).
+
+- **2026-12-01: Deploy 3 legal round review fixes, round 1: the notice step's lost-answer case stated, no 90% notice
+  at 100%, the PDF path's 100% claim pinned, the runbooks on draft 15 and the date pins (prepared, not deployed).**
+  The review of the legal round confirmed two findings about one gap (MONEY-0-1, REGRESSION-0-1) and four nits, all
+  fixed here. No legal page changed: drafts 16 to 19 stay word for word as approved. Nothing is deployed, pushed or
+  migrated; the brake (option B), the Bulk preview wording and the print-size line are still not part of this round.
+  - **A notice claim that was written and whose answer was lost** (MONEY-0-1, REGRESSION-0-1). The status bullet, the
+    entry below, the `claimNotice` comment, the log line and the header of `tests/quota-notice-claim.test.ts` said,
+    without condition, that a failed claim leaves `notified_*` below the allowance so the next charge sends the
+    notice. That holds only when the claim failed before it was written. When the claim's UPDATE committed and only
+    its answer was lost, `notified_*` already holds the allowance and that period's notice is not sent. Each now says
+    so, and the log line says "may not have been claimed; if it was not, the next charge past it tries again". No
+    money changes: the image is counted once and no notice is sent twice.
+  - **No 90% notice at 100%** (MONEY-0-2). When both notices were due on one take (a PDF or toolkit block that
+    crosses both, or an earlier failed 90% claim) and only the 100% claim failed, the charge reported `crossed90`
+    alone, and the callers sent the 90% email ("You are close to your image allowance") with the allowance used up.
+    The new `claimNotices` (`src/lib/quota.ts`, used by `chargeRender` and `chargeClaimedPdf`) reports neither notice
+    then. With both claims succeeding, both are reported and the callers send the 100% notice, as before.
+  - **The PDF path's 100% claim** (MONEY-0-3) is now pinned: a block that reaches 100% with both claims failing is
+    charged once, logs twice and writes no flag.
+  - **Runbooks** (LEGAL-0-1, REGRESSION-0-3). GO-LIVE.md section 12 (its opening and step 1 (d)), the GO-LIVE-AI.md
+    "Legal drafts" row and the deploy 3 summary at the top of this README said draft 15 is in the privacy policy word
+    for word; draft 16 replaced its sentence on 2026-12-01, and each now says so. "The legal date" now says what the
+    date pins of `tests/node/whop-site.test.ts` (the terms and the privacy policy, on staging, in production and in
+    production's Paddle build) and `tests/node/charts-site.test.ts` (the privacy policy, on staging and in
+    production) cover.
+  - **Tests:** `tests/quota-notice-claim.test.ts` gains 5 cases (11 in all): the lost answer of the 90% claim (logged
+    with "may not have been claimed", `notified_90` holds the allowance, no notice later); `chargeRender` and
+    `chargePdf` with only the 100% claim failing when both are due (neither reported; both reported when both
+    succeed); `chargePdf` with both claims failing on the block that reaches 100%; `GET /v1/og` with the 100% claim
+    failing at 99 of 100 (200, the image, counted once, no email). `tests/ai-helpers.ts` gains `lostRunAnswerDb` (a
+    statement's `run()` commits, then rejects). `tests/node/deploy3-golive.test.ts`: one pin updated (section 12's
+    opening) and 2 new cases (LEGAL-0-1, REGRESSION-0-3). Scratch mutations, each restored byte for byte (sha256):
+    the old log text fails the lost-answer case; `claimNotices` returning `crossed90` alone fails the 3 both-due
+    cases; the PDF path's 100% claim put back to `claimFlag` fails the 2 PDF 100% cases; the three runbooks as they
+    were fail the 3 runbook cases.
+  - **Checked locally:** typecheck; `npm test`: Workers 3059 passed, 1 skipped (109 files), Node 1013 passed (45
+    files); smoke: 114 checks; `check:golive` fails on the deploy 3 hold alone without the `DEPLOY3_*` variables (both
+    lines) and with `DEPLOY3_MIGRATION` only (the owner confirmation line), and passes with both; the guard refuses
+    without them.
+
+- **2026-12-01: Deploy 3 legal round: drafts 16 to 19 approved on 2026-12-01 applied, provisional legal date
+  2026-12-01, a failed usage notice step no longer fails a paid request (prepared, not deployed).**
+  Ahmad's decision of 2026-12-01: "Drafts 16, 17, 17b, 18 and 19: all approved as worded in your re-checked version.
+  Apply them in deploy 3 with their test pins, and set the AI pages' legal date to the deploy-3 day. Also do the code
+  fix so a failed 90%/100% notice step logs and carries on instead of failing an already-paid request." Nothing is
+  deployed, pushed or migrated; the brake (option B), the Bulk preview wording and the print-size line are not part
+  of this round.
+  - **Legal text, word for word as in the recheck of 2026-12-01 at `bd248a0`** (all inside `feature:ai` blocks, so
+    only builds with `ai` print them). `site/content/privacy.md`: draft 16 in the section 2 row "Refused QR links and
+    abuse reports" (the account ID is kept "if it came from a full-size QR code request, signed in or with an API
+    key", and "a refused free preview keeps no account ID"), draft 18 at the end of the section 5 bullet "Full-size AI
+    images" (an image whose charge could not be completed is not shown or served until it is paid for).
+    `site/content/terms.md`, the "AI images" paragraph: draft 19 after its first sentence (an image whose count could
+    not be completed when it was made), draft 17 after "Previews, and requests that are refused or fail, are not
+    counted." (a request whose answer does not reach you continues on our side) and draft 17b after it (a request
+    that answers with an error from our side after its image was counted). Nothing else in the legal pages changed.
+  - **The legal date.** `updated.ai: 2026-12-01` on both pages (was 2026-11-30), the day the drafts were approved:
+    provisional, as before; GO-LIVE.md section 12 step 2 (a) still sets the actual deploy day (UTC). GO-LIVE.md
+    section 12 records the approval in step 1 (d) and the new provisional date in "The legal date", step 2 (a) and
+    step 9. Production's and staging's terms and privacy policy now show 1 December 2026 (builds without `ai` keep
+    their dates).
+  - **The notice step** (`src/lib/quota.ts`). After a committed take, `chargeRender` and `chargeClaimedPdf` claim the
+    90% / 100% notice (`CLAIM_NOTIFIED_90_SQL`, `CLAIM_NOTIFIED_100_SQL`). A D1 error there used to throw, so a request
+    whose image was already counted, marked paid and served answered 500 (an image, a PDF, a toolkit result, an
+    email image, an AI cover, QR code, signed cover or batch cover). The new `claimNotice` logs it
+    (`quota_notice_claim_failed`, the threshold and the user id, no email address) and reads it as "not crossed", so
+    the charge returns `charged` and the request answers with its image. If the claim failed before it was written,
+    `notified_*` stays below the allowance, so the next take from the allowance past the threshold claims the notice
+    and sends it, once; if it was written and only its answer was lost, `notified_*` already holds the allowance and
+    that notice is not sent (the log line says "may not have been claimed"). A claim that fails on the allowance's
+    last image has no next take from that allowance (top-ups do not claim), so that period's notice is not sent. When
+    both notices are due on one take (a PDF or toolkit block that crosses both, or an earlier failed 90% claim) and
+    the 100% claim does not succeed, `claimNotices` reports neither, so no 90% email ("You are close to your image
+    allowance") goes out when the allowance is used up. The take itself is unchanged: a D1 error on the take batch
+    still throws, and a lost answer after its commit still answers with an error while the image is counted (the
+    case draft 17b describes). No caller relied on the claim's throw: each handled it as an unknown charge, which it
+    now is not.
+  - **Pins updated on purpose:** `tests/node/legal-pages.test.ts` (AI_TERMS, AI_PRIVACY, the draft 15 sentence in the
+    drafts 12 to 15 list now in draft 16's wording, the `updated.ai` lines, "Last updated" with the AI text), a new
+    case there that prints the five drafts once each in production and none in deploy 2's build,
+    `tests/node/ai-site.test.ts` (`updated.ai`), `tests/node/whop-site.test.ts` and `tests/node/charts-site.test.ts`
+    ("Last updated" of production and staging), `tests/node/production-site.test.ts` (draft 16's row, which names a
+    refused free preview, joins the pinned privacy sentences about free previews).
+  - **Tests:** `tests/quota-notice-claim.test.ts` (6 cases): `chargeRender` and `chargePdf` with a failing 90% claim
+    return `charged`, count once, log, and the next charge past 90% claims it once; both claims failing at 100%;
+    `GET /v1/og` and `POST /api/ai/covers` answer 200 with the image (stored, served, listed), counted once, no notice,
+    and the next image sends the 90% notice once; a failing take batch still throws, and a lost answer still counts.
+    With the claims put back to `claimFlag` (scratch mutation), the 5 new cases of the fix fail (the take case passes
+    both ways, as it should); `src/lib/quota.ts` was restored byte for byte (sha256).
+  - **Checked locally:** typecheck; `npm test`: Workers 3054 passed, 1 skipped (109 files), Node 1011 passed (45
+    files); smoke: 114 checks; `check:golive` fails on the deploy 3 hold alone without the `DEPLOY3_*` variables (both
+    lines) and with `DEPLOY3_MIGRATION` only (the owner confirmation line), and passes with both; the guard refuses
+    without them. The prod-d3 build prints the five drafts once each and "Last updated: 1 December 2026" on the terms
+    and the privacy policy; the production build without `ai` prints none of them and keeps 30 November 2026.
+
 - **2026-11-30: Deploy 3 review fixes, round 6 review, second pass: the "Left open" bullet on a try that stops on its
   message's last delivery says what ends its item (prepared, not deployed).**
   The review of `861a3fa` confirmed no finding and raised one nit (SWEEP-N1), fixed here. No behaviour changed: one
@@ -1869,7 +2001,8 @@ it if it is wrong.
   - **SITE-N3 (nit): Draft 16** (optional, not approved, not applied): privacy section 2 says a refused QR link keeps
     the account ID "if you were signed in"; an API key request keeps it too. **Draft 17** (optional, not approved, not
     applied): a sentence in the terms' AI paragraph that a request whose answer never arrived still counts if its
-    image is made. Both are in the drafts file for Ahmad.
+    image is made. Both are in the drafts file for Ahmad. (Approved on 2026-12-01 in their rechecked wording, with
+    17b, 18 and 19, and applied: changelog of 2026-12-01.)
   - **OPS4-ESCAPED-KEY (nit).** `"AI_ENABLED" = "true"` (a quoted key with an escape) under `[env.production.vars]` is
     read by wrangler as the switch on, but the line reader missed it, so the guard passed with `DEPLOY3_MIGRATION`
     alone. `unreadVarProblems` (`scripts/deploy3-guard.ts`) now refuses any line whose quoted key, key part or header
@@ -1933,7 +2066,8 @@ it if it is wrong.
     above: before step 4, Ahmad lists the accounts read only; exactly one row, his own, or stop.)
   - **The legal date** stays `updated.ai: 2026-11-30` for now; if deploy 3 goes out on a later day (UTC), that day
     replaces it on the terms and the privacy policy before the deploy (GO-LIVE.md section 12, "The legal date").
-    (Round 3 above: step 2 (a) sets it, before the suites run on that commit, and step 9 requires that day.)
+    (Round 3 above: step 2 (a) sets it, before the suites run on that commit, and step 9 requires that day. The
+    legal round of 2026-12-01 above: `updated.ai: 2026-12-01`, the day drafts 16 to 19 were approved.)
   - **OPS-4** (second review, nit; the fix lane never received it): the guard, `check:golive` and the budget test read
     only `"double-quoted"` values, so `AI_ENABLED = 'true'` (a TOML literal string, which wrangler reads as "true") got
     past the guard. `tomlSectionString` (`scripts/deploy3-guard.ts`) and `wranglerVars` (`scripts/build-site.ts`) now

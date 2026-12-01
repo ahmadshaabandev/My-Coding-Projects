@@ -43,9 +43,14 @@
 //     shows since 2026-11-28, with the owner's drafts 8 and 9 approved on 2026-11-30 ("Drafts 8 and 9 approved."): what is
 //     kept of AI batches and the charge record of signed cover URLs (privacy section 5, AI_PRIVACY), and that a background
 //     may look like pictures the model draws for others and may not be protected by copyright (terms section 4b,
-//     AI_TERMS). Production's text before deploy 3 (deploy 2's build) is pinned as before. `updated.ai` dates the AI text
-//     2026-11-30 on both pages, the provisional date (GO-LIVE.md section 12: the deploy day, UTC, if it is later), so
-//     production's dates do not move; legalUpdated stays 2026-11-25.
+//     AI_TERMS). Production's text before deploy 3 (deploy 2's build) is pinned as before. The owner's drafts 16 to 19,
+//     approved on 2026-12-01 as worded in the recheck of that day ("Drafts 16, 17, 17b, 18 and 19: all approved as
+//     worded in your re-checked version"), are part of the AI text too: draft 16 (the account ID of a refused QR link)
+//     and draft 18 (an image whose charge could not be completed) in AI_PRIVACY, drafts 19, 17 and 17b (an image whose
+//     count could not be completed, a request whose answer does not reach you, an error after the count) in AI_TERMS.
+//     `updated.ai` dates the AI text 2026-12-01 on both pages, the day of that approval: the provisional date (GO-LIVE.md
+//     section 12: the deploy day, UTC, if it is later), so production's terms and privacy policy show 1 December 2026
+//     from deploy 3 on; legalUpdated stays 2026-11-25.
 // The 89270a7 texts are pinned by their git blob ids, so the test needs no git history; where
 // history is there, it also compares the text itself, for a readable diff.
 import { spawnSync } from 'node:child_process';
@@ -291,7 +296,7 @@ const DRAFT_9 = 'A background drawn by the model may look like pictures it draws
 const AI_TERMS: ReadonlyArray<readonly string[]> = [
   ['', 'It also offers AI image tools: covers, newsletter headers and QR codes on a background picture drawn by an AI model (section 4b). The model draws only the background. Your text, your logo and the QR code are drawn by the service\'s own renderer.'],
   ['', '## 4b. AI images', '', 'The outputs of the AI image tools are made by Black Forest Labs\' FLUX.2 [klein] model, run by Cloudflare Workers AI.', '', 'You may not use the AI image tools to make, or to try to make:', '', '- nudity or sexual content;', '- the face of a real person, a face swap, an avatar or any other likeness of a person;', '- the logo or mark of a brand that you do not own or may not use;', '- documents, identity documents or anything that resembles a verification document, such as a passport, an ID card, a driving licence, a certificate, a ticket, a badge, or a bank or utility statement;', '- anything that impersonates a person, a brand or an organisation;', '- QR codes that mislead people about where they lead, or that lead to phishing, malware or any other page made to deceive or harm the people who scan them.', '', 'When you upload a logo or a reference image, you promise that it is yours or that you have the right to use it in this way, and that it shows no person, no face, no document and no logo of a brand you do not own.', '', 'Each background picture is checked automatically before it is used, and each QR code is read back by a decoder before you get it. These checks can miss things, so look at an image before you use it. A QR code that passed our check is not guaranteed to scan on every device, camera, printer or screen: test it before you print it.', '', 'A background drawn by the model may look like pictures it draws for other people, and we do not promise that it can be protected by copyright.', '', 'We may refuse to make an image, remove an image or a QR code made with the service, and suspend or close an account that breaks these rules. Section 4 applies to how we act: where the matter is urgent, such as a QR code that leads to phishing or malware, we may act at once and tell you afterwards. Anyone can report an AI image or a QR code made with the service, from the tool page or at <[[site.supportEmail]]>, and we look into every report.'],
-  ['**AI images:** each full-size AI image counts as [[ai.creditsPerImageImages]] when it is made: a cover, a newsletter header, a QR code, each finished cover of a batch and the first view of a signed cover URL. [[ai.paidByText]] Previews, and requests that are refused or fail, are not counted. AI images made on the Free plan carry its small mark.', ''],
+  ['**AI images:** each full-size AI image counts as [[ai.creditsPerImageImages]] when it is made: a cover, a newsletter header, a QR code, each finished cover of a batch and the first view of a signed cover URL. If an error on our side, or our server stopping, keeps an image from being counted when it is made, it is not counted, shown in your dashboard or served at that time. A cover of a signed cover URL or of a batch is then counted once, and shown from then on, if a later view of that URL or a later try of the batch charges it; if the account has no credit left for it then, the cover is deleted instead. Any other such image is never counted or shown. [[ai.paidByText]] Previews, and requests that are refused or fail, are not counted. A request whose answer does not reach you, because the connection closed or your software stopped waiting, continues on our side: it counts if it finishes, and its image is then in the AI images tab of your dashboard. If it stops before it finishes, it is not counted. So does a request that answers with an error from our side after its image was counted; that image is in the AI images tab too. AI images made on the Free plan carry its small mark.', ''],
 ];
 const AI_TERMS_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }> = [
   {
@@ -300,10 +305,10 @@ const AI_TERMS_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly s
   },
 ];
 const AI_PRIVACY: ReadonlyArray<readonly string[]> = [
-  ['| **AI images**: your choices (style, colours, motif, layout, size), the text set on an image (title, description, site name), the link of a QR code, the logos and reference images you upload, your brand presets, the items of a batch (from a feed, a CSV file or a list), and the previews, backgrounds and images made from them | You enter them on the AI tool pages, in the dashboard or through the API. A feed is read by our server from the address you give. |', '| **Free AI previews and reports**: a count of free previews per IP address (IPv6: per /64 network) and per page or QR link, and a count of abuse reports per IP address or network, for the current day (UTC) | Created when you make a free preview or send a report on an AI tool page. |', '| **Refused QR links and abuse reports**: a QR link the service refused and why, with your account ID if you were signed in (removed when your account is deleted), and what a report says, with the email address if you give one | Created when a link is refused, or when you send a report from an AI tool page or by email. |'],
+  ['| **AI images**: your choices (style, colours, motif, layout, size), the text set on an image (title, description, site name), the link of a QR code, the logos and reference images you upload, your brand presets, the items of a batch (from a feed, a CSV file or a list), and the previews, backgrounds and images made from them | You enter them on the AI tool pages, in the dashboard or through the API. A feed is read by our server from the address you give. |', '| **Free AI previews and reports**: a count of free previews per IP address (IPv6: per /64 network) and per page or QR link, and a count of abuse reports per IP address or network, for the current day (UTC) | Created when you make a free preview or send a report on an AI tool page. |', '| **Refused QR links and abuse reports**: a QR link the service refused and why, with your account ID if it came from a full-size QR code request, signed in or with an API key (removed when your account is deleted; a refused free preview keeps no account ID), and what a report says, with the email address if you give one | Created when a link is refused, or when you send a report from an AI tool page or by email. |'],
   ['- **To keep AI images safe:** checking each picture and each QR link before you get it, and looking into refused links and reports.'],
   ['To make an AI image, the service sends Cloudflare Workers AI the image prompt that our server writes from your choices (our own words and the colours you picked) and, if you use them, your reference images. It never sends the text you set on the image, the page you make it for or the link of a QR code. The picture that comes back, and each logo and reference image you upload, also go to a second model on Cloudflare Workers AI that checks them for text, faces, people, logos, documents and nudity. Cloudflare is already our host, so no further company receives them. In its Workers AI model catalogue, on the page of the FLUX.2 [klein] 4B model that draws the pictures, Cloudflare lists that model as zero data retention.', '', 'The uploads, previews, backgrounds and finished AI images are stored in Cloudflare R2, our object storage, for the times in section 5.', '', 'To check the link of a QR code, our server asks Cloudflare\'s security DNS resolver about its domain name; only the domain name is sent, not the rest of the link.', ''],
-  ['- **AI previews,** and the full-size background behind each: [[ai.previewHours]] hours, then deleted.', '- **Full-size AI images** (covers, newsletter headers, QR codes and their SVG files): until you delete them or your account is deleted, because an image named in a page\'s meta tags must not disappear.', '- **Logos and reference images:** [[ai.uploadHours]] hours, for the images you make with them, unless you save them in a brand preset; then until you delete the preset or your account. **Brand presets:** until you delete them or your account.', '- **Backgrounds drawn for your account** and not used in a full-size image: [[ai.backgroundHours]] hours.', '- **AI batches:** a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.', '- **Signed cover URLs:** for each one we count, a record that it was counted (your account id and a one-way hash, no text from the cover), kept for [[ai.signedCoverChargeDays]] days from that count so it is not counted again, and deleted with your account.', '- **Counts of free AI previews and of abuse reports** per IP address or network: until the end of the next day (UTC); the daily clean-up then deletes them.', '- **Refused QR links and abuse reports:** [[ai.abuseRetentionDays]] days.', '- **Abuse reports in our support mailbox:** deleted once the matter is handled, and at the latest [[ai.abuseRetentionDays]] days after the report.'],
+  ['- **AI previews,** and the full-size background behind each: [[ai.previewHours]] hours, then deleted.', '- **Full-size AI images** (covers, newsletter headers, QR codes and their SVG files): until you delete them or your account is deleted, because an image named in a page\'s meta tags must not disappear. An image whose charge could not be completed, because of an error on our side, is not shown in your dashboard or served until it is paid for, and nothing is charged for it until then. If it was made for a signed cover URL or a batch, a later view of that URL or a later try of that batch item may still charge it; if your account cannot pay for it then, it is deleted. Otherwise it is kept until your account is deleted.', '- **Logos and reference images:** [[ai.uploadHours]] hours, for the images you make with them, unless you save them in a brand preset; then until you delete the preset or your account. **Brand presets:** until you delete them or your account.', '- **Backgrounds drawn for your account** and not used in a full-size image: [[ai.backgroundHours]] hours.', '- **AI batches:** a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.', '- **Signed cover URLs:** for each one we count, a record that it was counted (your account id and a one-way hash, no text from the cover), kept for [[ai.signedCoverChargeDays]] days from that count so it is not counted again, and deleted with your account.', '- **Counts of free AI previews and of abuse reports** per IP address or network: until the end of the next day (UTC); the daily clean-up then deletes them.', '- **Refused QR links and abuse reports:** [[ai.abuseRetentionDays]] days.', '- **Abuse reports in our support mailbox:** deleted once the matter is handled, and at the latest [[ai.abuseRetentionDays]] days after the report.'],
   ['The AI image pages set no cookie either. Before each free preview they show the Turnstile check described below; while that check is not set up on the website, they make no free previews.', ''],
 ];
 /** Draft 13 (approved 2026-11-30): the AI sentence inside the Resend row of section 4, put back to deploy 2's row. */
@@ -369,11 +374,11 @@ describe('the Terms of Service', () => {
     // print), by the one line the owner published on 2026-11-27, right after the fraud rule, and by
     // the Free and Top-up lines of section 6, rewritten on 2026-11-28 for the top-up without a subscription.
     // `updated.ai` dates the AI text (section 4b and the AI lines), which deploy 1's and deploy 2's builds leave out
-    // (production prints it with deploy 3, whose drafts 8 and 9 moved the date to 2026-11-30), and `updated.whop` the
+    // (production prints it with deploy 3, whose drafts 16 to 19 moved the date to 2026-12-01), and `updated.whop` the
     // Whop wording of sections 6, 7, 8 and 10, which production prints since go-live. `updated.pdf`, `updated.batch`,
     // `updated.toolkit` and `updated.email` date deploy 2's text (next test).
     const source = deploy1PaddleSource('terms');
-    expect(featureDates(source)).toEqual(['updated.pdf: 2026-11-30', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-11-30', 'updated.whop: 2026-11-29']);
+    expect(featureDates(source)).toEqual(['updated.pdf: 2026-11-30', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-01', 'updated.whop: 2026-11-29']);
     expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-11-30$[\s\S]*?^---$/m);
     // Deploy 1 (2026-11-30) publishes the two cards-from-links blocks and the two chart blocks; deploy 1's build has no
     // other feature text here.
@@ -531,33 +536,37 @@ describe('Cloudflare Web Analytics (owner decision of 2026-11-27)', () => {
 });
 
 describe('"Last updated"', () => {
-  it('is 30 November 2026 on the terms and the privacy policy and 29 November 2026 on the refund policy in production and on staging; a build without "whop" keeps 30 (terms), 27 (30 with the chart maker or cards from links) and 25 November', () => {
+  it('is 1 December 2026 on the terms and the privacy policy (the AI text) and 29 November 2026 on the refund policy in production and on staging; a build without "whop" keeps 30 (terms; 1 December with the AI text), 27 (30 with the chart maker or cards from links, 1 December with the AI text) and 25 November', () => {
     // The Whop wording (feature "whop", in production since go-live, GO-LIVE-WHOP.md step 4) is dated with `updated.whop`:
     // 29 November 2026 on the terms and the refund policy, 30 November 2026 on the privacy policy, whose Whop text gained
     // the sentence about the Whop alert then. legalUpdated is unchanged (2026-11-25), so a build without "whop" (the
     // default build, production's Paddle build of a switch back) shows each page's own date, as production did before.
     // Deploy 1's approved text (2026-11-30) dates the terms in every build (`updated`: four fixed sizes) and the
-    // privacy policy where it prints cards from links or charts (`updated.linkcards`, `updated.charts`).
+    // privacy policy where it prints cards from links or charts (`updated.linkcards`, `updated.charts`). Deploy 3's AI
+    // text is dated `updated.ai` 2026-12-01 (drafts 16 to 19, approved that day; provisional, GO-LIVE.md section 12), so
+    // a build that prints it (production and staging since deploy 3) dates the terms and the privacy policy 1 December.
     const whopDates: Record<string, string> = { 'terms.html': '30 November 2026', 'privacy.html': '30 November 2026', 'refund.html': '29 November 2026' };
+    const aiDates: Record<string, string> = { ...whopDates, 'terms.html': '1 December 2026', 'privacy.html': '1 December 2026' };
     for (const site of [production, staging]) {
       expect(site.features.whop).toBe(true);
-      for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), page).toEqual([whopDates[page]]);
+      expect(site.features.ai).toBe(true);
+      for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), page).toEqual([aiDates[page]]);
     }
     // The chart and cards-from-links text of the privacy policy (features "charts" and "linkcards", in production
     // since deploy 1) is dated 30 November 2026 (`updated.charts`, `updated.linkcards`): production's Paddle build
     // shows that date, and a build without either (the default build) 27 November. The AI text (`updated.ai`) is dated
-    // 30 November 2026 since drafts 8 and 9 (deploy 3), so production's dates do not move with it.
-    const privacyWithoutWhop: Array<[RenderedSite, string]> = [
-      [renderSite({ env: paddleProductionEnv(), now: NOW }), '30 November 2026'],
-      [renderSite({ env: deploy2PaddleEnv(), now: NOW }), '30 November 2026'],
-      [renderSite({ env: { SITE_FEATURES: 'ai' }, now: NOW }), '30 November 2026'],
-      [renderSite({ env: deploy1PaddleEnv(), now: NOW }), '30 November 2026'],
-      [renderSite({ env: { SITE_FEATURES: 'pdf,batch,toolkit,email' }, now: NOW }), '30 November 2026'],
-      [renderSite({ env: {}, now: NOW }), '27 November 2026'],
+    // 1 December 2026 since drafts 16 to 19 (deploy 3), so a build with it shows 1 December on both pages.
+    const privacyWithoutWhop: Array<[RenderedSite, string, string]> = [
+      [renderSite({ env: paddleProductionEnv(), now: NOW }), '1 December 2026', '1 December 2026'],
+      [renderSite({ env: deploy2PaddleEnv(), now: NOW }), '30 November 2026', '30 November 2026'],
+      [renderSite({ env: { SITE_FEATURES: 'ai' }, now: NOW }), '1 December 2026', '1 December 2026'],
+      [renderSite({ env: deploy1PaddleEnv(), now: NOW }), '30 November 2026', '30 November 2026'],
+      [renderSite({ env: { SITE_FEATURES: 'pdf,batch,toolkit,email' }, now: NOW }), '30 November 2026', '30 November 2026'],
+      [renderSite({ env: {}, now: NOW }), '30 November 2026', '27 November 2026'],
     ];
-    for (const [site, privacyDate] of privacyWithoutWhop) {
+    for (const [site, termsDate, privacyDate] of privacyWithoutWhop) {
       expect(site.features.whop).toBe(false);
-      expect(lastUpdated(html(site, 'terms.html'))).toEqual(['30 November 2026']);
+      expect(lastUpdated(html(site, 'terms.html'))).toEqual([termsDate]);
       expect(lastUpdated(html(site, 'privacy.html'))).toEqual([privacyDate]);
       expect(lastUpdated(html(site, 'refund.html'))).toEqual(['25 November 2026']);
     }
@@ -579,10 +588,10 @@ describe('"Last updated"', () => {
     // Whop wording of all three (feature "whop"), in production since go-live. Cards from links (privacy only) since deploy 1.
     // Deploy 2 (2026-11-30) dates the text of its four features on both pages (`updated.pdf`, `updated.batch`,
     // `updated.toolkit`, `updated.email`), the day it goes live in production for the first time. Deploy 3 dates the AI
-    // text (`updated.ai`) 2026-11-30, the day drafts 8 and 9 were approved: a provisional date. If deploy 3 goes out on a
+    // text (`updated.ai`) 2026-12-01, the day drafts 16 to 19 were approved: a provisional date. If deploy 3 goes out on a
     // later day (UTC), GO-LIVE.md section 12 sets `updated.ai` to that day on both pages and these pins move with it.
     const featureDatesOf: Record<string, string[]> = {
-      terms: ['updated.pdf: 2026-11-30', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-11-30', 'updated.whop: 2026-11-29'],
+      terms: ['updated.pdf: 2026-11-30', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-01', 'updated.whop: 2026-11-29'],
       privacy: [
         'updated.charts: 2026-11-30',
         'updated.linkcards: 2026-11-30',
@@ -590,7 +599,7 @@ describe('"Last updated"', () => {
         'updated.batch: 2026-11-30',
         'updated.toolkit: 2026-11-30',
         'updated.email: 2026-11-30',
-        'updated.ai: 2026-11-30',
+        'updated.ai: 2026-12-01',
         'updated.whop: 2026-11-30',
       ],
       refund: ['updated.whop: 2026-11-29'],
@@ -602,12 +611,15 @@ describe('"Last updated"', () => {
     for (const page of ['terms', 'privacy', 'refund']) expect(featureDates(read(`site/content/${page}.md`)), page).toEqual(featureDatesOf[page]);
   });
 
-  it('of the terms is 30 November 2026 in every build without "whop": the four card sizes (and the two top-up lines) are in all of them', () => {
+  it('of the terms is 30 November 2026 in every build without "whop" and without "ai": the four card sizes (and the two top-up lines) are in all of them; with "ai", 1 December 2026', () => {
     const terms = (env: Record<string, string>): string[] => lastUpdated(html(renderSite({ env, now: NOW }), 'terms.html'));
-    const envs: Record<string, string>[] = [{}, { SITE_PDF: 'on' }, { SITE_FEATURES: 'linkcards', SITE_PDF: 'off' }, { SITE_FEATURES: 'pdf,batch,toolkit,email' }, paddleProductionEnv()];
+    const envs: Record<string, string>[] = [{}, { SITE_PDF: 'on' }, { SITE_FEATURES: 'linkcards', SITE_PDF: 'off' }, { SITE_FEATURES: 'pdf,batch,toolkit,email' }, deploy2PaddleEnv()];
     for (const env of envs) {
       expect(terms(env), JSON.stringify(env)).toEqual(['30 November 2026']);
     }
+    // Production's Paddle build prints deploy 3's AI text, dated `updated.ai` (2026-12-01, drafts 16 to 19).
+    expect(siteFeatures(paddleProductionEnv()).ai).toBe(true);
+    expect(terms(paddleProductionEnv())).toEqual(['1 December 2026']);
   });
 
   it('follows legalUpdated when a launch raises it past the pages\' own dates, in production and on staging', () => {
@@ -693,7 +705,7 @@ describe('"Last updated"', () => {
       'A report sent with the "Report this QR code" form on an AI tool page also passes through Resend to our support mailbox: the reported link or image address, what the report says, and your email address if you give one.',
       'Refused QR links and abuse reports: 90 days.',
       'Abuse reports in our support mailbox: deleted once the matter is handled, and at the latest 90 days after the report.',
-      'a QR link the service refused and why, with your account ID if you were signed in (removed when your account is deleted), and what a report says, with the email address if you give one',
+      'a QR link the service refused and why, with your account ID if it came from a full-size QR code request, signed in or with an API key (removed when your account is deleted; a refused free preview keeps no account ID), and what a report says, with the email address if you give one',
       'The AI image pages set no cookie either. Before each free preview they show the Turnstile check described below; while that check is not set up on the website, they make no free previews.',
     ];
     for (const words of approved) expect(visible.split(words), words).toHaveLength(2);
@@ -701,6 +713,32 @@ describe('"Last updated"', () => {
     // Deploy 2's build prints none of them.
     const deploy2 = text(mainOf(html(renderSite({ env: { ...DEPLOY_2_BUILD_ENV }, now: NOW }), 'privacy.html')));
     for (const words of approved) expect(deploy2, words).not.toContain(words);
+  });
+
+  it('prints drafts 16, 17, 17b, 18 and 19 (approved 2026-12-01 as worded in the recheck) once each in production, and deploy 2\'s build none of them', () => {
+    // Ahmad's words of 2026-12-01: "Drafts 16, 17, 17b, 18 and 19: all approved as worded in your re-checked version."
+    const privacy = text(mainOf(html(production, 'privacy.html')));
+    const terms = text(mainOf(html(production, 'terms.html')));
+    const approvedPrivacy = [
+      'with your account ID if it came from a full-size QR code request, signed in or with an API key (removed when your account is deleted; a refused free preview keeps no account ID)', // draft 16
+      'An image whose charge could not be completed, because of an error on our side, is not shown in your dashboard or served until it is paid for, and nothing is charged for it until then. If it was made for a signed cover URL or a batch, a later view of that URL or a later try of that batch item may still charge it; if your account cannot pay for it then, it is deleted. Otherwise it is kept until your account is deleted.', // draft 18
+    ];
+    const approvedTerms = [
+      'If an error on our side, or our server stopping, keeps an image from being counted when it is made, it is not counted, shown in your dashboard or served at that time. A cover of a signed cover URL or of a batch is then counted once, and shown from then on, if a later view of that URL or a later try of the batch charges it; if the account has no credit left for it then, the cover is deleted instead. Any other such image is never counted or shown.', // draft 19
+      'A request whose answer does not reach you, because the connection closed or your software stopped waiting, continues on our side: it counts if it finishes, and its image is then in the AI images tab of your dashboard. If it stops before it finishes, it is not counted.', // draft 17
+      'So does a request that answers with an error from our side after its image was counted; that image is in the AI images tab too.', // draft 17b
+    ];
+    for (const words of approvedPrivacy) expect(privacy.split(words), words).toHaveLength(2);
+    for (const words of approvedTerms) expect(terms.split(words), words).toHaveLength(2);
+    // The order in the terms' AI paragraph: 19 after its first sentence, 17 after "... are not counted.", 17b after 17.
+    const paragraph = read('site/content/terms.md').split('\n').find((line) => line.startsWith('**AI images:**')) ?? '';
+    expect(paragraph).toContain('the first view of a signed cover URL. ' + approvedTerms[0] + ' [[ai.paidByText]]');
+    expect(paragraph).toContain('Previews, and requests that are refused or fail, are not counted. ' + approvedTerms[1] + ' ' + approvedTerms[2] + ' AI images made on the Free plan');
+    // Draft 16 replaced draft 15's "if you were signed in".
+    expect(privacy).not.toContain('with your account ID if you were signed in');
+    const deploy2 = renderSite({ env: { ...DEPLOY_2_BUILD_ENV }, now: NOW });
+    const deploy2Text = text(mainOf(html(deploy2, 'privacy.html'))) + ' ' + text(mainOf(html(deploy2, 'terms.html')));
+    for (const words of [...approvedPrivacy, ...approvedTerms]) expect(deploy2Text, words).not.toContain(words);
   });
 
   it('of the privacy policy covers, since deploy 3, exactly the AI text added to production, with the approved draft 8', () => {

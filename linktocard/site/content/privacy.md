@@ -9,7 +9,7 @@ updated.pdf: 2026-11-30
 updated.batch: 2026-11-30
 updated.toolkit: 2026-11-30
 updated.email: 2026-11-30
-updated.ai: 2026-11-30
+updated.ai: 2026-12-01
 updated.whop: 2026-11-30
 ---
 
@@ -54,7 +54,7 @@ Contact for anything on this page: <[[site.supportEmail]]>
 <!-- feature:ai -->
 | **AI images**: your choices (style, colours, motif, layout, size), the text set on an image (title, description, site name), the link of a QR code, the logos and reference images you upload, your brand presets, the items of a batch (from a feed, a CSV file or a list), and the previews, backgrounds and images made from them | You enter them on the AI tool pages, in the dashboard or through the API. A feed is read by our server from the address you give. |
 | **Free AI previews and reports**: a count of free previews per IP address (IPv6: per /64 network) and per page or QR link, and a count of abuse reports per IP address or network, for the current day (UTC) | Created when you make a free preview or send a report on an AI tool page. |
-| **Refused QR links and abuse reports**: a QR link the service refused and why, with your account ID if you were signed in (removed when your account is deleted), and what a report says, with the email address if you give one | Created when a link is refused, or when you send a report from an AI tool page or by email. |
+| **Refused QR links and abuse reports**: a QR link the service refused and why, with your account ID if it came from a full-size QR code request, signed in or with an API key (removed when your account is deleted; a refused free preview keeps no account ID), and what a report says, with the email address if you give one | Created when a link is refused, or when you send a report from an AI tool page or by email. |
 <!-- /feature:ai -->
 | **Open Graph checker**: the page address you enter, the tags and measurements read from that page, and a count of checks per IP address (IPv6: per /64 network) for the current hour | You enter the address on the [Open Graph checker](/tools/og-checker), or send it to `GET /v1/inspect` with an API key, which counts checks per key for the day instead. |
 | **Website statistics**: which pages of this website are viewed, from which referring site, with which kind of browser and device, from which country, and how fast they load, counted by Cloudflare Web Analytics so we can see how the website is used and how fast it is. It is cookieless: it sets no cookie and stores nothing on your device, and Cloudflare says it does not fingerprint visitors. Cloudflare works out the country from the connection's IP address. We see only totals, not individual visitors. | Reported by Cloudflare's analytics script when a page of this website loads in your browser. |
@@ -186,7 +186,7 @@ We may also disclose data if the law requires it, or if it is needed to protect 
 <!-- /feature:email -->
 <!-- feature:ai -->
 - **AI previews,** and the full-size background behind each: [[ai.previewHours]] hours, then deleted.
-- **Full-size AI images** (covers, newsletter headers, QR codes and their SVG files): until you delete them or your account is deleted, because an image named in a page's meta tags must not disappear.
+- **Full-size AI images** (covers, newsletter headers, QR codes and their SVG files): until you delete them or your account is deleted, because an image named in a page's meta tags must not disappear. An image whose charge could not be completed, because of an error on our side, is not shown in your dashboard or served until it is paid for, and nothing is charged for it until then. If it was made for a signed cover URL or a batch, a later view of that URL or a later try of that batch item may still charge it; if your account cannot pay for it then, it is deleted. Otherwise it is kept until your account is deleted.
 - **Logos and reference images:** [[ai.uploadHours]] hours, for the images you make with them, unless you save them in a brand preset; then until you delete the preset or your account. **Brand presets:** until you delete them or your account.
 - **Backgrounds drawn for your account** and not used in a full-size image: [[ai.backgroundHours]] hours.
 - **AI batches:** a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.

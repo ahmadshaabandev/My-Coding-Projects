@@ -221,6 +221,25 @@ export function lostAnswerDb(db: D1Database, matches: Matcher): D1Database {
   );
 }
 
+/**
+ * A matching statement's run() commits, and then its answer is lost: it rejects as if D1 had failed. For statements
+ * run on their own (the 90% / 100% notice claims of src/lib/quota.ts); batch() is not affected.
+ */
+export function lostRunAnswerDb(db: D1Database, matches: Matcher): D1Database {
+  return proxyDb(
+    db,
+    matches,
+    (bound) =>
+      ({
+        run: async () => {
+          await bound.run();
+          return stopped();
+        },
+      }) as unknown as D1PreparedStatement,
+    (_statements, run) => run(),
+  );
+}
+
 /** A batch() holding a matching statement waits for release() before it runs; `reached` resolves when the first one gets there. */
 export function gatedDb(db: D1Database, matches: Matcher): { db: D1Database; reached: Promise<void>; release: () => void } {
   const marked = new WeakSet<object>();

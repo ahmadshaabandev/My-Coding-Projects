@@ -583,12 +583,13 @@ describe('the terms and the privacy policy', () => {
     for (const site of [beforeDeploy3, plain]) expect(text(mainOf(page(site, 'privacy.html'))), 'no AI text').not.toMatch(/Workers AI|Web Risk|AI image|AI preview/);
   });
 
-  it('date the AI text with updated.ai, 2026-11-30 for deploy 3, so production keeps its dates; the Web Risk text has no date until it is switched on', () => {
-    // Drafts 8 and 9 changed the AI text on 2026-11-30, the day of deploy 3's approval: the provisional date, to be
-    // raised to the deploy day (UTC) if deploy 3 goes out later (GO-LIVE.md section 12; tests/node/legal-pages.test.ts).
+  it('date the AI text with updated.ai, 2026-12-01 for deploy 3; the Web Risk text has no date until it is switched on', () => {
+    // Drafts 8 and 9 changed the AI text on 2026-11-30, the day of deploy 3's approval, and drafts 16 to 19 on
+    // 2026-12-01, the day the owner approved them: the provisional date, to be raised to the deploy day (UTC) if deploy 3
+    // goes out later (GO-LIVE.md section 12; tests/node/legal-pages.test.ts).
     for (const file of ['site/content/terms.md', 'site/content/privacy.md']) {
       const front = read(file).split(/^---$/m)[1] ?? '';
-      expect(front, file).toMatch(/^updated\.ai: 2026-11-30$/m);
+      expect(front, file).toMatch(/^updated\.ai: 2026-12-01$/m);
       expect(front, file).not.toMatch(/^updated\.webrisk:/m);
     }
     // Every AI sentence sits in an ai block (or a webrisk or ai-free-previews one): the build without them prints none of it.
@@ -1305,6 +1306,9 @@ describe('held credits, a client that goes away, a reused QR background and a si
       const counts = section(docs, 'what-counts');
       expect(counts, name).toContain(`A request whose client disconnects or times out before the answer is not one of these: it goes on working, and if its image is made, it is charged ${credits} and listed in the AI images tab of your dashboard. A request can take up to ${requestMax}; let your client wait that long rather than send it again.`);
       expect(counts, name).toContain('one that answers 504 because the model took too long');
+      // Terms draft 17b (approved 2026-12-01): a request that answers with an error after its image was counted (a lost
+      // answer to a committed take, src/lib/quota.ts chargeRender) counts, so "failed ... never charged" has this exception.
+      expect(counts, name).toContain('A request that answers with an error from our side after its image was counted is not one of these either: the image counts and is listed in the AI images tab of your dashboard.');
       const limits = section(docs, 'limits');
       expect(limits, name).toContain(`One request, until its answer Up to ${requestMax}`);
       expect(limits, name).not.toMatch(/Time to draw one background/);
