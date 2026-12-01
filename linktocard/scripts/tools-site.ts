@@ -198,7 +198,9 @@ export const scriptSafeJson = (value: unknown): string =>
 
 /**
  * The schema.org ItemList of the home page, as a JSON-LD data block: one ListItem per printed tile, in
- * the order of the grid, each tool once, with its absolute URL (site URL + the tile's href). A data block
+ * the order of the grid, each tool once, with the absolute URL of its page (site URL + the tile's href
+ * without its fragment or query, so the canonical address of the page: the share card builder's tile goes
+ * to /tools/share-card-builder#playground, its ListItem to /tools/share-card-builder). A data block
  * (type application/ld+json) is not executed, so the Content-Security-Policy's script-src does not apply.
  */
 export function toolItemListHtml(tools: readonly Tool[], siteUrl: string, siteName: string): string {
@@ -211,7 +213,7 @@ export function toolItemListHtml(tools: readonly Tool[], siteUrl: string, siteNa
       '@type': 'ListItem',
       position: index + 1,
       name: tool.name,
-      url: new URL(tool.href, `${origin}/`).href,
+      url: new URL(toolPagePath(tool.href), `${origin}/`).href,
     })),
   };
   const json = scriptSafeJson(data);

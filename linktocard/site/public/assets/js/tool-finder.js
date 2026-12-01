@@ -2,10 +2,11 @@
 // (scripts/tools-site.ts); this only hides and shows them, so without it every tile is visible.
 // searchWords spells a query like the tiles' data-search text; matches says whether a tile stays.
 // The "Featured" column repeats a tile of the grid, so it is hidden while a filter is active.
-// forwardTo: the share card builder's sections moved to their own page; old links to them go there.
+// forwardTo: the share card builder's sections moved to their own page; old links to them go there,
+// keeping the query string (a ?ref= or utm_ tag) as well as the hash.
 
 export const FORWARDED = ['#playground', '#meta-tag', '#how-it-works', '#templates'];
-export const forwardTo = (hash) => (FORWARDED.includes(hash) ? `/tools/share-card-builder${hash}` : null);
+export const forwardTo = (hash, search = '') => (FORWARDED.includes(hash) ? `/tools/share-card-builder${search}${hash}` : null);
 
 export const searchWords = (text) =>
   text
@@ -84,7 +85,7 @@ export function start(doc) {
 }
 
 function forward() {
-  const to = forwardTo(location.hash);
+  const to = forwardTo(location.hash, location.search);
   if (to) location.replace(to);
   return to !== null;
 }

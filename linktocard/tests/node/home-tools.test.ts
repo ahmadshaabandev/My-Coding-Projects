@@ -842,12 +842,28 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
         expect(list.name, name).toBe('Link To Card tools');
         const grid = tiles(html);
         expect(list.itemListElement, name).toEqual(
-          grid.map((tile, index) => ({ '@type': 'ListItem', position: index + 1, name: TOOLS.find((tool) => tool.id === tile.id)?.name, url: `${site.config.url}${tile.href}` })),
+          grid.map((tile, index) => ({ '@type': 'ListItem', position: index + 1, name: TOOLS.find((tool) => tool.id === tile.id)?.name, url: `${site.config.url}${toolPagePath(tile.href)}` })),
         );
         expect(new Set(list.itemListElement.map((item) => item.url)).size, name).toBe(grid.length);
-        for (const item of list.itemListElement) expect(new URL(item.url).origin, name).toBe(site.config.url);
+        for (const item of list.itemListElement) {
+          expect(new URL(item.url).origin, name).toBe(site.config.url);
+          // Each url is the canonical address of the page it names: no fragment, no query.
+          expect(item.url, name).not.toMatch(/[#?]/);
+          const path = new URL(item.url).pathname;
+          expect(page(site, `${path.slice(1)}.html`), `${name}: ${path}`).toContain(`<link rel="canonical" href="${item.url}">`);
+        }
       }
       expect(itemList(home(staging)).itemListElement).toHaveLength(TOOLS.length);
+    });
+
+    it('names the share card builder by its page address, while its tile still opens the playground', () => {
+      for (const [name, site] of VARIANTS) {
+        const html = home(site);
+        const item = itemList(html).itemListElement.find((entry) => entry.name === TOOLS.find((tool) => tool.id === 'card-builder')?.name);
+        expect(item?.url, name).toBe(`${site.config.url}/tools/share-card-builder`);
+        expect(tiles(html).find((tile) => tile.id === 'card-builder')?.href, name).toBe('/tools/share-card-builder#playground');
+      }
+      expect(itemList(home(beforeDeploy3)).itemListElement.find((entry) => entry.url.endsWith('/tools/share-card-builder'))?.url).toBe('https://linktocard.com/tools/share-card-builder');
     });
 
     it('escapes "<", ">" and "&", so no value can close the script element', () => {
@@ -863,13 +879,20 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
   });
 
   describe('the forwarding of the share card builder\'s old anchors', () => {
-    type Finder = { FORWARDED: string[]; forwardTo(hash: string): string | null };
+    type Finder = { FORWARDED: string[]; forwardTo(hash: string, search?: string): string | null };
     const url = pathToFileURL(join(ROOT, 'site/public/assets/js/tool-finder.js')).href;
 
-    it('sends /#playground, /#meta-tag, /#how-it-works and /#templates to /tools/share-card-builder with the same hash, and nothing else', async () => {
+    it('sends /#playground, /#meta-tag, /#how-it-works and /#templates to /tools/share-card-builder with the same hash and query, and nothing else', async () => {
       const { FORWARDED, forwardTo } = (await import(url)) as Finder;
       expect(FORWARDED).toEqual(['#playground', '#meta-tag', '#how-it-works', '#templates']);
       for (const hash of FORWARDED) expect(forwardTo(hash), hash).toBe(`/tools/share-card-builder${hash}`);
+      // The query string (a ?ref= or utm_ tag of an old link) is kept, in front of the hash.
+      for (const hash of FORWARDED) {
+        expect(forwardTo(hash, ''), hash).toBe(`/tools/share-card-builder${hash}`);
+        expect(forwardTo(hash, '?ref=newsletter'), hash).toBe(`/tools/share-card-builder?ref=newsletter${hash}`);
+        expect(forwardTo(hash, '?utm_source=x&utm_campaign=y'), hash).toBe(`/tools/share-card-builder?utm_source=x&utm_campaign=y${hash}`);
+      }
+      for (const hash of ['', '#pricing', '#Playground']) expect(forwardTo(hash, '?ref=newsletter'), hash).toBeNull();
       for (const hash of ['', '#', '#pricing', '#faq', '#counting', '#contact', '#tools', '#tool-grid', '#content', '#Playground', '#playground-x', '#templates/t_1', '#pricing#playground']) {
         expect(forwardTo(hash), hash).toBeNull();
       }
@@ -877,13 +900,13 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
       for (const [name, site] of VARIANTS) for (const hash of FORWARDED) expect(page(site, 'tools/share-card-builder.html'), `${name}: ${hash}`).toContain(` id="${hash.slice(1)}"`);
     });
 
-    it('replaces the location on load (and on a later hash change) for those anchors only, and leaves the grid alone then', async () => {
-      const run = async (hash: string): Promise<{ replaced: string[]; started: boolean; listeners: string[] }> => {
+    it('replaces the location on load (and on a later hash change) for those anchors only, keeping the query string, and leaves the grid alone then', async () => {
+      const run = async (hash: string, search = ''): Promise<{ replaced: string[]; started: boolean; listeners: string[] }> => {
         const replaced: string[] = [];
         let started = false;
         const listeners: string[] = [];
         let onHash: (() => void) | undefined;
-        const location = { hash, replace: (to: string) => replaced.push(to) };
+        const location = { hash, search, replace: (to: string) => replaced.push(to) };
         vi.stubGlobal('location', location);
         vi.stubGlobal('document', { getElementById: () => ((started = true), null), querySelectorAll: () => [] });
         vi.stubGlobal('addEventListener', (type: string, listener: () => void) => {
@@ -891,7 +914,7 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
           if (type === 'hashchange') onHash = listener;
         });
         try {
-          await import(`${url}?hash=${encodeURIComponent(hash)}&n=${Math.random()}`);
+          await import(`${url}?hash=${encodeURIComponent(hash)}&search=${encodeURIComponent(search)}&n=${Math.random()}`);
           if (onHash) {
             location.hash = '#templates';
             onHash();
@@ -908,6 +931,13 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
         // Not forwarded: the grid starts, and a later change to one of the four anchors still forwards.
         expect(await run(hash), hash).toEqual({ replaced: ['/tools/share-card-builder#templates'], started: true, listeners: ['hashchange'] });
       }
+      // An old campaign link keeps its query string when it is forwarded, on load and on a hash change.
+      expect(await run('#playground', '?ref=newsletter')).toEqual({ replaced: ['/tools/share-card-builder?ref=newsletter#playground'], started: false, listeners: [] });
+      expect(await run('#pricing', '?utm_source=x&utm_campaign=y')).toEqual({
+        replaced: ['/tools/share-card-builder?utm_source=x&utm_campaign=y#templates'],
+        started: true,
+        listeners: ['hashchange'],
+      });
     });
   });
 
