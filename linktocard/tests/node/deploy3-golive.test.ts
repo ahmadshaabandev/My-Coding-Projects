@@ -353,7 +353,8 @@ describe('check:golive refuses a Turnstile test site key in production (MONEY-3)
   it('reads production only: staging keeps its always-pass test key', () => {
     expect(wranglerVars(toml, 'env.staging.vars').TURNSTILE_SITE_KEY).toBe('1x00000000000000000000AA');
     expect(goLiveTurnstileProblems(toml)).toEqual([]);
-    // check:golive runs it on wrangler.toml (the CLI test above passes only because it finds nothing).
+    // check:golive runs it on wrangler.toml (the check:golive runs of tests/node/site.test.ts, site-features.test.ts and
+    // home-tools.test.ts pass only because it finds nothing).
     expect(read('scripts/build-site.ts')).toContain('const turnstile = goLiveTurnstileProblems(toml);');
   });
 });

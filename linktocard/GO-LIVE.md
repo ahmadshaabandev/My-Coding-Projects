@@ -986,7 +986,7 @@ the sign-in. Paid images with credits never ask for Turnstile. When your site ke
 Draft 12 (approved on 2026-11-30, step 1 (d)) is the privacy policy's Turnstile sentence for the time before this.
 
 **The legal date.** `updated.ai: 2026-12-01` in the front matter of `site/content/terms.md` and
-`site/content/privacy.md`, and the privacy policy's own `updated: 2026-12-01`, are provisional: 2026-12-01 is the day
+`site/content/privacy.md`, and the privacy policy's own `updated: 2026-12-01`, were provisional until deploy 3 went out on that day, so they are final: 2026-12-01 is the day
 you approved drafts 16, 17, 17b, 18 and 19, the last change to the AI text (drafts 8 and 9, and 12 to 15, were approved
 on 2026-11-30), and the corrected 17b and the privacy policy's playground line (no feature's text, so it dates the
 privacy policy in every build). Your words of 2026-11-30: "Use the actual
@@ -1026,7 +1026,7 @@ In this order, each step after the one before has passed (all run on 2026-12-01;
    row, or none: stop before step 4, and the email to account holders is decided again first ("If it belongs to anyone
    else, tell me first"). **On 2026-12-01** the list (run read only by the engineer, without printing the addresses)
    returned two rows, not one, and both are your own accounts: one created 2026-11-23 on the Free plan, one created
-   2026-11-30 on the Pro plan (you sign in with one; the other is an address you have said is yours). Neither has a
+   2026-11-30 on the Pro plan (the Pro one is the account you sign in with; the other is an address you have said is yours). Neither has a
    render, an AI image, a top-up or a billing customer. Your rule, "Skip the account-holder email if the only production
    account is mine", holds in substance, as no account belongs to anyone else, so no email went out.
    (d) The legal drafts of deploy 3's review: **approved on 2026-11-30 and in `site/content/privacy.md`**,

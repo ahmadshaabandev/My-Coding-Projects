@@ -263,11 +263,12 @@ on 2026-11-30 (step 1 (a)).
   `npm run deploy:production` refuses to run if a placeholder ever returns to a page.
 - Whether Paddle can pay out to an individual in Lebanon is unverified. Read
   [GO-LIVE.md](GO-LIVE.md) step 0 before spending money on anything.
-- **The home page as a grid of every tool is in the code, not deployed** (owner decision of
-  2026-11-28). It lists every tool the build publishes, from `site/tools.catalog.ts`. Since the hub of
-  2026-11-30 the longest column (Images & previews, 10 tiles) runs below the first screen at 1366 x 768 and
-  1280 x 720 (review finding SEO-0-2); `site.css` was not changed, and its comments still describe the 19-tool fit.
-  Checked in headless Chromium only. Changelog, 2026-11-28.
+- **The home page as a grid of every tool went to production on 2026-11-28** (owner decision of
+  2026-11-28; Worker `7ad2e85a`), and deploy 3 replaced it with the hub on 2026-12-01 (next item). Both list every tool the build publishes, from `site/tools.catalog.ts`. In the hub the longest
+  column (Images & previews, 10 tiles) runs below the first screen at 1366 x 768 and 1280 x 720 (review finding
+  SEO-0-2; your words of 2026-12-01: "The 1366×768 scroll for the last three Images tiles is fine"); `site.css` was
+  not changed, and its comments still describe the 19-tool fit. Checked in headless Chromium only. Changelog,
+  2026-11-28.
 - **The home page as a neutral hub for every live tool is live in production since deploy 3, 2026-12-01** (owner's
   spec of 2026-11-30, staging first; approved for production with deploy 3: "with the hub homepage"; its own social
   image, `og-home.png`, is served there). The h1 says what the site is,
