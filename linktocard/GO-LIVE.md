@@ -1386,3 +1386,47 @@ Steps (engineer, with your OK for step 3):
    without a plan, so it leaves those out, and they age out of its 24-hour window within a day (the daily cleanup
    deletes them with the other rows after `PDF.browserUsageRetentionDays`). Then put the branch back to deploy 3's
    state for the next deploy.
+
+## 16. Approved wording of 2026-12-01 (evening)
+
+**State: prepared, not deployed (branch `legal-wording`).** It goes out in the same staging round as the other changes
+prepared that day, and to production only after Ahmad has seen the staging results. Ahmad's words of 2026-12-01:
+"Approved 1–3 exactly as written: the Bulk preview clause in the Terms Top-up line, the privacy "Records of PDF
+renders" row, and the print-size wording on the tool page and /docs/ai-images (wording fix, no per-code size display
+for now). Dates move to the day it ships. Include them in the same staging round and send me the results before
+production."
+
+**What and where.**
+
+1. `site/content/terms.md`, the Top-up line of section 6. In a build with bulk documents (`batch`), the sentence on
+   PDFs ends ", except the "Preview row 1" check in the Bulk documents tab of your dashboard, which the free PDF tool
+   makes." (a `feature:batch` block between the `feature:pdf` sentence and a `feature:pdf` full stop). A build with
+   PDFs and without bulk documents prints the sentence as before.
+2. `site/content/privacy.md`, section 5, the "Records of PDF renders" row (`feature:pdf`): "... its plan at the time,
+   including whether a Free account held top-up images then, whether it worked, ...". The retention stays the token
+   `[[pdf.browserUsageRetentionDays]]` (90 days).
+3. `site/pages/tools/ai-qr-code-art.html` (the "Long links make denser codes" bullet) and
+   `site/content/docs/ai-images.md` (the "It is read back before you get it." bullet): the print bands count the link
+   as the code holds it, `encoded_url`. Numbers through the `ai.qrPrint*` tokens, unchanged.
+
+**The dates.** "Dates move to the day it ships": `updated.batch` of `terms.md` (the clause is bulk text) and
+`updated.pdf` of `privacy.md` (the row is PDF text) are 2026-12-01 here, provisional. Before the production deploy the
+lead sets both to the day it ships (UTC), and with them the pins that name them: `tests/node/legal-pages.test.ts`
+(`featureDatesOf` and the deploy 1 front-matter check of the terms, which lists `updated.batch`), then runs `npm test`.
+If the day is later than 2026-12-01, the printed "Last updated" of both pages moves with it in every build with bulk
+documents (terms) or PDFs (privacy), so the "Last updated" pins of `legal-pages.test.ts` move too. Nothing else moves.
+
+**Live checks after production** (read only, no account, nothing charged):
+
+- `/terms`: once, "While you hold top-up images, PDFs you make on the Free plan are not paused by the daily limit on
+  free PDF rendering, except the "Preview row 1" check in the Bulk documents tab of your dashboard, which the free PDF
+  tool makes.", and "Last updated: " with the ship day.
+- `/privacy`: once, "Records of PDF renders (when, which account if any and its plan at the time, including whether a
+  Free account held top-up images then, whether it worked, the pages and the browser time; no document content): 90
+  days.", and "Last updated: " with the ship day.
+- `/tools/ai-qr-code-art`: "... or 11.5 cm if the link the code holds is longer than 240 characters. That is the link
+  shown after "the code opens" under your code; spaces and accented or non-Latin letters make it longer than you typed
+  it. Print the SVG at least 4 cm wide, ..."
+- `/docs/ai-images`: "... print the PNG at least 7 cm wide for a link of up to 240 characters as the code holds it (the
+  `encoded_url` of the answer; spaces and accented or non-Latin letters make it longer than the link you sent), and at
+  least 11.5 cm for a longer one."

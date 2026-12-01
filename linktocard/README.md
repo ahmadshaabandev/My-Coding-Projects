@@ -1391,6 +1391,37 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-01: Approved wording of 2026-12-01 (evening): the Terms name the Bulk preview as still paused, the privacy
+  policy names the top-up status of PDF render records, the print sizes count the link as the code holds it (prepared,
+  not deployed; GO-LIVE.md section 16).** Ahmad's words of 2026-12-01: "Approved 1–3 exactly as written: the Bulk
+  preview clause in the Terms Top-up line, the privacy "Records of PDF renders" row, and the print-size wording on the
+  tool page and /docs/ai-images (wording fix, no per-code size display for now). Dates move to the day it ships.
+  Include them in the same staging round and send me the results before production." What changed, character for
+  character as approved:
+  1. `site/content/terms.md`, the Top-up line of section 6: in a build with bulk documents (feature `batch`, which needs
+     `pdf`), option B's sentence ends "..., except the "Preview row 1" check in the Bulk documents tab of your
+     dashboard, which the free PDF tool makes." The clause is a `<!-- feature:batch -->` block between two
+     `<!-- feature:pdf -->` blocks (the sentence, then its full stop), so a build with PDFs and without bulk documents
+     prints the sentence as before, and a build without PDFs prints neither. True of the code: the dashboard's Bulk
+     documents tab sends its "Preview row 1" request to `POST /api/tools/pdf`, which the free brake pauses on every
+     plan (`assertFreeBrowserCapacity`, `src/pdf/guard.ts`).
+  2. `site/content/privacy.md`, the "Records of PDF renders" row of section 5 (`feature:pdf`): "(when, which account if
+     any and its plan at the time, including whether a Free account held top-up images then, whether it worked, the
+     pages and the browser time; no document content): [[pdf.browserUsageRetentionDays]] days." (90 today). True of
+     the code: such a render is recorded with `browser_usage.plan` `free_topup` (`src/pdf/service.ts`).
+  3. The print sizes of a QR code, on `/tools/ai-qr-code-art` ("Long links make denser codes ...") and `/docs/ai-images`
+     ("It is read back before you get it."): the bands count the link as the code holds it, the normalised link
+     (`parseQrUrl`, `url.href`) that the tool page shows after "the code opens" and the API answers as `encoded_url`.
+     The numbers are the `ai.qrPrint*` tokens, unchanged (0.5 mm, 7 and 11.5 cm PNG, 4 and 5.8 cm SVG, 240 characters).
+     No per-code size display, as decided.
+  Dates: `updated.batch` of the terms and `updated.pdf` of the privacy policy are 2026-12-01, provisional: the lead
+  sets them to the day it ships to production (UTC) before that deploy, with the pins in
+  `tests/node/legal-pages.test.ts` (GO-LIVE.md section 16). Every build still prints "Last updated: 1 December 2026" on
+  both pages. Tests: `legal-pages.test.ts` pins the clause in the `deploy:production` and `deploy:staging` builds and
+  its absence from a PDF build without bulk documents, the privacy row in both deployed builds, and keeps deploy 2's
+  history checks by undoing both changes first; `topup-site.test.ts` pins the Top-up line per build; `ai-site.test.ts`
+  pins the print bullet and the docs sentence with today's token values and that the bands' link is the one the code
+  holds. No other legal wording changed; no number was typed into a page.
 - **2026-12-01: Option B: Free accounts that hold top-up images are not paused by the free PDF brake; the approved top-up
   wording, true brake and Bulk preview texts (live since 2026-12-01: production Worker
   `a1d5479d-152a-4ebb-a910-f9864a3e1cad` from commit `90f8513`, created 18:17:55 UTC, `check:deploy OK`; staging

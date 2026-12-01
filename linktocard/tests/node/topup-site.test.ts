@@ -182,8 +182,11 @@ describe('plans.ts decides who can buy the top-up, and the site says so', () => 
       // The owner's approved line of 2026-12-01 (option B); a build without PDFs prints its first sentence only.
       const topupLine = `Top-up (optional): ${price} for ${images} extra images, available on ${EVERY_PLAN}. A top-up is only ever bought by you, by hand. It is never billed automatically. Top-up images are used after your monthly allowance runs out and stay valid for ${TOPUP.validDays} days from purchase. A top-up adds images; it does not change your plan, and Free-plan images keep their mark.`;
       const brakeLine = ' While you hold top-up images, PDFs you make on the Free plan are not paused by the daily limit on free PDF rendering.';
-      expect(terms, name).toContain(site.features.pdf ? `${topupLine}${brakeLine}` : `${topupLine} `);
-      if (!site.features.pdf) expect(terms, name).not.toContain(brakeLine.trim());
+      // With bulk documents, the approved wording 1 of 2026-12-01 (evening) names the Bulk tab's preview before the full stop.
+      const bulkLine = `${brakeLine.slice(0, -1)}, except the "Preview row 1" check in the Bulk documents tab of your dashboard, which the free PDF tool makes.`;
+      expect(terms, name).toContain(site.features.pdf ? `${topupLine}${site.features.batch ? bulkLine : brakeLine}` : `${topupLine} `);
+      if (!site.features.pdf) expect(terms, name).not.toContain(brakeLine.trim().slice(0, -1));
+      if (!site.features.batch) expect(terms, name).not.toContain('Preview row 1');
       expect(terms, name).not.toContain('A top-up adds images only');
     }
   });

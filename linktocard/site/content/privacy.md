@@ -5,7 +5,7 @@ layout: legal
 updated: 2026-12-01
 updated.charts: 2026-11-30
 updated.linkcards: 2026-11-30
-updated.pdf: 2026-11-30
+updated.pdf: 2026-12-01
 updated.batch: 2026-11-30
 updated.toolkit: 2026-11-30
 updated.email: 2026-11-30
@@ -165,7 +165,7 @@ We may also disclose data if the law requires it, or if it is needed to protect 
 <!-- feature:pdf -->
 - **Rendered images and PDF documents:** for the cache period of your plan, which is [[plan.free.cacheDays]] days on Free, [[plan.starter.cacheDays]] days on Starter and [[plan.pro.cacheDays]] days on Pro.
 - **PDFs from the free PDF tools:** not stored. The PDF goes straight back to your browser. The count of PDFs per IP address or network is kept until the end of that hour, and the daily count until the end of that day (UTC); the daily clean-up then deletes it, normally within a day.
-- **Records of PDF renders** (when, which account if any and its plan at the time, whether it worked, the pages and the browser time; no document content): [[pdf.browserUsageRetentionDays]] days.
+- **Records of PDF renders** (when, which account if any and its plan at the time, including whether a Free account held top-up images then, whether it worked, the pages and the browser time; no document content): [[pdf.browserUsageRetentionDays]] days.
 - **Failed PDF requests:** when a PDF fails because of the document, the error message we answered with is kept under the request's id for [[pdf.failedRenderMemoryMinutes]] minutes, so the same request gets the same answer without being printed again. The count of such failures (and of renders in progress) per account, per site and for all sites of an account is kept until the end of the next day (UTC). The daily clean-up then deletes both, normally within a day.
 <!-- /feature:pdf -->
 <!-- feature:batch -->

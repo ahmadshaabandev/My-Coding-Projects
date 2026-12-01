@@ -194,8 +194,25 @@ const OPTION_B_TOPUP = {
   pdfSentence: ' While you hold top-up images, PDFs you make on the Free plan are not paused by the daily limit on free PDF rendering.',
   before: TOPUP_WITHOUT_SUBSCRIPTION[1]!.now,
 } as const;
-/** The source line with its feature:pdf block, as site/content/terms.md has it. */
-const OPTION_B_TOPUP_SOURCE = `${OPTION_B_TOPUP.noPdf}<!-- feature:pdf -->${OPTION_B_TOPUP.pdfSentence}<!-- /feature:pdf -->`;
+/**
+ * The owner's approved wording 1 of 2026-12-01 (evening: "Approved 1–3 exactly as written"): in a build with bulk
+ * documents (feature "batch", which needs "pdf"), option B's sentence on PDFs names the one Free-plan PDF that a top-up
+ * does not keep from being paused, the Bulk tab's preview (POST /api/tools/pdf, braked for everyone). feature:batch text,
+ * dated `updated.batch` 2026-12-01 (provisional: the day it ships, UTC, GO-LIVE.md section 16). A build with PDFs and
+ * without bulk documents prints option B's sentence as before.
+ */
+const BULK_PREVIEW_CLAUSE = ', except the "Preview row 1" check in the Bulk documents tab of your dashboard, which the free PDF tool makes';
+/** Option B's sentence on PDFs without its full stop: the clause goes in before it. */
+const OPTION_B_PDF_STEM = OPTION_B_TOPUP.pdfSentence.slice(0, -1);
+/**
+ * The source line, as site/content/terms.md has it: option B's sentence on PDFs in a feature:pdf block, the clause in a
+ * feature:batch block after it, and the full stop in a feature:pdf block of its own (blocks do not nest).
+ */
+const OPTION_B_TOPUP_SOURCE = `${OPTION_B_TOPUP.noPdf}<!-- feature:pdf -->${OPTION_B_PDF_STEM}<!-- /feature:pdf --><!-- feature:batch -->${BULK_PREVIEW_CLAUSE}<!-- /feature:batch --><!-- feature:pdf -->.<!-- /feature:pdf -->`;
+/** In a build with bulk documents, the line with the clause, put back to the line of a build with PDFs only. */
+const BULK_PREVIEW_TERMS_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }> = [
+  { now: [`${OPTION_B_TOPUP.noPdf}${OPTION_B_PDF_STEM}${BULK_PREVIEW_CLAUSE}.`], before: [`${OPTION_B_TOPUP.noPdf}${OPTION_B_TOPUP.pdfSentence}`] },
+];
 /** In a build with PDFs, the line with the PDF sentence, put back to the line every build prints. */
 const OPTION_B_TERMS_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }> = [
   { now: [`${OPTION_B_TOPUP.noPdf}${OPTION_B_TOPUP.pdfSentence}`], before: [OPTION_B_TOPUP.noPdf] },
@@ -299,13 +316,27 @@ const PDF_TERMS_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly 
     before: ['**Your content stays yours.** You own your templates, the fonts and images you upload or reference, the data you send to be rendered, and the images the service produces for you.'],
   },
 ];
+/**
+ * The owner's approved wording 2 of 2026-12-01 (evening): the privacy policy's row on records of PDF renders names the
+ * top-up status recorded with each Free render (browser_usage.plan 'free_topup', src/pdf/guard.ts). feature:pdf text,
+ * dated `updated.pdf` 2026-12-01 (provisional: the day it ships, UTC, GO-LIVE.md section 16). `before` is the row of
+ * deploy 2.
+ */
+const RECORDS_OF_PDF_RENDERS = {
+  now: '- **Records of PDF renders** (when, which account if any and its plan at the time, including whether a Free account held top-up images then, whether it worked, the pages and the browser time; no document content): [[pdf.browserUsageRetentionDays]] days.',
+  before: '- **Records of PDF renders** (when, which account if any and its plan at the time, whether it worked, the pages and the browser time; no document content): [[pdf.browserUsageRetentionDays]] days.',
+} as const;
+/** In a build with PDFs, the row of 2026-12-01 put back to deploy 2's row. */
+const RECORDS_PRIVACY_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }> = [
+  { now: [RECORDS_OF_PDF_RENDERS.now], before: [RECORDS_OF_PDF_RENDERS.before] },
+];
 const PDF_PRIVACY_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }> = [
   {
     now: ['- **To provide the service:** signing you in, rendering and caching images and PDF documents, counting usage against your plan, and running the Open Graph checks you ask for.', '- **To keep rendering affordable:** the pages and browser time of each PDF tell us what PDF rendering costs and warn us when it costs more than planned.'],
     before: ['- **To provide the service:** signing you in, rendering and caching images, counting usage against your plan, and running the Open Graph checks you ask for.'],
   },
   {
-    now: ['- **Rendered images and PDF documents:** for the cache period of your plan, which is [[plan.free.cacheDays]] days on Free, [[plan.starter.cacheDays]] days on Starter and [[plan.pro.cacheDays]] days on Pro.', '- **PDFs from the free PDF tools:** not stored. The PDF goes straight back to your browser. The count of PDFs per IP address or network is kept until the end of that hour, and the daily count until the end of that day (UTC); the daily clean-up then deletes it, normally within a day.', '- **Records of PDF renders** (when, which account if any and its plan at the time, whether it worked, the pages and the browser time; no document content): [[pdf.browserUsageRetentionDays]] days.', '- **Failed PDF requests:** when a PDF fails because of the document, the error message we answered with is kept under the request\'s id for [[pdf.failedRenderMemoryMinutes]] minutes, so the same request gets the same answer without being printed again. The count of such failures (and of renders in progress) per account, per site and for all sites of an account is kept until the end of the next day (UTC). The daily clean-up then deletes both, normally within a day.'],
+    now: ['- **Rendered images and PDF documents:** for the cache period of your plan, which is [[plan.free.cacheDays]] days on Free, [[plan.starter.cacheDays]] days on Starter and [[plan.pro.cacheDays]] days on Pro.', '- **PDFs from the free PDF tools:** not stored. The PDF goes straight back to your browser. The count of PDFs per IP address or network is kept until the end of that hour, and the daily count until the end of that day (UTC); the daily clean-up then deletes it, normally within a day.', RECORDS_OF_PDF_RENDERS.before, '- **Failed PDF requests:** when a PDF fails because of the document, the error message we answered with is kept under the request\'s id for [[pdf.failedRenderMemoryMinutes]] minutes, so the same request gets the same answer without being printed again. The count of such failures (and of renders in progress) per account, per site and for all sites of an account is kept until the end of the next day (UTC). The daily clean-up then deletes both, normally within a day.'],
     before: ['- **Rendered images:** for the cache period of your plan, which is [[plan.free.cacheDays]] days on Free, [[plan.starter.cacheDays]] days on Starter and [[plan.pro.cacheDays]] days on Pro.'],
   },
 ];
@@ -407,7 +438,7 @@ describe('the Terms of Service', () => {
     // `updated.toolkit` and `updated.email` date deploy 2's text (next test).
     // Option B (2026-12-01) changed the Top-up line once more, in every build (OPTION_B_TOPUP): undone first, below.
     const source = deploy1PaddleSource('terms');
-    expect(featureDates(source)).toEqual(['updated.pdf: 2026-12-01', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-01', 'updated.whop: 2026-11-29']);
+    expect(featureDates(source)).toEqual(['updated.pdf: 2026-12-01', 'updated.batch: 2026-12-01', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-01', 'updated.whop: 2026-11-29']);
     expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-12-01$[\s\S]*?^---$/m);
     // Deploy 1 (2026-11-30) publishes the two cards-from-links blocks and the two chart blocks; deploy 1's build has no
     // other feature text here.
@@ -443,8 +474,9 @@ describe('the Terms of Service', () => {
     for (const feature of DEPLOY_2_SITE_FEATURES) expect(siteFeatures(deploy2PaddleEnv())[feature], feature).toBe(true);
     expect(siteFeatures(deploy2PaddleEnv()).ai).toBe(false);
     const lines = deploy2PaddleSource('terms').split('\n');
-    // Option B's sentence on PDFs (2026-12-01) is feature:pdf text too.
-    const before = withoutBlocks(withSwapsUndone(lines, [...PDF_TERMS_SWAPS, ...OPTION_B_TERMS_SWAPS], 'terms'), [...PDF_TERMS, ...BATCH_TERMS, ...TOOLKIT_TERMS, ...EMAIL_TERMS], 'terms');
+    // Option B's sentence on PDFs (2026-12-01) is feature:pdf text too, and the Bulk preview clause in it (approved wording 1
+    // of 2026-12-01, evening) feature:batch text: undone first.
+    const before = withoutBlocks(withSwapsUndone(lines, [...PDF_TERMS_SWAPS, ...BULK_PREVIEW_TERMS_SWAPS, ...OPTION_B_TERMS_SWAPS], 'terms'), [...PDF_TERMS, ...BATCH_TERMS, ...TOOLKIT_TERMS, ...EMAIL_TERMS], 'terms');
     expect(before.join('\n')).toBe(deploy1PaddleSource('terms'));
     // Draft 10: the free PDF tools' daily cap, next to the hourly one.
     const source = deploy2PaddleSource('terms');
@@ -459,11 +491,18 @@ describe('the Terms of Service', () => {
     const source = read('site/content/terms.md');
     expect(source.split(OPTION_B_TOPUP_SOURCE)).toHaveLength(2);
     expect(source).not.toContain('A top-up adds images only');
-    const approved = 'A top-up adds images; it does not change your plan, and Free-plan images keep their mark. While you hold top-up images, PDFs you make on the Free plan are not paused by the daily limit on free PDF rendering.';
-    // Every deployed build (deploy:staging and deploy:production) publishes PDFs, and prints the approved text.
+    const approved = 'A top-up adds images; it does not change your plan, and Free-plan images keep their mark. While you hold top-up images, PDFs you make on the Free plan are not paused by the daily limit on free PDF rendering';
+    // Every deployed build (deploy:staging and deploy:production) publishes PDFs, and prints the approved text, with the
+    // Bulk preview clause of 2026-12-01 (evening; next test) before its full stop.
     for (const site of [production, staging]) {
       expect(site.features.pdf).toBe(true);
-      expect(text(mainOf(html(site, 'terms.html'))).split(approved)).toHaveLength(2);
+      expect(text(mainOf(html(site, 'terms.html'))).split(`${approved}${BULK_PREVIEW_CLAUSE}.`)).toHaveLength(2);
+    }
+    // A build with PDFs and without bulk documents prints option B's sentence as approved, with its full stop.
+    for (const env of [{ SITE_PDF: 'on' }, { SITE_FEATURES: 'pdf,toolkit,email' }]) {
+      const site = renderSite({ env, now: NOW });
+      expect([site.features.pdf, site.features.batch], JSON.stringify(env)).toEqual([true, false]);
+      expect(text(mainOf(html(site, 'terms.html'))).split(`${approved}.`), JSON.stringify(env)).toHaveLength(2);
     }
     // A build without PDFs says nothing about PDFs here, and no longer that a top-up adds images "only".
     for (const env of [{}, deploy1PaddleEnv(), { ...DEPLOY_1_BUILD_ENV }]) {
@@ -474,6 +513,32 @@ describe('the Terms of Service', () => {
       expect(terms, JSON.stringify(env)).not.toContain('While you hold top-up images');
       expect(terms, JSON.stringify(env)).not.toContain('A top-up adds images only');
     }
+  });
+
+  it('name the Bulk preview as still paused in builds with bulk documents (approved wording 1 of 2026-12-01, evening), word for word, and not in a build with PDFs only', () => {
+    // Ahmad's decision: "Approved 1–3 exactly as written: the Bulk preview clause in the Terms Top-up line, ...".
+    const approved = 'While you hold top-up images, PDFs you make on the Free plan are not paused by the daily limit on free PDF rendering, except the "Preview row 1" check in the Bulk documents tab of your dashboard, which the free PDF tool makes.';
+    expect(`${OPTION_B_PDF_STEM}${BULK_PREVIEW_CLAUSE}.`).toBe(` ${approved}`);
+    expect(read('site/content/terms.md').split(OPTION_B_TOPUP_SOURCE)).toHaveLength(2);
+    // The deploy:production and deploy:staging feature sets have bulk documents and print the clause once.
+    for (const [name, site] of [['production', production], ['staging', staging]] as const) {
+      expect(site.features.batch, name).toBe(true);
+      expect(text(mainOf(html(site, 'terms.html'))).split(approved), name).toHaveLength(2);
+    }
+    // A build with PDFs and without bulk documents has no Bulk tab, and no clause.
+    for (const env of [{ SITE_PDF: 'on' }, { SITE_FEATURES: 'pdf,toolkit,email' }]) {
+      const terms = text(mainOf(html(renderSite({ env, now: NOW }), 'terms.html')));
+      expect(terms, JSON.stringify(env)).toContain('not paused by the daily limit on free PDF rendering.');
+      expect(terms, JSON.stringify(env)).not.toContain('Preview row 1');
+      expect(terms, JSON.stringify(env)).not.toContain(BULK_PREVIEW_CLAUSE);
+    }
+    // True of the code: the dashboard's Bulk tab and its button, and the preview is a request to the free PDF tool, which
+    // the free brake pauses for everyone (src/pdf/guard.ts assertFreeBrowserCapacity, called by src/routes/tools-pdf.ts).
+    const bulk = read('site/public/assets/js/dashboard/bulk.js');
+    expect(bulk).toContain("h('h2', {}, 'Bulk documents')");
+    expect(bulk).toContain("button('Preview row 1',");
+    expect(bulk).toContain("const PREVIEW_PATH = '/api/tools/pdf';");
+    expect(read('src/routes/tools-pdf.ts')).toContain('assertFreeBrowserCapacity(');
   });
 
   it('are, in production since deploy 3 outside the whop feature\'s blocks, that text plus exactly the AI text (section 4b and its lines), with the approved draft 9', () => {
@@ -651,13 +716,16 @@ describe('"Last updated"', () => {
     // `updated.toolkit`, `updated.email`), the day it goes live in production for the first time. Deploy 3 dates the AI
     // text (`updated.ai`) 2026-12-01, the day drafts 16 to 19 were approved: a provisional date. If deploy 3 goes out on a
     // later day (UTC), GO-LIVE.md section 12 sets `updated.ai` to that day on both pages, and the privacy policy's own
-    // `updated` (the playground line, approved on 2026-12-01) with it, and these pins move with them.
+    // `updated` (the playground line, approved on 2026-12-01) with it, and these pins move with them. The approved wording
+    // of 2026-12-01 (evening) dates the Bulk preview clause of the terms (`updated.batch`) and the row on records of PDF
+    // renders of the privacy policy (`updated.pdf`) 2026-12-01, provisional too: GO-LIVE.md section 16 moves both to the
+    // day it ships, and these pins with them.
     const featureDatesOf: Record<string, string[]> = {
-      terms: ['updated.pdf: 2026-12-01', 'updated.batch: 2026-11-30', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-01', 'updated.whop: 2026-11-29'],
+      terms: ['updated.pdf: 2026-12-01', 'updated.batch: 2026-12-01', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-01', 'updated.whop: 2026-11-29'],
       privacy: [
         'updated.charts: 2026-11-30',
         'updated.linkcards: 2026-11-30',
-        'updated.pdf: 2026-11-30',
+        'updated.pdf: 2026-12-01',
         'updated.batch: 2026-11-30',
         'updated.toolkit: 2026-11-30',
         'updated.email: 2026-11-30',
@@ -741,7 +809,8 @@ describe('"Last updated"', () => {
     // Pinned on deploy 2's build; what deploy 3 adds, in the next test.
     for (const feature of DEPLOY_2_SITE_FEATURES) expect(siteFeatures(deploy2PaddleEnv())[feature], feature).toBe(true);
     const lines = deploy2PaddleSource('privacy').split('\n');
-    const before = withoutBlocks(withSwapsUndone(lines, PDF_PRIVACY_SWAPS, 'privacy'), [...PDF_PRIVACY, ...BATCH_PRIVACY, ...TOOLKIT_PRIVACY, ...EMAIL_PRIVACY], 'privacy');
+    // The row on records of PDF renders as deploy 2 printed it (approved wording 2 of 2026-12-01, evening, undone first).
+    const before = withoutBlocks(withSwapsUndone(lines, [...RECORDS_PRIVACY_SWAPS, ...PDF_PRIVACY_SWAPS], 'privacy'), [...PDF_PRIVACY, ...BATCH_PRIVACY, ...TOOLKIT_PRIVACY, ...EMAIL_PRIVACY], 'privacy');
     expect(before.join('\n')).toBe(deploy1PaddleSource('privacy'));
     const source = deploy2PaddleSource('privacy');
     // Draft 1: the images of a PDF document, right after the remote images of a card and before the toolkit's downloads.
@@ -759,6 +828,26 @@ describe('"Last updated"', () => {
     expect(source).toContain('The count of PDFs per IP address or network is kept until the end of that hour, and the daily count until the end of that day (UTC); the daily clean-up then deletes it, normally within a day.');
     const visible = text(mainOf(html(production, 'privacy.html')));
     for (const words of [draft1, 'for the current hour and day (UTC)', 'and the daily count until the end of that day (UTC)', 'the values sent with them, and files it downloads for you']) expect(visible, words).toContain(words);
+  });
+
+  it('of the privacy policy prints the row on records of PDF renders with their top-up status (approved wording 2 of 2026-12-01, evening) in production and on staging', () => {
+    // Ahmad's decision: "Approved 1–3 exactly as written: ..., the privacy "Records of PDF renders" row, ...".
+    const approved = `- Records of PDF renders (when, which account if any and its plan at the time, including whether a Free account held top-up images then, whether it worked, the pages and the browser time; no document content): ${PDF.browserUsageRetentionDays} days.`;
+    expect(PDF.browserUsageRetentionDays).toBe(90);
+    const source = read('site/content/privacy.md');
+    expect(source.split(RECORDS_OF_PDF_RENDERS.now)).toHaveLength(2);
+    expect(source).not.toContain(RECORDS_OF_PDF_RENDERS.before);
+    // Inside the feature:pdf block of section 5.
+    const at = source.indexOf(RECORDS_OF_PDF_RENDERS.now);
+    expect(source.lastIndexOf('<!-- feature:pdf -->', at)).toBeGreaterThan(source.lastIndexOf('<!-- /feature:pdf -->', at));
+    for (const [name, site] of [['production', production], ['staging', staging]] as const) {
+      const visible = text(mainOf(html(site, 'privacy.html')));
+      expect(visible.split(approved.replace(/^- /, '')), name).toHaveLength(2);
+      expect(visible, name).not.toContain('its plan at the time, whether it worked');
+    }
+    // True of the code: a Free account's render made while it held a usable top-up image is recorded as 'free_topup'.
+    expect(read('src/pdf/guard.ts')).toContain("export const FREE_TOPUP_USAGE_PLAN = 'free_topup';");
+    expect(read('src/pdf/service.ts')).toContain("if (attempt.plan === 'free' && attempt.holdsTopup === true) return FREE_TOPUP_USAGE_PLAN;");
   });
 
   it('of the privacy policy prints drafts 12 to 15 (approved 2026-11-30, draft 14 with 90 days) in production, and the database keeps abuse rows 90 days', () => {

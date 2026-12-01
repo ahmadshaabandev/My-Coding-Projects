@@ -1875,11 +1875,14 @@ describe('the print sizes of a QR code (owner approval of 2026-12-01: the 0.5 mm
 
   it('prints the approved wording on the tool page and in the docs, with the numbers of today', () => {
     const t = (name: string): string => tokens[name]!;
-    const tool = `Long links make denser codes with smaller squares. So that every square is at least ${t('ai.qrPrintModuleMm')} mm, print the PNG at least ${t('ai.qrPrintPngCm')} cm wide, or ${t('ai.qrPrintPngLongCm')} cm if your link is longer than ${t('ai.qrPrintLongLinkChars')} characters. Print the SVG at least ${t('ai.qrPrintSvgCm')} cm wide, or ${t('ai.qrPrintSvgLongCm')} cm for a longer link. Then scan a printed copy with your phones.`;
-    const docs = `A longer link makes a code with more, smaller squares: a ${t('ai.maxUrlChars')}-character link needs ${t('ai.qrMaxUrlModules')} across. To keep every square at least ${t('ai.qrPrintModuleMm')} mm in print, print the PNG at least ${t('ai.qrPrintPngCm')} cm wide for a link of up to ${t('ai.qrPrintLongLinkChars')} characters, and at least ${t('ai.qrPrintPngLongCm')} cm for a longer one. For the SVG, print the whole file at least ${t('ai.qrPrintSvgCm')} cm and ${t('ai.qrPrintSvgLongCm')} cm wide.`;
-    // The owner's words, character for character, with the values of 0c13c40.
-    expect(tool).toBe('Long links make denser codes with smaller squares. So that every square is at least 0.5 mm, print the PNG at least 7 cm wide, or 11.5 cm if your link is longer than 240 characters. Print the SVG at least 4 cm wide, or 5.8 cm for a longer link. Then scan a printed copy with your phones.');
-    expect(docs).toBe('A longer link makes a code with more, smaller squares: a 512-character link needs 105 across. To keep every square at least 0.5 mm in print, print the PNG at least 7 cm wide for a link of up to 240 characters, and at least 11.5 cm for a longer one. For the SVG, print the whole file at least 4 cm and 5.8 cm wide.');
+    // The owner's print-size line, with the approved wording 3 of 2026-12-01 (evening: "the print-size wording on the tool
+    // page and /docs/ai-images (wording fix, no per-code size display for now)"): the bands count the link as the code
+    // holds it, the encoded_url, which the tool page shows after "the code opens".
+    const tool = `Long links make denser codes with smaller squares. So that every square is at least ${t('ai.qrPrintModuleMm')} mm, print the PNG at least ${t('ai.qrPrintPngCm')} cm wide, or ${t('ai.qrPrintPngLongCm')} cm if the link the code holds is longer than ${t('ai.qrPrintLongLinkChars')} characters. That is the link shown after "the code opens" under your code; spaces and accented or non-Latin letters make it longer than you typed it. Print the SVG at least ${t('ai.qrPrintSvgCm')} cm wide, or ${t('ai.qrPrintSvgLongCm')} cm for a longer link. Then scan a printed copy with your phones.`;
+    const docs = `A longer link makes a code with more, smaller squares: a ${t('ai.maxUrlChars')}-character link needs ${t('ai.qrMaxUrlModules')} across. To keep every square at least ${t('ai.qrPrintModuleMm')} mm in print, print the PNG at least ${t('ai.qrPrintPngCm')} cm wide for a link of up to ${t('ai.qrPrintLongLinkChars')} characters as the code holds it (the encoded_url of the answer; spaces and accented or non-Latin letters make it longer than the link you sent), and at least ${t('ai.qrPrintPngLongCm')} cm for a longer one. For the SVG, print the whole file at least ${t('ai.qrPrintSvgCm')} cm and ${t('ai.qrPrintSvgLongCm')} cm wide.`;
+    // The owner's words, character for character, with the values of 0c13c40 (still today's).
+    expect(tool).toBe('Long links make denser codes with smaller squares. So that every square is at least 0.5 mm, print the PNG at least 7 cm wide, or 11.5 cm if the link the code holds is longer than 240 characters. That is the link shown after "the code opens" under your code; spaces and accented or non-Latin letters make it longer than you typed it. Print the SVG at least 4 cm wide, or 5.8 cm for a longer link. Then scan a printed copy with your phones.');
+    expect(docs).toBe('A longer link makes a code with more, smaller squares: a 512-character link needs 105 across. To keep every square at least 0.5 mm in print, print the PNG at least 7 cm wide for a link of up to 240 characters as the code holds it (the encoded_url of the answer; spaces and accented or non-Latin letters make it longer than the link you sent), and at least 11.5 cm for a longer one. For the SVG, print the whole file at least 4 cm and 5.8 cm wide.');
     for (const [name, site] of [['staging', staging], ['production', production], ['ai only', aiOnly]] as const) {
       const toolPage = page(site, 'tools/ai-qr-code-art.html');
       expect(toolPage, name).toContain(`<li>No check covers every phone camera, printer and screen. Scan the code with the phones you have before you print many copies.</li>\n<li>${tool}</li>`);
@@ -1887,6 +1890,25 @@ describe('the print sizes of a QR code (owner approval of 2026-12-01: the 0.5 mm
       expect(docsText, name).toContain(`No check covers every phone camera, printer and screen, so scan it with your own phones before you print. ${docs}`);
       expect(docsText.split(docs), name).toHaveLength(2);
     }
-    expect(read('site/pages/tools/ai-qr-code-art.html')).toContain('[[ai.qrPrintPngCm]] cm wide, or [[ai.qrPrintPngLongCm]] cm if your link is longer than [[ai.qrPrintLongLinkChars]] characters.');
+    expect(read('site/pages/tools/ai-qr-code-art.html')).toContain('[[ai.qrPrintPngCm]] cm wide, or [[ai.qrPrintPngLongCm]] cm if the link the code holds is longer than [[ai.qrPrintLongLinkChars]] characters.');
+    expect(read('site/content/docs/ai-images.md')).toContain('for a link of up to [[ai.qrPrintLongLinkChars]] characters as the code holds it (the `encoded_url` of the answer; spaces and accented or non-Latin letters make it longer than the link you sent), and at least');
+    for (const [name, site] of [['staging', staging], ['production', production], ['ai only', aiOnly]] as const) {
+      expect(page(site, 'docs/ai-images.html'), name).toContain('as the code holds it (the <code>encoded_url</code> of the answer;');
+      expect(page(site, 'tools/ai-qr-code-art.html'), name).not.toContain('if your link is longer than');
+    }
+  });
+
+  it('counts the link of the print bands as the code holds it, which the tool page shows and the API answers (approved wording 3 of 2026-12-01, evening)', () => {
+    // The bands are measured on the normalised link (src/ai/url-safety.ts parseQrUrl: url.href), which is longer than the
+    // typed one for spaces, accented letters in the path and non-Latin letters in the host.
+    expect(read('src/ai/url-safety.ts')).toContain('const text = url.href;');
+    expect(new URL('https://example.com/a b').href).toBe('https://example.com/a%20b');
+    expect(new URL('https://example.com/caf\u00e9').href).toBe('https://example.com/caf%C3%A9');
+    expect(new URL('https://\u043f\u0440\u0438\u043c\u0435\u0440.com/').href).toBe('https://xn--e1afmkfd.com/');
+    // The API answers it as encoded_url, and the tool page prints it after "the code opens".
+    expect(read('src/ai/service.ts').split('encoded_url: text,').length).toBeGreaterThan(1);
+    const script = read('site/public/assets/js/ai-qr.js');
+    expect(script).toContain("'Read back by our server: the code opens '");
+    expect(script).toContain('verifiedLine($(\'ai-verified\'), code.encoded_url,');
   });
 });
