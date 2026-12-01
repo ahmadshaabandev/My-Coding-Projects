@@ -385,25 +385,27 @@ describe('README.md and GO-LIVE.md', () => {
     expect(goLive).toContain('integrations/README.md');
     // Deploy 2 turned on PDFs, bulk documents, the toolkit and email images, and is live since 2026-11-30, with its version.
     expect([PRODUCTION_SWITCHES.PDF_ENABLED, PRODUCTION_SWITCHES.BATCH_ENABLED, PRODUCTION_SWITCHES.PDF_TOOLKIT_ENABLED, PRODUCTION_SWITCHES.EMAIL_FIELDS_ENABLED]).toEqual(['true', 'true', 'true', 'true']);
-    // Deploy 3 turns on the AI image tools in wrangler.toml and the site build: prepared, not deployed, and the docs say so,
-    // with its runbook (GO-LIVE.md section 12) and the migration it needs first.
+    // Deploy 3 turned on the AI image tools in wrangler.toml and the site build, and is live since 2026-12-01; the docs
+    // say so, with its version, its runbook (GO-LIVE.md section 12) and the migration it needed first.
     expect(PRODUCTION_SWITCHES.AI_ENABLED).toBe('true');
     expect(production).toMatch(/^AI_ENABLED = "true"$/m);
-    expect(flat(readme)).toContain('**Deploy 3 of the tool rollout is prepared, not deployed**');
-    expect(flat(goLive)).toContain('## 12. Deploy 3: the AI image tools (prepared, not deployed)');
-    expect(flat(goLive)).toContain('**State: prepared on 2026-11-30, not deployed, not migrated.**');
+    expect(flat(readme)).toContain('**Deploy 3 of the tool rollout is live in production since 2026-12-01**');
+    expect(flat(readme)).toContain('version `5584884f-60cf-4910-99d3-51617b908a95` at 100%, created 2026-12-01 at 11:31:50 UTC');
+    expect(flat(goLive)).toContain('## 12. Deploy 3: the AI image tools (deployed 2026-12-01)');
+    expect(flat(goLive)).toContain('**State: deployed on 2026-12-01.** Production Worker `linktocard-production`, version `5584884f-60cf-4910-99d3-51617b908a95`');
+    expect(flat(goLive)).toContain('**State on 2026-12-01, deploy 3 of the rollout: production version `5584884f-60cf-4910-99d3-51617b908a95`**');
     expect(goLive).toContain('`AI_ENABLED = "true"`');
     expect(goLive).toContain('npx wrangler d1 migrations apply DB --env production --remote');
     expect(goLive).toContain('0009_ai.sql');
     expect(flat(readme)).toContain('**Deploy 2 of the tool rollout is live in production since 2026-11-30**');
     expect(flat(readme)).toContain('version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`, deployed 2026-11-30 at 10:19:54 UTC');
     expect(flat(goLive)).toContain('**Deploy 2 of the tool rollout (deployed 2026-11-30, version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`):**');
-    expect(flat(goLive)).toContain('**State on 2026-11-30, deploy 2 of the rollout: production version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`**');
+    expect(flat(goLive)).toContain('**Before it, deploy 2 of the rollout: production version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`**');
     for (const name of ['PDF_ENABLED', 'BATCH_ENABLED', 'PDF_TOOLKIT_ENABLED', 'EMAIL_FIELDS_ENABLED']) expect(goLive, name).toContain(`\`${name} = "true"\``);
     // Owner decision of 2026-11-27: production publishes the free pages and the API docs, no API feature;
     // since go-live on 2026-11-29 it sells through Whop (site feature "whop", GO-LIVE-WHOP.md step 4),
     // deploy 1 of the rollout (2026-11-30) adds cards from links, chart images and the integrations docs,
-    // deploy 2 PDFs, bulk documents, the toolkit and email images, and deploy 3 (prepared) the AI image tools, indexed.
+    // deploy 2 PDFs, bulk documents, the toolkit and email images, and deploy 3 (2026-12-01) the AI image tools, indexed.
     expect(JSON.parse(read('package.json')).scripts['deploy:production']).toContain(
       'SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off',
     );

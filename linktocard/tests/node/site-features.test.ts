@@ -10,7 +10,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PLANS, PLAN_ORDER } from '../../src/billing/plans';
 import { PDF, RATE_LIMITS, type RateLimitName } from '../../src/config';
 import { FEATURES, applyFeatureBlocks, buildSite, isPdfRateLimit, rateLimitFeature, renderSite, siteFeatures, type Feature, type RenderedSite } from '../../scripts/build-site';
-import { MIGRATION, OWNER_CONFIRMED } from '../../scripts/deploy3-guard';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-25T12:00:00Z');
@@ -492,16 +491,16 @@ describe('deploy scripts and the command line', () => {
     // integrations), whose Worker switches are "true" there. Deploy 2 (2026-11-30) adds PDF documents with
     // HTML to PDF and the invoice and certificate generators, bulk documents, the PDF toolkit and email
     // images (pdf, batch, toolkit, email; SITE_PDF=on), whose Worker switches are "true" there too. Deploy 3
-    // (prepared, not deployed) adds the AI image tools (ai), whose Worker switch AI_ENABLED is "true" there, with
+    // (2026-12-01) adds the AI image tools (ai), whose Worker switch AI_ENABLED is "true" there, with
     // SITE_AI_INDEX=on ("AI pages may be indexed"), SITE_WEB_RISK=off (no WEB_RISK_API_KEY in production) and
     // SITE_AI_FREE_PREVIEWS=off (no Turnstile keys in production yet, so no free AI preview), all three set by the
     // script itself so that a value left exported in the shell changes nothing.
-    // The deploy 3 guard runs before it (tests/node/deploy3-guard.test.ts).
+    // The deploy 3 guard ran before it until deploy 3 was live; the commit that recorded deploy 3 took it out.
     expect(pkg.scripts['deploy:production']).toBe(
-      'tsx scripts/deploy3-guard.ts && npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off npm run build:site && wrangler deploy --env production',
+      'npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off npm run build:site && wrangler deploy --env production',
     );
-    // check:golive still comes before the build, right after the guard.
-    expect(pkg.scripts['deploy:production']!.startsWith('tsx scripts/deploy3-guard.ts && npm run check:golive && ')).toBe(true);
+    // check:golive comes first, before the build.
+    expect(pkg.scripts['deploy:production']!.startsWith('npm run check:golive && ')).toBe(true);
     expect(pkg.scripts['build:site']).not.toContain('SITE_PDF');
     expect(pkg.scripts['build:site']).not.toContain('SITE_FEATURES');
   });
@@ -510,8 +509,8 @@ describe('deploy scripts and the command line', () => {
     const { status, output } = cli(['--check-golive'], { SITE_PDF: 'yes' });
     expect(status).toBe(1);
     expect(output).toContain('SITE_PDF must be "on" or "off" (or unset), not "yes"');
-    // With deploy 3's hold lifted (tests/node/deploy3-golive.test.ts), a known SITE_PDF value passes.
-    expect(cli(['--check-golive'], { SITE_PDF: 'on', [OWNER_CONFIRMED.name]: OWNER_CONFIRMED.value, [MIGRATION.name]: MIGRATION.value }).status).toBe(0);
+    // A known SITE_PDF value passes (no deploy 3 variable: the hold was taken out once deploy 3 was live).
+    expect(cli(['--check-golive'], { SITE_PDF: 'on' }).status).toBe(0);
   });
 
   it('renders the same site from renderSite and from the environment the deploy script sets', () => {

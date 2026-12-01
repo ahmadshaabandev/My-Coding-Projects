@@ -1,11 +1,9 @@
-// Deploy safety around deploy 3 of the owner's rollout (the AI image tools in production; prepared on 2026-11-30 and
-// held: "Do not deploy 3 until I confirm Whop's rules on AI images and do the phone QR scan."):
-//   - `npm run check:golive`, which deploy:production runs right after scripts/deploy3-guard.ts, holds deploy 3 too:
-//     while [env.production.vars] has AI_ENABLED = "true" it fails unless the shell says the owner confirmed and
-//     0009_ai.sql is applied (goLiveDeploy3Problems), and it says how to deploy deploy 2's state instead (DS-1).
-//     While deploy:production builds the site feature "ai" with the switch off, it is still deploy 3's site (the AI
-//     pages, indexed, and the AI legal text), and it fails unless the shell says 0009_ai.sql is applied (OPS-1).
-//   - It refuses a Cloudflare Turnstile test site key under [env.production.vars] (goLiveTurnstileProblems, MONEY-3).
+// Deploy safety around deploy 3 of the owner's rollout (the AI image tools in production; prepared on 2026-11-30, held
+// until the owner's confirmations, live since 2026-12-01, Worker 5584884f-60cf-4910-99d3-51617b908a95):
+//   - Until deploy 3 went out, `npm run check:golive` also held it (goLiveDeploy3Problems: DS-1, OPS-1). The commit that
+//     recorded deploy 3 took that hold and its tests out (GO-LIVE.md section 12, "After the deploy"); check:golive, which
+//     deploy:production runs first, needs no DEPLOY3_ variable now.
+//   - `npm run check:golive` refuses a Cloudflare Turnstile test site key under [env.production.vars] (goLiveTurnstileProblems, MONEY-3).
 //   - wrangler.toml keeps the approved daily AI spend caps: production raises neither budget above the defaults of AI in
 //     src/config.ts (200,000 and 20,000 estimated neurons a day, about $2.20), and staging keeps its lower 20,000 and
 //     2,000 (DS-3). It reads them as the Worker does (src/ai/budget.ts neuronBudgets: a positive whole number, else the
@@ -13,35 +11,29 @@
 //   - Each of these reads wrangler.toml line by line, and refuses where wrangler itself reads another value of the variable
 //     (wranglerVarProblems of scripts/deploy3-guard.ts: a quoted key with an escape, a header hidden in a string), so
 //     the value checked is the value `wrangler deploy` uses (OPS4-ESCAPED-KEY). check:golive runs those readers on their
-//     own (goLiveWranglerReadProblems), not only through the deploy 3 hold, so they stay when the commit that records
-//     deploy 3 takes the hold out, as GO-LIVE.md section 12 says in both places (OPS-R4-1).
-//   - The runbook's other fourth-review nits: one rule for the legal date (OPS-R4-2), a removal of deploy 2's copy that
-//     works (OPS-R4-3), and the paid check of step 9 says the account needs credits first (OPS-R4-4).
-//   - No test here or in tests/node/deploy3-guard.test.ts calls both the deploy 3 hold and a check that stays after it,
-//     so "After the deploy" (GO-LIVE.md section 12) removes the hold's tests whole and keeps the others whole (OPS-R5-1).
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+//     own (goLiveWranglerReadProblems), so they stayed when the commit that recorded deploy 3 took the hold out, as
+//     GO-LIVE.md section 12 says (OPS-R4-1).
+//   - The runbook's other fourth-review nits: one rule for the legal date (OPS-R4-2), and the paid check of step 9 says
+//     the account needs images that pay first (OPS-R4-4; since deploy 3 the owner's account is on Pro). OPS-R4-3 (the
+//     removal of deploy 2's copy) went with that copy's runbook: no deploy was made from deploy 2's state.
+//   - No test here or in tests/node/deploy3-guard.test.ts called both the deploy 3 hold and a check that stays after it,
+//     so "After the deploy" (GO-LIVE.md section 12) removed the hold's tests whole and kept the others whole (OPS-R5-1).
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { AI } from '../../src/config';
-import { DEPLOY3_HOLD_HELP, goLiveDeploy3Problems, goLiveTurnstileProblems, goLiveWranglerReadProblems, wranglerVars } from '../../scripts/build-site';
-import { MIGRATION, OWNER_CONFIRMED, unreadVarProblems, wranglerVarProblems } from '../../scripts/deploy3-guard';
-import { DEPLOY_2_BUILD_ENV } from './helpers/production-switches';
+import { goLiveTurnstileProblems, goLiveWranglerReadProblems, wranglerVars } from '../../scripts/build-site';
+import { unreadVarProblems, wranglerVarProblems } from '../../scripts/deploy3-guard';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
 const toml = read('wrangler.toml');
-const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts;
 /** The body of checkGoLive in scripts/build-site.ts. */
 function checkGoLiveBody(): string {
   const build = read('scripts/build-site.ts');
   return build.slice(build.indexOf('function checkGoLive(): number {'), build.indexOf('function main(argv: string[]): number {'));
 }
-const BOTH = { [OWNER_CONFIRMED.name]: OWNER_CONFIRMED.value, [MIGRATION.name]: MIGRATION.value };
-/** package.json's scripts as deploy 2 deployed them: a deploy:production that builds no "ai". */
-const DEPLOY_2_SCRIPTS = { 'deploy:production': `SITE_FEATURES=${DEPLOY_2_BUILD_ENV.SITE_FEATURES} SITE_PDF=${DEPLOY_2_BUILD_ENV.SITE_PDF} npm run build:site && wrangler deploy --env production` };
 
 /** `text` with `NAME = "value"` in the table `[table]`: replaced where the table has it, else added as its first line; null removes it. */
 function setVar(text: string, table: string, name: string, value: string | null): string {
@@ -59,106 +51,6 @@ function setVar(text: string, table: string, name: string, value: string | null)
   }
   return lines.join('\n');
 }
-
-/** `npm run check:golive` on this repository, with the shell's deploy 3 variables, site settings and legal overrides cleared first. */
-function checkGoLive(env: Record<string, string>): { status: number | null; output: string } {
-  const result = spawnSync(process.execPath, [join(ROOT, 'node_modules/tsx/dist/cli.mjs'), 'scripts/build-site.ts', '--check-golive'], {
-    cwd: ROOT,
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      SITE_LEGAL_NAME: '',
-      SITE_LEGAL_ADDRESS: '',
-      SITE_LEGAL_LOCALITY: '',
-      SITE_URL: '',
-      SITE_PDF: '',
-      SITE_FEATURES: '',
-      [OWNER_CONFIRMED.name]: '',
-      [MIGRATION.name]: '',
-      ...env,
-    },
-  });
-  return { status: result.status, output: `${result.stdout}${result.stderr}` };
-}
-
-describe('check:golive holds deploy 3 until the owner confirms and 0009_ai.sql is applied (DS-1)', () => {
-  it('refuses this repository\'s production deploy without both, says why and what to deploy instead, and passes with both', () => {
-    // The repository holds deploy 3: production's switch is on.
-    expect(wranglerVars(toml, 'env.production.vars').AI_ENABLED).toBe('true');
-
-    const refused = checkGoLive({});
-    expect(refused.status).toBe(1);
-    expect(refused.output.match(/Go-live check FAILED/g)).toHaveLength(1);
-    for (const words of [
-      'Go-live check FAILED: this deploy:production would ship deploy 3, the AI image tools (AI_ENABLED = "true" under [env.production.vars])',
-      `${OWNER_CONFIRMED.name} is not "${OWNER_CONFIRMED.value}"`,
-      `${MIGRATION.name} is not "${MIGRATION.value}"`,
-      'GO-LIVE.md section 12',
-      'apply 0009_ai.sql to production\'s D1 once, first',
-      "Whop's rules on AI images and the phone QR scan",
-      'a git worktree at 6779ffa (the last deploy-2 commit) plus the one change',
-      '`npx wrangler rollback` where that is enough',
-    ]) {
-      expect(refused.output, words).toContain(words);
-    }
-    expect(refused.output).not.toContain('Go-live check passed');
-
-    // The owner's confirmation alone is not enough: the migration comes first.
-    const confirmedOnly = checkGoLive({ [OWNER_CONFIRMED.name]: OWNER_CONFIRMED.value });
-    expect(confirmedOnly.status).toBe(1);
-    expect(confirmedOnly.output).toContain(`${MIGRATION.name} is not "${MIGRATION.value}"`);
-    expect(confirmedOnly.output).not.toContain(`${OWNER_CONFIRMED.name} is not`);
-
-    const passed = checkGoLive(BOTH);
-    expect(passed.output).toContain('Go-live check passed');
-    expect(passed.status).toBe(0);
-  });
-
-  it('reads production\'s switch from the text it is given, and needs each variable exactly', () => {
-    const minimal = (production: string, staging = 'true'): string =>
-      `[vars]\nAI_ENABLED = "true"\n\n[env.staging.vars]\nAI_ENABLED = "${staging}"\n\n[env.production.vars]\nAI_ENABLED = "${production}"\n\n[env.production.ai]\nbinding = "AI"\n`;
-    // Deploy 2's state: production's switch off and a site build without "ai". Nothing to hold, whatever staging and
-    // the top-level table say.
-    expect(goLiveDeploy3Problems(minimal('false'), {}, DEPLOY_2_SCRIPTS)).toEqual([]);
-    expect(goLiveDeploy3Problems(setVar(toml, 'env.production.vars', 'AI_ENABLED', 'false'), {}, DEPLOY_2_SCRIPTS)).toEqual([]);
-    // This branch with the switch off is not deploy 2: its site still has "ai" (OPS-1). Held until 0009_ai.sql is
-    // applied; then it is the soft off of step 10 and passes.
-    const branchOff = setVar(toml, 'env.production.vars', 'AI_ENABLED', 'false');
-    expect(goLiveDeploy3Problems(branchOff, {}, scripts)).toEqual([
-      `${MIGRATION.name} is not "${MIGRATION.value}": the site with "ai" (the AI pages, indexed, and the AI text of the terms and the privacy policy) goes out only with deploy 3, once 0009_ai.sql is applied, or later as its soft off (GO-LIVE.md section 12, steps 5 and 10).`,
-    ]);
-    expect(goLiveDeploy3Problems(branchOff, { [MIGRATION.name]: MIGRATION.value }, scripts)).toEqual([]);
-    // Deploy 3's state.
-    expect(goLiveDeploy3Problems(minimal('true', 'false'), {}, scripts)).toHaveLength(2);
-    expect(goLiveDeploy3Problems(minimal('true'), { [OWNER_CONFIRMED.name]: OWNER_CONFIRMED.value }, scripts)).toEqual([
-      `${MIGRATION.name} is not "${MIGRATION.value}": apply 0009_ai.sql to production's D1 once, first (GO-LIVE.md section 12).`,
-    ]);
-    expect(goLiveDeploy3Problems(minimal('true'), { [MIGRATION.name]: MIGRATION.value }, scripts)).toHaveLength(1);
-    for (const wrong of ['', '1', 'yes', 'true', '0009', '0009_ai', ' 0009_ai.sql']) {
-      expect(goLiveDeploy3Problems(minimal('true'), { ...BOTH, [MIGRATION.name]: wrong }, scripts), wrong).toHaveLength(1);
-      expect(goLiveDeploy3Problems(minimal('true'), { ...BOTH, [OWNER_CONFIRMED.name]: wrong }, scripts), wrong).toHaveLength(1);
-      expect(goLiveDeploy3Problems(branchOff, { [MIGRATION.name]: wrong }, scripts), wrong).toHaveLength(1);
-    }
-    expect(goLiveDeploy3Problems(minimal('true'), BOTH, scripts)).toEqual([]);
-    expect(goLiveDeploy3Problems(toml, BOTH, scripts)).toEqual([]);
-    // A wrangler.toml whose production table cannot be found is refused, not waved through.
-    expect(goLiveDeploy3Problems('[vars]\nAI_ENABLED = "false"\n', BOTH, scripts)).toHaveLength(1);
-  });
-
-  it('points at runbook steps that exist: GO-LIVE.md section 12 steps 1, 5 and 7, and the way to deploy deploy 2\'s state', () => {
-    const golive = read('GO-LIVE.md');
-    const section = golive.slice(golive.indexOf('## 12. '));
-    expect(section.length).toBeGreaterThan(1000);
-    expect(section).toMatch(/^1\. \*\*Your decisions\*\*/m);
-    expect(section).toMatch(/^5\. \*\*Apply `0009_ai\.sql`, once\.\*\*/m);
-    expect(section).toMatch(/^6\. \*\*The guard's two variables\*\*/m);
-    expect(section).toMatch(/^7\. \*\*Production\*\*, at once/m);
-    expect(section).toContain('**Another production deploy before deploy 3.**');
-    expect(section).toContain('git worktree add --detach /tmp/ltc-deploy2 6779ffa');
-    const help = DEPLOY3_HOLD_HELP.join('\n');
-    for (const words of ['(step 1)', '(step 5)', '(step 7)', '"Another production deploy before deploy 3"', '6779ffa']) expect(help, words).toContain(words);
-  });
-});
 
 describe("the runbook keeps the owner's deploy 3 decisions in its numbered order (third review)", () => {
   const golive = read('GO-LIVE.md');
@@ -226,117 +118,80 @@ describe("the runbook keeps the owner's deploy 3 decisions in its numbered order
     expect(nine).toContain('If step 7 ended after 00:00 UTC (the one case step 2 leaves), the day (a) set is the day before the deploy day: the deploy stays, as its text is the approved one; tell Ahmad, who decides whether a later deploy moves the date.');
   });
 
-  it("step 9's paid check says the owner's account needs images that pay for AI images first (OPS-R4-4)", () => {
+  it("step 9's paid check says the owner's account needs images that pay for AI images, and that on Pro it needs no top-up (OPS-R4-4)", () => {
     const one = flat(step(1));
     const nine = flat(step(9));
-    // The account step 1 (c) found, and the approved rule that Free plan images do not pay.
+    // The account step 1 (c) found on 2026-11-30, the two it found on 2026-12-01, and the approved rule that Free plan
+    // images do not pay.
     expect(one).toContain('one row in `users`, the Free plan, no top-up, no render');
+    expect(one).toContain('returned two rows, not one, and both are your own accounts: one created 2026-11-23 on the Free plan, one created 2026-11-30 on the Pro plan');
     expect(AI.freePlanAllowance).toBe(false);
     const paid = nine.slice(nine.indexOf('- Yours, with your account'));
     expect(paid.length).toBeGreaterThan(0);
     for (const words of [
-      'It needs images that pay for AI images first: Free plan images do not (`AI.freePlanAllowance` is `false`), and step 1 (c) found your account on the Free plan with no top-up.',
-      'So buy one top-up on it first',
-      'through Whop with your own card (real money;',
-      'Without them, a cover answers 402 `ai_credits_required`: that is the approved rule, not a broken deploy, and no reason for step 10.',
+      '- Yours, with your account (1 credit each), **still to do**.',
+      'It needs images that pay for AI images: Free plan images do not (`AI.freePlanAllowance` is `false`).',
+      'The account you sign in with is on the Pro plan now (step 1 (c), 2026-12-01), so no top-up is needed first',
+      'Without images that pay, a cover answers 402 `ai_credits_required`: that is the approved rule, not a broken deploy, and no reason for step 10.',
     ]) {
       expect(paid, words).toContain(words);
     }
-    // Only after that: the cover and the QR code.
-    expect(paid.indexOf('Then one full-size cover and one QR code with credits')).toBeGreaterThan(paid.indexOf('So buy one top-up on it first'));
+    expect(paid).not.toContain('So buy one top-up on it first');
+    expect(paid.indexOf('Then one full-size cover and one QR code with credits')).toBeGreaterThan(paid.indexOf('so no top-up is needed first'));
     expect(nine).toMatch(/^9\. \*\*Live checks\*\* \(read only, no account, nothing charged, but for the last one, yours\):/);
   });
 
-  it("removes deploy 2's copy with a command that works once the one change is made in it (OPS-R4-3)", () => {
-    const another = section('**Another production deploy before deploy 3.**', 'The approved numbers');
-    const add = /`?(git worktree add --detach \/tmp\/ltc-deploy2 6779ffa)`?/.exec(another)?.[1];
-    const remove = /`(git worktree remove[^`]*\/tmp\/ltc-deploy2)`/.exec(another)?.[1];
-    expect(add).toBe('git worktree add --detach /tmp/ltc-deploy2 6779ffa');
-    expect(remove).toBeDefined();
-    // The runbook's two commands, on a scratch repository: the copy gets the one change in its tracked wrangler.toml
-    // and what `npm ci` installs (ignored), then the runbook's removal must remove it.
-    const dir = mkdtempSync(join(tmpdir(), 'ltc-worktree-test-'));
-    try {
-      const repo = join(dir, 'repo');
-      const copy = join(dir, 'ltc-deploy2');
-      mkdirSync(repo);
-      const git = (cwd: string, args: string[]): { status: number | null; output: string } => {
-        const result = spawnSync('git', ['-c', 'user.name=test', '-c', 'user.email=support@linktocard.com', '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], {
-          cwd,
-          encoding: 'utf8',
-          env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' },
-        });
-        return { status: result.status, output: `${result.stdout}${result.stderr}` };
-      };
-      expect(git(repo, ['init', '-q']).status).toBe(0);
-      writeFileSync(join(repo, '.gitignore'), read('.gitignore'));
-      writeFileSync(join(repo, 'wrangler.toml'), '[env.production.vars]\nAI_ENABLED = "false"\n');
-      expect(git(repo, ['add', '.']).status).toBe(0);
-      expect(git(repo, ['commit', '-q', '-m', 'deploy 2']).status).toBe(0);
-      const run = (command: string): { status: number | null; output: string } => {
-        const args = command.replace('/tmp/ltc-deploy2', copy).replace(' 6779ffa', ' HEAD').split(' ').slice(1);
-        return git(repo, args);
-      };
-      expect(run(add!).status).toBe(0);
-      writeFileSync(join(copy, 'wrangler.toml'), '[env.production.vars]\nAI_ENABLED = "false"\nCHECKOUT_ENABLED = "false"\n');
-      mkdirSync(join(copy, 'node_modules', 'some-package'), { recursive: true });
-      writeFileSync(join(copy, 'node_modules', 'some-package', 'index.js'), '');
-      const removed = run(remove!);
-      expect(removed.status, removed.output).toBe(0);
-      expect(git(repo, ['worktree', 'list', '--porcelain']).output).not.toContain(copy);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
+  it('records that no deploy was made from deploy 2\'s state, and that a later production deploy is a normal one with deploy 3 as its way back', () => {
+    const another = flat(section('**Another production deploy before deploy 3 (history).**', 'The approved numbers'));
+    expect(another).toContain('None was made: production ran deploy 2, `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`, until deploy 3 replaced it.');
+    expect(another).toContain('is a normal `npm run deploy:production` from the branch, after `npm test` and with your OK.');
+    expect(another).toContain('The rollback target for the next production deploy is deploy 3\'s version, `5584884f-60cf-4910-99d3-51617b908a95`');
+    expect(another).not.toContain('git worktree add');
+    // The way back of step 10: the soft off with a plain deploy, the rollback to deploy 2 as written.
+    const ten = flat(step(10));
+    expect(ten).toContain('your OK; `npm run deploy:production` (GO-LIVE-AI.md, "Fast off"; since the hold is out it needs no variable)');
+    expect(ten).not.toContain('DEPLOY3_MIGRATION');
+    expect(ten).toContain('`npx wrangler rollback 269d8f7f-bf0f-4d7c-9376-6b996659b5ea --env production -m "<why>"` brings back deploy 2');
   });
 
-  it('says the same in both places about what the commit that records deploy 3 takes out and keeps (OPS-R4-1)', () => {
-    const guard = flat(section('**The deploy 3 guard', '**Another production deploy before deploy 3.**'));
-    const after = flat(golive.slice(golive.indexOf('After the deploy: README.md')));
+  it('says the same in both places about what the commit that recorded deploy 3 took out and kept (OPS-R4-1)', () => {
+    const guard = flat(section('**The deploy 3 guard', '**Another production deploy before deploy 3'));
+    const after = flat(golive.slice(golive.indexOf('After the deploy (done on 2026-12-01')));
     expect(after.length).toBeGreaterThan(200);
-    expect(guard).toContain('`check:golive` runs these checks of how the file is read on their own, not only through the hold: `goLiveWranglerReadProblems` (`unreadVarProblems` and `wranglerVarProblems` of `scripts/deploy3-guard.ts`) and `wranglerConfigFileProblems`.');
-    expect(guard).toContain('Once deploy 3 is live, the commit that records it takes the hold out and keeps these checks ("After the deploy", at the end of this section, lists both)');
-    // The closing checklist: the hold goes, the readers stay, with the budget test among their tests.
-    expect(after).toContain('the same commit takes the hold out and keeps the checks of how `wrangler.toml` is read');
-    expect(after).toContain('- Out: `tsx scripts/deploy3-guard.ts && ` at the start of `deploy:production`, the `goLiveDeploy3Problems` call and its output in `checkGoLive`');
-    expect(after).toContain('- Kept, with their tests: `goLiveWranglerReadProblems` (`unreadVarProblems` and `wranglerVarProblems`) and `wranglerConfigFileProblems`, which `checkGoLive` already runs on their own, `goLiveTurnstileProblems`');
+    expect(guard).toContain('taken out on 2026-12-01, once deploy 3 was live.');
+    expect(guard).toContain('`deploy:production` is now `npm run check:golive`, then the build and `wrangler deploy`, and needs no variable.');
+    expect(guard).toContain('`goLiveWranglerReadProblems` (`unreadVarProblems` and `wranglerVarProblems` of `scripts/deploy3-guard.ts`) and `wranglerConfigFileProblems`.');
+    // The closing record: the hold went, the readers stayed, with the budget test among their tests.
+    expect(after).toContain('the same commit took the hold out and kept the checks of how `wrangler.toml` is read');
+    expect(after).toContain('- Out: `tsx scripts/deploy3-guard.ts && ` at the start of `deploy:production`; the `goLiveDeploy3Problems` call and its output in `checkGoLive`');
+    expect(after).toContain('- Kept, with their tests: `goLiveWranglerReadProblems` (`unreadVarProblems` and `wranglerVarProblems`) and `wranglerConfigFileProblems`, which `checkGoLive` runs on their own, `goLiveTurnstileProblems`');
     expect(after).toContain('the budget test of `tests/node/deploy3-golive.test.ts` (`budgetProblems`)');
-    expect(after).not.toContain('with their tests.');
-    // And the code does what both say: checkGoLive runs the readers on their own, and fails on what they find.
+    // And the code does what both say: deploy:production runs check:golive first and no guard, and checkGoLive runs the
+    // readers and fails on what they find.
+    const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts;
+    expect(scripts['deploy:production']!.startsWith('npm run check:golive && ')).toBe(true);
+    expect(scripts['deploy:production']).not.toContain('deploy3-guard');
     const body = checkGoLiveBody();
     expect(body).toContain('const wranglerRead = goLiveWranglerReadProblems(toml);');
     expect(body).toContain('const configFile = wranglerConfigFileProblems(ROOT);');
     expect(body).toContain('wranglerRead.length === 0 && ');
     expect(body).toContain('for (const problem of wranglerRead) console.error(`  ${problem}`);');
+    expect(body).not.toContain('deploy3');
   });
 
-  it("checkGoLive runs the readers before the deploy 3 hold and apart from it (OPS-R4-1): the hold's own pins, which go with its call", () => {
-    const body = checkGoLiveBody();
-    expect(body).toContain('wranglerRead.length === 0 && deploy3.length === 0');
-    expect(body.indexOf('const wranglerRead = ')).toBeLessThan(body.indexOf('goLiveDeploy3Problems(toml, process.env, scripts)'));
-  });
-
-  // OPS-R5-1: "After the deploy" takes the hold's tests out whole and keeps the readers' tests, so no test may call both.
-  it("no test calls both the deploy 3 hold and a check that stays after it, so the hold's tests can go whole (OPS-R5-1)", () => {
-    const HOLD = /\b(?:deploy3Problems|deploy3Headline|goLiveDeploy3Problems)\(/;
+  // OPS-R5-1: "After the deploy" took the hold's tests out whole and kept the readers' tests whole.
+  it("the checks that stay after deploy 3 keep their tests whole (OPS-R5-1)", () => {
     const KEPT = /\b(?:goLiveWranglerReadProblems|unreadVarProblems|wranglerVarProblems|wranglerConfigFileProblems|goLiveTurnstileProblems|budgetProblems)\(/;
-    let hold = 0;
     let kept = 0;
     for (const file of ['tests/node/deploy3-guard.test.ts', 'tests/node/deploy3-golive.test.ts']) {
       const blocks = read(file).split(/\n(?=\s*it\()/).slice(1);
-      expect(blocks.length, file).toBeGreaterThan(5);
-      for (const block of blocks) {
-        const name = block.trim().slice(0, 120);
-        expect(HOLD.test(block) && KEPT.test(block), `${file}: ${name}`).toBe(false);
-        if (HOLD.test(block)) hold++;
-        if (KEPT.test(block)) kept++;
-      }
+      expect(blocks.length, file).toBeGreaterThanOrEqual(5);
+      for (const block of blocks) if (KEPT.test(block)) kept++;
     }
-    expect(hold).toBeGreaterThanOrEqual(8);
     expect(kept).toBeGreaterThanOrEqual(10);
-    // The runbook says the same: the hold's tests by what they call, the kept ones by what they call.
-    const after = flat(golive.slice(golive.indexOf('After the deploy: README.md')));
-    expect(after).toContain('No test calls both kinds (`tests/node/deploy3-golive.test.ts` checks it), so each test goes or stays whole; that check stays too, with the hold\'s names taken out of it.');
-    expect(after).toContain('or pin the guard in `deploy:production` or the hold\'s call in `checkGoLive` (the test "checkGoLive runs the readers before the deploy 3 hold and apart from it", whose pins name `deploy3` and `goLiveDeploy3Problems`)');
+    // The runbook says the same.
+    const after = flat(golive.slice(golive.indexOf('After the deploy (done on 2026-12-01')));
+    expect(after).toContain('No test called both kinds, so each test went or stayed whole; the check that said so stays, with the hold\'s names taken out of it.');
   });
 
   it('lists the accounts before step 4 and goes on only with the owner\'s own one (RUNBOOK-RECOUNT)', () => {
@@ -344,6 +199,8 @@ describe("the runbook keeps the owner's deploy 3 decisions in its numbered order
     expect(one).toContain('Before step 4, before anything that cannot be undone, you list the accounts again, read only, in your own terminal');
     expect(one).toContain('`npx wrangler d1 execute DB --env production --remote --command "SELECT id, email, created_at FROM users WHERE deletion_requested_at IS NULL"`');
     expect(one).toContain('Go on only if it prints exactly one row and that row is your own account');
+    // What it printed on 2026-12-01, and why the owner's rule still held (no address is written down).
+    expect(one).toContain('holds in substance, as no account belongs to anyone else, so no email went out.');
     expect(one).not.toContain('Before step 7');
     expect(one).not.toContain('SELECT COUNT(*) AS n FROM users WHERE deletion_requested_at IS NULL');
     // No email address in section 12 but the support mailbox's.
@@ -445,15 +302,6 @@ describe('check:golive refuses a Turnstile test site key in production (MONEY-3)
     ]);
   });
 
-  it('the deploy 3 hold refuses that key too, with both deploy 3 variables set (OPS-4)', () => {
-    const key = TEST_KEYS[0]!;
-    const withKey = setVar(toml, 'env.production.vars', 'TURNSTILE_SITE_KEY', key);
-    const production = withKey.indexOf('[env.production.vars]');
-    const escaped = `${withKey.slice(0, production)}${withKey.slice(production).replace(`TURNSTILE_SITE_KEY = "${key}"`, `TURNSTILE_SITE_KEY = "\\u0031${key.slice(1)}"`)}`;
-    expect(escaped).not.toBe(withKey);
-    expect(goLiveDeploy3Problems(escaped, BOTH, scripts)).toEqual([expect.stringContaining('names TURNSTILE_SITE_KEY in a form the deploy checks do not read')]);
-  });
-
   it('check:golive refuses a test key that only wrangler reads: a quoted key with an escape (OPS4-ESCAPED-KEY)', () => {
     const key = TEST_KEYS[0]!;
     const escaped = setVar(toml, 'env.production.vars', 'AI_ENABLED', 'true').replace('[env.production.vars]', `[env.production.vars]\n"TURNSTILE_SITE_\\u004BEY" = "${key}"`);
@@ -463,7 +311,7 @@ describe('check:golive refuses a Turnstile test site key in production (MONEY-3)
     expect(wranglerVarProblems(escaped)).toEqual([
       `wrangler reads TURNSTILE_SITE_KEY under [env.production.vars] as "${key}", but the deploy checks read no value: write it as TURNSTILE_SITE_KEY = "value", on a line of its own under [env.production.vars].`,
     ]);
-    // check:golive refuses it on its own, without the hold, so that the commit that records deploy 3 can take the hold out (OPS-R4-1):
+    // check:golive refuses it on its own, without the hold, which the commit that recorded deploy 3 took out (OPS-R4-1):
     // the escaped line, and a key that only wrangler reads because the line reader takes a header in a string for a table.
     expect(goLiveWranglerReadProblems(escaped)).toEqual([
       expect.stringContaining('writes the key "TURNSTILE_SITE_KEY" as a quoted string with an escape'),
@@ -477,14 +325,6 @@ describe('check:golive refuses a Turnstile test site key in production (MONEY-3)
     expect(goLiveWranglerReadProblems(hidden)).toEqual([expect.stringContaining(`wrangler reads TURNSTILE_SITE_KEY under [env.production.vars] as "${key}", but the deploy checks read no value`)]);
     // The repository's file passes.
     expect(goLiveWranglerReadProblems(toml)).toEqual([]);
-  });
-
-  it('the deploy 3 hold refuses a test key that only wrangler reads too, with both deploy 3 variables set and on deploy 2\'s build (OPS4-ESCAPED-KEY)', () => {
-    const key = TEST_KEYS[0]!;
-    const escaped = setVar(toml, 'env.production.vars', 'AI_ENABLED', 'true').replace('[env.production.vars]', `[env.production.vars]\n"TURNSTILE_SITE_\\u004BEY" = "${key}"`);
-    for (const build of [scripts, DEPLOY_2_SCRIPTS]) {
-      expect(goLiveDeploy3Problems(escaped, BOTH, build)).toEqual([expect.stringContaining('writes the key "TURNSTILE_SITE_KEY" as a quoted string with an escape')]);
-    }
   });
 
   it('lets a real widget key through, and no key at all (the free AI previews then fail closed)', () => {

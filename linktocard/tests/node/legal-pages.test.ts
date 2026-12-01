@@ -38,7 +38,7 @@
 //     text before deploy 2 (deploy 1's build) is still pinned against 89270a7 as before. The four features date their text
 //     with `updated.pdf`, `updated.batch`, `updated.toolkit` and `updated.email` (2026-11-30) on both pages, so production's
 //     dates do not move; legalUpdated stays 2026-11-25.
-//   - Deploy 3 of the rollout (2026-11-30, prepared, not deployed) publishes the AI image tools in production: the blocks
+//   - Deploy 3 of the rollout (approved 2026-11-30, deployed 2026-12-01) publishes the AI image tools in production: the blocks
 //     of the terms and the privacy policy of the feature "ai" (section 4b and the AI lines), existing text that staging
 //     shows since 2026-11-28, with the owner's drafts 8 and 9 approved on 2026-11-30 ("Drafts 8 and 9 approved."): what is
 //     kept of AI batches and the charge record of signed cover URLs (privacy section 5, AI_PRIVACY), and that a background
@@ -286,7 +286,7 @@ const PDF_PRIVACY_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonl
 ];
 
 /**
- * What deploy 3 of the rollout (2026-11-30, prepared, not deployed) adds to production's terms and privacy policy: the
+ * What deploy 3 of the rollout (approved 2026-11-30, deployed 2026-12-01) adds to production's terms and privacy policy: the
  * blocks of the AI image tools (feature "ai"), each as the lines it adds to the source, and the one feature:ai line that
  * replaces a feature:no-ai one (the swap). Existing text of site/content/terms.md and privacy.md, which staging publishes
  * since 2026-11-28, with the owner's drafts approved on 2026-11-30 ("Drafts 8 and 9 approved."): draft 8 (AI batches and

@@ -8,9 +8,8 @@
  *   npm run build:site -- --check-golive   exit 1 while placeholders remain, while the production
  *                                          billing provider and its site wording disagree (goLiveBillingProblems),
  *                                          while wrangler would read wrangler.toml otherwise than these checks
- *                                          (wranglerConfigFileProblems, goLiveWranglerReadProblems), while
- *                                          deploy 3 is held (goLiveDeploy3Problems), or while production has a
- *                                          Turnstile test site key (goLiveTurnstileProblems)
+ *                                          (wranglerConfigFileProblems, goLiveWranglerReadProblems), or while
+ *                                          production has a Turnstile test site key (goLiveTurnstileProblems)
  *
  * No framework and no bundler: token expansion, marked and four small layouts.
  * Every number on the site comes from src/billing/plans.ts and src/config.ts,
@@ -103,7 +102,7 @@ import { PDF_TEMPLATES, type PdfStarterTemplate } from '../src/pdf/templates';
 import { STARTER_TEMPLATES as RENDER_TEMPLATES } from '../src/render/templates';
 import { aiPartials, aiSiteTokens } from './ai-site-tokens';
 import { chartsSiteTokens } from './charts-site-tokens';
-import { deploy3Headline, deploy3Problems, tomlStringAssignment, tomlTableName, unreadVarProblems, wranglerConfigFileProblems, wranglerVarProblems } from './deploy3-guard';
+import { tomlStringAssignment, tomlTableName, unreadVarProblems, wranglerConfigFileProblems, wranglerVarProblems } from './deploy3-guard';
 import { emailSiteTokens } from './email-site-tokens';
 import { previewsSiteTokens } from './previews-site-tokens';
 import { DEFAULT_FEATURED_TOOL, toolPartials } from './tools-site';
@@ -1650,7 +1649,7 @@ export function findPlaceholders(site: RenderedSite): Placeholder[] {
  * The `NAME = "value"` (or `NAME = 'value'`) lines of one table of wrangler.toml, by its header without
  * brackets: "vars" (local development and the tests), "env.staging.vars" or "env.production.vars". Only one-line
  * string values are read (tomlStringAssignment of scripts/deploy3-guard.ts); comment lines and other keys are
- * skipped. The variables the deploy 3 checks need are refused in any other form (unreadVarProblems there), and
+ * skipped. The variables the deploy checks need are refused in any other form (unreadVarProblems there), and
  * wherever wrangler itself reads another value of them for production (wranglerVarProblems there), so for those
  * variables this line reader and `wrangler deploy --env production` agree whenever check:golive passes.
  * Throws when the table is missing.
@@ -1742,26 +1741,7 @@ export function goLiveBillingProblems(toml: string, scripts: Readonly<Record<str
   return problems;
 }
 
-// ------------------------------------------------------------------ deploy 3 hold and the Turnstile site key
-
-/**
- * Why production may not be deployed as it stands, as far as deploy 3 goes (empty when it may). While
- * [env.production.vars] sets AI_ENABLED = "true", deploy:production ships deploy 3 (the AI image tools). The owner's
- * words of 2026-11-30 hold it until the owner confirms Whop's rules on AI images and does the phone QR scan, and its AI
- * routes need migration 0009_ai.sql applied to production's D1 first (GO-LIVE.md section 12). The shell says both
- * are done with DEPLOY3_OWNER_CONFIRMED=whop-ai-rules,phone-qr-scan and DEPLOY3_MIGRATION=0009_ai.sql. While
- * deploy:production builds the site feature "ai" with the switch off, it still publishes deploy 3's site (the AI
- * pages, indexed, and the AI legal text), so DEPLOY3_MIGRATION is needed for that too.
- * The test is deploy3Problems of scripts/deploy3-guard.ts, which deploy:production runs before `--check-golive`:
- * checking it here as well means `npm run check:golive` never passes a deploy that the guard would refuse.
- * Once deploy 3 is live, the commit that records it takes the guard out of deploy:production and this call out of
- * checkGoLive, with the tests of the hold. The checks of how wrangler.toml is read stay: checkGoLive runs them on
- * their own, not through this function (goLiveWranglerReadProblems, wranglerConfigFileProblems; GO-LIVE.md
- * section 12, OPS-R4-1 of the fourth deploy 3 review).
- */
-export function goLiveDeploy3Problems(toml: string, env: Readonly<Record<string, string | undefined>>, scripts: Readonly<Record<string, string>>): string[] {
-  return deploy3Problems(toml, env, scripts);
-}
+// ------------------------------------------------------------------ how wrangler.toml is read, and the Turnstile site key
 
 /**
  * Why check:golive may not pass as far as reading wrangler.toml goes (empty when it may): a variable the deploy checks
@@ -1769,18 +1749,12 @@ export function goLiveDeploy3Problems(toml: string, env: Readonly<Record<string,
  * form the line reader does not read (unreadVarProblems), or read by wrangler for `--env production` as another value
  * (wranglerVarProblems: wrangler's own reading, local, no network). goLiveTurnstileProblems reads only the line form,
  * so without this a TURNSTILE_SITE_KEY that wrangler reads otherwise (a quoted key with an escape) would pass.
- * checkGoLive runs it on its own, not only through goLiveDeploy3Problems (whose deploy3Problems runs the same
- * readers first), so it stays when the commit that records deploy 3 takes that hold out (GO-LIVE.md section 12).
+ * Until deploy 3 went out (2026-12-01) checkGoLive also ran the deploy 3 hold; the commit that recorded deploy 3 took
+ * the hold out and kept this check (GO-LIVE.md section 12, "After the deploy").
  */
 export function goLiveWranglerReadProblems(toml: string): string[] {
   return [...unreadVarProblems(toml), ...wranglerVarProblems(toml)];
 }
-
-/** What `--check-golive` prints after the problems of goLiveDeploy3Problems: when to set the variables, and the other way. */
-export const DEPLOY3_HOLD_HELP: readonly string[] = [
-  'GO-LIVE.md section 12: set DEPLOY3_OWNER_CONFIRMED only after the owner has confirmed both in writing (step 1), and DEPLOY3_MIGRATION only once 0009_ai.sql is applied to production\'s D1 (step 5); then deploy at once (step 7).',
-  'Until deploy 3 is out, another production deploy is built from deploy 2\'s state: a git worktree at 6779ffa (the last deploy-2 commit) plus the one change, deployed from there, or `npx wrangler rollback` where that is enough (GO-LIVE.md section 12, "Another production deploy before deploy 3").',
-];
 
 /**
  * Cloudflare's Turnstile test site keys (1x00000000000000000000AA, 2x00000000000000000000AB, 1x00000000000000000000BB,
@@ -1820,10 +1794,8 @@ function checkGoLive(): number {
   const configFile = wranglerConfigFileProblems(ROOT);
   const billing = goLiveBillingProblems(toml, scripts);
   const wranglerRead = goLiveWranglerReadProblems(toml);
-  // With a problem there, goLiveDeploy3Problems would only repeat it (deploy3Problems runs the same readers first).
-  const deploy3 = wranglerRead.length > 0 ? [] : goLiveDeploy3Problems(toml, process.env, scripts);
   const turnstile = goLiveTurnstileProblems(toml);
-  if (configFile.length === 0 && placeholders.length === 0 && billing.length === 0 && wranglerRead.length === 0 && deploy3.length === 0 && turnstile.length === 0) {
+  if (configFile.length === 0 && placeholders.length === 0 && billing.length === 0 && wranglerRead.length === 0 && turnstile.length === 0) {
     console.log('Go-live check passed: no placeholders remain on the site.');
     return 0;
   }
@@ -1846,11 +1818,6 @@ function checkGoLive(): number {
     console.error(`Go-live check FAILED: the production billing provider and the site disagree (${billing.length} problem(s)).`);
     for (const problem of billing) console.error(`  ${problem}`);
     console.error('See GO-LIVE-WHOP.md: wrangler.toml [env.production.vars] and package.json deploy:production change together.');
-  }
-  if (deploy3.length > 0) {
-    console.error(`Go-live check FAILED: ${deploy3Headline(toml, scripts)}, before its conditions are met.`);
-    for (const problem of deploy3) console.error(`  ${problem}`);
-    for (const line of DEPLOY3_HOLD_HELP) console.error(line);
   }
   if (turnstile.length > 0) {
     console.error('Go-live check FAILED: production would get a Turnstile test key.');

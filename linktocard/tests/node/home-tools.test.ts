@@ -11,7 +11,6 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { PLANS, formatCount } from '../../src/billing/plans';
 import { FEATURES, isDeployBuild, renderSite, type Feature, type RenderedSite } from '../../scripts/build-site';
-import { MIGRATION, OWNER_CONFIRMED } from '../../scripts/deploy3-guard';
 import { DEFAULT_FEATURED_TOOL, featuredTool, featuredToolFor, publishedTools, scriptSafeJson, toolItemListHtml, toolPagePath } from '../../scripts/tools-site';
 import { TOOL_ICONS } from '../../site/tool-icons';
 import { TOOLS, TOOL_CATEGORIES, TOOL_CHIPS, TOOL_LABELS, type Tool } from '../../site/tools.catalog';
@@ -329,7 +328,7 @@ describe('the home page of the production build', () => {
   it('is built with the features of package.json "deploy:production"', () => {
     // "whop" (GO-LIVE-WHOP.md step 4) changes the pricing cards' billing lines, not the tool grid. Deploy 1 of the
     // rollout (2026-11-30) adds linkcards, charts and integrations; deploy 2 (2026-11-30) pdf, batch, toolkit and email;
-    // deploy 3 (prepared, not deployed) ai, with SITE_AI_INDEX=on and SITE_AI_FREE_PREVIEWS=off: every feature.
+    // deploy 3 (2026-12-01) ai, with SITE_AI_INDEX=on and SITE_AI_FREE_PREVIEWS=off: every feature.
     expect(featuresOf(production)).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop']);
     expect(featuresOf(beforeDeploy3)).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'whop']);
     expect(production.settings).toEqual({ 'ai-index': true, webrisk: false, 'ai-free-previews': false });
@@ -842,7 +841,7 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
         const result = spawnSync(process.execPath, [join(ROOT, 'node_modules/tsx/dist/cli.mjs'), 'scripts/build-site.ts', ...args], {
           cwd: project,
           encoding: 'utf8',
-          env: { ...process.env, SITE_LEGAL_NAME: '', SITE_LEGAL_ADDRESS: '', SITE_LEGAL_LOCALITY: '', SITE_URL: '', SITE_PDF: '', SITE_FEATURES: '', SITE_AI_INDEX: '', SITE_WEB_RISK: '', SITE_AI_FREE_PREVIEWS: '', [OWNER_CONFIRMED.name]: '', [MIGRATION.name]: '', ...env },
+          env: { ...process.env, SITE_LEGAL_NAME: '', SITE_LEGAL_ADDRESS: '', SITE_LEGAL_LOCALITY: '', SITE_URL: '', SITE_PDF: '', SITE_FEATURES: '', SITE_AI_INDEX: '', SITE_WEB_RISK: '', SITE_AI_FREE_PREVIEWS: '', ...env },
         });
         return { status: result.status, output: `${result.stdout}${result.stderr}` };
       };
@@ -853,8 +852,8 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
       expect(plainBuild.status, plainBuild.output).toBe(0);
       expect(plainBuild.output).toContain('"featuredTool" is "slack-link-preview", a tool this build does not list. This is not a deploy build');
       expect(featuredOf()).toBe('card-builder');
-      // check:golive, as deploy:production runs it (no SITE_FEATURES), with the deploy 3 hold satisfied.
-      const golive = run(['--check-golive'], { [OWNER_CONFIRMED.name]: OWNER_CONFIRMED.value, [MIGRATION.name]: MIGRATION.value });
+      // check:golive, as deploy:production runs it (no SITE_FEATURES), with no deploy 3 variable (the hold is out since deploy 3).
+      const golive = run(['--check-golive'], {});
       expect(golive.status, golive.output).toBe(0);
       expect(golive.output).toContain('Go-live check passed');
       // The deploy builds feature it.

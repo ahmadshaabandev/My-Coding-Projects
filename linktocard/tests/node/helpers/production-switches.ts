@@ -11,8 +11,8 @@
  * toolkit API, bulk documents, email images); deployed 2026-11-30 (Worker 269d8f7f). Deploy 3 sets AI_ENABLED to "true"
  * and adds the site feature ai with SITE_AI_INDEX=on and SITE_AI_FREE_PREVIEWS=off (the OG image generator, bulk blog
  * covers and AI QR code art, every image with an account and a credit until the Turnstile keys are set;
- * "Deploy 3: numbers approved ... AI pages may be indexed.", 2026-11-30); prepared, not deployed: migration 0009_ai.sql
- * is applied to production right before it (GO-LIVE.md section 12).
+ * "Deploy 3: numbers approved ... AI pages may be indexed.", 2026-11-30); deployed 2026-12-01: migration 0009_ai.sql
+ * was applied to production right before it (GO-LIVE.md section 12).
  */
 import { FEATURE_FLAGS } from '../../../src/config';
 

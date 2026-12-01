@@ -2,7 +2,7 @@
 // I approve."): the three tool pages, /docs/ai-images, their tiles and /tools block, the AI rows of the
 // API reference and of openapi.yaml, and the AI text of the terms and the privacy policy. All of it is
 // published only with the feature: `deploy:staging` has it since 2026-11-28, and `deploy:production` since deploy 3 of
-// the owner's rollout (prepared 2026-11-30, not deployed: "Deploy 3: numbers approved ... AI pages may be indexed."),
+// the owner's rollout (approved 2026-11-30, deployed 2026-12-01: "Deploy 3: numbers approved ... AI pages may be indexed."),
 // with SITE_AI_INDEX=on and SITE_AI_FREE_PREVIEWS=off (it goes out without the Turnstile keys, so it offers no free
 // preview; staging, which has them, builds with SITE_AI_FREE_PREVIEWS=on). Production as deploy 2 left it
 // (DEPLOY_2_BUILD_ENV, `beforeDeploy3` here) has no trace of it; tests/node/production-site.test.ts checks both page by
