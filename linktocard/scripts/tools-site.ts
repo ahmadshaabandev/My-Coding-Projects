@@ -9,6 +9,9 @@
  *   [[> tool-itemlist]]       schema.org ItemList structured data (JSON-LD) of the printed tiles,
  *                             in the order of the grid, each tool once
  *   [[> tool-label-<id>]]     a label exactly as a tile prints it, for the legend (free, credits, both)
+ *   [[> tool-pdf-word]]       ", PDF" when the build prints a tile of the PDF & documents group, else
+ *                             nothing (the home page's title)
+ *   [[> tool-pdfs-word]]      ", PDFs" on the same condition (the home page's h1 and description)
  *
  * A tile is printed only for a tool this build publishes (publishedTools()); columns, chips and
  * counts follow from the tiles. The browser script (site/public/assets/js/tool-finder.js) only
@@ -115,6 +118,23 @@ export function featuredTool(tools: readonly Tool[], id: string): Tool {
 }
 
 /**
+ * The tool of the "Featured" slot for a build. A deploy build (`strict`: the feature set of deploy:staging or
+ * deploy:production in package.json) stops on a value it does not list, through featuredTool(). Any other build
+ * (the plain build of npm run dev, npm test and npm run smoke, check:golive, a test's feature set), which is never
+ * deployed, shows DEFAULT_FEATURED_TOOL instead and says so through `note`, so featuring a tool that production
+ * lists but the plain build does not leaves those gates green. An id that is no tool of the catalogue stops every
+ * build, so a typo is still caught by npm test.
+ */
+export function featuredToolFor(tools: readonly Tool[], id: string, strict: boolean, note: (message: string) => void = console.warn): Tool {
+  if (strict || id === DEFAULT_FEATURED_TOOL || tools.some((tool) => tool.id === id) || !TOOLS.some((tool) => tool.id === id)) return featuredTool(tools, id);
+  const fallback = featuredTool(tools, DEFAULT_FEATURED_TOOL);
+  note(
+    `Note: site/site.config.json: "featuredTool" is "${id}", a tool this build does not list. This is not a deploy build (its features are not those of deploy:staging or deploy:production in package.json), so its "Featured" slot shows "${DEFAULT_FEATURED_TOOL}". A deploy build that does not list "${id}" stops.`,
+  );
+  return fallback;
+}
+
+/**
  * The grid: the "Featured" column with one tile (the same tile as in the tool's own column), then a
  * column for each group with at least one tile. The class says how many columns there are; the
  * featured column has a heading in the same style and no count, and is marked data-featured so
@@ -207,15 +227,23 @@ export interface ToolGridOptions {
   siteName: string;
   /** "featuredTool" of site.config.json: the id of the tool in the "Featured" slot. */
   featuredTool: string;
+  /** True for a deploy build, which stops on a featuredTool it does not list (featuredToolFor()). */
+  strictFeatured: boolean;
+  /** Where a build that is not a deploy build says it shows the default featured tool instead. Default: console.warn. */
+  note?: (message: string) => void;
 }
 
 /** The generated partials of the home page's tool grid, for this build's published tools. */
 export function toolPartials(features: Readonly<Record<string, boolean>>, launched: ReadonlySet<string>, options: ToolGridOptions): Record<string, string> {
   const tools = publishedTools(features, launched);
+  // The home page names PDFs when it prints a PDF tile: "pdf", or "localpdf" alone (Merge PDF, Image to PDF).
+  const pdf = tools.some((tool) => categoryOf(tool).id === 'pdf');
   return {
-    'tool-grid': toolGridHtml(tools, featuredTool(tools, options.featuredTool)),
+    'tool-grid': toolGridHtml(tools, featuredToolFor(tools, options.featuredTool, options.strictFeatured, options.note)),
     'tool-chips': toolChipsHtml(tools),
     'tool-itemlist': toolItemListHtml(tools, options.siteUrl, options.siteName),
+    'tool-pdf-word': pdf ? ', PDF' : '',
+    'tool-pdfs-word': pdf ? ', PDFs' : '',
     ...Object.fromEntries((Object.keys(TOOL_LABELS) as ToolLabelId[]).map((id) => [`tool-label-${id}`, toolLabelHtml(id)])),
   };
 }

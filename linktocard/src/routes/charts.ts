@@ -20,7 +20,7 @@
  *     The free chart maker pages. Body: the chart JSON. Answers the PNG bytes. No account, not
  *     counted, nothing stored (no R2 object, no D1 row), always with the Free corner mark.
  *     Same-origin like the other free tools that take a body; RL_PLAYGROUND per client, counted
- *     apart from the homepage playground.
+ *     apart from the share card builder's playground.
  *
  * Charging (signed URL and API): a chart is charged 1 image the first time it is drawn and then
  * never again while its charge is remembered; see src/charts/service.ts.
@@ -183,7 +183,7 @@ chartsApiRouter.post('/', requireApiKey, async (c) => {
 
 chartToolRouter.post('/chart', requireSameOrigin, async (c) => {
   const request = c.req.raw;
-  // Its own counter in the playground's limiter: previews here do not use up the homepage playground's.
+  // Its own counter in the playground's limiter: previews here do not use up the share card builder playground's.
   await enforceRateLimit(c.env, 'RL_PLAYGROUND', `chart:${clientIp(request)}`);
 
   const chart = parseChart(await readJsonObject(request, CHARTS.maxJsonBytes));

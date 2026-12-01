@@ -237,7 +237,9 @@ QR code art) is prepared, not deployed: approved by Ahmad on 2026-11-30, held un
 - Whether Paddle can pay out to an individual in Lebanon is unverified. Read
   [GO-LIVE.md](GO-LIVE.md) step 0 before spending money on anything.
 - **The home page as a grid of every tool is in the code, not deployed** (owner decision of
-  2026-11-28). Its first screen lists every tool the build publishes, from `site/tools.catalog.ts`.
+  2026-11-28). It lists every tool the build publishes, from `site/tools.catalog.ts`. Since the hub of
+  2026-11-30 the longest column (Images & previews, 10 tiles) runs below the first screen at 1366 x 768 and
+  1280 x 720 (review finding SEO-0-2); `site.css` was not changed, and its comments still describe the 19-tool fit.
   Checked in headless Chromium only. Changelog, 2026-11-28.
 - **The home page as a neutral hub for every live tool is in the code, not deployed** (owner's
   spec of 2026-11-30, staging only; nothing goes to production without the owner's OK). The h1 says what the site is,
@@ -588,8 +590,11 @@ staging, your workers.dev subdomain in `APP_URL`. Each is marked `TODO(Ahmad)`.
 `site/site.config.json` holds the site name, URL, support email, **legal name**, **legal
 address**, the short **locality** shown in the footer, the legal pages' "last updated" date,
 the governing law and `featuredTool`, the id of the tool in the home page's "Featured" slot (an `id` of
-`site/tools.catalog.ts`; `card-builder` when the key is left out). The build stops when `featuredTool` is
-not a tool that build lists, so switching it is an edit of this file and a redeploy. The environment variables `SITE_URL`, `SITE_LEGAL_NAME`,
+`site/tools.catalog.ts`; `card-builder` when the key is left out). Switching it is an edit of this file and a
+redeploy. A deploy build (the feature set of `deploy:staging` or `deploy:production`) stops when `featuredTool` is
+not a tool that build lists. Every other build (the plain build of `npm run dev`, `npm test` and `npm run smoke`,
+`npm run check:golive`, a test's feature set) is never deployed: it shows `card-builder` in the slot instead and
+prints a note, so featuring a tool that production lists keeps those green. An id that is no tool stops every build. The environment variables `SITE_URL`, `SITE_LEGAL_NAME`,
 `SITE_LEGAL_ADDRESS` and `SITE_LEGAL_LOCALITY` override the file for one build. Change
 `legalUpdated` whenever the wording of the terms, privacy policy or refund policy changes, or give
 only the changed page a date of its own in its front matter: `updated: YYYY-MM-DD` for text every
@@ -1311,6 +1316,41 @@ it if it is wrong.
   facts on the one-app preview pages beyond the sources their code comments cite.
 
 ## Changelog
+
+- **2026-12-01: Homepage hub review fixes, round 1 (staging only, not deployed).** The review of `5ba6d65` raised two
+  serious findings and six nits. No price, quota, limit, legal page, billing code or dependency changed.
+  - **BEHAVIOUR-0-1 (the featured slot blocked production for most tools).** Only a deploy build (the feature set of
+    `deploy:staging` or `deploy:production`, `isDeployBuild()` in `scripts/build-site.ts`) now stops on a
+    `featuredTool` it does not list. Every other build shows `card-builder` with a note (`featuredToolFor()` in
+    `scripts/tools-site.ts`). Before, the plain build stopped too, so featuring any of the 19 tools it does not list
+    turned `npm test`, `npm run dev`, `npm run smoke` and `check:golive` (a step of `deploy:production`) red. An
+    unknown id still stops every build.
+  - **CONTENT-0-1 and SEO-0-3 (stale "home page" wording).** Three published wordings still put the playground on
+    the home page. By the owner's decision of 2026-12-01 the two that describe the approved move were applied as
+    drafted: `site/content/docs/limits.md` (the playground of the share card builder, with a link) and the label text of
+    `RL_PLAYGROUND.scope` in `src/config.ts` ("share card builder playground", printed in the rate-limit tables of
+    `/docs/limits` and `/docs/api`; the limit, window and key are unchanged). The third, `site/content/privacy.md:198`,
+    is a legal page: its draft waits for the owner's approval and was not applied.
+  - **SEO-0-5.** The title, h1 and description name PDFs wherever a PDF & documents tile is printed (the new
+    `[[> tool-pdf-word]]` and `[[> tool-pdfs-word]]` partials), so a build with `localpdf` but not `pdf` no longer
+    lists Merge PDF under a title without PDFs. The staging and production builds print the same wording as before.
+  - **BEHAVIOUR-0-2.** `tool-finder.js` exports `start`, and a test runs it on the built staging grid in a small
+    stand-in DOM: the "Featured" column hides while a search or chip is active, and the live region counts each tool once.
+  - **CONTENT-0-2.** Code comments and test descriptions that put the playground on the home page now name the share
+    card builder's page (`src/index.ts`, `src/routes/playground.ts`, `src/routes/charts.ts`, `src/cards/handlers.ts`,
+    `scripts/build-site.ts`, `playground.js`, two Workers tests).
+  - **SEO-0-1 and SEO-0-2** (reported, not changed). The homepage ships to production together with deploy 3, never
+    before it (owner, 2026-12-01), and that build (`deploy:production`) prints the same five columns and tile width as
+    staging; only production as deploy 2 left it, which will never carry the hub, would have four wider columns. At
+    1366 x 768 the 10-tile Images & previews column runs below the first screen. Both follow from the spec's groups
+    with `site.css` unchanged, and are in the owner's staging vs production list.
+  - **Tests:** `tests/node/home-tools.test.ts`: a deploy build stops and any other build falls back (with
+    `isDeployBuild()`), a copy of the project whose `site.config.json` features the Slack link preview keeps
+    `build:site` and `check:golive` green while both deploy builds feature it, the PDF wording of a `localpdf` build,
+    the stand-in DOM test, and the playground's place on `/docs/limits` and `/docs/api` (only `/privacy` still says
+    "home page"). Scratch mutations of each fix make them fail; each file was restored byte for byte.
+  Where AI was used: written and checked with AI tools (Claude Code). Ahmad reviews it on staging before anything goes
+  to production.
 
 - **2026-11-30: The home page becomes a neutral hub for every live tool** (owner's spec of 2026-11-30, approved as
   described: "Go with option 1"; staging only, not deployed; nothing goes to production without the

@@ -9,7 +9,7 @@
  *                           mounted before every other /api router: no session, Origin or content-type rule)
  *   /healthz                liveness
  *   /auth/*                 magic-link sign-in
- *   /playground/card.png    homepage playground (and /playground/from-check/..., link cards)
+ *   /playground/card.png    share card builder playground (and /playground/from-check/..., link cards)
  *   /v/{id}, /v/{id}.json   certificate verification pages (public; BATCH_ENABLED)
  *   /v1/og/...              signed card URLs (public)
  *   /v1/chart/...           signed chart image URLs (public; CHARTS_ENABLED, routes/charts.ts)

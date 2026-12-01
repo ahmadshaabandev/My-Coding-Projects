@@ -1,4 +1,4 @@
-// The homepage playground (GET /playground/card.png) through the real app.
+// The share card builder's playground (GET /playground/card.png) through the real app.
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DAY_MS, HTTP_CACHE, RATE_LIMITS } from '../src/config';

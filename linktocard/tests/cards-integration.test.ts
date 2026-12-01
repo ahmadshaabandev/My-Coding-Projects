@@ -46,7 +46,7 @@ describe('integrated app', () => {
     const preview = await call(`/playground/from-check/${outcome.result.id}/blog.png`, {}, on);
     expect(preview.status).toBe(200);
     expect((await call(`/playground/from-check/${outcome.result.id}/blog.png`, {}, off)).status).toBe(503);
-    // The homepage playground is unchanged.
+    // The share card builder's playground is unchanged.
     expect((await call('/playground/card.png?title=Still%20here', {}, env)).status).toBe(200);
   });
 });

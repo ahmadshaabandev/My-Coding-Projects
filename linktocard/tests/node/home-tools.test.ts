@@ -3,14 +3,16 @@
 // build lists, where each tile goes, what it is labelled, the "Featured" slot, the ItemList structured
 // data, and that the page under the grid is intact. Since 2026-11-30 the home page is a neutral hub and
 // the share card builder (the playground and its sections) is /tools/share-card-builder.
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { PLANS, formatCount } from '../../src/billing/plans';
-import { FEATURES, renderSite, type Feature, type RenderedSite } from '../../scripts/build-site';
-import { DEFAULT_FEATURED_TOOL, featuredTool, publishedTools, scriptSafeJson, toolItemListHtml, toolPagePath } from '../../scripts/tools-site';
+import { FEATURES, isDeployBuild, renderSite, type Feature, type RenderedSite } from '../../scripts/build-site';
+import { MIGRATION, OWNER_CONFIRMED } from '../../scripts/deploy3-guard';
+import { DEFAULT_FEATURED_TOOL, featuredTool, featuredToolFor, publishedTools, scriptSafeJson, toolItemListHtml, toolPagePath } from '../../scripts/tools-site';
 import { TOOL_ICONS } from '../../site/tool-icons';
 import { TOOLS, TOOL_CATEGORIES, TOOL_CHIPS, TOOL_LABELS, type Tool } from '../../site/tools.catalog';
 
@@ -34,10 +36,8 @@ const build = (env: Record<string, string>): RenderedSite => renderSite({ env, n
 const staging = build(deployEnv('deploy:staging'));
 const production = build(deployEnv('deploy:production'));
 /** Production as deploy 2 of the rollout left it (Worker 269d8f7f): deploy:production without "ai" and its setting. */
-const beforeDeploy3 = build({
-  SITE_FEATURES: deployEnv('deploy:production').SITE_FEATURES!.split(',').filter((feature) => feature !== 'ai').join(','),
-  SITE_PDF: deployEnv('deploy:production').SITE_PDF!,
-});
+const beforeDeploy3Features = (): string => deployEnv('deploy:production').SITE_FEATURES!.split(',').filter((feature) => feature !== 'ai').join(',');
+const beforeDeploy3 = build({ SITE_FEATURES: beforeDeploy3Features(), SITE_PDF: deployEnv('deploy:production').SITE_PDF! });
 const plain = build({});
 /** The four builds of the owner's spec of 2026-11-30, by the names of the before/after build folders. */
 const VARIANTS: Array<[string, RenderedSite]> = [
@@ -109,6 +109,8 @@ const ids = (site: RenderedSite): string[] => tiles(home(site)).map((tile) => ti
 /** The pages a tile stands for: the page it links to and the other pages of the same tool (Tool.pages). */
 const tilePages = (tile: Tile): string[] => [toolPagePath(tile.href), ...(TOOLS.find((tool) => tool.id === tile.id)?.pages ?? [])];
 const featuresOf = (site: RenderedSite): Feature[] => FEATURES.filter((feature) => site.features[feature]);
+/** Whether the home page prints a tile of the PDF & documents group ("pdf", or "localpdf" alone). */
+const printsPdf = (site: RenderedSite): boolean => tiles(home(site)).some((tile) => tile.chip === 'pdf');
 const LABEL_TEXTS = Object.values(TOOL_LABELS).map((label) => label.text);
 
 describe('the tool catalogue', () => {
@@ -264,8 +266,8 @@ describe('every build', () => {
     for (const [name, site] of builds) {
       const html = home(site);
       const h1 = [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/g)].map((match) => match[1] ?? '');
-      // PDFs are named only where "pdf" publishes the PDF tools (the owner's line, in the builds that have them).
-      expect(h1, name).toEqual([site.features.pdf ? 'Free and paid tools for images, PDFs and automation' : 'Free and paid tools for images and automation']);
+      // PDFs are named only where a PDF tile is printed (the owner's line, in the builds that have them; SEO-0-5).
+      expect(h1, name).toEqual([printsPdf(site) ? 'Free and paid tools for images, PDFs and automation' : 'Free and paid tools for images and automation']);
       expect(html.match(/<h2 class="tool-col-head"/g)?.length, name).toBe(html.match(/<section class="tool-col"/g)?.length);
       // The share card builder's sections moved to their own page; the home page keeps the general ones.
       expect(html.slice(html.indexOf('<main'), html.indexOf('</main>')), name).not.toContain('Turn every link into');
@@ -459,12 +461,14 @@ describe('the top of the home page', () => {
   });
 
   it('says in its title and description that the site is a set of tools, true for every build', () => {
-    const builds = [staging, production, beforeDeploy3, plain, build({ SITE_FEATURES: 'ai' }), build({ SITE_FEATURES: 'localpdf,apidocs' })];
+    const localPdf = build({ SITE_FEATURES: 'localpdf,apidocs' });
+    const deploy1Style = build({ SITE_FEATURES: 'previews,localpdf,apidocs,charts' });
+    const builds = [staging, production, beforeDeploy3, plain, build({ SITE_FEATURES: 'ai' }), localPdf, deploy1Style];
     for (const site of builds) {
       const built = home(site);
       const name = featuresOf(site).join(',') || 'no feature';
-      // The owner's title; "PDF" only where the PDF tools are published.
-      const title = site.features.pdf ? 'Link To Card - Share cards, image, PDF and automation tools' : 'Link To Card - Share cards, image and automation tools';
+      // The owner's title; "PDF" only where a PDF tile is printed: "pdf", or "localpdf" alone (SEO-0-5).
+      const title = printsPdf(site) ? 'Link To Card - Share cards, image, PDF and automation tools' : 'Link To Card - Share cards, image and automation tools';
       expect(built, name).toContain(`<title>${title}</title>`);
       expect(built, name).toContain(`<meta property="og:title" content="${title}">`);
       const description = /<meta name="description" content="([^"]*)">/.exec(built)?.[1] ?? '';
@@ -473,13 +477,24 @@ describe('the top of the home page', () => {
       expect(description, name).toContain('and use the API.');
       // AI images only with "ai", PDFs only where a PDF tool prints; never a count, a rating or a user number.
       expect(description.includes('AI images'), name).toBe(site.features.ai);
-      expect(description.includes('PDF'), name).toBe(site.features.pdf);
+      expect(description.includes('PDF'), name).toBe(printsPdf(site));
+      // "make images and PDFs from HTML and CSS" is HTML to PDF, so only with "pdf".
+      expect(description.includes('and PDFs from HTML and CSS'), name).toBe(site.features.pdf);
       if (description.includes('PDF')) expect(ids(site).some((id) => ['html-to-pdf', 'merge-pdf', 'image-to-pdf'].includes(id)), name).toBe(true);
       expect(description, name).not.toMatch(/\d|\brating|\breviews?\b|\busers\b|\bcustomers\b|\btrusted\b|\btestimonial/i);
       expect(description.length, name).toBeLessThanOrEqual(180);
     }
     expect(/<meta name="description" content="([^"]*)">/.exec(home(staging))?.[1]).toBe(
       'Free and paid tools for share cards, link previews, PDFs, AI images and automation: check how a link looks when shared, make images and PDFs from HTML and CSS, and use the API.',
+    );
+    // A build with Merge PDF and Image to PDF but not "pdf" names PDFs in its title, h1 and description (SEO-0-5).
+    for (const site of [localPdf, deploy1Style]) {
+      expect(printsPdf(site)).toBe(true);
+      expect(home(site)).toContain('<title>Link To Card - Share cards, image, PDF and automation tools</title>');
+      expect(home(site)).toContain('<h1>Free and paid tools for images, PDFs and automation</h1>');
+    }
+    expect(/<meta name="description" content="([^"]*)">/.exec(home(deploy1Style))?.[1]).toBe(
+      'Free and paid tools for share cards, link previews, PDFs and automation: check how a link looks when shared, make images from HTML and CSS, and use the API.',
     );
     expect(/<meta name="description" content="([^"]*)">/.exec(home(beforeDeploy3))?.[1]).toBe(
       'Free and paid tools for share cards, link previews, PDFs and automation: check how a link looks when shared, make images and PDFs from HTML and CSS, and use the API.',
@@ -531,6 +546,136 @@ describe('tool-finder.js', () => {
     expect(statusText(7, 19)).toBe('7 of 19 tools shown.');
     expect(statusText(0, 19)).toBe('No tool matches.');
   });
+
+  it('hides the "Featured" column while a search or a chip is active and counts each tool once, on the built staging page (BEHAVIOUR-0-2)', async () => {
+    // A small stand-in for the DOM: the grid, its columns and tiles, and the chips, parsed from the built page. Its
+    // selectors know classes, [attr] and :not([attr]) joined by spaces, and throw on anything else.
+    const decode = (text: string): string => text.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#39;/g, "'").replace(/&amp;/g, '&');
+    class Node {
+      hidden = false;
+      value = '';
+      textContent = '';
+      disabled = true;
+      children: Node[] = [];
+      parent: Node | undefined;
+      listeners: Record<string, Array<(event?: unknown) => void>> = {};
+      constructor(readonly classes: string[], readonly attrs: Record<string, string>) {}
+      get dataset(): Record<string, string> {
+        return Object.fromEntries(Object.entries(this.attrs).filter(([name]) => name.startsWith('data-')).map(([name, value]) => [name.slice(5), value]));
+      }
+      hasAttribute(name: string): boolean {
+        return name === 'hidden' ? this.hidden : name in this.attrs;
+      }
+      setAttribute(name: string, value: string): void {
+        this.attrs[name] = value;
+      }
+      addEventListener(type: string, listener: (event?: unknown) => void): void {
+        (this.listeners[type] ??= []).push(listener);
+      }
+      fire(type: string): void {
+        for (const listener of this.listeners[type] ?? []) listener({ key: '', target: this });
+      }
+      add(child: Node): Node {
+        child.parent = this;
+        this.children.push(child);
+        return child;
+      }
+      all(): Node[] {
+        return this.children.flatMap((child) => [child, ...child.all()]);
+      }
+      is(compound: string): boolean {
+        let rest = compound;
+        let ok = true;
+        while (rest !== '') {
+          const part = /^(?:\.([a-z-]+)|\[([a-z-]+)\]|:not\(\[([a-z-]+)\]\))/.exec(rest);
+          if (!part) throw new Error(`the stand-in DOM does not know the selector "${compound}"`);
+          if (part[1] !== undefined) ok &&= this.classes.includes(part[1]);
+          if (part[2] !== undefined) ok &&= this.hasAttribute(part[2]);
+          if (part[3] !== undefined) ok &&= !this.hasAttribute(part[3]);
+          rest = rest.slice(part[0].length);
+        }
+        return ok;
+      }
+      matches(selector: string): boolean {
+        const parts = selector.trim().split(/\s+/);
+        if (!this.is(parts.pop() ?? '')) return false;
+        let at = this.parent;
+        while (parts.length > 0 && at) {
+          if (at.is(parts[parts.length - 1] ?? '')) parts.pop();
+          at = at.parent;
+        }
+        return parts.length === 0;
+      }
+      querySelectorAll(selector: string): Node[] {
+        return this.all().filter((node) => node.matches(selector));
+      }
+      querySelector(selector: string): Node | null {
+        return this.querySelectorAll(selector)[0] ?? null;
+      }
+    }
+    const attrsOf = (tag: string): Record<string, string> =>
+      Object.fromEntries([...tag.matchAll(/\s([a-z-]+)(?:="([^"]*)")?/g)].map((match) => [match[1]!, decode(match[2] ?? '')]));
+    const html = home(staging);
+    const grid = new Node(['tool-grid'], { id: 'tool-grid' });
+    for (const [section, open] of html.matchAll(/(<section class="tool-col"[^>]*>)[\s\S]*?<\/section>/g)) {
+      const column = grid.add(new Node(['tool-col'], attrsOf(open!)));
+      for (const [tag] of section.matchAll(/<a class="tool-tile"[^>]*>/g)) column.add(new Node(['tool-tile'], attrsOf(tag)));
+    }
+    const chipNodes = [...html.matchAll(/<button class="tool-chip"[^>]*>/g)].map(([tag]) => new Node(['tool-chip'], attrsOf(tag)));
+    const input = new Node([], { id: 'tool-q' });
+    const status = new Node([], { id: 'tool-status' });
+    const empty = new Node([], { id: 'tool-empty' });
+    const byId: Record<string, Node> = { 'tool-grid': grid, 'tool-q': input, 'tool-status': status, 'tool-empty': empty };
+    const doc = {
+      getElementById: (id: string) => byId[id] ?? null,
+      querySelectorAll: (selector: string) => (selector === '.tool-chip' ? chipNodes : (() => { throw new Error(selector); })()),
+      addEventListener: () => undefined,
+    };
+    const { start } = (await load()) as Finder & { start(doc: unknown): void };
+    start(doc);
+    expect(input.disabled).toBe(false);
+
+    const featured = grid.querySelector('[data-featured]')!;
+    const featuredIds = featured.querySelectorAll('.tool-tile').map((tile) => tile.attrs['data-tool']);
+    expect(featuredIds).toHaveLength(1);
+    expect(all.map((tile) => tile.id)).toContain(featuredIds[0]);
+    const visible = (): string[] =>
+      grid.querySelectorAll('.tool-tile').filter((tile) => !tile.hidden && !tile.parent!.hidden).map((tile) => tile.attrs['data-tool']!);
+    const type = (text: string): void => {
+      input.value = text;
+      input.fire('input');
+    };
+    const click = (filter: string): void => chipNodes.find((chip) => chip.attrs['data-filter'] === filter)!.fire('click');
+    const total = all.length;
+    expect(total).toBe(TOOLS.length);
+
+    type('card');
+    expect(featured.hidden).toBe(true);
+    expect(visible()).toEqual(found(await load(), 'card'));
+    expect(new Set(visible()).size).toBe(visible().length);
+    expect(visible()).toContain('card-builder');
+    expect(status.textContent).toBe(`${visible().length} of ${total} tools shown.`);
+
+    type('zz-no-such-tool');
+    expect(featured.hidden).toBe(true);
+    expect(visible()).toEqual([]);
+    expect(empty.hidden).toBe(false);
+    expect(status.textContent).toBe('No tool matches.');
+
+    // No filter: the "Featured" column is back, and the live region counts each tool once.
+    type('');
+    expect(featured.hidden).toBe(false);
+    expect(visible()).toHaveLength(total + 1);
+    expect(status.textContent).toBe(`All ${total} tools shown.`);
+
+    for (const filter of ['images', 'pdf', 'ai', 'automation', 'free']) {
+      click(filter);
+      expect(featured.hidden, filter).toBe(true);
+      expect(new Set(visible()).size, filter).toBe(visible().length);
+      click(filter); // pressed again: back to every tool
+      expect(featured.hidden, filter).toBe(false);
+    }
+  });
 });
 
 describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
@@ -553,10 +698,13 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
   };
 
   describe('the "Featured" slot', () => {
-    it('features the Share card builder by default, as the first column, with the same tile and a column heading of the same style', () => {
+    it('features the tool of site.config.json (the Share card builder by default), as the first column, with the same tile and a column heading of the same style', () => {
       expect(DEFAULT_FEATURED_TOOL).toBe('card-builder');
-      expect(JSON.parse(read('site/site.config.json')).featuredTool).toBe('card-builder');
+      // The owner's value, whatever it is: switching it is an edit of site.config.json alone, which keeps this green.
+      const configured = (JSON.parse(read('site/site.config.json')) as { featuredTool?: string }).featuredTool ?? DEFAULT_FEATURED_TOOL;
       for (const [name, site] of VARIANTS) {
+        // A build that does not list it (only a build that is not a deploy build gets this far) shows the default.
+        const expected = ids(site).includes(configured) ? configured : DEFAULT_FEATURED_TOOL;
         const html = home(site);
         const column = featuredColumn(html);
         expect(column, name).toMatch(/^<section class="tool-col" data-col="featured" data-featured aria-labelledby="tools-featured">\n<h2 class="tool-col-head" id="tools-featured"><span class="tool-col-name">Featured<\/span><\/h2>\n<a class="tool-tile" /);
@@ -564,12 +712,12 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
         expect(html.indexOf(column), name).toBe(html.indexOf('<div class="tool-grid') + /<div class="tool-grid[^>]*>\n/.exec(html)![0].length);
         const [featured, ...more] = featuredTiles(html);
         expect(more, name).toEqual([]);
-        expect(featured?.id, name).toBe('card-builder');
+        expect(featured?.id, name).toBe(expected);
         // Byte for byte the tile of its own column, which keeps it: same markup, same classes, same size.
-        const own = tiles(html).filter((tile) => tile.id === 'card-builder');
+        const own = tiles(html).filter((tile) => tile.id === expected);
         expect(own, name).toHaveLength(1);
         expect(featured?.html, name).toBe(own[0]?.html);
-        expect(featured?.href, name).toBe('/tools/share-card-builder#playground');
+        if (expected === 'card-builder') expect(featured?.href, name).toBe('/tools/share-card-builder#playground');
         // Not counted on any chip or column: "All" counts each tool once.
         expect(html, name).toContain(`data-filter="all" aria-pressed="true" disabled>All <span class="tool-chip-n">${tiles(html).length}<`);
       }
@@ -587,18 +735,100 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
       expect(featuredTiles(home(withFeatured('ai-qr-code-art', deployEnv('deploy:staging')))).map((tile) => tile.id)).toEqual(['ai-qr-code-art']);
     });
 
-    it('stops the build for an id that is no tool, or a tool this build does not list', () => {
+    it('stops every build for an id that is no tool, and a deploy build for a tool it does not list', () => {
       expect(() => withFeatured('no-such-tool', deployEnv('deploy:staging'))).toThrow(/"featuredTool" is "no-such-tool", which is not the id of any tool in site\/tools\.catalog\.ts/);
+      expect(() => withFeatured('no-such-tool', {})).toThrow(/"featuredTool" is "no-such-tool", which is not the id of any tool in site\/tools\.catalog\.ts/);
       expect(() => withFeatured('', deployEnv('deploy:staging'))).toThrow(/"featuredTool" must be the id of a tool/);
-      // An AI tool in production as deploy 2 left it (no "ai"), and a PDF tool in a build without PDFs.
-      const prodNow = { SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email', SITE_PDF: 'on' };
-      expect(() => withFeatured('og-image-generator', prodNow)).toThrow(/"featuredTool" is "og-image-generator", a tool this build does not list/);
-      expect(() => withFeatured('merge-pdf', {})).toThrow(/"featuredTool" is "merge-pdf", a tool this build does not list/);
       // The same rule as a function.
       const listed = publishedTools({ previews: true }, new Set(['/tools/og-checker', '/tools/x-card-validator']));
       expect(featuredTool(listed, 'og-checker').id).toBe('og-checker');
       expect(() => featuredTool(listed, 'card-builder')).toThrow(/a tool this build does not list/);
       expect(() => featuredTool(listed, 'nope')).toThrow(/not the id of any tool/);
+      // A deploy build stops on a tool it does not list: an AI tool in production as deploy 2 left it, had
+      // deploy:production still built that (isDeployBuild() reads the feature set from package.json).
+      const prodNowFeatures = { previews: true, localpdf: true, apidocs: true, whop: true, linkcards: true, charts: true, integrations: true, pdf: true, batch: true, toolkit: true, email: true };
+      const deploy2Scripts = { 'deploy:production': 'tsx scripts/deploy3-guard.ts && npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email SITE_PDF=on npm run build:site && wrangler deploy --env production' };
+      expect(isDeployBuild(prodNowFeatures, deploy2Scripts)).toBe(true);
+      const prodNowTools = publishedTools(prodNowFeatures, new Set(TOOLS.map((tool) => toolPagePath(tool.href))));
+      const notes: string[] = [];
+      expect(() => featuredToolFor(prodNowTools, 'og-image-generator', true, (note) => notes.push(note))).toThrow(/"featuredTool" is "og-image-generator", a tool this build does not list/);
+      expect(featuredToolFor(prodNowTools, 'slack-link-preview', true, (note) => notes.push(note)).id).toBe('slack-link-preview');
+      expect(notes).toEqual([]);
+    });
+
+    it('in a build that is not a deploy build, shows the default for a tool that build does not list, and says so (BEHAVIOUR-0-1)', () => {
+      const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts;
+      // The deploy builds are the feature sets of deploy:staging and deploy:production; the plain build of npm run dev,
+      // npm test, npm run smoke and check:golive, and production as deploy 2 left it, are not.
+      expect(isDeployBuild(staging.features, scripts)).toBe(true);
+      expect(isDeployBuild(production.features, scripts)).toBe(true);
+      expect(isDeployBuild(plain.features, scripts)).toBe(false);
+      expect(isDeployBuild(beforeDeploy3.features, scripts)).toBe(false);
+      expect(isDeployBuild({ ...staging.features, ai: false }, scripts)).toBe(false);
+      expect(isDeployBuild(staging.features, {})).toBe(false);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        // The plain build does not list the Slack link preview, which every deploy build lists.
+        expect(ids(plain)).not.toContain('slack-link-preview');
+        expect(featuredTiles(home(withFeatured('slack-link-preview', {}))).map((tile) => tile.id)).toEqual(['card-builder']);
+        expect(featuredTiles(home(withFeatured('og-image-generator', { SITE_FEATURES: beforeDeploy3Features(), SITE_PDF: 'on' }))).map((tile) => tile.id)).toEqual(['card-builder']);
+        expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([
+          'Note: site/site.config.json: "featuredTool" is "slack-link-preview", a tool this build does not list. This is not a deploy build (its features are not those of deploy:staging or deploy:production in package.json), so its "Featured" slot shows "card-builder". A deploy build that does not list "slack-link-preview" stops.',
+          'Note: site/site.config.json: "featuredTool" is "og-image-generator", a tool this build does not list. This is not a deploy build (its features are not those of deploy:staging or deploy:production in package.json), so its "Featured" slot shows "card-builder". A deploy build that does not list "og-image-generator" stops.',
+        ]);
+        warn.mockClear();
+        // Both deploy builds feature it, and say nothing.
+        for (const script of ['deploy:staging', 'deploy:production'] as const) {
+          expect(featuredTiles(home(withFeatured('slack-link-preview', deployEnv(script)))).map((tile) => tile.id), script).toEqual(['slack-link-preview']);
+        }
+        expect(warn).not.toHaveBeenCalled();
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
+    it("leaves npm run build:site and check:golive green when site.config.json features a tool only the deploy builds list, and the deploy builds feature it (BEHAVIOUR-0-1)", () => {
+      // A copy of the project whose site.config.json features the Slack link preview: scripts/ copied (build-site.ts finds
+      // the project from its own path), site/ with every entry linked but site.config.json and dist, the rest linked.
+      const project = join(temp, `project-${Math.random().toString(36).slice(2, 8)}`);
+      mkdirSync(join(project, 'scripts'), { recursive: true });
+      mkdirSync(join(project, 'site'));
+      for (const entry of readdirSync(ROOT)) if (!['scripts', 'site'].includes(entry)) symlinkSync(join(ROOT, entry), join(project, entry));
+      for (const entry of readdirSync(join(ROOT, 'scripts'), { withFileTypes: true })) if (entry.isFile()) cpSync(join(ROOT, 'scripts', entry.name), join(project, 'scripts', entry.name));
+      for (const entry of readdirSync(join(ROOT, 'site'))) if (!['site.config.json', 'dist'].includes(entry)) symlinkSync(join(ROOT, 'site', entry), join(project, 'site', entry));
+      const config = (featured: string): void =>
+        writeFileSync(join(project, 'site/site.config.json'), JSON.stringify({ ...JSON.parse(read('site/site.config.json')), featuredTool: featured }, null, 2));
+      const run = (args: string[], env: Record<string, string>): { status: number | null; output: string } => {
+        const result = spawnSync(process.execPath, [join(ROOT, 'node_modules/tsx/dist/cli.mjs'), 'scripts/build-site.ts', ...args], {
+          cwd: project,
+          encoding: 'utf8',
+          env: { ...process.env, SITE_LEGAL_NAME: '', SITE_LEGAL_ADDRESS: '', SITE_LEGAL_LOCALITY: '', SITE_URL: '', SITE_PDF: '', SITE_FEATURES: '', SITE_AI_INDEX: '', SITE_WEB_RISK: '', SITE_AI_FREE_PREVIEWS: '', [OWNER_CONFIRMED.name]: '', [MIGRATION.name]: '', ...env },
+        });
+        return { status: result.status, output: `${result.stdout}${result.stderr}` };
+      };
+      const featuredOf = (): string | undefined => /data-col="featured"[^>]*>\n<h2[^\n]*\n<a class="tool-tile" href="[^"]*" data-tool="([a-z0-9-]+)"/.exec(readFileSync(join(project, 'site/dist/index.html'), 'utf8'))?.[1];
+      config('slack-link-preview');
+      // The plain build (npm run build:site, the first step of npm test, npm run dev and npm run smoke).
+      const plainBuild = run([], {});
+      expect(plainBuild.status, plainBuild.output).toBe(0);
+      expect(plainBuild.output).toContain('"featuredTool" is "slack-link-preview", a tool this build does not list. This is not a deploy build');
+      expect(featuredOf()).toBe('card-builder');
+      // check:golive, as deploy:production runs it (no SITE_FEATURES), with the deploy 3 hold satisfied.
+      const golive = run(['--check-golive'], { [OWNER_CONFIRMED.name]: OWNER_CONFIRMED.value, [MIGRATION.name]: MIGRATION.value });
+      expect(golive.status, golive.output).toBe(0);
+      expect(golive.output).toContain('Go-live check passed');
+      // The deploy builds feature it.
+      for (const script of ['deploy:staging', 'deploy:production'] as const) {
+        const deployed = run([], deployEnv(script));
+        expect(deployed.status, `${script}: ${deployed.output}`).toBe(0);
+        expect(deployed.output, script).not.toContain('featuredTool');
+        expect(featuredOf(), script).toBe('slack-link-preview');
+      }
+      // A typo still stops every build.
+      config('slack-link-previw');
+      const typo = run([], {});
+      expect(typo.status).toBe(1);
+      expect(typo.output).toContain('"featuredTool" is "slack-link-previw", which is not the id of any tool in site/tools.catalog.ts');
     });
   });
 
@@ -705,6 +935,24 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
         for (const entry of site.pages) expect(entry.html, `${name}: ${entry.outPath}`).not.toMatch(/href="\/#(?:playground|meta-tag|how-it-works|templates)"/);
       }
       expect(page(staging, 'tools.html')).toContain('<dt><a href="/tools/share-card-builder#playground">Card playground</a></dt>');
+    });
+
+    it('is where /docs/limits and /docs/api place the playground; only /privacy still names the home page, waiting for the owner (CONTENT-0-1, SEO-0-3)', () => {
+      for (const [name, site] of VARIANTS) {
+        const limits = page(site, 'docs/limits.html');
+        expect(limits, name).toContain('<li>Previews in the dashboard and the playground of the <a href="/tools/share-card-builder">share card builder</a> are never counted.</li>');
+        // RL_PLAYGROUND's label in the rate-limit tables; its limit and window are unchanged.
+        for (const docs of [limits, page(site, 'docs/api.html')]) {
+          expect(docs, name).toMatch(/<tr><th scope="row">Per IP address \(IPv6: per \/64 network\), share card builder playground(?:<\/th>|;)/);
+          expect(docs, name).toMatch(/share card builder playground[^<]*<\/th><td>30 requests per minute<\/td>/);
+        }
+        // No published page puts the playground on the home page, but /privacy: a legal page, whose draft waits for the owner.
+        for (const entry of site.pages) {
+          if (entry.outPath === 'privacy.html') continue;
+          expect(entry.html, `${name}: ${entry.outPath}`).not.toMatch(/homepage playground|playground on the home page|home page&rsquo;s playground/i);
+        }
+        expect(page(site, 'privacy.html'), name).toContain('Previews from the playground on the home page:');
+      }
     });
   });
 

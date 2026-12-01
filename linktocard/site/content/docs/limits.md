@@ -25,7 +25,7 @@ In practice:
 - A different title is a different card, and a new image.
 - Changing the HTML or CSS of one of your own templates makes every card that uses it a new image the next time it is requested.
 - Changing plan between [[plan.free.name]] and a paid plan does the same once, because the watermark is part of the image.
-- Previews in the dashboard and the playground on the home page are never counted.
+- Previews in the dashboard and the playground of the [share card builder](/tools/share-card-builder) are never counted.
 
 ## How long images are kept
 

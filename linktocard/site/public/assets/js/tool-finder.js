@@ -19,7 +19,7 @@ export const matches = (tile, state) =>
 
 export const statusText = (shown, total) => (shown === 0 ? 'No tool matches.' : `${shown === total ? 'All' : `${shown} of`} ${total} tools shown.`);
 
-function start(doc) {
+export function start(doc) {
   const grid = doc.getElementById('tool-grid');
   const input = doc.getElementById('tool-q');
   if (!grid || !input) return;

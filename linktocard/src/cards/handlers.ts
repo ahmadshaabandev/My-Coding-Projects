@@ -115,7 +115,7 @@ const PREVIEW_KEEP_MS = DAY_MS;
 /**
  * The OG checker's "Make this card": a watermarked 1200x630 PNG of a starter template filled
  * from a stored check. No page fetch and no image fetch (src/cards/playground-from-check.ts);
- * renders count against RL_PLAYGROUND like the homepage playground, and nothing is charged.
+ * renders count against RL_PLAYGROUND like the share card builder's playground, and nothing is charged.
  * Optional ?theme=light|dark. Mount as GET /from-check/:checkId/:file after requireLinkCards.
  */
 export function fromCheckHandler(settings: LinkCardSettings): Handler<AppEnv> {

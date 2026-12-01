@@ -1,7 +1,8 @@
 /**
  * GET /playground/card.png?template=&title=&description=&author=&theme=
  *
- * The homepage playground: starter templates only, four short text fields, a
+ * The share card builder's playground (/tools/share-card-builder; on the home page
+ * before 2026-11-30): starter templates only, four short text fields, a
  * watermarked 1200x630 PNG. It takes no URL parameter of any kind, so it cannot
  * be used to make the service fetch something. Not tied to an account and
  * never counted; identical requests share one R2 object for a day.

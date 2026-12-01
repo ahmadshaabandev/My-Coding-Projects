@@ -5,8 +5,8 @@
  * (the [[> tool-grid]], [[> tool-chips]] and [[> tool-itemlist]] partials of site/pages/index.html).
  * Nothing here is rendered in the browser; site/public/assets/js/tool-finder.js only hides and
  * shows tiles. The grid's "Featured" slot shows the tool named by "featuredTool" in
- * site/site.config.json (default "card-builder"); the build fails unless that is the id of a tool
- * the build lists.
+ * site/site.config.json (default "card-builder"); a deploy build fails unless that is the id of a
+ * tool it lists, and any other build shows the default instead (scripts/tools-site.ts featuredToolFor()).
  *
  * TO ADD A TOOL: add one entry to TOOLS. Its place in the list is its place in its column.
  *

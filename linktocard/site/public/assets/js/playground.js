@@ -1,6 +1,6 @@
-// Landing-page playground: a share preview that follows the form. It opens on a
-// pre-rendered sample; GET /playground/card.png is called only after the visitor
-// edits something. The "Copy" snippet stays in step with the form.
+// The share card builder's playground (/tools/share-card-builder): a share preview
+// that follows the form. It opens on a pre-rendered sample; GET /playground/card.png
+// is called only after the visitor edits something. The "Copy" snippet stays in step with the form.
 import { errorMessage } from './api.js';
 
 const FIELDS = ['template', 'title', 'description', 'author', 'theme'];

@@ -73,9 +73,11 @@
  *   - The home page's tool grid ([[> tool-grid]], [[> tool-chips]]) is made from site/tools.catalog.ts by
  *     scripts/tools-site.ts: a tile for each tool whose features are on and whose page this build
  *     publishes as launched (launchedUrls()), so never for a page built only through "apidocs". Its
- *     "Featured" slot shows the tool named by "featuredTool" in site.config.json (default "card-builder");
- *     the build stops when that is not a tool this build lists. [[> tool-itemlist]] is the schema.org
- *     ItemList (JSON-LD) of the same tiles.
+ *     "Featured" slot shows the tool named by "featuredTool" in site.config.json (default "card-builder").
+ *     A deploy build (the feature set of deploy:staging or deploy:production, isDeployBuild()) stops when
+ *     that is not a tool it lists; any other build shows the default instead, with a note, and stops only
+ *     on an id that is no tool at all. [[> tool-itemlist]] is the schema.org ItemList (JSON-LD) of the
+ *     same tiles; [[> tool-pdf-word]] and [[> tool-pdfs-word]] name PDFs where a PDF tile is printed.
  *
  * Legal pages print "Last updated" from legalUpdated in site.config.json. A legal page whose wording
  * changed later than that can say when in its front matter: `updated: YYYY-MM-DD` for its text in
@@ -132,8 +134,9 @@ export interface SiteConfig {
   governingLaw: string;
   /**
    * The id of the tool in the home page's "Featured" slot (site/tools.catalog.ts). Optional in
-   * site.config.json, default "card-builder" (DEFAULT_FEATURED_TOOL). The build stops unless it is a
-   * tool this build lists (scripts/tools-site.ts featuredTool()). Changing it takes an edit and a redeploy.
+   * site.config.json, default "card-builder" (DEFAULT_FEATURED_TOOL). A deploy build stops unless it is a
+   * tool that build lists; any other build shows the default instead (scripts/tools-site.ts featuredToolFor(),
+   * isDeployBuild()). Changing it takes an edit and a redeploy.
    */
   featuredTool: string;
 }
@@ -777,7 +780,7 @@ function expand(source: string, ctx: TokenContext, file: string, mode: 'html' | 
 
 // ------------------------------------------------------------------ generated partials
 
-/** Form fields of the landing-page playground, in the order playground.js puts them in a URL. */
+/** Form fields of the share card builder's playground (/tools/share-card-builder), in the order playground.js puts them in a URL. */
 const PLAYGROUND_FIELDS = ['title', 'description', 'author', 'theme'] as const;
 type PlaygroundValues = Record<(typeof PLAYGROUND_FIELDS)[number], string>;
 
@@ -1159,8 +1162,13 @@ function launchedUrls(paths: Paths, features: SiteSwitches): Set<string> {
 function loadPartials(paths: Paths, features: SiteSwitches, config: SiteConfig): Record<string, string> {
   const partials: Record<string, string> = {
     // The home page's tool grid with its "Featured" slot, its filter chips, its ItemList structured data and the
-    // labels of its legend (site/tools.catalog.ts). Throws when config.featuredTool is not a tool this build lists.
-    ...toolPartials(features, launchedUrls(paths, features), { siteUrl: config.url, siteName: config.name, featuredTool: config.featuredTool }),
+    // labels of its legend (site/tools.catalog.ts). A deploy build throws when config.featuredTool is not a tool it lists.
+    ...toolPartials(features, launchedUrls(paths, features), {
+      siteUrl: config.url,
+      siteName: config.name,
+      featuredTool: config.featuredTool,
+      strictFeatured: isDeployBuild(features, packageScripts()),
+    }),
     'topup-closed-note': TOPUP_CLOSED_NOTE,
     'pricing-table': pricingTable(features),
     'limits-table': limitsTable(features),
@@ -1659,6 +1667,32 @@ export function deployBuildEnv(scripts: Readonly<Record<string, string>>, script
     env[match[1]!] = match[2]!;
   }
   return env;
+}
+
+/** The scripts of package.json. */
+const packageScripts = (): Record<string, string> =>
+  (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts?: Record<string, string> }).scripts ?? {};
+
+/** The package.json scripts that deploy the site. */
+export const DEPLOY_SCRIPTS = ['deploy:staging', 'deploy:production'] as const;
+
+/**
+ * Whether a build publishes exactly the features that the build:site step of a deploy script (DEPLOY_SCRIPTS)
+ * sets: the builds that go out. Only those stop on a "featuredTool" they do not list. Every other build (the
+ * plain build of npm run dev, npm test and npm run smoke, check:golive's, a test's feature set) is never
+ * deployed and shows the default featured tool instead (scripts/tools-site.ts featuredToolFor()), so featuring a
+ * tool that production lists and the plain build does not keeps those gates green (review finding BEHAVIOUR-0-1).
+ */
+export function isDeployBuild(features: Readonly<Partial<Record<Feature, boolean>>>, scripts: Readonly<Record<string, string>>): boolean {
+  return DEPLOY_SCRIPTS.some((script) => {
+    let deploy: SiteFeatures;
+    try {
+      deploy = siteFeatures(deployBuildEnv(scripts, script));
+    } catch {
+      return false;
+    }
+    return FEATURES.every((feature) => deploy[feature] === (features[feature] ?? false));
+  });
 }
 
 /** The Whop values production needs before it sells through Whop, with the prefix each kind of Whop id has. */
