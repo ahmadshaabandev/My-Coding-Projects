@@ -1070,8 +1070,9 @@ In this order, each step after the one before has passed (all run on 2026-12-01;
    Why: `npm test` builds the production site exactly as `deploy:production` will and checks it page by page
    (`tests/node/production-site.test.ts`), with the Workers tests of the fail-closed free previews; `smoke` runs the
    Worker in `wrangler dev`. `check:golive` stops `deploy:production` on a placeholder, a billing mismatch or a
-   Turnstile test key, and holds deploy 3. Here it must fail on the deploy 3 hold alone: one "Go-live check FAILED: this
-   deploy:production would ship deploy 3" with its `DEPLOY3_...` lines, and no other `FAILED` line. It passes in step 7.
+   Turnstile test key, and held deploy 3 until the commit that recorded it. Here it had to fail on the deploy 3 hold
+   alone: one "Go-live check FAILED: this deploy:production would ship deploy 3" with its `DEPLOY3_...` lines, and no
+   other `FAILED` line. It passed in step 7.
    If the deploy slips to another UTC day before step 5, do (a) again with the new day, then (b) and step 3 on the new
    commit. Steps 5 to 7 run on the day (a) set: start step 5 only with at least an hour left before 00:00 UTC; with
    less, stop before step 5, and on the next UTC day do (a), (b) and step 3 again first. From step 5 on, steps 6 and 7
@@ -1143,10 +1144,12 @@ In this order, each step after the one before has passed (all run on 2026-12-01;
    npm run deploy:production
    ```
 
-   It runs the guard and `check:golive` (both pass now), builds the site with `ai`, `SITE_AI_INDEX=on` and
-   `SITE_AI_FREE_PREVIEWS=off`, and deploys. Write down the `Current Version ID` it prints (also
-   `npx wrangler deployments status --env production`). Then close that shell, or
-   `unset DEPLOY3_OWNER_CONFIRMED DEPLOY3_MIGRATION`. **Done on 2026-12-01:** production Worker version
+   On 2026-12-01 it ran the guard and `check:golive` (both passed with the two variables), built the site with `ai`,
+   `SITE_AI_INDEX=on` and `SITE_AI_FREE_PREVIEWS=off`, and deployed; the `Current Version ID` it printed was written
+   down (also `npx wrangler deployments status --env production`), and that shell's
+   `DEPLOY3_OWNER_CONFIRMED DEPLOY3_MIGRATION` were unset. Since the commit that recorded deploy 3 there is no guard:
+   `deploy:production` runs `check:golive` alone, then the build and `wrangler deploy`, and needs no variable.
+   **Done on 2026-12-01:** production Worker version
    `5584884f-60cf-4910-99d3-51617b908a95` at 100%, created 11:31:50 UTC; the two variables unset after it.
 8. **The check:**
 

@@ -179,6 +179,23 @@ describe("the runbook keeps the owner's deploy 3 decisions in its numbered order
     expect(body).not.toContain('deploy3');
   });
 
+  it('steps 2 and 7 tell the guard and the hold as history, as steps 6 and 10 do (HOLD-0-1, RECORDS-0-1)', () => {
+    const two = flat(step(2));
+    const seven = flat(step(7));
+    // The present-tense descriptions left from before deploy 3 are gone.
+    expect(seven).not.toContain('It runs the guard');
+    expect(seven).not.toContain('both pass now');
+    expect(seven).not.toContain('Then close that shell');
+    expect(two).not.toContain('Here it must fail');
+    expect(two).not.toContain('It passes in step 7.');
+    // What step 7 did on the day, and what deploy:production does now.
+    expect(seven).toContain('On 2026-12-01 it ran the guard and `check:golive` (both passed with the two variables)');
+    expect(seven).toContain('Since the commit that recorded deploy 3 there is no guard: `deploy:production` runs `check:golive` alone, then the build and `wrangler deploy`, and needs no variable.');
+    expect(two).toContain('and held deploy 3 until the commit that recorded it. Here it had to fail on the deploy 3 hold alone');
+    const scripts = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts;
+    expect(scripts['deploy:production']).not.toContain('deploy3-guard');
+  });
+
   // OPS-R5-1: "After the deploy" took the hold's tests out whole and kept the readers' tests whole.
   it("the checks that stay after deploy 3 keep their tests whole (OPS-R5-1)", () => {
     const KEPT = /\b(?:goLiveWranglerReadProblems|unreadVarProblems|wranglerVarProblems|wranglerConfigFileProblems|goLiveTurnstileProblems|budgetProblems)\(/;
@@ -426,5 +443,30 @@ describe("wrangler.toml keeps the approved daily AI spend caps (DS-3; Ahmad's nu
     // Lowering production's budgets, or setting them to the defaults, is allowed.
     expect(budgetProblems(production('AI_FREE_DAILY_NEURON_BUDGET', '5000', production('AI_DAILY_NEURON_BUDGET', '100000')))).toEqual([]);
     expect(budgetProblems(production('AI_FREE_DAILY_NEURON_BUDGET', '20000', production('AI_DAILY_NEURON_BUDGET', '200000')))).toEqual([]);
+  });
+});
+
+describe("README's status list and configuration table say what production's checkout is (RECORDS-0-2)", () => {
+  const readme = read('README.md');
+  const flat = (text: string): string => text.replace(/\s+/g, ' ');
+  const production = wranglerVars(toml, 'env.production.vars');
+
+  it('says the Free top-up is in production and on sale there while production opens checkout', () => {
+    const status = flat(readme.slice(readme.indexOf('## Status, stated plainly'), readme.indexOf('\n## ', readme.indexOf('## Status, stated plainly') + 1)));
+    expect(status.length).toBeGreaterThan(1000);
+    // Production sells through Whop with checkout open, so nothing in the list may say checkout is closed there.
+    expect(production.CHECKOUT_ENABLED).toBe('true');
+    expect(production.BILLING_PROVIDER).toBe('whop');
+    expect(status).not.toContain('The top-up without a subscription is in the code, not deployed');
+    expect(status).not.toContain('Production keeps checkout closed');
+    expect(status).toContain('**The top-up without a subscription is in production, and on sale there since checkout opened through Whop on 2026-11-29**');
+    expect(status).toContain('Not run with a real sandbox checkout yet');
+  });
+
+  it("the configuration table's CHECKOUT_ENABLED row names production's value", () => {
+    const row = readme.split('\n').find((line) => line.startsWith('| `CHECKOUT_ENABLED` |'));
+    expect(row).toBeDefined();
+    expect(row).not.toContain('`"false"` on production');
+    expect(row).toContain('`"true"` locally, on staging and, since 2026-11-29 (GO-LIVE-WHOP.md), on production');
   });
 });

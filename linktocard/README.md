@@ -302,10 +302,14 @@ on 2026-11-30 (step 1 (a)).
   driven in headless Chromium against a local `wrangler dev` with the mock model, not against
   Workers AI or a real Turnstile widget. Checklist: [GO-LIVE-AI.md](GO-LIVE-AI.md).
   Changelog, 2026-11-28.
-- **The top-up without a subscription is in the code, not deployed** (owner decision of
-  2026-11-28). A Free account can buy the $8 top-up; it stays on Free, with the corner mark.
-  Production keeps checkout closed, so there nothing can be bought and the pages say top-ups are
-  coming soon. Not run with a real sandbox checkout yet. Changelog, 2026-11-28.
+- **The top-up without a subscription is in production, and on sale there since checkout opened
+  through Whop on 2026-11-29** (owner decision of 2026-11-28). A Free account can buy the $8 top-up;
+  it stays on Free, with the corner mark. The code went to production with the deploy of 2026-11-28
+  (`7ad2e85a`), while checkout there was still closed; since version `da9c04f6` (2026-11-29,
+  `CHECKOUT_ENABLED = "true"`, `BILLING_PROVIDER = "whop"`) it can be bought, and the pages' "coming
+  soon" notes stay hidden (`site.js` treats a Whop checkout as open). Not run with a real sandbox
+  checkout yet, and no Whop purchase has been made anywhere yet (the Whop item above). Changelog,
+  2026-11-28.
 - **Build v3 (2026-11-26) is on staging; production has only the approved free pages (2026-11-27).**
   Checked on staging with real renders
   the same day: a 3-row certificate batch ran through the queue (6 images charged, each PDF with its
@@ -549,7 +553,7 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | `PADDLE_ENV` | `sandbox` or `production` |
 | `PADDLE_CLIENT_TOKEN` | Paddle.js client-side token. Public by design. |
 | `PADDLE_PRICE_STARTER`, `PADDLE_PRICE_PRO`, `PADDLE_PRICE_TOPUP` | The three Paddle price ids (`pri_...`) |
-| `CHECKOUT_ENABLED` | `"true"` opens checkout once the selected provider's values are set; anything else keeps it closed ("Coming soon"). `"true"` locally and on staging, `"false"` on production |
+| `CHECKOUT_ENABLED` | `"true"` opens checkout once the selected provider's values are set; anything else keeps it closed ("Coming soon"). `"true"` locally, on staging and, since 2026-11-29 (GO-LIVE-WHOP.md), on production |
 | `BILLING_PROVIDER` | Where new checkouts go: exactly `"whop"` selects Whop, anything else Paddle. `"paddle"` locally, `"whop"` on staging and, since 2026-11-29 (GO-LIVE-WHOP.md), on production. Existing subscriptions follow their own id, not this ("Billing provider switch"). Each environment's site build must match it (site feature `whop`) |
 | `WHOP_ENVIRONMENT` | `production` or `sandbox`: Whop's API, checkout host and Orders page (anything else is production). `"sandbox"` locally, `"production"` on staging and production |
 | `WHOP_COMPANY_ID` | The Whop business (`biz_...`): sent with each checkout, and events of any other business are ignored. Empty locally |
