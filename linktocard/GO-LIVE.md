@@ -1411,10 +1411,15 @@ production."
 
 **The dates.** "Dates move to the day it ships": `updated.batch` of `terms.md` (the clause is bulk text) and
 `updated.pdf` of `privacy.md` (the row is PDF text) are 2026-12-01 here, provisional. Before the production deploy the
-lead sets both to the day it ships (UTC), and with them the pins that name them: `tests/node/legal-pages.test.ts`
-(`featureDatesOf` and the deploy 1 front-matter check of the terms, which lists `updated.batch`), then runs `npm test`.
+lead sets both to the day it ships (UTC), and with them what names them: `tests/node/legal-pages.test.ts`
+(`featureDatesOf` and the deploy 1 front-matter check of the terms, which lists `updated.batch`) and the README's dates
+paragraph ("Today `terms.md` has ...", which `legal-pages.test.ts` checks against the front matter), then runs `npm test`.
 If the day is later than 2026-12-01, the printed "Last updated" of both pages moves with it in every build with bulk
-documents (terms) or PDFs (privacy), so the "Last updated" pins of `legal-pages.test.ts` move too. Nothing else moves.
+documents (terms) or PDFs (privacy), so these "Last updated" pins move too: `tests/node/legal-pages.test.ts` (those of
+the terms and the privacy policy in such builds), `tests/node/whop-site.test.ts` ("Last updated" of the terms and the
+privacy policy on staging, in production and in production's Paddle build; the plain build has neither feature) and
+`tests/node/charts-site.test.ts` (the privacy policy's "Last updated" on staging and in production; the build with the
+chart maker alone has no PDFs).
 
 **Live checks after production** (read only, no account, nothing charged):
 

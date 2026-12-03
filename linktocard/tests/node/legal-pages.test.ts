@@ -63,7 +63,7 @@
 // history is there, it also compares the text itself, for a readable diff.
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -848,6 +848,35 @@ describe('"Last updated"', () => {
     // True of the code: a Free account's render made while it held a usable top-up image is recorded as 'free_topup'.
     expect(read('src/pdf/guard.ts')).toContain("export const FREE_TOPUP_USAGE_PLAN = 'free_topup';");
     expect(read('src/pdf/service.ts')).toContain("if (attempt.plan === 'free' && attempt.holdsTopup === true) return FREE_TOPUP_USAGE_PLAN;");
+  });
+
+  it('moves, with the ship day of the approved wording of 2026-12-01 (evening), only where GO-LIVE.md section 16 and the README say (TEXT-0-1, TEXT-0-2, SCOPE-0-1)', () => {
+    const flat = (value: string): string => value.replace(/\s+/g, ' ');
+    const goLive = read('GO-LIVE.md');
+    const from = goLive.indexOf('## 16. Approved wording of 2026-12-01 (evening)');
+    expect(from).toBeGreaterThan(-1);
+    const section16 = goLive.slice(from);
+    const dates = flat(section16.slice(section16.indexOf('**The dates.**'), section16.indexOf('**Live checks after production**')));
+    expect(dates).not.toContain('Nothing else moves');
+    // Every Node suite that pins a "Last updated" of 1 December 2026 is named: those move when the ship day is later.
+    const nodeDir = join(ROOT, 'tests/node');
+    const pinning = readdirSync(nodeDir)
+      .filter((file) => file.endsWith('.test.ts') && readFileSync(join(nodeDir, file), 'utf8').includes('1 December 2026'))
+      .sort();
+    expect(pinning).toEqual(expect.arrayContaining(['charts-site.test.ts', 'legal-pages.test.ts', 'whop-site.test.ts']));
+    for (const file of pinning) expect(dates, file).toContain(`\`tests/node/${file}\``);
+    expect(dates).toContain('`tests/node/whop-site.test.ts` ("Last updated" of the terms and the privacy policy on staging, in production and in production\'s Paddle build;');
+    expect(dates).toContain('`tests/node/charts-site.test.ts` (the privacy policy\'s "Last updated" on staging and in production;');
+    // The README's dates paragraph states the two keys as the front matter has them.
+    const keyOf = (page: string, key: string): string => read(`site/content/${page}.md`).split(/^---$/m)[1].match(new RegExp(`^${key.replace('.', '\\.')}: (\\S+)$`, 'm'))![1];
+    const readme = flat(read('README.md'));
+    const today = readme.slice(readme.indexOf('Today `terms.md` has'), readme.indexOf('`legalUpdated` stays'));
+    expect(today).toContain(`the terms \`updated.batch: ${keyOf('terms', 'updated.batch')}\` (the Bulk preview clause) and the privacy policy \`updated.pdf: ${keyOf('privacy', 'updated.pdf')}\` (the "Records of PDF renders" row)`);
+    expect(today).toContain(`the privacy policy \`updated.batch\` ${keyOf('privacy', 'updated.batch')}`);
+    expect(today).not.toContain('the privacy policy `updated.pdf` 2026-11-30');
+    // The changelog entry names the same suites.
+    const entry = readme.slice(readme.indexOf('**2026-12-01: Approved wording of 2026-12-01 (evening)'), readme.indexOf('**2026-12-01: Option B:'));
+    for (const file of pinning) expect(entry, file).toContain(`\`tests/node/${file}\``);
   });
 
   it('of the privacy policy prints drafts 12 to 15 (approved 2026-11-30, draft 14 with 90 days) in production, and the database keeps abuse rows 90 days', () => {

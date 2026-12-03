@@ -645,8 +645,10 @@ Top-up line, approved on 2026-12-01: "images;" in every build, its sentence on P
 GO-LIVE.md section 13 sets both to the day option B goes out, UTC) and `privacy.md` `updated: 2026-12-01`
 (the playground line approved on 2026-12-01; like `updated.ai`, the deploy day of deploy 3, 2026-12-01, so GO-LIVE.md
 section 12 step 2 (a) changed neither), with `updated.charts` and `updated.linkcards` 2026-11-30 (deploy 1); both have
-`updated.batch`, `updated.toolkit` and `updated.email` 2026-11-30, and the privacy policy `updated.pdf` 2026-11-30, for the
-text deploy 2 publishes,
+`updated.toolkit` and `updated.email` 2026-11-30, and the privacy policy `updated.batch` 2026-11-30, for the text deploy 2
+publishes, the terms `updated.batch: 2026-12-01` (the Bulk preview clause) and the privacy policy `updated.pdf: 2026-12-01`
+(the "Records of PDF renders" row) for the approved wording of 2026-12-01 (evening; provisional: GO-LIVE.md section 16
+sets both to the day it ships, UTC),
 `updated.ai: 2026-12-01` for their AI text (2026-11-28 before drafts 8 and 9, 2026-11-30 before drafts 16 to 19;
 the deploy day of deploy 3: GO-LIVE.md section 12) and `updated.whop` (terms 29, privacy 30
 November; the refund policy has `updated.whop: 2026-11-29`). `legalUpdated` stays 2026-11-25. So every build of
@@ -1416,8 +1418,10 @@ it if it is wrong.
      No per-code size display, as decided.
   Dates: `updated.batch` of the terms and `updated.pdf` of the privacy policy are 2026-12-01, provisional: the lead
   sets them to the day it ships to production (UTC) before that deploy, with the pins in
-  `tests/node/legal-pages.test.ts` (GO-LIVE.md section 16). Every build still prints "Last updated: 1 December 2026" on
-  both pages. Tests: `legal-pages.test.ts` pins the clause in the `deploy:production` and `deploy:staging` builds and
+  `tests/node/legal-pages.test.ts` and the dates paragraph above ("Today `terms.md` has ..."); if that day is later, the
+  "Last updated" pins of the two pages in `tests/node/legal-pages.test.ts`, `tests/node/whop-site.test.ts` (staging,
+  production, production's Paddle build) and `tests/node/charts-site.test.ts` (the privacy policy on staging and in
+  production) move too (GO-LIVE.md section 16). Every build still prints "Last updated: 1 December 2026" on both pages. Tests: `legal-pages.test.ts` pins the clause in the `deploy:production` and `deploy:staging` builds and
   its absence from a PDF build without bulk documents, the privacy row in both deployed builds, and keeps deploy 2's
   history checks by undoing both changes first; `topup-site.test.ts` pins the Top-up line per build; `ai-site.test.ts`
   pins the print bullet and the docs sentence with today's token values and that the bands' link is the one the code
