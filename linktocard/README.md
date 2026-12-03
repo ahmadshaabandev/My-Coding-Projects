@@ -1412,15 +1412,22 @@ it if it is wrong.
     `reserveFailedRender`). Unlike a failed-render place it has no daily part: only places still alive count, and it
     is deleted with the failed-render places on every way out (a PDF, a document failure kept, a provider or busy
     failure given back, an error thrown before or after the call, a 402 after rendering). A render cut off before it
-    ends stops holding its place after `PDF_PENDING_STALE_MS` (3 minutes). The reservation moved from before the Free
-    render rate limit and the image downloads to right before the one `quickAction` call (`printAttempt`'s
-    `beforeBrowser` in `src/pdf/service.ts`), so a request refused earlier (402, the failed-render cap, the brake,
-    `RL_PDF_FREE`, a template error, an image that cannot be downloaded) never holds a place. Identical requests that
+    ends stops holding its place after `PDF_PENDING_STALE_MS` (3 minutes), counted from the reservation: a place counts
+    while it is alive at the time another render reserves, not at the time that render began. The reservation moved
+    from before the Free render rate limit and the image downloads to right before the one `quickAction` call
+    (`printAttempt`'s `beforeBrowser` in `src/pdf/service.ts`), so a request refused earlier (402, the failed-render
+    cap, the brake, a template error, an image that cannot be downloaded) never holds a place. `RL_PDF_FREE` now comes
+    right after the places are taken: a Free request refused at the limit on renders at once uses none of its 10
+    renders a minute, and one refused by `RL_PDF_FREE` gives its places back at once. Before the template and the
+    downloads, a read-only look at the account's places (`assertRenderPlaceFree` in `src/pdf/guard.ts`) refuses a
+    request whose account already has its renders at once, so such a refusal downloads nothing; the batch still
+    decides. The cost of that order: a Free request over `RL_PDF_FREE` now fetches its remote images before it is
+    refused, as every Starter and Pro request does (`RL_PDF_KEY` and `RL_IP` still bound them). Identical requests that
     wait for one render take none, `HEAD` of a signed link takes none and does not check it, and the free tools and the
     dashboard's Bulk preview (no account) are not under it.
   - **The answer.** 429 `rate_limited`, `Retry-After: 5` (the same short wait as "renders still running": a normal
     PDF takes 0.23-1.2 s, so a place usually frees within seconds, and a client that follows it tries at most 12 times
-    a minute), `details` `{ limit, retry_after_seconds }`, message "3 PDF renders are already running for this account,
+    a minute, none of which uses `RL_PDF_FREE`), `details` `{ limit, retry_after_seconds }`, message "3 PDF renders are already running for this account,
     the most that may run at once on your plan. Retry in a few seconds: a render that ends frees its place." (10 on
     Starter and Pro). Nothing is counted or charged.
   - **Bulk rows.** The consumer (`src/batch/consumer.ts` `waitForPlace`) puts a row that meets the limit back in the
@@ -1432,12 +1439,22 @@ it if it is wrong.
     `PdfRateLimited` and `POST /v1/batches`. Numbers through `[[pdf.rendersInFlightFree]]`,
     `[[pdf.rendersInFlightPaid]]` and `[[pdf.rendersInFlightStaleMinutes]]`; `tests/node/pdf-inflight-site.test.ts`
     checks them and `openapi.yaml` against `src/config.ts`.
-  - **Tests.** `tests/pdf-inflight.test.ts` (21): exactly 3 at once on Free with and without a top-up and 10 on
+  - **Tests.** `tests/pdf-inflight.test.ts` (28): exactly 3 at once on Free with and without a top-up and 10 on
     Starter and Pro, the 429 and its Retry-After; 8 requests at once with a slow database; the limit shared by the API,
-    signed links of two sites and a bulk row; places freed after each way out; the stale window; identical requests,
-    `HEAD`, the free tools and refused requests take none; bulk rows retried without using tries, also on the last
-    delivery. Mutations caught and restored byte for byte: the limit off by one, the place not freed on a provider
-    failure, and the place taken outside the batch (a read then an insert, or its own statement after the batch).
+    signed links of two sites and a bulk row; places freed after each way out (an error thrown after the reservation
+    included); the stale window; identical requests, `HEAD`, the free tools and refused requests take none; bulk rows
+    retried without using tries, also on the last delivery; with a counting `RL_PDF_FREE`, refusals at the limit use
+    none of it and a burst of 10 on Free ends with 10 PDFs; a refusal by `RL_PDF_FREE` gives the places back; a full
+    account downloads no image; a render still downloading its images holds no place; places counted at the time of
+    the reservation. Mutations caught and restored byte for byte: the limit off by one, the place not freed on a
+    provider failure, and the place taken outside the batch (a read then an insert, or its own statement after the
+    batch); in the review round, `RL_PDF_FREE` before the places, the claim's time in place of the reservation's, no
+    read-only look, the place taken before the downloads, and the place not freed after a thrown error.
+  - **Review round 1.** The first version applied `RL_PDF_FREE` before taking the places, so on Free every refusal at
+    the limit used one of the 10 renders a minute and a client that retried as told met the per-minute limit
+    (Retry-After 60) with nothing rendered; it also counted dead places against the time a request began, and refused
+    requests downloaded their images first. Fixed as above. `openapi.yaml` now says under `POST /v1/pdf`, in builds
+    with bulk documents, that they share the limit.
 
 - **2026-12-01: Option B: Free accounts that hold top-up images are not paused by the free PDF brake; the approved top-up
   wording, true brake and Bulk preview texts (live since 2026-12-01: production Worker

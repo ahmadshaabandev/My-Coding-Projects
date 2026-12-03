@@ -15,11 +15,15 @@
  *                  cache key, 'pending' (claimPdf). Held by an identical request -> wait for it
  *                  (looking read-only) and serve its PDF free; its failure remembered -> the
  *                  same answer, nothing rendered or counted
- *   5. rate limit  the Free render rate limit (RL_PDF_FREE; not for batch rows, see reserveAndPrint)
+ *   5. look        the account's renders at once already full -> 429 (read only, guard.ts
+ *                  assertRenderPlaceFree; step 8 decides)
  *   6. prepare     sanitise and fill in the template (template_error before any download)
  *   7. assets      remote images inlined as data: URIs (image_fetch_failed)
  *   8. reserve     right before the browser, in one batch: a place under the failed-render caps
- *                  and one among the account's renders at once (PDF.maxRendersInFlight; guard.ts)
+ *                  and one among the account's renders at once (PDF.maxRendersInFlight; guard.ts);
+ *                  then the Free render rate limit (RL_PDF_FREE; not for batch rows, see
+ *                  reserveAndPrint): a request refused at the renders at once uses no RL_PDF_FREE
+ *                  request, and one refused by RL_PDF_FREE gives its places back
  *   9. browser     one quickAction call; a browser_usage row records it whatever happens
  *  10. pages       > PDF.maxPages -> 422, not charged; unreadable count -> 500, not charged
  *  11. charge      pdfUnits(pages) as one block (chargeClaimedPdf): charged | quota_exceeded
@@ -63,6 +67,7 @@ import { bundledFontFaces } from './fonts';
 import {
   assertFailedRenderAllowance,
   assertFreeBrowserCapacity,
+  assertRenderPlaceFree,
   documentFailureNote,
   failureRange,
   forgetFailure,
@@ -596,13 +601,16 @@ export async function assertPdfWouldRender(env: Env, request: PdfRequest, cacheK
 }
 
 /**
- * Applies the Free render rate limit, prepares the document and its images, and right before the
- * browser call takes the places (the failed-render caps and the account's renders at once, one
- * batch: src/pdf/guard.ts reserveFailedRender), then prints. A request refused before that point
- * never holds a place. On a browser error the failed-render places become a kept failure for a
- * document failure and are given back otherwise, the place among the renders at once is freed
- * either way, and `release` is called with the failure to remember (if any); any other exception
- * gives the places back and calls `release` without one. Either way the error is rethrown.
+ * Looks whether the account's renders at once are already full (read only), prepares the document
+ * and its images, and right before the browser call takes the places (the failed-render caps and
+ * the account's renders at once, one batch: src/pdf/guard.ts reserveFailedRender), then applies
+ * the Free render rate limit and prints. A request refused before the places are taken never
+ * holds one, and a request refused at the limit on renders at once uses no RL_PDF_FREE request; a
+ * request refused by RL_PDF_FREE gives its places back. On a browser error the failed-render
+ * places become a kept failure for a document failure and are given back otherwise, the place
+ * among the renders at once is freed either way, and `release` is called with the failure to
+ * remember (if any); any other exception gives the places back and calls `release` without one.
+ * Either way the error is rethrown.
  */
 async function reserveAndPrint(
   env: Env,
@@ -618,14 +626,17 @@ async function reserveAndPrint(
   const held: { reservation: FailedRenderReservation } = { reservation: null };
   let settled = false;
   try {
-    // Batch rows skip RL_PDF_FREE (decision D12): a Free batch is bounded by BATCH.maxRows.free,
-    // BATCH.maxActivePerAccount, the allowance checked before it is accepted, the failed-render
-    // cap, the account's renders at once and, for an account without a usable top-up image, the
-    // free brake (option B exempts a holder), and the queue consumer paces rows itself and
-    // honours Retry-After when the browser is busy.
-    if (plan === 'free' && request.source !== 'batch') await enforceRateLimit(env, 'RL_PDF_FREE', user.id);
+    // Before the template and the downloads: an account that already has its renders at once stops here.
+    await assertRenderPlaceFree(env, failureScope(request), plan, Date.now());
     const print = await printAttempt(env, preparePdf(job), { userId: user.id, source: request.source, plan, holdsTopup }, now, async () => {
-      held.reservation = await reserveFailedRender(env, failureScope(request), plan, now);
+      // Places counted at the time of this reservation, not the claim's (the downloads may have taken a while).
+      held.reservation = await reserveFailedRender(env, failureScope(request), plan, now, Date.now());
+      // After the places, so that a request refused there uses no RL_PDF_FREE request; refused here, the catch below
+      // gives the places back. Batch rows skip RL_PDF_FREE (decision D12): a Free batch is bounded by
+      // BATCH.maxRows.free, BATCH.maxActivePerAccount, the allowance checked before it is accepted, the failed-render
+      // cap, the account's renders at once and, for an account without a usable top-up image, the free brake (option
+      // B exempts a holder), and the queue consumer paces rows itself and honours Retry-After when the browser is busy.
+      if (plan === 'free' && request.source !== 'batch') await enforceRateLimit(env, 'RL_PDF_FREE', user.id);
     });
     const { reservation } = held;
     if (print.error === null) return { rendered: print.rendered, reservation };

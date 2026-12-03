@@ -602,7 +602,7 @@ function pdfDuplicateWaitMs(): number {
 /**
  * How long a render that was cut off before it ended keeps its place among the account's renders at once:
  * PDF_PENDING_STALE_MS in src/lib/quota.ts (180_000), which does not load outside the Worker, so it is repeated here;
- * tests/node/pdf-site.test.ts checks that both still read this way.
+ * tests/node/pdf-inflight-site.test.ts checks that both still read this way.
  */
 const PDF_PENDING_STALE_MS = 180_000;
 

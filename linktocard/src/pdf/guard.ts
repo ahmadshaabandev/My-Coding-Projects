@@ -38,7 +38,10 @@
  *                      takes its failed-render places (and only with them), and frees it with them
  *                      when the call has ended, whatever the result. Unlike a failed-render place it
  *                      has no daily part: only places still alive count, so a render cut off before
- *                      it ends frees its place after PDF_PENDING_STALE_MS. Refused: 429 for a few
+ *                      it ends frees its place after PDF_PENDING_STALE_MS, counted from the
+ *                      reservation. A read-only look (assertRenderPlaceFree) refuses a request
+ *                      early, before the Free render rate limit, the template and the image
+ *                      downloads; the batch still decides. Refused: 429 for a few
  *                      seconds; the bulk consumer puts the row back in the queue without using one
  *                      of its tries (src/batch/consumer.ts). Identical requests wait for the one
  *                      that renders (src/pdf/service.ts) and take no place; HEAD never takes one.
@@ -223,7 +226,8 @@ const TAKE_PLACE_SQL = `INSERT INTO tool_usage (bucket, count, expires_at)
     AND (?8 = '' OR EXISTS (SELECT 1 FROM tool_usage WHERE bucket = ?8))
   RETURNING bucket`;
 // Takes a place among the account's renders at once: only places still alive count (no kept part). ?1 the new row,
-// ?2 alive until (also its expiry), ?3/?4 the account's places, ?5 now, ?6 limit, ?7 the previous row of this reservation.
+// ?2 alive until (also its expiry), ?3/?4 the account's places, ?5 the time of the reservation, ?6 limit, ?7 the previous
+// row of this reservation.
 const TAKE_IN_FLIGHT_SQL = `INSERT INTO tool_usage (bucket, count, expires_at)
   SELECT ?1, ?2, ?2
   WHERE (SELECT COUNT(*) FROM tool_usage WHERE bucket > ?3 AND bucket < ?4 AND count > ?5) < ?6
@@ -231,6 +235,22 @@ const TAKE_IN_FLIGHT_SQL = `INSERT INTO tool_usage (bucket, count, expires_at)
   RETURNING bucket`;
 // Undoes the earlier places of a reservation whose last place was not free.
 const UNDO_PLACE_SQL = 'DELETE FROM tool_usage WHERE bucket = ?1 AND NOT EXISTS (SELECT 1 FROM tool_usage WHERE bucket = ?2)';
+// The account's places among its renders at once that are still alive at ?3.
+const IN_FLIGHT_ALIVE_SQL = 'SELECT COUNT(*) AS n FROM tool_usage WHERE bucket > ?1 AND bucket < ?2 AND count > ?3';
+
+/**
+ * 429 when the account already has its renders at once (PDF.maxRendersInFlight). Reads only, and
+ * decides nothing: reserveFailedRender's batch does. It lets a request that would be refused there
+ * stop before the Free render rate limit, the template and the image downloads (src/pdf/service.ts
+ * reserveAndPrint), so a refusal at that limit uses none of them. Not for HEAD of a signed link.
+ */
+export async function assertRenderPlaceFree(env: Env, scope: FailureScope, planId: string, at: number): Promise<void> {
+  if (limitsDisabled(env)) return;
+  const counter = inFlightCounter(scope);
+  const limit = rendersInFlightLimit(planId);
+  const row = await first<{ n: number }>(env.DB, IN_FLIGHT_ALIVE_SQL, placesFrom(counter), placesTo(counter), at);
+  if ((row?.n ?? 0) >= limit) throw rendersAtOnce(limit);
+}
 
 /**
  * Takes a place under every cap of the scope right before the browser call: kept failures,
@@ -239,9 +259,13 @@ const UNDO_PLACE_SQL = 'DELETE FROM tool_usage WHERE bucket = ?1 AND NOT EXISTS 
  * batch (one transaction) decides, so concurrent renders can never pass a cap or the limit
  * together, and a render holds all of its places or none. Refused: 429 until 00:00 UTC when
  * kept failures fill a cap, otherwise a 429 of a few seconds (renders still running hold the
- * rest, or the account already has its renders at once).
+ * rest, or the account already has its renders at once). `now` is the render's time (its claim's,
+ * src/pdf/service.ts), which sets the day of the failed-render caps and how long their places are
+ * presumed alive; `at` is the time of this reservation, right before the browser call: a place
+ * among the renders at once counts while it is alive at `at` and stays alive PDF_PENDING_STALE_MS
+ * after it.
  */
-export async function reserveFailedRender(env: Env, scope: FailureScope, planId: string, now: number): Promise<FailedRenderReservation> {
+export async function reserveFailedRender(env: Env, scope: FailureScope, planId: string, now: number, at: number = now): Promise<FailedRenderReservation> {
   if (limitsDisabled(env)) return null;
   const day = Math.floor(now / DAY_MS);
   const caps = capsOf(scope, planId, day);
@@ -251,13 +275,14 @@ export async function reserveFailedRender(env: Env, scope: FailureScope, planId:
   const inFlight = `${placesFrom(inFlightOf)}${id}`;
   const inFlightLimit = rendersInFlightLimit(planId);
   const aliveUntil = now + PDF_PENDING_STALE_MS;
+  const inFlightAliveUntil = at + PDF_PENDING_STALE_MS;
   const expiresAt = (day + 2) * DAY_MS;
   const results = await env.DB.batch([
     ...caps.map((cap, i) =>
       env.DB.prepare(TAKE_PLACE_SQL).bind(rows[i]!.row, aliveUntil, expiresAt, cap.counter, placesFrom(cap.counter), placesTo(cap.counter), cap.limit, i === 0 ? '' : rows[i - 1]!.row),
     ),
     // Last in the chain: taken only when every failed-render place was, and the places above are undone without it.
-    env.DB.prepare(TAKE_IN_FLIGHT_SQL).bind(inFlight, aliveUntil, placesFrom(inFlightOf), placesTo(inFlightOf), now, inFlightLimit, rows[rows.length - 1]!.row),
+    env.DB.prepare(TAKE_IN_FLIGHT_SQL).bind(inFlight, inFlightAliveUntil, placesFrom(inFlightOf), placesTo(inFlightOf), at, inFlightLimit, rows[rows.length - 1]!.row),
     ...rows.map(({ row }) => env.DB.prepare(UNDO_PLACE_SQL).bind(row, inFlight)),
   ]);
   const taken = (i: number): boolean => (results[i]?.results ?? []).length === 1;

@@ -1402,7 +1402,8 @@ What it changes: an account can have at most `PDF.maxRendersInFlight` PDF render
 rows and the signed links of all of its sites together. A render takes its place right before its browser call, in the
 same D1 batch as its failed-render places (`src/pdf/guard.ts` `reserveFailedRender`), and frees it when the call has
 ended, whatever the result; a render cut off before it ends stops holding it after 3 minutes (`PDF_PENDING_STALE_MS`).
-More answer 429 `rate_limited` with `Retry-After: 5`; a bulk row that meets the limit goes back to the queue without
+More answer 429 `rate_limited` with `Retry-After: 5`, without using the Free render rate limit (`RL_PDF_FREE` comes
+after the places are taken) or downloading their images (a read-only look comes first); a bulk row that meets the limit goes back to the queue without
 using one of its tries. Identical requests that wait for one render, `HEAD` of a signed link, the free tools and the
 dashboard's Bulk preview take no place. Why: Browser Run's own failures count under no daily cap, and until now the
 only bound on them per account was the 60 failed-render places (20 for the API and bulk, 40 for signed links), about

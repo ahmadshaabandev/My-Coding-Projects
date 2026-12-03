@@ -433,6 +433,11 @@ paths:
         (also while it holds top-up images) and 10 on Starter and Pro, for this endpoint and its
         signed PDF links together; more answer 429 for a few seconds. Identical requests render
         once and do not use extra places.
+        # /feature:pdf
+        # feature:batch
+        Bulk documents (POST /v1/batches) share the same limit.
+        # /feature:batch
+        # feature:pdf
       security:
         - apiKey: []
       requestBody:

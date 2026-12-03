@@ -131,4 +131,14 @@ describe('renders at once: openapi.yaml', () => {
     }
     expect(pdfOnly.openapi).not.toContain('Rows share the account');
   });
+
+  it('POST /v1/pdf names bulk documents only in a build that publishes them', () => {
+    for (const site of [production, staging]) {
+      expect(site.openapi.replace(/\s+/g, ' ')).toContain('Identical requests render once and do not use extra places. Bulk documents (POST /v1/batches) share the same limit. security:');
+    }
+    expect(pdfOnly.openapi.replace(/\s+/g, ' ')).toContain('Identical requests render once and do not use extra places. security:');
+    expect(pdfOnly.openapi).not.toContain('Bulk documents (POST /v1/batches) share');
+    // The blocks around the line leave no marker behind in either build.
+    for (const site of [production, pdfOnly]) expect(site.openapi).not.toMatch(/#\s*\/?feature:/);
+  });
 });
