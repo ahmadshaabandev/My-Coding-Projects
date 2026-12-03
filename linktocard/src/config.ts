@@ -255,12 +255,14 @@ export const PDF = {
    * whatever its result (a PDF, a failure of the document, of Browser Run itself, or Browser Run busy): its measured
    * time, the larger of X-Browser-Ms-Used and the measured length of the call. A render holds CALL_TIMEOUT_MS
    * (src/pdf/render.ts, 75 s) of it while it runs, taken in the batch that takes its failed-render place, and one cut
-   * off before it ends keeps those 75 s. Past it, new PDFs of that scope answer 429 until 00:00 UTC; stored PDFs, the
-   * free tools and the dashboard's Bulk preview are not affected (src/pdf/guard.ts "Browser time per day"). The owner's
+   * off before it ends keeps those 75 s. Once less than 75 s of it is left, new PDFs of that scope answer 429 until
+   * 00:00 UTC; stored PDFs, the free tools and the dashboard's Bulk preview are not affected (src/pdf/guard.ts
+   * "Browser time per day"). The owner's
    * decision of 2026-12-01 ("4. Browser time: approved ... the per-account daily browser-time cap with your draft
    * limits (API/Bulk: Free 15, Starter 60, Pro 180 min; signed links: Free 15, paid 60)"). At the price the README
    * records (Browser Run on Workers Paid: 10 browser hours a month included, then $0.09 per browser hour), one
-   * account's API and bulk renders cost at most about $0.02 a day on Free, $0.09 on Starter and $0.27 on Pro.
+   * account's API and bulk renders cost about $0.02 a day on Free, $0.09 on Starter and $0.27 on Pro at most (more
+   * only by how far the renders still running at the limit go over their 75 s, a few seconds).
    */
   maxBrowserMsPerDay: { free: 15 * 60_000, starter: 60 * 60_000, pro: 180 * 60_000 },
   /**

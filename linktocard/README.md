@@ -1058,21 +1058,23 @@ rollout and turning them on in production are GO-LIVE.md section 10.
     that reaches the browser uses it, whatever its result: a PDF, a document failure, Browser Run's own failures and
     busy answers. A render holds `CALL_TIMEOUT_MS` (75 s) of it from the batch that takes its failed-render place
     until its call ends, then keeps its measured time (the larger of `X-Browser-Ms-Used` and the call's length); one
-    cut off keeps the 75 s. Past it, 429 until 00:00 UTC (a few seconds while running renders hold the rest). This
-    bounds what the caps below do not: at most about 30 minutes ($0.045) a day per account on Free, top-up holders
-    included, 2 hours ($0.18) on Starter and 4 hours ($0.36) on Pro, at $0.09 per browser hour.
+    cut off keeps the 75 s. Once less than 75 s of it is left, 429 until 00:00 UTC (a few seconds while running renders
+    hold the rest). This bounds what the caps below do not: about 30 minutes ($0.045) a day per account on Free, top-up
+    holders included, 2 hours ($0.18) on Starter and 4 hours ($0.36) on Pro, at $0.09 per browser hour (more only by
+    how far the renders still running at the limit go over their 75 s, a few seconds at most in the tests).
   - what the failed-render caps, the memory and the brake do not bound: Browser Run's own failures (5xx without a timeout, 400,
     unreachable, busy, a body that stopped) count under no failed-render cap, are not remembered,
     and on Starter and Pro and for a Free account that holds a top-up image are not braked
     either, so the caps' bound of about $0.09 a day per account (60 failed renders of about 61 s)
-    does not cover them. What does bound them: a render
+    does not cover them. What does bound them: the browser time per day above (about 30 minutes on Free
+    and 4 hours on Pro per account and day, once deployed), and a render
     holds its place under the caps until its browser call ends, so one account has at most 20 + 40
     browser calls in flight at once (`POST /v1/pdf` and bulk rows; signed links; the places are counted
     per UTC day, so for at most a few minutes after 00:00 UTC, while calls that took their place the day
     before are still running, up to twice that), and Free API and
     signed renders have the Free render rate limit (10 a minute). Whether a customer can make
     Browser Run fail like that on purpose is not verified; the report made after deploy 3 on these
-    failures is a separate open item.
+    failures is answered by the browser time per day (its option B), once that is deployed.
 
   `HEAD` of a signed link runs the same checks a render runs first (402, the site's caps, the
   brake, a remembered failure) and never renders or counts. Identical requests that wait for
@@ -1425,7 +1427,8 @@ it if it is wrong.
     never settled). An identical request that waits for another holds nothing. `preRenderChecks` reads it
     (`assertBrowserTimeAllowance`), so `HEAD` of a signed link answers the 429 and holds nothing. Refused: 429
     `rate_limited` until 00:00 UTC with `details { limit_ms, scope: account | sites, period_seconds, retry_after_seconds }`
-    when kept time and cut-off renders leave less than 75 s, otherwise a 429 of 5 s with `running` when renders still
+    when kept time and cut-off renders leave less than 75 s (so up to 75 s of a day's budget never starts a render),
+    otherwise a 429 of 5 s with `running` when renders still
     running hold the rest. A bulk row over it fails with that message (its Retry-After is longer than the row's retry
     budget, `retryDecision`), unrendered and uncharged. The free tools and the dashboard's Bulk preview never get there.
     The counters expire at the end of the next UTC day and go with the daily cleanup. Worst case per account per day
@@ -1445,21 +1448,29 @@ it if it is wrong.
     429 row, `HEAD`, a limits-table row), `/docs/bulk`, a "PDF browser time per day" row of the per-plan table of
     `/pricing` and `/docs/limits` (with PDFs on), `openapi.yaml` (`POST /v1/pdf`, the signed link's `HEAD`,
     `PdfRateLimited`), and the two new 429 messages. The privacy policy is unchanged: whether its "Failed PDF requests"
-    line should also name the per-day browser-time totals is the owner's to decide.
-  - **Tests.** New `tests/pdf-browser-time.test.ts` (24 tests: budgets per plan and scope at the exact boundary;
-    12 concurrent requests with room for 4 reach the browser 4 times, with a slow D1; the measured time replaces the
+    line should also name the per-day browser-time totals is the owner's to decide. Review round 1: the 429 cause lists
+    of the three PDF guides (n8n, Zapier, Stripe webhook) and the PDF note of `/docs/api` name the day's browser time;
+    the texts say a render is refused once less than 75 s is left (not only "past it"), and that bulk documents share
+    the account's time (`openapi.yaml`, the `/docs/pdf` limits row and, with bulk documents, the bullet).
+  - **Tests.** New `tests/pdf-browser-time.test.ts` (26 tests: budgets per plan and scope at the exact boundary;
+    12 concurrent requests with room for 4 reach the browser 4 times, with a slow D1, and the 8 refused leave no
+    failed-render place; a render the batch refuses for browser time (another render running, so the read-only
+    check passes) takes no failed-render place, 25 times in a row for an account, and neither the site's nor the
+    account's for a signed link; the measured time replaces the
     hold; PDF, provider, crash, busy and document results all count, an unreachable binding its measured length;
     a Free provider outage stops at 14 x 60 s; a refused request holds nothing; a cut-off render keeps 75 s; the next
     UTC day and the cleanup; HEAD; the free tools; a top-up holder; a bulk row). `tests/pdf-alarm.test.ts`: hourly
     sending, the top accounts, the hourly cron running the daily jobs only at 03:17; `tests/whop-webhook.test.ts`: the
     Whop retries never on another hour; the scheduled-handler tests of the cleanup, Whop and migration lag run at 03:17;
     Node: the cron line, the docs, openapi and pricing texts with the numbers of `src/config.ts`, and the Terms swap in
-    `tests/node/legal-pages.test.ts`. Mutations caught, each restored byte for byte: the browser time taken outside
-    the batch (the concurrency test fails), the hold never replaced by the measured time (19 of the 24 tests fail), the daily
-    jobs on every hourly run (the cron tests of the alarm and of Whop fail). Suite results on this tree: typecheck OK;
-    Workers 111 files, 3,109 passed and 1 skipped (in a full run on a heavily loaded machine, 6 timing tests of the AI
-    tools, the account deletion and the render speed timed out; run again on their own, all passed); Node 46 files,
-    1,035 passed; `npm run smoke` OK (115 checks); `check:golive` passed.
+    `tests/node/legal-pages.test.ts`. Mutations caught, each restored byte for byte: the browser time taken in its own
+    statement after the failed-render batch (atomic, places not given back), and the failed-render places not undone
+    when the time is refused (`rows.slice(0, -1)`), each fail the two refusal tests and the concurrency test (3 of 26);
+    the hold never replaced by the measured time (19 of 26 fail); the daily jobs on every hourly run (the cron tests
+    of the alarm and of Whop fail). The first round's mutation claim (the concurrency test alone catches the time
+    taken outside the batch) held only for a non-atomic read-then-insert; review round 1 added the refusal tests.
+    Suite results on this tree (review round 1): typecheck OK; Workers 111 files, 3,111 passed and 1 skipped; Node 46
+    files, 1,036 passed; `npm run smoke` OK (115 checks); `check:golive` passed.
 
 - **2026-12-01: Option B: Free accounts that hold top-up images are not paused by the free PDF brake; the approved top-up
   wording, true brake and Bulk preview texts (live since 2026-12-01: production Worker

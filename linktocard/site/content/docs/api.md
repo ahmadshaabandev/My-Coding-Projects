@@ -514,7 +514,7 @@ Every error has the same shape, with an HTTP status that matches the code:
 <!-- /feature:no-pdf -->
 <!-- feature:pdf -->
 - For card images, errors are never cached and a failed render is never counted.
-- PDFs are different, because a render that fails in the browser has still used it: a failure caused by the document is remembered for [[pdf.failedRenderMemoryMinutes]] minutes (the identical request gets the same answer without being rendered again) and counts toward the daily cap on failed renders. See [PDF errors](/docs/pdf#errors) and [what counts](/docs/pdf#what-counts).
+- PDFs are different, because a render that fails in the browser has still used it: a failure caused by the document is remembered for [[pdf.failedRenderMemoryMinutes]] minutes (the identical request gets the same answer without being rendered again) and counts toward the daily cap on failed renders. Every render that reaches the browser, whatever its result, also uses the day's [PDF browser time](/docs/pdf#what-counts). See [PDF errors](/docs/pdf#errors) and [what counts](/docs/pdf#what-counts).
 <!-- /feature:pdf -->
 
 | Status | Code | Meaning |

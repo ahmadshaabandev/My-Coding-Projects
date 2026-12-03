@@ -602,8 +602,9 @@ Production, only when you approve PDFs:
         result, uses the account's `PDF.maxBrowserMsPerDay` (15, 60 and 180 minutes on Free,
         Starter and Pro, a Free account with top-up images at the Free value) for `POST /v1/pdf`
         and bulk rows, and `PDF.maxSignedBrowserMsPerDay` (15 and 60 minutes) for the signed links of
-        all of its sites together; then 429 until 00:00 UTC. That bounds Browser Run's own errors
-        too: at most about 30 minutes ($0.045) a day per account on Free and 4 hours ($0.36) on Pro.
+        all of its sites together; once less than 75 s of it is left, 429 until 00:00 UTC. That
+        bounds Browser Run's own errors too: about 30 minutes ($0.045) a day per account on Free and
+        4 hours ($0.36) on Pro.
       - Renders that reach the browser and fail because of the document (more than
         `PDF.maxPages` pages, a PDF over `PDF.maxPdfBytes`, a timeout, a document the browser
         cannot render, an unreadable page count), or need more images than are left (402 after
@@ -620,14 +621,15 @@ Production, only when you approve PDFs:
         Browser Run's own errors (5xx that is not a timeout, 400, unreachable, busy, a body that
         stopped) do not count, so an outage on Cloudflare's side locks nobody out. They are not in
         that $0.09 bound either, and the brake bounds them only for the free tools and the Free
-        accounts without top-up images. What bounds them: each render holds its place under the caps until
+        accounts without top-up images. What bounds them: the browser time per day above (section 17,
+        once deployed), and each render holds its place under the caps until
         its browser call ends, so one account has at most 20 + 40 browser calls in flight at once
         (`POST /v1/pdf` and bulk rows; signed links; the places are counted per UTC day, so for at
         most a few minutes after 00:00 UTC, while calls that took their place the day before are
         still running, up to twice that), and Free API and signed renders, top-up holders'
         included, have the Free render rate limit (10 a minute). Whether a customer can make Browser
-        Run fail like that on purpose is not verified: the report made after deploy 3, a separate
-        open item.
+        Run fail like that on purpose is not verified: the report made after deploy 3, answered by
+        the browser time per day (its option B, section 17) once that is deployed.
       - A failed document is remembered for `PDF.failedRenderMemoryMs` and the identical
         request is answered without rendering, so a failing signed link opened again and again
         uses the browser once per 10 minutes. Identical requests at the same time render once.
@@ -1417,13 +1419,15 @@ What it changes:
   body that stopped) and busy answers. A render holds 75 seconds (`CALL_TIMEOUT_MS`) of it from the D1 batch that takes
   its failed-render place until its call ends, so requests at the same time cannot pass it together; then its measured
   time (the larger of `X-Browser-Ms-Used` and the call's length, as `browser_usage` counts it) replaces the 75 seconds.
-  A render cut off before it ends keeps the 75 seconds. Past it: 429 `rate_limited` until 00:00 UTC (a few seconds
+  A render cut off before it ends keeps the 75 seconds. Once less than 75 seconds of it is left: 429 `rate_limited`
+  until 00:00 UTC (a few seconds
   while renders still running hold the rest); a bulk row fails with that message and uses no image. Stored PDFs, the
   free tools and the dashboard's Bulk preview are not affected; `HEAD` of a signed link answers the 429 and holds
   nothing. Counters in `tool_usage` (`pdfbt:<user>:<day>`, `pdfbto:<user>:<day>`, count = ms), kept until the end of
   the next UTC day and then removed by the daily cleanup, like the failed-render counters. The worst case per account per day becomes about 30 minutes ($0.045) on Free, top-up
   holders included, about 2 hours ($0.18) on Starter and about 4 hours ($0.36) on Pro, at $0.09 per browser hour, down
-  from about $129.60 (the report after deploy 3); at most a little more, by how much the last render runs over its 75 s.
+  from about $129.60 (the report after deploy 3); at most a little more, by how far the renders still running at the
+  limit run over their 75 s (at most about 2 s in all for 12 Free timeouts at once in the review's tests).
 - **The cost alarm runs every hour** (`src/pdf/alarm.ts`): the cron is `17 * * * *` in every environment of
   `wrangler.toml`; `src/index.ts` `scheduled()` runs the daily jobs (the cleanup, the Whop period-end retries) only on
   the 03:17 UTC run (`DAILY_JOBS_UTC_HOUR`, by the run's `scheduledTime`), so nothing daily runs 24 times. The budget
@@ -1436,8 +1440,9 @@ What it changes:
   spends on your PDFs is limited per day, as the PDF documentation describes; renders that fail use that time too, but
   are never counted as images." Made true to match (README.md changelog, 2026-12-01 "PDF browser time"): `/docs/pdf`
   (a "Browser time per day" bullet, the 429 row, `HEAD`, the limits table), `/docs/bulk`, `/pricing` and `/docs/limits`
-  (a "PDF browser time per day" row), `openapi.yaml` (`POST /v1/pdf`, the signed link's `HEAD`, the PDF 429), and the
-  two new 429 messages. The privacy policy is not changed: its "Failed PDF requests" line lists the per-day counts of
+  (a "PDF browser time per day" row), `openapi.yaml` (`POST /v1/pdf`, the signed link's `HEAD`, the PDF 429), the
+  two new 429 messages, and (review round 1) the 429 causes of the n8n, Zapier and Stripe-webhook PDF guides and the
+  PDF note of `/docs/api`. The privacy policy is not changed: its "Failed PDF requests" line lists the per-day counts of
   failed renders (and of renders in progress), kept until the end of the next day (UTC), but not the new per-day
   browser-time totals (an account id, a UTC day and milliseconds, kept as long). Whether to add them there is yours to
   decide; this round has no approved sentence for it.
@@ -1445,7 +1450,8 @@ What it changes:
 **The legal date.** The sentence is in a `feature:pdf` block, so it moves `updated.pdf` only; that is 2026-12-01 in the
 front matter of `site/content/terms.md` already (option B), the provisional day of this deploy. If it goes out on a
 later UTC day, the lead sets `updated.pdf` to that day first, updates the pins `npm test` names
-(`tests/node/legal-pages.test.ts`, `tests/node/whop-site.test.ts`: `featureDates`), and commits; the live terms then say
+(`tests/node/legal-pages.test.ts`: `featureDates` and the printed "Last updated" dates; `tests/node/whop-site.test.ts`:
+the terms' printed "Last updated" dates), and commits; the live terms then say
 "Last updated: " with the later of `updated` and that day.
 
 Steps (engineer, with your OK for step 3):

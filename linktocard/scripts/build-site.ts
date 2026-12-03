@@ -1066,7 +1066,7 @@ function pdfUnitsTable(): string {
   );
 }
 
-function pdfLimitsTable(): string {
+function pdfLimitsTable(site: SiteFeatures): string {
   const formats = PDF.formats.map((format) => (format === PDF.defaultFormat ? `${format} (default)` : format)).join(', ');
   return htmlTable(
     ['Limit', 'Value'],
@@ -1095,9 +1095,9 @@ function pdfLimitsTable(): string {
       ],
       [
         'Browser time per day (every render that reaches the browser, whatever its result)',
-        `${browserMinutesPerDayText(PDF.maxBrowserMsPerDay)}, per account for POST /v1/pdf; ` +
+        `${browserMinutesPerDayText(PDF.maxBrowserMsPerDay)}, per account for POST /v1/pdf${site.batch ? ' and bulk documents together' : ''}; ` +
           `${signedBrowserMinutesPerDayText(PDF.maxSignedBrowserMsPerDay)} for the signed PDF links of all of an account's sites together. ` +
-          `A render holds ${pdfCallTimeoutMs() / 1000} seconds of it while it runs; past it, new PDFs there answer HTTP 429 until 00:00 UTC`,
+          `A render holds ${pdfCallTimeoutMs() / 1000} seconds of it while it runs; once less than that is left, new PDFs there answer HTTP 429 until 00:00 UTC`,
       ],
       ['A failed document sent again', `the same answer, without rendering or counting, for ${PDF.failedRenderMemoryMs / 60_000} minutes`],
       ['Request body', `${inUnits(PDF.maxRequestBodyBytes, MB)} MB`],
@@ -1232,7 +1232,7 @@ function loadPartials(paths: Paths, features: SiteSwitches, config: SiteConfig):
     'template-gallery': templateGallery(paths.siteDir),
     // Used only by `feature: pdf` pages; harmless to build when the feature is off.
     'pdf-units-table': pdfUnitsTable(),
-    'pdf-limits-table': pdfLimitsTable(),
+    'pdf-limits-table': pdfLimitsTable(features),
     'pdf-templates': pdfTemplateList(),
     'pdf-format-options': pdfFormatOptions(),
     // The style and motif <option>s of the AI image pages (scripts/ai-site-tokens.ts).
