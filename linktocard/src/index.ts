@@ -1,5 +1,5 @@
 /**
- * The Worker: one Hono app for every dynamic path, plus the daily cleanup.
+ * The Worker: one Hono app for every dynamic path, plus the hourly cron (the daily cleanup among it).
  *
  * Static pages never reach this code: wrangler.toml lists the dynamic prefixes
  * in run_worker_first and everything else is answered from static assets.
@@ -29,8 +29,9 @@
  *   /api/batches/...        the dashboard's bulk documents (session cookie)
  *   /api/*                  dashboard API (session cookie)
  *
- * scheduled() (daily) runs the cleanup, the PDF budget alarm and the retry of Whop period-end cancels
- * that failed at an upgrade (src/billing/whop.ts runWhopPendingCancels).
+ * scheduled() runs every hour (wrangler.toml "17 * * * *"): the PDF budget alarm on every run, and on the
+ * run of DAILY_JOBS_UTC_HOUR (03:17 UTC, by the run's scheduledTime) the daily jobs: the cleanup and the
+ * retry of Whop period-end cancels that failed at an upgrade (src/billing/whop.ts runWhopPendingCancels).
  *
  * queue() consumes the bulk-documents queue (BATCH_QUEUE): one PDF per batch row, rendered and
  * charged like POST /v1/pdf, and one AI cover per bulk cover item (src/batch/consumer.ts,
@@ -41,7 +42,7 @@ import { consumeBatchMessages } from './batch/consumer';
 import { batchPdfJob, batchRenderResult } from './batch/render';
 import type { BatchRender } from './batch/types';
 import { runWhopPendingCancels } from './billing/whop';
-import { BATCH, LINK_CARDS, WORKER_PATHS } from './config';
+import { BATCH, DAILY_JOBS_UTC_HOUR, LINK_CARDS, WORKER_PATHS } from './config';
 import { runCleanup } from './lib/cleanup';
 import { ApiError, errorResponse } from './lib/errors';
 import { runPdfBudgetAlarm } from './pdf/alarm';
@@ -158,30 +159,37 @@ export default {
   async queue(batch: MessageBatch<BatchQueueMessage | AiBatchQueueMessage>, env: Env, ctx: ExecutionContext): Promise<void> {
     await consumeBatchMessages(batch, env, ctx, { render: renderBatchRow, settings: BATCH });
   },
-  async scheduled(_controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const now = Date.now();
-    ctx.waitUntil(
-      runCleanup(env, now).then(
-        (report) => console.log('cleanup:', JSON.stringify(report)),
-        (error: unknown) => console.error('cleanup failed:', error),
-      ),
-    );
-    // Browser Run time of the last 24 h against the daily budget; one email per UTC day when over.
+    // The cron runs every hour; the daily jobs only on the run of DAILY_JOBS_UTC_HOUR (03:17 UTC), never 24 times a day.
+    const daily = new Date(controller.scheduledTime).getUTCHours() === DAILY_JOBS_UTC_HOUR;
+    if (daily) {
+      ctx.waitUntil(
+        runCleanup(env, now).then(
+          (report) => console.log('cleanup:', JSON.stringify(report)),
+          (error: unknown) => console.error('cleanup failed:', error),
+        ),
+      );
+    }
+    // Every hour: Browser Run time of the last 24 h against the daily budget; at most one email per UTC hour when over,
+    // naming the accounts that used the most.
     ctx.waitUntil(
       runPdfBudgetAlarm(env, now).then(
         (report) => console.log('pdf budget:', JSON.stringify(report)),
         (error: unknown) => console.error('pdf budget alarm failed:', error),
       ),
     );
-    // Whop memberships an upgrade replaced whose period-end cancel failed: retried, the owner emailed
+    // Daily: Whop memberships an upgrade replaced whose period-end cancel failed: retried, the owner emailed
     // while any still renews. Nothing at all (no query) without WHOP_API_KEY.
-    ctx.waitUntil(
-      runWhopPendingCancels(env, now).then(
-        (report) => {
-          if (report) console.log('whop pending cancels:', JSON.stringify(report));
-        },
-        (error: unknown) => console.error('whop pending cancels failed:', error),
-      ),
-    );
+    if (daily) {
+      ctx.waitUntil(
+        runWhopPendingCancels(env, now).then(
+          (report) => {
+            if (report) console.log('whop pending cancels:', JSON.stringify(report));
+          },
+          (error: unknown) => console.error('whop pending cancels failed:', error),
+        ),
+      );
+    }
   },
 };

@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { FEATURE_FLAGS, RATE_LIMITS, WORKER_PATHS } from '../../src/config';
+import { DAILY_JOBS_UTC_HOUR, FEATURE_FLAGS, RATE_LIMITS, WORKER_PATHS } from '../../src/config';
 import { PRODUCTION_SWITCHES } from './helpers/production-switches';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -123,11 +123,14 @@ describe('wrangler.toml agrees with src/config.ts', () => {
     expect(Object.keys(RATE_LIMITS).filter((name) => /CHART/.test(name))).toEqual([]);
   });
 
-  it.each(Object.keys(sections) as Array<keyof typeof sections>)('%s runs the cleanup once a day', (name) => {
+  it.each(Object.keys(sections) as Array<keyof typeof sections>)('%s runs the cron every hour at minute 17 (the PDF alarm), the cleanup on its 03:17 UTC run', (name) => {
     const header = name === 'development' ? '[triggers]' : `[env.${name}.triggers]`;
     const at = sections[name].indexOf(header);
     expect(at, header).toBeGreaterThanOrEqual(0);
     const crons = /^crons\s*=\s*\[\s*"([^"]+)"\s*\]/m.exec(sections[name].slice(at));
-    expect(crons?.[1]).toMatch(/^\d{1,2} \d{1,2} \* \* \*$/);
+    // Hourly since the owner's decision of 2026-12-01 (src/pdf/alarm.ts); src/index.ts runs the daily jobs only on the
+    // run of DAILY_JOBS_UTC_HOUR, so they stay at 03:17 UTC.
+    expect(crons?.[1]).toBe('17 * * * *');
+    expect(DAILY_JOBS_UTC_HOUR).toBe(3);
   });
 });

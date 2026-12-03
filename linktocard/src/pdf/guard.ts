@@ -50,6 +50,22 @@
  *                      count, also after it buys one. The free tools, the dashboard's Bulk preview
  *                      included (POST /api/tools/pdf on every plan), stay braked for everyone, and
  *                      their time always counts. Read at most once per BRAKE_CHECK_MS per isolate.
+ *   browser time       PDF.maxBrowserMsPerDay of browser time per UTC day for an account's POST /v1/pdf and
+ *                      bulk-document rows ("pdfbt:<user id>:<day>", count = ms), by the owner's plan (a Free account
+ *                      that holds top-up images has the Free value), and PDF.maxSignedBrowserMsPerDay for the signed
+ *                      links of all of its sites together ("pdfbto:<user id>:<day>"); the owner's decision of
+ *                      2026-12-01. Every render that reaches the browser uses it, whatever its result: a PDF, a
+ *                      failure of the document, of Browser Run itself, or Browser Run busy. Before it starts, a
+ *                      render takes a place "<counter>:r:<id>" that holds CALL_TIMEOUT_MS (75 s, the longest a call
+ *                      is waited for) of the day's time, in the batch that takes its failed-render places, so
+ *                      concurrent renders cannot pass the budget together: kept ms + (places + 1) x CALL_TIMEOUT_MS
+ *                      <= limit. Once the browser call is over, the place is replaced by the measured time (the
+ *                      larger of X-Browser-Ms-Used and the call's measured length, as browser_usage records it); a
+ *                      render that never reached the browser gives it back whole, and one cut off before it ends
+ *                      keeps the 75 s. Refused: 429 until 00:00 UTC when kept time and cut-off renders leave less than
+ *                      75 s, otherwise 429 for a few seconds (renders still running hold the rest). An identical
+ *                      request that waits for another one takes nothing; the free tools (the dashboard's Bulk preview
+ *                      included) never get here; HEAD of a signed link only reads it (assertBrowserTimeAllowance).
  *
  * Browser time is X-Browser-Ms-Used, or the measured wall time of the call when the browser did
  * not report it (in practice always: Browser Run reports 0 for PDF quick actions).
@@ -64,6 +80,7 @@ import { PDF_PENDING_STALE_MS, usableTopupWhere, type PdfFailureNote, type PdfFa
 import { limitsDisabled } from '../inspect/limits';
 import type { Env } from '../types';
 import { BROWSER_MS_SQL, dailyBudgetMs } from './alarm';
+import { CALL_TIMEOUT_MS } from './render';
 
 const BRAKE_CHECK_MS = 60_000;
 const BRAKE_RETRY_SECONDS = 3600;
@@ -94,7 +111,7 @@ interface Cap {
  * whose count is the time until which the render is presumed alive (PDF_PENDING_STALE_MS after
  * it started). null when limits are off.
  */
-export type FailedRenderReservation = { rows: Array<{ counter: string; row: string }>; day: number } | null;
+export type FailedRenderReservation = { rows: Array<{ counter: string; row: string }>; day: number; browserTime?: BrowserTimeHold } | null;
 
 const COUNTER_PREFIX: Record<CapKind, string> = { account: 'pdff', site: 'pdffs', sites: 'pdffo' };
 
@@ -189,6 +206,8 @@ const UNDO_PLACE_SQL = 'DELETE FROM tool_usage WHERE bucket = ?1 AND NOT EXISTS 
  * off and renders running together stay under the limit. One batch (one transaction) decides,
  * so concurrent renders can never pass a cap together. Refused: 429 until 00:00 UTC when kept
  * failures fill the cap, otherwise a 429 of a few seconds (renders still running hold the rest).
+ * The same batch takes the render's browser time for the day last (takeBrowserTime; settled with
+ * settleBrowserTime), refused the same two ways.
  */
 export async function reserveFailedRender(env: Env, scope: FailureScope, planId: string, now: number): Promise<FailedRenderReservation> {
   if (limitsDisabled(env)) return null;
@@ -198,22 +217,27 @@ export async function reserveFailedRender(env: Env, scope: FailureScope, planId:
   const rows = caps.map((cap) => ({ counter: cap.counter, row: `${placesFrom(cap.counter)}${id}` }));
   const aliveUntil = now + PDF_PENDING_STALE_MS;
   const expiresAt = (day + 2) * DAY_MS;
-  const last = rows[rows.length - 1]!.row;
+  // The day's browser time is taken last, after every failed-render place (src/pdf/guard.ts "Browser time per day").
+  const time = browserTimeHold(scope, planId, day, id);
+  const last = time.hold.row;
   const results = await env.DB.batch([
     ...caps.map((cap, i) =>
       env.DB.prepare(TAKE_PLACE_SQL).bind(rows[i]!.row, aliveUntil, expiresAt, cap.counter, placesFrom(cap.counter), placesTo(cap.counter), cap.limit, i === 0 ? '' : rows[i - 1]!.row),
     ),
-    ...rows.slice(0, -1).map(({ row }) => env.DB.prepare(UNDO_PLACE_SQL).bind(row, last)),
+    takeBrowserTime(env.DB, time, aliveUntil, expiresAt, rows[rows.length - 1]!.row),
+    ...rows.map(({ row }) => env.DB.prepare(UNDO_PLACE_SQL).bind(row, last)),
   ]);
-  if ((results[caps.length - 1]?.results ?? []).length === 1) return { rows, day };
+  if ((results[caps.length]?.results ?? []).length === 1) return { rows, day, browserTime: time.hold };
   // A cap that is full for the day says so first; otherwise renders still running hold the places.
   const states = await Promise.all(caps.map((cap) => capState(env.DB, cap, now)));
   caps.forEach((cap, i) => {
     if (states[i]!.used >= cap.limit) throw capReached(cap, day, now);
   });
+  await assertBrowserTimeLeft(env.DB, time.cap, day, now, false);
   caps.forEach((cap, i) => {
     if (states[i]!.used + states[i]!.running >= cap.limit) throw placesInUse(cap, states[i]!.running);
   });
+  await assertBrowserTimeLeft(env.DB, time.cap, day, now, true);
   // The places were freed in the meantime.
   throw placesInUse(caps[0]!, 0);
 }
@@ -247,6 +271,146 @@ export async function keepFailedRender(env: Env, reservation: FailedRenderReserv
   } catch (error) {
     // The place stays taken: once its time is up it counts as a render that was cut off.
     console.error('counting a failed render failed:', error);
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Browser time per day                                                */
+/* ------------------------------------------------------------------ */
+
+/** Whose browser time a render uses: the account (POST /v1/pdf and bulk rows), or all sites of its owner (signed links). */
+type TimeKind = 'account' | 'sites';
+
+interface TimeCap {
+  kind: TimeKind;
+  /** Browser time kept, in ms: "pdfbt:<user id>:<day>" (account), "pdfbto:<user id>:<day>" (signed links of all sites). */
+  counter: string;
+  limitMs: number;
+}
+
+/** The place a render holds under its scope's browser time: "<counter>:r:<id>", worth CALL_TIMEOUT_MS while it exists. */
+export interface BrowserTimeHold {
+  counter: string;
+  row: string;
+  day: number;
+}
+
+const TIME_PREFIX: Record<TimeKind, string> = { account: 'pdfbt', sites: 'pdfbto' };
+
+/** The day's browser time, in ms, for a scope and a plan id ('free', 'starter', 'pro'); a top-up changes nothing. */
+export function browserMsPerDay(scope: FailureScope, planId: string): number {
+  if (scope.kind === 'site') return planId === 'free' ? PDF.maxSignedBrowserMsPerDay.free : PDF.maxSignedBrowserMsPerDay.paid;
+  if (planId === 'pro') return PDF.maxBrowserMsPerDay.pro;
+  return planId === 'starter' ? PDF.maxBrowserMsPerDay.starter : PDF.maxBrowserMsPerDay.free;
+}
+
+function timeCapOf(scope: FailureScope, planId: string, day: number): TimeCap {
+  const kind: TimeKind = scope.kind === 'site' ? 'sites' : 'account';
+  const owner = scope.kind === 'site' ? scope.ownerId : scope.id;
+  return { kind, counter: `${TIME_PREFIX[kind]}:${owner}:${day}`, limitMs: browserMsPerDay(scope, planId) };
+}
+
+function browserTimeHold(scope: FailureScope, planId: string, day: number, id: string): { cap: TimeCap; hold: BrowserTimeHold } {
+  const cap = timeCapOf(scope, planId, day);
+  return { cap, hold: { counter: cap.counter, row: `${placesFrom(cap.counter)}${id}`, day } };
+}
+
+// Takes a render's browser time: ?1 its place, ?2 alive until, ?3 expiry, ?4 counter (ms kept), ?5/?6 its places, ?7 the
+// ms each place holds (CALL_TIMEOUT_MS), ?8 the day's limit in ms, ?9 the place this batch took just before (the last
+// failed-render place), so the browser time is taken only when every place before it was.
+const TAKE_TIME_SQL = `INSERT INTO tool_usage (bucket, count, expires_at)
+  SELECT ?1, ?2, ?3
+  WHERE COALESCE((SELECT count FROM tool_usage WHERE bucket = ?4), 0) + ((SELECT COUNT(*) FROM tool_usage WHERE bucket > ?5 AND bucket < ?6) + 1) * ?7 <= ?8
+    AND EXISTS (SELECT 1 FROM tool_usage WHERE bucket = ?9)
+  RETURNING bucket`;
+
+/** The statement of reserveFailedRender's batch that takes the render's browser time, after the place `after`. */
+function takeBrowserTime(db: D1Database, time: { cap: TimeCap; hold: BrowserTimeHold }, aliveUntil: number, expiresAt: number, after: string): D1PreparedStatement {
+  const { cap, hold } = time;
+  return db.prepare(TAKE_TIME_SQL).bind(hold.row, aliveUntil, expiresAt, cap.counter, placesFrom(cap.counter), placesTo(cap.counter), CALL_TIMEOUT_MS, cap.limitMs, after);
+}
+
+/** Browser time kept (with CALL_TIMEOUT_MS for each render cut off before it ended), and renders running now, of one scope. */
+async function timeState(db: D1Database, cap: TimeCap, now: number): Promise<{ usedMs: number; running: number }> {
+  const row = await first<{ failed: number; cut_off: number; running: number }>(db, CAP_STATE_SQL, cap.counter, placesFrom(cap.counter), placesTo(cap.counter), now);
+  return { usedMs: (row?.failed ?? 0) + (row?.cut_off ?? 0) * CALL_TIMEOUT_MS, running: row?.running ?? 0 };
+}
+
+const CALL_SECONDS = CALL_TIMEOUT_MS / 1000;
+
+function browserTimeSpent(cap: TimeCap, day: number, now: number): ApiError {
+  const minutes = cap.limitMs / 60_000;
+  const retryAfter = Math.max(1, Math.ceil(((day + 1) * DAY_MS - now) / 1000));
+  const when = `after 00:00 UTC (in ${untilText(retryAfter)})`;
+  const messages: Record<TimeKind, string> = {
+    account:
+      `This account has used its ${minutes} minutes of PDF browser time for today, or has less than the ${CALL_SECONDS} seconds left that a new render holds while it runs. ` +
+      `Renders that made a PDF and renders that failed both count, including failures of the renderer. New PDFs can be made again ${when}; stored PDFs keep working. Signed PDF links are counted separately.`,
+    sites:
+      `The signed PDF links of this account's sites together have used their ${minutes} minutes of browser time for today, or have less than the ${CALL_SECONDS} seconds left that a new render holds while it runs. ` +
+      `New signed PDFs can be made again ${when}; stored PDFs keep working, and POST /v1/pdf is not affected.`,
+  };
+  return new ApiError('rate_limited', messages[cap.kind], {
+    headers: { 'retry-after': String(retryAfter) },
+    details: { limit_ms: cap.limitMs, scope: cap.kind, period_seconds: DAY_MS / 1000, retry_after_seconds: retryAfter },
+  });
+}
+
+/** Renders still running hold the rest of the day's browser time: a short wait, not the day's end. */
+function browserTimeInUse(cap: TimeCap, running: number): ApiError {
+  const whose = cap.kind === 'account' ? 'this account' : "this account's signed links";
+  return new ApiError(
+    'rate_limited',
+    `${running} PDF ${running === 1 ? 'render is' : 'renders are'} still running for ${whose}. Each holds ${CALL_SECONDS} seconds of today's ${cap.limitMs / 60_000} minutes ` +
+      `of PDF browser time until it ends, and with the time already used they leave less than the ${CALL_SECONDS} seconds a new render holds. ` +
+      `Retry in ${IN_PROGRESS_RETRY_SECONDS} s: a render that ends keeps only the time it used.`,
+    {
+      headers: { 'retry-after': String(IN_PROGRESS_RETRY_SECONDS) },
+      details: { limit_ms: cap.limitMs, scope: cap.kind, running, retry_after_seconds: IN_PROGRESS_RETRY_SECONDS },
+    },
+  );
+}
+
+/** After a refused reservation: 429 when the day's time is spent, or (withRunning) when renders running hold the rest. */
+async function assertBrowserTimeLeft(db: D1Database, cap: TimeCap, day: number, now: number, withRunning: boolean): Promise<void> {
+  const { usedMs, running } = await timeState(db, cap, now);
+  if (usedMs + CALL_TIMEOUT_MS > cap.limitMs) throw browserTimeSpent(cap, day, now);
+  if (withRunning && running > 0 && usedMs + (running + 1) * CALL_TIMEOUT_MS > cap.limitMs) throw browserTimeInUse(cap, running);
+}
+
+/**
+ * 429 when the scope has less browser time left today than a render holds (CALL_TIMEOUT_MS). Reads only (HEAD,
+ * pre-checks): renders still running do not count here, renders cut off before they ended do.
+ */
+export async function assertBrowserTimeAllowance(env: Env, scope: FailureScope, planId: string, now: number): Promise<void> {
+  if (limitsDisabled(env)) return;
+  const day = Math.floor(now / DAY_MS);
+  const cap = timeCapOf(scope, planId, day);
+  const { usedMs } = await timeState(env.DB, cap, now);
+  if (usedMs + CALL_TIMEOUT_MS > cap.limitMs) throw browserTimeSpent(cap, day, now);
+}
+
+// Keeps a render's measured browser time: added to its counter in the batch that frees its place, only while the place is held.
+const KEEP_TIME_SQL = `INSERT INTO tool_usage (bucket, count, expires_at)
+  SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM tool_usage WHERE bucket = ?4)
+  ON CONFLICT (bucket) DO UPDATE SET count = count + excluded.count`;
+
+/**
+ * Replaces the CALL_TIMEOUT_MS a render held with the browser time it used (0 when it never reached the browser): the
+ * larger of X-Browser-Ms-Used and the measured length of the call. Never throws: if this fails, the place keeps its
+ * CALL_TIMEOUT_MS for the day, like a render cut off.
+ */
+export async function settleBrowserTime(env: Env, reservation: FailedRenderReservation, browserMs: number): Promise<void> {
+  const hold = reservation?.browserTime;
+  if (!hold) return;
+  const ms = Number.isFinite(browserMs) ? Math.max(0, Math.ceil(browserMs)) : CALL_TIMEOUT_MS;
+  try {
+    await env.DB.batch([
+      ...(ms > 0 ? [env.DB.prepare(KEEP_TIME_SQL).bind(hold.counter, ms, (hold.day + 2) * DAY_MS, hold.row)] : []),
+      env.DB.prepare('DELETE FROM tool_usage WHERE bucket = ?1').bind(hold.row),
+    ]);
+  } catch (error) {
+    console.error('settling the browser time of a PDF render failed:', error);
   }
 }
 

@@ -95,7 +95,8 @@ describe('option B: the texts that match the approved wording', () => {
     for (const site of [production, staging]) {
       const text = visible(page(site, 'docs/pdf.html'));
       expect(text.split(BRAKE_DOCS_BATCH)).toHaveLength(2);
-      expect(text).toContain(`429 when the site's daily cap on failed renders is reached (or that of all your sites together) or, for a ${FREE} account that holds no top-up images, the brake is on`);
+      // Since the browser-time cap (2026-12-01) HEAD also names the signed links' browser time for the day.
+      expect(text).toContain(`429 when the site's daily cap on failed renders is reached (or that of all your sites together), when your signed PDF links have used their browser time for the day, or, for a ${FREE} account that holds no top-up images, the brake is on`);
       expect(text).toContain(`the brake on the free tools and on ${FREE} accounts that hold no top-up images is on (Retry-After of an hour, see Limits)`);
     }
     const pdfOnly = renderSite({ env: { SITE_PDF: 'on' }, now: NOW });
@@ -109,7 +110,7 @@ describe('option B: the texts that match the approved wording', () => {
     for (const site of [production, staging]) {
       const yaml = site.openapi.replace(/\s+/g, ' ');
       expect(yaml).toContain('the brake on the free tools and on Free accounts that hold no top-up images, once the free tools and the Free-plan PDFs made while their accounts held no top-up images have together used their daily allowance of browser time in the last 24 hours (Retry-After 3600; it lifts as that use ages out of the 24-hour window)');
-      expect(yaml).toContain("429 when the site's daily cap on failed renders is reached or, for a Free account that holds no top-up images, the free brake is on, and the status of a remembered failure (for example 422).");
+      expect(yaml).toContain("429 when the site's daily cap on failed renders is reached, when the signed links of the account's sites have used their browser time for the day or, for a Free account that holds no top-up images, the free brake is on, and the status of a remembered failure (for example 422).");
       expect(yaml).not.toContain('for a Free account, the free brake is on');
     }
   });

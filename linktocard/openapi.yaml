@@ -428,6 +428,15 @@ paths:
         identical request gets the same answer without being rendered or counted again (a
         remembered 402 is checked again against what is left now). Of identical requests sent
         at the same time only one renders; the others wait up to 90 seconds for its result.
+
+        Browser time per UTC day: every render that reaches the browser uses it, whatever its
+        result (a PDF, a failure caused by the document, or a failure of the renderer itself).
+        This endpoint has 15 minutes a day per account on Free (also with top-up images), 60 on
+        Starter and 180 on Pro; the signed links of all of an account's sites together have 15
+        minutes on Free, 60 on Starter and 60 on Pro. A render that is still running holds 75
+        seconds of it until it ends and then keeps only the time it took; one cut off before it
+        ends keeps the 75 seconds. Past it, new PDFs in that scope answer 429 until 00:00 UTC;
+        stored PDFs keep working.
       security:
         - apiKey: []
       requestBody:
@@ -560,7 +569,8 @@ paths:
 
         HEAD never renders and never counts. It answers what the GET would answer before
         rendering: 402 when not enough images are left, 429 when the site's daily cap on failed
-        renders is reached or, for a Free account that holds no top-up images, the free brake is
+        renders is reached, when the signed links of the account's sites have used their browser
+        time for the day or, for a Free account that holds no top-up images, the free brake is
         on, and the status of a remembered failure (for example 422).
       security: []
       parameters:
@@ -4362,7 +4372,13 @@ components:
         sites, period_seconds, retry_after_seconds }; sites: 40 for the signed links of all of an
         account's sites together); renders still running that hold the last places
         under such a cap (Retry-After of a few seconds, details { limit, scope, running,
-        retry_after_seconds }); the brake on the free tools and on Free accounts that hold no
+        retry_after_seconds }); the day's browser time used up (15 minutes on Free, 60 on Starter
+        and 180 on Pro per account for POST /v1/pdf; 15 on Free, 60 on Starter and 60 on Pro for
+        the signed links of all of an account's sites together; Retry-After is the time
+        until 00:00 UTC, details { limit_ms, scope: account or sites, period_seconds,
+        retry_after_seconds }), or renders still running that hold the rest of it (Retry-After of
+        a few seconds, details { limit_ms, scope, running, retry_after_seconds }); the brake on the
+        free tools and on Free accounts that hold no
         top-up images, once the free tools and the Free-plan PDFs made while their accounts held
         no top-up images have together used their daily allowance of browser time in the last 24
         hours (Retry-After 3600; it lifts as that use ages out of the 24-hour window); an identical

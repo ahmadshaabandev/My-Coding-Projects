@@ -333,6 +333,40 @@ describe('/docs/pdf', () => {
     expect(text).toContain('"Customer Support Review, Q3 2026 · Page 2 of 7" on page 2 of a seven-page report');
   });
 
+  it('states the day\'s browser time with the numbers of src/config.ts, as src/pdf/guard.ts holds and counts it (the owner\'s decision of 2026-12-01)', () => {
+    const text = visibleText(article('docs/pdf.html'));
+    const min = (ms: number): string => formatCount(ms / 60_000);
+    const { free, starter, pro } = PDF.maxBrowserMsPerDay;
+    const signed = PDF.maxSignedBrowserMsPerDay;
+    const holdSeconds = (2 * PDF.renderTimeoutMs + 15_000) / 1000;
+    const accountText = `${min(free)} minutes on ${PLANS.free.name} (also with top-up images), ${min(starter)} on ${PLANS.starter.name} and ${min(pro)} on ${PLANS.pro.name}`;
+    const signedText = `${min(signed.free)} minutes on ${PLANS.free.name} and ${min(signed.paid)} on ${PLANS.starter.name} and ${PLANS.pro.name}`;
+    expect(text).toContain(
+      'Browser time per day. Every render that reaches the browser uses browser time, whatever its result: a PDF, a failure caused by the document, or a failure of the renderer itself. A normal PDF takes about a second. ' +
+        `Each account has this much browser time per UTC day for POST /v1/pdf together: ${accountText}. The signed PDF links of all its sites together have ${signedText}. ` +
+        `A render that is still running holds ${holdSeconds} seconds of it until it ends and then keeps only the time it took; a render cut off before it ends keeps the ${holdSeconds} seconds.`,
+    );
+    expect(text).toContain('Past it, new PDFs in that scope answer 429 rate_limited until 00:00 UTC, with details { "limit_ms", "scope": "account" or "sites", "period_seconds", "retry_after_seconds" }');
+    expect(text).toContain('Stored PDFs keep working, and the free tools are not affected.');
+    expect(text).toContain('the day\'s browser time for PDFs is used up, until 00:00 UTC, per account or for all your signed links together, or renders still running hold the rest of it (a Retry-After of a few seconds)');
+    expect(text).toContain(`Browser time per day (every render that reaches the browser, whatever its result)${accountText}, per account for POST /v1/pdf; ${signedText} for the signed PDF links of all of an account's sites together. A render holds ${holdSeconds} seconds of it while it runs`);
+    // The per-plan table of /pricing and /docs/limits has the row too (this build has no bulk documents).
+    for (const page of ['pricing.html', 'docs/limits.html']) {
+      const html = built(page);
+      const row = html.slice(html.indexOf('PDF browser time per day'), html.indexOf('</tr>', html.indexOf('PDF browser time per day')));
+      expect(visibleText(row)).toBe(
+        `PDF browser time per day${min(free)} minutes for the API, ${min(signed.free)} for signed PDF links${min(starter)} minutes for the API, ${min(signed.paid)} for signed PDF links${min(pro)} minutes for the API, ${min(signed.paid)} for signed PDF links`,
+      );
+    }
+    // What the page says is what the engine does.
+    const guard = read('src/pdf/guard.ts');
+    expect(guard).toContain("const TIME_PREFIX: Record<TimeKind, string> = { account: 'pdfbt', sites: 'pdfbto' };");
+    expect(guard).toContain('details: { limit_ms: cap.limitMs, scope: cap.kind, period_seconds: DAY_MS / 1000, retry_after_seconds: retryAfter }');
+    expect(guard).toContain('details: { limit_ms: cap.limitMs, scope: cap.kind, running, retry_after_seconds: IN_PROGRESS_RETRY_SECONDS }');
+    expect(read('src/pdf/render.ts')).toContain('export const CALL_TIMEOUT_MS = 2 * PDF.renderTimeoutMs + 15_000;');
+    expect(read('src/pdf/service.ts')).toContain('const browserTimeMs = Math.max(outcome.browserMs ?? 0, outcome.wallMs);');
+  });
+
   it('states the size limit, the daily cap on failed renders, the failure memory, the wait for identical requests and the brake, as the engine does', () => {
     const text = visibleText(article('docs/pdf.html'));
     const mb = PDF.maxPdfBytes / (1024 * 1024);
@@ -597,7 +631,7 @@ describe('openapi.yaml (PDF paths)', () => {
     expect(text).toContain(`a timeout, a document the browser cannot render, an unreadable page count), and PDFs that need more images than are left (402 after rendering), are capped at ${free} per UTC day on every plan, per account for this endpoint and per site for signed PDF links; past the cap the answer is 429 until 00:00 UTC. Failures of Browser Run itself never count.`);
     expect(text).toContain(`Such a failure is remembered for ${minutes} minutes: the identical request gets the same answer without being rendered or counted again`);
     expect(text).toContain(`Of identical requests sent at the same time only one renders; the others wait up to ${waitSeconds} seconds for its result.`);
-    expect(text).toContain('HEAD never renders and never counts. It answers what the GET would answer before rendering: 402 when not enough images are left, 429 when the site\'s daily cap on failed renders is reached or, for a Free account that holds no top-up images, the free brake is on, and the status of a remembered failure (for example 422).');
+    expect(text).toContain('HEAD never renders and never counts. It answers what the GET would answer before rendering: 402 when not enough images are left, 429 when the site\'s daily cap on failed renders is reached, when the signed links of the account\'s sites have used their browser time for the day or, for a Free account that holds no top-up images, the free brake is on, and the status of a remembered failure (for example 422).');
     expect(text).toContain(`images over ${PDF.maxAssetBytes / (1024 * 1024)} MB together, a PDF over ${mb} MB (details.max_bytes)`);
     expect(text).toContain(`Nothing is stored or charged. When the browser was reached (more than ${PDF.maxPages} pages, a PDF over ${mb} MB, a document it could not render), it counts toward the daily cap on failed renders, and the identical request gets the same answer for ${minutes} minutes without being rendered again.`);
     expect(text).toContain(`render_timeout. Loading or printing the document took longer than ${PDF.renderTimeoutMs / 1000} seconds. Nothing is charged; it counts toward the daily cap on failed renders, and the identical request gets the same answer for ${minutes} minutes`);
@@ -606,6 +640,18 @@ describe('openapi.yaml (PDF paths)', () => {
     expect(text).toContain(`sites: ${PDF.maxFailedSignedRendersPerDay.free} for the signed links of all of an account's sites together)`);
     expect(text).toContain(`The signed links of all of an account's sites together are capped at ${PDF.maxFailedSignedRendersPerDay.free} per UTC day on every plan as well.`);
     expect(text).toContain('the brake on the free tools and on Free accounts that hold no top-up images, once the free tools and the Free-plan PDFs made while their accounts held no top-up images have together used their daily allowance of browser time in the last 24 hours');
+    // The day's browser time (the owner's decision of 2026-12-01), with the numbers of src/config.ts PDF.
+    const min = (ms: number): number => ms / 60_000;
+    const { free: btFree, starter: btStarter, pro: btPro } = PDF.maxBrowserMsPerDay;
+    const { free: sbFree, paid: sbPaid } = PDF.maxSignedBrowserMsPerDay;
+    const holdSeconds = (2 * PDF.renderTimeoutMs + 15_000) / 1000;
+    expect(text).toContain(
+      `This endpoint has ${min(btFree)} minutes a day per account on Free (also with top-up images), ${min(btStarter)} on Starter and ${min(btPro)} on Pro; the signed links of all of an account's sites together have ${min(sbFree)} minutes on Free, ${min(sbPaid)} on Starter and ${min(sbPaid)} on Pro. A render that is still running holds ${holdSeconds} seconds of it until it ends`,
+    );
+    expect(text).toContain(
+      `the day's browser time used up (${min(btFree)} minutes on Free, ${min(btStarter)} on Starter and ${min(btPro)} on Pro per account for POST /v1/pdf; ${min(sbFree)} on Free, ${min(sbPaid)} on Starter and ${min(sbPaid)} on Pro for the signed links of all of an account's sites together; Retry-After is the time until 00:00 UTC, details { limit_ms, scope: account or sites, period_seconds, retry_after_seconds })`,
+    );
+    expect(text).toContain('or renders still running that hold the rest of it (Retry-After of a few seconds, details { limit_ms, scope, running, retry_after_seconds })');
     expect(text).not.toMatch(/far more browser time|on Free and \d+ on Starter and Pro/);
     expect(text).toContain('details { limit, scope: account, site or sites, period_seconds, retry_after_seconds }');
     expect(text).toContain('renders still running that hold the last places under such a cap (Retry-After of a few seconds, details { limit, scope, running, retry_after_seconds })');
