@@ -217,7 +217,7 @@ describe('runPdfBudgetAlarm', () => {
   const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
   it.each(['took-then-timeout', 'took-then-500'] as const)(
-    'a send Resend took but answered unclearly (%s) is sent again the next hour under the same key: Resend answers 409, nothing arrives twice, and the next email waits 6 hours from the retry',
+    'a send Resend took but answered unclearly (%s) is sent again the next hour under the same key: Resend answers 409, nothing arrives twice, and the next email waits 6 hours from the one that went out',
     async (step) => {
       quiet();
       const { delivered, requests } = resendServer([step]);
@@ -225,13 +225,13 @@ describe('runPdfBudgetAlarm', () => {
       expect(await runPdfBudgetAlarm(env, NOW)).toMatchObject({ over: true, sent: false, alreadySent: false, retried: false });
       expect(await runPdfBudgetAlarm(env, atHour(1))).toMatchObject({ sent: false, alreadySent: true, retried: true });
       expect(requests.map((request) => request.idempotencyKey)).toEqual([`pdf-budget-${env.ENVIRONMENT}-${NOW}`, `pdf-budget-${env.ENVIRONMENT}-${NOW}`]);
-      // The retry took hour +1, so the row lasts until 6 hours past it (one hour longer than the email needed).
-      for (let later = 2; later <= PDF.budgetAlarmEveryHours; later++) {
+      // The retry at hour +1 did not go out (409), so it gave back the hour it took: 6 hours from hour 0's email.
+      for (let later = 2; later < PDF.budgetAlarmEveryHours; later++) {
         expect(await runPdfBudgetAlarm(env, atHour(later)), `hour +${later}`).toMatchObject({ sent: false, alreadySent: true, retried: false });
       }
       expect(requests).toHaveLength(2);
       expect(delivered).toHaveLength(1);
-      expect(await runPdfBudgetAlarm(env, atHour(1 + PDF.budgetAlarmEveryHours))).toMatchObject({ sent: true, retried: false });
+      expect(await runPdfBudgetAlarm(env, atHour(PDF.budgetAlarmEveryHours))).toMatchObject({ sent: true, retried: false });
       expect(delivered).toHaveLength(2);
     },
   );
@@ -292,9 +292,37 @@ describe('runPdfBudgetAlarm', () => {
       await runPdfBudgetAlarm(env, later === 0 ? NOW : atHour(later));
       if (delivered.length > before) sentAt.push(later);
     }
-    // Hour 6's retry (answered 409) took its hour too, so the next email waits 6 hours from it: hour 12, never within
-    // 6 hours of hour 5's email.
-    expect(sentAt).toEqual([5, 6 + PDF.budgetAlarmEveryHours]);
+    // Hour 6's retry was answered 409 (it did not go out) and gave back its hour: the next email comes 6 hours after
+    // hour 5's, never within them.
+    expect(sentAt).toEqual([5, 5 + PDF.budgetAlarmEveryHours]);
+  });
+
+  it('a retry answered 409 after hours under the budget gives back its hour: the next email comes 6 hours after the one that went out', async () => {
+    quiet();
+    // Hour 0: Resend takes the email, the answer times out. Hours 1 to 3: under the budget, no retry. Hour 4: over
+    // again, the retry gets 409 (hour 0's email went out). Hour 6: 6 hours after it, the next email goes.
+    const { delivered } = resendServer(['took-then-timeout']);
+    await usage(NOW - 60_000, PDF.dailyBrowserMsBudget * 2);
+    await runPdfBudgetAlarm(env, NOW);
+    await run(env.DB, 'DELETE FROM browser_usage');
+    for (let later = 1; later <= 3; later++) expect(await runPdfBudgetAlarm(env, atHour(later))).toMatchObject({ over: false, sent: false });
+    await usage(atHour(4) - 60_000, PDF.dailyBrowserMsBudget * 2);
+    expect(await runPdfBudgetAlarm(env, atHour(4))).toMatchObject({ sent: false, alreadySent: true, retried: true });
+    expect(await runPdfBudgetAlarm(env, atHour(5))).toMatchObject({ sent: false, alreadySent: true });
+    expect(await runPdfBudgetAlarm(env, atHour(PDF.budgetAlarmEveryHours))).toMatchObject({ sent: true });
+    expect(delivered).toHaveLength(2);
+  });
+
+  it('a refused retry gives back its hour too: after a 429 and then a 409, the next email comes 6 hours after the one that went out', async () => {
+    quiet();
+    const { delivered } = resendServer(['took-then-timeout', 429]);
+    await usage(NOW - 60_000, PDF.dailyBrowserMsBudget * 2);
+    await runPdfBudgetAlarm(env, NOW);
+    expect(await runPdfBudgetAlarm(env, atHour(1))).toMatchObject({ sent: false, retried: true });
+    expect(await runPdfBudgetAlarm(env, atHour(2))).toMatchObject({ sent: false, alreadySent: true, retried: true });
+    for (let later = 3; later < PDF.budgetAlarmEveryHours; later++) expect(await runPdfBudgetAlarm(env, atHour(later))).toMatchObject({ sent: false, alreadySent: true });
+    expect(await runPdfBudgetAlarm(env, atHour(PDF.budgetAlarmEveryHours))).toMatchObject({ sent: true });
+    expect(delivered).toHaveLength(2);
   });
 
   it('two runs retrying in the same hour: one retries, the other waits (one retry per hour)', async () => {

@@ -1722,13 +1722,15 @@ What it changes:
   the row pending, and each next hourly run that is still over the budget retries it under the same key, one retry an
   hour: the retry first moves the row to 6 hours past its own hour, so every attempt that may have gone out starts the
   6 hours. Resend keeps a key 24 hours and answers 409 `invalid_idempotent_request` to a repeated key with another
-  payload: if an earlier attempt went out, nothing arrives twice; if none did, the retry goes out. After a retry the
-  next email waits 6 hours from the retry's hour, up to an hour more than needed. The new row does not see the old
+  payload: if an earlier attempt went out, nothing arrives twice; if none did, the retry goes out. A retry that clearly
+  did not go out (that 409, or a clear refusal) gives its hour back, so the next email waits 6 hours from the last
+  attempt that went out or may have (no clear answer). The new row does not see the old
   code's rows (`pdf-budget-alarm:<day>` in production, `pdf-budget-alarm:h<hour>` on staging since 2026-12-04), so right
   after a deploy the first email could come sooner than 6 hours after one the old code sent. The old production code
   sends only at 03:17 UTC, so deploy production at 08:20 UTC or later (after that day's 08:17 run): the new code's first
-  run is then 09:17 or later, 6 hours or more after 03:17. A rollback works the other way: the old daily alarm does not
-  see the new row and may email once at 03:17 within 6 hours of the new code's last email.
+  run is then 09:17 or later, 6 hours or more after 03:17. A rollback works the other way: the old alarm does not see
+  the new row and may email once within 6 hours of the new code's last email, at 03:17 once the cron reads
+  `17 3 * * *` again, or at any hour while it still reads `17 * * * *` (step 6).
 - **Wording.** The approved Terms sentence, character for character, in the `feature:pdf` paragraph "What a PDF counts
   as", right after "a failed render is not counted.": "To keep the service available to everyone, the time our renderer
   spends on your PDFs is limited per day, as the PDF documentation describes; renders that fail use that time too, but

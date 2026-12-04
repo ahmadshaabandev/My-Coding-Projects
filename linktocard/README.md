@@ -1469,13 +1469,17 @@ it if it is wrong.
     attempt that may have gone out starts the 6 hours. Resend keeps a key 24 hours and answers 409
     `invalid_idempotent_request` to a repeated key with another payload, which marks it sent: nothing arrives twice. A
     clear refusal of a first try (a 4xx other than 409, or no `RESEND_API_KEY`) frees the row; a refused retry stays
-    pending. `sendEmail` (`src/lib/email.ts`) returns the HTTP status of a failed answer. `tests/pdf-alarm.test.ts`
+    pending. A third pair of checkers (of `e2ae936`) found that a retry answered 409 kept the hour it took though it sent
+    nothing, holding a due alert up to 5 hours past the 6 after hours under the budget (serious; the cap itself held in
+    their 60-trial fuzz): a retry that clearly did not go out (409, or a clear refusal) now gives its hour back, so the
+    next email waits 6 hours from the last attempt that went out or may have. `sendEmail` (`src/lib/email.ts`) returns the HTTP status of a failed answer. `tests/pdf-alarm.test.ts`
     runs these against a Resend stand-in with its idempotency keys and in-flight keys: took but answered unclearly
     (retry, 409, one email), never reached Resend (the retry sends), a retry that went out unclearly (no fresh email
     within 6 hours of it), two retriers in one hour, an in-flight 409 (first try and retry), a Worker stopped mid-send,
-    refusals (422, 429, no key), a refused retry. Each of six mutations (a key per run, no retry, every failure
-    freeing the row, no hour taken by a retry, any 409 taken for sent, an in-flight 409 taken for a refusal) fails at
-    least one of them. GO-LIVE.md section 17 (the rule, per environment, the old code's rows, deploy at 08:20 UTC or
+    refusals (422, 429, no key), a refused retry, a 409 retry after hours under the budget, a refused retry then a
+    409. Each of eight mutations (a key per run, no retry, every failure freeing the row, no hour taken by a retry, any
+    409 taken for sent, an in-flight 409 taken for a refusal, no hour given back after a 409, none after a refusal)
+    fails at least one of them. GO-LIVE.md section 17 (the rule, per environment, the old code's rows, deploy at 08:20 UTC or
     later, the rollback), section 18 step 6 (that time) and step 8 (the top-up sentence), and section 10 (the
     optional check) are updated.
   - **Not changed:** the 60-second limit on a PDF's images, and the privacy policy.
