@@ -188,17 +188,19 @@ describe('the charts feature in each build', () => {
     expect(off).not.toContain(CHARTS.rateLimitScopes.RL_PLAYGROUND);
   });
 
-  it('states the chart maker in the privacy policy with the feature, dated 30 November 2026 since deploy 1 (1 December 2026 since the playground line)', () => {
+  it('states the chart maker in the privacy policy with the feature, dated 30 November 2026 since deploy 1 (1 December 2026 since the playground line; 4 December 2026 on staging and in production with the release of sections 14 to 17)', () => {
     const sentence = 'Free chart maker : the chart you enter (its type, labels, numbers and titles), which our server uses only to draw the image and send it straight back to your browser; neither the chart nor the image is stored';
     // The chart text gained the owner's approved draft (the charge record of an API or signed chart) on
     // 2026-11-30, so `updated.charts` is that day, the same as the Whop wording's date of the privacy policy. Staging
     // and production (deploy 3) also print the AI text, dated later (`updated.ai`, 2026-12-01, drafts 16 to 19), so
     // they show that date. A build with the chart maker alone showed the chart text's own date until 2026-12-01, when the
     // privacy policy's playground line (no feature's text, approved that day) dated it 1 December 2026 in every build.
+    // The release of GO-LIVE.md sections 14 to 17 dates its PDF and AI text 2026-12-04 (`updated.pdf`, `updated.ai`;
+    // provisional, the production ship day), which staging and production print; the chart maker alone has neither.
     expect(read('site/content/privacy.md').split(/^---$/m)[1]).toMatch(/^updated\.charts: 2026-11-30$/m);
     for (const site of [staging, production]) {
       expect(text(page(site, 'privacy.html'))).toContain(sentence);
-      expect(text(page(site, 'privacy.html'))).toContain('Last updated: 1 December 2026');
+      expect(text(page(site, 'privacy.html'))).toContain('Last updated: 4 December 2026');
     }
     expect(text(page(chartsOnly, 'privacy.html'))).toContain(sentence);
     expect(text(page(chartsOnly, 'privacy.html'))).toContain('Last updated: 1 December 2026');

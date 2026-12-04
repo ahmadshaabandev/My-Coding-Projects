@@ -58,7 +58,9 @@
  * that an earlier delivery stored but did not charge (its take batch failed, or its Worker stopped)
  * is charged by the next delivery, which takes over that delivery's 'pending' ledger claim at once:
  * while a delivery holds the item's claim no other attempt at the cover id is live
- * (PresetCoverJob.takeOverPendingBefore in src/ai/service.ts).
+ * (PresetCoverJob.takeOverPendingBefore in src/ai/service.ts). A cover still not charged
+ * AI.unpaidImageKeepDays after it was stored (a job left paused that long) is deleted by the daily
+ * cleanup instead (src/ai/storage.ts deleteUnpaidAiImages) and never charged; the next try makes a new one.
  * No text of an item reaches the model: the prompt is made from the preset's enums and colours.
  */
 import { AI, AI_COVER_SIZES, BATCH, DAY_MS } from '../config';

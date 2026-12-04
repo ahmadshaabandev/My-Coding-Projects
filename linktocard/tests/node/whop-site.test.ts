@@ -358,12 +358,15 @@ describe('the staging site names Whop, in words that are true of Whop', () => {
     // owner approved drafts 16 to 19): those builds date the terms and the privacy policy 1 December 2026. The privacy
     // policy's playground line (no feature's text, approved on 2026-12-01) dates it 1 December 2026 in every build, and
     // option B's Top-up line of the terms (approved on 2026-12-01, `updated` and `updated.pdf`) dates the terms 1 December
-    // 2026 in every build.
+    // 2026 in every build. The release of GO-LIVE.md sections 14 to 17 dates its PDF, bulk and AI text 2026-12-04
+    // (`updated.pdf`, `updated.batch`, `updated.ai`; provisional, the production ship day): staging, production and
+    // production's Paddle build print it, so they show 4 December 2026 on the terms and the privacy policy; the plain
+    // build has none of those features.
     expect((JSON.parse(read('site/site.config.json')) as { legalUpdated: string }).legalUpdated).toBe('2026-11-25');
     const dates = [
       // file, updated.whop, printed with whop (staging, production), production's Paddle build, plain build
-      ['terms', '2026-11-29', '1 December 2026', '1 December 2026', '1 December 2026'],
-      ['privacy', '2026-11-30', '1 December 2026', '1 December 2026', '1 December 2026'],
+      ['terms', '2026-11-29', '4 December 2026', '4 December 2026', '1 December 2026'],
+      ['privacy', '2026-11-30', '4 December 2026', '4 December 2026', '1 December 2026'],
       ['refund', '2026-11-29', '29 November 2026', '25 November 2026', '25 November 2026'],
     ] as const;
     for (const [file, iso, withWhop, paddle, plainDate] of dates) {

@@ -603,8 +603,8 @@ Production, only when you approve PDFs:
         Starter and Pro, a Free account with top-up images at the Free value) for `POST /v1/pdf`
         and bulk rows, and `PDF.maxSignedBrowserMsPerDay` (15 and 60 minutes) for the signed links of
         all of its sites together; once less than 75 s of it is left, 429 until 00:00 UTC. That
-        bounds Browser Run's own errors too: about 30 minutes ($0.045) a day per account on Free and
-        4 hours ($0.36) on Pro.
+        bounds Browser Run's own errors too: about 30 minutes ($0.045) per account and UTC day on Free
+        and 4 hours ($0.36) on Pro (up to about twice that in a 24-hour window across 00:00 UTC).
       - Renders that reach the browser and fail because of the document (more than
         `PDF.maxPages` pages, a PDF over `PDF.maxPdfBytes`, a timeout, a document the browser
         cannot render, an unreadable page count), or need more images than are left (402 after
@@ -875,8 +875,8 @@ For each tool you approve, in one change:
   than the Whop date production prints (30 November 2026), so production's date does not move;
   production's Paddle build would show 28 November. No migration is needed (the charge records are
   rows of `tool_usage`).
-- **Cost.** A batch's documents are PDFs: Browser Run time, the daily alarm and the free brake
-  (section 10) cover them, the failed-render cap counts them per account like `POST /v1/pdf`, and
+- **Cost.** A batch's documents are PDFs: Browser Run time, the PDF cost alarm (hourly since section 17)
+  and the free brake (section 10) cover them, the failed-render cap counts them per account like `POST /v1/pdf`, and
   each environment's queue consumer renders at most `BATCH.maxConsumerConcurrency` rows at a time,
   each at least `BATCH.minRowMs`. The toolkit runs in the Worker (CPU, no browser) behind `RL_PDF_TOOLS`
   per key; link cards behind the daily page checks per key or site; email images behind
@@ -1404,7 +1404,7 @@ Steps (engineer, with your OK for step 3):
 
 **State: prepared on branch `pdf-inflight` (on top of `1d56d0b`, the records of option B), not deployed; merged with
 sections 15, 16 and 17 on branch `integrate-dec4`, at the base order of the reservation (below), to go out in one
-staging round and one production deploy. No migration.** Your words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3 renders at
+staging round and one production deploy, in the order of section 18. No migration.** Your words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3 renders at
 once on Free incl. top-up holders, 10 on paid). Then build the per-account daily browser-time cap with your draft limits
 (API/Bulk: Free 15, Starter 60, Pro 180 min; signed links: Free 15, paid 60) plus the hourly per-account cost alert,
 along with your Terms sentence. No staging crash test needed for now; the cap covers it either way." and "Run the full
@@ -1514,14 +1514,15 @@ What it changes:
   shown.": "An image still not counted is deleted by our daily clean-up after it is 7 days old. A later view of that
   signed cover URL, or a later try of that batch item, then makes a new cover, when one can be made at that time, and
   it is counted once, like a first view." Both print the 7 from `AI.unpaidImageKeepDays` through the token
-  `[[ai.unpaidKeepDays]]`; `/docs/ai-images` says the same in three places (README.md changelog, 2026-12-01 "Unpaid AI
-  images").
+  `[[ai.unpaidKeepDays]]`; `/docs/ai-images` says the same in four places (README.md changelog: 2026-12-01 "Unpaid AI
+  images" for three, and the 2026-12-04 integration entry for "Batches").
 
 **The legal date.** Drafts 20 and 21 are AI text (in `feature:ai` blocks), so `updated.ai` dates them on both pages:
-`2026-12-01` now, which is provisional. It must be the day this goes to production (UTC): if that is a later day, set
-`updated.ai` in the front matter of `site/content/terms.md` and `site/content/privacy.md` to that day first, update the
-pins `npm test` names (`tests/node/legal-pages.test.ts` and the other `updated.ai` pins), and commit; the live pages
-must then say "Last updated: " with that day.
+`2026-12-04` since the integration of 2026-12-04 (it was `2026-12-01`), which is provisional. It must be the day this
+goes to production (UTC): if that is a later day, set `updated.ai` in the front matter of `site/content/terms.md` and
+`site/content/privacy.md` to that day first, with the other keys of the release (section 18, "The legal dates"),
+update the pins `npm test` names (`tests/node/legal-pages.test.ts` and the other `updated.ai` pins), and commit; the
+live pages must then say "Last updated: " with that day.
 
 Steps (engineer, with your OK for step 4):
 
@@ -1591,7 +1592,7 @@ Steps (engineer, with your OK for step 4):
    - `/terms`: once, "An image still not counted is deleted by our daily clean-up after it is 7 days old. A later view of
      that signed cover URL, or a later try of that batch item, then makes a new cover, when one can be made at that
      time, and it is counted once, like a first view."
-   - Both: "Last updated: " with the day of "The legal date" (1 December 2026 if it is still 2026-12-01).
+   - Both: "Last updated: " with the day of "The legal date" (4 December 2026 if it is still 2026-12-04).
    - `/docs/ai-images`: "our daily clean-up deletes it once it is 7 days old" under "What is kept".
 7. **The way back.** No migration, so a rollback is clean:
    `npx wrangler rollback a1d5479d-152a-4ebb-a910-f9864a3e1cad --env production -m "<why>"` brings back option B's
@@ -1623,16 +1624,17 @@ production."
    as the code holds it, `encoded_url`. Numbers through the `ai.qrPrint*` tokens, unchanged.
 
 **The dates.** "Dates move to the day it ships": `updated.batch` of `terms.md` (the clause is bulk text) and
-`updated.pdf` of `privacy.md` (the row is PDF text) are 2026-12-01 here, provisional. Before the production deploy the
-lead sets both to the day it ships (UTC), and with them what names them: `tests/node/legal-pages.test.ts`
-(`featureDatesOf` and the deploy 1 front-matter check of the terms, which lists `updated.batch`) and the README's dates
-paragraph ("Today `terms.md` has ...", which `legal-pages.test.ts` checks against the front matter), then runs `npm test`.
-If the day is later than 2026-12-01, the printed "Last updated" of both pages moves with it in every build with bulk
-documents (terms) or PDFs (privacy), so these "Last updated" pins move too: `tests/node/legal-pages.test.ts` (those of
-the terms and the privacy policy in such builds), `tests/node/whop-site.test.ts` ("Last updated" of the terms and the
-privacy policy on staging, in production and in production's Paddle build; the plain build has neither feature) and
-`tests/node/charts-site.test.ts` (the privacy policy's "Last updated" on staging and in production; the build with the
-chart maker alone has no PDFs).
+`updated.pdf` of `privacy.md` (the row is PDF text) are 2026-12-04, the provisional ship day of the one release of
+sections 14 to 17 (section 18), set by the integration of 2026-12-04 with the other keys of that release. If production
+ships on a later UTC day, the lead sets all of them to that day first (section 18, "The legal dates"), and with them
+what names them: `tests/node/legal-pages.test.ts` (`featureDatesOf` and the deploy 1 front-matter check of the terms,
+which lists `updated.batch`) and the README's dates paragraph ("Today `terms.md` has ...", which `legal-pages.test.ts`
+checks against the front matter), then runs `npm test`. The printed "Last updated" of both pages moves with them in
+every build with PDFs, bulk documents or AI images, so these "Last updated" pins move too:
+`tests/node/legal-pages.test.ts` (those of the terms and the privacy policy in such builds),
+`tests/node/whop-site.test.ts` ("Last updated" of the terms and the privacy policy on staging, in production and in
+production's Paddle build; the plain build has none of those features) and `tests/node/charts-site.test.ts` (the
+privacy policy's "Last updated" on staging and in production; the build with the chart maker alone has no PDFs).
 
 **Live checks after production** (read only, no account, nothing charged):
 
@@ -1677,10 +1679,11 @@ What it changes:
   while renders still running hold the rest); a bulk row fails with that message and uses no image. Stored PDFs, the
   free tools and the dashboard's Bulk preview are not affected; `HEAD` of a signed link answers the 429 and holds
   nothing. Counters in `tool_usage` (`pdfbt:<user>:<day>`, `pdfbto:<user>:<day>`, count = ms), kept until the end of
-  the next UTC day and then removed by the daily cleanup, like the failed-render counters. The worst case per account per day becomes about 30 minutes ($0.045) on Free, top-up
+  the next UTC day and then removed by the daily cleanup, like the failed-render counters. The worst case per account per UTC day becomes about 30 minutes ($0.045) on Free, top-up
   holders included, about 2 hours ($0.18) on Starter and about 4 hours ($0.36) on Pro, at $0.09 per browser hour, down
   from about $129.60 (the report after deploy 3); at most a little more, by how far the renders still running at the
-  limit run over their 75 s (at most about 2 s in all for 12 Free timeouts at once in the review's tests).
+  limit run over their 75 s (at most about 2 s in all for 12 Free timeouts at once in the review's tests). A 24-hour
+  window across 00:00 UTC can hold up to about twice that: the end of one UTC day's budget and the start of the next.
 - **The cost alarm runs every hour** (`src/pdf/alarm.ts`): the cron is `17 * * * *` in every environment of
   `wrangler.toml`; `src/index.ts` `scheduled()` runs the daily jobs (the cleanup, the Whop period-end retries) only on
   the 03:17 UTC run (`DAILY_JOBS_UTC_HOUR`, by the run's `scheduledTime`), so nothing daily runs 24 times. The budget
@@ -1700,9 +1703,10 @@ What it changes:
   browser-time totals (an account id, a UTC day and milliseconds, kept as long). Whether to add them there is yours to
   decide; this round has no approved sentence for it.
 
-**The legal date.** The sentence is in a `feature:pdf` block, so it moves `updated.pdf` only; that is 2026-12-01 in the
-front matter of `site/content/terms.md` already (option B), the provisional day of this deploy. If it goes out on a
-later UTC day, the lead sets `updated.pdf` to that day first, updates the pins `npm test` names
+**The legal date.** The sentence is in a `feature:pdf` block, so it moves `updated.pdf` only; that is 2026-12-04 in the
+front matter of `site/content/terms.md` since the integration of 2026-12-04 (2026-12-01 before, for option B), the
+provisional day of this deploy. If it goes out on a later UTC day, the lead sets `updated.pdf` to that day first, with
+the other keys of the release (section 18, "The legal dates"), updates the pins `npm test` names
 (`tests/node/legal-pages.test.ts`: `featureDates` and the printed "Last updated" dates; `tests/node/whop-site.test.ts`:
 the terms' printed "Last updated" dates), and commits; the live terms then say
 "Last updated: " with the later of `updated` and that day.
@@ -1757,3 +1761,48 @@ Steps (engineer, with your OK for step 3):
    `pdfbt:` and `pdfbto:` rows in `tool_usage`, which the old code never reads and the daily cleanup deletes once they
    expire, and the alarm's `pdf-budget-alarm:h<hour>` rows, likewise. Then put the branch back to `1d56d0b`'s state for
    the next deploy.
+
+## 18. One release for sections 14 to 17
+
+**State: integrated on 2026-12-04 on branch `integrate-dec4` (from `1d56d0b`, production's code since option B), not
+deployed.** Sections 14 (renders at once), 15 (unpaid AI images), 16 (approved wording of 2026-12-01, evening) and 17
+(browser time per day and the hourly alarm) were prepared on four branches and are merged into one commit. They ship in
+ONE staging deploy and ONE production deploy, both from that same commit; do not deploy any of them alone. Each
+section's own steps still say what to check; this section gives the order, which replaces the order of their steps.
+
+**The legal dates.** Every new legal change of the release dates to the production ship day (UTC), provisional
+2026-12-04: the terms' `updated.pdf` (section 17's sentence), `updated.batch` (section 16's Bulk preview clause) and
+`updated.ai` (draft 21), and the privacy policy's `updated.pdf` (section 16's row) and `updated.ai` (draft 20). None of
+the four changed text that every build prints, so `updated` stays 2026-12-01 on both pages. Staging and production
+print all of these features, so both pages say "Last updated: 4 December 2026" there. If production goes out on a
+later UTC day, set the five keys to that day first, with the pins and the README paragraph that section 16, "The
+dates", names, run `npm test`, commit, and deploy staging again from that commit before production.
+
+In this order:
+
+1. **The suites** on the commit (record its hash): `npm ci`, `npm run typecheck`, `npm test`, `npm run smoke`,
+   `npm run check:golive` (no `FAILED` line).
+2. **Read only, staging:** section 15 step 2's queries against `--env staging` (the unpaid count and the ledger-only
+   count); write the numbers down. Run the same queries against `--env production` before step 6 (step 6 of this list,
+   the production deploy), and stop if the ledger-only count is above 0 (section 15 step 2).
+3. **Staging:** `npm run deploy:staging`.
+4. **Its check:** `npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev --checkout closed`; it
+   must end with `check:deploy OK`.
+5. **Live checks of sections 14 to 17 on staging** (their own "Live checks", read against the staging address), and
+   the staging Worker's cron reads `17 * * * *` (section 17 step 2). Send Ahmad the results: the suites, the numbers of
+   step 2, the staging version and the live checks. **Wait for Ahmad's OK.**
+6. **Production**, with that OK: `npm run deploy:production`. Write down the `Current Version ID` it prints, for
+   README.md ("Status, stated plainly", the changelog) and this section.
+7. **Its check:** `NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open`; it must end with
+   `check:deploy OK (https://linktocard.com)`.
+8. **Live checks of sections 14 to 17 in production** (their own "Live checks"), "Last updated: " with the ship day on
+   `/terms` and `/privacy`.
+
+**The way back** (one release, one rollback):
+
+```sh
+npx wrangler rollback a1d5479d-152a-4ebb-a910-f9864a3e1cad --env production -m "<why>"
+```
+
+It brings back option B's version, site and Worker, without all four sections. It does not bring deleted images back: what the clean-up of section 15 deleted stays deleted. Check the cron triggers afterwards as
+section 17 step 6 says. Then put the branch back to option B's state (`1d56d0b`) for the next deploy.

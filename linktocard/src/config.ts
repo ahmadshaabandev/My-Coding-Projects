@@ -274,14 +274,16 @@ export const PDF = {
    * decision of 2026-12-01 ("4. Browser time: approved ... the per-account daily browser-time cap with your draft
    * limits (API/Bulk: Free 15, Starter 60, Pro 180 min; signed links: Free 15, paid 60)"). At the price the README
    * records (Browser Run on Workers Paid: 10 browser hours a month included, then $0.09 per browser hour), one
-   * account's API and bulk renders cost about $0.02 a day on Free, $0.09 on Starter and $0.27 on Pro at most (more
-   * only by how far the renders still running at the limit go over their 75 s, a few seconds).
+   * account's API and bulk renders cost about $0.02 per UTC day on Free, $0.09 on Starter and $0.27 on Pro at most
+   * (more only by how far the renders still running at the limit go over their 75 s, a few seconds); a 24-hour window
+   * across 00:00 UTC can hold up to about twice that (the end of one day's budget and the start of the next).
    */
   maxBrowserMsPerDay: { free: 15 * 60_000, starter: 60 * 60_000, pro: 180 * 60_000 },
   /**
    * The same for the signed PDF links of all of an account's sites together (one count per account, whatever the
-   * number of sites, a deleted site's time included), by the owner's plan: about $0.02 a day on Free and $0.09 on a
-   * paid plan at most. The owner's decision of 2026-12-01, as above.
+   * number of sites, a deleted site's time included), by the owner's plan: about $0.02 per UTC day on Free and $0.09
+   * on a paid plan at most (up to about twice that in a 24-hour window across 00:00 UTC). The owner's decision of
+   * 2026-12-01, as above.
    */
   maxSignedBrowserMsPerDay: { free: 15 * 60_000, paid: 60 * 60_000 },
   /**

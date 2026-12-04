@@ -5,11 +5,11 @@ layout: legal
 updated: 2026-12-01
 updated.charts: 2026-11-30
 updated.linkcards: 2026-11-30
-updated.pdf: 2026-12-01
+updated.pdf: 2026-12-04
 updated.batch: 2026-11-30
 updated.toolkit: 2026-11-30
 updated.email: 2026-11-30
-updated.ai: 2026-12-01
+updated.ai: 2026-12-04
 updated.whop: 2026-11-30
 ---
 

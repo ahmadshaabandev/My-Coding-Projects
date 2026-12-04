@@ -3,11 +3,11 @@ title: Terms of Service
 description: The terms that apply when you use [[site.name]], a hosted API that renders social-card images from HTML and CSS.
 layout: legal
 updated: 2026-12-01
-updated.pdf: 2026-12-01
-updated.batch: 2026-12-01
+updated.pdf: 2026-12-04
+updated.batch: 2026-12-04
 updated.toolkit: 2026-11-30
 updated.email: 2026-11-30
-updated.ai: 2026-12-01
+updated.ai: 2026-12-04
 updated.whop: 2026-11-29
 ---
 

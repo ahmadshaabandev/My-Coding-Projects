@@ -645,20 +645,20 @@ build prints, `updated.<feature>: YYYY-MM-DD` (`updated.batch`, `updated.no-pdf`
 a build with that feature switch prints. A legal page shows the latest of `legalUpdated` and the
 dates that apply to the build, so raising `legalUpdated` at a launch dates every legal page by
 itself. A date that is not a real day, an unknown feature, or the key on a page that is not
-`layout: legal` stops the build. Today `terms.md` has `updated: 2026-12-01` and `updated.pdf: 2026-12-01` (option B's
-Top-up line, approved on 2026-12-01: "images;" in every build, its sentence on PDFs in a `feature:pdf` block; provisional:
-GO-LIVE.md section 13 sets both to the day option B goes out, UTC) and `privacy.md` `updated: 2026-12-01`
-(the playground line approved on 2026-12-01; like `updated.ai`, the deploy day of deploy 3, 2026-12-01, so GO-LIVE.md
-section 12 step 2 (a) changed neither), with `updated.charts` and `updated.linkcards` 2026-11-30 (deploy 1); both have
+`layout: legal` stops the build. Today `terms.md` has `updated: 2026-12-01` (option B's Top-up line, "images;" in every
+build, live since option B) and `privacy.md` `updated: 2026-12-01` (the playground line approved on 2026-12-01, the
+deploy day of deploy 3), with `updated.charts` and `updated.linkcards` 2026-11-30 (deploy 1); both have
 `updated.toolkit` and `updated.email` 2026-11-30, and the privacy policy `updated.batch` 2026-11-30, for the text deploy 2
-publishes, the terms `updated.batch: 2026-12-01` (the Bulk preview clause) and the privacy policy `updated.pdf: 2026-12-01`
-(the "Records of PDF renders" row) for the approved wording of 2026-12-01 (evening; provisional: GO-LIVE.md section 16
-sets both to the day it ships, UTC),
-`updated.ai: 2026-12-01` for their AI text (2026-11-28 before drafts 8 and 9, 2026-11-30 before drafts 16 to 19;
-the deploy day of deploy 3: GO-LIVE.md section 12) and `updated.whop` (terms 29, privacy 30
-November; the refund policy has `updated.whop: 2026-11-29`). `legalUpdated` stays 2026-11-25. So every build of
-this branch shows the privacy policy and the terms 1 December 2026; the refund policy shows 29 November 2026 with `whop`. Live
-production shows the terms and the privacy policy 1 December 2026 since deploy 3 (30 November 2026 with deploy 2).
+publishes. The one release of GO-LIVE.md sections 14 to 17 dates its legal text 2026-12-04, the provisional ship day
+(set by the integration of 2026-12-04; GO-LIVE.md section 18 moves every one of these keys to the production day, UTC,
+if it is later): the terms `updated.pdf: 2026-12-04` (the browser-time sentence; 2026-12-01 before, for option B's
+sentence on PDFs), the terms `updated.batch: 2026-12-04` (the Bulk preview clause) and the privacy policy `updated.pdf: 2026-12-04`
+(the "Records of PDF renders" row), and `updated.ai: 2026-12-04` on both pages (drafts 20 and 21; 2026-12-01 before, the
+deploy day of deploy 3, for drafts 16 to 19). `updated.whop`: terms 29, privacy 30 November; the refund policy has
+`updated.whop: 2026-11-29`. `legalUpdated` stays 2026-11-25. So every build of this branch that prints PDFs, bulk
+documents or AI images (staging, production, production's Paddle build, deploy 2's build) shows the privacy policy and
+the terms 4 December 2026, a build with none of them 1 December 2026; the refund policy shows 29 November 2026 with
+`whop`. Live production shows the terms and the privacy policy 1 December 2026 since deploy 3 (30 November 2026 with deploy 2).
 
 `SITE_PDF` switches the PDF pages and blocks of the site (`feature: pdf` front matter,
 `<!-- feature:pdf -->` blocks): `on` builds them, `off` or unset leaves them out. Any other value
@@ -876,8 +876,8 @@ able to switch back. Staging only until Ahmad says "Whop approved, go live"
 - **Plan changes.** Whop cannot move a membership to another plan. Starter to Pro is a new checkout;
   when Pro is active the Worker sets the Starter membership to end with its period (`POST
   /memberships/{id}/cancel` with `cancel_at_period_end: true`, 2.5 s timeout). If that call fails the
-  result is `ok:replaced:cancel_failed:<mem_id>`, logged, and the membership is noted: the daily cron
-  (`runWhopPendingCancels`) asks Whop for its state and, while it still renews, sets it to end with
+  result is `ok:replaced:cancel_failed:<mem_id>`, logged, and the membership is noted: the daily jobs (the 03:17 UTC run of the hourly cron,
+  `runWhopPendingCancels`) asks Whop for its state and, while it still renews, sets it to end with
   its period (never at once), then relabels the delivery `ok:replaced:cancel_retried:<mem_id>`. While
   any is still pending after a retry, `SUPPORT_EMAIL` gets one email a day naming the memberships
   (cancel them at period end in Whop and refund any renewal). The terms and the upgrade dialog say
@@ -1066,15 +1066,18 @@ rollout and turning them on in production are GO-LIVE.md section 10.
     busy answers. A render holds `CALL_TIMEOUT_MS` (75 s) of it from the batch that takes its failed-render place
     until its call ends, then keeps its measured time (the larger of `X-Browser-Ms-Used` and the call's length); one
     cut off keeps the 75 s. Once less than 75 s of it is left, 429 until 00:00 UTC (a few seconds while running renders
-    hold the rest). This bounds what the caps below do not: about 30 minutes ($0.045) a day per account on Free, top-up
-    holders included, 2 hours ($0.18) on Starter and 4 hours ($0.36) on Pro, at $0.09 per browser hour (more only by
-    how far the renders still running at the limit go over their 75 s, a few seconds at most in the tests).
+    hold the rest). This bounds what the caps below do not: about 30 minutes ($0.045) per account and UTC day on Free,
+    top-up holders included, 2 hours ($0.18) on Starter and 4 hours ($0.36) on Pro, at $0.09 per browser hour (more only
+    by how far the renders still running at the limit go over their 75 s, a few seconds at most in the tests). These are
+    per UTC day: a 24-hour window across 00:00 UTC can hold up to about twice that, the end of one day's budget and the
+    start of the next.
   - what the failed-render caps, the memory and the brake do not bound: Browser Run's own failures (5xx without a timeout, 400,
     unreachable, busy, a body that stopped) count under no failed-render cap, are not remembered,
     and on Starter and Pro and for a Free account that holds a top-up image are not braked
     either, so the caps' bound of about $0.09 a day per account (60 failed renders of about 61 s)
     does not cover them. What does bound them: the browser time per day above (about 30 minutes on Free
-    and 4 hours on Pro per account and day, once deployed), and a render
+    and 4 hours on Pro per account and UTC day, up to about twice that in a 24-hour window across 00:00 UTC, once
+    deployed), and a render
     holds its place under the caps until its browser call ends, so one account has at most 20 + 40
     browser calls in flight at once (`POST /v1/pdf` and bulk rows; signed links; the places are counted
     per UTC day, so for at most a few minutes after 00:00 UTC, while calls that took their place the day
@@ -1347,8 +1350,10 @@ it if it is wrong.
 ## Not verified
 
 - On Cloudflare: the edge cache (the Cache API does nothing on workers.dev, so it can only be
-  seen on linktocard.com), the rate-limiting bindings under load, the daily cron (first run
-  03:17 UTC after the deploy), DNS-over-HTTPS and remote image fetches from the edge, and
+  seen on linktocard.com), the rate-limiting bindings under load, the hourly cron (the PDF cost
+  alarm on every run; the daily jobs, which are the clean-up, including the unpaid AI image clean-up,
+  and the Whop period-end retries, only on the 03:17 UTC run, the first one after the deploy),
+  DNS-over-HTTPS and remote image fetches from the edge, and
   sign-in email (staging has no Resend key yet).
 - Live Paddle: checkout, payouts, refunds and chargebacks (the sandbox flows are verified),
   and the return to Free when a cancelled period actually ends (covered by tests, not yet
@@ -1414,6 +1419,57 @@ it if it is wrong.
   facts on the one-app preview pages beyond the sources their code comments cite.
 
 ## Changelog
+
+- **2026-12-04: Integration of the four rounds prepared on 2026-12-01, stage 2: one release of GO-LIVE.md sections 14
+  to 17, its legal dates on the provisional ship day, the open review findings, and the full checks (branch
+  `integrate-dec4`, prepared, not deployed).** The four rounds (`legal-wording` `c333ca4`, `ai-unpaid` `42bd8e8`,
+  `pdf-timecap` `0eafef4`, `pdf-inflight` `d76d3b9`, each prepared from `1d56d0b`) are now one release: renders at once
+  (section 14), the 7-day clean-up of unpaid AI images with the charge guard and drafts 20 and 21 (section 15), the
+  approved wording of 2026-12-01, evening (section 16), and browser time per day with the hourly alarm and the Terms
+  sentence (section 17). They ship in one staging deploy and one production deploy from the same commit, in the order
+  of the new GO-LIVE.md section 18. Nothing was pushed, deployed or run against a remote database or bucket.
+  - **The reservation, as the lead decided** (stage 1, entry below): the three per-account bounds are taken in one D1
+    batch at the base order (after the 402, failed-render cap, brake and browser-time checks; before `RL_PDF_FREE`, the
+    template and the image downloads): the failed-render places, then the place among the renders at once, then the
+    browser-time hold, with the undo keyed on the last. Why: `pdf-inflight`'s move of the reservation into the
+    `beforeBrowser` hook let `RL_PDF_FREE` skip every Free request that stops before the browser, made refused requests
+    download their images first and removed the per-account bound on downloads at once. With the base order a
+    renders-at-once 429 uses no `RL_PDF_FREE` request and downloads nothing, and the in-flight place also bounds an
+    account's downloads.
+  - **Legal dates.** None of the four rounds changed text that every build prints (checked block by block against
+    `1d56d0b`), so `updated` stays 2026-12-01. The keys of their text are 2026-12-04, the provisional ship day: the terms'
+    `updated.pdf`, `updated.batch` and `updated.ai`, the privacy policy's `updated.pdf` and `updated.ai` (2026-12-01
+    before). Builds for `deploy:production` and `deploy:staging` print "Last updated: 4 December 2026" on `/terms` and
+    `/privacy`, and each approved text once. Pins moved on purpose: `tests/node/legal-pages.test.ts` (`featureDates`,
+    `featureDatesOf`, the "Last updated" tests, the `legalUpdated` test now raised to 2026-12-05, drafts 20 and 21, and
+    the section-16 rule, which now names the suites that pin 4 December 2026), `tests/node/whop-site.test.ts`,
+    `tests/node/charts-site.test.ts` and `tests/node/ai-site.test.ts` (`updated.ai`); the README's dates paragraph and
+    GO-LIVE.md sections 15, 16 and 17. If production ships on a later UTC day, section 18 says what moves.
+  - **Findings of `ai-unpaid`'s round-1 review.** TEXT-1-2: `/docs/ai-images` ("Batches") and `openapi.yaml`
+    (`POST /v1/ai/batches`) promised that a stored cover left uncharged "is charged by the next try" with no exception
+    for the clean-up; both now add "Unless a try charges it first, (our) daily clean-up deletes it after it is 7 days old
+    (a batch left paused that long, for example), and it is never charged; a later try of that item then makes a new
+    cover and charges it once." (the docs through `[[ai.unpaidKeepDays]]`; pinned in `tests/node/ai-site.test.ts`), and
+    the comments of `src/ai/batches.ts` and `src/ai/signed-cover.ts` say the same. MONEY-1-1:
+    `tests/ai-unpaid-cleanup.test.ts` now deletes every full-size AI image and AI ledger row before each test, so no
+    test sees an image an earlier test left (the boundary test's younger cover turned old while the file ran). Proof: with
+    a 62-second pause added after the boundary test, the old file failed 2 tests and the new one passed all 18; the pause
+    was removed and the file's sha256 checked. TEXT-1-1, TEXT-1-3, SCOPE-1-1 to SCOPE-1-4 were checked at HEAD and are
+    done (the "after it is 7 days old" wording, the other-plan-mark text in section 15 and the entry below, the 7 days
+    plus and minus 1 minute test, the staging note on legacy paid images whose ledger row expired); section 15 now says
+    "four places".
+  - **Findings of `pdf-timecap`'s review (nits).** TEXT-1-1: the worst-case figures (about 30 minutes, $0.045, on Free;
+    about 4 hours, $0.36, on Pro) are per UTC day; README, GO-LIVE.md sections 10 and 17 and the `src/config.ts` comments
+    now say so, and that a 24-hour window across 00:00 UTC can hold up to about twice that. TEXT-1-2: GO-LIVE.md section 11
+    names the PDF cost alarm as hourly, and "Not verified" names the hourly cron, with the daily jobs (the clean-up,
+    including the unpaid AI image clean-up, and the Whop retries) on the 03:17 UTC run only.
+  - **Left for the owner's wording** (the lead drafts it): `topup.keepsPlan` (`scripts/build-site.ts`, on `/pricing` and
+    `/docs/limits`) and the privacy policy's "Failed PDF requests" line are unchanged.
+  - **Checked locally (stage 2, a quiet machine):** `npm run typecheck`; `npm test` (the site build, then Workers 113
+    files, 3162 passed, 1 skipped, and Node 47 files, 1048 passed; 7 min 48 s, no timing test failed); `npm run smoke`
+    (115 checks, port 8799); `npm run check:golive` (exit 0, no `FAILED` line); `git diff 1d56d0b -- package.json
+    package-lock.json site/public/assets/css` is empty. Not done: staging and production (GO-LIVE.md section 18, with
+    Ahmad's OK for production).
 
 - **2026-12-04: Integration of the four rounds prepared on 2026-12-01, stage 1: renders at once, browser time per day,
   unpaid AI images and the approved wording on one branch, the PDF reservation at the base order (branch
@@ -1496,9 +1552,9 @@ it if it is wrong.
     otherwise a 429 of 5 s with `running` when renders still
     running hold the rest. A bulk row over it fails with that message (its Retry-After is longer than the row's retry
     budget, `retryDecision`), unrendered and uncharged. The free tools and the dashboard's Bulk preview never get there.
-    The counters expire at the end of the next UTC day and go with the daily cleanup. Worst case per account per day
-    now, at $0.09 per browser hour: about 30 minutes ($0.045) on Free, top-up holders included, about 2 hours ($0.18)
-    on Starter and about 4 hours ($0.36) on Pro, against about $129.60 before (the report after deploy 3; 60 calls in
+    The counters expire at the end of the next UTC day and go with the daily cleanup. Worst case per account per UTC
+    day now (up to about twice that in a 24-hour window across 00:00 UTC), at $0.09 per browser hour: about 30 minutes
+    ($0.045) on Free, top-up holders included, about 2 hours ($0.18) on Starter and about 4 hours ($0.36) on Pro, against about $129.60 before (the report after deploy 3; 60 calls in
     flight around the clock). Normal use stays far below: a PDF takes 0.23-1.2 s on staging.
   - **The alarm, hourly.** The cron is `17 * * * *` in every environment; `scheduled()` runs the cleanup and the Whop
     period-end retries only on the 03:17 UTC run (`DAILY_JOBS_UTC_HOUR` against the run's `scheduledTime`), and the PDF

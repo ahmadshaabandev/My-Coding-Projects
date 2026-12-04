@@ -584,13 +584,14 @@ describe('the terms and the privacy policy', () => {
     for (const site of [beforeDeploy3, plain]) expect(text(mainOf(page(site, 'privacy.html'))), 'no AI text').not.toMatch(/Workers AI|Web Risk|AI image|AI preview/);
   });
 
-  it('date the AI text with updated.ai, 2026-12-01 for deploy 3; the Web Risk text has no date until it is switched on', () => {
+  it('date the AI text with updated.ai, 2026-12-04 for drafts 20 and 21 (2026-12-01 for deploy 3); the Web Risk text has no date until it is switched on', () => {
     // Drafts 8 and 9 changed the AI text on 2026-11-30, the day of deploy 3's approval, and drafts 16 to 19 on
-    // 2026-12-01, the day the owner approved them: the provisional date, to be raised to the deploy day (UTC) if deploy 3
-    // goes out later (GO-LIVE.md section 12; tests/node/legal-pages.test.ts).
+    // 2026-12-01 (deploy 3's day). Drafts 20 and 21 (the unpaid AI image clean-up) go out with the one release of
+    // GO-LIVE.md sections 14 to 17: 2026-12-04, the provisional ship day, to be raised to the production day (UTC) if
+    // it is later (GO-LIVE.md section 18; tests/node/legal-pages.test.ts).
     for (const file of ['site/content/terms.md', 'site/content/privacy.md']) {
       const front = read(file).split(/^---$/m)[1] ?? '';
-      expect(front, file).toMatch(/^updated\.ai: 2026-12-01$/m);
+      expect(front, file).toMatch(/^updated\.ai: 2026-12-04$/m);
       expect(front, file).not.toMatch(/^updated\.webrisk:/m);
     }
     // Every AI sentence sits in an ai block (or a webrisk or ai-free-previews one): the build without them prints none of it.
@@ -1430,6 +1431,8 @@ describe('held credits, a client that goes away, a reused QR background and a si
     expect(request).toContain(`Up to ${AI.maxBulkItems} rows.`);
     expect(request).toContain(`maxItems: ${AI.maxBulkItems}`);
     expect(request).not.toContain('500');
+    // Integration stage 2 (ai-unpaid TEXT-1-2): an uncharged stored cover is charged by the next try only within AI.unpaidImageKeepDays.
+    expect(batch).toContain(`at most ${holdMax} after that try started. Unless a try charges it first, the daily clean-up deletes it after it is ${AI.unpaidImageKeepDays} days old (a batch left paused that long, for example), and it is never charged; a later try of that item then makes a new cover and charges it once.`);
     // Round 4: cover_in_progress joins them (src/ai/batches.ts COVER_IN_PROGRESS).
     expect(block('AiBatch')).toContain('enum: [quota_exceeded, ai_credits_required, credits_held, cover_in_progress]');
 
@@ -1609,12 +1612,16 @@ describe('unpaid images, a stopped cover maker, reused backgrounds, held-until t
       expect(section(docs, 'signed-cover-urls'), name).toContain(
         `the next view then charges the cover once. A cover that is still not paid for is deleted by our daily clean-up after it is ${days} days old, and is never charged; the next view then makes a new cover, as for a first view, and it is charged once. A cover is served,`,
       );
+      // Integration stage 2 (ai-unpaid TEXT-1-2): the bulk paragraph's "charged by the next try" names the clean-up too.
+      expect(section(docs, 'batches'), name).toContain(
+        `at most ${holdMax} after that try started. Unless a try charges it first, our daily clean-up deletes it after it is ${days} days old (a batch left paused that long, for example), and it is never charged; a later try of that item then makes a new cover and charges it once.`,
+      );
       expect(section(docs, 'what-counts'), name).toContain(
         `it is served from then on. One that is still not paid for is deleted by our daily clean-up after it is ${days} days old, with its files, and is never charged; a later view of that signed cover URL, or a later try of that batch item, then makes a new cover (a new picture, made under the same limits and checks as a first one) and charges it once.`,
       );
     }
     const source = read('site/content/docs/ai-images.md');
-    expect(source.split('[[ai.unpaidKeepDays]]')).toHaveLength(4);
+    expect(source.split('[[ai.unpaidKeepDays]]')).toHaveLength(5);
     expect(source).not.toMatch(/\b7 days old\b/);
     // GO-LIVE.md section 15 (its read-only count is pinned to the cleanup's own rule in tests/ai-unpaid-cleanup.test.ts):
     // the owner's words, and the way back is option B's version, which brings no deleted image back.

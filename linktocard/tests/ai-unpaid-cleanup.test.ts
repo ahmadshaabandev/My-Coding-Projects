@@ -26,9 +26,18 @@ import goLive from '../GO-LIVE.md?raw';
 import { consume, dash, items, makePreset, tool2Account, type Json, type Tool2Account } from './ai-bulk-helpers';
 import { call, createSite, createUser, sessionCookieFor, siteSecret, usageOf } from './app-helpers';
 
-beforeEach(() => {
+// Storage is isolated per test FILE (vitest.config.ts), and the cleanup and the read-only count of GO-LIVE.md section 15
+// look at every account. So each test starts with no full-size AI image and no AI ledger row left by an earlier test:
+// otherwise an image an earlier test left just younger than the keep time (the boundary test's "younger" cover, stored
+// at now - 7 days + 60 s) turns old while the file runs, and the counts of later tests depend on how long it took
+// (integration stage 2, ai-unpaid review MONEY-1-1).
+beforeEach(async () => {
   resetAi();
   mockOutbound();
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM ai_assets WHERE kind IN ('cover', 'qr', 'qr_svg')"),
+    env.DB.prepare("DELETE FROM renders WHERE r2_key LIKE 'ai/%'"),
+  ]);
 });
 afterEach(() => vi.restoreAllMocks());
 

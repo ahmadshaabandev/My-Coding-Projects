@@ -33,7 +33,8 @@
  *     it (Cloudflare allows it about 30 seconds more), so the cover is stored and charged, and the next
  *     view is served it. When the Worker is stopped all the same: a cover it stored but did not charge
  *     is charged by the next view, which also deletes the stopped request's credit hold in the same
- *     batch (its bucket is in the cover's meta); a charge it had only claimed ('pending' ledger row) is
+ *     batch (its bucket is in the cover's meta), unless the daily cleanup deleted it first, once
+ *     AI.unpaidImageKeepDays old (then the next view makes a new cover); a charge it had only claimed ('pending' ledger row) is
  *     waited for (503 cover_in_progress) until it is older than AI.creditHoldMs, then taken over and
  *     charged; with no cover stored, its claim and hold lapse (AI.creditHoldMs, AI.modelCreditHoldMs)
  *   - the charge record (src/lib/quota.ts chargeRecordBucket) is keyed WITHOUT the mark and written

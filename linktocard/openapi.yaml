@@ -2092,7 +2092,9 @@ paths:
         latest 5 minutes after the request that holds it started). A cover that an earlier try stored
         but could not charge (an error on our side) is charged by the next try, once, without being
         drawn again; the credit that try held stays held for that cover until then, at most 5
-        minutes after that try started. A cover that a try charged does not fail, also when that
+        minutes after that try started. Unless a try charges it first, the daily clean-up deletes it
+        after it is 7 days old (a batch left paused that long, for example), and it is never
+        charged; a later try of that item then makes a new cover and charges it once. A cover that a try charged does not fail, also when that
         try then failed on our side: it ends done, charged once. The same holds when the batch is
         then paused, resumed or cancelled, or new AI images are paused: a cover that was charged is
         never failed or cancelled, and once done it is counted in credits_used and included in the
