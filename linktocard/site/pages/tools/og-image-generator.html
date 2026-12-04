@@ -84,7 +84,7 @@ noindex: no-ai-index
 <button class="btn btn-primary" id="ai-submit" type="submit">Make a free preview</button>
 <!-- /feature:ai-free-previews -->
 <!-- feature:no-ai-free-previews -->
-<button class="btn btn-primary" id="ai-submit" type="submit" data-preview-label="Make a preview">Make the full cover</button>
+<button class="btn btn-primary" id="ai-submit" type="submit" data-preview-label="Make a preview">Make the cover</button>
 <!-- /feature:no-ai-free-previews -->
 </div>
 <p class="hint" id="ai-charge-note" hidden></p>
@@ -98,15 +98,15 @@ noindex: no-ai-index
 <div class="ai-next" id="ai-next">
 <p id="ai-credits"></p>
 <div class="cluster ai-actions">
-<a class="btn btn-primary" id="ai-signin" href="/login">Sign in to get the full cover</a>
-<button class="btn btn-primary" id="ai-buy" type="button" hidden>Get the full cover</button>
+<a class="btn btn-primary" id="ai-signin" href="/login">Sign in to get the cover</a>
+<button class="btn btn-primary" id="ai-buy" type="button" aria-describedby="ai-credits" hidden>Get the cover</button>
 <button class="btn btn-secondary" id="ai-again" type="button">Another preview</button>
 </div>
 </div>
 <div class="ai-final" id="ai-final" hidden>
 <div class="cluster ai-actions">
 <a class="btn btn-secondary" id="ai-open" href="/">Open the PNG</a>
-<button class="btn btn-secondary" id="ai-regenerate" type="button">New background</button>
+<button class="btn btn-secondary" id="ai-regenerate" type="button" aria-describedby="ai-final-note">New cover</button>
 </div>
 <p class="hint" id="ai-final-note" hidden></p>
 <p class="label" id="ai-meta-title">Meta tags for the page&rsquo;s <code>&lt;head&gt;</code></p>

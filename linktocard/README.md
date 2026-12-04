@@ -1460,9 +1460,9 @@ it if it is wrong.
     cover" or "Sign in to make the code". Every one of these labels, and the busy ones ("Making the cover…", "Making the
     code…", "Looking for it…"), fits the form card on a 320 px phone: before, "Make the PNG and SVG (1 credit)" (292 px
     in a 236 px content box) and "Drawing a new background…" pushed the fields and the note past the card and the page
-    scrolled sideways (Chromium at 320 px, the self-hosted Inter). Without free previews (production) "New background"
+    scrolled sideways (Chromium at 320 px, the self-hosted Inter). Without free previews (production) "New cover"
     is not shown: it made the same request as the form's button. With free previews the same facts stand beside "Get
-    the full cover", "Get the PNG and SVG" and "New background"; under a QR code's downloads the note says previews stay
+    the cover", "Get the code" and "New cover"; under a QR code's downloads the note says previews stay
     free. The count is `credits_per_image` from `/api/config`, singular or plural.
   - **One lock** (`pageLock` in `ai-tools.js`): from the first tap until its request ends, every make, preview and paid
     control is disabled and the form's submit handler (Enter in a text field too) does nothing. `ai-bulk.js` is
@@ -1473,12 +1473,14 @@ it if it is wrong.
     `GET /api/ai/assets` lists it (`request_ref`, null for every other image). After no answer, an answer that is not
     ours (a 502, 503 or 504 of the network in front), `internal_error` (the one error that can follow a taken credit: a
     database error out of the charge batch) or an unreadable 2xx, the page does not offer the request again. It looks
-    in `GET /api/ai/assets` (at once, then five more times within 40 s) for the paid image of that kind with that
+    in `GET /api/ai/assets` (at once, five more times within 40 s, then every 20 s until the whole minute after 5
+    minutes from the tap: `lookupWaits`, see the review fixes below) for the paid image of that kind with that
     `request_ref`, and shows it, "made and charged once"; else it sends the visitor to Recent AI images in the
     dashboard, without saying that nothing was charged. Meanwhile the tapped button reads "Looking for it…" and the
-    note "Looking in your account for a cover (a QR code) from your last request." A bulk cover, a signed cover URL's
-    cover, one made with an API key or from another tab can no longer be taken for this request's (before, any one
-    paid image of the kind made in the window was), and the lookup needs no `Date` header (`wrangler dev` sends none).
+    note beside it "Looking in your account for a cover (a QR code) from your last request." with the time until
+    which it can still be made. A bulk cover, a signed cover URL's cover, one made with an API key or from another
+    tab can no longer be taken for this request's (before, any one paid image of the kind made in the window was),
+    and the lookup needs no `Date` header (`wrangler dev` sends none).
   - **A reload, or Back to the page, while a paid request runs** (`pendingPaid`): before, the server still made and
     charged the image (`untilSettled`), but the page opened again with the paid button and the "before" note, so one
     more tap took a second credit; a resumed preview (`?resume=1`) was offered again for a second purchase of the same
@@ -1491,6 +1493,44 @@ it if it is wrong.
     answer that says nothing was made. Chromium (production's build and the free-preview build, mocked API that makes
     and charges each POST): a reload 1.5 s into the request, Back from another page, and the QR tool each gave one
     POST and showed the image found, where the previous commit gave two POSTs.
+  - **Review fixes of the lookup and the words** (`ai-tools.js`, `ai-cover.js`, `ai-qr.js`, the two tool pages;
+    no CSS change):
+    - A link to another part of the page while a paid request runs ("Report a QR code", `#report`, in the QR result;
+      the skip link, `#content`) made a new history entry with no record, so a reload offered the paid button again.
+      Now the page keeps its record in memory from the POST until it is cleared (or from the record it opened with)
+      and writes it into the entry that is current after each `popstate` and `hashchange`; a record it has cleared
+      leaves an entry it finds it in when the page goes Back or Forward to it. The line over a found image is true
+      however the page got there: "We looked in your account for the cover (the QR code) of your last request: it was
+      made and charged once (1 credit…)."
+    - The lookup no longer gives up after 40 s and offers the paid button while the request can still run (a
+      request can run for minutes and is charged at its end, `untilSettled`): it looks every 20 s until 5 minutes
+      after the tap (`PAID_REQUEST_MAX_MS`, `AI.modelCreditHoldMs`), rounded up to the minute the note names
+      (`paidRequestEnd`), with every paid control locked, shows the image as soon as it is listed, and only then
+      shows the dashboard problem (no longer "which can take a few minutes") and the paid button. A reload in that
+      time runs the rest of the same lookup. While it looks, the words stand beside the tapped control (the form's
+      note, the line beside "Get the cover"/"Get the code", or the note under "New cover") and no note says an image
+      "is made"; after a lookup that found nothing the notes no longer say so
+      either, and when an earlier image is still shown the problem says "The cover (QR code) shown below is from an
+      earlier request."
+    - Two paid images with the same `request_ref` (the same body delivered twice by the network; the server does
+      not refuse a reference it has stored) are no match again, so the page never says "charged once" of either.
+    - The result's paid buttons fit the result card at 320 px: "Get the cover (1 credit)", "New cover (1 credit)",
+      "Get the code (1 credit)", "Sign in to get the cover", "Sign in to get the code", and in the rate-limited alert
+      "Make it now (1 credit)" (before, the QR result ran past its border and the page scrolled sideways).
+    - Production's cover page says "cover", not "full cover", where there is no preview (the note, the status line,
+      the button's words before the script runs, the empty-title problem). An account that cannot pay for an AI
+      image sees its balance beside the paid button (the same words as beside a preview's paid button). After a
+      problem focus goes back to the tapped control; the problem is no longer copied into the `role=status` line
+      (the `role=alert` box says it); "Get the cover"/"Get the code" and "New cover" are described by the note beside
+      them; the status line says the credit used once an image is ready.
+    - Tests: `tests/node/ai-paid-flow.test.ts` 66 cases (24 more; `fake-dom.ts` now has same-document fragment
+      navigation, Back and Forward, and `isConnected`; each page drops the timers of the page before it, and the
+      clock starts on a whole minute), and the bad `request_ref` values and `/v1/ai/covers` in
+      `tests/ai-assets-listing.test.ts`. Each of the fixes above, reverted, fails at least one test, and so does each
+      mutant the review listed for the gaps it found (68 mutants in all). Chromium at 320 px (fresh builds, mocked
+      API, Playwright's clock): a reload after "Report a QR code" or the skip link looks first; an answer on `#report`
+      then Back leaves no record; 45 s into a lost answer the button is still "Looking for it…" and a tap sends
+      nothing; the lookup ends on the minute named; every result button fits and the page does not scroll sideways.
   - **The frame** (`imageFrame`): "Loading the image…" from the moment the result shows; one more try 1.5 s after an
     error (with `?retry=1`, which `/i/ai/` ignores); then, or after 20 s without an answer, a direct link to the file,
     and the same words in the page's `role=status` line, so a screen reader hears them. Previews too. No CSS change.

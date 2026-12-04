@@ -387,16 +387,60 @@ export function newRequestRef() {
 /** How many of the account's newest images each look reads. */
 const LOOKUP_LIMIT = 20;
 /**
- * The waits before each look at the account's images for a paid request whose outcome is open: at once, then five
- * more within 40 s. A request still running is usually done by then; a request can run at most PAID_REQUEST_MAX_MS.
+ * The waits before the first looks at the account's images for a paid request whose outcome is open: at once, then five
+ * more within 40 s. A request still running is usually done by then.
  */
 export const LOOKUP_WAITS_MS = [0, 3000, 5000, 7000, 10_000, 15_000];
+/** The wait between the later looks, while the request may still be running (lookupWaits). */
+export const LOOKUP_EVERY_MS = 20_000;
 /**
  * How long after its tap a paid request can still be running at the most: the credit hold of a request that calls the
- * model, which outlasts every such request (src/config.ts AI.modelCreditHoldMs, 5 minutes). Past it one look is
- * enough, and a record that finds nothing is dropped (pendingPaid).
+ * model, which outlasts every such request (src/config.ts AI.modelCreditHoldMs, 5 minutes). Until then the page keeps
+ * looking and offers no paid button (lookupWaits); past it one look is enough, and a record that finds nothing is
+ * dropped (pendingPaid).
  */
 export const PAID_REQUEST_MAX_MS = 300_000;
+
+/**
+ * When a paid request tapped at `at` (this browser's clock) cannot be running any more: at + PAID_REQUEST_MAX_MS, rounded
+ * up to the minute, so that the time the page names (stillRunningUntil, which shows no seconds) is the time of its last look.
+ */
+export function paidRequestEnd(at) {
+  return Math.ceil((at + PAID_REQUEST_MAX_MS) / 60_000) * 60_000;
+}
+
+/**
+ * The waits of a lookup for a paid request tapped at `at` (this browser's clock), starting `now`: LOOKUP_WAITS_MS, then
+ * one look every LOOKUP_EVERY_MS, and a last look once the request cannot be running any more (paidRequestEnd). So
+ * the page never offers its paid button again while that request may still make and charge an image. A request past
+ * that time gets one look.
+ */
+export function lookupWaits(at, now) {
+  const end = paidRequestEnd(at);
+  if (!(now < end)) return [0];
+  const waits = [];
+  let time = now;
+  for (const wait of LOOKUP_WAITS_MS) {
+    if (time + wait >= end) break;
+    waits.push(wait);
+    time += wait;
+  }
+  while (time + LOOKUP_EVERY_MS < end) {
+    waits.push(LOOKUP_EVERY_MS);
+    time += LOOKUP_EVERY_MS;
+  }
+  waits.push(end - time);
+  return waits;
+}
+
+/**
+ * The time until which a paid request tapped at `at` can still be running and the page keeps looking for its image
+ * (paidRequestEnd), in the visitor's own time; '' once it has passed.
+ */
+export function stillRunningUntil(at, now = Date.now()) {
+  const end = paidRequestEnd(at);
+  return now < end ? localTime(new Date(end).toISOString()) : '';
+}
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -404,7 +448,9 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
  * The image a paid request made, found by the reference it was sent with (newRequestRef): { image, assets }, or null.
  * A match is an image of `kind` in GET /api/ai/assets whose request_ref is `ref`, and paid (charged to the plan's
  * images or a top-up, with credits used: the listing holds an image only once its charge has been taken). The account
- * is looked at after each of `waits`, as the server may still be making it.
+ * is looked at after each of `waits`, as the server may still be making it. Two or more matches are no match: the
+ * server does not refuse a reference it has stored, so the same body delivered twice (a resend by the network) makes
+ * and charges two images, and the page could not say "charged once" of either.
  */
 export async function findMadeImage(kind, ref, { waits = LOOKUP_WAITS_MS } = {}) {
   for (const wait of waits) {
@@ -412,7 +458,7 @@ export async function findMadeImage(kind, ref, { waits = LOOKUP_WAITS_MS } = {})
     const answer = await request(`${API.assets}?limit=${LOOKUP_LIMIT}`).catch(() => ({ ok: false }));
     if (!answer.ok || !Array.isArray(answer.body?.assets)) continue;
     const assets = answer.body.assets;
-    const image = assets.find(
+    const made = assets.filter(
       (asset) =>
         asset?.kind === kind &&
         typeof ref === 'string' &&
@@ -421,7 +467,7 @@ export async function findMadeImage(kind, ref, { waits = LOOKUP_WAITS_MS } = {})
         Number(asset.credits_used) > 0 &&
         typeof asset.url === 'string',
     );
-    if (image) return { image, assets };
+    if (made.length === 1) return { image: made[0], assets };
   }
   return null;
 }
@@ -430,24 +476,63 @@ export async function findMadeImage(kind, ref, { waits = LOOKUP_WAITS_MS } = {})
 const PENDING_KEY = 'ltcPaidRequest';
 
 /**
+ * Per window (one in a browser): the record this document keeps (`live`, from set() or a get() that found one, until
+ * clear()), and the references it has cleared. A same-document navigation (a link to #report or the skip link to
+ * #content, and Back or Forward between such entries) changes the history entry without loading the page, and the new
+ * entry's state is its own: on popstate and hashchange the live record is written into the entry that is now current,
+ * so a reload there still finds it, and a record this document has already cleared leaves the entry it is found in.
+ */
+const pendingWindows = new WeakMap();
+
+function pendingHere() {
+  let mine = pendingWindows.get(window);
+  if (mine) return mine;
+  mine = { live: null, cleared: new Set() };
+  pendingWindows.set(window, mine);
+  const follow = () => {
+    try {
+      const state = history.state && typeof history.state === 'object' ? history.state : {};
+      const there = state[PENDING_KEY];
+      if (mine.live) {
+        if (there?.ref !== mine.live.ref) history.replaceState({ ...state, [PENDING_KEY]: mine.live }, '');
+      } else if (there && mine.cleared.has(there.ref)) {
+        const rest = { ...state };
+        delete rest[PENDING_KEY];
+        history.replaceState(Object.keys(rest).length > 0 ? rest : null, '');
+      }
+    } catch {
+      // No history state here: nothing to carry.
+    }
+  };
+  window.addEventListener('popstate', follow);
+  window.addEventListener('hashchange', follow);
+  return mine;
+}
+
+/**
  * This page's record of the paid request it has sent and has no clear answer to: { tool, ref, at, title? } (ref:
  * newRequestRef; at: the time of the tap by this browser's clock, only compared with that clock). It is kept in the
- * state of the page's history entry (history.replaceState, no URL change): a reload, and Back or Forward to the page,
- * bring it back while the tab is open; no cookie and no web storage. Set just before the POST; cleared on an answer that
- * says what happened, when the image is found, or once the request cannot be running any more. A page that opens with a
- * record looks for that request's image before it offers its paid button again.
+ * state of the page's history entry (history.replaceState, no URL change), and carried into a new entry of the same
+ * page (pendingHere): a reload, and Back or Forward to the page, bring it back while the tab is open; no cookie and no
+ * web storage. Set just before the POST; cleared on an answer that says what happened, when the image is found, or once
+ * the request cannot be running any more. A page that opens with a record looks for that request's image before it
+ * offers its paid button again.
  */
 export const pendingPaid = {
   get(tool) {
     try {
       const record = history.state?.[PENDING_KEY];
-      return record?.tool === tool && typeof record.ref === 'string' && Number.isFinite(record.at) ? record : null;
+      if (record?.tool !== tool || typeof record.ref !== 'string' || !Number.isFinite(record.at)) return null;
+      // The page that found it keeps it from now on, as if it had set it.
+      pendingHere().live = record;
+      return record;
     } catch {
       return null;
     }
   },
   set(record) {
     try {
+      pendingHere().live = record;
       const state = history.state && typeof history.state === 'object' ? history.state : {};
       history.replaceState({ ...state, [PENDING_KEY]: record }, '');
     } catch {
@@ -456,8 +541,12 @@ export const pendingPaid = {
   },
   clear() {
     try {
+      const mine = pendingHere();
+      if (mine.live) mine.cleared.add(mine.live.ref);
+      mine.live = null;
       const state = history.state;
       if (!state || typeof state !== 'object' || !(PENDING_KEY in state)) return;
+      if (typeof state[PENDING_KEY]?.ref === 'string') mine.cleared.add(state[PENDING_KEY].ref);
       const rest = { ...state };
       delete rest[PENDING_KEY];
       history.replaceState(Object.keys(rest).length > 0 ? rest : null, '');

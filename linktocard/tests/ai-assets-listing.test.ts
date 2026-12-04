@@ -143,14 +143,21 @@ describe('GET /api/ai/assets: the credit of each listed image', () => {
 
   it('request_ref must be 32 lowercase hex characters; the /v1 API does not take it', async () => {
     const account = await tool2Account('starter');
-    for (const bad of ['A'.repeat(32), 'a'.repeat(31), 42, null]) {
+    // Both edges of the length, and the empty string (not "no reference"): S1, S12.
+    for (const bad of ['A'.repeat(32), 'a'.repeat(31), 'a'.repeat(33), '', 42, null]) {
       const response = await postAccount({ cookie: account.cookie }, 'covers', { title: 'Bad reference', style: 'geometric', request_ref: bad }, account.bindings);
-      expect(response.status, String(bad)).toBe(400);
+      expect(response.status, JSON.stringify(bad)).toBe(400);
       expect(((await response.json()) as { error: { code: string; details?: { field?: string } } }).error).toMatchObject({ code: 'invalid_request', details: { field: 'request_ref' } });
     }
-    const viaApi = await postAccount({ key: account.key }, 'qr', { url: 'https://example.com/menu', style: 'geometric', request_ref: 'a'.repeat(32) }, account.bindings);
-    expect(viaApi.status).toBe(400);
-    expect(((await viaApi.json()) as { error: { details?: { unknown_fields?: string[] } } }).error.details?.unknown_fields).toEqual(['request_ref']);
+    // Neither /v1 route takes it (S3: the covers route too).
+    for (const [route, body] of [
+      ['qr', { url: 'https://example.com/menu', style: 'geometric' }],
+      ['covers', { title: 'From the API', style: 'geometric' }],
+    ] as const) {
+      const viaApi = await postAccount({ key: account.key }, route, { ...body, request_ref: 'a'.repeat(32) }, account.bindings);
+      expect(viaApi.status, route).toBe(400);
+      expect(((await viaApi.json()) as { error: { details?: { unknown_fields?: string[] } } }).error.details?.unknown_fields, route).toEqual(['request_ref']);
+    }
     // Nothing was made or charged.
     expect((await usageOf(account.user.id)).used).toBe(0);
   });

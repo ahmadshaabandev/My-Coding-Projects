@@ -12,7 +12,9 @@
  * tests/node/ai-paid-flow.test.ts) the elements also take listeners of their own, click() (nothing while disabled;
  * a submit button then sends its form's submit event), form controls (elements, value, checked, disabled, type,
  * name), writable dataset and textContent, and the few changes the scripts make (append, replaceChildren, remove,
- * createElement). An img keeps src, onload and onerror as plain properties: the test fires them.
+ * createElement). An img keeps src, onload and onerror as plain properties: the test fires them. The page's history
+ * models same-document navigation too: a link to a fragment adds an entry whose state is null (goToFragment), Back and
+ * Forward move between this document's entries (go), and the window gets popstate and hashchange, as in a browser.
  */
 import { type ChildNode, type Document, Element, Text, isTag } from 'domhandler';
 import { appendChild, removeElement, textContent } from 'domutils';
@@ -289,6 +291,12 @@ export class FakeElement {
   focus(): void {
     this.page.activeElement = this;
   }
+  /** In the page's document (false for an element made by a script and not put in, or one taken out). */
+  get isConnected(): boolean {
+    let node: { parent: unknown; type?: string } = this.node;
+    while (node.parent) node = node.parent as { parent: unknown; type?: string };
+    return node.type === 'root';
+  }
   addEventListener(type: string, listener: Listener): void {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
@@ -368,11 +376,16 @@ export type FetchAnswer = { status: number; body?: unknown; badJson?: boolean; h
 /** An answer decided per call, or one that comes later (a promise the test settles): a request still running. */
 export type FetchResponder = (call: FetchCall) => FetchAnswer | Promise<FetchAnswer>;
 
-/** The state of a history entry, as history.replaceState keeps it: a copy (the browser's structured clone), not the object. */
+/**
+ * The page's history: its entries in this tab, as far as this document owns them (one, plus one per same-document
+ * fragment navigation: FakePage.goToFragment), and the state of the current one, as history.replaceState keeps it: a
+ * copy (the browser's structured clone), not the object.
+ */
 export interface FakeHistory {
-  state: unknown;
+  readonly state: unknown;
   replaceState(state: unknown, title: string, url?: string): void;
   replaced: number;
+  readonly length: number;
 }
 
 /** A tab's sessionStorage: strings by key. */
@@ -384,7 +397,7 @@ export interface FakeStorage {
 }
 
 export class FakePage {
-  readonly location: { href: string; pathname: string; search: string; assign: (url: string) => void; assigned: string[] };
+  readonly location: { href: string; pathname: string; search: string; hash: string; assign: (url: string) => void; assigned: string[] };
   /**
    * This page's history entry and its tab's sessionStorage. A test that reloads the page, or goes Back to it, makes a new
    * FakePage with the same entry state and storage (`from`): the browser keeps both, and nothing else, across the two.
@@ -400,14 +413,25 @@ export class FakePage {
   activeElement: FakeElement | null = null;
   private readonly root: Document;
   private readonly wrapped = new WeakMap<Element, FakeElement>();
+  /** This document's history entries and the current one (a reload, or Back to the page, opens one entry's state). */
+  private readonly entries: Array<{ url: string; state: unknown }>;
+  private index = 0;
 
   constructor(html: string, url: string, from?: { history: FakeHistory; sessionStorage: FakeStorage }) {
     this.root = parseDocument(html);
+    const entries = [{ url: new URL(url).href, state: from ? from.history.state : null }];
+    this.entries = entries;
+    const page = this;
     const history: FakeHistory = {
-      state: from ? from.history.state : null,
+      get state() {
+        return entries[page.index]!.state;
+      },
+      get length() {
+        return entries.length;
+      },
       replaced: 0,
       replaceState(state: unknown) {
-        history.state = state === undefined ? null : JSON.parse(JSON.stringify(state));
+        entries[page.index]!.state = state === undefined ? null : JSON.parse(JSON.stringify(state));
         history.replaced += 1;
       },
     };
@@ -421,7 +445,36 @@ export class FakePage {
     };
     const assigned: string[] = [];
     const parsedUrl = new URL(url);
-    this.location = { href: parsedUrl.href, pathname: parsedUrl.pathname, search: parsedUrl.search, assign: (to: string) => void assigned.push(to), assigned };
+    this.location = { href: parsedUrl.href, pathname: parsedUrl.pathname, search: parsedUrl.search, hash: parsedUrl.hash, assign: (to: string) => void assigned.push(to), assigned };
+  }
+
+  /**
+   * A tap on a same-page link (<a href="#report">, the skip link to #content): a same-document navigation to a new
+   * history entry whose state is null, as a browser makes it; the window then gets popstate and hashchange.
+   */
+  async goToFragment(hash: string): Promise<void> {
+    const url = new URL(this.location.href);
+    url.hash = hash;
+    this.entries.splice(this.index + 1);
+    this.entries.push({ url: url.href, state: null });
+    this.index += 1;
+    await this.traversed();
+  }
+
+  /** Back (-1) or Forward (+1) to an entry of this document: no page load; the window gets popstate (and hashchange). */
+  async go(delta: -1 | 1): Promise<void> {
+    const to = this.index + delta;
+    if (to < 0 || to >= this.entries.length) throw new Error('fake-dom: no such history entry');
+    this.index = to;
+    await this.traversed();
+  }
+
+  private async traversed(): Promise<void> {
+    const url = new URL(this.entries[this.index]!.url);
+    const hashChanged = url.hash !== this.location.hash;
+    Object.assign(this.location, { href: url.href, hash: url.hash });
+    await this.dispatch('window', 'popstate', { state: this.history.state });
+    if (hashChanged) await this.dispatch('window', 'hashchange', {});
   }
 
   wrap(node: Element): FakeElement {

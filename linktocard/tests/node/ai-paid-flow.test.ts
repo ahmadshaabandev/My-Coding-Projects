@@ -11,7 +11,10 @@
 //     the request_ref it was sent with, is shown, never another one; else the visitor is sent to the dashboard, with no
 //     claim that nothing was charged
 //   - a reload, or Back to the page, while a paid request runs: the page looks for that request's image before it
-//     offers the paid button again (the record in the history entry), so one more tap cannot take a second credit
+//     offers the paid button again (the record in the history entry), so one more tap cannot take a second credit;
+//     a link to #report or the skip link while it runs does not lose the record (the new entry gets it)
+//   - the lookup lasts until the request cannot be running any more (5 minutes after the tap): no paid button is
+//     offered while it may still make and charge an image, and no note says an image "is made" meanwhile
 //   - the frame: a line while the image loads, one more try after an error, a direct link when it does not load
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -34,13 +37,26 @@ interface Problem {
 interface Frame {
   show(src: string, alt: string, width: number, height: number): void;
 }
+interface Lock {
+  readonly held: boolean;
+  add(control: FakeElement): void;
+  take(control: FakeElement | null, label?: string): boolean;
+  say(label: string): void;
+  release(): void;
+}
 interface ToolsModule {
   imageFrame(image: FakeElement, line: FakeElement, options?: { announce?: (text: string) => void }): Frame;
   outcomeUnknown(answer: { ok: boolean; status: number; body: unknown }, made: (body: unknown) => boolean): boolean;
   newRequestRef(): string;
+  pageLock(controls: FakeElement[]): Lock;
+  lookupWaits(at: number, now: number): number[];
+  paidRequestEnd(at: number): number;
+  stillRunningUntil(at: number, now?: number): string;
+  localTime(iso: string): string;
   IMAGE_RETRY_MS: number;
   IMAGE_STALL_MS: number;
   LOOKUP_WAITS_MS: number[];
+  LOOKUP_EVERY_MS: number;
   PAID_REQUEST_MAX_MS: number;
 }
 interface ToolScript {
@@ -48,13 +64,19 @@ interface ToolScript {
   chargeNote(count: number, made: boolean, other?: boolean): string;
   submitLabel(count: number, signedIn: boolean, made: boolean): string;
   foundNote(count: number): string;
-  lostProblem(count: number): Problem;
+  lostProblem(count: number, earlier?: boolean): Problem;
+  lookingNote(until: string): string;
+  readyStatus(count: number): string;
   LOOKING: { label: string; note: string };
 }
 // Imported before any test puts a document in place, so neither script starts on its own (typeof document).
 const tools = (await import(join(JS, 'ai-tools.js'))) as ToolsModule;
-const coverScript = (await import(join(JS, 'ai-cover.js'))) as ToolScript & { coverMetaTags(url: string, width: number, height: number, alt: string): string };
-const qrScript = (await import(join(JS, 'ai-qr.js'))) as ToolScript;
+const coverScript = (await import(join(JS, 'ai-cover.js'))) as ToolScript & {
+  coverMetaTags(url: string, width: number, height: number, alt: string): string;
+  coverTitleProblem(freePreviews: boolean): Problem;
+  resultLabels(count: number): { buy: string; regenerate: string; direct: string };
+};
+const qrScript = (await import(join(JS, 'ai-qr.js'))) as ToolScript & { buyLabel(count: number): string };
 
 const NOW = new Date('2026-12-04T12:00:00Z');
 // Production's build (no free previews), and the same build with them (what staging runs while it has Turnstile keys).
@@ -135,15 +157,24 @@ interface OpenOptions {
   blank?: boolean;
   /** Answers set before the script starts (a reloaded page looks up at once). */
   answers?: Array<[string, FetchAnswer | ((call: FetchCall) => FetchAnswer | Promise<FetchAnswer>)]>;
+  /** What GET /api/me answers signed in (ME when not given). */
+  me?: unknown;
 }
 
-async function open(tool: Tool, { freePreviews = false, signedIn = true, credits = 1, search = '', from, storage, blank = false, answers = [] }: OpenOptions = {}): Promise<Opened> {
+async function open(tool: Tool, { freePreviews = false, signedIn = true, credits = 1, search = '', from, storage, blank = false, answers = [], me = ME }: OpenOptions = {}): Promise<Opened> {
   const html = (freePreviews ? withPreviews : paidOnly).pages.find((entry) => entry.outPath === OUT[tool])?.html;
   if (!html) throw new Error(`${OUT[tool]} is not built`);
+  // The page before is gone (a reload, or another page): its timers (a lookup that lasts minutes, a frame's stall
+  // check) go with it, as a browser drops them with the document, so they never reach this page's fetch.
+  await settle();
+  const now = Date.now();
+  vi.clearAllTimers();
+  // Clearing the timers also puts the fake clock back to where it started: the time goes on from where it was.
+  vi.setSystemTime(now);
   const page = new FakePage(html, `${PAGE_URL[tool]}${search}`, from);
   for (const [key, value] of Object.entries(storage ?? {})) page.sessionStorage.setItem(key, JSON.stringify(value));
   page.answers.set('/api/config', { status: 200, body: { ai: aiConfig(freePreviews, credits) } });
-  page.answers.set('/api/me', signedIn ? { status: 200, body: ME } : { status: 401, body: { error: { code: 'unauthorized', message: 'Sign in.' } } });
+  page.answers.set('/api/me', signedIn ? { status: 200, body: me } : { status: 401, body: { error: { code: 'unauthorized', message: 'Sign in.' } } });
   // No Date header: the lookups compare request_ref only, so they do not depend on one (wrangler dev sends none).
   page.answers.set(ASSETS, { status: 200, body: { assets: [] } });
   for (const [path, answer] of answers) page.answers.set(path, answer);
@@ -196,6 +227,15 @@ const coverPreview = (backgroundId = hexId('9')): FetchAnswer => ({
   status: 200,
   body: { preview_id: hexId('1'), image_url: `${APP}/i/ai/${hexId('1')}.png`, width: 600, height: 315, expires_at: at(86_400_000), background_id: backgroundId },
 });
+const qrPreview = (backgroundId = hexId('9')): FetchAnswer => ({
+  status: 200,
+  body: { preview_id: hexId('2'), image_url: `${APP}/i/ai/${hexId('2')}.png`, width: 600, height: 600, verified: true, attempt: 1, encoded_url: 'https://example.com/menu', expires_at: at(86_400_000), background_id: backgroundId },
+});
+const PREVIEW: Record<Tool, string> = { cover: '/api/tools/ai/cover-preview', qr: '/api/tools/ai/qr-preview' };
+const previewAnswer = (tool: Tool, backgroundId?: string): FetchAnswer => (tool === 'cover' ? coverPreview(backgroundId) : qrPreview(backgroundId));
+const resultTitleOf = (tool: Tool): string => (tool === 'cover' ? 'Your cover' : 'Your QR code');
+const scriptOf = (tool: Tool): ToolScript => (tool === 'cover' ? coverScript : qrScript);
+
 /** A preview as the cover page keeps it across the sign-in (tabMemory STATE_KEY). */
 const savedCoverPreview = () => ({
   preview: { preview_id: hexId('1'), image_url: `${APP}/i/ai/${hexId('1')}.png`, width: 600, height: 315, expires_at: new Date(Date.now() + 86_400_000).toISOString(), background_id: hexId('7'), values: { title: TITLE, style: 'editorial', layout: 'left', palette: [] } },
@@ -213,14 +253,26 @@ async function tap(control: FakeElement): Promise<void> {
 const tapSubmit = (opened: Opened): Promise<void> => tap(opened.$('ai-submit'));
 
 /**
- * Lets the lookups after a lost answer (or on a reloaded page) run: each wait of LOOKUP_WAITS_MS, then whatever they
- * started, until the lock is released (the form's button is enabled again), so no later timer (the frame's) runs.
+ * Lets the lookups after a lost answer (or on a reloaded page) run: each next timer, then whatever it started, until
+ * the lock is released (the form's button is enabled again). The lookup lasts until the request cannot be running any
+ * more (tools.lookupWaits), so this can pass 5 minutes of fake time.
  */
 async function passLookups(opened: Opened): Promise<void> {
   await settle();
   await settle();
+  for (let step = 0; step < 100 && opened.$('ai-submit').disabled; step += 1) {
+    vi.advanceTimersToNextTimer();
+    await settle();
+    await settle();
+    await settle();
+  }
+}
+
+/** Lets only the first looks run (LOOKUP_WAITS_MS, 40 s), where the lookup used to end: the request may still be running. */
+async function passFirstLooks(): Promise<void> {
+  await settle();
+  await settle();
   for (const wait of tools.LOOKUP_WAITS_MS) {
-    if (!opened.$('ai-submit').disabled) return;
     vi.advanceTimersByTime(wait);
     await settle();
     await settle();
@@ -228,11 +280,26 @@ async function passLookups(opened: Opened): Promise<void> {
   }
 }
 
+/**
+ * The number of looks of a whole lookup for a request tapped on a whole minute, as each test's first tap is (Date is
+ * faked from NOW, a whole minute, and moves only with the fake timers).
+ */
+const LOOKS = tools.lookupWaits(NOW.getTime(), NOW.getTime()).length;
+/** The number of looks of the whole lookup of the request recorded in the page's history entry. */
+const looksOf = (opened: Opened): number => {
+  const tapped = (record(opened) as { at: number }).at;
+  return tools.lookupWaits(tapped, tapped).length;
+};
+
 const visibleText = (node: FakeElement): string => (node.hidden ? '' : node.textContent);
 const record = (opened: Opened): unknown => (opened.page.history.state as Record<string, unknown> | null)?.ltcPaidRequest ?? null;
+/** The note the page shows while it looks, for the request recorded in the page's history entry. */
+const lookingNoteOf = (opened: Opened, script: ToolScript): string => script.lookingNote(tools.stillRunningUntil((record(opened) as { at: number }).at));
 
 beforeEach(() => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  // Date too, from a whole minute: the lookup's schedule (tools.lookupWaits) then depends on nothing but the test.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  vi.setSystemTime(NOW);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -241,10 +308,12 @@ afterEach(() => {
 
 describe('the words beside the paid button (finding 2)', () => {
   it('the sentences, with the count from config and singular or plural right', () => {
-    expect(coverScript.chargeNote(1, false)).toBe('1 credit is used once the full cover is made. Opening or downloading it is free.');
+    // Without free previews (beside the form's button) there is no preview, so no "full" cover (FULL-COVER-PROD).
+    expect(coverScript.chargeNote(1, false)).toBe('1 credit is used once the cover is made. Opening or downloading it is free.');
+    expect(coverScript.chargeNote(1, false, true)).toBe('1 credit is used once the full cover is made. Opening or downloading it is free.');
     expect(coverScript.chargeNote(1, true)).toBe('Your cover is made and 1 credit was used. Opening or downloading it is free. Each new cover uses 1 more credit.');
-    expect(coverScript.chargeNote(1, true, true)).toBe('Your cover is made and 1 credit was used. Opening or downloading it is free. A new background makes a new cover and uses 1 more credit.');
-    expect(coverScript.chargeNote(2, false)).toBe('2 credits are used once the full cover is made. Opening or downloading it is free.');
+    expect(coverScript.chargeNote(1, true, true)).toBe('Your cover is made and 1 credit was used. Opening or downloading it is free. A new cover gets a new background and uses 1 more credit.');
+    expect(coverScript.chargeNote(2, false)).toBe('2 credits are used once the cover is made. Opening or downloading it is free.');
     expect(coverScript.chargeNote(2, true)).toBe('Your cover is made and 2 credits were used. Opening or downloading it is free. Each new cover uses 2 more credits.');
     expect(qrScript.chargeNote(1, false)).toBe('1 credit is used once the PNG and SVG are made, for both together. Downloading them is free.');
     expect(qrScript.chargeNote(1, true)).toBe('Your QR code is made and 1 credit was used, for the PNG and SVG together. Downloading them is free. Each new QR code uses 1 more credit.');
@@ -252,6 +321,38 @@ describe('the words beside the paid button (finding 2)', () => {
     expect(qrScript.chargeNote(2, true)).toBe('Your QR code is made and 2 credits were used, for the PNG and SVG together. Downloading them is free. Each new QR code uses 2 more credits.');
     expect(coverScript.LOOKING).toEqual({ label: 'Looking for it…', note: 'Looking in your account for a cover from your last request.' });
     expect(qrScript.LOOKING).toEqual({ label: 'Looking for it…', note: 'Looking in your account for a QR code from your last request.' });
+    expect(coverScript.lookingNote('4 Dec, 12:05')).toBe('Looking in your account for a cover from your last request. It can still be made until 4 Dec, 12:05 (your time), and this page keeps looking until then.');
+    expect(qrScript.lookingNote('4 Dec, 12:05')).toBe('Looking in your account for a QR code from your last request. It can still be made until 4 Dec, 12:05 (your time), and this page keeps looking until then.');
+    // A request that cannot be running any more: no time.
+    expect(coverScript.lookingNote('')).toBe(coverScript.LOOKING.note);
+    expect(qrScript.lookingNote('')).toBe(qrScript.LOOKING.note);
+    expect(coverScript.foundNote(1)).toBe('We looked in your account for the cover of your last request: it was made and charged once (1 credit).');
+    expect(qrScript.foundNote(1)).toBe('We looked in your account for the QR code of your last request: it was made and charged once (1 credit, for the PNG and SVG together).');
+    expect(coverScript.foundNote(2)).toBe('We looked in your account for the cover of your last request: it was made and charged once (2 credits).');
+    expect(coverScript.lostProblem(1)).toEqual({
+      title: 'We could not tell whether your cover was made.',
+      message: 'If it was, 1 credit was used and it is listed under Recent AI images in your dashboard. Look there before you try again.',
+      action: { text: 'Open Recent AI images', href: '/dashboard#ai' },
+    });
+    expect(coverScript.lostProblem(1, true).message).toBe('If it was, 1 credit was used and it is listed under Recent AI images in your dashboard. Look there before you try again. The cover shown below is from an earlier request.');
+    expect(qrScript.lostProblem(1, true)).toEqual({
+      title: 'We could not tell whether your QR code was made.',
+      message: 'If it was, 1 credit was used and it is listed under Recent AI images in your dashboard. Look there before you try again. The QR code shown below is from an earlier request.',
+      action: { text: 'Open Recent AI images', href: '/dashboard#ai' },
+    });
+    // The plural (R14).
+    expect(coverScript.lostProblem(2).message.startsWith('If it was, 2 credits were used and')).toBe(true);
+    expect(qrScript.lostProblem(2).message.startsWith('If it was, 2 credits were used and')).toBe(true);
+    expect(coverScript.readyStatus(1)).toBe('The cover is ready. 1 credit was used.');
+    expect(coverScript.readyStatus(2)).toBe('The cover is ready. 2 credits were used.');
+    expect(qrScript.readyStatus(1)).toBe('The QR code is ready. 1 credit was used, for the PNG and SVG together.');
+    expect(coverScript.resultLabels(1)).toEqual({ buy: 'Get the cover (1 credit)', regenerate: 'New cover (1 credit)', direct: 'Make it now (1 credit)' });
+    expect(qrScript.buyLabel(1)).toBe('Get the code (1 credit)');
+    // The plural of the QR labels (R13).
+    expect(qrScript.submitLabel(2, true, false)).toBe('Make the code (2 credits)');
+    expect(qrScript.submitLabel(2, true, true)).toBe('Make another (2 credits)');
+    expect(qrScript.buyLabel(2)).toBe('Get the code (2 credits)');
+    expect(coverScript.coverTitleProblem(false)).toEqual({ title: 'Type the title for the cover.', message: 'The cover needs the title in the form.' });
     expect(AI.creditsPerImage).toBe(1);
   });
 
@@ -271,6 +372,27 @@ describe('the words beside the paid button (finding 2)', () => {
       qr: ['Make the code (1 credit)', 'Make another (1 credit)', 'Sign in to make the code'],
     });
     for (const label of [...labels.cover, ...labels.qr]) expect(label.length, label).toBeLessThanOrEqual(25);
+    // The paid buttons of the result card (free previews: staging, and production once it has Turnstile keys), whose
+    // content box is 236 px at 320 px too (W320-RESULT-CARD; rollout/aifix/fx/labels.cjs): before, "Get the PNG and SVG
+    // (1 credit)" (277 px) and "Sign in to get the PNG and SVG" (280 px) widened the QR result past its border and the
+    // page scrolled sideways; "Get the full cover (1 credit)" 244, "New background (1 credit)" 244 and "Sign in to get
+    // the full cover" 247 ran into the card's padding. Now: "Get the cover (1 credit)" 216, "New cover (1 credit)" 195,
+    // "Sign in to get the cover" 218, "Get the code (1 credit)" 211, "Sign in to get the code" 213; with 2 credits
+    // "Get the cover (2 credits)" 228. The rate-limited button is a .btn-sm in the alert (194 px there): "Make the full
+    // cover without a preview (1 credit)" was 343 px and the page 427 px wide; "Make it now (1 credit)" is 172.
+    const result = [coverScript.resultLabels(1).buy, coverScript.resultLabels(1).regenerate, qrScript.buyLabel(1)];
+    expect(result).toEqual(['Get the cover (1 credit)', 'New cover (1 credit)', 'Get the code (1 credit)']);
+    for (const label of result) expect(label.length, label).toBeLessThanOrEqual(24);
+    expect(coverScript.resultLabels(1).direct).toBe('Make it now (1 credit)');
+    expect(coverScript.resultLabels(1).direct.length).toBeLessThanOrEqual(22);
+    for (const build of [paidOnly, withPreviews]) {
+      const html = (tool: Tool): string => build.pages.find((entry) => entry.outPath === OUT[tool])?.html ?? '';
+      expect(html('cover')).toContain('<a class="btn btn-primary" id="ai-signin" href="/login">Sign in to get the cover</a>');
+      expect(html('cover')).toContain('<button class="btn btn-primary" id="ai-buy" type="button" aria-describedby="ai-credits" hidden>Get the cover</button>');
+      expect(html('cover')).toContain('<button class="btn btn-secondary" id="ai-regenerate" type="button" aria-describedby="ai-final-note">New cover</button>');
+      expect(html('qr')).toContain('<a class="btn btn-primary" id="ai-signin" href="/login">Sign in to get the code</a>');
+      expect(html('qr')).toContain('<button class="btn btn-primary" id="ai-buy" type="button" aria-describedby="ai-credits" hidden>Get the code</button>');
+    }
     for (const file of ['ai-cover.js', 'ai-qr.js']) {
       const source = read(`site/public/assets/js/${file}`);
       const busy = [...source.matchAll(/lock\.take\((?:control|submit), '([^']+)'\)/g)].map((match) => match[1]!);
@@ -311,7 +433,8 @@ describe('the words beside the paid button (finding 2)', () => {
     opened.page.answers.set(POST.cover, coverAnswer());
     await tapSubmit(opened);
     expect(opened.posts()).toHaveLength(1);
-    expect($('ai-status').textContent).toBe('The cover is ready.');
+    // The status line says the credit too (A11Y-LOOKUP-END).
+    expect($('ai-status').textContent).toBe('The cover is ready. 1 credit was used.');
     expect($('ai-result-title').textContent).toBe('Your cover');
     expect(submit.textContent).toBe('Make another (1 credit)');
     expect(visibleText(note)).toBe(coverScript.chargeNote(1, true));
@@ -326,7 +449,7 @@ describe('the words beside the paid button (finding 2)', () => {
   it('cover with 2 credits an image: the button and the note in the plural', async () => {
     const opened = await open('cover', { credits: 2 });
     expect(opened.$('ai-submit').textContent).toBe('Make the cover (2 credits)');
-    expect(visibleText(opened.$('ai-charge-note'))).toBe('2 credits are used once the full cover is made. Opening or downloading it is free.');
+    expect(visibleText(opened.$('ai-charge-note'))).toBe('2 credits are used once the cover is made. Opening or downloading it is free.');
     opened.page.answers.set(POST.cover, coverAnswer());
     await tapSubmit(opened);
     expect(opened.$('ai-submit').textContent).toBe('Make another (2 credits)');
@@ -344,10 +467,12 @@ describe('the words beside the paid button (finding 2)', () => {
     const submit = opened.$('ai-submit');
     expect(submit.textContent).toBe('Make the code (1 credit)');
     expect(visibleText(opened.$('ai-charge-note'))).toBe(qrScript.chargeNote(1, false));
+    // The note describes the paid button for a screen reader (R3b).
+    expect(submit.getAttribute('aria-describedby')).toBe('ai-charge-note');
     opened.page.answers.set(POST.qr, qrAnswer());
     await tapSubmit(opened);
     expect(opened.posts()).toHaveLength(1);
-    expect(opened.$('ai-status').textContent).toBe('The QR code is ready.');
+    expect(opened.$('ai-status').textContent).toBe('The QR code is ready. 1 credit was used, for the PNG and SVG together.');
     expect(submit.textContent).toBe('Make another (1 credit)');
     expect(visibleText(opened.$('ai-charge-note'))).toBe(qrScript.chargeNote(1, true));
     expect(opened.$('ai-png').getAttribute('href')).toBe(`${APP}/i/ai/${QR_ID}.png`);
@@ -366,14 +491,18 @@ describe('the words beside the paid button (finding 2)', () => {
     page.answers.set('/api/tools/ai/cover-preview', coverPreview());
     await tapSubmit(opened);
     expect($('ai-result-title').textContent).toBe('Preview');
-    expect($('ai-credits').textContent).toBe(`${coverScript.chargeNote(1, false)} You have 5 credits for AI images. On the Free plan, top-up images pay for them; the monthly images do not.`);
-    expect($('ai-buy').textContent).toBe('Get the full cover (1 credit)');
+    expect($('ai-credits').textContent).toBe('1 credit is used once the full cover is made. Opening or downloading it is free. You have 5 credits for AI images. On the Free plan, top-up images pay for them; the monthly images do not.');
+    expect($('ai-buy').textContent).toBe('Get the cover (1 credit)');
+    // Each paid button of the result is described by the note beside it (A11Y-LOOKUP-END).
+    expect($('ai-buy').getAttribute('aria-describedby')).toBe('ai-credits');
     page.answers.set(POST.cover, coverAnswer());
     await tap($('ai-buy'));
     expect(opened.posts()).toHaveLength(1);
     expect(JSON.parse(String(opened.posts()[0]?.init?.body)).background_id).toBe(hexId('9'));
+    expect($('ai-status').textContent).toBe('The cover is ready. 1 credit was used.');
     expect($('ai-regenerate').hidden).toBe(false);
-    expect($('ai-regenerate').textContent).toBe('New background (1 credit)');
+    expect($('ai-regenerate').textContent).toBe('New cover (1 credit)');
+    expect($('ai-regenerate').getAttribute('aria-describedby')).toBe('ai-final-note');
     expect(visibleText($('ai-final-note'))).toBe(coverScript.chargeNote(1, true, true));
     expect($('ai-submit').textContent).toBe('Make a free preview');
     expect($('ai-charge-note').hidden).toBe(true);
@@ -388,6 +517,8 @@ describe('the words beside the paid button (finding 2)', () => {
     });
     await tapSubmit(opened);
     expect($('ai-credits').textContent.startsWith(`${qrScript.chargeNote(1, false)} You have 5 credits for AI images.`)).toBe(true);
+    expect($('ai-buy').textContent).toBe('Get the code (1 credit)');
+    expect($('ai-buy').getAttribute('aria-describedby')).toBe('ai-credits');
     page.answers.set(POST.qr, qrAnswer());
     await tap($('ai-buy'));
     expect(visibleText($('ai-final-note'))).toBe(qrScript.chargeNote(1, true, true));
@@ -417,6 +548,9 @@ describe('one lock for every make, preview and paid control (finding 2)', () => 
     expect(opened.posts()).toHaveLength(1);
     expect($('ai-submit').disabled).toBe(true);
     expect($('ai-submit').textContent).toBe('Making the cover…');
+    // The busy control says so to a screen reader (L13), and the status line says what is made (FULL-COVER-PROD).
+    expect($('ai-submit').getAttribute('aria-busy')).toBe('true');
+    expect($('ai-status').textContent).toBe('Making the cover.');
     // Enter in the title while it runs: the browser may send the form's submit event; it does nothing.
     const calls = page.fetchCalls.length;
     await form.fire('submit');
@@ -427,6 +561,7 @@ describe('one lock for every make, preview and paid control (finding 2)', () => 
     await settle();
     expect(opened.posts()).toHaveLength(1);
     expect($('ai-submit').disabled).toBe(false);
+    expect($('ai-submit').hasAttribute('aria-busy')).toBe(false);
     expect($('ai-submit').textContent).toBe('Make another (1 credit)');
     // The next tap is a new cover, on purpose: one more request, with a reference of its own.
     page.answers.set(POST.cover, coverAnswer(hexId('f')));
@@ -451,6 +586,8 @@ describe('one lock for every make, preview and paid control (finding 2)', () => 
     await settle();
     expect(opened.posts()).toHaveLength(2);
     expect($('ai-regenerate').textContent).toBe('Making the cover…');
+    expect($('ai-regenerate').getAttribute('aria-busy')).toBe('true');
+    expect($('ai-status').textContent).toBe('Making the full cover.');
     expect(page.fetchCalls.filter((call) => call.url === '/api/tools/ai/cover-preview')).toHaveLength(1);
     for (const id of ['ai-submit', 'ai-buy', 'ai-regenerate']) expect($(id).disabled, id).toBe(true);
     answer.resolve(coverAnswer(hexId('f')));
@@ -468,6 +605,7 @@ describe('one lock for every make, preview and paid control (finding 2)', () => 
     await settle();
     expect(opened.posts()).toHaveLength(1);
     expect($('ai-submit').textContent).toBe('Making the code…');
+    expect($('ai-submit').getAttribute('aria-busy')).toBe('true');
     const calls = page.fetchCalls.length;
     await $('ai-form').fire('submit');
     await settle();
@@ -482,8 +620,8 @@ describe('one lock for every make, preview and paid control (finding 2)', () => 
     for (const file of ['ai-cover.js', 'ai-qr.js']) {
       const source = read(`site/public/assets/js/${file}`);
       expect(source, file).toContain("form.addEventListener('submit', async () => {\n    // While a request runs, Enter in a text field (or any other way of sending the form) does nothing.\n    if (lock.held) return;");
-      // The preview, the paid request and the lookup on a reloaded page.
-      expect(source.match(/finally \{\n\s+lock\.release\(\);\n\s+labelSubmit\(\);\n\s+\}/g)?.length, file).toBe(3);
+      // The preview, the paid request and the lookup on a reloaded page (the last two give focus back after a problem).
+      expect(source.match(/finally \{\n\s+lock\.release\(\);\n\s+labelSubmit\(\);\n(\s+refocus\?\.focus\(\);\n)?\s+\}/g)?.length, file).toBe(3);
       expect(source, file).not.toMatch(/setBusy\((control|submit|buy|regenerate), true/);
     }
   });
@@ -502,7 +640,12 @@ describe('a paid request whose outcome is open (finding 2: never a second charge
     expect(tools.outcomeUnknown({ ok: false, status: 0, body: null }, made)).toBe(true);
     for (const status of [502, 503, 504, 520, 524]) expect(tools.outcomeUnknown({ ok: false, status, body: null }, made), String(status)).toBe(true);
     expect(tools.outcomeUnknown({ ok: false, status: 500, body: { error: { code: 'internal_error', message: 'Unexpected error.' } } }, made)).toBe(true);
+    // A 500 without our error code (a page of the network in front, such as a Cloudflare error page): open too (F8).
+    expect(tools.outcomeUnknown({ ok: false, status: 500, body: null }, made)).toBe(true);
+    expect(tools.outcomeUnknown({ ok: false, status: 500, body: { message: 'not ours' } }, made)).toBe(true);
     expect(tools.outcomeUnknown({ ok: true, status: 200, body: null }, made)).toBe(true);
+    // A readable 2xx without the image (a proxy's, or one cut short) is open too, not a cover with no address (F9).
+    expect(tools.outcomeUnknown({ ok: true, status: 200, body: {} }, made)).toBe(true);
     expect(tools.outcomeUnknown({ ok: true, status: 200, body: { url: 'u' } }, made)).toBe(false);
     for (const code of ['ai_timeout', 'ai_unavailable', 'ai_busy', 'content_flagged', 'unclean_output', 'render_failed', 'ai_credits_required', 'quota_exceeded', 'rate_limited', 'invalid_request', 'not_found', 'not_configured']) {
       expect(tools.outcomeUnknown({ ok: false, status: 503, body: { error: { code } } }, made), code).toBe(false);
@@ -555,10 +698,13 @@ describe('a paid request whose outcome is open (finding 2: never a second charge
     page.answers.set(ASSETS, () => ({ status: 200, body: { assets: look++ < 1 ? [old] : [asset(hexId('b'), 'cover', at(1_250), { request_ref: opened.refOf() }), old] } }));
     page.answers.set(POST.cover, new TypeError('Load failed'));
     await tapSubmit(opened);
-    // While it looks: the tapped button and the note say so; the hidden status line too.
+    // While it looks: the tapped button and the note say so, with the time until which the request can still run;
+    // the hidden status line too.
     expect($('ai-submit').disabled).toBe(true);
     expect($('ai-submit').textContent).toBe(coverScript.LOOKING.label);
-    expect(visibleText($('ai-charge-note'))).toBe(coverScript.LOOKING.note);
+    const tappedAt = (record(opened) as { at: number }).at;
+    expect(tools.stillRunningUntil(tappedAt)).toBe(tools.localTime(new Date(tools.paidRequestEnd(tappedAt)).toISOString()));
+    expect(visibleText($('ai-charge-note'))).toBe(coverScript.lookingNote(tools.stillRunningUntil(tappedAt)));
     expect($('ai-status').textContent).toBe('Checking whether the cover was made.');
     await passLookups(opened);
     expect(opened.posts()).toHaveLength(1);
@@ -570,7 +716,8 @@ describe('a paid request whose outcome is open (finding 2: never a second charge
     expect($('ai-result-title').textContent).toBe('Your cover');
     expect(($('ai-image') as unknown as { src: string }).src).toBe(made);
     expect($('ai-expires').textContent).toBe(`${coverScript.foundNote(1)} 1200 × 630 PNG. It is kept until you delete it in the dashboard. On the Free plan it carries the corner mark.`);
-    expect(coverScript.foundNote(1)).toBe('Your request ended without a clear answer, so we looked in your account: this cover was made and charged once (1 credit).');
+    // The status line says it is ready and what it took (R12).
+    expect($('ai-status').textContent).toBe('The cover is ready. 1 credit was used.');
     expect($('ai-open').getAttribute('href')).toBe(made);
     expect($('ai-meta-code').textContent).toBe(coverScript.coverMetaTags(made, 1200, 630, TITLE));
     expect($('ai-submit').textContent).toBe('Make another (1 credit)');
@@ -608,33 +755,42 @@ describe('a paid request whose outcome is open (finding 2: never a second charge
     for (const line of ['`<meta property="og:image" content="${image}">`', '`<meta property="og:image:alt" content="${escapeAttribute(alt)}">`', "'<meta name=\"twitter:card\" content=\"summary_large_image\">'", '`<meta name="twitter:image" content="${image}">`']) expect(service).toContain(line);
   });
 
-  it('cover, a 502 that is not ours and nothing found: the visitor is sent to Recent AI images, with no claim that nothing was charged', async () => {
+  it('cover, a 502 that is not ours and nothing found: no paid button while the request may still run; then the visitor is sent to Recent AI images, with no claim that nothing was charged', async () => {
     const opened = await open('cover');
     const { $, page } = opened;
     page.answers.set(ASSETS, { status: 200, body: { assets: [asset(hexId('a'), 'cover', at(-3_600_000))] } });
     page.answers.set(POST.cover, { status: 502, badJson: true });
     await tapSubmit(opened);
+    // 40 s on, where the lookup used to give up and offer "Make the cover (1 credit)" again (RETAP-WHILE-PENDING): the
+    // request can still run for minutes and be charged, so the page keeps looking, every paid control locked.
+    await passFirstLooks();
+    expect(opened.lookups()).toHaveLength(tools.LOOKUP_WAITS_MS.length);
+    expect($('ai-submit').disabled).toBe(true);
+    expect($('ai-submit').textContent).toBe(coverScript.LOOKING.label);
+    expect(visibleText($('ai-charge-note'))).toBe(lookingNoteOf(opened, coverScript));
+    expect($('ai-error').hidden).toBe(true);
+    expect(record(opened)).toMatchObject({ tool: 'cover', ref: opened.refOf() });
     await passLookups(opened);
     expect(opened.posts()).toHaveLength(1);
-    expect(opened.lookups()).toHaveLength(tools.LOOKUP_WAITS_MS.length);
+    expect(opened.lookups()).toHaveLength(LOOKS);
     const error = $('ai-error');
     expect(error.hidden).toBe(false);
     const problem = coverScript.lostProblem(1);
-    expect(problem).toEqual({
-      title: 'We could not tell whether your cover was made.',
-      message: 'If it was, 1 credit was used and it is listed under Recent AI images in your dashboard, which can take a few minutes. Look there before you try again.',
-      action: { text: 'Open Recent AI images', href: '/dashboard#ai' },
-    });
     expect(error.textContent).toBe(`${problem.title} ${problem.message} ${problem.action?.text}`);
     expect(error.querySelector('a')?.getAttribute('href')).toBe('/dashboard#ai');
-    expect(error.textContent).not.toMatch(/nothing was charged|try again in|wait a minute/i);
-    expect($('ai-status').textContent).toBe(problem.title);
+    expect(error.textContent).not.toMatch(/nothing was charged|try again in|wait a minute|few minutes/i);
+    // The role=alert box says it; the status line does not say it twice (A11Y-LOOKUP-END).
+    expect(error.getAttribute('role')).toBe('alert');
+    expect($('ai-status').textContent).toBe('');
     expect($('ai-result').hidden).toBe(true);
-    // Not made as far as the page knows: the button still makes the first cover, and the note is the charge note again.
+    // Not made as far as the page knows: the button makes the first cover, and the note is the charge note again.
     expect($('ai-submit').textContent).toBe('Make the cover (1 credit)');
+    expect($('ai-submit').disabled).toBe(false);
     expect(visibleText($('ai-charge-note'))).toBe(coverScript.chargeNote(1, false));
-    // The request may still be running: its record stays, so a reload looks again.
-    expect(record(opened)).toMatchObject({ tool: 'cover', ref: opened.refOf() });
+    // Focus goes back to the button that was tapped (it was disabled while the page looked).
+    expect(page.activeElement).toBe($('ai-submit'));
+    // The request cannot be running any more: its record goes.
+    expect(record(opened)).toBeNull();
   });
 
   it('cover: another paid cover in the window is never shown as this one (a bulk cover, a signed cover URL\'s, one from the API or another tab)', async () => {
@@ -742,12 +898,14 @@ describe('a paid request whose outcome is open (finding 2: never a second charge
     page.answers.set(POST.qr, new TypeError('Load failed'));
     await tapSubmit(opened);
     expect($('ai-submit').textContent).toBe(qrScript.LOOKING.label);
-    expect(visibleText($('ai-charge-note'))).toBe(qrScript.LOOKING.note);
+    expect(visibleText($('ai-charge-note'))).toBe(lookingNoteOf(opened, qrScript));
+    // The hidden status line says what the page does (R10).
+    expect($('ai-status').textContent).toBe('Checking whether the QR code was made.');
     await passLookups(opened);
     expect(opened.posts()).toHaveLength(1);
     expect($('ai-result-title').textContent).toBe('Your QR code');
     expect($('ai-verified').textContent).toBe(`${qrScript.foundNote(1)} 2048 × 2048 PNG, kept until you delete it in the dashboard. On the Free plan it carries the corner mark.`);
-    expect(qrScript.foundNote(1)).toBe('Your request ended without a clear answer, so we looked in your account: this QR code was made and charged once (1 credit, for the PNG and SVG together).');
+    expect($('ai-status').textContent).toBe('The QR code is ready. 1 credit was used, for the PNG and SVG together.');
     expect($('ai-png').getAttribute('href')).toBe(png.url);
     expect($('ai-svg').getAttribute('href')).toBe(svg.url);
     expect($('ai-submit').textContent).toBe('Make another (1 credit)');
@@ -757,12 +915,22 @@ describe('a paid request whose outcome is open (finding 2: never a second charge
     lost.page.answers.set(ASSETS, { status: 200, body: { assets: [asset(hexId('b'), 'qr', at(2_000), { request_ref: '0'.repeat(32) }), asset(hexId('c'), 'qr', at(2_000))] } });
     lost.page.answers.set(POST.qr, { status: 503, badJson: true });
     await tapSubmit(lost);
+    const lostLooks = looksOf(lost);
+    // Nothing found in the first 40 s: the request may still be running, so the record stays and nothing paid is
+    // offered (P15, RETAP-WHILE-PENDING).
+    await passFirstLooks();
+    expect(record(lost)).toMatchObject({ tool: 'qr', ref: lost.refOf() });
+    expect(lost.$('ai-submit').disabled).toBe(true);
+    expect(lost.$('ai-submit').textContent).toBe(qrScript.LOOKING.label);
     await passLookups(lost);
-    expect(lost.lookups()).toHaveLength(tools.LOOKUP_WAITS_MS.length);
+    expect(lost.lookups()).toHaveLength(lostLooks);
     expect(qrScript.lostProblem(1).title).toBe('We could not tell whether your QR code was made.');
     expect(lost.$('ai-error').textContent).toBe(`${qrScript.lostProblem(1).title} ${qrScript.lostProblem(1).message} Open Recent AI images`);
+    expect(lost.$('ai-status').textContent).toBe('');
     expect(lost.$('ai-submit').textContent).toBe('Make the code (1 credit)');
     expect(lost.$('ai-submit').disabled).toBe(false);
+    expect(lost.page.activeElement).toBe(lost.$('ai-submit'));
+    expect(record(lost)).toBeNull();
   });
 });
 
@@ -782,7 +950,7 @@ describe('a reload, or Back to the page, while a paid request runs (RELOAD-DOUBL
     // Before anything is known: no paid button to tap; it and the note say what the page does.
     expect(submit.disabled).toBe(true);
     expect(submit.textContent).toBe(coverScript.LOOKING.label);
-    expect(visibleText(second.$('ai-charge-note'))).toBe(coverScript.LOOKING.note);
+    expect(visibleText(second.$('ai-charge-note'))).toBe(lookingNoteOf(second, coverScript));
     // The impatient tap, and Enter: nothing.
     second.$('ai-form').elements.title.value = TITLE;
     await tap(submit);
@@ -816,37 +984,70 @@ describe('a reload, or Back to the page, while a paid request runs (RELOAD-DOUBL
     expect(record(second)).toBeNull();
   });
 
-  it('not found while the request may still run: the visitor is sent to the dashboard, the record stays, and the next reload looks again and finds it', async () => {
-    const first = await open('cover');
-    first.page.answers.set(POST.cover, () => later<FetchAnswer>().promise);
-    await tapSubmit(first);
-    const ref = first.refOf();
-    const second = await reopen(first);
-    await passLookups(second);
-    expect(second.lookups()).toHaveLength(tools.LOOKUP_WAITS_MS.length);
-    expect(second.$('ai-error').textContent.startsWith(coverScript.lostProblem(1).title)).toBe(true);
-    expect(second.$('ai-submit').disabled).toBe(false);
-    expect(second.$('ai-submit').textContent).toBe('Make the cover (1 credit)');
-    expect(record(second)).toMatchObject({ ref });
-    const third = await reopen(second, { answers: [[ASSETS, { status: 200, body: { assets: [asset(hexId('b'), 'cover', at(70_000), { request_ref: ref })] } }]] });
-    await passLookups(third);
-    expect(third.$('ai-result-title').textContent).toBe('Your cover');
-    expect(record(third)).toBeNull();
-    expect([first, second, third].flatMap((opened) => opened.posts())).toHaveLength(1);
+  it('not found while the request may still run: the page keeps looking with no paid button, the record stays, and the next reload looks again and finds it', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const script = tool === 'cover' ? coverScript : qrScript;
+      const first = await open(tool);
+      first.page.answers.set(POST[tool], () => later<FetchAnswer>().promise);
+      await tapSubmit(first);
+      const ref = first.refOf();
+      const second = await reopen(first);
+      await passFirstLooks();
+      expect(second.lookups(), tool).toHaveLength(tools.LOOKUP_WAITS_MS.length);
+      expect(second.$('ai-submit').disabled, tool).toBe(true);
+      expect(second.$('ai-submit').textContent, tool).toBe(script.LOOKING.label);
+      expect(second.$('ai-error').hidden, tool).toBe(true);
+      expect(record(second), tool).toMatchObject({ ref });
+      // Reloaded again while it still looks: the same lookup, and this time the image is listed (charged to the plan's
+      // monthly images, as a Starter or Pro account's are: F1-PLAN-ROW-NEVER-TESTED).
+      const png = asset(hexId('b'), tool, at(70_000), { request_ref: ref, charged_to: 'plan', credits_used: 1 });
+      const third = await reopen(second, { answers: [[ASSETS, { status: 200, body: { assets: [png] } }]] });
+      await passLookups(third);
+      expect(third.$('ai-result-title').textContent, tool).toBe(tool === 'cover' ? 'Your cover' : 'Your QR code');
+      expect((tool === 'cover' ? third.$('ai-expires') : third.$('ai-verified')).textContent.startsWith(script.foundNote(1)), tool).toBe(true);
+      expect(record(third), tool).toBeNull();
+      expect([first, second, third].flatMap((opened) => opened.posts()), tool).toHaveLength(1);
+    }
   });
 
-  it('a request that cannot be running any more and is not listed: one look, the dashboard problem, and the record goes', async () => {
-    const first = await open('cover');
-    first.page.answers.set(POST.cover, () => later<FetchAnswer>().promise);
-    await tapSubmit(first);
-    const state = first.page.history.state as { ltcPaidRequest: { at: number } };
-    first.page.history.replaceState({ ltcPaidRequest: { ...state.ltcPaidRequest, at: Date.now() - tools.PAID_REQUEST_MAX_MS - 1_000 } }, '');
-    const second = await reopen(first);
-    await passLookups(second);
-    expect(second.lookups()).toHaveLength(1);
-    expect(second.$('ai-error').textContent.startsWith(coverScript.lostProblem(1).title)).toBe(true);
-    expect(record(second)).toBeNull();
-    expect(second.$('ai-submit').textContent).toBe('Make the cover (1 credit)');
+  it('a reloaded page that finds nothing by the time the request cannot be running: the dashboard problem, then the paid button (P23)', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const script = tool === 'cover' ? coverScript : qrScript;
+      const first = await open(tool);
+      first.page.answers.set(POST[tool], () => later<FetchAnswer>().promise);
+      await tapSubmit(first);
+      const second = await reopen(first);
+      const looks = looksOf(second);
+      await passLookups(second);
+      expect(second.lookups(), tool).toHaveLength(looks);
+      const problem = script.lostProblem(1);
+      expect(second.$('ai-error').textContent, tool).toBe(`${problem.title} ${problem.message} ${problem.action?.text}`);
+      expect(second.$('ai-status').textContent, tool).toBe('');
+      expect(second.page.activeElement, tool).toBe(second.$('ai-submit'));
+      expect(second.$('ai-submit').disabled, tool).toBe(false);
+      expect(second.$('ai-submit').textContent, tool).toBe(tool === 'cover' ? 'Make the cover (1 credit)' : 'Make the code (1 credit)');
+      expect(visibleText(second.$('ai-charge-note')), tool).toBe(script.chargeNote(1, false));
+      expect(record(second), tool).toBeNull();
+    }
+  });
+
+  it('a request that cannot be running any more and is not listed: one look, the dashboard problem, and the record goes (cover, and QR: P13, P17)', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const script = tool === 'cover' ? coverScript : qrScript;
+      const first = await open(tool);
+      first.page.answers.set(POST[tool], () => later<FetchAnswer>().promise);
+      await tapSubmit(first);
+      const state = first.page.history.state as { ltcPaidRequest: { at: number } };
+      first.page.history.replaceState({ ltcPaidRequest: { ...state.ltcPaidRequest, at: Date.now() - tools.PAID_REQUEST_MAX_MS - 1_000 } }, '');
+      const second = await reopen(first);
+      // No time in the note: the request cannot be running any more.
+      expect(visibleText(second.$('ai-charge-note')), tool).toBe(script.LOOKING.note);
+      await passLookups(second);
+      expect(second.lookups(), tool).toHaveLength(1);
+      expect(second.$('ai-error').textContent.startsWith(script.lostProblem(1).title), tool).toBe(true);
+      expect(record(second), tool).toBeNull();
+      expect(second.$('ai-submit').textContent, tool).toBe(tool === 'cover' ? 'Make the cover (1 credit)' : 'Make the code (1 credit)');
+    }
   });
 
   it('signed out when the page opens again: no lookup, and the record stays for a signed-in visit', async () => {
@@ -900,7 +1101,40 @@ describe('a reload, or Back to the page, while a paid request runs (RELOAD-DOUBL
     expect(record(refused)).toBeNull();
     const again = await reopen(refused, { freePreviews: true });
     expect(again.$('ai-result-title').textContent).toBe('Preview');
-    expect(again.$('ai-buy').textContent).toBe('Get the full cover (1 credit)');
+    expect(again.$('ai-buy').textContent).toBe('Get the cover (1 credit)');
+    expect(again.lookups()).toHaveLength(0);
+  });
+
+  it('QR: a resumed preview (?resume=1) being bought is not offered again after a reload; a definite refusal puts it back (P19, P20)', async () => {
+    const savedQrPreview = () => ({
+      preview: { preview_id: hexId('2'), image_url: `${APP}/i/ai/${hexId('2')}.png`, width: 600, height: 600, verified: true, attempt: 1, encoded_url: 'https://example.com/menu', expires_at: new Date(Date.now() + 86_400_000).toISOString(), background_id: hexId('7'), values: { url: 'https://example.com/menu', style: 'editorial', palette: [] } },
+    });
+    const first = await open('qr', { freePreviews: true, search: '?resume=1', storage: { [STATE_KEY.qr]: savedQrPreview() } });
+    expect(first.$('ai-result-title').textContent).toBe('Preview');
+    first.page.answers.set(POST.qr, () => later<FetchAnswer>().promise);
+    await tap(first.$('ai-buy'));
+    expect(JSON.parse(String(first.posts()[0]?.init?.body)).background_id).toBe(hexId('7'));
+    // The preview is gone from the tab's memory while it is being bought.
+    expect(first.page.sessionStorage.getItem(STATE_KEY.qr)).toBeNull();
+    // Reloaded while it runs, and nothing found by the time it cannot be running: the preview is not offered again.
+    const second = await reopen(first, { freePreviews: true });
+    expect(second.$('ai-buy').hidden).toBe(true);
+    await passLookups(second);
+    expect(second.$('ai-error').textContent.startsWith(qrScript.lostProblem(1).title)).toBe(true);
+    expect(second.$('ai-result').hidden).toBe(true);
+    expect(second.page.sessionStorage.getItem(STATE_KEY.qr)).toBeNull();
+
+    // Refused (nothing made): the preview is kept for the next try, and nothing is left to look up.
+    const refused = await open('qr', { freePreviews: true, search: '?resume=1', storage: { [STATE_KEY.qr]: savedQrPreview() } });
+    refused.page.answers.set(POST.qr, { status: 402, body: { error: { code: 'ai_credits_required', message: 'm' } } });
+    await tap(refused.$('ai-buy'));
+    const kept = JSON.parse(String(refused.page.sessionStorage.getItem(STATE_KEY.qr))) as { preview?: { background_id?: string; values?: { url?: string } } };
+    expect(kept.preview?.background_id).toBe(hexId('7'));
+    expect(kept.preview?.values?.url).toBe('https://example.com/menu');
+    expect(record(refused)).toBeNull();
+    const again = await reopen(refused, { freePreviews: true });
+    expect(again.$('ai-result-title').textContent).toBe('Preview');
+    expect(again.$('ai-buy').textContent).toBe('Get the code (1 credit)');
     expect(again.lookups()).toHaveLength(0);
   });
 });
@@ -961,6 +1195,11 @@ describe('the image frame is never blank (finding 3)', () => {
     expect(line.querySelector('a')?.getAttribute('href')).toBe(SRC);
     expect(image.hidden).toBe(true);
     expect(said).toEqual(['The image did not load.']);
+    // A failure is final: the stall timer of that image is gone, so 20 s later the line does not turn into "slow to
+    // load" and nothing more is said (I1).
+    vi.advanceTimersByTime(tools.IMAGE_STALL_MS);
+    expect(line.textContent).toBe('The image did not load. Open the image');
+    expect(said).toEqual(['The image did not load.']);
     // The route reads the file name from the path only, so the query changes nothing on the server.
     const route = read('src/routes/images.ts');
     expect(route).toContain("const served = await findServedAsset(c.env, c.req.param('file'), Date.now(), !head && !conditional);");
@@ -992,6 +1231,22 @@ describe('the image frame is never blank (finding 3)', () => {
     expect(line.hidden).toBe(true);
   });
 
+  it('a second image into a frame that shows one: the shown one is hidden at once, the line says it loads, and a stall still links the new file (I10)', () => {
+    const said: string[] = [];
+    const { image, line, frame } = frameOf('cover', paidOnly, (text) => said.push(text));
+    frame.show(`${APP}/i/ai/${hexId('1')}.png`, 'Your cover', 1200, 630);
+    image.onload?.();
+    expect(image.hidden).toBe(false);
+    // "Make another", or the full cover after a preview: the frame shows a loaded image when the next one comes.
+    frame.show(SRC, 'Your cover', 1200, 630);
+    expect(image.hidden).toBe(true);
+    expect(visibleText(line)).toBe('Loading the image…');
+    vi.advanceTimersByTime(tools.IMAGE_STALL_MS);
+    expect(line.textContent).toBe('The image is slow to load. Open the image');
+    expect(line.querySelector('a')?.getAttribute('href')).toBe(SRC);
+    expect(said).toEqual(['The image is slow to load.']);
+  });
+
   it('a new image replaces the one before: the old one\'s events and timers change nothing', () => {
     const { image, line, frame } = frameOf('cover');
     frame.show(`${APP}/i/ai/${hexId('1')}.png`, 'Preview', 600, 315);
@@ -1013,7 +1268,7 @@ describe('the image frame is never blank (finding 3)', () => {
     const image = opened.$('ai-image') as FakeElement & { onload?: () => void; onerror?: () => void };
     expect(image.hidden).toBe(true);
     expect(visibleText(opened.$('ai-image-status'))).toBe('Loading the image…');
-    expect(opened.$('ai-status').textContent).toBe('The cover is ready.');
+    expect(opened.$('ai-status').textContent).toBe('The cover is ready. 1 credit was used.');
     image.onerror?.();
     vi.advanceTimersByTime(tools.IMAGE_RETRY_MS);
     image.onerror?.();
@@ -1031,5 +1286,474 @@ describe('the image frame is never blank (finding 3)', () => {
     await tapSubmit(previews);
     expect(previews.$('ai-result-title').textContent).toBe('Preview');
     expect(visibleText(previews.$('ai-image-status'))).toBe('Loading the image…');
+
+    // The QR page passes the frame's words to its role=status line too (I5).
+    const qr = await open('qr');
+    qr.page.answers.set(POST.qr, qrAnswer());
+    await tapSubmit(qr);
+    const png = qr.$('ai-image') as FakeElement & { onerror?: () => void };
+    expect(qr.$('ai-status').textContent).toBe('The QR code is ready. 1 credit was used, for the PNG and SVG together.');
+    png.onerror?.();
+    vi.advanceTimersByTime(tools.IMAGE_RETRY_MS);
+    png.onerror?.();
+    expect(qr.$('ai-status').getAttribute('role')).toBe('status');
+    expect(qr.$('ai-status').textContent).toBe('The image did not load.');
+  });
+});
+
+describe('the lookup itself (F3, F7, F15, F1-PLAN-ROW-NEVER-TESTED)', () => {
+  it('its timing: at 0, 3, 8, 15, 25 and 40 s, then every 20 s until the request cannot be running (5 minutes after the tap), then one last look', () => {
+    expect(tools.LOOKUP_WAITS_MS).toEqual([0, 3000, 5000, 7000, 10_000, 15_000]);
+    expect(tools.LOOKUP_EVERY_MS).toBe(20_000);
+    const waits = tools.lookupWaits(0, 0);
+    expect(waits.slice(0, 6)).toEqual(tools.LOOKUP_WAITS_MS);
+    expect(waits.slice(6).every((wait) => wait === 20_000)).toBe(true);
+    expect(waits.reduce((sum, wait) => sum + wait, 0)).toBe(tools.PAID_REQUEST_MAX_MS);
+    expect(waits).toHaveLength(19);
+    expect(LOOKS).toBe(19);
+    // A tap between two minutes: the lookup ends on the next whole minute after the 5 minutes, the time the page names.
+    expect(tools.paidRequestEnd(1_000)).toBe(360_000);
+    expect(tools.lookupWaits(1_000, 1_000).reduce((sum, wait) => sum + wait, 0)).toBe(359_000);
+    expect(tools.stillRunningUntil(1_000, 1_000)).toBe(tools.localTime(new Date(360_000).toISOString()));
+    expect(tools.paidRequestEnd(0)).toBe(tools.PAID_REQUEST_MAX_MS);
+    // A page opened again 100 s after the tap: the rest of it, to the same end.
+    const rest = tools.lookupWaits(0, 100_000);
+    expect(rest.slice(0, 6)).toEqual(tools.LOOKUP_WAITS_MS);
+    expect(rest.reduce((sum, wait) => sum + wait, 0)).toBe(tools.PAID_REQUEST_MAX_MS - 100_000);
+    // 290 s after: the first waits that fit, then the end.
+    expect(tools.lookupWaits(0, 290_000)).toEqual([0, 3000, 5000, 2000]);
+    // Past it: one look, and no time to give.
+    expect(tools.lookupWaits(0, tools.PAID_REQUEST_MAX_MS)).toEqual([0]);
+    expect(tools.stillRunningUntil(0, tools.PAID_REQUEST_MAX_MS)).toBe('');
+    expect(tools.stillRunningUntil(0, 0)).toBe(tools.localTime(new Date(tools.PAID_REQUEST_MAX_MS).toISOString()));
+  });
+
+  it('a cover listed only on the sixth look (40 s), or only on the very last one (5 minutes), is found', async () => {
+    for (const last of [false, true]) {
+      const opened = await open('cover');
+      let look = 0;
+      let lookNo = 6;
+      opened.page.answers.set(ASSETS, () => ({ status: 200, body: { assets: ++look < lookNo ? [] : [asset(hexId('b'), 'cover', at(1_000), { request_ref: opened.refOf() })] } }));
+      opened.page.answers.set(POST.cover, { status: 504, badJson: true });
+      await tapSubmit(opened);
+      if (last) lookNo = looksOf(opened);
+      await passLookups(opened);
+      expect(opened.lookups(), String(lookNo)).toHaveLength(lookNo);
+      expect(opened.$('ai-result-title').textContent, String(lookNo)).toBe('Your cover');
+      expect(opened.$('ai-error').hidden, String(lookNo)).toBe(true);
+      expect(opened.posts(), String(lookNo)).toHaveLength(1);
+    }
+  });
+
+  it('a look that fails (the network still down, or a 503 page in front) is not the end: a later look finds it (F15)', async () => {
+    for (const failure of [new TypeError('Load failed'), { status: 503, badJson: true } as FetchAnswer]) {
+      const opened = await open('cover');
+      let look = 0;
+      opened.page.answers.set(ASSETS, () => (look++ < 1 ? failure : { status: 200, body: { assets: [asset(hexId('b'), 'cover', at(1_000), { request_ref: opened.refOf() })] } }));
+      opened.page.answers.set(POST.cover, new TypeError('Load failed'));
+      await tapSubmit(opened);
+      await passLookups(opened);
+      expect(opened.lookups()).toHaveLength(2);
+      expect(opened.$('ai-result-title').textContent).toBe('Your cover');
+    }
+  });
+
+  it('an image charged to the plan\'s monthly images (a Starter or Pro account) is found like one charged to a top-up (F1-PLAN-ROW-NEVER-TESTED)', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const opened = await open(tool);
+      opened.page.answers.set(ASSETS, () => ({ status: 200, body: { assets: [asset(hexId('b'), tool, at(1_000), { request_ref: opened.refOf(), charged_to: 'plan', credits_used: 1 })] } }));
+      opened.page.answers.set(POST[tool], new TypeError('Load failed'));
+      await tapSubmit(opened);
+      await passLookups(opened);
+      expect(opened.$('ai-result-title').textContent, tool).toBe(resultTitleOf(tool));
+      expect(opened.lookups(), tool).toHaveLength(1);
+    }
+  });
+
+  it('two paid images with this request\'s reference (the same body delivered twice by the network) are no match: never "charged once" (F3)', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const opened = await open(tool);
+      opened.page.answers.set(ASSETS, () => ({ status: 200, body: { assets: [asset(hexId('b'), tool, at(2_000), { request_ref: opened.refOf() }), asset(hexId('c'), tool, at(1_000), { request_ref: opened.refOf() })] } }));
+      opened.page.answers.set(POST[tool], { status: 502, badJson: true });
+      await tapSubmit(opened);
+      await passLookups(opened);
+      expect(opened.$('ai-result').hidden, tool).toBe(true);
+      expect(opened.$('ai-error').textContent.startsWith(scriptOf(tool).lostProblem(1).title), tool).toBe(true);
+      expect(opened.$('ai-error').textContent, tool).not.toContain('charged once');
+    }
+  });
+});
+
+describe('a link to another part of the page while a paid request runs (F1, F2)', () => {
+  it('QR: "Report a QR code" (#report) while "Make another" runs, then a reload: the record is in the new entry, so the page looks before it offers the paid button', async () => {
+    const opened = await open('qr');
+    opened.page.answers.set(POST.qr, qrAnswer());
+    await tapSubmit(opened);
+    // The second code: its POST is still running (the server makes and charges it whatever the page does).
+    opened.page.answers.set(POST.qr, () => later<FetchAnswer>().promise);
+    await tapSubmit(opened);
+    const ref = opened.refOf(1);
+    expect(record(opened)).toMatchObject({ tool: 'qr', ref });
+    // The link sits in the result card, in view while it runs.
+    expect(opened.$('ai-result').querySelector('a[href="#report"]')).not.toBeNull();
+    await opened.page.goToFragment('#report');
+    expect(opened.page.history.length).toBe(2);
+    expect(opened.page.location.hash).toBe('#report');
+    expect(record(opened)).toMatchObject({ tool: 'qr', ref });
+    const png = asset(hexId('b'), 'qr', at(4_000), { request_ref: ref });
+    const reloaded = await reopen(opened, { answers: [[ASSETS, { status: 200, body: { assets: [png] } }]] });
+    expect(reloaded.$('ai-submit').disabled).toBe(true);
+    expect(reloaded.$('ai-submit').textContent).toBe(qrScript.LOOKING.label);
+    await passLookups(reloaded);
+    expect(reloaded.lookups()).toHaveLength(1);
+    expect(reloaded.$('ai-verified').textContent.startsWith(qrScript.foundNote(1))).toBe(true);
+    expect([opened, reloaded].flatMap((each) => each.posts())).toHaveLength(2);
+  });
+
+  it('cover: the skip link (#content) while the cover is made, and again on the page opened from that entry while it looks: each reload looks first', async () => {
+    const opened = await open('cover');
+    opened.page.answers.set(POST.cover, () => later<FetchAnswer>().promise);
+    await tapSubmit(opened);
+    const ref = opened.refOf();
+    expect(opened.page.document.querySelector('a[href="#content"]')).not.toBeNull();
+    await opened.page.goToFragment('#content');
+    expect(record(opened)).toMatchObject({ tool: 'cover', ref });
+    const reloaded = await reopen(opened);
+    expect(reloaded.$('ai-submit').textContent).toBe(coverScript.LOOKING.label);
+    expect(reloaded.lookups()).toHaveLength(1);
+    // The reloaded page keeps the record it found: a fragment link there carries it on too.
+    await reloaded.page.goToFragment('#content');
+    expect(record(reloaded)).toMatchObject({ tool: 'cover', ref });
+    // Back to the entry before, and Forward again: still there.
+    await reloaded.page.go(-1);
+    await reloaded.page.go(1);
+    expect(record(reloaded)).toMatchObject({ tool: 'cover', ref });
+    const third = await reopen(reloaded, { answers: [[ASSETS, { status: 200, body: { assets: [asset(hexId('b'), 'cover', at(4_000), { request_ref: ref })] } }]] });
+    await passLookups(third);
+    expect(third.$('ai-result-title').textContent).toBe('Your cover');
+    expect([opened, reloaded, third].flatMap((each) => each.posts())).toHaveLength(1);
+  });
+
+  it('an answer that says what happened, while the page is on #report: the record goes there, and from the entry before once the page goes Back to it (F2)', async () => {
+    const refusal: FetchAnswer = { status: 503, body: { error: { code: 'content_flagged', message: 'Refused. Nothing was charged.' } } };
+    for (const answerOf of [qrAnswer, () => refusal]) {
+      const opened = await open('qr');
+      opened.page.answers.set(POST.qr, qrAnswer());
+      await tapSubmit(opened);
+      const answer = later<FetchAnswer>();
+      opened.page.answers.set(POST.qr, () => answer.promise);
+      await tapSubmit(opened);
+      await opened.page.goToFragment('#report');
+      answer.resolve(answerOf());
+      await settle();
+      await settle();
+      expect(opened.$('ai-submit').disabled).toBe(false);
+      expect(record(opened)).toBeNull();
+      // Back to the entry the request was sent from (the same document): its copy of the record leaves it too.
+      await opened.page.go(-1);
+      expect(opened.page.location.hash).toBe('');
+      expect(record(opened)).toBeNull();
+      const reloaded = await reopen(opened);
+      await settle();
+      expect(reloaded.lookups()).toHaveLength(0);
+      expect(reloaded.$('ai-submit').disabled).toBe(false);
+      expect(reloaded.$('ai-submit').textContent).toBe('Make the code (1 credit)');
+    }
+  });
+
+  it('an answer that comes after Back from #report: the record goes from that entry, and from the #report entry once the page goes Forward to it', async () => {
+    const opened = await open('cover');
+    const answer = later<FetchAnswer>();
+    opened.page.answers.set(POST.cover, () => answer.promise);
+    await tapSubmit(opened);
+    await opened.page.goToFragment('#content');
+    await opened.page.go(-1);
+    answer.resolve(coverAnswer());
+    await settle();
+    expect(record(opened)).toBeNull();
+    await opened.page.go(1);
+    expect(opened.page.location.hash).toBe('#content');
+    expect(record(opened)).toBeNull();
+  });
+});
+
+describe('after a lost answer: nothing paid while the request may still run, and no note saying an image "is made" (RETAP-WHILE-PENDING, LOST-NOTE-CONTRADICTS)', () => {
+  it('production, after a first image: "Make another" whose answer is lost', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const script = scriptOf(tool);
+      const opened = await open(tool);
+      const { $, page } = opened;
+      page.answers.set(POST[tool], tool === 'cover' ? coverAnswer() : qrAnswer());
+      await tapSubmit(opened);
+      expect(visibleText($('ai-charge-note')), tool).toBe(script.chargeNote(1, true));
+      page.answers.set(POST[tool], { status: 504, badJson: true });
+      await tapSubmit(opened);
+      // While it looks: beside the busy button only the lookup's words, not "Your … is made".
+      expect($('ai-submit').textContent, tool).toBe(script.LOOKING.label);
+      expect(visibleText($('ai-charge-note')), tool).toBe(lookingNoteOf(opened, script));
+      expect($('ai-charge-note').textContent, tool).not.toContain('is made');
+      // 40 s on: a tap and Enter do nothing.
+      await passFirstLooks();
+      await tap($('ai-submit'));
+      await $('ai-form').fire('submit');
+      expect(opened.posts(), tool).toHaveLength(2);
+      expect($('ai-submit').disabled, tool).toBe(true);
+      await passLookups(opened);
+      // Not found by the time it cannot be running: the problem says the image shown is the earlier one, and the note
+      // beside the button no longer says one is made.
+      const problem = script.lostProblem(1, true);
+      expect($('ai-error').textContent, tool).toBe(`${problem.title} ${problem.message} ${problem.action?.text}`);
+      expect($('ai-result-title').textContent, tool).toBe(resultTitleOf(tool));
+      expect(visibleText($('ai-charge-note')), tool).toBe(script.chargeNote(1, false));
+      expect($('ai-submit').textContent, tool).toBe(tool === 'cover' ? 'Make the cover (1 credit)' : 'Make the code (1 credit)');
+      // Only now is the next tap a new request, on purpose.
+      page.answers.set(POST[tool], tool === 'cover' ? coverAnswer(hexId('f')) : qrAnswer());
+      await tapSubmit(opened);
+      expect(opened.posts(), tool).toHaveLength(3);
+      expect(visibleText($('ai-charge-note')), tool).toBe(script.chargeNote(1, true));
+    }
+  });
+
+  it('cover with free previews: "New cover" whose answer is lost: the lookup\'s words beside it, then no "made" words', async () => {
+    const opened = await open('cover', { freePreviews: true });
+    const { $, page } = opened;
+    page.answers.set(PREVIEW.cover, coverPreview());
+    await tapSubmit(opened);
+    page.answers.set(POST.cover, coverAnswer());
+    await tap($('ai-buy'));
+    page.answers.set(POST.cover, new TypeError('Load failed'));
+    await tap($('ai-regenerate'));
+    expect($('ai-regenerate').textContent).toBe(coverScript.LOOKING.label);
+    expect(visibleText($('ai-final-note'))).toBe(lookingNoteOf(opened, coverScript));
+    expect($('ai-charge-note').hidden).toBe(true);
+    await passLookups(opened);
+    const problem = coverScript.lostProblem(1, true);
+    expect($('ai-result-error').textContent).toBe(`${problem.title} ${problem.message} ${problem.action?.text}`);
+    expect($('ai-error').hidden).toBe(true);
+    expect(visibleText($('ai-final-note'))).toBe(coverScript.chargeNote(1, false, true));
+    expect($('ai-regenerate').textContent).toBe('New cover (1 credit)');
+    expect(page.activeElement).toBe($('ai-regenerate'));
+  });
+
+  it('with free previews: "Get the cover" or "Get the code" whose answer is lost: the lookup\'s words in the line beside it, and the line back after', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const script = scriptOf(tool);
+      const opened = await open(tool, { freePreviews: true });
+      const { $, page } = opened;
+      page.answers.set(PREVIEW[tool], previewAnswer(tool));
+      await tapSubmit(opened);
+      const before = $('ai-credits').textContent;
+      page.answers.set(POST[tool], { status: 502, badJson: true });
+      await tap($('ai-buy'));
+      expect($('ai-buy').textContent, tool).toBe(script.LOOKING.label);
+      expect($('ai-credits').textContent, tool).toBe(lookingNoteOf(opened, script));
+      await passLookups(opened);
+      expect($('ai-result-error').textContent.startsWith(script.lostProblem(1).title), tool).toBe(true);
+      // The preview is shown, not an image made before: the problem says nothing of an earlier one.
+      expect($('ai-result-error').textContent, tool).not.toContain('earlier request');
+      expect($('ai-credits').textContent, tool).toBe(before);
+      expect($('ai-buy').textContent, tool).toBe(tool === 'cover' ? 'Get the cover (1 credit)' : 'Get the code (1 credit)');
+      expect(page.activeElement, tool).toBe($('ai-buy'));
+    }
+  });
+});
+
+describe('production, an account that cannot pay for an AI image (PROD-NO-BALANCE)', () => {
+  it('the note beside the paid button gives the balance, the Free plan rule and the way to more credits', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const script = scriptOf(tool);
+      const free = await open(tool, { me: { user: { plan: 'free' }, usage: { remaining: 100, topup_remaining: 0 } } });
+      const note = free.$('ai-charge-note');
+      expect(visibleText(note), tool).toBe(`${script.chargeNote(1, false)} You have 0 credits for AI images. On the Free plan, top-up images pay for them; the monthly images do not. See top-ups and plans`);
+      expect(note.querySelector('a')?.getAttribute('href'), tool).toBe('/pricing');
+      // A Starter account without images left: the balance and the link; the Free plan's rule is not its own.
+      const starter = await open(tool, { me: { user: { plan: 'starter' }, usage: { remaining: 0, topup_remaining: 0 } } });
+      expect(visibleText(starter.$('ai-charge-note')), tool).toBe(`${script.chargeNote(1, false)} You have 0 credits for AI images. See top-ups and plans`);
+      // One that can pay: the note alone, as before.
+      const paying = await open(tool);
+      expect(visibleText(paying.$('ai-charge-note')), tool).toBe(script.chargeNote(1, false));
+      expect(paying.$('ai-charge-note').querySelector('a'), tool).toBeNull();
+    }
+  });
+
+  it('after the last credit: the note beside "Make another" says so', async () => {
+    const opened = await open('cover', { me: { user: { plan: 'free' }, usage: { remaining: 100, topup_remaining: 1 } } });
+    expect(visibleText(opened.$('ai-charge-note'))).toBe(coverScript.chargeNote(1, false));
+    const answer = coverAnswer() as { status: number; body: Record<string, unknown> };
+    opened.page.answers.set(POST.cover, { ...answer, body: { ...answer.body, usage: { remaining: 100, topup_remaining: 0 } } });
+    await tapSubmit(opened);
+    expect(opened.$('ai-submit').textContent).toBe('Make another (1 credit)');
+    expect(visibleText(opened.$('ai-charge-note'))).toBe(`${coverScript.chargeNote(1, true)} You have 0 credits for AI images. On the Free plan, top-up images pay for them; the monthly images do not. See top-ups and plans`);
+  });
+});
+
+describe('the lock with free previews, and the lock\'s own guards (L9, L10, L6, L8, L1, L4, L5)', () => {
+  it('a preview being made: a second tap or Enter sends nothing, and every paid button of the result is disabled until it ends', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const opened = await open(tool, { freePreviews: true });
+      const { $, page } = opened;
+      page.answers.set(PREVIEW[tool], previewAnswer(tool));
+      await tapSubmit(opened);
+      const answer = later<FetchAnswer>();
+      page.answers.set(PREVIEW[tool], () => answer.promise);
+      void $('ai-form').fire('submit');
+      void $('ai-form').fire('submit');
+      await settle();
+      expect(page.fetchCalls.filter((call) => call.url === PREVIEW[tool]), tool).toHaveLength(2);
+      expect($('ai-submit').textContent, tool).toBe('Making the preview…');
+      const ids = tool === 'cover' ? ['ai-submit', 'ai-buy', 'ai-regenerate'] : ['ai-submit', 'ai-buy'];
+      for (const id of ids) expect($(id).disabled, `${tool} ${id}`).toBe(true);
+      await tap($('ai-buy'));
+      expect(opened.posts(), tool).toHaveLength(0);
+      answer.resolve(previewAnswer(tool, hexId('8')));
+      await settle();
+      await settle();
+      for (const id of ids) expect($(id).disabled, `${tool} ${id}`).toBe(false);
+    }
+  });
+
+  it('cover, free previews used up (429 rate_limited), signed in: "Make it now (1 credit)" with its charge note, in the lock, one POST (L8, R5)', async () => {
+    const opened = await open('cover', { freePreviews: true });
+    const { $, page } = opened;
+    const limited: FetchAnswer = { status: 429, body: { error: { code: 'rate_limited', message: 'Limit.' } } };
+    page.answers.set(PREVIEW.cover, limited);
+    await tapSubmit(opened);
+    const box = $('ai-error');
+    const direct = box.querySelector('button');
+    expect(direct?.textContent).toBe('Make it now (1 credit)');
+    expect(box.textContent).toBe(`Limit reached. Free previews start again after 00:00 UTC. Signed in, you can make the full cover without one. Make it now (1 credit) ${coverScript.chargeNote(1, false, true)}`);
+    expect($('ai-status').textContent).toBe('');
+    // Another preview being made: the button is in the lock.
+    const answer = later<FetchAnswer>();
+    page.answers.set(PREVIEW.cover, () => answer.promise);
+    void $('ai-form').fire('submit');
+    await settle();
+    expect(direct?.disabled).toBe(true);
+    answer.resolve(limited);
+    await settle();
+    await settle();
+    // The new alert has its own button: two taps make one cover.
+    const again = $('ai-error').querySelector('button');
+    expect(again?.disabled).toBe(false);
+    page.answers.set(POST.cover, coverAnswer());
+    void again?.click();
+    void again?.click();
+    await settle();
+    await settle();
+    expect(opened.posts()).toHaveLength(1);
+    expect($('ai-result-title').textContent).toBe('Your cover');
+  });
+
+  it('"Make it now" whose answer is lost while an earlier cover is shown: no "made" words beside "New cover" while it looks; focus to the form\'s button if the button is gone', async () => {
+    const opened = await open('cover', { freePreviews: true });
+    const { $, page } = opened;
+    page.answers.set(PREVIEW.cover, coverPreview());
+    await tapSubmit(opened);
+    page.answers.set(POST.cover, coverAnswer());
+    await tap($('ai-buy'));
+    expect(visibleText($('ai-final-note'))).toBe(coverScript.chargeNote(1, true, true));
+    page.answers.set(PREVIEW.cover, { status: 429, body: { error: { code: 'rate_limited', message: 'Limit.' } } });
+    await tapSubmit(opened);
+    const direct = $('ai-error').querySelector('button');
+    page.answers.set(POST.cover, new TypeError('Load failed'));
+    await tap(direct!);
+    expect(direct?.textContent).toBe(coverScript.LOOKING.label);
+    expect(visibleText($('ai-charge-note'))).toBe(lookingNoteOf(opened, coverScript));
+    expect(visibleText($('ai-final-note'))).toBe(coverScript.chargeNote(1, false, true));
+    await passLookups(opened);
+    expect($('ai-result-error').textContent.startsWith(coverScript.lostProblem(1, true).title)).toBe(true);
+    expect($('ai-result-error').textContent).toContain('The cover shown below is from an earlier request.');
+    expect(visibleText($('ai-final-note'))).toBe(coverScript.chargeNote(1, false, true));
+    expect(page.activeElement).toBe(direct);
+
+    // With no result on screen the problem goes into the alert that held the button, which goes with it: focus to the
+    // form's button.
+    const bare = await open('cover', { freePreviews: true });
+    bare.page.answers.set(PREVIEW.cover, { status: 429, body: { error: { code: 'rate_limited', message: 'Limit.' } } });
+    await tapSubmit(bare);
+    const gone = bare.$('ai-error').querySelector('button');
+    bare.page.answers.set(POST.cover, { status: 402, body: { error: { code: 'ai_credits_required', message: 'm' } } });
+    await tap(gone!);
+    expect(bare.$('ai-error').textContent.startsWith('The Free plan’s monthly images do not pay for AI images.')).toBe(true);
+    expect(gone?.isConnected).toBe(false);
+    expect(bare.page.activeElement).toBe(bare.$('ai-submit'));
+  });
+
+  it('pageLock: a second take() while held is refused, add() while held disables, release() gives back the words and enables', () => {
+    const page = new FakePage('<main><button id="a">A</button><button id="b">B</button><button id="c">C</button></main>', 'https://linktocard.com/');
+    Object.assign(globalThis, { document: page.document });
+    const [a, b, c] = ['a', 'b', 'c'].map((id) => page.document.getElementById(id) as FakeElement);
+    const lock = tools.pageLock([a!, b!]);
+    expect(lock.take(a!, 'Busy…')).toBe(true);
+    expect(lock.held).toBe(true);
+    expect(a!.textContent).toBe('Busy…');
+    expect(a!.getAttribute('aria-busy')).toBe('true');
+    expect(b!.disabled).toBe(true);
+    expect(lock.take(b!, 'Other…')).toBe(false);
+    expect(b!.textContent).toBe('B');
+    lock.add(c!);
+    expect(c!.disabled).toBe(true);
+    lock.say('Still busy…');
+    expect(a!.textContent).toBe('Still busy…');
+    lock.release();
+    expect(lock.held).toBe(false);
+    expect([a!.textContent, b!.textContent, c!.textContent]).toEqual(['A', 'B', 'C']);
+    expect([a!.disabled, b!.disabled, c!.disabled]).toEqual([false, false, false]);
+    expect(a!.hasAttribute('aria-busy')).toBe(false);
+  });
+
+  it('a paid button\'s click listener reached while a request holds the lock (which a browser would not fire) sends nothing', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const opened = await open(tool, { freePreviews: true });
+      const { $, page } = opened;
+      page.answers.set(PREVIEW[tool], previewAnswer(tool));
+      await tapSubmit(opened);
+      const answer = later<FetchAnswer>();
+      page.answers.set(POST[tool], () => answer.promise);
+      await tap($('ai-buy'));
+      expect(opened.posts(), tool).toHaveLength(1);
+      await $('ai-buy').fire('click');
+      await settle();
+      expect(opened.posts(), tool).toHaveLength(1);
+      answer.resolve(tool === 'cover' ? coverAnswer() : qrAnswer());
+      await settle();
+    }
+  });
+});
+
+describe('with free previews, the result\'s paid button (R6, R7, F17)', () => {
+  it('a refusal shows under that button (#ai-result-error), not at the top of the form, and focus goes back to it', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const opened = await open(tool, { freePreviews: true });
+      const { $, page } = opened;
+      page.answers.set(PREVIEW[tool], previewAnswer(tool));
+      await tapSubmit(opened);
+      page.answers.set(POST[tool], { status: 402, body: { error: { code: 'ai_credits_required', message: 'm' } } });
+      await tap($('ai-buy'));
+      expect($('ai-result-error').hidden, tool).toBe(false);
+      expect($('ai-result-error').textContent.startsWith('The Free plan’s monthly images do not pay for AI images.'), tool).toBe(true);
+      expect($('ai-error').hidden, tool).toBe(true);
+      expect($('ai-status').textContent, tool).toBe('');
+      expect(page.activeElement, tool).toBe($('ai-buy'));
+    }
+  });
+
+  it('QR: after a code is found in the account, the next preview\'s credit line counts from the account as it is now (F17)', async () => {
+    const opened = await open('qr', { freePreviews: true });
+    const { $, page } = opened;
+    page.answers.set(PREVIEW.qr, qrPreview());
+    await tapSubmit(opened);
+    expect($('ai-credits').textContent).toContain('You have 5 credits for AI images.');
+    page.answers.set(ASSETS, () => ({ status: 200, body: { assets: [asset(hexId('b'), 'qr', at(2_000), { request_ref: opened.refOf() })] } }));
+    page.answers.set(POST.qr, new TypeError('Load failed'));
+    // The account as the server has it once the code is charged (and a second one elsewhere).
+    page.answers.set('/api/me', { status: 200, body: { user: { plan: 'free' }, usage: { remaining: 100, topup_remaining: 2 } } });
+    await tap($('ai-buy'));
+    await passLookups(opened);
+    expect($('ai-result-title').textContent).toBe('Your QR code');
+    page.answers.set(PREVIEW.qr, qrPreview(hexId('8')));
+    await tapSubmit(opened);
+    expect($('ai-result-title').textContent).toBe('Preview');
+    expect($('ai-credits').textContent).toContain('You have 2 credits for AI images.');
   });
 });

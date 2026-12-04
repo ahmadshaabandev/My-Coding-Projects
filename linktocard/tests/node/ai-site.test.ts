@@ -1175,7 +1175,7 @@ describe('free previews without Turnstile (deploy 3 goes out before the Turnstil
 
   it('a page built without free previews prints no preview control or check: hidden, and the submit button in the paid words (SITE-R6)', () => {
     const labels: Record<ToolPage, string | null> = {
-      'tools/og-image-generator.html': 'Make the full cover',
+      'tools/og-image-generator.html': 'Make the cover',
       'tools/ai-qr-code-art.html': 'Make the QR code',
       'tools/bulk-blog-covers.html': null,
     };
