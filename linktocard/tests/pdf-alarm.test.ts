@@ -1,5 +1,5 @@
-// The Browser Run budget alarm (src/pdf/alarm.ts): hourly since the owner's decision of 2026-12-01, at most one
-// email per UTC hour naming the accounts with the most browser time; its place in the hourly cron, which runs the
+// The Browser Run budget alarm (src/pdf/alarm.ts): checked hourly since the owner's decision of 2026-12-01, at most one
+// email every PDF.budgetAlarmEveryHours (6) hours since that of 2026-12-04, naming the accounts with the most browser time; its place in the hourly cron, which runs the
 // daily jobs on its 03:17 UTC run only; and the cleanup of browser_usage rows.
 import { createExecutionContext, createScheduledController, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
@@ -23,14 +23,21 @@ interface Sent {
   idempotencyKey: string | null;
 }
 
-function mockResend(status = 200): Sent[] {
+function mockResend(status = 200, delivered?: Sent[]): Sent[] {
   const sent: Sent[] = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (url !== RESEND_URL) throw new Error(`unexpected outbound request: ${url}`);
     const body = JSON.parse(String(init?.body)) as { to: string; subject: string; text: string };
-    sent.push({ to: body.to, subject: body.subject, text: body.text, idempotencyKey: new Headers(init?.headers).get('idempotency-key') });
-    return status === 200 ? Response.json({ id: `em_${sent.length}` }) : Response.json({ name: 'validation_error', message: 'nope' }, { status });
+    const message = { to: body.to, subject: body.subject, text: body.text, idempotencyKey: new Headers(init?.headers).get('idempotency-key') };
+    sent.push(message);
+    // status 0: Resend took the message (`delivered`) but the Worker saw no answer (the timeout, a network error).
+    if (status === 0) {
+      delivered?.push(message);
+      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    }
+    if (status >= 500) delivered?.push(message);
+    return status === 200 ? Response.json({ id: `em_${sent.length}` }) : Response.json({ name: status >= 500 ? 'application_error' : 'validation_error', message: 'nope' }, { status });
   });
   return sent;
 }
@@ -170,6 +177,28 @@ describe('runPdfBudgetAlarm', () => {
     expect(sent).toHaveLength(1);
   });
 
+  it.each([
+    ['no answer within the timeout', 0],
+    ['a 5xx answer', 500],
+  ])('keeps the 6 hours after a send that may have gone out all the same (%s): no second email within them', async (_label, status) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const delivered: Sent[] = [];
+    mockResend(status, delivered);
+    await usage(NOW - 60_000, PDF.dailyBrowserMsBudget * 2);
+    expect(await runPdfBudgetAlarm(env, NOW)).toMatchObject({ over: true, sent: false, alreadySent: false });
+    expect(delivered).toHaveLength(1);
+    vi.restoreAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const sent = mockResend();
+    const hour = Math.floor(NOW / HOUR);
+    for (let later = 1; later < PDF.budgetAlarmEveryHours; later++) {
+      expect(await runPdfBudgetAlarm(env, (hour + later) * HOUR + 17 * 60_000), `hour +${later}`).toMatchObject({ sent: false, alreadySent: true });
+    }
+    expect(sent).toHaveLength(0);
+    expect(await runPdfBudgetAlarm(env, (hour + PDF.budgetAlarmEveryHours) * HOUR + 17 * 60_000)).toMatchObject({ sent: true });
+    expect(sent).toHaveLength(1);
+  });
+
   it('uses PDF_DAILY_BROWSER_MS_BUDGET when it is a positive whole number', async () => {
     expect(dailyBudgetMs({ PDF_DAILY_BROWSER_MS_BUDGET: '60000' })).toBe(60_000);
     for (const value of [undefined, '', '0', '-5', '1.5', 'lots']) expect(dailyBudgetMs({ PDF_DAILY_BROWSER_MS_BUDGET: value })).toBe(PDF.dailyBrowserMsBudget);
@@ -247,7 +276,7 @@ describe('the hourly cron', () => {
     // The alarm read the budget on every run; the cleanup ran once, on the 03:17 run.
     expect(labels.map((run) => run.filter((label) => label === 'pdf budget:').length)).toEqual(Array.from({ length: 24 }, () => 1));
     expect(labels.map((run) => run.includes('cleanup:'))).toEqual(Array.from({ length: 24 }, (_, hour) => hour === 3));
-    // One email: every run read Date.now() (this hour), so the hour's key sent once.
+    // One email: the first run claimed the 6-hour pdf-budget-alarm row, which stops the rest.
     expect(sent.map((message) => message.subject)).toEqual([PDF_BUDGET_ALARM_SUBJECT]);
   });
 });

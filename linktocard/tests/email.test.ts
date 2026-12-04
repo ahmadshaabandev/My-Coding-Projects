@@ -100,14 +100,14 @@ describe('sendEmail', () => {
       Response.json({ statusCode: 422, name: 'validation_error', message: 'Invalid `from` field.' }, { status: 422 }),
     );
 
-    expect(await sendEmail(env, MESSAGE)).toEqual({ ok: false, error: 'validation_error' });
+    expect(await sendEmail(env, MESSAGE)).toEqual({ ok: false, error: 'validation_error', status: 422 });
     expect(String(errors.mock.calls[0]?.[0])).toContain('Invalid `from` field.');
   });
 
   it('falls back to the HTTP status when the error body is not JSON', async () => {
     quiet('error');
     mockResend(() => new Response('<html>Bad gateway</html>', { status: 502 }));
-    expect(await sendEmail(env, MESSAGE)).toEqual({ ok: false, error: 'http_502' });
+    expect(await sendEmail(env, MESSAGE)).toEqual({ ok: false, error: 'http_502', status: 502 });
   });
 
   it('never throws: a network failure becomes a result', async () => {

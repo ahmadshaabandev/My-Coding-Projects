@@ -1712,7 +1712,12 @@ What it changes:
   hour the next email may go, Resend key `pdf-budget-<env>-h<hour>`) and names the 5
   accounts with the most browser time in those 24 hours: account id, the plan recorded with their renders, minutes and
   render attempts, no email address. While the last 24 hours stay over the budget that is up to 4 emails a day (after
-  one at 07:17 UTC the next at 13:17 UTC at the earliest).
+  one at 07:17 UTC the next at 13:17 UTC at the earliest). A send Resend clearly refused (a 4xx, or no
+  `RESEND_API_KEY`) is retried by the next hourly run; one that may have gone out all the same (no answer within 10
+  seconds, a network error, a 5xx) is not, so it cannot arrive twice: the next email waits for the 6 hours. The new
+  row does not see the old code's `pdf-budget-alarm:<day>` rows, so right after the deploy the first email could come
+  sooner than 6 hours after one the old code sent; production had no alarm row at all before the deploy of
+  2026-12-04 (read-only count that morning), so that cannot happen there.
 - **Wording.** The approved Terms sentence, character for character, in the `feature:pdf` paragraph "What a PDF counts
   as", right after "a failed render is not counted.": "To keep the service available to everyone, the time our renderer
   spends on your PDFs is limited per day, as the PDF documentation describes; renders that fail use that time too, but
@@ -1789,7 +1794,9 @@ Steps (engineer, with your OK for step 3):
 **State: integrated on 2026-12-04 (from `1d56d0b`, production's code since option B); steps 1 to 5 done on commit
 `8ae7c25`: staging version `5955d2b9-6603-4bd9-8773-517d15111b0e`, all checks as expected (README.md changelog,
 2026-12-04 "rounds 3 and 4"). Waiting for Ahmad's OK (step 5); not in production.** Sections 14 (renders at once), 15 (unpaid AI images), 16 (approved wording of 2026-12-01, evening) and 17
-(browser time per day and the hourly alarm) were prepared on four branches and are merged into one commit. They ship in
+(browser time per day and the hourly alarm) were prepared on four branches and are merged into one commit. With them
+go your two approvals of 2026-12-04: the `/pricing` and `/docs/limits` top-up sentence with the "Preview row 1"
+exception, and the cost alarm email at most once every 6 hours (section 17). They ship in
 ONE staging deploy and ONE production deploy, both from that same commit; do not deploy any of them alone. Each
 section's own steps still say what to check; this section gives the order, which replaces the order of their steps.
 
@@ -1819,7 +1826,12 @@ In this order:
 7. **Its check:** `NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open`; it must end with
    `check:deploy OK (https://linktocard.com)`.
 8. **Live checks of sections 14 to 17 in production** (their own "Live checks"), "Last updated: " with the ship day on
-   `/terms` and `/privacy`.
+   `/terms` and `/privacy`, and once on `/pricing` and once on `/docs/limits` the top-up sentence approved on
+   2026-12-04: "A top-up adds images: it is not a subscription and it does not change your plan. On Free, what you
+   make with top-up images still carries the watermark, and the plan's cache time, fonts and other limits stay the
+   same, except one: while you hold top-up images, your PDFs are not paused by the daily brake on free PDF rendering,
+   apart from the "Preview row 1" check in the Bulk documents tab of your dashboard, which the free PDF tool makes."
+   (also in step 5, on staging).
 
 **The way back** (one release, one rollback):
 
@@ -1827,5 +1839,6 @@ In this order:
 npx wrangler rollback a1d5479d-152a-4ebb-a910-f9864a3e1cad --env production -m "<why>"
 ```
 
-It brings back option B's version, site and Worker, without all four sections. It does not bring deleted images back: what the clean-up of section 15 deleted stays deleted. Check the cron triggers afterwards as
+It brings back option B's version, site and Worker, without all four sections, with option B's top-up sentence
+(without the "Preview row 1" exception) and the old alarm (at most once a UTC day). It does not bring deleted images back: what the clean-up of section 15 deleted stays deleted. Check the cron triggers afterwards as
 section 17 step 6 says. Then put the branch back to option B's state (`1d56d0b`) for the next deploy.

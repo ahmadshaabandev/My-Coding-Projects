@@ -14,7 +14,10 @@
  * "pdf-budget-alarm", expires_at = the start of the UTC hour PDF.budgetAlarmEveryHours after the hour of the email
  * it allowed): a run claims it when there is no such row or it has expired, and only the run that claims it sends.
  * So after an email at 07:17 UTC the next can go at 13:17 UTC at the earliest, whatever the cron's seconds of
- * jitter. A failed send removes the row again so the next hourly run can retry.
+ * jitter. A send Resend clearly refused (a 4xx answer, or no RESEND_API_KEY) removes the row again so the next hourly
+ * run retries. A send that may have gone out all the same (no answer within the timeout, a network error, a 5xx)
+ * keeps it: a retry would carry the next hour's Resend key, which Resend cannot match to the first, so the email
+ * could arrive twice within the 6 hours; the next email waits for the row to expire instead.
  */
 import { DAY_MS, PDF } from '../config';
 import { all, first, isMissingColumnError, isMissingTableError, run } from '../db/client';
@@ -182,7 +185,10 @@ export async function runPdfBudgetAlarm(env: Env, now: number): Promise<PdfBudge
   const result = await sendEmail(env, { to: env.SUPPORT_EMAIL, ...budgetAlarmEmail(report, now, environment), idempotencyKey: `pdf-budget-${environment}-h${hour}` });
   if (!result.ok) {
     console.error(`PDF budget alarm email was not sent: ${result.error}`);
-    await run(env.DB, 'DELETE FROM tool_usage WHERE bucket = ?1', ALARM_BUCKET);
+    // Refused (4xx, or not configured): not sent, so the next hourly run may retry. Otherwise it may have gone out.
+    const refused = result.error === 'not_configured' || (result.status !== undefined && result.status >= 400 && result.status < 500);
+    if (refused) await run(env.DB, 'DELETE FROM tool_usage WHERE bucket = ?1', ALARM_BUCKET);
+    else console.error(`The PDF budget alarm email may have been sent all the same; the next one waits ${PDF.budgetAlarmEveryHours} hours.`);
     return report;
   }
   return { ...report, sent: true };

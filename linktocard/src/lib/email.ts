@@ -31,7 +31,12 @@ export interface EmailMessage extends EmailContent {
   idempotencyKey?: string;
 }
 
-export type SendEmailResult = { ok: true; id: string | null } | { ok: false; error: string };
+/**
+ * A failed send says why; `status` is the HTTP status when Resend answered (a 4xx refused the message, so it was not
+ * sent; after a 5xx it may have been), and is absent when it did not answer (network_error, including the timeout:
+ * the message may have been sent) or nothing was tried (not_configured).
+ */
+export type SendEmailResult = { ok: true; id: string | null } | { ok: false; error: string; status?: number };
 
 /** Local development and the test suite: the only places a sign-in link may be shown instead of mailed. */
 export function isLocalEnvironment(env: Pick<Env, 'ENVIRONMENT'>): boolean {
@@ -76,7 +81,7 @@ export async function sendEmail(env: Env, message: EmailMessage): Promise<SendEm
       const name = isRecord(body) && typeof body.name === 'string' ? body.name : `http_${response.status}`;
       const detail = isRecord(body) && typeof body.message === 'string' ? body.message : '';
       console.error(`Email send failed (${response.status} ${name}): ${detail}`);
-      return { ok: false, error: name };
+      return { ok: false, error: name, status: response.status };
     }
     return { ok: true, id: isRecord(body) && typeof body.id === 'string' ? body.id : null };
   } catch (error) {
