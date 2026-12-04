@@ -647,12 +647,22 @@ async function accountLogo(env: Env, user: UserRow, id: unknown, now: number): P
   return pixelImage(row, await assetBytes(env.BUCKET, row));
 }
 
-/** POST /api/ai/covers and /v1/ai/covers: runs to its end in waitUntil (untilSettled), also when the client goes away. */
-export function createCover(env: Env, background: Background, user: UserRow, body: JsonObject, now: number): Promise<Record<string, unknown>> {
-  return untilSettled(background, paidCover(env, background, user, body, now));
+/**
+ * What a tool page sends along with its paid request (src/routes/ai.ts takeRequestRef), not part of the API: its own
+ * reference of that request, kept in the image's meta as request_ref and listed by GET /api/ai/assets, so that a page
+ * whose request ended without a clear answer, or that was reloaded while it ran, finds the image of that request and
+ * no other (site/public/assets/js/ai-tools.js findMadeImage).
+ */
+export interface PaidRequestOptions {
+  requestRef?: string;
 }
 
-async function paidCover(env: Env, background: Background, user: UserRow, body: JsonObject, now: number): Promise<Record<string, unknown>> {
+/** POST /api/ai/covers and /v1/ai/covers: runs to its end in waitUntil (untilSettled), also when the client goes away. */
+export function createCover(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, options: PaidRequestOptions = {}): Promise<Record<string, unknown>> {
+  return untilSettled(background, paidCover(env, background, user, body, now, options));
+}
+
+async function paidCover(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, { requestRef }: PaidRequestOptions): Promise<Record<string, unknown>> {
   assertKnownFields(body, COVER_FIELDS);
   const preset = body.preset_id !== undefined ? await loadPreset(env.DB, user.id, body.preset_id) : null;
   const text = coverText(body, {});
@@ -680,7 +690,7 @@ async function paidCover(env: Env, background: Background, user: UserRow, body: 
     const composed = await composeCover({ size, layout, text, background: bg.image, logo, mark: planMark(user) }, { loadEmoji: createEmojiLoader(env.ASSETS) });
     const cover = await storeAsset(
       env,
-      { ownerId: user.id, kind: 'cover', mime: 'image/png', width: composed.width, height: composed.height, parentId: bg.row.id, meta: { tool: 'cover', size, layout, reused_background: reuse }, expiresAt: null },
+      { ownerId: user.id, kind: 'cover', mime: 'image/png', width: composed.width, height: composed.height, parentId: bg.row.id, meta: { tool: 'cover', size, layout, reused_background: reuse, ...(requestRef ? { request_ref: requestRef } : {}) }, expiresAt: null },
       composed.bytes,
       now,
     );
@@ -1144,11 +1154,11 @@ export async function createQrPreview(env: Env, background: Background, body: Js
 }
 
 /** POST /api/ai/qr and /v1/ai/qr: runs to its end in waitUntil (untilSettled), also when the client goes away. */
-export function createQr(env: Env, background: Background, user: UserRow, body: JsonObject, now: number): Promise<Record<string, unknown>> {
-  return untilSettled(background, paidQr(env, background, user, body, now));
+export function createQr(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, options: PaidRequestOptions = {}): Promise<Record<string, unknown>> {
+  return untilSettled(background, paidQr(env, background, user, body, now, options));
 }
 
-async function paidQr(env: Env, background: Background, user: UserRow, body: JsonObject, now: number): Promise<Record<string, unknown>> {
+async function paidQr(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, { requestRef }: PaidRequestOptions): Promise<Record<string, unknown>> {
   assertKnownFields(body, QR_FIELDS);
   const reuse = body.background_id !== undefined;
   const style = reuse && body.style === undefined ? null : parseStyle(body.style);
@@ -1176,7 +1186,7 @@ async function paidQr(env: Env, background: Background, user: UserRow, body: Jso
         width: verified.side,
         height: verified.side,
         parentId: bg.row.id,
-        meta: { tool: 'qr', attempt: verified.attempt, step: verified.composition.step.name, module_fraction: Math.round(verified.composition.moduleFraction * 1000) / 1000 },
+        meta: { tool: 'qr', attempt: verified.attempt, step: verified.composition.step.name, module_fraction: Math.round(verified.composition.moduleFraction * 1000) / 1000, ...(requestRef ? { request_ref: requestRef } : {}) },
         expiresAt: null,
       },
       verified.png,

@@ -17,12 +17,16 @@
 // and every free preview would answer 503), the page says so (#ai-no-free), shows no check, and its
 // button makes the full cover with credits when signed in (step 3), or leads to the sign-in when not.
 // A note beside the paid button says when the credit is used (chargeNote); once a cover is made the
-// button reads "Make another cover", and "New background" (the same request) is not shown.
+// button reads "Make another", and "New background" (the same request) is not shown. The button's
+// words fit a 320 px phone: no label is wider than the form card's content box (236 px there).
 //
 // One lock (pageLock) covers every make, preview and paid control: from the first tap until its
 // request ends, none of them can send another. A paid request whose outcome is open (outcomeUnknown:
 // no answer, or one that does not say) is not offered again blindly: the account's images are looked
-// up (findMadeImage), and the cover it made is shown, or the visitor is sent to look in the dashboard.
+// up for the request's own reference (findMadeImage, request_ref), and the cover it made is shown, or
+// the visitor is sent to look in the dashboard. The page keeps a record of the request in its history
+// entry until it has an answer (pendingPaid), so a reload, or Back to the page, while it runs leads to
+// the same lookup before the paid button is offered again (resumeLookup).
 // The image frame shows a line while the image loads, and a link to the file if it does not (imageFrame).
 import {
   API,
@@ -36,14 +40,17 @@ import {
   formValues,
   freePreviewsOn,
   imageFrame,
-  imagesBefore,
+  LOOKUP_WAITS_MS,
   loadAiConfig,
   loadMe,
   localTime,
+  newRequestRef,
   outcomeUnknown,
+  PAID_REQUEST_MAX_MS,
   pageLock,
   paidRequest,
   paletteControl,
+  pendingPaid,
   problemOf,
   request,
   showFreePreviewsOff,
@@ -67,13 +74,24 @@ const credits = (count) => `${count.toLocaleString('en-US')} ${count === 1 ? 'cr
 /**
  * When the credit of a full cover is used, beside its paid button (owner's request of 2026-12-04). It is taken after
  * the cover is made and stored, in the batch that marks it paid (src/ai/service.ts paidCover, chargeAiImage), and
- * GET /i/ai/ never charges. `made`: a full cover was made on this page; `next` names what makes another one there
- * ('Making another' beside the form's button, 'A new background' beside "New background").
+ * GET /i/ai/ never charges. `made`: a full cover was made on this page. `newBackground`: the note stands beside
+ * "New background" (free previews), which makes the next cover; else beside the form's "Make another".
  */
-export function chargeNote(count, made, next = 'Making another') {
+export function chargeNote(count, made, newBackground = false) {
   if (!made) return `${credits(count)} ${count === 1 ? 'is' : 'are'} used once the full cover is made. Opening or downloading it is free.`;
-  return `Your cover is made and ${credits(count)} ${count === 1 ? 'was' : 'were'} used. Opening or downloading it is free. ${next} makes a new cover and uses ${count.toLocaleString('en-US')} more ${count === 1 ? 'credit' : 'credits'}.`;
+  const more = `${count.toLocaleString('en-US')} more ${count === 1 ? 'credit' : 'credits'}`;
+  const next = newBackground ? `A new background makes a new cover and uses ${more}.` : `Each new cover uses ${more}.`;
+  return `Your cover is made and ${credits(count)} ${count === 1 ? 'was' : 'were'} used. Opening or downloading it is free. ${next}`;
 }
+
+/** The paid button's words (labelSubmit): each fits the form card on a 320 px phone. */
+export function submitLabel(count, signedIn, made) {
+  if (!signedIn) return 'Sign in to make the cover';
+  return made ? `Make another (${credits(count)})` : `Make the cover (${credits(count)})`;
+}
+
+/** What the tapped control and the note say while the account is looked up for the cover of a request. */
+export const LOOKING = { label: 'Looking for it…', note: 'Looking in your account for a cover from your last request.' };
 
 /** The line over a cover found in the account after its request ended without a clear answer (findMadeImage). */
 export function foundNote(count) {
@@ -150,7 +168,7 @@ export async function start(main) {
   const signin = $('ai-signin');
   const regenerate = $('ai-regenerate');
   const finalNote = $('ai-final-note');
-  const frame = imageFrame(image, $('ai-image-status'));
+  const frame = imageFrame(image, $('ai-image-status'), { announce: (text) => (status.textContent = text) });
   const lock = pageLock([submit, buy, regenerate]);
   const max = Number(form.dataset.maxPalette) || 3;
   const palette = paletteControl($('ai-palette'), max);
@@ -163,9 +181,10 @@ export async function start(main) {
   if (account) for (const node of main.querySelectorAll('[data-ai-signed-in]')) node.hidden = false;
   const freePreviews = freePreviewsOn(ai);
   const cost = ai.credits_per_image;
-  const widget = freePreviews ? turnstileWidget($('ai-widget'), ai.turnstile_site_key, { onerror: (problem) => showProblem(errorBox, problem) }) : null;
+  // Shown first, so that the widget can hide its box again when there is no site key (a local server).
   if (!freePreviews) showFreePreviewsOff(main);
   else showFreePreviewsOn(main);
+  const widget = freePreviews ? turnstileWidget($('ai-widget'), ai.turnstile_site_key, { onerror: (problem) => showProblem(errorBox, problem) }) : null;
 
   let preview = null;
   let made = false; // a full cover was made on this page: the form's button makes another one
@@ -173,13 +192,13 @@ export async function start(main) {
   const params = new URLSearchParams(location.search);
 
   /**
-   * The form's button and the note beside it. Without free previews the button is the paid one: "Make the full
-   * cover", then "Make another cover", with the note saying when the credit is used. With them it makes a free
-   * preview, and the facts stand beside the paid buttons of the result instead (showCredits, showFinal).
+   * The form's button and the note beside it. Without free previews the button is the paid one: "Make the cover",
+   * then "Make another", with the note saying when the credit is used. With them it makes a free preview, and the
+   * facts stand beside the paid buttons of the result instead (showCredits, showFinal).
    */
   function labelSubmit() {
     const paid = !freePreviews && account;
-    if (!freePreviews) submit.textContent = !account ? 'Sign in to make the full cover' : made ? `Make another cover (${credits(cost)})` : `Make the full cover (${credits(cost)})`;
+    if (!freePreviews) submit.textContent = submitLabel(cost, Boolean(account), made);
     note.textContent = paid ? chargeNote(cost, made) : '';
     note.hidden = !paid;
     if (paid) submit.setAttribute('aria-describedby', note.id);
@@ -252,7 +271,7 @@ export async function start(main) {
     // Without free previews, "New background" would do what the form's button does: one paid button, not two.
     regenerate.hidden = !freePreviews;
     regenerate.textContent = `New background (${credits(cost)})`;
-    finalNote.textContent = freePreviews ? chargeNote(cost, true, 'A new background') : '';
+    finalNote.textContent = freePreviews ? chargeNote(cost, true, true) : '';
     finalNote.hidden = !freePreviews;
     errorBox.hidden = true;
     result.hidden = false;
@@ -344,6 +363,33 @@ export async function start(main) {
     return logo.id;
   }
 
+  /**
+   * After a paid request whose outcome is open, on this page or before it was reloaded (`pending`, pendingPaid): the
+   * cover of that request is looked for in the account (findMadeImage, by its request_ref) and shown, made and charged
+   * once. Not found: throws lostProblem, and the record stays while the request may still be running, so that a reload
+   * looks again. The caller holds the lock; the tapped control and the note say what the page is doing.
+   */
+  async function lookUp(pending) {
+    lock.say(LOOKING.label);
+    note.textContent = LOOKING.note;
+    note.hidden = false;
+    status.textContent = 'Checking whether the cover was made.';
+    const over = Date.now() - pending.at > PAID_REQUEST_MAX_MS;
+    const found = await findMadeImage('cover', pending.ref, { waits: over ? [0] : LOOKUP_WAITS_MS });
+    if (!found) {
+      if (over) pendingPaid.clear();
+      throw lostProblem(cost);
+    }
+    pendingPaid.clear();
+    account = (await loadMe().catch(() => null)) ?? account;
+    tabMemory.remove(STATE_KEY);
+    const title = typeof pending.title === 'string' ? pending.title : '';
+    const cover = { url: found.image.url, width: found.image.width, height: found.image.height };
+    cover.meta_tags = coverMetaTags(cover.url, cover.width, cover.height, cutText(title, 300));
+    status.textContent = 'The cover is ready.';
+    showFinal(cover, title, foundNote(Number(found.image.credits_used)));
+  }
+
   async function makeCover(control, { fresh }) {
     if (lock.held) return;
     resultError.hidden = true;
@@ -355,31 +401,29 @@ export async function start(main) {
       form.elements.title.focus();
       return;
     }
-    lock.take(control, fresh ? 'Drawing a new background…' : 'Making the cover…');
+    lock.take(control, 'Making the cover…');
     status.textContent = 'Making the full cover.';
+    // The preview whose background this request buys: not offered again after a reload unless nothing was made.
+    const bought = fresh ? null : preview;
     try {
       const id = await logoId();
       const body = coverRequest({ ...values, background_id: fresh ? undefined : preview?.background_id, logo_id: id ?? undefined }, max);
-      // What the account holds now, so that a cover found after a lost answer is this request's (findMadeImage).
-      const before = await imagesBefore();
-      const answer = await paidRequest(API.covers, body);
+      const pending = { tool: 'cover', ref: newRequestRef(), at: Date.now(), title: body.title };
+      pendingPaid.set(pending);
+      if (bought) tabMemory.remove(STATE_KEY);
+      const answer = await paidRequest(API.covers, { ...body, request_ref: pending.ref });
+      if (outcomeUnknown(answer, (cover) => typeof cover?.url === 'string')) {
+        // The cover may have been made and charged: never offer the same paid request again blindly.
+        await lookUp(pending);
+        return;
+      }
+      // An answer that says what happened.
+      pendingPaid.clear();
+      if (!answer.ok && bought) tabMemory.set(STATE_KEY, { preview: bought });
       if (answer.status === 401) {
         account = null;
         showCredits();
         throw { title: 'You are signed out.', message: 'Sign in again to get the full cover.', action: { text: 'Sign in', href: resumeHref() } };
-      }
-      if (outcomeUnknown(answer, (cover) => typeof cover?.url === 'string')) {
-        // The cover may have been made and charged: never offer the same paid request again blindly.
-        status.textContent = 'Checking whether the cover was made.';
-        const found = await findMadeImage(before, 'cover', { parentId: body.background_id });
-        if (!found) throw lostProblem(cost);
-        account = (await loadMe().catch(() => null)) ?? account;
-        tabMemory.remove(STATE_KEY);
-        const cover = { url: found.image.url, width: found.image.width, height: found.image.height };
-        cover.meta_tags = coverMetaTags(cover.url, cover.width, cover.height, cutText(body.title, 300));
-        status.textContent = 'The cover is ready.';
-        showFinal(cover, body.title, foundNote(Number(found.image.credits_used)));
-        return;
       }
       if (!answer.ok) throw problemOf(answer);
       if (account && answer.body.usage) account = { ...account, usage: answer.body.usage };
@@ -395,6 +439,20 @@ export async function start(main) {
     }
   }
 
+  /** A paid request of this page that had no clear answer when the page was reloaded or left: looked up first. */
+  async function resumeLookup(pending) {
+    lock.take(submit, LOOKING.label);
+    try {
+      await lookUp(pending);
+    } catch (problem) {
+      showProblem(errorBox, problem?.title ? problem : { title: 'That did not work.', message: 'Try again.' });
+      status.textContent = problem?.title ?? 'That did not work.';
+    } finally {
+      lock.release();
+      labelSubmit();
+    }
+  }
+
   buy.addEventListener('click', () => makeCover(buy, { fresh: !preview }));
   regenerate.addEventListener('click', () => makeCover(regenerate, { fresh: true }));
   $('ai-again').addEventListener('click', () => {
@@ -403,6 +461,10 @@ export async function start(main) {
     tabMemory.remove(STATE_KEY);
     form.elements.title.focus();
   });
+
+  // Signed in, a paid request this page sent before it was reloaded or left is looked up before anything is offered.
+  const pending = account ? pendingPaid.get('cover') : null;
+  if (pending) void resumeLookup(pending);
 }
 
 const aiMain = typeof document === 'undefined' ? null : document.querySelector('main[data-ai-tool="cover"]');

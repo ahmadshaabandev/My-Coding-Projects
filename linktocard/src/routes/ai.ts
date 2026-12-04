@@ -46,7 +46,7 @@ import { requireApiKey, requireSameOrigin, requireSession } from '../auth/middle
 import { AI } from '../config';
 import { ApiError, errorResponse } from '../lib/errors';
 import { featureEnabled, featureNotConfigured } from '../lib/features';
-import { backgroundFor, iso, readBodyBytes, readJsonObject } from '../lib/http';
+import { backgroundFor, iso, readBodyBytes, readJsonObject, type JsonObject } from '../lib/http';
 import { clientIp, enforceRateLimit } from '../lib/rate-limit';
 import type { AppEnv } from '../types';
 import { createCover, createCoverPreview, createQr, createQrPreview, createUpload, reportAbuse, type ClientInfo } from '../ai/service';
@@ -167,16 +167,35 @@ async function accountBurst(c: Context<AppEnv>): Promise<void> {
   await enforceRateLimit(c.env, 'RL_KEY', `ai:${c.var.apiKey?.id ?? c.var.user.id}`);
 }
 
+const REQUEST_REF = /^[0-9a-f]{32}$/;
+
+/**
+ * The tool page's own reference of a paid request (site/public/assets/js/ai-tools.js newRequestRef): taken out of the
+ * body before the body is checked, kept in the image's meta and listed by GET /api/ai/assets as request_ref
+ * (src/ai/service.ts PaidRequestOptions). Only these session routes take it; /v1/ai/covers and /v1/ai/qr do not.
+ */
+function takeRequestRef(body: JsonObject): string | undefined {
+  const ref = body.request_ref;
+  delete body.request_ref;
+  if (ref === undefined) return undefined;
+  if (typeof ref !== 'string' || !REQUEST_REF.test(ref)) {
+    throw new ApiError('invalid_request', '"request_ref" must be 32 lowercase hexadecimal characters.', { details: { field: 'request_ref' } });
+  }
+  return ref;
+}
+
 aiDashboardRouter.post('/covers', requireSameOrigin, requireSession, async (c) => {
   await accountBurst(c);
   const body = await readBody(c);
-  return c.json(await createCover(c.env, backgroundFor(c), c.var.user, body, Date.now()));
+  const requestRef = takeRequestRef(body);
+  return c.json(await createCover(c.env, backgroundFor(c), c.var.user, body, Date.now(), { requestRef }));
 });
 
 aiDashboardRouter.post('/qr', requireSameOrigin, requireSession, async (c) => {
   await accountBurst(c);
   const body = await readBody(c);
-  return c.json(await createQr(c.env, backgroundFor(c), c.var.user, body, Date.now()));
+  const requestRef = takeRequestRef(body);
+  return c.json(await createQr(c.env, backgroundFor(c), c.var.user, body, Date.now(), { requestRef }));
 });
 
 /**
@@ -224,6 +243,8 @@ function assetJson(c: Context<AppEnv>, row: AiAssetRow): Record<string, unknown>
     bytes: row.bytes,
     parent_id: row.parent_id,
     tool: typeof meta.tool === 'string' ? meta.tool : null,
+    // The tool page's reference of the paid request that made it (takeRequestRef); null for every other image.
+    request_ref: typeof meta.request_ref === 'string' ? meta.request_ref : null,
     credits_used: row.credits_used,
     charged_to: row.charged_to,
     created_at: iso(row.created_at),

@@ -7,14 +7,14 @@
 //   POST /api/tools/ai/cover-preview  public  { check_id?, url?, title, description?, site_name?, style,
 //                                               palette?, motif?, layout?, turnstile_token }
 //                                     -> { preview_id, image_url, width, height, expires_at, background_id, style, motif, layout }
-//   POST /api/ai/covers               session { background_id?, title, ..., preset_id?, logo_id?, size? }
+//   POST /api/ai/covers               session { background_id?, title, ..., preset_id?, logo_id?, size?, request_ref? }
 //                                     -> { id, url, width, height, size, background_id, credits_used, meta_tags, created_at, usage }
 //   POST /api/tools/ai/qr-preview     public  { url, style, palette?, motif?, turnstile_token }
 //                                     -> { preview_id, image_url, width, height, verified, attempt, encoded_url, expires_at, background_id }
-//   POST /api/ai/qr                   session { url, style, palette?, motif?, background_id? }
+//   POST /api/ai/qr                   session { url, style, palette?, motif?, background_id?, request_ref? }
 //                                     -> { id, png_url, svg_url, width, height, verified, attempt, encoded_url, credits_used, usage }
 //   POST /api/ai/uploads              session multipart: file, purpose ('logo'), rights_confirmed=true -> { id, width, height, expires_at }
-//   GET /api/ai/assets, DELETE /api/ai/assets/{id}                session
+//   GET /api/ai/assets, DELETE /api/ai/assets/{id}                session (each image: ..., request_ref, credits_used, charged_to)
 //   GET/POST /api/ai/presets, PATCH/DELETE /api/ai/presets/{id}   session
 //   POST /api/ai/batches              session { preset_id, source: { rss_url } | { csv } | { items } }
 //   GET /api/ai/batches, GET /api/ai/batches/{id}, GET /api/ai/batches/{id}/zip
@@ -364,62 +364,108 @@ export function outcomeUnknown(answer, made) {
 }
 
 /**
- * `request` for a paid POST: an aborted request (the browser stops a page's requests when it leaves the page, or puts
- * it in its back-forward cache) answers status 0 like a lost one, since the server may have made the image anyway.
+ * `request` for a paid POST: a request the browser stops answers status 0 like a lost one, since the server may have
+ * made the image anyway. While the page stays (an app switch, a network drop, a page restored from the back-forward
+ * cache), that answer leads to the lookup below. When the page is reloaded or left, no script is left to act on it:
+ * the record this page keeps of the request in its history entry (pendingPaid) leads to the same lookup when the page
+ * opens again from that entry (a reload, or Back or Forward to it).
  */
 export function paidRequest(path, json) {
   return request(path, { method: 'POST', json }).catch(() => ({ ok: false, status: 0, body: null, headers: new Headers() }));
 }
 
-/** How many of the account's newest images are read before a paid request, and after one whose outcome is open. */
+/**
+ * A new reference for one paid request: 32 hexadecimal characters, sent as request_ref with POST /api/ai/covers or
+ * /api/ai/qr. The server keeps it in the image's meta and GET /api/ai/assets lists it (src/routes/ai.ts
+ * takeRequestRef), so findMadeImage finds the image of that request and no other: not a bulk cover, a signed cover
+ * URL's cover, one made with an API key, or one made from another tab or device.
+ */
+export function newRequestRef() {
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** How many of the account's newest images each look reads. */
 const LOOKUP_LIMIT = 20;
-/** The waits before each look at the account's images after a paid request whose outcome is open: at once, then twice more. */
-export const LOOKUP_WAITS_MS = [0, 4000, 8000];
+/**
+ * The waits before each look at the account's images for a paid request whose outcome is open: at once, then five
+ * more within 40 s. A request still running is usually done by then; a request can run at most PAID_REQUEST_MAX_MS.
+ */
+export const LOOKUP_WAITS_MS = [0, 3000, 5000, 7000, 10_000, 15_000];
+/**
+ * How long after its tap a paid request can still be running at the most: the credit hold of a request that calls the
+ * model, which outlasts every such request (src/config.ts AI.modelCreditHoldMs, 5 minutes). Past it one look is
+ * enough, and a record that finds nothing is dropped (pendingPaid).
+ */
+export const PAID_REQUEST_MAX_MS = 300_000;
 
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * What the account held just before a paid request: the ids of its newest images (GET /api/ai/assets) and the
- * server's time of that answer (its Date header). Only the server's times are compared, because a phone's clock can
- * be wrong. null when it could not be read: then no image can be shown as that request's (findMadeImage).
+ * The image a paid request made, found by the reference it was sent with (newRequestRef): { image, assets }, or null.
+ * A match is an image of `kind` in GET /api/ai/assets whose request_ref is `ref`, and paid (charged to the plan's
+ * images or a top-up, with credits used: the listing holds an image only once its charge has been taken). The account
+ * is looked at after each of `waits`, as the server may still be making it.
  */
-export async function imagesBefore() {
-  const answer = await request(`${API.assets}?limit=${LOOKUP_LIMIT}`).catch(() => ({ ok: false }));
-  const since = Date.parse(answer.headers?.get?.('date') ?? '');
-  if (!answer.ok || !Array.isArray(answer.body?.assets) || !Number.isFinite(since)) return null;
-  return { ids: new Set(answer.body.assets.map((asset) => asset?.id)), since };
-}
-
-/**
- * The image a paid request made when its outcome is open (outcomeUnknown): { image, assets }, or null. A match is an
- * image of `kind` (and of `parentId`, the background a preview was bought with) in GET /api/ai/assets that `before`
- * did not hold, made by a request that started after `before` was read (its created_at, the server's time at the
- * start of the request that made it, is not before the Date of `before`), and paid. An image made before the tap
- * that sent the request is therefore never one. The account is looked at again after each of LOOKUP_WAITS_MS, as the
- * server may still be making it; two or more matches are no match, since only one can be this request's.
- */
-export async function findMadeImage(before, kind, { parentId, waits = LOOKUP_WAITS_MS } = {}) {
-  if (!before) return null;
+export async function findMadeImage(kind, ref, { waits = LOOKUP_WAITS_MS } = {}) {
   for (const wait of waits) {
     if (wait > 0) await pause(wait);
     const answer = await request(`${API.assets}?limit=${LOOKUP_LIMIT}`).catch(() => ({ ok: false }));
     if (!answer.ok || !Array.isArray(answer.body?.assets)) continue;
     const assets = answer.body.assets;
-    const made = assets.filter(
+    const image = assets.find(
       (asset) =>
         asset?.kind === kind &&
-        !before.ids.has(asset.id) &&
-        Date.parse(asset.created_at) >= before.since &&
+        typeof ref === 'string' &&
+        asset.request_ref === ref &&
         (asset.charged_to === 'plan' || asset.charged_to === 'topup') &&
         Number(asset.credits_used) > 0 &&
-        typeof asset.url === 'string' &&
-        (parentId === undefined || asset.parent_id === parentId),
+        typeof asset.url === 'string',
     );
-    if (made.length === 1) return { image: made[0], assets };
-    if (made.length > 1) return null;
+    if (image) return { image, assets };
   }
   return null;
 }
+
+/** Where pendingPaid keeps its record in history.state. */
+const PENDING_KEY = 'ltcPaidRequest';
+
+/**
+ * This page's record of the paid request it has sent and has no clear answer to: { tool, ref, at, title? } (ref:
+ * newRequestRef; at: the time of the tap by this browser's clock, only compared with that clock). It is kept in the
+ * state of the page's history entry (history.replaceState, no URL change): a reload, and Back or Forward to the page,
+ * bring it back while the tab is open; no cookie and no web storage. Set just before the POST; cleared on an answer that
+ * says what happened, when the image is found, or once the request cannot be running any more. A page that opens with a
+ * record looks for that request's image before it offers its paid button again.
+ */
+export const pendingPaid = {
+  get(tool) {
+    try {
+      const record = history.state?.[PENDING_KEY];
+      return record?.tool === tool && typeof record.ref === 'string' && Number.isFinite(record.at) ? record : null;
+    } catch {
+      return null;
+    }
+  },
+  set(record) {
+    try {
+      const state = history.state && typeof history.state === 'object' ? history.state : {};
+      history.replaceState({ ...state, [PENDING_KEY]: record }, '');
+    } catch {
+      // No history state here: a reload then forgets the request, as before.
+    }
+  },
+  clear() {
+    try {
+      const state = history.state;
+      if (!state || typeof state !== 'object' || !(PENDING_KEY in state)) return;
+      const rest = { ...state };
+      delete rest[PENDING_KEY];
+      history.replaceState(Object.keys(rest).length > 0 ? rest : null, '');
+    } catch {
+      // Nothing to clear.
+    }
+  },
+};
 
 /** GET /api/config's ai block, or null when the switch is off or the server cannot be reached. */
 export async function loadAiConfig() {
@@ -528,7 +574,8 @@ export function showProblem(box, problem) {
  * One lock for the make, preview and paid controls of a tool page. take() is called on the first tap, before any
  * await: from then until release() (in a finally) every control of the lock is disabled, the tapped one says
  * `label`, and `held` is true, so the form's submit handler (Enter in a text field too) does nothing. A second tap
- * can never send a second request, paid or not, while one is running. add() puts in a control made later.
+ * can never send a second request, paid or not, while one is running. add() puts in a control made later; say()
+ * changes what the tapped control says while the lock is held (release() still puts back its own words).
  */
 export function pageLock(controls) {
   const all = new Set(controls.filter(Boolean));
@@ -553,6 +600,11 @@ export function pageLock(controls) {
       }
       return true;
     },
+    say(label) {
+      if (!held || !busy) return;
+      busy.label = label;
+      busy.control.textContent = label;
+    },
     release() {
       if (busy) {
         // A label set while the lock was held (the result's own words) stays.
@@ -576,15 +628,20 @@ export const IMAGE_STALL_MS = 20_000;
  * more after IMAGE_RETRY_MS, with a query that GET /i/ai/ ignores (src/routes/images.ts reads the path only), so no
  * failure the browser kept for the address answers it; a second error puts a direct link to the file in the line.
  * When neither comes within IMAGE_STALL_MS the line links the file too, and the image still shows if it loads
- * later. A later show() replaces an earlier one, whose events are then ignored.
+ * later. A later show() replaces an earlier one, whose events are then ignored. The line is not a live region (one that
+ * goes from hidden to shown is not read out reliably), so `announce` gets the words of a failure or a stall too, for
+ * the page's own role=status line.
  */
-export function imageFrame(image, line) {
+export function imageFrame(image, line, { announce } = {}) {
   let turn = 0;
   let stall = null;
   let retry = null;
   const say = (text, href) => {
     line.replaceChildren(text);
-    if (href) line.append(' ', el('a', { href }, 'Open the image'));
+    if (href) {
+      line.append(' ', el('a', { href }, 'Open the image'));
+      announce?.(text);
+    }
     line.hidden = false;
   };
   return {

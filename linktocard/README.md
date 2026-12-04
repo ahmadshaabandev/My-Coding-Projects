@@ -1454,29 +1454,57 @@ it if it is wrong.
   showed no credit and no way to the tools.
   - **Words** (`site/public/assets/js/ai-cover.js`, `ai-qr.js`; one `<p class="hint">` per page beside the button, one
     in the result): signed in, a note beside the paid button says the credit is used once the image is made (it is
-    taken after the image is stored, in the batch that marks it paid) and that opening or downloading is free; once an
-    image is made the button reads "Make another cover (1 credit)" or "Make another QR code (1 credit)", and the note
-    says a new one uses one more credit. Without free previews (production) "New background" is not shown: it made the
-    same request as the form's button. With free previews the same facts stand beside "Get the full cover", "Get the
-    PNG and SVG" and "New background". The count is `credits_per_image` from `/api/config`, singular or plural.
+    taken after the image is stored, in the batch that marks it paid) and that opening or downloading is free. The
+    button reads "Make the cover (1 credit)" or "Make the code (1 credit)", and once an image is made "Make another
+    (1 credit)", with the note saying each new cover or QR code uses one more credit; signed out, "Sign in to make the
+    cover" or "Sign in to make the code". Every one of these labels, and the busy ones ("Making the cover…", "Making the
+    code…", "Looking for it…"), fits the form card on a 320 px phone: before, "Make the PNG and SVG (1 credit)" (292 px
+    in a 236 px content box) and "Drawing a new background…" pushed the fields and the note past the card and the page
+    scrolled sideways (Chromium at 320 px, the self-hosted Inter). Without free previews (production) "New background"
+    is not shown: it made the same request as the form's button. With free previews the same facts stand beside "Get
+    the full cover", "Get the PNG and SVG" and "New background"; under a QR code's downloads the note says previews stay
+    free. The count is `credits_per_image` from `/api/config`, singular or plural.
   - **One lock** (`pageLock` in `ai-tools.js`): from the first tap until its request ends, every make, preview and paid
     control is disabled and the form's submit handler (Enter in a text field too) does nothing. `ai-bulk.js` is
     unchanged: its one paid start control is disabled by its own tap before any await, and no other control starts a batch.
-  - **A lost answer** (`outcomeUnknown`, `imagesBefore`, `findMadeImage`): after no answer, an answer that is not ours (a
-    502, 503 or 504 of the network in front), `internal_error` (the one error that can follow a taken credit: a
+  - **A lost answer** (`outcomeUnknown`, `newRequestRef`, `findMadeImage`): every paid POST carries a new random
+    `request_ref` (32 hex characters). `POST /api/ai/covers` and `/api/ai/qr` take it out of the body (session routes
+    only; `/v1/ai/*` does not take it, `src/routes/ai.ts` `takeRequestRef`), keep it in the image's meta, and
+    `GET /api/ai/assets` lists it (`request_ref`, null for every other image). After no answer, an answer that is not
+    ours (a 502, 503 or 504 of the network in front), `internal_error` (the one error that can follow a taken credit: a
     database error out of the charge batch) or an unreadable 2xx, the page does not offer the request again. It looks
-    in `GET /api/ai/assets` (at once, then after 4 and 8 seconds) for the one paid image of that kind that the read
-    just before the request did not hold and whose request started after that read's `Date` (server times only), and
-    shows it, "made and charged once"; else it sends the visitor to Recent AI images in the dashboard, without saying
-    that nothing was charged. Every paid request now reads `GET /api/ai/assets?limit=20` first.
+    in `GET /api/ai/assets` (at once, then five more times within 40 s) for the paid image of that kind with that
+    `request_ref`, and shows it, "made and charged once"; else it sends the visitor to Recent AI images in the
+    dashboard, without saying that nothing was charged. Meanwhile the tapped button reads "Looking for it…" and the
+    note "Looking in your account for a cover (a QR code) from your last request." A bulk cover, a signed cover URL's
+    cover, one made with an API key or from another tab can no longer be taken for this request's (before, any one
+    paid image of the kind made in the window was), and the lookup needs no `Date` header (`wrangler dev` sends none).
+  - **A reload, or Back to the page, while a paid request runs** (`pendingPaid`): before, the server still made and
+    charged the image (`untilSettled`), but the page opened again with the paid button and the "before" note, so one
+    more tap took a second credit; a resumed preview (`?resume=1`) was offered again for a second purchase of the same
+    background. Now the page records `{ tool, ref, at, title }` in its history entry (`history.replaceState`, no URL
+    change, no cookie or web storage) just before the POST, and clears it on an answer that says what happened, when
+    the image is found, or once the request cannot be running any more (5 minutes, `AI.modelCreditHoldMs`). Signed in,
+    a page that opens with a record runs the same lookup first, with every paid control locked, and shows the image or
+    the dashboard problem; while the request may still be running a record that finds nothing stays, so the next
+    reload looks again. A preview being bought leaves the tab's memory when its POST starts and comes back only on an
+    answer that says nothing was made. Chromium (production's build and the free-preview build, mocked API that makes
+    and charges each POST): a reload 1.5 s into the request, Back from another page, and the QR tool each gave one
+    POST and showed the image found, where the previous commit gave two POSTs.
   - **The frame** (`imageFrame`): "Loading the image…" from the moment the result shows; one more try 1.5 s after an
-    error (with `?retry=1`, which `/i/ai/` ignores); then, or after 20 s without an answer, a direct link to the file.
-    Previews too. No CSS change. Before, the image stayed hidden with nothing in the frame until it loaded, and a load
-    error went to the alert at the end of the result card, below the meta tags.
+    error (with `?retry=1`, which `/i/ai/` ignores); then, or after 20 s without an answer, a direct link to the file,
+    and the same words in the page's `role=status` line, so a screen reader hears them. Previews too. No CSS change.
+    Before, the image stayed hidden with nothing in the frame until it loaded, and a load error went to the alert at
+    the end of the result card, below the meta tags.
+  - With free previews and no Turnstile site key (a local server only), the empty box of the check stays hidden: the
+    page shows the free-preview parts before the widget hides that box, not after.
   - A problem of the form's own button now shows under it (`#ai-error`), not at the end of the result card.
-  - Tests: `tests/node/ai-paid-flow.test.ts` (32 cases, the built pages run in `tests/node/helpers/fake-dom.ts`, which
-    now has form controls, element listeners and `#id`); each of 15 reverted fixes fails at least one of them. A
-    Chromium run at phone width (mocked API, no server) gave the same: one POST for two clicks, a tap and Enter.
+  - Tests: `tests/node/ai-paid-flow.test.ts` (42 cases, the built pages run in `tests/node/helpers/fake-dom.ts`, which
+    now has form controls, element listeners, `#id`, and a history entry and sessionStorage that a reload keeps); with
+    the previous commit's page scripts 29 of them fail, and each of 36 reverted fixes fails at least one.
+    `tests/ai-assets-listing.test.ts` gains 2 (the real routes: `request_ref` kept and listed, null for an API or
+    signed cover and a QR code's SVG; a malformed one is refused, `/v1` does not take it). A Chromium run at phone width
+    (mocked API, no server) gave the same: one POST for two clicks, a tap and Enter.
   - **Dashboard, AI tab** (`site/public/assets/js/dashboard/ai.js` `creditLine`; no CSS change): each card in Recent AI
     images keeps its date and, for a cover or a QR code, gets a line from the row's `credits_used` and `charged_to` in
     `GET /api/ai/assets` (written in the batch that takes the credit): "1 credit used, from top-up images." or "…, from
@@ -1490,8 +1518,9 @@ it if it is wrong.
     images" heading (`ai-dash-head`, `btn btn-secondary btn-sm`), so they also stand above "No AI images yet."; the
     intro sentence keeps its links. Not in the read-only mode, where new AI images are paused. Tests:
     `tests/node/dashboard-ai-images.test.ts` (7; each of 5 reverted changes fails at least two) and
-    `tests/ai-assets-listing.test.ts` (4, the real route: the owner's case on Free with a top-up, a Starter plan's
-    'plan', a signed cover drawn again in the new mark listed with `charged_to` null and 0 credits, a logo with none).
+    `tests/ai-assets-listing.test.ts` (4 here, 6 with the `request_ref` cases above; the real route: the owner's case
+    on Free with a top-up, a Starter plan's 'plan', a signed cover drawn again in the new mark listed with `charged_to`
+    null and 0 credits, a logo with none).
     Chromium at 390 and 1280 px (production's build, mocked API): the lines as above, no horizontal scroll.
 
 - **2026-12-04: Signed-in header and the top-up on the plan card (branch `header-topup`; not deployed, the wording waits

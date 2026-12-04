@@ -1295,8 +1295,8 @@ describe('held credits, a client that goes away, a reused QR background and a si
 
   it('/docs/ai-images: an answer can take up to AI.modelRequestMs, and a request whose client disconnects or times out is still made and charged', () => {
     // The code that makes it so: the paid work of both POST endpoints runs in waitUntil.
-    expect(service).toContain('return untilSettled(background, paidCover(env, background, user, body, now));');
-    expect(service).toContain('return untilSettled(background, paidQr(env, background, user, body, now));');
+    expect(service).toContain('return untilSettled(background, paidCover(env, background, user, body, now, options));');
+    expect(service).toContain('return untilSettled(background, paidQr(env, background, user, body, now, options));');
     for (const [name, site] of BUILDS) {
       const docs = page(site, 'docs/ai-images.html');
       const covers = section(docs, 'covers');

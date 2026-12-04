@@ -11,16 +11,20 @@
 // and every free preview would answer 503), the page says so (#ai-no-free), shows no check, and its
 // button makes the PNG and SVG with credits when signed in (step 2, a new background), or leads to the
 // sign-in when not. A note beside the paid button says when the credit is used (chargeNote); once a
-// code is made the button reads "Make another QR code".
+// code is made the button reads "Make another". The button's words fit a 320 px phone: no label is
+// wider than the form card's content box (236 px there).
 //
 // The page checks the link's form before it asks the server, so a typing mistake costs no preview;
 // the server's checks decide. Text is only ever set as a value, an attribute or textContent.
 //
 // One lock (pageLock) covers every make, preview and paid control: from the first tap until its
 // request ends, none of them can send another. A paid request whose outcome is open (outcomeUnknown)
-// is not offered again blindly: the account's images are looked up (findMadeImage), and the code it
-// made is shown, or the visitor is sent to look in the dashboard. The image frame shows a line while
-// the image loads, and a link to the file if it does not (imageFrame).
+// is not offered again blindly: the account's images are looked up for the request's own reference
+// (findMadeImage, request_ref), and the code it made is shown, or the visitor is sent to look in the
+// dashboard. The page keeps a record of the request in its history entry until it has an answer
+// (pendingPaid), so a reload, or Back to the page, while it runs leads to the same lookup before the
+// paid button is offered again (resumeLookup). The image frame shows a line while the image loads,
+// and a link to the file if it does not (imageFrame).
 import {
   API,
   URL_REASONS,
@@ -29,14 +33,17 @@ import {
   formValues,
   freePreviewsOn,
   imageFrame,
-  imagesBefore,
+  LOOKUP_WAITS_MS,
   loadAiConfig,
   loadMe,
   localTime,
+  newRequestRef,
   outcomeUnknown,
+  PAID_REQUEST_MAX_MS,
   pageLock,
   paidRequest,
   paletteControl,
+  pendingPaid,
   problemOf,
   qrPreviewRequest,
   qrRequest,
@@ -60,12 +67,23 @@ const credits = (count) => `${count.toLocaleString('en-US')} ${count === 1 ? 'cr
  * When the credit of a paid QR code is used, beside its paid button (owner's request of 2026-12-04). It is taken
  * after the code is read back and its PNG and SVG are stored, in the batch that marks it paid (src/ai/service.ts
  * paidQr, chargeAiImage); the SVG costs nothing of its own, and GET /i/ai/ never charges. `made`: a code was made on
- * this page.
+ * this page. `freePreviews`: the note stands under the downloads, and the form's button makes a free preview.
  */
-export function chargeNote(count, made) {
+export function chargeNote(count, made, freePreviews = false) {
   if (!made) return `${credits(count)} ${count === 1 ? 'is' : 'are'} used once the PNG and SVG are made, for both together. Downloading them is free.`;
-  return `Your QR code is made and ${credits(count)} ${count === 1 ? 'was' : 'were'} used, for the PNG and SVG together. Downloading them is free. Making another makes a new QR code and uses ${count.toLocaleString('en-US')} more ${count === 1 ? 'credit' : 'credits'}.`;
+  const more = `${count.toLocaleString('en-US')} more ${count === 1 ? 'credit' : 'credits'}`;
+  const next = freePreviews ? `Previews stay free; each new PNG and SVG uses ${more}.` : `Each new QR code uses ${more}.`;
+  return `Your QR code is made and ${credits(count)} ${count === 1 ? 'was' : 'were'} used, for the PNG and SVG together. Downloading them is free. ${next}`;
 }
+
+/** The paid button's words (labelSubmit): each fits the form card on a 320 px phone. */
+export function submitLabel(count, signedIn, made) {
+  if (!signedIn) return 'Sign in to make the code';
+  return made ? `Make another (${credits(count)})` : `Make the code (${credits(count)})`;
+}
+
+/** What the tapped control and the note say while the account is looked up for the code of a request. */
+export const LOOKING = { label: 'Looking for it…', note: 'Looking in your account for a QR code from your last request.' };
 
 /** The line over a code found in the account after its request ended without a clear answer (findMadeImage). */
 export function foundNote(count) {
@@ -159,7 +177,7 @@ export async function start(main) {
   const buy = $('ai-buy');
   const signin = $('ai-signin');
   const finalNote = $('ai-final-note');
-  const frame = imageFrame(image, $('ai-image-status'));
+  const frame = imageFrame(image, $('ai-image-status'), { announce: (text) => (status.textContent = text) });
   const lock = pageLock([submit, buy]);
   const urlInput = form.elements.url;
   const max = Number(form.dataset.maxPalette) || 3;
@@ -177,22 +195,23 @@ export async function start(main) {
   let account = me;
   const freePreviews = freePreviewsOn(ai);
   const cost = ai.credits_per_image;
-  const widget = freePreviews ? turnstileWidget($('ai-widget'), ai.turnstile_site_key, { onerror: (problem) => showProblem(errorBox, problem) }) : null;
+  // Shown first, so that the widget can hide its box again when there is no site key (a local server).
   if (!freePreviews) showFreePreviewsOff(main);
   else showFreePreviewsOn(main);
+  const widget = freePreviews ? turnstileWidget($('ai-widget'), ai.turnstile_site_key, { onerror: (problem) => showProblem(errorBox, problem) }) : null;
   let preview = null;
   let made = false; // a paid code was made on this page: the form's button makes another one
 
   const resumeHref = () => signInHref(`${PAGE}?resume=1`);
 
   /**
-   * The form's button and the note beside it. Without free previews the button is the paid one: "Make the PNG and
-   * SVG", then "Make another QR code", with the note saying when the credit is used. With them it makes a free
-   * preview, and the facts stand beside the paid button of the result instead (showCredits, showCode).
+   * The form's button and the note beside it. Without free previews the button is the paid one: "Make the code",
+   * then "Make another", with the note saying when the credit is used. With them it makes a free preview, and the
+   * facts stand beside the paid button of the result instead (showCredits, showCode).
    */
   function labelSubmit() {
     const paid = !freePreviews && account;
-    if (!freePreviews) submit.textContent = !account ? 'Sign in to make the QR code' : made ? `Make another QR code (${credits(cost)})` : `Make the PNG and SVG (${credits(cost)})`;
+    if (!freePreviews) submit.textContent = submitLabel(cost, Boolean(account), made);
     note.textContent = paid ? chargeNote(cost, made) : '';
     note.hidden = !paid;
     if (paid) submit.setAttribute('aria-describedby', note.id);
@@ -256,7 +275,7 @@ export async function start(main) {
     $('ai-svg').hidden = !code.svg_url;
     $('ai-next').hidden = true;
     $('ai-final').hidden = false;
-    finalNote.textContent = freePreviews ? chargeNote(cost, true) : '';
+    finalNote.textContent = freePreviews ? chargeNote(cost, true, true) : '';
     finalNote.hidden = !freePreviews;
     errorBox.hidden = true;
     result.hidden = false;
@@ -328,6 +347,29 @@ export async function start(main) {
     showPreview(true);
   });
 
+  /**
+   * After a paid request whose outcome is open, on this page or before it was reloaded (`pending`, pendingPaid): the
+   * code of that request is looked for in the account (findMadeImage, by its request_ref) and shown, made and charged
+   * once, with the SVG stored with it. Not found: throws lostProblem, and the record stays while the request may still
+   * be running, so that a reload looks again. The caller holds the lock; the tapped control and the note say so.
+   */
+  async function lookUp(pending) {
+    lock.say(LOOKING.label);
+    note.textContent = LOOKING.note;
+    note.hidden = false;
+    status.textContent = 'Checking whether the QR code was made.';
+    const over = Date.now() - pending.at > PAID_REQUEST_MAX_MS;
+    const found = await findMadeImage('qr', pending.ref, { waits: over ? [0] : LOOKUP_WAITS_MS });
+    if (!found) {
+      if (over) pendingPaid.clear();
+      throw lostProblem(cost);
+    }
+    pendingPaid.clear();
+    account = (await loadMe().catch(() => null)) ?? account;
+    const svg = found.assets.find((asset) => asset?.kind === 'qr_svg' && asset.parent_id === found.image.id);
+    showCode({ png_url: found.image.url, svg_url: typeof svg?.url === 'string' ? svg.url : null, width: found.image.width, height: found.image.height }, foundNote(Number(found.image.credits_used)));
+  }
+
   /** The paid PNG and SVG: from the preview's background, or a new one without a preview (one credit either way). */
   async function makeCode(control) {
     if (!lock.take(control, 'Making the code…')) return;
@@ -335,31 +377,27 @@ export async function start(main) {
     // Under the button that was tapped: the form's own (or any, without a result on screen), or the result's.
     const problemBox = control === submit || result.hidden ? errorBox : resultError;
     status.textContent = 'Making the full-size code.';
+    // The preview whose background this request buys: not offered again after a reload unless nothing was made.
+    const bought = preview?.background_id ? preview : null;
     try {
       const values = { ...formValues(form), url: preview?.values.url ?? urlInput.value, background_id: preview?.background_id };
       const body = qrRequest(values, max);
-      // What the account holds now, so that a code found after a lost answer is this request's (findMadeImage).
-      const before = await imagesBefore();
-      const answer = await paidRequest(API.qr, body);
+      const pending = { tool: 'qr', ref: newRequestRef(), at: Date.now() };
+      pendingPaid.set(pending);
+      if (bought) tabMemory.remove(STATE_KEY);
+      const answer = await paidRequest(API.qr, { ...body, request_ref: pending.ref });
+      if (outcomeUnknown(answer, (code) => typeof code?.png_url === 'string')) {
+        // The code may have been made and charged: never offer the same paid request again blindly.
+        await lookUp(pending);
+        return;
+      }
+      // An answer that says what happened.
+      pendingPaid.clear();
+      if (!answer.ok && bought) tabMemory.set(STATE_KEY, { preview: bought });
       if (answer.status === 401) {
         account = null;
         showCredits();
         showProblem(problemBox, { title: 'You are signed out.', message: 'Sign in again to get the PNG and SVG.', action: { text: 'Sign in', href: resumeHref() } });
-        return;
-      }
-      if (outcomeUnknown(answer, (code) => typeof code?.png_url === 'string')) {
-        // The code may have been made and charged: never offer the same paid request again blindly.
-        status.textContent = 'Checking whether the QR code was made.';
-        const found = await findMadeImage(before, 'qr', { parentId: body.background_id });
-        if (!found) {
-          const problem = lostProblem(cost);
-          showProblem(problemBox, problem);
-          status.textContent = problem.title;
-          return;
-        }
-        account = (await loadMe().catch(() => null)) ?? account;
-        const svg = found.assets.find((asset) => asset?.kind === 'qr_svg' && asset.parent_id === found.image.id);
-        showCode({ png_url: found.image.url, svg_url: typeof svg?.url === 'string' ? svg.url : null, width: found.image.width, height: found.image.height }, foundNote(Number(found.image.credits_used)));
         return;
       }
       if (!answer.ok) {
@@ -375,9 +413,23 @@ export async function start(main) {
       const code = answer.body;
       if (code.usage) account = { ...account, usage: code.usage };
       showCode(code);
-    } catch {
-      showProblem(problemBox, { title: 'That did not work.', message: 'Try again.' });
-      status.textContent = 'That did not work.';
+    } catch (problem) {
+      showProblem(problemBox, problem?.title ? problem : { title: 'That did not work.', message: 'Try again.' });
+      status.textContent = problem?.title ?? 'That did not work.';
+    } finally {
+      lock.release();
+      labelSubmit();
+    }
+  }
+
+  /** A paid request of this page that had no clear answer when the page was reloaded or left: looked up first. */
+  async function resumeLookup(pending) {
+    lock.take(submit, LOOKING.label);
+    try {
+      await lookUp(pending);
+    } catch (problem) {
+      showProblem(errorBox, problem?.title ? problem : { title: 'That did not work.', message: 'Try again.' });
+      status.textContent = problem?.title ?? 'That did not work.';
     } finally {
       lock.release();
       labelSubmit();
@@ -392,6 +444,10 @@ export async function start(main) {
     tabMemory.remove(STATE_KEY);
     submit.focus();
   });
+
+  // Signed in, a paid request this page sent before it was reloaded or left is looked up before anything is offered.
+  const pending = account ? pendingPaid.get('qr') : null;
+  if (pending) void resumeLookup(pending);
 }
 
 const aiMain = typeof document === 'undefined' ? null : document.querySelector('main[data-ai-tool="qr"]');

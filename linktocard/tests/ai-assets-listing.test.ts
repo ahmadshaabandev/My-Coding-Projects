@@ -109,6 +109,52 @@ describe('GET /api/ai/assets: the credit of each listed image', () => {
     expect((await usageOf(account.user.id)).topup_remaining).toBe(0);
   });
 
+  it('request_ref: the tool page\'s reference of its paid request is kept with the cover or QR code it made and listed; every other image lists null', async () => {
+    // The page finds the image of its own request after a lost answer or a reload by this, and no other image
+    // (site/public/assets/js/ai-tools.js findMadeImage): not a signed cover URL's cover, a bulk cover or one made with an API key.
+    const account = await tool2Account('free');
+    await addTopup(account.user.id, 4);
+    const coverRef = 'a'.repeat(32);
+    const qrRef = '0123456789abcdef0123456789abcdef';
+    const cover = await postAccount({ cookie: account.cookie }, 'covers', { title: 'With a reference', style: 'geometric', request_ref: coverRef }, account.bindings);
+    expect(cover.status, await cover.clone().text()).toBe(200);
+    const qr = await postAccount({ cookie: account.cookie }, 'qr', { url: 'https://example.com/menu', style: 'geometric', request_ref: qrRef }, account.bindings);
+    expect(qr.status, await qr.clone().text()).toBe(200);
+    // Without one, from the API: the same cover, request_ref null.
+    const viaApi = await postAccount({ key: account.key }, 'covers', { title: 'From the API', style: 'geometric' }, account.bindings);
+    expect(viaApi.status, await viaApi.clone().text()).toBe(200);
+    const site = await createSite(account.user.id);
+    const preset = await makePreset(account, { name: 'Signed', style: 'geometric', palette: ['#0f766e'] });
+    const signed = await buildAiCoverUrl({ baseUrl: 'http://localhost', siteId: site.id, preset: preset.id as string, title: 'Signed, no reference', secret: await siteSecret(site) });
+    expect((await call(signed.slice('http://localhost'.length), {}, account.bindings)).status).toBe(200);
+
+    const assets = await listed(account);
+    const ref = (id: string): unknown => (assets.find((asset) => asset.id === id) as (Listed & { request_ref?: unknown }) | undefined)?.request_ref;
+    expect(ref(((await cover.json()) as { id: string }).id)).toBe(coverRef);
+    const qrBody = (await qr.json()) as { id: string; svg_url: string };
+    expect(ref(qrBody.id)).toBe(qrRef);
+    // The SVG is found by its parent, the QR code.
+    expect((assets.find((asset) => asset.kind === 'qr_svg') as Listed & { request_ref?: unknown }).request_ref).toBeNull();
+    expect(ref(((await viaApi.json()) as { id: string }).id)).toBeNull();
+    const others = assets.filter((asset) => asset.kind === 'cover' && ![coverRef].includes(String((asset as Listed & { request_ref?: unknown }).request_ref)));
+    expect(others).toHaveLength(2);
+    for (const other of others) expect((other as Listed & { request_ref?: unknown }).request_ref).toBeNull();
+  });
+
+  it('request_ref must be 32 lowercase hex characters; the /v1 API does not take it', async () => {
+    const account = await tool2Account('starter');
+    for (const bad of ['A'.repeat(32), 'a'.repeat(31), 42, null]) {
+      const response = await postAccount({ cookie: account.cookie }, 'covers', { title: 'Bad reference', style: 'geometric', request_ref: bad }, account.bindings);
+      expect(response.status, String(bad)).toBe(400);
+      expect(((await response.json()) as { error: { code: string; details?: { field?: string } } }).error).toMatchObject({ code: 'invalid_request', details: { field: 'request_ref' } });
+    }
+    const viaApi = await postAccount({ key: account.key }, 'qr', { url: 'https://example.com/menu', style: 'geometric', request_ref: 'a'.repeat(32) }, account.bindings);
+    expect(viaApi.status).toBe(400);
+    expect(((await viaApi.json()) as { error: { details?: { unknown_fields?: string[] } } }).error.details?.unknown_fields).toEqual(['request_ref']);
+    // Nothing was made or charged.
+    expect((await usageOf(account.user.id)).used).toBe(0);
+  });
+
   it('an upload (a logo) is listed with no credit and takes none', async () => {
     const account = await tool2Account('starter');
     const id = await uploadLogo(account);

@@ -368,8 +368,29 @@ export type FetchAnswer = { status: number; body?: unknown; badJson?: boolean; h
 /** An answer decided per call, or one that comes later (a promise the test settles): a request still running. */
 export type FetchResponder = (call: FetchCall) => FetchAnswer | Promise<FetchAnswer>;
 
+/** The state of a history entry, as history.replaceState keeps it: a copy (the browser's structured clone), not the object. */
+export interface FakeHistory {
+  state: unknown;
+  replaceState(state: unknown, title: string, url?: string): void;
+  replaced: number;
+}
+
+/** A tab's sessionStorage: strings by key. */
+export interface FakeStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+  readonly items: Map<string, string>;
+}
+
 export class FakePage {
   readonly location: { href: string; pathname: string; search: string; assign: (url: string) => void; assigned: string[] };
+  /**
+   * This page's history entry and its tab's sessionStorage. A test that reloads the page, or goes Back to it, makes a new
+   * FakePage with the same entry state and storage (`from`): the browser keeps both, and nothing else, across the two.
+   */
+  readonly history: FakeHistory;
+  readonly sessionStorage: FakeStorage;
   readonly fetchCalls: FetchCall[] = [];
   readonly documentListeners = new Map<string, Listener[]>();
   readonly windowListeners = new Map<string, Listener[]>();
@@ -380,8 +401,24 @@ export class FakePage {
   private readonly root: Document;
   private readonly wrapped = new WeakMap<Element, FakeElement>();
 
-  constructor(html: string, url: string) {
+  constructor(html: string, url: string, from?: { history: FakeHistory; sessionStorage: FakeStorage }) {
     this.root = parseDocument(html);
+    const history: FakeHistory = {
+      state: from ? from.history.state : null,
+      replaced: 0,
+      replaceState(state: unknown) {
+        history.state = state === undefined ? null : JSON.parse(JSON.stringify(state));
+        history.replaced += 1;
+      },
+    };
+    this.history = history;
+    const items = new Map(from?.sessionStorage.items ?? []);
+    this.sessionStorage = {
+      items,
+      getItem: (key) => items.get(key) ?? null,
+      setItem: (key, value) => void items.set(key, String(value)),
+      removeItem: (key) => void items.delete(key),
+    };
     const assigned: string[] = [];
     const parsedUrl = new URL(url);
     this.location = { href: parsedUrl.href, pathname: parsedUrl.pathname, search: parsedUrl.search, assign: (to: string) => void assigned.push(to), assigned };
