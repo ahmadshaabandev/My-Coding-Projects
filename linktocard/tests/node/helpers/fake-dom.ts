@@ -12,7 +12,8 @@
  * tests/node/ai-paid-flow.test.ts) the elements also take listeners of their own, click() (nothing while disabled;
  * a submit button then sends its form's submit event), form controls (elements, value, checked, disabled, type,
  * name), writable dataset and textContent, and the few changes the scripts make (append, replaceChildren, remove,
- * createElement, an inline style as plain properties). An img keeps src, onload and onerror as plain properties: the
+ * createElement, an inline style as plain properties). focus() sets document.activeElement, and a control that becomes
+ * disabled loses the focus to the body, as in a browser; click() does not focus (as Safari's taps do not). An img keeps src, onload and onerror as plain properties: the
  * test fires them. The page's history models same-document navigation too: a link to a fragment adds an entry whose
  * state is null (goToFragment), Back and Forward move between this document's entries (go), and the window gets
  * popstate and hashchange, as in a browser. A page opened as a new document on one of another page's entries can keep
@@ -202,6 +203,9 @@ export class FakeElement {
   set disabled(value: boolean) {
     if (value) this.node.attribs.disabled = '';
     else delete this.node.attribs.disabled;
+    // A control that becomes disabled loses the focus, to the page itself (document.activeElement is the body), as in a
+    // browser: a keyboard or screen reader user is then nowhere on the page.
+    if (value && this.page.activeElement === this) this.page.activeElement = null;
   }
   set textContent(value: string) {
     for (const child of [...this.node.children]) removeElement(child);
@@ -418,7 +422,7 @@ export class FakePage {
   readonly windowListeners = new Map<string, Listener[]>();
   /** Answers by path (with its query); a path without one answers 404. */
   answers = new Map<string, FetchAnswer | FetchResponder>();
-  /** The element a script last focused. */
+  /** The element a script last focused (document.activeElement too); null for the page itself (the body). */
   activeElement: FakeElement | null = null;
   private readonly root: Document;
   private readonly wrapped = new WeakMap<Element, FakeElement>();
@@ -458,6 +462,8 @@ export class FakePage {
       setItem: (key, value) => void items.set(key, String(value)),
       removeItem: (key) => void items.delete(key),
     };
+    // document.activeElement: the element this page's activeElement holds (null stands for the body).
+    Object.defineProperty(this.document, 'activeElement', { get: () => this.activeElement, enumerable: true });
     const assigned: string[] = [];
     const parsedUrl = new URL(url);
     this.location = { href: parsedUrl.href, pathname: parsedUrl.pathname, search: parsedUrl.search, hash: parsedUrl.hash, assign: (to: string) => void assigned.push(to), assigned };

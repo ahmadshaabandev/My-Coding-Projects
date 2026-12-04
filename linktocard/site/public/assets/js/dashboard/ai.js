@@ -169,12 +169,15 @@ async function mountReadOnly() {
       finished.length === 0
         ? h('p', { class: 'muted' }, 'No finished batches.')
         : dataTable(
-            [{ label: 'Started' }, { label: 'Posts' }, { label: 'Covers' }, { label: '' }],
+            // The download in an action cell, as in the other tabs' tables: on a narrow screen it takes the row's whole
+            // width, not the column beside the labels, where "Download the ZIP" stuck out at 320 px (D1-PAGE-3). In a
+            // cluster, as in the table below, so that on a wide screen it stays where it was (an action cell aligns right).
+            [{ label: 'Started' }, { label: 'Posts' }, { label: 'Covers' }, { label: '', class: 'cell-action' }],
             finished.map((batch) => [
               when(batch.created_at),
               batchPosts(batch),
               batchStatusText(batch),
-              h('a', { class: 'btn btn-secondary btn-sm', href: `${API.batches}/${encodeURIComponent(batch.id)}/zip` }, 'Download the ZIP'),
+              h('span', { class: 'cluster' }, h('a', { class: 'btn btn-secondary btn-sm', href: `${API.batches}/${encodeURIComponent(batch.id)}/zip` }, 'Download the ZIP')),
             ]),
           ),
     );
@@ -417,10 +420,12 @@ export async function mount(ctx) {
     if (!alive) return;
     if (problem) return batchesBox.replaceChildren(problemBox(problem));
     const batches = list.map(batchOf);
+    // The actions in an action cell, as in the other tabs' tables: on a narrow screen they take the row's whole width,
+    // not the column beside the labels, where "Download the ZIP" stuck out at 320 px (D1-PAGE-3).
     batchesBox.replaceChildren(
       batches.length === 0
         ? h('p', { class: 'muted' }, 'No batches yet. Start one on the ', h('a', { href: '/tools/bulk-blog-covers' }, 'bulk blog covers'), ' page or with POST /v1/ai/batches.')
-        : dataTable([{ label: 'Started' }, { label: 'Posts' }, { label: 'Progress' }, { label: '' }], batches.map(batchRow)),
+        : dataTable([{ label: 'Started' }, { label: 'Posts' }, { label: 'Progress' }, { label: '', class: 'cell-action' }], batches.map(batchRow)),
     );
     if (batches.some((batch) => batch.status === 'queued' || batch.status === 'running')) timer = setTimeout(loadBatches, POLL_MS);
   }

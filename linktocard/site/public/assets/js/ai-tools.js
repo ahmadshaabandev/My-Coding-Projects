@@ -822,10 +822,25 @@ export function el(tag, attrs = {}, ...children) {
  * before ".", "?", "#", "&", "=", "_", "~", "%", "+", "," and ";". The parts and the <wbr> elements, to append to an
  * element: built in the DOM, never parsed as HTML, so the text stays the address exactly (a <wbr> adds no character to
  * it, nor to a copy of it). A part still wider than its line is broken by the page's overflow-wrap.
+ *
+ * Split by a loop over the characters, not by a regular expression with a lookbehind: Safari before 16.4 (all of iOS
+ * 15) cannot parse one, and a regular expression it cannot parse stops this module and every page that imports it
+ * (D1-PAID-2; tests/node/page-scripts-safari15.test.ts).
  */
 export function linkParts(address) {
   const text = String(address ?? '');
-  const parts = text.split(/(?<=[/-])(?![/-])|(?=[.?#&=_~%+,;])/).filter((part) => part !== '');
+  const parts = [];
+  let part = '';
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    const after = index > 0 && '/-'.includes(text[index - 1]) && !'/-'.includes(char);
+    if (part !== '' && (after || '.?#&=_~%+,;'.includes(char))) {
+      parts.push(part);
+      part = '';
+    }
+    part += char;
+  }
+  if (part !== '') parts.push(part);
   const out = [];
   parts.forEach((part, index) => {
     if (index > 0) out.push(document.createElement('wbr'));
@@ -847,11 +862,18 @@ export function showProblem(box, problem) {
  * `label`, and `held` is true, so the form's submit handler (Enter in a text field too) does nothing. A second tap
  * can never send a second request, paid or not, while one is running. add() puts in a control made later; say()
  * changes what the tapped control says while the lock is held (release() still puts back its own words).
+ *
+ * The tapped control keeps the focus it has (D1-PAGE-6): a disabled control loses it, so a keyboard or screen reader
+ * would be left on the page itself for the whole request and lookup (up to about 6 minutes). A tapped control with
+ * focus is marked aria-disabled instead, which site.css shows exactly as disabled (.btn[aria-disabled='true']); a tap
+ * or Enter on it reaches its handlers, and every handler of the lock's controls, the form's submit handler too, does
+ * nothing while `held`, as for any other way in.
  */
 export function pageLock(controls) {
   const all = new Set(controls.filter(Boolean));
   let held = false;
   let busy = null;
+  let kept = null;
   return {
     get held() {
       return held;
@@ -863,7 +885,15 @@ export function pageLock(controls) {
     take(control, label) {
       if (held) return false;
       held = true;
-      for (const each of all) each.disabled = true;
+      const focused = Boolean(control) && typeof document !== 'undefined' && document.activeElement === control;
+      for (const each of all) {
+        if (each === control && focused) {
+          kept = control;
+          control.setAttribute('aria-disabled', 'true');
+        } else {
+          each.disabled = true;
+        }
+      }
       if (control && label) {
         busy = { control, text: control.textContent, label };
         control.textContent = label;
@@ -882,6 +912,10 @@ export function pageLock(controls) {
         if (busy.control.textContent === busy.label) busy.control.textContent = busy.text;
         busy.control.removeAttribute('aria-busy');
         busy = null;
+      }
+      if (kept) {
+        kept.removeAttribute('aria-disabled');
+        kept = null;
       }
       for (const each of all) each.disabled = false;
       held = false;

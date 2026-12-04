@@ -11,6 +11,9 @@
 //   - the owner's review of 2026-12-04: every date in the style of the dashboard's other tabs (helpers.js
 //     formatDateTime, "Dec 4, 2026, 12:05 PM", not "4 Dec 2026, 12:05"); a 429 rate_limited of GET /api/ai/assets
 //     (RL_AI_LIST) shown in the tab's own problem box; a feed's host in the batches table breaks at its dots and hyphens
+//   - the review of a725d25 (D1-PAGE-3): a finished batch's "Download the ZIP" is in an action cell, so at 320 px it has
+//     the row's whole width instead of sticking out of the value column (checked at 320 px in Chromium too)
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -253,5 +256,40 @@ describe("the owner's review of 2026-12-04: dates, a refused list, a feed's host
       expect(heading(mounted.node, 'Batches'), String(aiOn)).toBeTruthy();
       mounted.destroy();
     }
+  });
+});
+
+describe('the batches table fits a 320 px phone (delta round 1: D1-PAGE-3)', () => {
+  // The finished batch whose "Download the ZIP" stuck out 9 px at 320 px, a CSV one as much as one with a long feed host.
+  const finished = {
+    id: 'aib_2',
+    status: 'done',
+    source: 'csv',
+    preset: { id: 'aip_1', name: 'Blog' },
+    created_at: '2026-12-04T12:00:00.000Z',
+    counts: { total: 2, done: 2, failed: 0, cancelled: 0, queued: 0, running: 0, paused: 0 },
+    items: [],
+  };
+
+  it('the download is in an action cell in both tables (AI on, and read-only while AI is paused), as the other tabs\' Revoke and Delete buttons are', async () => {
+    for (const aiOn of [true, false]) {
+      const { tab: mounted } = await mountTab([], { aiOn, batches: [finished] });
+      const cells = mounted.node.querySelectorAll('tbody tr')[0]!.children;
+      const action = cells.at(-1)!;
+      expect(action.getAttribute('class'), String(aiOn)).toBe('cell-action');
+      expect(action.querySelector('a')?.textContent, String(aiOn)).toBe('Download the ZIP');
+      expect(action.querySelector('a')?.getAttribute('href'), String(aiOn)).toBe('/api/ai/batches/aib_2/zip');
+      expect(action.hasAttribute('data-label'), String(aiOn)).toBe(false);
+      mounted.destroy();
+    }
+  });
+
+  it('dashboard.css gives an action cell the whole row on a narrow screen, with no label column beside it', () => {
+    const css = readFileSync(join(ROOT, 'site/public/assets/css/dashboard.css'), 'utf8');
+    const narrow = css.slice(css.indexOf('@media (max-width: 40rem)'));
+    // A labelled cell is a grid with an 8.5rem label column: the value column of a 320 px phone is about 120 px wide.
+    expect(narrow).toContain('.dash .table-wrap td { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr);');
+    expect(narrow).toContain('.dash .table-wrap td.cell-action { display: block;');
+    expect(narrow).toContain('.dash .table-wrap td.cell-action::before { content: none; }');
   });
 });

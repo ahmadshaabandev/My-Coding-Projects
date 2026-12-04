@@ -1446,6 +1446,48 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-04: The review of a725d25 (delta round 1): the balance after a lookup, Safari 15, "Make it now", focus,
+  the batches table at 320 px (branch `header-topup`; not deployed; no server code, no stylesheet and no new
+  sentence).**
+  - **The balance once a lookup ends (D1-PAID-1, D1-PAGE-1, D1-PAGE-2).** After an image found in the account, the
+    account read was dropped when any request started meanwhile, a free preview too, whose answer carries no account:
+    the next preview's line said "You have 5 credits" with 4 left. After a lookup that found nothing, or two images,
+    the page never read the account again: "Your last request made 2 covers. … 2 credits in all." stood under "You have
+    5 credits" with 3 left. Now every lookup, found or not, ends with a read of the account (`refreshAccount`, not
+    awaited, 15 s at most), and until it answers no sentence states the balance: the line beside "Get the cover" or
+    "Get the code" leaves out "You have N credits for AI images." (and "See top-ups and plans"), and production's note
+    beside the paid button leaves out its balance. The read's answer is dropped only when a paid answer set the account
+    meanwhile (`setAccount`: its usage, or a 401) or a later read was asked, and is shown at once on the form's note
+    and the preview's line, or when the lock is released. A read that failed is asked again the next time a balance
+    is to be shown. This replaces "dropped if a new request started meanwhile" in the entry below.
+  - **Safari 15 (D1-PAID-2).** `linkParts` split with a regular expression with a lookbehind, which Safari before 16.4
+    (all of iOS 15) cannot parse: `ai-tools.js` and every module that imports it failed there (the cover, QR and bulk
+    pages, the dashboard's AI tab), and the paid button sent the form as a plain GET. It is now a loop over the
+    characters, with the same parts (checked against the old expression on 2,016 addresses). A new test runs esbuild
+    on every page script for `safari15` and `ios15` and fails on any syntax they lack; `og-checker.js` (a lookbehind
+    since e5a8c34, the free checker's own page) is listed there as the one known exception.
+  - **"Make it now" (D1-PAGE-4).** Its outcome went to the end of the result card, below the preview, while the alert
+    under the form still said "Limit reached." with the button enabled again. Now its problem replaces that alert, as
+    for the form's button, and focus goes to the form's button. While the page looks, the control that was tapped is
+    described by the lookup's words (`aria-describedby`), "Make it now" and the form's button with free previews too.
+  - **Focus (D1-PAGE-6).** A tapped control that has the focus is no longer disabled by the lock but marked
+    `aria-disabled`, which `site.css` already shows exactly as disabled: a keyboard or screen reader stays on it for
+    the request and the lookup (up to about 6 minutes) instead of being left on the page itself. A tap or Enter on it
+    reaches its handlers, which do nothing while the lock is held (one POST in every test and in Chromium). A tap that
+    does not focus (a phone) disables it as before.
+  - **The batches table at 320 px (D1-PAGE-3, there since before this branch).** "Download the ZIP" (147 px) stuck out
+    9 px past the row of a finished batch. Its cell is now an action cell (`cell-action`, as the other tabs' tables
+    have), which `dashboard.css` already gives the row's whole width on a narrow screen; on a wide screen nothing
+    moves. The read-only table (AI paused) the same.
+  - Not changed: the mixed time styles of the `credits_held` alert ("16:23 UTC … Held until Nov 30, 2026, 4:23 PM",
+    D1-PAGE-5) wait for the owner's choice of words.
+  - Tests: `tests/node/ai-paid-flow.test.ts` (103; 11 new, 2 changed), `tests/node/page-scripts-safari15.test.ts` (4,
+    new), `tests/node/dashboard-ai-images.test.ts` (12; 2 new). `fake-dom.ts`: `document.activeElement`, and a
+    control that becomes disabled loses the focus, as in a browser. Each fix, reverted on its own in a scratch copy,
+    fails at least one test (14 mutants); with the page scripts of a725d25, 16 of the 119 fail. Chromium at 320 px
+    (fresh builds, mocked API, Playwright's clock): the balance after a found image, two images and production; "Make
+    it now" lost; focus through a lookup in both modes; the batches table at 320 and 1280 px; the QR address.
+
 - **2026-12-04: The independent review of commit 821a2de (gate A): fixes to the lookup after a lost answer, on the
   cover and QR pages only (branch `header-topup`; not deployed; no server code, CSS or approved-wording change, two
   new sentences for the owner).**

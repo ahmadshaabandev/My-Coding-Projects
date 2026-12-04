@@ -33,7 +33,9 @@
 // request in the history entry it was sent from until it has an answer (pendingPaid), so a reload of
 // that entry, or Back or Forward to it, while the request runs leads to the same lookup before the
 // paid button is offered again (resumeLookup). Another entry of the page (opened from a link, or an
-// earlier one) or another tab does not know of the request: see pendingPaid in ai-tools.js.
+// earlier one) or another tab does not know of the request: see pendingPaid in ai-tools.js. Once a
+// lookup ends, found or not, the account is read again, and until it answers no sentence states the
+// balance (balanceKnown, refreshAccount).
 // The image frame shows a line while the image loads, and a link to the file if it does not (imageFrame).
 import {
   API,
@@ -255,12 +257,20 @@ export async function start(main) {
   let preview = null;
   let made = false; // a full cover was made on this page: the form's button makes another one
   let foundCover = null; // the cover on screen, while its line says it was found in the account (showFinal, newRequest)
-  let requests = 0; // requests started on this page (newRequest), so a late account read does not undo a newer answer
+  /**
+   * Whether `account` holds the balance as the server has it now. Not from the end of a lookup until GET /api/me answers
+   * again (refreshAccount): a cover found in the account was charged after the account was read, and one not found may
+   * have been. Meanwhile no sentence states the balance.
+   */
+  let balanceKnown = true;
+  let accountTurn = 0; // the account set from a paid answer (setAccount), so an account read asked before it is dropped
+  let accountRead = null; // the account read under way (refreshAccount)
   let logo = null; // { file, id } of the last logo uploaded, so a new background does not upload it again
   const params = new URLSearchParams(location.search);
 
   /** The balance and the way to more credits, after a note beside a paid button, when the account cannot pay for one. */
   function shortOfCredits(line) {
+    if (!balanceKnown) return;
     const left = aiCreditsLeft(account, ai);
     if (left >= cost) return;
     line.append(` You have ${credits(left)} for AI images.`);
@@ -276,6 +286,8 @@ export async function start(main) {
    */
   function labelSubmit() {
     const paid = !freePreviews && account;
+    // The last read of the account failed: read it again, for the balance beside the button.
+    if (paid && !balanceKnown && !accountRead) refreshAccount();
     if (!freePreviews) submit.textContent = submitLabel(cost, Boolean(account), made);
     note.replaceChildren();
     if (paid) {
@@ -320,9 +332,11 @@ export async function start(main) {
       return;
     }
     const left = aiCreditsLeft(account, ai);
-    line.append(`${chargeNote(cost, false, true)} You have ${credits(left)} for AI images.`);
+    if (!balanceKnown && !accountRead) refreshAccount();
+    // While the account is read again, the balance is left out, not said as it was before.
+    line.append(balanceKnown ? `${chargeNote(cost, false, true)} You have ${credits(left)} for AI images.` : chargeNote(cost, false, true));
     if (account.user.plan === 'free' && ai.free_plan_allowance !== true) line.append(' On the Free plan, top-up images pay for them; the monthly images do not.');
-    if (left < cost) line.append(' ', Object.assign(document.createElement('a'), { href: '/pricing', textContent: 'See top-ups and plans' }));
+    if (balanceKnown && left < cost) line.append(' ', Object.assign(document.createElement('a'), { href: '/pricing', textContent: 'See top-ups and plans' }));
     signin.hidden = true;
     buy.hidden = false;
     buy.textContent = resultLabels(cost).buy;
@@ -352,22 +366,43 @@ export async function start(main) {
    * is not known yet.
    */
   function newRequest() {
-    requests += 1;
     if (foundCover) $('ai-expires').textContent = finalLine(foundCover);
     foundCover = null;
   }
 
+  /** The account from the answer of a paid request (its usage, or signed out): newer than any account read on its way. */
+  function setAccount(next) {
+    account = next;
+    accountTurn += 1;
+    balanceKnown = true;
+  }
+
+  /** Every line that states the balance, from the account as the page has it: the form's note, and the preview's line. */
+  function accountShown() {
+    labelSubmit();
+    if (!result.hidden && !$('ai-next').hidden) showCredits();
+  }
+
   /**
-   * The account read again after a cover found in the account, for the balance beside the paid button. Not awaited, so
-   * nothing keeps the cover off the page or the lock held; given up after LOOK_TIMEOUT_MS; dropped when a new request
-   * started meanwhile, whose own answer brings the account as it is then.
+   * The account read again, for the balance beside the paid buttons: when a lookup ends, found or not (D1-PAID-1,
+   * D1-PAGE-1), and whenever a balance is to be shown after a read that failed (D1-PAGE-2). Until it answers, no
+   * sentence states the balance (balanceKnown). Not awaited, so nothing keeps the cover off the page or the lock held;
+   * given up after LOOK_TIMEOUT_MS. Its answer is dropped when a paid answer set the account meanwhile (setAccount),
+   * which is newer, or a later read was asked; a free preview's answer carries no account and drops nothing. Shown at
+   * once where a balance is shown, or when the lock is released.
    */
   function refreshAccount() {
-    const turn = requests;
-    void loadMe({ within: LOOK_TIMEOUT_MS }).then((me) => {
-      if (!me || turn !== requests) return;
+    balanceKnown = false;
+    const turn = accountTurn;
+    const read = loadMe({ within: LOOK_TIMEOUT_MS });
+    accountRead = read;
+    void read.then((me) => {
+      if (accountRead !== read) return;
+      accountRead = null;
+      if (!me || turn !== accountTurn) return;
       account = me;
-      if (!lock.held) labelSubmit();
+      balanceKnown = true;
+      if (!lock.held) accountShown();
     });
   }
 
@@ -435,7 +470,7 @@ export async function start(main) {
       answer = { ok: false, status: 0, body: null };
     } finally {
       lock.release();
-      labelSubmit();
+      accountShown();
       released();
     }
     if (!answer.ok) {
@@ -488,11 +523,14 @@ export async function start(main) {
    * a reload looks again. The words go beside the control that was tapped (`control`), and no note says a cover "is
    * made" meanwhile; the note names the time until which the request can still be made only while that time is ahead.
    * Not found by then: the record goes and lostProblem is thrown (severalProblem when the last look saw two or more).
-   * Found: the cover is shown first, then the record goes, and the account is read again without waiting for it
+   * Found: the cover is shown first, then the record goes. Either way the account is read again without waiting for it
    * (refreshAccount), so nothing keeps the cover off the page or the lock held.
    */
   async function lookUp(pending, control) {
     const box = control === buy ? credits$ : control === regenerate ? finalNote : note;
+    // The control is described by the words beside it while it looks: "Make it now", and the form's button with free
+    // previews, have no note of their own (D1-PAGE-4); labelSubmit sets the form's button back once the lock is released.
+    control.setAttribute('aria-describedby', box.id);
     lock.say(LOOKING.label);
     // A note of a cover made before would sit beside a paid button while this request's outcome is open.
     if (freePreviews && box !== finalNote) finalNote.textContent = chargeNote(cost, false, true);
@@ -510,6 +548,8 @@ export async function start(main) {
       // What the page shows now is no newer than before this request: no "made" words beside the paid buttons.
       made = false;
       if (freePreviews) finalNote.textContent = chargeNote(cost, false, true);
+      // A cover may have been made and charged (two, when the last look saw two): the balance is read again.
+      refreshAccount();
       if (box === credits$) showCredits();
       throw found?.several ? severalProblem(found.several, earlier) : lostProblem(cost, earlier);
     }
@@ -526,9 +566,11 @@ export async function start(main) {
   async function makeCover(control, { fresh }) {
     if (lock.held) return;
     resultError.hidden = true;
-    // Under the button that was tapped: the form's own (or any, without a result on screen), or the result's. Chosen
-    // when the problem is shown: the result's alert only while the result card is on screen, never into a hidden one.
-    const problemBox = () => (control === submit || result.hidden ? errorBox : resultError);
+    // Under the button that was tapped: the form's own, or "Make it now", whose rate-limited alert it replaces
+    // (D1-PAGE-4), or any without a result on screen; else the result's. Chosen when the problem is shown: the result's
+    // alert only while the result card is on screen, never into a hidden one.
+    const underForm = control === submit || control.closest('#ai-error') !== null;
+    const problemBox = () => (underForm || result.hidden ? errorBox : resultError);
     const values = formValues(form);
     if (values.title.trim() === '') {
       showProblem(problemBox(), coverTitleProblem(freePreviews));
@@ -557,12 +599,12 @@ export async function start(main) {
       pendingPaid.clear();
       if (!answer.ok && bought) tabMemory.set(STATE_KEY, { preview: bought });
       if (answer.status === 401) {
-        account = null;
+        setAccount(null);
         showCredits();
         throw { title: 'You are signed out.', message: 'Sign in again to get the full cover.', action: { text: 'Sign in', href: resumeHref() } };
       }
       if (!answer.ok) throw problemOf(answer);
-      if (account && answer.body.usage) account = { ...account, usage: answer.body.usage };
+      if (account && answer.body.usage) setAccount({ ...account, usage: answer.body.usage });
       tabMemory.remove(STATE_KEY);
       status.textContent = readyStatus(Number(answer.body.credits_used) || cost);
       showFinal(answer.body, body.title);
@@ -574,7 +616,7 @@ export async function start(main) {
       refocus = control.isConnected === false ? submit : control;
     } finally {
       lock.release();
-      labelSubmit();
+      accountShown();
       released();
       refocus?.focus();
     }
@@ -592,7 +634,7 @@ export async function start(main) {
       refocus = submit;
     } finally {
       lock.release();
-      labelSubmit();
+      accountShown();
       released();
       refocus?.focus();
     }
