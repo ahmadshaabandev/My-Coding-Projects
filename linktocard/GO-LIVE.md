@@ -528,9 +528,11 @@ Staging, for the first real renders:
       `[env.staging.vars]`, deploy, make one PDF, and expect the email "Link To Card: PDF browser
       time over budget" at `SUPPORT_EMAIL` after the next run of the cron (every hour at minute
       17 since section 17; daily at 03:17 UTC before), naming the accounts that used the most
-      browser time (account id, plan, minutes; no email address). If staging sent one in the 6 hours
-      before (the `tool_usage` row `pdf-budget-alarm` has `expires_at` in the future), it comes on
-      the first run after that row expires. A budget that
+      browser time (account id, plan, minutes; no email address). If the `tool_usage` row
+      `pdf-budget-alarm` has `expires_at` in the future and a positive `count` (an email went out
+      in the 6 hours before), it comes on the first run after that row expires; with a negative
+      `count` (an earlier attempt without a clear answer) the next run retries it, and it comes then
+      unless the earlier one went out. A budget that
       low engages the automatic brake (below) only once free-tool PDFs and those Free accounts made
       while they held no top-up images have used that much browser time; a paid account's API, signed or
       bulk PDF does not (its Bulk preview, made by the free PDF tool, does). While it is on,
@@ -1408,7 +1410,7 @@ Steps (engineer, with your OK for step 3):
 
 ## 14. PDF renders at once (interim limit)
 
-**State: prepared on branch `pdf-inflight` (on top of `1d56d0b`, the records of option B), not deployed; merged with
+**State: live in production since 2026-12-04 10:33 UTC (version `9a11e570-5523-4449-95c7-7d22e4c23c80`, from commit `7c09065`; section 18). Before that: prepared on branch `pdf-inflight` (on top of `1d56d0b`, the records of option B), not deployed; merged with
 sections 15, 16 and 17 on branch `integrate-dec4`, at the base order of the reservation (below), to go out in one
 staging round and one production deploy, in the order of section 18. No migration.** Your words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3 renders at
 once on Free incl. top-up holders, 10 on paid). Then build the per-account daily browser-time cap with your draft limits
@@ -1491,7 +1493,7 @@ Steps (engineer, with your OK for step 3):
 
 ## 15. Unpaid AI images: 7-day clean-up
 
-**State: prepared on 2026-12-01 on branch `ai-unpaid` (on top of `1d56d0b`, production's code since option B), not
+**State: live in production since 2026-12-04 10:33 UTC (version `9a11e570-5523-4449-95c7-7d22e4c23c80`, from commit `7c09065`; section 18). Before that: prepared on 2026-12-01 on branch `ai-unpaid` (on top of `1d56d0b`, production's code since option B), not
 deployed; merged with sections 14, 16 and 17 on branch `integrate-dec4`, to go out in one staging round and one
 production deploy, in the order of section 18 (do not deploy it alone). No migration.** Your words of 2026-12-01: "5. Unpaid AI images: approved. Delete them after 7 days, with the
 charge-code guard so a deleted image can never be charged, plus drafts 20 and 21 as written." and "Run the full suite
@@ -1620,7 +1622,7 @@ Steps (engineer, with your OK for step 4):
 
 ## 16. Approved wording of 2026-12-01 (evening)
 
-**State: prepared, not deployed (branch `legal-wording`); merged with sections 14, 15 and 17 on branch
+**State: live in production since 2026-12-04 10:33 UTC (version `9a11e570-5523-4449-95c7-7d22e4c23c80`, from commit `7c09065`; section 18). Before that: prepared, not deployed (branch `legal-wording`); merged with sections 14, 15 and 17 on branch
 `integrate-dec4`, to go out in one staging round and one production deploy, in the order of section 18 (do not deploy
 it alone).** It goes out in the same staging round as the other changes
 prepared that day, and to production only after Ahmad has seen the staging results. Ahmad's words of 2026-12-01:
@@ -1672,7 +1674,7 @@ privacy policy's "Last updated" on staging and in production; the build with the
 
 ## 17. PDF browser time per day and the hourly cost alarm
 
-**State: prepared on branch `pdf-timecap` (on top of `1d56d0b`, what production runs since option B), not deployed;
+**State: live in production since 2026-12-04 10:33 UTC (version `9a11e570-5523-4449-95c7-7d22e4c23c80`, from commit `7c09065`; section 18). Before that: prepared on branch `pdf-timecap` (on top of `1d56d0b`, what production runs since option B), not deployed;
 merged with sections 14, 15 and 16 on branch `integrate-dec4`, to go out in one staging round and one production
 deploy, in the order of section 18. No migration.** Your words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3
 renders at once on Free incl. top-up holders, 10 on paid). Then build the per-account daily browser-time cap with your
@@ -1806,9 +1808,10 @@ Steps (engineer, with your OK for step 3):
 
 ## 18. One release for sections 14 to 17
 
-**State: integrated on 2026-12-04 (from `1d56d0b`, production's code since option B); steps 1 to 5 done on commit
-`8ae7c25`: staging version `5955d2b9-6603-4bd9-8773-517d15111b0e`, all checks as expected (README.md changelog,
-2026-12-04 "rounds 3 and 4"). Waiting for Ahmad's OK (step 5); not in production.** Sections 14 (renders at once), 15 (unpaid AI images), 16 (approved wording of 2026-12-01, evening) and 17
+**State: live in production since 2026-12-04 10:33 UTC: Worker version `9a11e570-5523-4449-95c7-7d22e4c23c80`, deployed
+from commit `7c09065` (from `1d56d0b`, production's code since option B), which staging ran first (version
+`1b827ff0-9c01-4f69-8d96-efcff84225f5`); steps 1 to 8 done, all checks as expected (README.md changelog, 2026-12-04
+"live in production"). Ahmad's OK: their message of 2026-12-04 with the two approvals below.** Sections 14 (renders at once), 15 (unpaid AI images), 16 (approved wording of 2026-12-01, evening) and 17
 (browser time per day and the hourly alarm) were prepared on four branches and are merged into one commit. With them
 go your two approvals of 2026-12-04: the `/pricing` and `/docs/limits` top-up sentence with the "Preview row 1"
 exception, and the cost alarm email at most once every 6 hours (section 17). They ship in

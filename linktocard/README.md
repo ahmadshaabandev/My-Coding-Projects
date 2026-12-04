@@ -21,21 +21,25 @@ on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
-- **On staging, not in production: one release of four changes, integrated on 2026-12-04** (from production's code,
-  `1d56d0b`; no migration; commit `8ae7c25` on `claude/link-to-card-mvp-a5yy3s`, staging Worker version
-  `5955d2b9-6603-4bd9-8773-517d15111b0e` since 2026-12-04 07:06 UTC; changelog, 2026-12-04 "rounds 3 and 4"). It holds: PDF renders at once, at most 3 per Free account (top-up holders
+- **Live in production since 2026-12-04: one release of four changes, integrated on 2026-12-04** (from production's
+  code, `1d56d0b`; no migration). Worker `linktocard-production`, version `9a11e570-5523-4449-95c7-7d22e4c23c80` at
+  100%, deployed 2026-12-04 at 10:33 UTC with `npm run deploy:production` from commit `7c09065` on
+  `claude/link-to-card-mvp-a5yy3s`, which staging ran first (staging Worker version
+  `1b827ff0-9c01-4f69-8d96-efcff84225f5`); later commits change only tests, comments and docs (changelog, 2026-12-04
+  "live in production"). The way back is `a1d5479d-152a-4ebb-a910-f9864a3e1cad` (GO-LIVE.md section 18). It holds: PDF renders at once, at most 3 per Free account (top-up holders
   included) and 10 on Starter and Pro (GO-LIVE.md section 14); unpaid AI images deleted after 7 days, with the charge
   guard and drafts 20 and 21 (section 15); the approved wording of 2026-12-01 (evening): the Bulk preview clause in the
   Terms Top-up line, the privacy "Records of PDF renders" row and the print-size wording (section 16); and the PDF
   browser time per account and UTC day, the hourly PDF cost alarm with the top accounts and the approved Terms sentence
-  (section 17). Ahmad's words of 2026-12-01: "5. Unpaid AI images: approved. Delete them after 7 days, with the
+  (section 17); with Ahmad's two approvals of 2026-12-04, the `/pricing` and `/docs/limits` top-up sentence with the
+  "Preview row 1" exception and the cost alarm email at most once every 6 hours (the hourly check and the top 5 kept).
+  Ahmad's words of 2026-12-01: "5. Unpaid AI images: approved. Delete them after 7 days, with the
   charge-code guard so a deleted image can never be charged, plus drafts 20 and 21 as written." and "Run the full suite
-  and review as usual, deploy to staging, then send me the results before production." The four ship in ONE staging
-  deploy and ONE production deploy, both from the same commit, in the order of GO-LIVE.md section 18; none of them
-  goes out alone. Production only with Ahmad's OK, after they have seen the staging results. The new legal text is
-  dated the provisional ship day, 2026-12-04 (section 18, "The legal dates"). Until it goes out, production keeps an
-  unpaid image until the account is deleted, as its privacy policy says (changelog, 2026-12-01 "Unpaid AI images"),
-  and has no limit on PDF renders at once and no browser time per day.
+  and review as usual, deploy to staging, then send me the results before production." The four shipped in ONE staging
+  deploy and ONE production deploy, both from the same commit, in the order of GO-LIVE.md section 18; none of them went
+  out alone. Ahmad's OK of 2026-12-04 came after they had seen the staging results. The new legal text is dated the
+  ship day, 2026-12-04 (section 18, "The legal dates"), and the live `/terms` and `/privacy` say "Last updated: 4
+  December 2026".
 - **Deploy 3 of the tool rollout is live in production since 2026-12-01** (Ahmad's words of 2026-11-30: "Deploy 3:
   numbers approved (Workers AI, 1 credit per image, Free plan images don't pay, 3 previews per IP per day, $2.20 daily
   global cap, 100 per account per day). Lower the staging AI cap. Drafts 8 and 9 approved. AI pages may be indexed. I
@@ -1442,6 +1446,23 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-04: Sections 14 to 17 live in production, with the approvals of 2026-12-04 ("live in production").** Worker
+  `linktocard-production`, version `9a11e570-5523-4449-95c7-7d22e4c23c80` at 100%, deployed at 10:33 UTC with
+  `npm run deploy:production` from commit `7c09065` (a clean checkout; `check:golive` passed inside the script);
+  trigger `17 * * * *`. Before it, at 10:32 UTC, production ran `a1d5479d` (option B) and section 15's read-only counts
+  were 0 unpaid images and 0 paid only by their ledger row (production holds no full-size AI image), with no alarm row;
+  the deploy was after 08:20 UTC (section 17). The same commit ran on staging first: version
+  `1b827ff0-9c01-4f69-8d96-efcff84225f5`, `check:deploy --checkout closed` OK, the 21 live checks as expected, a free
+  HTML-to-PDF render with a remote image. On `7c09065`, in a clean checkout: `npm run typecheck`; `npm test` (Workers
+  113 files, 3188 passed and 1 skipped; Node 47 files, 1050 passed); `npm run smoke` (115 checks); `npm run
+  check:golive` (no `FAILED` line). After it: `check:deploy --checkout open` ended `check:deploy OK
+  (https://linktocard.com)`; the 21 live checks of sections 14 to 18 (the approved texts once each, "Last updated: 4
+  December 2026" once on `/terms` and on `/privacy`, the top-up sentence once on `/pricing` and on `/docs/limits`, the
+  old one gone) all as expected; `/api/config` identical to its copy from before the deploy. The cost alarm went
+  through five rounds of two independent checkers each before this commit (entry below); the last round found no
+  defect in the code, only an untested guard and wording, fixed after the deploy in tests, comments and docs only.
+  The way back: `npx wrangler rollback a1d5479d-152a-4ebb-a910-f9864a3e1cad --env production -m "<why>"`, then the
+  cron triggers as section 17 step 6 says.
 - **2026-12-04: Ahmad's approvals of the staging results, in the same release.** Their words: "Approved: the /pricing
   and /docs/limits wording as drafted (with the "Preview row 1" exception), then full tests and a staging redeploy.
   Keep the 60-second image download limit. Privacy: no change. Alarm email: cap at one per 6 hours instead of hourly,
@@ -1485,7 +1506,11 @@ it if it is wrong.
     another's retry of the same hour. Each of eleven mutations (a key per run, no retry, every failure freeing the row,
     no hour taken by a retry, any 409 taken for sent, an in-flight 409 taken for a refusal, no hour given back after a
     409, none after a refusal, the retry not checking what it read, the give-back not checking what it set, the
-    confirm not keeping the hold) fails at least one of them. GO-LIVE.md section 17 (the rule, per environment, the old code's rows, deploy at 08:20 UTC or
+    confirm not keeping the hold) fails at least one of them. The fifth pair (of `7c09065`, the deployed commit) found
+    no defect in the code (fuzz of about 16,000 runs and 4 x 120 trials of 72 hours, with 1 to 3 runs an hour and
+    injected interleavings); after the deploy a test pins the `?4 < ?3` guard of the retry (a second run of the same
+    hour reading the row after the first run's retry moved it), and the retry's comment, GO-LIVE.md section 10's
+    optional check and the SCOPE-0-1 line below are corrected. GO-LIVE.md section 17 (the rule, per environment, the old code's rows, deploy at 08:20 UTC or
     later, the rollback), section 18 step 6 (that time) and step 8 (the top-up sentence), and section 10 (the
     optional check) are updated.
   - **Not changed:** the 60-second limit on a PDF's images, and the privacy policy.
@@ -1598,8 +1623,9 @@ it if it is wrong.
     `tests/node/pdf-site.test.ts` (both sentences in a build with bulk documents, no "bulk documents" in one without).
   - **TEXT-0-4.** The legal-wording, pdf-timecap and ai-unpaid entries below now say in the past tense that their keys
     were 2026-12-01 in that round and are 2026-12-04 since the integration.
-  - **SCOPE-0-1.** The comment on `PDF.dailyBrowserMsBudget` (`src/config.ts`) says the email is sent at most once per
-    UTC hour, checked hourly, not once a day.
+  - **SCOPE-0-1.** The comment on `PDF.dailyBrowserMsBudget` (`src/config.ts`) said, in that round, that the email is
+    sent at most once per UTC hour, checked hourly, not once a day; since Ahmad's decision of 2026-12-04 it says at most
+    once every `PDF.budgetAlarmEveryHours` (6) hours.
   - **Checked locally:** `npm run typecheck`; `npm test` (the site build, then Workers 113 files, 3164
     passed, 1 skipped, and Node 47 files, 1050 passed; 7 min 58 s, no timing test failed); `npm run smoke` (115 checks, port
     8799); `npm run check:golive` (exit 0, no `FAILED` line); `git diff 1d56d0b -- package.json package-lock.json

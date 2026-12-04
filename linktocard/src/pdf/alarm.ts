@@ -54,9 +54,10 @@ const CLAIM_ALARM_SQL =
 /** The claim's email went out (or Resend says its key was used): ?1 bucket, ?2 claim time, ?3 the row lasts at least until. */
 const CONFIRM_ALARM_SQL = 'UPDATE tool_usage SET count = ?2, expires_at = MAX(expires_at, ?3) WHERE bucket = ?1 AND count = -?2';
 /**
- * A retry takes its hour: ?1 bucket, ?2 claim time, ?3 6 hours past this hour, ?4 the hold this run read. Only if the
- * row still holds what this run read (another run's retry in the same hour, in flight or given back, makes it differ),
- * so a give-back below restores the hold before this retry and nothing else; 1 change = this run retries.
+ * A retry takes its hour: ?1 bucket, ?2 claim time, ?3 6 hours past this hour, ?4 the hold this run read; 1 change =
+ * this run retries. `expires_at = ?4` stops a run whose row changed since it read it (another run's retry moved it, or
+ * gave its hour back), so a give-back below restores the hold before this retry and nothing else; `?4 < ?3` stops a run
+ * that read the row after this hour's retry of another run had already taken it (that hour is taken).
  */
 const RETRY_ALARM_SQL = 'UPDATE tool_usage SET expires_at = ?3 WHERE bucket = ?1 AND count = -?2 AND expires_at = ?4 AND ?4 < ?3';
 /**

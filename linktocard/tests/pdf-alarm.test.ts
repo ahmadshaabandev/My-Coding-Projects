@@ -407,6 +407,34 @@ describe('runPdfBudgetAlarm', () => {
     expect(delivered).toHaveLength(2);
   });
 
+  it('a second run of the same hour that reads the row after the first run\'s retry moved it does not retry, also when that retry is refused late', async () => {
+    quiet();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const refusedLate = async (): Promise<Response> => {
+      await gate;
+      return Response.json({ name: 'rate_limit_exceeded', message: 'slow down' }, { status: 429 });
+    };
+    // Hour 0: nothing reaches Resend. Hour 1: X's retry hangs, then is refused. Y runs in hour 1 while X hangs: the row
+    // holds X's hour (what Y reads), so Y must not retry (its hour is taken). A retry Y made could go out unseen and
+    // X's give-back would then let a fresh claim follow it within 6 hours.
+    const { delivered, requests } = resendServer(['timeout', refusedLate, 'took-then-timeout']);
+    await usage(NOW - 60_000, PDF.dailyBrowserMsBudget * 2);
+    await runPdfBudgetAlarm(env, NOW);
+    const x = runPdfBudgetAlarm(env, atHour(1));
+    for (let i = 0; i < 200 && requests.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(await runPdfBudgetAlarm(env, atHour(1) + 60_000)).toMatchObject({ retried: false, alreadySent: true });
+    release();
+    expect(await x).toMatchObject({ retried: true, sent: false });
+    const sentAt: number[] = [];
+    for (let later = 2; later <= 2 + PDF.budgetAlarmEveryHours; later++) {
+      const before = delivered.length;
+      await runPdfBudgetAlarm(env, atHour(later));
+      if (delivered.length > before) sentAt.push(later);
+    }
+    expect(sentAt).toEqual([2, 2 + PDF.budgetAlarmEveryHours]);
+  });
+
   it('two runs retrying in the same hour: one retries, the other waits (one retry per hour)', async () => {
     quiet();
     const { requests } = resendServer(['timeout']);
