@@ -368,7 +368,8 @@ export function outcomeUnknown(answer, made) {
  * made the image anyway. While the page stays (an app switch, a network drop, a page restored from the back-forward
  * cache), that answer leads to the lookup below. When the page is reloaded or left, no script is left to act on it:
  * the record this page keeps of the request in its history entry (pendingPaid) leads to the same lookup when the page
- * opens again from that entry (a reload, or Back or Forward to it).
+ * opens again from that same entry (a reload, or Back or Forward to that entry). Another entry of the page does not
+ * have it (see pendingPaid).
  */
 export function paidRequest(path, json) {
   return request(path, { method: 'POST', json }).catch(() => ({ ok: false, status: 0, body: null, headers: new Headers() }));
@@ -384,8 +385,13 @@ export function newRequestRef() {
   return [...crypto.getRandomValues(new Uint8Array(16))].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/** How many of the account's newest images each look reads. */
-const LOOKUP_LIMIT = 20;
+/**
+ * How many of the account's newest images each look reads: the most GET /api/ai/assets gives (src/ai/storage.ts
+ * listAccountAssets). The listing is ordered by the time each request started and holds logos, covers, QR codes and their
+ * SVGs, so images of the account started after the page's request (another tab, the API, a bulk job, uploads) come
+ * before its image; 20 rows let 20 of them hide it.
+ */
+export const LOOKUP_LIMIT = 100;
 /**
  * The waits before the first looks at the account's images for a paid request whose outcome is open: at once, then five
  * more within 40 s. A request still running is usually done by then.
@@ -393,6 +399,10 @@ const LOOKUP_LIMIT = 20;
 export const LOOKUP_WAITS_MS = [0, 3000, 5000, 7000, 10_000, 15_000];
 /** The wait between the later looks, while the request may still be running (lookupWaits). */
 export const LOOKUP_EVERY_MS = 20_000;
+/** How long one look may take: a look with no answer by then (a connection that never answers) is a failed look. */
+export const LOOK_TIMEOUT_MS = 15_000;
+/** The least time between two looks when the page, shown again, looks at once (findMadeImage). */
+const WAKE_GAP_MS = 3000;
 /**
  * How long after its tap a paid request can still be running at the most: the credit hold of a request that calls the
  * model, which outlasts every such request (src/config.ts AI.modelCreditHoldMs, 5 minutes). Until then the page keeps
@@ -400,13 +410,20 @@ export const LOOKUP_EVERY_MS = 20_000;
  * dropped (pendingPaid).
  */
 export const PAID_REQUEST_MAX_MS = 300_000;
+/**
+ * The server starts the hold when the request reaches it (src/routes/ai.ts, src/ai/service.ts holdAiCredit), after the
+ * tap by the time the POST takes on the way: the page's window is longer by this much, so that it does not end before
+ * the hold of a request that took up to this long to arrive.
+ */
+export const PAID_REQUEST_REACH_MS = 10_000;
 
 /**
- * When a paid request tapped at `at` (this browser's clock) cannot be running any more: at + PAID_REQUEST_MAX_MS, rounded
- * up to the minute, so that the time the page names (stillRunningUntil, which shows no seconds) is the time of its last look.
+ * When a paid request tapped at `at` (this browser's clock) cannot be running any more: at + PAID_REQUEST_MAX_MS +
+ * PAID_REQUEST_REACH_MS, rounded up to the minute, so that the time the page names (stillRunningUntil, which shows no
+ * seconds) is the time of its last look.
  */
 export function paidRequestEnd(at) {
-  return Math.ceil((at + PAID_REQUEST_MAX_MS) / 60_000) * 60_000;
+  return Math.ceil((at + PAID_REQUEST_MAX_MS + PAID_REQUEST_REACH_MS) / 60_000) * 60_000;
 }
 
 /**
@@ -442,45 +459,168 @@ export function stillRunningUntil(at, now = Date.now()) {
   return now < end ? localTime(new Date(end).toISOString()) : '';
 }
 
-const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/**
+ * A GET of our own API that gives up after `ms`: `request`'s answer, or { ok: false, status: 0 } once the time is up (a
+ * connection that never answers), so that nothing waits on it for good.
+ */
+export async function requestWithin(path, ms) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  try {
+    return await request(path, { signal: controller.signal });
+  } catch {
+    return { ok: false, status: 0, body: null, headers: new Headers() };
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /**
- * The image a paid request made, found by the reference it was sent with (newRequestRef): { image, assets }, or null.
- * A match is an image of `kind` in GET /api/ai/assets whose request_ref is `ref`, and paid (charged to the plan's
- * images or a top-up, with credits used: the listing holds an image only once its charge has been taken). The account
- * is looked at after each of `waits`, as the server may still be making it. Two or more matches are no match: the
- * server does not refuse a reference it has stored, so the same body delivered twice (a resend by the network) makes
- * and charges two images, and the page could not say "charged once" of either.
+ * Per window: the pauses of a lookup under way, which the page shown again (visibilitychange to visible, pageshow) ends
+ * at once. A page whose tab slept (a locked phone, another app, a laptop asleep, the back-forward cache) gets its
+ * timers late or not at all while it sleeps; shown again, it looks at once instead of waiting out a pause.
  */
-export async function findMadeImage(kind, ref, { waits = LOOKUP_WAITS_MS } = {}) {
-  for (const wait of waits) {
-    if (wait > 0) await pause(wait);
-    const answer = await request(`${API.assets}?limit=${LOOKUP_LIMIT}`).catch(() => ({ ok: false }));
-    if (!answer.ok || !Array.isArray(answer.body?.assets)) continue;
-    const assets = answer.body.assets;
-    const made = assets.filter(
-      (asset) =>
-        asset?.kind === kind &&
-        typeof ref === 'string' &&
-        asset.request_ref === ref &&
-        (asset.charged_to === 'plan' || asset.charged_to === 'topup') &&
-        Number(asset.credits_used) > 0 &&
-        typeof asset.url === 'string',
-    );
-    if (made.length === 1) return { image: made[0], assets };
+const wakeWindows = new WeakMap();
+
+function wakersHere() {
+  let wakers = wakeWindows.get(window);
+  if (wakers) return wakers;
+  wakers = new Set();
+  wakeWindows.set(window, wakers);
+  const wake = () => {
+    for (const each of [...wakers]) each();
+  };
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'hidden') wake();
+  });
+  window.addEventListener('pageshow', wake);
+  return wakers;
+}
+
+/** Waits `ms`, or less when the page is shown again (wakersHere). */
+function pause(ms) {
+  return new Promise((resolve) => {
+    const wakers = wakersHere();
+    const done = () => {
+      clearTimeout(timer);
+      wakers.delete(done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    wakers.add(done);
+  });
+}
+
+/**
+ * The image a paid request tapped at `at` (this browser's clock) made, found by the reference it was sent with
+ * (newRequestRef): { image, assets }; { several, assets } when the last look that got an answer saw two or more (each
+ * paid); or null. A match is an image of `kind` in GET /api/ai/assets whose request_ref is `ref`, and paid (charged to
+ * the plan's images or a top-up, with credits used: the listing holds an image only once its charge has been taken).
+ *
+ * The looks follow lookupWaits, as times by the clock, to the end the page names (paidRequestEnd): before each pause the
+ * clock is read again, so a page whose timers slept (a locked phone, another app, a laptop asleep) makes no look it
+ * missed, looks at once when shown again (pause), and once the end has passed makes its last look and stops, instead of
+ * waiting out every pause after the time it named. A look with no answer within LOOK_TIMEOUT_MS is a failed look, as is
+ * an answer that is not a listing (a 429 of RL_AI_LIST, a page of the network in front). `beforeLook` runs before each
+ * look (the page's note drops its time once that has passed).
+ *
+ * Two or more matches are not shown as the request's image: the server does not refuse a reference it has stored, so
+ * the same body delivered twice (a resend by the network) makes and charges two images, and the page cannot say
+ * "charged once" of either; the page keeps looking to the end, as another may still be on its way, and then says what
+ * the last look saw.
+ */
+export async function findMadeImage(kind, ref, { at, beforeLook } = {}) {
+  const end = paidRequestEnd(at);
+  // This browser's clock, less any time it was set back during the lookup: a clock set back does not make the page
+  // wait longer (it moves on only with the time that passes, as a sleeping page's clock does).
+  let seen = Date.now();
+  let back = 0;
+  const clock = () => {
+    const now = Date.now();
+    if (now < seen) back += seen - now;
+    seen = now;
+    return now + back;
+  };
+  const times = [];
+  let time = clock();
+  for (const wait of lookupWaits(at, time)) times.push((time += wait));
+  let next = 0;
+  let lastLook = Number.NEGATIVE_INFINITY;
+  let several = null;
+  for (;;) {
+    const due = times[next];
+    if (clock() < due) {
+      await pause(due - clock());
+      // Shown again just after a look: no second look so soon.
+      if (clock() < due && clock() - lastLook < WAKE_GAP_MS) continue;
+    }
+    const last = clock() >= end;
+    beforeLook?.();
+    lastLook = clock();
+    const answer = await requestWithin(`${API.assets}?limit=${LOOKUP_LIMIT}`, LOOK_TIMEOUT_MS);
+    if (answer.ok && Array.isArray(answer.body?.assets)) {
+      const assets = answer.body.assets;
+      const made = assets.filter(
+        (asset) =>
+          asset?.kind === kind &&
+          typeof ref === 'string' &&
+          asset.request_ref === ref &&
+          (asset.charged_to === 'plan' || asset.charged_to === 'topup') &&
+          Number(asset.credits_used) > 0 &&
+          typeof asset.url === 'string',
+      );
+      if (made.length === 1) return { image: made[0], assets };
+      several = made.length > 1 ? { several: made, assets } : null;
+    }
+    if (last) break;
+    // The next look of the schedule that is still ahead; the last one, at the end, once every other has passed.
+    const now = clock();
+    next = times.findIndex((each) => each > now);
+    if (next === -1) next = times.length - 1;
   }
-  return null;
+  return several;
 }
 
 /** Where pendingPaid keeps its record in history.state. */
 const PENDING_KEY = 'ltcPaidRequest';
+/** Where pendingPaid keeps, in history.state, the references of records the page has cleared (the newest CLEARED_MAX). */
+const CLEARED_KEY = 'ltcPaidCleared';
+const CLEARED_MAX = 10;
+
+/** The references an entry's state lists as cleared. */
+function clearedIn(state) {
+  const list = state && typeof state === 'object' ? state[CLEARED_KEY] : null;
+  return Array.isArray(list) ? list.filter((ref) => typeof ref === 'string') : [];
+}
+
+/**
+ * The state of the current entry with the record taken out if its reference is in `cleared`, and `cleared` listed (the
+ * newest CLEARED_MAX), or null when nothing is left; undefined when the entry already says all that.
+ */
+function stateWithCleared(state, cleared) {
+  const current = state && typeof state === 'object' ? state : {};
+  const list = [...cleared].slice(-CLEARED_MAX);
+  const record = current[PENDING_KEY];
+  const drop = record && cleared.has(record.ref);
+  const listed = clearedIn(current);
+  if (!drop && list.length === listed.length && list.every((ref, index) => listed[index] === ref)) return undefined;
+  const next = { ...current };
+  if (drop) delete next[PENDING_KEY];
+  if (list.length > 0) next[CLEARED_KEY] = list;
+  else delete next[CLEARED_KEY];
+  return Object.keys(next).length > 0 ? next : null;
+}
 
 /**
  * Per window (one in a browser): the record this document keeps (`live`, from set() or a get() that found one, until
- * clear()), and the references it has cleared. A same-document navigation (a link to #report or the skip link to
- * #content, and Back or Forward between such entries) changes the history entry without loading the page, and the new
- * entry's state is its own: on popstate and hashchange the live record is written into the entry that is now current,
- * so a reload there still finds it, and a record this document has already cleared leaves the entry it is found in.
+ * clear()), and the references this tab's pages have cleared (this document's, and those listed in the entries it has
+ * seen). A same-document navigation (a link to #report or the skip link to #content, and Back or Forward between such
+ * entries) changes the history entry without loading the page, and the new entry's state is its own: on popstate and
+ * hashchange the live record is written into the entry that is now current, so a reload there still finds it, and a
+ * record cleared before leaves the entry it is found in. The cleared references are kept in the state of each entry
+ * that drops a record too, so that a document opened later on one of those entries knows them: Back or Forward from it
+ * to an entry that still holds such a record (one the clearing document never went back to) drops that record, and a
+ * reload there does not look up a request that has had its answer. Installed by the page's first get(), set() or clear().
  */
 const pendingWindows = new WeakMap();
 
@@ -489,16 +629,24 @@ function pendingHere() {
   if (mine) return mine;
   mine = { live: null, cleared: new Set() };
   pendingWindows.set(window, mine);
+  const learn = (state) => {
+    for (const ref of clearedIn(state)) mine.cleared.add(ref);
+  };
+  try {
+    learn(history.state);
+  } catch {
+    // No history state here.
+  }
   const follow = () => {
     try {
       const state = history.state && typeof history.state === 'object' ? history.state : {};
+      learn(state);
       const there = state[PENDING_KEY];
       if (mine.live) {
         if (there?.ref !== mine.live.ref) history.replaceState({ ...state, [PENDING_KEY]: mine.live }, '');
       } else if (there && mine.cleared.has(there.ref)) {
-        const rest = { ...state };
-        delete rest[PENDING_KEY];
-        history.replaceState(Object.keys(rest).length > 0 ? rest : null, '');
+        const next = stateWithCleared(state, mine.cleared);
+        if (next !== undefined) history.replaceState(next, '');
       }
     } catch {
       // No history state here: nothing to carry.
@@ -512,19 +660,34 @@ function pendingHere() {
 /**
  * This page's record of the paid request it has sent and has no clear answer to: { tool, ref, at, title? } (ref:
  * newRequestRef; at: the time of the tap by this browser's clock, only compared with that clock). It is kept in the
- * state of the page's history entry (history.replaceState, no URL change), and carried into a new entry of the same
- * page (pendingHere): a reload, and Back or Forward to the page, bring it back while the tab is open; no cookie and no
- * web storage. Set just before the POST; cleared on an answer that says what happened, when the image is found, or once
- * the request cannot be running any more. A page that opens with a record looks for that request's image before it
- * offers its paid button again.
+ * state of the history entry the request was sent from (history.replaceState, no URL change), and carried into the
+ * entries this document moves to by a link within the page or Back and Forward between them (pendingHere): a reload of
+ * such an entry, or Back or Forward to it from another page, brings it back while the tab is open; no cookie and no web
+ * storage. Set just before the POST; cleared on an answer that says what happened, when the image is found, or once the
+ * request cannot be running any more. A page that opens with a record looks for that request's image before it offers
+ * its paid button again.
+ *
+ * What it does not cover: any other entry of the tool page. An earlier entry of it reached by Back or Forward from
+ * another page, a new entry opened from a link (the site's logo and then the tool on the home page, the dashboard's
+ * "Make a cover"), and another tab start with no record, so they offer the paid button while the first request may
+ * still be running; with credits for two images, both are made and charged. No entry can read another's state, and the
+ * record may live nowhere else (no cookie or web storage): closing this needs the server to tell the page of the
+ * account's running paid requests (a separate proposal).
  */
 export const pendingPaid = {
   get(tool) {
     try {
+      const mine = pendingHere();
       const record = history.state?.[PENDING_KEY];
       if (record?.tool !== tool || typeof record.ref !== 'string' || !Number.isFinite(record.at)) return null;
+      // A request whose record was cleared in this tab (its answer came while the page was on another entry): gone.
+      if (mine.cleared.has(record.ref)) {
+        const next = stateWithCleared(history.state, mine.cleared);
+        if (next !== undefined) history.replaceState(next, '');
+        return null;
+      }
       // The page that found it keeps it from now on, as if it had set it.
-      pendingHere().live = record;
+      mine.live = record;
       return record;
     } catch {
       return null;
@@ -545,11 +708,9 @@ export const pendingPaid = {
       if (mine.live) mine.cleared.add(mine.live.ref);
       mine.live = null;
       const state = history.state;
-      if (!state || typeof state !== 'object' || !(PENDING_KEY in state)) return;
-      if (typeof state[PENDING_KEY]?.ref === 'string') mine.cleared.add(state[PENDING_KEY].ref);
-      const rest = { ...state };
-      delete rest[PENDING_KEY];
-      history.replaceState(Object.keys(rest).length > 0 ? rest : null, '');
+      if (typeof state?.[PENDING_KEY]?.ref === 'string') mine.cleared.add(state[PENDING_KEY].ref);
+      const next = stateWithCleared(state, mine.cleared);
+      if (next !== undefined) history.replaceState(next, '');
     } catch {
       // Nothing to clear.
     }
@@ -563,9 +724,12 @@ export async function loadAiConfig() {
   return ai && ai.enabled === true ? { ...ai, support_email: answer.body?.support_email ?? null } : null;
 }
 
-/** GET /api/me: the account, or null when signed out (no redirect, unlike the dashboard's client). */
-export async function loadMe() {
-  const answer = await request(API.me);
+/**
+ * GET /api/me: the account, or null when signed out (no redirect, unlike the dashboard's client). `within`: give up
+ * after that many milliseconds (requestWithin), with null.
+ */
+export async function loadMe({ within } = {}) {
+  const answer = within ? await requestWithin(API.me, within) : await request(API.me);
   return answer.ok && answer.body?.user ? answer.body : null;
 }
 

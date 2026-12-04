@@ -22,10 +22,12 @@
 // first tap until its request ends, none of them can send another or take the result off the page. A
 // paid request whose outcome is open (outcomeUnknown) is not offered again blindly: the account's
 // images are looked up for the request's own reference (findMadeImage, request_ref) until the request
-// cannot be running any more (lookupWaits), and the code it made is shown, or the visitor is sent to
-// look in the dashboard. The page keeps a record of the request in its history entry until it has an
-// answer (pendingPaid), so a reload, or Back to the page, while it runs leads to the same lookup before
-// the paid button is offered again (resumeLookup).
+// cannot be running any more (lookupWaits, by the clock, so a page whose timers slept stops on time),
+// and the code it made is shown, or the visitor is sent to look in the dashboard. The page keeps a
+// record of the request in the history entry it was sent from until it has an answer (pendingPaid), so
+// a reload of that entry, or Back or Forward to it, while the request runs leads to the same lookup
+// before the paid button is offered again (resumeLookup). Another entry of the page (opened from a
+// link, or an earlier one) or another tab does not know of the request: see pendingPaid in ai-tools.js.
 // The image frame shows a line while the image loads, and a link to the file if it does not (imageFrame).
 import {
   API,
@@ -37,10 +39,10 @@ import {
   freePreviewsOn,
   imageFrame,
   linkParts,
+  LOOK_TIMEOUT_MS,
   loadAiConfig,
   loadMe,
   localTime,
-  lookupWaits,
   newRequestRef,
   outcomeUnknown,
   pageLock,
@@ -121,6 +123,20 @@ export function lostProblem(count, earlier = false) {
   return {
     title: 'We could not tell whether your QR code was made.',
     message: `If it was, ${credits(count)} ${count === 1 ? 'was' : 'were'} used and it is listed under Recent AI images in your dashboard. Look there before you try again.${earlier ? ' The QR code shown on this page is from an earlier request.' : ''}`,
+    action: { text: 'Open Recent AI images', href: '/dashboard#ai' },
+  };
+}
+
+/**
+ * The problem shown when, by the time the request could no longer be running, the last look saw two or more paid QR codes
+ * with the reference of the page's last request (the same request delivered to the server twice, which it does not
+ * refuse): `images` are those codes, each charged once with its credits_used. `earlier` as for lostProblem.
+ */
+export function severalProblem(images, earlier = false) {
+  const used = images.reduce((sum, image) => sum + (Number(image.credits_used) || 0), 0);
+  return {
+    title: `Your last request made ${images.length.toLocaleString('en-US')} QR codes.`,
+    message: `Each was charged once, for its PNG and SVG together: ${credits(used)} in all. They are listed under Recent AI images in your dashboard.${earlier ? ' The QR code shown on this page is from an earlier request.' : ''}`,
     action: { text: 'Open Recent AI images', href: '/dashboard#ai' },
   };
 }
@@ -230,6 +246,8 @@ export async function start(main) {
   const widget = freePreviews ? turnstileWidget($('ai-widget'), ai.turnstile_site_key, { onerror: (problem) => showProblem(errorBox, problem) }) : null;
   let preview = null;
   let made = false; // a paid code was made on this page: the form's button makes another one
+  let foundSize = null; // the line over a code shown as found in the account, without the found words (showCode, newRequest)
+  let requests = 0; // requests started on this page (newRequest), so a late account read does not undo a newer answer
 
   const resumeHref = () => signInHref(`${PAGE}?resume=1`);
 
@@ -293,7 +311,33 @@ export async function start(main) {
     target.replaceChildren('Read back by our server: the code opens ', address, `. ${extra}`);
   }
 
+  /**
+   * A new request starts: a code shown with the found line ("…the QR code of your last request: it was made and
+   * charged once") keeps only its size and how long it is kept, since "your last request" is now the new one, whose
+   * outcome is not known yet.
+   */
+  function newRequest() {
+    requests += 1;
+    if (foundSize) $('ai-verified').textContent = foundSize;
+    foundSize = null;
+  }
+
+  /**
+   * The account read again after a code found in the account, for the balance beside the paid button. Not awaited, so
+   * nothing keeps the code off the page or the lock held; given up after LOOK_TIMEOUT_MS; dropped when a new request
+   * started meanwhile, whose own answer brings the account as it is then.
+   */
+  function refreshAccount() {
+    const turn = requests;
+    void loadMe({ within: LOOK_TIMEOUT_MS }).then((me) => {
+      if (!me || turn !== requests) return;
+      account = me;
+      if (!lock.held) labelSubmit();
+    });
+  }
+
   function showPreview(focus) {
+    foundSize = null;
     resultError.hidden = true;
     resultTitle.textContent = 'Preview';
     frame.show(preview.image_url, `Preview of a QR code for ${preview.encoded_url}`, preview.width ?? ai.qr.preview_side, preview.width ?? ai.qr.preview_side);
@@ -314,6 +358,7 @@ export async function start(main) {
     tabMemory.remove(STATE_KEY);
     resultTitle.textContent = 'Your QR code';
     const size = `${code.width} × ${code.height} PNG, kept until you delete it in the dashboard.${account?.user?.plan === 'free' ? ' On the Free plan it carries the corner mark.' : ''}`;
+    foundSize = found ? size : null;
     if (found) {
       frame.show(code.png_url, 'Your QR code', code.width, code.width);
       $('ai-verified').textContent = `${found} ${size}`;
@@ -372,6 +417,7 @@ export async function start(main) {
       return;
     }
     lock.take(submit, 'Making the preview…');
+    newRequest();
     status.textContent = 'Making the preview. Checking the link, drawing the picture and reading the code back takes a few seconds.';
     let answer;
     try {
@@ -402,41 +448,50 @@ export async function start(main) {
   /**
    * After a paid request whose outcome is open, on this page or before it was reloaded (`pending`, pendingPaid): the
    * code of that request is looked for in the account (findMadeImage, by its request_ref) until the request cannot be
-   * running any more (lookupWaits), and shown, made and charged once, with the SVG stored with it. The caller holds the
-   * lock all that time, so no paid button is offered while the request may still make and charge a code; the record
-   * stays, so a reload looks again. The words go beside the control that was tapped (`control`), and no note says a
-   * code "is made" meanwhile. Not found by then: the record goes and lostProblem is thrown.
+   * running any more (paidRequestEnd, by the clock), and shown, made and charged once, with the SVG stored with it. The
+   * caller holds the lock all that time, so no paid button is offered while the request may still make and charge a
+   * code; the record stays, so a reload looks again. The words go beside the control that was tapped (`control`), and
+   * no note says a code "is made" meanwhile; the note names the time until which the request can still be made only
+   * while that time is ahead. Not found by then: the record goes and lostProblem is thrown (severalProblem when the
+   * last look saw two or more). Found: the code is shown first, then the record goes, and the account is read again
+   * without waiting for it (refreshAccount), so nothing keeps the code off the page or the lock held.
    */
   async function lookUp(pending, control) {
     const box = control === buy ? credits$ : note;
     lock.say(LOOKING.label);
-    box.textContent = lookingNote(stillRunningUntil(pending.at));
+    const say = () => {
+      const words = lookingNote(stillRunningUntil(pending.at));
+      if (box.textContent !== words) box.textContent = words;
+    };
+    say();
     box.hidden = false;
     status.textContent = 'Checking whether the QR code was made.';
-    const found = await findMadeImage('qr', pending.ref, { waits: lookupWaits(pending.at, Date.now()) });
-    if (!found) {
+    const found = await findMadeImage('qr', pending.ref, { at: pending.at, beforeLook: say });
+    if (!found?.image) {
       pendingPaid.clear();
       const earlier = !result.hidden && !$('ai-final').hidden;
       // What the page shows now is no newer than before this request: no "made" words beside the paid button.
       made = false;
       if (box === credits$) showCredits();
-      throw lostProblem(cost, earlier);
+      throw found?.several ? severalProblem(found.several, earlier) : lostProblem(cost, earlier);
     }
-    pendingPaid.clear();
-    account = (await loadMe().catch(() => null)) ?? account;
     const svg = found.assets.find((asset) => asset?.kind === 'qr_svg' && asset.parent_id === found.image.id);
     showCode(
       { png_url: found.image.url, svg_url: typeof svg?.url === 'string' ? svg.url : null, width: found.image.width, height: found.image.height, credits_used: found.image.credits_used },
       foundNote(Number(found.image.credits_used)),
     );
+    pendingPaid.clear();
+    refreshAccount();
   }
 
   /** The paid PNG and SVG: from the preview's background, or a new one without a preview (one credit either way). */
   async function makeCode(control) {
     if (!lock.take(control, 'Making the code…')) return;
+    newRequest();
     resultError.hidden = true;
-    // Under the button that was tapped: the form's own (or any, without a result on screen), or the result's.
-    const problemBox = control === submit || result.hidden ? errorBox : resultError;
+    // Under the button that was tapped: the form's own (or any, without a result on screen), or the result's. Chosen
+    // when the problem is shown: the result's alert only while the result card is on screen, never into a hidden one.
+    const problemBox = () => (control === submit || result.hidden ? errorBox : resultError);
     status.textContent = 'Making the full-size code.';
     // The preview whose background this request buys: not offered again after a reload unless nothing was made.
     const bought = preview?.background_id ? preview : null;
@@ -459,14 +514,14 @@ export async function start(main) {
       if (answer.status === 401) {
         account = null;
         showCredits();
-        showProblem(problemBox, { title: 'You are signed out.', message: 'Sign in again to get the PNG and SVG.', action: { text: 'Sign in', href: resumeHref() } });
+        showProblem(problemBox(), { title: 'You are signed out.', message: 'Sign in again to get the PNG and SVG.', action: { text: 'Sign in', href: resumeHref() } });
         status.textContent = '';
         refocus = control;
         return;
       }
       if (!answer.ok) {
         const problem = problemOf(answer);
-        showProblem(problemBox, problem);
+        showProblem(problemBox(), problem);
         // The role=alert box says it: the status line does not say it a second time.
         status.textContent = '';
         if (problem.code === 'url_refused' || problem.field === 'url') {
@@ -481,7 +536,7 @@ export async function start(main) {
       if (code.usage) account = { ...account, usage: code.usage };
       showCode(code);
     } catch (problem) {
-      showProblem(problemBox, problem?.title ? problem : { title: 'That did not work.', message: 'Try again.' });
+      showProblem(problemBox(), problem?.title ? problem : { title: 'That did not work.', message: 'Try again.' });
       status.textContent = '';
       // The tapped control was disabled while it ran: focus goes back to it.
       refocus = control;

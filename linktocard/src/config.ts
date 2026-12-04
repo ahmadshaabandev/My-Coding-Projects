@@ -123,7 +123,8 @@ export const RATE_LIMITS = {
   RL_PDF_TOOLS: { limit: 30, periodSeconds: 60, scope: 'per API key, PDF toolkit (POST /v1/pdf-tools/{op})' },
   // GET /api/ai/assets (src/routes/ai.ts): the dashboard's Recent AI images, and the cover and QR tools looking for the
   // image of a paid request whose answer was lost (site/public/assets/js/ai-tools.js findMadeImage: at most 6 looks in
-  // the first 40 s, then 3 a minute). Owner's decision of 2026-12-04. Published with the "ai" site feature only.
+  // the first 40 s, then 3 a minute, and one when the page is shown again, at most one every 3 s). Owner's decision of
+  // 2026-12-04. Published with the "ai" site feature only.
   RL_AI_LIST: { limit: 30, periodSeconds: 60, scope: 'per account, the list of AI images in the dashboard and the cover and QR tools' },
 } as const;
 

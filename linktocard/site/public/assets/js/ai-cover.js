@@ -28,10 +28,12 @@
 // #ai-error may then hold "Make it now". A paid request whose outcome is open (outcomeUnknown:
 // no answer, or one that does not say) is not offered again blindly: the account's images are looked
 // up for the request's own reference (findMadeImage, request_ref) until the request cannot be running
-// any more (lookupWaits), and the cover it made is shown, or the visitor is sent to look in the
-// dashboard. The page keeps a record of the request in its history entry until it has an answer
-// (pendingPaid), so a reload, or Back to the page, while it runs leads to the same lookup before the
-// paid button is offered again (resumeLookup).
+// any more (lookupWaits, by the clock, so a page whose timers slept stops on time), and the cover it
+// made is shown, or the visitor is sent to look in the dashboard. The page keeps a record of the
+// request in the history entry it was sent from until it has an answer (pendingPaid), so a reload of
+// that entry, or Back or Forward to it, while the request runs leads to the same lookup before the
+// paid button is offered again (resumeLookup). Another entry of the page (opened from a link, or an
+// earlier one) or another tab does not know of the request: see pendingPaid in ai-tools.js.
 // The image frame shows a line while the image loads, and a link to the file if it does not (imageFrame).
 import {
   API,
@@ -45,10 +47,10 @@ import {
   formValues,
   freePreviewsOn,
   imageFrame,
+  LOOK_TIMEOUT_MS,
   loadAiConfig,
   loadMe,
   localTime,
-  lookupWaits,
   newRequestRef,
   outcomeUnknown,
   pageLock,
@@ -132,6 +134,20 @@ export function lostProblem(count, earlier = false) {
   return {
     title: 'We could not tell whether your cover was made.',
     message: `If it was, ${credits(count)} ${count === 1 ? 'was' : 'were'} used and it is listed under Recent AI images in your dashboard. Look there before you try again.${earlier ? ' The cover shown on this page is from an earlier request.' : ''}`,
+    action: { text: 'Open Recent AI images', href: '/dashboard#ai' },
+  };
+}
+
+/**
+ * The problem shown when, by the time the request could no longer be running, the last look saw two or more paid covers
+ * with the reference of the page's last request (the same request delivered to the server twice, which it does not
+ * refuse): `images` are those covers, each charged once with its credits_used. `earlier` as for lostProblem.
+ */
+export function severalProblem(images, earlier = false) {
+  const used = images.reduce((sum, image) => sum + (Number(image.credits_used) || 0), 0);
+  return {
+    title: `Your last request made ${images.length.toLocaleString('en-US')} covers.`,
+    message: `Each was charged once: ${credits(used)} in all. They are listed under Recent AI images in your dashboard.${earlier ? ' The cover shown on this page is from an earlier request.' : ''}`,
     action: { text: 'Open Recent AI images', href: '/dashboard#ai' },
   };
 }
@@ -238,6 +254,8 @@ export async function start(main) {
 
   let preview = null;
   let made = false; // a full cover was made on this page: the form's button makes another one
+  let foundCover = null; // the cover on screen, while its line says it was found in the account (showFinal, newRequest)
+  let requests = 0; // requests started on this page (newRequest), so a late account read does not undo a newer answer
   let logo = null; // { file, id } of the last logo uploaded, so a new background does not upload it again
   const params = new URLSearchParams(location.search);
 
@@ -311,6 +329,7 @@ export async function start(main) {
   }
 
   function showPreview(focus) {
+    foundCover = null;
     resultError.hidden = true;
     resultTitle.textContent = 'Preview';
     frame.show(preview.image_url, `Preview of the cover for “${preview.values.title || 'your page'}”`, preview.width ?? 600, preview.height ?? 315);
@@ -322,12 +341,43 @@ export async function start(main) {
     if (focus) resultTitle.focus();
   }
 
+  /** The line over a full cover: its size and how long it is kept, after `found` (foundNote) when it was found in the account. */
+  function finalLine(cover, found) {
+    return `${found ? `${found} ` : ''}${cover.width} × ${cover.height} PNG. It is kept until you delete it in the dashboard.${account?.user?.plan === 'free' ? ' On the Free plan it carries the corner mark.' : ''}`;
+  }
+
+  /**
+   * A new request starts: a cover shown with the found line ("…the cover of your last request: it was made and charged
+   * once") keeps only its size and how long it is kept, since "your last request" is now the new one, whose outcome
+   * is not known yet.
+   */
+  function newRequest() {
+    requests += 1;
+    if (foundCover) $('ai-expires').textContent = finalLine(foundCover);
+    foundCover = null;
+  }
+
+  /**
+   * The account read again after a cover found in the account, for the balance beside the paid button. Not awaited, so
+   * nothing keeps the cover off the page or the lock held; given up after LOOK_TIMEOUT_MS; dropped when a new request
+   * started meanwhile, whose own answer brings the account as it is then.
+   */
+  function refreshAccount() {
+    const turn = requests;
+    void loadMe({ within: LOOK_TIMEOUT_MS }).then((me) => {
+      if (!me || turn !== requests) return;
+      account = me;
+      if (!lock.held) labelSubmit();
+    });
+  }
+
   /** The full cover, from the answer of POST /api/ai/covers or found in the account (`found`: the line saying so). */
   function showFinal(cover, title, found) {
     made = true;
     resultTitle.textContent = 'Your cover';
     frame.show(cover.url, title, cover.width, cover.height);
-    $('ai-expires').textContent = `${found ? `${found} ` : ''}${cover.width} × ${cover.height} PNG. It is kept until you delete it in the dashboard.${account?.user?.plan === 'free' ? ' On the Free plan it carries the corner mark.' : ''}`;
+    $('ai-expires').textContent = finalLine(cover, found);
+    foundCover = found ? cover : null;
     $('ai-open').href = cover.url;
     $('ai-meta-code').textContent = cover.meta_tags;
     $('ai-next').hidden = true;
@@ -376,6 +426,7 @@ export async function start(main) {
       return;
     }
     lock.take(submit, 'Making the preview…');
+    newRequest();
     status.textContent = 'Making the preview. Drawing and checking a background takes a few seconds.';
     let answer;
     try {
@@ -432,51 +483,60 @@ export async function start(main) {
   /**
    * After a paid request whose outcome is open, on this page or before it was reloaded (`pending`, pendingPaid): the
    * cover of that request is looked for in the account (findMadeImage, by its request_ref) until the request cannot be
-   * running any more (lookupWaits), and shown, made and charged once. The caller holds the lock all that time, so no
-   * paid button is offered while the request may still make and charge a cover; the record stays, so a reload looks
-   * again. The words go beside the control that was tapped (`control`), and no note says a cover "is made" meanwhile.
-   * Not found by then: the record goes and lostProblem is thrown.
+   * running any more (paidRequestEnd, by the clock), and shown, made and charged once. The caller holds the lock all
+   * that time, so no paid button is offered while the request may still make and charge a cover; the record stays, so
+   * a reload looks again. The words go beside the control that was tapped (`control`), and no note says a cover "is
+   * made" meanwhile; the note names the time until which the request can still be made only while that time is ahead.
+   * Not found by then: the record goes and lostProblem is thrown (severalProblem when the last look saw two or more).
+   * Found: the cover is shown first, then the record goes, and the account is read again without waiting for it
+   * (refreshAccount), so nothing keeps the cover off the page or the lock held.
    */
   async function lookUp(pending, control) {
     const box = control === buy ? credits$ : control === regenerate ? finalNote : note;
     lock.say(LOOKING.label);
     // A note of a cover made before would sit beside a paid button while this request's outcome is open.
     if (freePreviews && box !== finalNote) finalNote.textContent = chargeNote(cost, false, true);
-    box.textContent = lookingNote(stillRunningUntil(pending.at));
+    const say = () => {
+      const words = lookingNote(stillRunningUntil(pending.at));
+      if (box.textContent !== words) box.textContent = words;
+    };
+    say();
     box.hidden = false;
     status.textContent = 'Checking whether the cover was made.';
-    const found = await findMadeImage('cover', pending.ref, { waits: lookupWaits(pending.at, Date.now()) });
-    if (!found) {
+    const found = await findMadeImage('cover', pending.ref, { at: pending.at, beforeLook: say });
+    if (!found?.image) {
       pendingPaid.clear();
       const earlier = !result.hidden && !$('ai-final').hidden;
       // What the page shows now is no newer than before this request: no "made" words beside the paid buttons.
       made = false;
       if (freePreviews) finalNote.textContent = chargeNote(cost, false, true);
       if (box === credits$) showCredits();
-      throw lostProblem(cost, earlier);
+      throw found?.several ? severalProblem(found.several, earlier) : lostProblem(cost, earlier);
     }
-    pendingPaid.clear();
-    account = (await loadMe().catch(() => null)) ?? account;
-    tabMemory.remove(STATE_KEY);
     const title = typeof pending.title === 'string' ? pending.title : '';
     const cover = { url: found.image.url, width: found.image.width, height: found.image.height };
     cover.meta_tags = coverMetaTags(cover.url, cover.width, cover.height, cutText(title, 300));
     status.textContent = readyStatus(Number(found.image.credits_used));
     showFinal(cover, title, foundNote(Number(found.image.credits_used)));
+    pendingPaid.clear();
+    tabMemory.remove(STATE_KEY);
+    refreshAccount();
   }
 
   async function makeCover(control, { fresh }) {
     if (lock.held) return;
     resultError.hidden = true;
-    // Under the button that was tapped: the form's own (or any, without a result on screen), or the result's.
-    const problemBox = control === submit || result.hidden ? errorBox : resultError;
+    // Under the button that was tapped: the form's own (or any, without a result on screen), or the result's. Chosen
+    // when the problem is shown: the result's alert only while the result card is on screen, never into a hidden one.
+    const problemBox = () => (control === submit || result.hidden ? errorBox : resultError);
     const values = formValues(form);
     if (values.title.trim() === '') {
-      showProblem(problemBox, coverTitleProblem(freePreviews));
+      showProblem(problemBox(), coverTitleProblem(freePreviews));
       form.elements.title.focus();
       return;
     }
     lock.take(control, 'Making the cover…');
+    newRequest();
     status.textContent = freePreviews ? 'Making the full cover.' : 'Making the cover.';
     // The preview whose background this request buys: not offered again after a reload unless nothing was made.
     const bought = fresh ? null : preview;
@@ -507,7 +567,7 @@ export async function start(main) {
       status.textContent = readyStatus(Number(answer.body.credits_used) || cost);
       showFinal(answer.body, body.title);
     } catch (problem) {
-      showProblem(problemBox, problem?.title ? problem : { title: 'That did not work.', message: 'Try again.' });
+      showProblem(problemBox(), problem?.title ? problem : { title: 'That did not work.', message: 'Try again.' });
       // The role=alert box says it: the status line does not say it a second time.
       status.textContent = '';
       // The tapped control was disabled while it ran: focus goes back to it (or to the form's button if it is gone).

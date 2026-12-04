@@ -1446,6 +1446,72 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-04: The independent review of commit 821a2de (gate A): fixes to the lookup after a lost answer, on the
+  cover and QR pages only (branch `header-topup`; not deployed; no server code, CSS or approved-wording change, two
+  new sentences for the owner).**
+  - **What the record covers, and what it does not (CHARGING-1, LOOKUP-1).** The record of a paid request lives in the
+    history entry it was sent from, and in the entries that document moves to by a link within the page (`#report`,
+    `#content`) or Back and Forward between them. So a reload of such an entry, or Back or Forward to it from another
+    page, looks for the request's image before the paid button is offered. It does not cover any other entry of the tool
+    page: an earlier entry reached by Back from another page, a new one opened from a link (the logo, then the tool on
+    the home page; the dashboard's "Make a cover"), or another tab. Those open with the paid button while the first
+    request may still be running, and with credits for two images both are made and charged (reproduced against the
+    local server: top-up 5 → 3). No entry can read another's state and the record may live nowhere else (no cookie or
+    web storage), so closing it needs the server to tell the page of the account's running paid requests: a separate
+    proposal, like the one-use reference. The earlier entries above that say "a reload, or Back to the page" mean that
+    same entry; the code comments now say so.
+  - **The lookup runs by the clock (HOLD-1, LOOKUP-2).** `findMadeImage` worked out its pauses once and slept through
+    each: a page whose timers stopped (a locked phone, another app, a laptop asleep) stayed locked up to about 8 minutes
+    past the time it named, still saying "It can still be made until 12:06 (your time), and this page keeps looking
+    until then." at 12:10. Now each look is at its time by the clock (`lookupWaits` as times), a look missed while the
+    page slept is not made up, the page looks at once when shown again (`visibilitychange`, `pageshow`; at most one
+    such look every 3 s), and once the end has passed it makes one last look and stops. A clock set back during the
+    lookup does not make it wait longer (at most the one wait in which it was set back). Before each look the note is
+    written again, so it drops the time once that has passed ("Looking in your account for a cover from your last
+    request." alone, approved words).
+  - **Nothing the lookup asks can hold it for good (HOLD-4).** A look with no answer within 15 s
+    (`LOOK_TIMEOUT_MS`, `requestWithin`) is a failed look, so a dead connection ends at the time named plus 15 s at
+    most. A found image is shown first and its record goes; the account is then read again without holding the lock
+    (given up after 15 s; a late answer only updates the balance beside the button, and is dropped if a new request
+    started meanwhile). Before, a `GET /api/me` with no answer kept the image off the page and the lock held, with the
+    record already gone.
+  - **Each look reads 100 rows (LOOKUP-5, CHARGING-2).** `GET /api/ai/assets?limit=100`, the most the server gives,
+    instead of 20: twenty images of the account started after the request (another tab, the API, a bulk job, uploads)
+    hid it. It is still one request per look for `RL_AI_LIST`.
+  - **Two images of one request (CHARGING-3, LOOKUP-4).** When the last look sees two or more paid images with the
+    request's reference (the same body delivered twice; the server does not refuse a reference it has stored), the
+    page no longer says "We could not tell whether your cover was made. If it was, 1 credit was used". New words, for
+    the owner's approval: "Your last request made 2 covers. Each was charged once: 2 credits in all. They are listed
+    under Recent AI images in your dashboard." and "Your last request made 2 QR codes. Each was charged once, for its
+    PNG and SVG together: 2 credits in all. They are listed under Recent AI images in your dashboard." The page keeps
+    looking to the end first, as another may still be on its way. The opposite order (one image seen while a second
+    delivery is still being made, so "charged once") is left to the one-use reference.
+  - **The found line after a new request (HOLD-3).** "We looked in your account for the cover (QR code) of your last
+    request: it was made and charged once" stayed over that image when the next request started, though "your last
+    request" was then the new one, whose outcome was open or refused. From the tap of any new request (paid or a free
+    preview) the line keeps only the image's size and how long it is kept.
+  - **A cleared record does not come back (LOOKUP-6).** The references of cleared records are kept in the entry's
+    state too (`ltcPaidCleared`, the newest 10), and the page listens for `popstate` from its first `get()`. A record
+    cleared while the page was on `#report` no longer comes back from the entry before it once that entry opens in a
+    new document and the visitor goes Back to it (a 6-minute lock, then "could not tell", for a request answered 402).
+    A page loaded directly on that earlier entry still has the record (accepted).
+  - **The window and the server's hold (HOLD-5).** The server's hold starts when the request arrives. The page's end is
+    now the tap plus 5 minutes plus 10 s for the way there (`PAID_REQUEST_REACH_MS`), up to the whole minute: the lock
+    lasts 5 min 10 s to 6 min 10 s.
+  - **The problem box (LOOKUP-3).** Chosen when the problem is shown, not at the tap: the result card's alert only
+    while that card is on screen. "Another preview" and "Another picture" were already in the lock from the paid tap
+    (the owner's review above); a test now pins it while the POST itself runs.
+  - Tests: `tests/node/ai-paid-flow.test.ts` (92; 16 new, 5 changed): the clock moved with the timers held or set
+    back, the page shown again, a look and an account read that never answer, 99 newer rows, two matches, the found
+    line after a lost, refused or preview request, a cleared record across documents, the window against the hold, the
+    problem box, and the labels at `AI.creditsPerImage` (HOLD-7). `fake-dom.ts`: fetch honours an abort signal,
+    `document.visibilityState`, and a page loaded again on an entry can keep the entries of the same document.
+    `tests/ai-assets-listing.test.ts` (11; 1 new): the request's cover behind 20 later covers is in `?limit=100`. Each
+    fix, reverted on its own in a scratch copy, fails at least one test (33 mutants); with the page scripts of `ec1ef33`
+    40 of the 92 fail. Chromium at 320 px (fresh builds, mocked API, Playwright's clock): the two-image problem, the
+    found line after a second lost request, a page shown again 10 minutes on, a silent look, and a refusal in the
+    free-preview result card, with no sideways scroll.
+
 - **2026-12-04: The owner's review of the cover and QR tools (staging f0e29ae8, commit 821a2de): the approved changes
   (branch `header-topup`; not deployed, production stays on 9a11e570 until the owner's gates are met).**
   - **Words.** The problem after a lookup that found nothing says "The cover shown on this page is from an earlier

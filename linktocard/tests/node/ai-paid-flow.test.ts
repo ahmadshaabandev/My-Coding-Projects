@@ -10,11 +10,18 @@
 //   - a paid request whose outcome is open (no answer, or one that does not say): the image of that request, found by
 //     the request_ref it was sent with, is shown, never another one; else the visitor is sent to the dashboard, with no
 //     claim that nothing was charged
-//   - a reload, or Back to the page, while a paid request runs: the page looks for that request's image before it
-//     offers the paid button again (the record in the history entry), so one more tap cannot take a second credit;
-//     a link to #report or the skip link while it runs does not lose the record (the new entry gets it)
-//   - the lookup lasts until the request cannot be running any more (5 minutes after the tap): no paid button is
-//     offered while it may still make and charge an image, and no note says an image "is made" meanwhile
+//   - a reload of the entry the paid request was sent from, or Back or Forward to that entry, while the request runs:
+//     the page looks for that request's image before it offers the paid button again (the record in the history entry),
+//     so one more tap cannot take a second credit; a link to #report or the skip link while it runs does not lose the
+//     record (the new entry gets it). Another entry of the page, or another tab, does not have it (CHARGING-1: a server
+//     change, proposed separately)
+//   - the lookup lasts until the request cannot be running any more (the hold's 5 minutes after the request reaches the
+//     server, with 10 s for the way there, to the whole minute): no paid button is offered while it may still make and
+//     charge an image, and no note says an image "is made" meanwhile
+//   - the review of 821a2de: the lookup runs by the clock (a page whose timers slept stops on time, looks at once when
+//     shown again, and its note drops a time that has passed), no request it makes can hold it for good, the image found
+//     is shown before anything else, each look reads the 100 newest rows, two images of one request are said as two,
+//     a cleared record does not come back from an earlier entry, and a new request takes the found line's claim away
 //   - the frame: a line while the image loads, one more try after an error, a direct link when it does not load
 //   - with free previews (owner's review of 2026-12-04): "Another preview" and "Another picture" are locked while the
 //     page looks, so the button that says "Looking for it…" and the words beside it stay on the page; a lookup that
@@ -62,7 +69,10 @@ interface ToolsModule {
   IMAGE_STALL_MS: number;
   LOOKUP_WAITS_MS: number[];
   LOOKUP_EVERY_MS: number;
+  LOOKUP_LIMIT: number;
+  LOOK_TIMEOUT_MS: number;
   PAID_REQUEST_MAX_MS: number;
+  PAID_REQUEST_REACH_MS: number;
 }
 interface ToolScript {
   start(main: FakeElement): Promise<void>;
@@ -70,6 +80,7 @@ interface ToolScript {
   submitLabel(count: number, signedIn: boolean, made: boolean): string;
   foundNote(count: number): string;
   lostProblem(count: number, earlier?: boolean): Problem;
+  severalProblem(images: Array<{ credits_used: number }>, earlier?: boolean): Problem;
   lookingNote(until: string): string;
   readyStatus(count: number): string;
   LOOKING: { label: string; note: string };
@@ -94,7 +105,8 @@ const OUT: Record<Tool, string> = { cover: 'tools/og-image-generator.html', qr: 
 const PAGE_URL: Record<Tool, string> = { cover: 'https://linktocard.com/tools/og-image-generator', qr: 'https://linktocard.com/tools/ai-qr-code-art' };
 const POST: Record<Tool, string> = { cover: '/api/ai/covers', qr: '/api/ai/qr' };
 const STATE_KEY: Record<Tool, string> = { cover: 'ltc-ai-cover', qr: 'ltc-ai-qr' };
-const ASSETS = '/api/ai/assets?limit=20';
+// Each look reads the most rows the server gives (LOOKUP-5, CHARGING-2): src/ai/storage.ts listAccountAssets clamps to 100.
+const ASSETS = '/api/ai/assets?limit=100';
 const APP = 'https://linktocard.com';
 const TITLE = 'Shipping a zero-downtime Postgres migration';
 
@@ -156,7 +168,7 @@ interface OpenOptions {
   /** The query of the page's address (?resume=1). */
   search?: string;
   /** The history entry and sessionStorage of the page before a reload or Back (reopen). */
-  from?: { history: FakeHistory; sessionStorage: FakeStorage };
+  from?: { history: FakeHistory; sessionStorage: FakeStorage; siblings?: boolean };
   /** What the tab's sessionStorage holds before the page opens. */
   storage?: Record<string, unknown>;
   /** The form is left as the browser restored it (a reload): not filled in. */
@@ -264,7 +276,7 @@ const tapSubmit = (opened: Opened): Promise<void> => tap(opened.$('ai-submit'));
 /**
  * Lets the lookups after a lost answer (or on a reloaded page) run: each next timer, then whatever it started, until
  * the lock is released (the form's button is enabled again). The lookup lasts until the request cannot be running any
- * more (tools.lookupWaits), so this can pass 5 minutes of fake time.
+ * more (tools.lookupWaits), so this can pass about 6 minutes of fake time.
  */
 async function passLookups(opened: Opened): Promise<void> {
   await settle();
@@ -350,6 +362,21 @@ describe('the words beside the paid button (finding 2)', () => {
       message: 'If it was, 1 credit was used and it is listed under Recent AI images in your dashboard. Look there before you try again. The QR code shown on this page is from an earlier request.',
       action: { text: 'Open Recent AI images', href: '/dashboard#ai' },
     });
+    // Two paid images with the reference of the last request (CHARGING-3, LOOKUP-4): the count and the credits they used.
+    const two = [{ credits_used: 1 }, { credits_used: 1 }];
+    expect(coverScript.severalProblem(two)).toEqual({
+      title: 'Your last request made 2 covers.',
+      message: 'Each was charged once: 2 credits in all. They are listed under Recent AI images in your dashboard.',
+      action: { text: 'Open Recent AI images', href: '/dashboard#ai' },
+    });
+    expect(coverScript.severalProblem([{ credits_used: 1 }, { credits_used: 2 }, { credits_used: 1 }], true).message).toBe(
+      'Each was charged once: 4 credits in all. They are listed under Recent AI images in your dashboard. The cover shown on this page is from an earlier request.',
+    );
+    expect(qrScript.severalProblem(two, true)).toEqual({
+      title: 'Your last request made 2 QR codes.',
+      message: 'Each was charged once, for its PNG and SVG together: 2 credits in all. They are listed under Recent AI images in your dashboard. The QR code shown on this page is from an earlier request.',
+      action: { text: 'Open Recent AI images', href: '/dashboard#ai' },
+    });
     // The plural (R14).
     expect(coverScript.lostProblem(2).message.startsWith('If it was, 2 credits were used and')).toBe(true);
     expect(qrScript.lostProblem(2).message.startsWith('If it was, 2 credits were used and')).toBe(true);
@@ -373,9 +400,13 @@ describe('the words beside the paid button (finding 2)', () => {
     // (1 credit)" 218, "Make the code (1 credit)" 226, "Sign in to make the cover" 235, "Sign in to make the code" 230;
     // with the busy spinner (24 px): "Making the cover…" 213, "Making the code…" 209, "Looking for it…" 182,
     // "Making the preview…" 230. The character counts below hold each to those words: a longer label is measured again.
+    // The count is the one the pages get (GET /api/config credits_per_image is AI.creditsPerImage), so a change to it fails
+    // here and is measured again: with 2 credits "Make the cover (2 credits)" is 26 characters, 243 px, 5 px past the box
+    // (HOLD-7; rollout/r821/verify-hold/out/v7-320.txt).
+    const cost = AI.creditsPerImage;
     const labels = {
-      cover: [coverScript.submitLabel(1, true, false), coverScript.submitLabel(1, true, true), coverScript.submitLabel(1, false, false)],
-      qr: [qrScript.submitLabel(1, true, false), qrScript.submitLabel(1, true, true), qrScript.submitLabel(1, false, false)],
+      cover: [coverScript.submitLabel(cost, true, false), coverScript.submitLabel(cost, true, true), coverScript.submitLabel(cost, false, false)],
+      qr: [qrScript.submitLabel(cost, true, false), qrScript.submitLabel(cost, true, true), qrScript.submitLabel(cost, false, false)],
     };
     expect(labels).toEqual({
       cover: ['Make the cover (1 credit)', 'Make another (1 credit)', 'Sign in to make the cover'],
@@ -390,11 +421,11 @@ describe('the words beside the paid button (finding 2)', () => {
     // "Sign in to get the cover" 218, "Get the code (1 credit)" 211, "Sign in to get the code" 213; with 2 credits
     // "Get the cover (2 credits)" 228. The rate-limited button is a .btn-sm in the alert (194 px there): "Make the full
     // cover without a preview (1 credit)" was 343 px and the page 427 px wide; "Make it now (1 credit)" is 172.
-    const result = [coverScript.resultLabels(1).buy, coverScript.resultLabels(1).regenerate, qrScript.buyLabel(1)];
+    const result = [coverScript.resultLabels(cost).buy, coverScript.resultLabels(cost).regenerate, qrScript.buyLabel(cost)];
     expect(result).toEqual(['Get the cover (1 credit)', 'New cover (1 credit)', 'Get the code (1 credit)']);
     for (const label of result) expect(label.length, label).toBeLessThanOrEqual(24);
-    expect(coverScript.resultLabels(1).direct).toBe('Make it now (1 credit)');
-    expect(coverScript.resultLabels(1).direct.length).toBeLessThanOrEqual(22);
+    expect(coverScript.resultLabels(cost).direct).toBe('Make it now (1 credit)');
+    expect(coverScript.resultLabels(cost).direct.length).toBeLessThanOrEqual(22);
     for (const build of [paidOnly, withPreviews]) {
       const html = (tool: Tool): string => build.pages.find((entry) => entry.outPath === OUT[tool])?.html ?? '';
       expect(html('cover')).toContain('<a class="btn btn-primary" id="ai-signin" href="/login">Sign in to get the cover</a>');
@@ -945,7 +976,7 @@ describe('a paid request whose outcome is open (finding 2: never a second charge
   });
 });
 
-describe('a reload, or Back to the page, while a paid request runs (RELOAD-DOUBLE-CHARGE)', () => {
+describe('a reload of the entry, or Back or Forward to it, while a paid request runs (RELOAD-DOUBLE-CHARGE)', () => {
   it('cover: the page opened again looks for that request\'s cover before it offers the paid button; one POST, one charge', async () => {
     const first = await open('cover');
     // The server makes and charges the cover whatever the page does (untilSettled); this page never gets the answer.
@@ -1049,7 +1080,8 @@ describe('a reload, or Back to the page, while a paid request runs (RELOAD-DOUBL
       first.page.answers.set(POST[tool], () => later<FetchAnswer>().promise);
       await tapSubmit(first);
       const state = first.page.history.state as { ltcPaidRequest: { at: number } };
-      first.page.history.replaceState({ ltcPaidRequest: { ...state.ltcPaidRequest, at: Date.now() - tools.PAID_REQUEST_MAX_MS - 1_000 } }, '');
+      // Tapped so long ago that the window, rounded up to the minute, has passed.
+      first.page.history.replaceState({ ltcPaidRequest: { ...state.ltcPaidRequest, at: Date.now() - tools.PAID_REQUEST_MAX_MS - tools.PAID_REQUEST_REACH_MS - 60_000 } }, '');
       const second = await reopen(first);
       // No time in the note: the request cannot be running any more.
       expect(visibleText(second.$('ai-charge-note')), tool).toBe(script.LOOKING.note);
@@ -1313,30 +1345,35 @@ describe('the image frame is never blank (finding 3)', () => {
 });
 
 describe('the lookup itself (F3, F7, F15, F1-PLAN-ROW-NEVER-TESTED)', () => {
-  it('its timing: at 0, 3, 8, 15, 25 and 40 s, then every 20 s until the request cannot be running (5 minutes after the tap), then one last look', () => {
+  it('its timing: at 0, 3, 8, 15, 25 and 40 s, then every 20 s until the request cannot be running (5 minutes after it reaches the server), then one last look', () => {
     expect(tools.LOOKUP_WAITS_MS).toEqual([0, 3000, 5000, 7000, 10_000, 15_000]);
     expect(tools.LOOKUP_EVERY_MS).toBe(20_000);
+    // The window: the hold's 5 minutes, plus 10 s for the POST to reach the server (HOLD-5), up to the whole minute.
+    expect(tools.PAID_REQUEST_REACH_MS).toBe(10_000);
+    const end = tools.paidRequestEnd(0);
+    expect(end).toBe(360_000);
     const waits = tools.lookupWaits(0, 0);
     expect(waits.slice(0, 6)).toEqual(tools.LOOKUP_WAITS_MS);
     expect(waits.slice(6).every((wait) => wait === 20_000)).toBe(true);
-    expect(waits.reduce((sum, wait) => sum + wait, 0)).toBe(tools.PAID_REQUEST_MAX_MS);
-    expect(waits).toHaveLength(19);
-    expect(LOOKS).toBe(19);
-    // A tap between two minutes: the lookup ends on the next whole minute after the 5 minutes, the time the page names.
+    expect(waits.reduce((sum, wait) => sum + wait, 0)).toBe(end);
+    expect(waits).toHaveLength(22);
+    expect(LOOKS).toBe(22);
+    // A tap between two minutes: the lookup ends on the next whole minute after it, the time the page names.
     expect(tools.paidRequestEnd(1_000)).toBe(360_000);
+    expect(tools.paidRequestEnd(50_000)).toBe(360_000);
+    expect(tools.paidRequestEnd(50_001)).toBe(420_000);
     expect(tools.lookupWaits(1_000, 1_000).reduce((sum, wait) => sum + wait, 0)).toBe(359_000);
     expect(tools.stillRunningUntil(1_000, 1_000)).toBe(tools.localTime(new Date(360_000).toISOString()));
-    expect(tools.paidRequestEnd(0)).toBe(tools.PAID_REQUEST_MAX_MS);
     // A page opened again 100 s after the tap: the rest of it, to the same end.
     const rest = tools.lookupWaits(0, 100_000);
     expect(rest.slice(0, 6)).toEqual(tools.LOOKUP_WAITS_MS);
-    expect(rest.reduce((sum, wait) => sum + wait, 0)).toBe(tools.PAID_REQUEST_MAX_MS - 100_000);
-    // 290 s after: the first waits that fit, then the end.
-    expect(tools.lookupWaits(0, 290_000)).toEqual([0, 3000, 5000, 2000]);
+    expect(rest.reduce((sum, wait) => sum + wait, 0)).toBe(end - 100_000);
+    // 330 s after: the first waits that fit, then the end.
+    expect(tools.lookupWaits(0, 330_000)).toEqual([0, 3000, 5000, 7000, 10_000, 5000]);
     // Past it: one look, and no time to give.
-    expect(tools.lookupWaits(0, tools.PAID_REQUEST_MAX_MS)).toEqual([0]);
-    expect(tools.stillRunningUntil(0, tools.PAID_REQUEST_MAX_MS)).toBe('');
-    expect(tools.stillRunningUntil(0, 0)).toBe(tools.localTime(new Date(tools.PAID_REQUEST_MAX_MS).toISOString()));
+    expect(tools.lookupWaits(0, end)).toEqual([0]);
+    expect(tools.stillRunningUntil(0, end)).toBe('');
+    expect(tools.stillRunningUntil(0, 0)).toBe(tools.localTime(new Date(end).toISOString()));
   });
 
   it('a cover listed only on the sixth look (40 s), or only on the very last one (5 minutes), is found', async () => {
@@ -1381,17 +1418,43 @@ describe('the lookup itself (F3, F7, F15, F1-PLAN-ROW-NEVER-TESTED)', () => {
     }
   });
 
-  it('two paid images with this request\'s reference (the same body delivered twice by the network) are no match: never "charged once" (F3)', async () => {
+  it('two paid images with this request\'s reference (the same body delivered twice by the network) are not shown as its image, and the problem says what was made and used (F3, CHARGING-3, LOOKUP-4)', async () => {
     for (const tool of ['cover', 'qr'] as const) {
+      const script = scriptOf(tool);
       const opened = await open(tool);
-      opened.page.answers.set(ASSETS, () => ({ status: 200, body: { assets: [asset(hexId('b'), tool, at(2_000), { request_ref: opened.refOf() }), asset(hexId('c'), tool, at(1_000), { request_ref: opened.refOf() })] } }));
+      const both = (): Array<Record<string, unknown>> => [asset(hexId('b'), tool, at(2_000), { request_ref: opened.refOf() }), asset(hexId('c'), tool, at(1_000), { request_ref: opened.refOf() })];
+      opened.page.answers.set(ASSETS, () => ({ status: 200, body: { assets: both() } }));
       opened.page.answers.set(POST[tool], { status: 502, badJson: true });
       await tapSubmit(opened);
+      // Another may still be on its way: every paid control stays locked to the end, as for any lookup.
+      await passFirstLooks();
+      expect(opened.$('ai-submit').disabled, tool).toBe(true);
+      expect(opened.$('ai-submit').textContent, tool).toBe(script.LOOKING.label);
       await passLookups(opened);
+      expect(opened.lookups(), tool).toHaveLength(LOOKS);
       expect(opened.$('ai-result').hidden, tool).toBe(true);
-      expect(opened.$('ai-error').textContent.startsWith(scriptOf(tool).lostProblem(1).title), tool).toBe(true);
-      expect(opened.$('ai-error').textContent, tool).not.toContain('charged once');
+      // Not "could not tell" with "1 credit was used": two were made and 2 credits used, and the page saw both.
+      const problem = script.severalProblem(both() as Array<{ credits_used: number }>);
+      expect(problem.title, tool).toBe(tool === 'cover' ? 'Your last request made 2 covers.' : 'Your last request made 2 QR codes.');
+      expect(opened.$('ai-error').textContent, tool).toBe(`${problem.title} ${problem.message} ${problem.action?.text}`);
+      expect(opened.$('ai-error').textContent, tool).toContain('2 credits in all');
+      expect(opened.$('ai-error').textContent, tool).not.toMatch(/could not tell|1 credit was used|charged once \(/);
+      expect(opened.$('ai-error').querySelector('a')?.getAttribute('href'), tool).toBe('/dashboard#ai');
+      expect(record(opened), tool).toBeNull();
+      expect(opened.$('ai-submit').disabled, tool).toBe(false);
+      expect(opened.$('ai-submit').textContent, tool).toBe(tool === 'cover' ? 'Make the cover (1 credit)' : 'Make the code (1 credit)');
     }
+  });
+
+  it('two matches on an early look and none on the last (one deleted meanwhile): the last look decides, as for any lookup', async () => {
+    const opened = await open('cover');
+    let look = 0;
+    opened.page.answers.set(ASSETS, () => ({ status: 200, body: { assets: look++ < 2 ? [asset(hexId('b'), 'cover', at(2_000), { request_ref: opened.refOf() }), asset(hexId('c'), 'cover', at(1_000), { request_ref: opened.refOf() })] : [] } }));
+    opened.page.answers.set(POST.cover, { status: 502, badJson: true });
+    await tapSubmit(opened);
+    await passLookups(opened);
+    const problem = coverScript.lostProblem(1);
+    expect(opened.$('ai-error').textContent).toBe(`${problem.title} ${problem.message} ${problem.action?.text}`);
   });
 });
 
@@ -2019,5 +2082,446 @@ describe('the address a QR code opens breaks only at its natural points (owner\'
     await tap($('ai-buy'));
     expect($('ai-result-title').textContent).toBe('Your QR code');
     check('paid code');
+  });
+});
+
+/** Moves the fake clock on by `ms`, firing the timers due, and lets what they started run. */
+async function advance(ms: number): Promise<void> {
+  vi.advanceTimersByTime(ms);
+  await settle();
+  await settle();
+  await settle();
+}
+
+/** The next timer only, and what it started. */
+async function nextTimer(): Promise<void> {
+  vi.advanceTimersToNextTimer();
+  await settle();
+  await settle();
+  await settle();
+}
+
+/** The line over a full image: the cover's #ai-expires, the QR code's #ai-verified. */
+const imageLine = (opened: Opened): FakeElement => opened.$(opened.tool === 'cover' ? 'ai-expires' : 'ai-verified');
+/** That line for a found image, without the found words (the account is on the Free plan). */
+const PLAIN_LINE: Record<Tool, string> = {
+  cover: '1200 × 630 PNG. It is kept until you delete it in the dashboard. On the Free plan it carries the corner mark.',
+  qr: '2048 × 2048 PNG, kept until you delete it in the dashboard. On the Free plan it carries the corner mark.',
+};
+const firstLabel = (tool: Tool): string => (tool === 'cover' ? 'Make the cover (1 credit)' : 'Make the code (1 credit)');
+
+describe('a page whose timers slept during the lookup (review of 821a2de: HOLD-1, LOOKUP-2)', () => {
+  it('the clock moves on while the timers are held (a locked phone, a laptop asleep): the timer that comes next ends the lookup with one last look, not every pause after the time named', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const script = scriptOf(tool);
+      const opened = await open(tool);
+      const { $, page } = opened;
+      page.answers.set(POST[tool], { status: 502, badJson: true });
+      await tapSubmit(opened);
+      await advance(3000);
+      await advance(5000);
+      expect(opened.lookups(), tool).toHaveLength(3);
+      const end = tools.paidRequestEnd((record(opened) as { at: number }).at);
+      // 10 minutes asleep: the date moves, no timer fires (vi.setSystemTime keeps the timers where they were).
+      vi.setSystemTime(Date.now() + 600_000);
+      const woke = Date.now();
+      expect(woke, tool).toBeGreaterThan(end);
+      // Still asleep as far as the page knows: its note is what it was; nothing has run.
+      expect($('ai-submit').disabled, tool).toBe(true);
+      // Awake: the pause that was running ends (7 s left of it), and the page does its last look and stops.
+      await nextTimer();
+      expect(opened.lookups(), tool).toHaveLength(4);
+      expect(Date.now() - woke, tool).toBeLessThanOrEqual(tools.LOOKUP_WAITS_MS[3]!);
+      const problem = script.lostProblem(1);
+      expect($('ai-error').textContent, tool).toBe(`${problem.title} ${problem.message} ${problem.action?.text}`);
+      expect($('ai-submit').disabled, tool).toBe(false);
+      expect($('ai-submit').textContent, tool).toBe(firstLabel(tool));
+      expect(record(opened), tool).toBeNull();
+      expect(opened.posts(), tool).toHaveLength(1);
+    }
+  });
+
+  it('shown again after the time it named (visibilitychange; pageshow from the back-forward cache): it looks at once, its note no longer names that time, and it stops after that look', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const script = scriptOf(tool);
+      const opened = await open(tool);
+      const { $, page } = opened;
+      const lastLook = later<FetchAnswer>();
+      let look = 0;
+      page.answers.set(ASSETS, () => (look++ < 3 ? { status: 200, body: { assets: [] } } : lastLook.promise));
+      page.answers.set(POST[tool], { status: 502, badJson: true });
+      await tapSubmit(opened);
+      await advance(3000);
+      await advance(5000);
+      expect(opened.lookups(), tool).toHaveLength(3);
+      const named = lookingNoteOf(opened, script);
+      expect(visibleText($('ai-charge-note')), tool).toBe(named);
+      // The tab goes to the background (nothing happens), and comes back 10 minutes later.
+      page.document.visibilityState = 'hidden';
+      await page.dispatch('document', 'visibilitychange', {});
+      expect(opened.lookups(), tool).toHaveLength(3);
+      vi.setSystemTime(Date.now() + 600_000);
+      page.document.visibilityState = 'visible';
+      if (tool === 'cover') await page.dispatch('document', 'visibilitychange', {});
+      else await page.dispatch('window', 'pageshow', { persisted: true });
+      await settle();
+      // The look at once, with no timer run; while it runs the note says what the page does, with no time gone by.
+      expect(opened.lookups(), tool).toHaveLength(4);
+      expect($('ai-submit').textContent, tool).toBe(script.LOOKING.label);
+      expect($('ai-submit').disabled, tool).toBe(true);
+      expect(visibleText($('ai-charge-note')), tool).toBe(script.LOOKING.note);
+      lastLook.resolve({ status: 200, body: { assets: [] } });
+      await settle();
+      await settle();
+      await settle();
+      expect(opened.lookups(), tool).toHaveLength(4);
+      expect($('ai-error').textContent.startsWith(script.lostProblem(1).title), tool).toBe(true);
+      expect($('ai-submit').disabled, tool).toBe(false);
+    }
+  });
+
+  it('shown again while the request may still run: it looks at once and shows the image it finds; shown again right after a look, it makes no extra one', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const opened = await open(tool);
+      const { $, page } = opened;
+      let listed = false;
+      page.answers.set(ASSETS, () => ({ status: 200, body: { assets: listed ? [asset(hexId('b'), tool, at(30_000), { request_ref: opened.refOf() })] : [] } }));
+      page.answers.set(POST[tool], new TypeError('Load failed'));
+      await tapSubmit(opened);
+      expect(opened.lookups(), tool).toHaveLength(1);
+      // Shown again a moment after that look: no second look so soon (at most one every 3 s).
+      await page.dispatch('document', 'visibilitychange', {});
+      expect(opened.lookups(), tool).toHaveLength(1);
+      // Asleep for a minute, while the server made and charged the image; shown again.
+      vi.setSystemTime(Date.now() + 60_000);
+      listed = true;
+      await page.dispatch('document', 'visibilitychange', {});
+      await settle();
+      await settle();
+      expect(opened.lookups(), tool).toHaveLength(2);
+      expect($('ai-result-title').textContent, tool).toBe(resultTitleOf(tool));
+      expect(imageLine(opened).textContent.startsWith(scriptOf(tool).foundNote(1)), tool).toBe(true);
+      expect(record(opened), tool).toBeNull();
+      expect($('ai-submit').disabled, tool).toBe(false);
+    }
+  });
+  it('the clock set back an hour during the lookup does not make the page wait an hour longer', async () => {
+    const opened = await open('cover');
+    opened.page.answers.set(POST.cover, { status: 502, badJson: true });
+    await tapSubmit(opened);
+    const tappedAt = (record(opened) as { at: number }).at;
+    await advance(3000);
+    vi.setSystemTime(Date.now() - 3_600_000);
+    await passLookups(opened);
+    expect(opened.$('ai-submit').disabled).toBe(false);
+    expect(opened.lookups()).toHaveLength(LOOKS);
+    // The time that passed: to the end the page named, and at most the one wait in which the clock was set back more
+    // (here the 5 s left of the wait for the look at 8 s, which the page cannot tell from the hour taken away).
+    const passed = Date.now() + 3_600_000 - tappedAt;
+    expect(passed).toBeGreaterThanOrEqual(tools.paidRequestEnd(tappedAt) - tappedAt);
+    expect(passed).toBeLessThanOrEqual(tools.paidRequestEnd(tappedAt) - tappedAt + tools.LOOKUP_EVERY_MS);
+  });
+});
+
+describe('requests of the lookup that never answer (review of 821a2de: HOLD-4, LOOKUP-2)', () => {
+  it('a look with no answer is a failed look after 15 s, and the lookup still ends at the time it named', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const opened = await open(tool);
+      const { $, page } = opened;
+      let look = 0;
+      // The fourth look (15 s) never answers: a dead connection that never fails.
+      page.answers.set(ASSETS, () => (++look === 4 ? later<FetchAnswer>().promise : { status: 200, body: { assets: [] } }));
+      page.answers.set(POST[tool], { status: 502, badJson: true });
+      await tapSubmit(opened);
+      const end = tools.paidRequestEnd((record(opened) as { at: number }).at);
+      expect(tools.LOOK_TIMEOUT_MS).toBe(15_000);
+      await passLookups(opened);
+      expect($('ai-submit').disabled, tool).toBe(false);
+      expect(Date.now(), tool).toBe(end);
+      // The look at 25 s fell inside the wait for the silent one and is not made up: the rest kept their times.
+      expect(opened.lookups(), tool).toHaveLength(LOOKS - 1);
+      expect($('ai-error').textContent.startsWith(scriptOf(tool).lostProblem(1).title), tool).toBe(true);
+      // Each look carried a signal that ends it.
+      expect(opened.lookups().every((call) => call.init?.signal instanceof AbortSignal), tool).toBe(true);
+    }
+  });
+
+  it('no look ever answers: the paid button is back at most 15 s after the time named, with the dashboard problem', async () => {
+    const opened = await open('cover');
+    opened.page.answers.set(ASSETS, () => later<FetchAnswer>().promise);
+    opened.page.answers.set(POST.cover, new TypeError('Load failed'));
+    await tapSubmit(opened);
+    const end = tools.paidRequestEnd((record(opened) as { at: number }).at);
+    await passLookups(opened);
+    expect(opened.$('ai-submit').disabled).toBe(false);
+    expect(Date.now()).toBeGreaterThanOrEqual(end);
+    expect(Date.now()).toBeLessThanOrEqual(end + tools.LOOK_TIMEOUT_MS);
+    const problem = coverScript.lostProblem(1);
+    expect(opened.$('ai-error').textContent).toBe(`${problem.title} ${problem.message} ${problem.action?.text}`);
+  });
+
+  it('found, and the account read after it answers late or never: the image is shown and the record goes first, the lock ends at once, and a late answer only updates the balance', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const script = scriptOf(tool);
+      const opened = await open(tool);
+      const { $, page } = opened;
+      page.answers.set(ASSETS, () => ({ status: 200, body: { assets: [asset(hexId('b'), tool, at(1_000), { request_ref: opened.refOf() })] } }));
+      page.answers.set(POST[tool], new TypeError('Load failed'));
+      // GET /api/me of the page's start answered; the one after the image is found does not, yet.
+      const me = later<FetchAnswer>();
+      page.answers.set('/api/me', () => me.promise);
+      await tapSubmit(opened);
+      await settle();
+      expect(opened.lookups(), tool).toHaveLength(1);
+      // Shown, with its line, and the record gone: a reload now could not offer the paid button with the image unseen.
+      expect($('ai-result').hidden, tool).toBe(false);
+      expect($('ai-result-title').textContent, tool).toBe(resultTitleOf(tool));
+      expect(imageLine(opened).textContent.startsWith(script.foundNote(1)), tool).toBe(true);
+      expect(record(opened), tool).toBeNull();
+      // Nothing waits for the account: the lock is released at once, with the account as the page had it.
+      expect($('ai-submit').disabled, tool).toBe(false);
+      expect($('ai-submit').textContent, tool).toBe('Make another (1 credit)');
+      expect(visibleText($('ai-charge-note')), tool).toBe(script.chargeNote(1, true));
+      // The answer comes: the found image used the last credit, and the note beside the button says so.
+      me.resolve({ status: 200, body: { user: { plan: 'free' }, usage: { remaining: 100, topup_remaining: 0 } } });
+      await settle();
+      await settle();
+      expect(visibleText($('ai-charge-note')), tool).toBe(`${script.chargeNote(1, true)} You have 0 credits for AI images. On the Free plan, top-up images pay for them; the monthly images do not. See top-ups and plans`);
+
+      // Never an answer: nothing changes, 15 s on or later (the read is given up after LOOK_TIMEOUT_MS).
+      const silent = await open(tool);
+      silent.page.answers.set(ASSETS, () => ({ status: 200, body: { assets: [asset(hexId('b'), tool, at(1_000), { request_ref: silent.refOf() })] } }));
+      silent.page.answers.set(POST[tool], new TypeError('Load failed'));
+      silent.page.answers.set('/api/me', () => later<FetchAnswer>().promise);
+      await tapSubmit(silent);
+      await settle();
+      expect(silent.$('ai-result-title').textContent, tool).toBe(resultTitleOf(tool));
+      expect(silent.$('ai-submit').disabled, tool).toBe(false);
+      await advance(tools.LOOK_TIMEOUT_MS);
+      expect(silent.$('ai-submit').disabled, tool).toBe(false);
+      expect(visibleText(silent.$('ai-charge-note')), tool).toBe(script.chargeNote(1, true));
+      expect(silent.page.fetchCalls.filter((call) => call.url === '/api/me').at(-1)?.init?.signal, tool).toBeInstanceOf(AbortSignal);
+
+      // A late answer after a new request started is dropped: that request's own answer brings the account as it is then.
+      const raced = await open(tool);
+      raced.page.answers.set(ASSETS, () => ({ status: 200, body: { assets: [asset(hexId('b'), tool, at(1_000), { request_ref: raced.refOf() })] } }));
+      raced.page.answers.set(POST[tool], new TypeError('Load failed'));
+      const stale = later<FetchAnswer>();
+      raced.page.answers.set('/api/me', () => stale.promise);
+      await tapSubmit(raced);
+      await settle();
+      const answer = tool === 'cover' ? (coverAnswer(hexId('f')) as { status: number; body: Record<string, unknown> }) : (qrAnswer() as { status: number; body: Record<string, unknown> });
+      raced.page.answers.set(POST[tool], { ...answer, body: { ...answer.body, usage: { remaining: 100, topup_remaining: 3 } } });
+      await tapSubmit(raced);
+      stale.resolve({ status: 200, body: { user: { plan: 'free' }, usage: { remaining: 100, topup_remaining: 0 } } });
+      await settle();
+      await settle();
+      expect(visibleText(raced.$('ai-charge-note')), tool).toBe(script.chargeNote(1, true));
+    }
+  });
+});
+
+describe('the window does not end before the server\'s hold (review of 821a2de: HOLD-5)', () => {
+  it('whenever in the minute the tap falls, the page\'s end is at least 10 s after the hold of a request that arrived at once', () => {
+    for (let offset = 0; offset < 60_000; offset += 100) {
+      const tappedAt = NOW.getTime() + offset;
+      expect(tools.paidRequestEnd(tappedAt) - (tappedAt + AI.modelCreditHoldMs), String(offset)).toBeGreaterThanOrEqual(tools.PAID_REQUEST_REACH_MS);
+      // The lock lasts 5 min 10 s to 6 min 10 s: "up to about 6 minutes".
+      expect(tools.paidRequestEnd(tappedAt) - tappedAt, String(offset)).toBeLessThanOrEqual(370_000);
+    }
+    // The finding's case: tapped at 12:00:59.900, the POST reaching the Worker 2.5 s later, whose hold ends at 12:06:02.400.
+    const tappedAt = Date.parse('2026-12-04T12:00:59.900Z');
+    expect(tools.paidRequestEnd(tappedAt)).toBeGreaterThanOrEqual(tappedAt + 2_500 + AI.modelCreditHoldMs);
+    expect(new Date(tools.paidRequestEnd(tappedAt)).toISOString()).toBe('2026-12-04T12:07:00.000Z');
+    // The server's hold: from the request's arrival, AI.modelCreditHoldMs for a model request.
+    const service = read('src/ai/service.ts');
+    expect(service).toContain('const HOLD_KINDS = { model: AI.modelCreditHoldMs, reuse: AI.creditHoldMs } as const;');
+    expect(service).toContain('const expiresAt = now + HOLD_KINDS[kind];');
+  });
+});
+
+describe('each look reads the account\'s 100 newest rows (review of 821a2de: LOOKUP-5, CHARGING-2)', () => {
+  it('the image of the request is found behind 99 images of the account started after it; 20 rows would not hold it', async () => {
+    expect(tools.LOOKUP_LIMIT).toBe(100);
+    // The most the server gives (src/ai/storage.ts listAccountAssets clamps the query's limit to 1..100).
+    expect(read('src/ai/storage.ts')).toContain('Math.min(Math.max(1, Math.trunc(limit) || 1), 100)');
+    for (const tool of ['cover', 'qr'] as const) {
+      const opened = await open(tool);
+      const { $, page } = opened;
+      const rowId = (n: number): string => n.toString(16).padStart(64, '0');
+      // Newest first: 99 rows of the account started after the request (covers, QR codes and their SVGs, logos)...
+      const newer = Array.from({ length: 99 }, (_, n) =>
+        n % 3 === 0 ? asset(rowId(n + 1), 'cover', at(5_000 + n)) : n % 3 === 1 ? asset(rowId(n + 1), 'qr_svg', at(5_000 + n), { parent_id: rowId(n + 1) }) : asset(rowId(n + 1), 'qr', at(5_000 + n)),
+      );
+      const listing = (): Array<Record<string, unknown>> => [...newer, asset(hexId('b'), tool, at(1_000), { request_ref: opened.refOf() })];
+      // ...then the request's own. A query for fewer rows gets the newest that many, as the server answers it.
+      page.answers.set(ASSETS, () => ({ status: 200, body: { assets: listing() } }));
+      page.answers.set('/api/ai/assets?limit=20', () => ({ status: 200, body: { assets: listing().slice(0, 20) } }));
+      page.answers.set(POST[tool], new TypeError('Load failed'));
+      await tapSubmit(opened);
+      await passLookups(opened);
+      expect(opened.lookups(), tool).toHaveLength(1);
+      expect(page.fetchCalls.filter((call) => call.url.startsWith('/api/ai/assets?') && call.url !== ASSETS), tool).toHaveLength(0);
+      expect($('ai-result-title').textContent, tool).toBe(resultTitleOf(tool));
+    }
+  });
+});
+
+describe('after an image found in the account, a new request (review of 821a2de: HOLD-3)', () => {
+  it('takes "your last request: it was made and charged once" off the line over that image, from the tap on, whatever the new request\'s answer', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      for (const second of ['lost', 'refused', 'preview'] as const) {
+        const label = `${tool} ${second}`;
+        const script = scriptOf(tool);
+        const opened = await open(tool, { freePreviews: second === 'preview' });
+        const { $, page } = opened;
+        if (second === 'preview') {
+          page.answers.set(PREVIEW[tool], previewAnswer(tool));
+          await tapSubmit(opened);
+        }
+        // The first request's answer is lost, and its image is found by its reference.
+        page.answers.set(ASSETS, () => ({ status: 200, body: { assets: [asset(hexId('b'), tool, at(1_000), { request_ref: opened.refOf(0) })] } }));
+        page.answers.set(POST[tool], new TypeError('Load failed'));
+        await tap(second === 'preview' ? $('ai-buy') : $('ai-submit'));
+        await passLookups(opened);
+        expect(imageLine(opened).textContent, label).toBe(`${script.foundNote(1)} ${PLAIN_LINE[tool]}`);
+        if (second === 'lost') {
+          // "Make another": its answer is lost too, and nothing of it is listed.
+          page.answers.set(POST[tool], { status: 502, badJson: true });
+          await tapSubmit(opened);
+          expect($('ai-submit').textContent, label).toBe(script.LOOKING.label);
+          expect(visibleText($('ai-charge-note')), label).toBe(lookingNoteOf(opened, script));
+          expect(imageLine(opened).textContent, label).toBe(PLAIN_LINE[tool]);
+          await passLookups(opened);
+          const problem = script.lostProblem(1, true);
+          expect($('ai-error').textContent, label).toBe(`${problem.title} ${problem.message} ${problem.action?.text}`);
+        } else if (second === 'refused') {
+          // "Make another" refused: the found image used the last credit.
+          page.answers.set(POST[tool], { status: 402, body: { error: { code: 'quota_exceeded', message: 'm' } } });
+          await tapSubmit(opened);
+          expect($('ai-error').textContent.startsWith('No images are left on your account.'), label).toBe(true);
+        } else {
+          // A free preview that fails (the day's previews used up): no paid request, but the line no longer says "last".
+          page.answers.set(PREVIEW[tool], { status: 429, body: { error: { code: 'rate_limited', message: 'Limit.' } } });
+          await tapSubmit(opened);
+          expect($('ai-error').hidden, label).toBe(false);
+        }
+        expect($('ai-result-title').textContent, label).toBe(resultTitleOf(tool));
+        expect(imageLine(opened).textContent, label).toBe(PLAIN_LINE[tool]);
+        expect(imageLine(opened).textContent, label).not.toContain('your last request');
+      }
+    }
+  });
+});
+
+describe('a record cleared while the page was on another entry (review of 821a2de: LOOKUP-6)', () => {
+  it('QR: "Make another", then "Report this QR code" (#report) while it runs, a refusal there, another page and Back: the entry before #report holds the record no more, and a reload there offers the paid button', async () => {
+    const opened = await open('qr');
+    opened.page.answers.set(POST.qr, qrAnswer());
+    await tapSubmit(opened);
+    const answer = later<FetchAnswer>();
+    opened.page.answers.set(POST.qr, () => answer.promise);
+    await tapSubmit(opened);
+    const ref = opened.refOf(1);
+    expect(record(opened)).toMatchObject({ tool: 'qr', ref });
+    await opened.page.goToFragment('#report');
+    answer.resolve({ status: 402, body: { error: { code: 'quota_exceeded', message: 'm' } } });
+    await settle();
+    await settle();
+    expect(record(opened)).toBeNull();
+    // The entry the request was sent from still holds the record: this document never went Back to it. The visitor taps
+    // "See top-ups and plans" (another page) and comes Back: #report opens in a new document, which keeps the entry before
+    // it as its own (the same document's).
+    const back = await open('qr', { blank: true, search: '#report', from: { history: opened.page.history, sessionStorage: opened.page.sessionStorage, siblings: true } });
+    expect(back.page.history.length).toBe(2);
+    expect(back.lookups()).toHaveLength(0);
+    expect(back.$('ai-submit').disabled).toBe(false);
+    await back.page.go(-1);
+    expect(back.page.location.hash).toBe('');
+    expect(record(back)).toBeNull();
+    // Kept in the entry's state, no cookie or web storage: the references of the records cleared (the first code's too).
+    expect((back.page.history.state as { ltcPaidCleared?: unknown }).ltcPaidCleared).toEqual([opened.refOf(0), ref]);
+    expect([...back.page.sessionStorage.items.keys()]).toEqual([]);
+    const reloaded = await reopen(back);
+    await settle();
+    expect(reloaded.lookups()).toHaveLength(0);
+    expect(reloaded.$('ai-submit').disabled).toBe(false);
+    expect(reloaded.$('ai-submit').textContent).toBe('Make the code (1 credit)');
+  });
+
+  it('a record whose reference its own entry lists as cleared is not looked up (a page opened on such an entry)', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const ref = 'e'.repeat(32);
+      const from = {
+        history: { state: { ltcPaidRequest: { tool, ref, at: Date.now(), title: TITLE }, ltcPaidCleared: [ref] } } as unknown as FakeHistory,
+        sessionStorage: { items: new Map() } as unknown as FakeStorage,
+      };
+      const opened = await open(tool, { blank: true, from });
+      expect(opened.lookups(), tool).toHaveLength(0);
+      expect(opened.$('ai-submit').disabled, tool).toBe(false);
+      expect(record(opened), tool).toBeNull();
+    }
+  });
+});
+
+describe('with free previews, the lock and the problem box from the paid tap on (review of 821a2de: CHARGING-4, LOOKUP-3, HOLD-2)', () => {
+  it('"Another preview" and "Another picture" are disabled while the paid POST itself runs, not only while the page looks; a refusal then shows in the result card on screen', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const opened = await open(tool, { freePreviews: true });
+      const { $, page } = opened;
+      page.answers.set(PREVIEW[tool], previewAnswer(tool));
+      await tapSubmit(opened);
+      const answer = later<FetchAnswer>();
+      page.answers.set(POST[tool], () => answer.promise);
+      await tap($('ai-buy'));
+      expect(opened.posts(), tool).toHaveLength(1);
+      expect($('ai-again').disabled, tool).toBe(true);
+      await tap($('ai-again'));
+      expect($('ai-result').hidden, tool).toBe(false);
+      answer.resolve({ status: 402, body: { error: { code: 'quota_exceeded', message: 'm' } } });
+      await settle();
+      await settle();
+      expect($('ai-result').hidden, tool).toBe(false);
+      expect($('ai-result-error').hidden, tool).toBe(false);
+      expect($('ai-result-error').textContent.startsWith('No images are left on your account.'), tool).toBe(true);
+      expect($('ai-again').disabled, tool).toBe(false);
+    }
+  });
+
+  it('a problem is never written into a hidden result card: the box is chosen when the problem is shown', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      for (const ending of ['refused', 'lost'] as const) {
+        const label = `${tool} ${ending}`;
+        const opened = await open(tool, { freePreviews: true });
+        const { $, page } = opened;
+        page.answers.set(PREVIEW[tool], previewAnswer(tool));
+        await tapSubmit(opened);
+        const answer = later<FetchAnswer>();
+        page.answers.set(POST[tool], () => answer.promise);
+        await tap($('ai-buy'));
+        // The result card goes while the request runs (no control of the page does that now; any other way would).
+        $('ai-result').hidden = true;
+        answer.resolve(ending === 'refused' ? { status: 402, body: { error: { code: 'quota_exceeded', message: 'm' } } } : { status: 502, badJson: true });
+        await passLookups(opened);
+        expect($('ai-error').hidden, label).toBe(false);
+        expect($('ai-error').textContent.startsWith(ending === 'refused' ? 'No images are left on your account.' : scriptOf(tool).lostProblem(1).title), label).toBe(true);
+        expect($('ai-result-error').hidden, label).toBe(true);
+      }
+    }
+  });
+});
+
+describe('what the record of a paid request covers, said as it is (review of 821a2de: CHARGING-1, LOOKUP-1)', () => {
+  it('the history entry the request was sent from, and the entries its document moves to; not "Back to the page", and the limit is named', () => {
+    for (const file of ['ai-tools.js', 'ai-cover.js', 'ai-qr.js']) {
+      const source = read(`site/public/assets/js/${file}`);
+      expect(source, file).not.toMatch(/Back to the page|Back or Forward to the page|or Back or Forward to it\)/);
+    }
+    const toolsSource = read('site/public/assets/js/ai-tools.js');
+    expect(toolsSource).toContain('What it does not cover: any other entry of the tool page.');
+    expect(read('site/public/assets/js/ai-cover.js')).toContain('Another entry of the page (opened from a link, or an');
+    expect(read('site/public/assets/js/ai-qr.js')).toContain('Another entry of the page (opened from a');
+    const readme = read('README.md');
+    expect(readme).toContain('**What the record covers, and what it does not (CHARGING-1, LOOKUP-1).**');
   });
 });

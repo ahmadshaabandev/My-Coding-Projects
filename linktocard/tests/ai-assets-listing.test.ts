@@ -146,6 +146,27 @@ describe('GET /api/ai/assets: the credit of each listed image', () => {
     for (const other of others) expect((other as Listed & { request_ref?: unknown }).request_ref).toBeNull();
   });
 
+  it('the tool pages\' query, ?limit=100: the cover of a request is listed behind 20 covers of the account started after it, which ?limit=20 would hide (LOOKUP-5, CHARGING-2)', async () => {
+    const account = await tool2Account('free');
+    await addTopup(account.user.id, 25);
+    const ref = 'ab'.repeat(16);
+    const first = await postAccount({ cookie: account.cookie }, 'covers', { title: 'The cover the page looks for', style: 'geometric', request_ref: ref }, account.bindings);
+    expect(first.status, await first.clone().text()).toBe(200);
+    const made = (await first.json()) as { id: string };
+    // Later images of the same account (another tab, the API, a bulk job): each started after it, so listed before it.
+    for (let n = 0; n < 20; n += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 2));
+      const other = await postAccount({ key: account.key }, 'covers', { title: `Another cover ${n}`, style: 'geometric' }, account.bindings);
+      expect(other.status, `cover ${n}`).toBe(200);
+    }
+    type Row = Listed & { request_ref: string | null };
+    const page = async (limit: number): Promise<Row[]> => ((await (await dash(account, 'GET', `/api/ai/assets?limit=${limit}`)).json()) as { assets: Row[] }).assets;
+    const hundred = await page(100);
+    expect(hundred).toHaveLength(21);
+    expect(hundred.at(-1)).toMatchObject({ id: made.id, request_ref: ref, credits_used: 1, charged_to: 'topup' });
+    expect((await page(20)).some((row) => row.request_ref === ref)).toBe(false);
+  });
+
   it('request_ref must be 32 lowercase hex characters; the /v1 API does not take it', async () => {
     const account = await tool2Account('starter');
     // Both edges of the length, and the empty string (not "no reference"): S1, S12.

@@ -15,7 +15,11 @@
  * createElement, an inline style as plain properties). An img keeps src, onload and onerror as plain properties: the
  * test fires them. The page's history models same-document navigation too: a link to a fragment adds an entry whose
  * state is null (goToFragment), Back and Forward move between this document's entries (go), and the window gets
- * popstate and hashchange, as in a browser.
+ * popstate and hashchange, as in a browser. A page opened as a new document on one of another page's entries can keep
+ * that page's other entries of the same document (`from.siblings`), as a browser does when it loads such an entry again
+ * (Back from another site to an entry whose document is gone): going Back or Forward to them is then same-document.
+ * fetch rejects with an AbortError once its signal aborts, as a browser's does; document.visibilityState is 'visible'
+ * unless a test sets it.
  */
 import { type ChildNode, type Document, Element, Text, isTag } from 'domhandler';
 import { appendChild, removeElement, textContent } from 'domutils';
@@ -389,6 +393,8 @@ export interface FakeHistory {
   replaceState(state: unknown, title: string, url?: string): void;
   replaced: number;
   readonly length: number;
+  /** A copy of this document's entries and the current one's index (for a new document opened on one: `from.siblings`). */
+  entries?(): { list: Array<{ url: string; state: unknown }>; index: number };
 }
 
 /** A tab's sessionStorage: strings by key. */
@@ -416,13 +422,18 @@ export class FakePage {
   activeElement: FakeElement | null = null;
   private readonly root: Document;
   private readonly wrapped = new WeakMap<Element, FakeElement>();
-  /** This document's history entries and the current one (a reload, or Back to the page, opens one entry's state). */
+  /** This document's history entries and the current one (a reload of an entry, or Back or Forward to it, opens its state). */
   private readonly entries: Array<{ url: string; state: unknown }>;
   private index = 0;
 
-  constructor(html: string, url: string, from?: { history: FakeHistory; sessionStorage: FakeStorage }) {
+  constructor(html: string, url: string, from?: { history: FakeHistory; sessionStorage: FakeStorage; siblings?: boolean }) {
     this.root = parseDocument(html);
-    const entries = [{ url: new URL(url).href, state: from ? from.history.state : null }];
+    const kept = from?.siblings ? from.history.entries?.() : undefined;
+    const entries = kept ? kept.list.map((entry) => ({ ...entry })) : [{ url: new URL(url).href, state: from ? from.history.state : null }];
+    if (kept) {
+      this.index = kept.index;
+      entries[kept.index] = { url: new URL(url).href, state: kept.list[kept.index]!.state };
+    }
     this.entries = entries;
     const page = this;
     const history: FakeHistory = {
@@ -437,6 +448,7 @@ export class FakePage {
         entries[page.index]!.state = state === undefined ? null : JSON.parse(JSON.stringify(state));
         history.replaced += 1;
       },
+      entries: () => ({ list: entries.map((entry) => ({ url: entry.url, state: entry.state === null ? null : JSON.parse(JSON.stringify(entry.state)) })), index: page.index }),
     };
     this.history = history;
     const items = new Map(from?.sessionStorage.items ?? []);
@@ -490,6 +502,8 @@ export class FakePage {
   }
 
   readonly document = {
+    /** 'hidden' while a test puts the page in the background; a script reads it on visibilitychange. */
+    visibilityState: 'visible' as 'visible' | 'hidden',
     querySelectorAll: (selector: string): FakeElement[] => descendants(this.root).filter((node) => matches(node, selector)).map((node) => this.wrap(node)),
     querySelector: (selector: string): FakeElement | null => this.document.querySelectorAll(selector)[0] ?? null,
     addEventListener: (type: string, listener: Listener) => this.listen(this.documentListeners, type, listener),
@@ -510,7 +524,17 @@ export class FakePage {
     const call = { url, init };
     this.fetchCalls.push(call);
     const given = this.answers.get(url) ?? { status: 404, body: { error: { code: 'not_found' } } };
-    return Promise.resolve(typeof given === 'function' ? given(call) : given).then((answer) => {
+    const answered = Promise.resolve(typeof given === 'function' ? given(call) : given);
+    // A request whose signal aborts (a time limit of the script) rejects with an AbortError, answered or not yet.
+    const signal = init?.signal as AbortSignal | undefined;
+    const aborted = signal
+      ? new Promise<never>((_resolve, reject) => {
+          const fail = (): void => reject(new DOMException('The operation was aborted.', 'AbortError'));
+          if (signal.aborted) fail();
+          else signal.addEventListener('abort', fail, { once: true });
+        })
+      : null;
+    return (aborted ? Promise.race([answered, aborted]) : answered).then((answer) => {
       if (answer instanceof Error) throw answer;
       return {
         ok: answer.status >= 200 && answer.status < 300,
