@@ -710,6 +710,25 @@ describe('a refusal in the batch leaves no place among the renders at once', () 
     expect(await failedRenderPlaces(owner.id)).toBe(1);
     expect(browser.calls).toEqual([]);
   });
+
+  it('the batch takes the place among the renders at once before the browser-time hold: with both full, the renders-at-once 429 answers and nothing is left behind (SCOPE-2-1)', async () => {
+    const owner = await createUser('free');
+    const key = await apiKeyFor(owner.id);
+    const time = `pdfbt:${owner.id}:${utcDay()}`;
+    const exp = (utcDay() + 2) * DAY_MS;
+    await presetPlaces(owner.id, PDF.maxRendersInFlight.free);
+    // Browser time: room for one more call's hold by the read-only pre-check, none once the hold of the render still
+    // running is counted, so the batch's time step would refuse. Taken in the decided order (failed-render places,
+    // then the place among the renders at once, then the time hold), the batch stops at the renders at once.
+    await run(env.DB, 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3)', time, PDF.maxBrowserMsPerDay.free - 2 * CALL_TIMEOUT_MS + 1, exp);
+    await run(env.DB, 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3)', `${time}:r:other`, Date.now() + PDF_PENDING_STALE_MS, exp);
+    const browser = mockBrowser();
+    await expectRendersAtOnce(await postPdf(key.secret, invoice(), limitsOn(browser)), PDF.maxRendersInFlight.free);
+    expect(await placesAlive(owner.id)).toBe(PDF.maxRendersInFlight.free);
+    expect(await counterPlaces(time)).toBe(1);
+    expect(await failedRenderPlaces(owner.id)).toBe(0);
+    expect(browser.calls).toEqual([]);
+  });
 });
 
 describe('a place is freed after an error thrown once it was taken', () => {

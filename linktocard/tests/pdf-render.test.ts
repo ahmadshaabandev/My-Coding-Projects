@@ -444,6 +444,23 @@ describe('inlineRemoteAssets', () => {
     expect(Date.now() - begun).toBeLessThan(2_000);
   });
 
+  it('without a deadline (the free tools, which hold no place) the downloads together have none: only each image\'s own timeout', async () => {
+    // Each download answers PDF.maxAssetDownloadMs + 1 s after the first one started (the clock moves on, not the
+    // timers): with a default deadline counted from the call, the second image would fail with reason "timeout".
+    const begun = Date.now();
+    const clock = vi.spyOn(Date, 'now');
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls += 1;
+      clock.mockImplementation(() => begun + calls * (PDF.maxAssetDownloadMs + 1_000));
+      return new Response(PNG.slice(), { headers: { 'content-type': 'image/png' } });
+    }) as unknown as typeof fetch;
+    const urls = ['https://img1.example.org/a.png', 'https://img2.example.org/b.png'];
+    const inlined = await inlineRemoteAssets(urls, { appUrl: 'https://linktocard.test', fetchOptions: { fetchImpl, resolveHost, timeoutMs: 60_000 } });
+    expect([...inlined.keys()].sort()).toEqual(urls);
+    expect(Date.now() - begun).toBeGreaterThan(PDF.maxAssetDownloadMs);
+  });
+
   it('knows our hosts', () => {
     expect(isOwnHost('LINKTOCARD.COM.', 'http://localhost:8787')).toBe(true);
     expect(isOwnHost('notlinktocard.com', 'http://localhost:8787')).toBe(false);

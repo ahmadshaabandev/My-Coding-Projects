@@ -310,8 +310,11 @@ async function deleteObjectsOfDeletedRows(bucket: R2Bucket, keys: string[]): Pro
  * next view of a signed cover URL, or the next try of a batch item, makes a new cover and charges it once. A failed R2
  * delete leaves objects without a row, under the account's prefix, until account deletion.
  *
- * The 'pending' ledger rows of the deleted ids go too, once older than AI.creditHoldMs (no live charge has them):
- * left, the next signed view would make a cover, find its charge a duplicate of that row, and answer 503.
+ * The 'pending' ledger rows of the deleted ids go too when they are already older than AI.creditHoldMs at the run that
+ * deletes the image (no live charge has them): left, the next signed view would make a cover, find its charge a
+ * duplicate of that row, and answer 503. A younger one is not looked at again (the deleted id is never a candidate
+ * again): it stays until its own expires_at, unless a later charge of that fixed id takes it over once it is older
+ * than AI.creditHoldMs (src/lib/quota.ts chargeRender's takeOverPendingBefore, src/ai/service.ts pendingCutoff).
  */
 export async function deleteUnpaidAiImages(env: Pick<Env, 'DB' | 'BUCKET'>, now: number, limit: number): Promise<number> {
   const cutoff = now - AI.unpaidImageKeepDays * DAY_MS;

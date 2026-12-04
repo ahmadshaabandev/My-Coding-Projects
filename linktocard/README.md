@@ -1444,14 +1444,17 @@ it if it is wrong.
 - **2026-12-04: Integration of the four rounds prepared on 2026-12-01, review fixes, round 2 (branch `integrate-dec4`,
   prepared, not deployed).** The review of round 1 found one serious finding and three nits; each nit was reproduced
   before it was fixed. Nothing was pushed, deployed or run against a remote database or bucket; no legal text changed.
-  - **MONEY-PDF-1-1 (serious).** A render's place among the renders at once (and its claim and failed-render places)
-    is presumed alive for `PDF_PENDING_STALE_MS` (180 s) after its reservation, but a render could still be running
+  - **MONEY-PDF-1-1 (serious).** A render's place among the renders at once is presumed alive for
+    `PDF_PENDING_STALE_MS` (180 s) after its reservation, its claim and failed-render places (and its browser-time
+    hold) for that long after its claim, a few D1 round trips earlier, but a render could still be running
     after that: its images had no deadline together, and images too large for a shared slot are downloaded again one
     at a time (up to 30 x 4 s), then the browser call can take 75 s. Its place then stopped counting, so a Free account
     could have more than 3 browser calls in flight. All of a PDF's images must now be downloaded within
     `PDF.maxAssetDownloadMs` (60 s, `src/config.ts`) of the reservation (`src/pdf/assets.ts`: each download stops at its
     own 4 s or at that deadline, whichever comes first, and one that ends after it fails the request; `src/pdf/service.ts`
-    passes the reservation time). Past it the request answers 422 `image_fetch_failed` with reason `timeout` and the
+    passes the reservation time). The 30 s to spare that `tests/pdf-inflight.test.ts` pins covers the round trips
+    between the claim and the reservation and after the call. The free tools and the dashboard's Bulk preview, which
+    hold no place, pass no deadline and are unchanged (round 3 above). Past it the request answers 422 `image_fetch_failed` with reason `timeout` and the
     message "The images in this document did not finish downloading within 60 s together. Use faster hosts, or fewer or
     smaller images.", before the browser; its places are freed and its browser time is given back. With the 75 s of the
     browser call that leaves 45 s of the 180 s for the rest. `/docs/pdf` says so (`[[pdf.maxAssetDownloadSeconds]]`), as

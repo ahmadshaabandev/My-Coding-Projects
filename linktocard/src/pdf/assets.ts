@@ -10,8 +10,9 @@
  *   - all images of one document together may be at most PDF.maxAssetBytes, and the downloads
  *     in flight at once never read more than that together;
  *   - at most PDF.maxRemoteAssets distinct URLs (src/pdf/template.ts counts them);
- *   - all of them end by one deadline (PDF.maxAssetDownloadMs after the render's reservation),
- *     so a render reaches the browser while its claim and places are still presumed alive.
+ *   - for a render with an account, all of them end by one deadline (PDF.maxAssetDownloadMs after the
+ *     render's reservation), so it reaches the browser while its claim and places are still presumed
+ *     alive. The free tools pass no deadline: each of their images has only its own timeout.
  */
 import { LIMITS, PDF } from '../config';
 import { ApiError } from '../lib/errors';
@@ -33,7 +34,8 @@ export interface AssetOptions {
   appUrl: string;
   /**
    * When every download must have ended, in ms since the epoch: PDF.maxAssetDownloadMs after the render's reservation
-   * (src/pdf/service.ts reserveAndPrint). Without it, PDF.maxAssetDownloadMs after this call.
+   * (src/pdf/service.ts reserveAndPrint). Without it (the free tools, which hold no place), there is no deadline for
+   * the downloads together; each still stops at its own timeout.
    */
   deadline?: number;
   /** Test hooks, passed to the guarded fetcher. */
@@ -106,7 +108,7 @@ export async function inlineRemoteAssets(urls: readonly string[], options: Asset
   // as a method of another object); tests replace it with vi.spyOn.
   const base = options.fetchOptions?.fetchImpl ?? ((input, init) => fetch(input, init));
   const fetchImpl = refusingOwnHosts(options.appUrl, base);
-  const deadline = options.deadline ?? Date.now() + PDF.maxAssetDownloadMs;
+  const deadline = options.deadline ?? Number.POSITIVE_INFINITY;
   const perImageMs = options.fetchOptions?.timeoutMs ?? LIMITS.imageFetchTimeoutMs;
   // Each download stops at its own timeout or at the document's deadline, whichever comes first, so the downloads
   // (the one-at-a-time pass for large images included) never run past the deadline.

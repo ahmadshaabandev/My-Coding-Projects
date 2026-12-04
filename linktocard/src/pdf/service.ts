@@ -304,8 +304,8 @@ export type PrintAttempt = ({ rendered: RenderedPdf; error: null; cause: null } 
 
 /**
  * Steps 7-8 (and 9's page count, src/pdf/render.ts): inline the images, print once, record the browser time. Throws only
- * before the browser runs. `downloadsBy` is when every image download must have ended (src/pdf/assets.ts); without it,
- * PDF.maxAssetDownloadMs after the downloads start.
+ * before the browser runs. `downloadsBy` is when every image download must have ended (src/pdf/assets.ts); without it
+ * (the free tools), each download has only its own timeout.
  */
 async function printAttempt(env: Env, prepared: PreparedPdf, attempt: RenderAttempt, now: number, downloadsBy?: number): Promise<PrintAttempt> {
   if (!env.BROWSER) throw new ApiError('not_configured', 'PDF rendering is not enabled yet.');

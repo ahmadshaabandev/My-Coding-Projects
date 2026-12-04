@@ -1426,7 +1426,8 @@ browser (a template or an image that fails, `RL_PDF_FREE`); a render cut off bef
 (`PDF_PENDING_STALE_MS`) after it was taken. A render still running always holds it: all of its images must be
 downloaded within 60 seconds of the reservation (`PDF.maxAssetDownloadMs`, `src/pdf/assets.ts`; past that the request
 answers 422 `image_fetch_failed` with reason `timeout`, before the browser, and nothing is counted), and the browser
-call stops after 75 seconds (`CALL_TIMEOUT_MS`), well inside the 3 minutes. While it holds the place, a request downloads its images and builds its
+call stops after 75 seconds (`CALL_TIMEOUT_MS`), well inside the 3 minutes. The free tools and the dashboard's Bulk
+preview take no place and have no such deadline: each of their images keeps only its own timeout, as before. While it holds the place, a request downloads its images and builds its
 document, so the limit also bounds an account's image downloads at once. More answer 429 `rate_limited` with
 `Retry-After: 5`, without using an `RL_PDF_FREE` request or downloading anything; a bulk row that meets the limit goes
 back to the queue without using one of its tries (only the daily stale sweep, `BATCH.staleAfterDays` after the batch
@@ -1437,7 +1438,9 @@ and the only bound on them per account was the 60 failed-render places (20 for t
 3). With this limit alone it is about 3 x $2.16 = $6.48 a day on Free and 10 x $2.16 = $21.60 on Starter and Pro;
 section 17's browser time per day bounds it further. Pages:
 `/docs/pdf` (a "Renders at once" bullet under "Limits", a row of its limits table, the 429 row of its error table, a
-sentence on `HEAD`), `/docs/bulk` and `openapi.yaml`. The terms do not change: their line on the documented limits
+sentence on `HEAD`, and a sentence in "Images and fonts" on the 60 seconds for all of a PDF's images together),
+`/docs/bulk` and `openapi.yaml`; one new API message, the 422 `image_fetch_failed` (reason `timeout`) "The images in this
+document did not finish downloading within 60 s together. Use faster hosts, or fewer or smaller images.". The terms do not change: their line on the documented limits
 already covers it. `/api/config` does not change.
 
 Steps (engineer, with your OK for step 3):
