@@ -15,7 +15,8 @@
  *     not to search engines. robots.txt must NOT disallow /v/, or crawlers could not read the
  *     noindex. Titles and link-preview tags carry no recipient name, so a shared link does not
  *     put one into a chat app's preview.
- *   - The header is a copy of site/partials (header.html, logo.html) and the <head> follows
+ *   - The header is a copy of site/partials (header.html without its hidden signed-in controls, which only
+ *     site.js shows and this page has no script for; logo.html) and the <head> follows
  *     site/layouts/base.html, with site.config.json's values. The footer is the static site's own:
  *     the site build publishes the footer of its pages, with that build's feature links, as
  *     /assets/partials/footer.html (scripts/build-site.ts FOOTER_ASSET), and loadSiteFooter() reads
@@ -123,7 +124,7 @@ const LOGO = [
 
 const BRAND = [`<a class="brand" href="/" aria-label="${escapeHtml(SITE_NAME)} home">`, LOGO, `<span class="brand-name">${escapeHtml(SITE_NAME)}</span>`, '</a>'].join('\n');
 
-/** site/partials/header.html */
+/** site/partials/header.html, signed out: its "Dashboard" and "Sign out" (data-signed-in) need site.js, which this page does not load. */
 export function siteHeader(): string {
   return [
     '<header class="site-header">',

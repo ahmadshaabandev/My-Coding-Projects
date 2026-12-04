@@ -154,6 +154,13 @@ const effective = (policy: Policy, directive: string): string[] | undefined => p
 /** The page's <footer> element. */
 const footerOfPage = (page: string): string => page.slice(page.indexOf('<footer'), page.indexOf('</footer>'));
 const FEATURE_BLOCK = /<!--[ \t]*feature:([a-z][a-z0-9-]*)[ \t]*-->[\s\S]*?<!--[ \t]*\/feature:\1[ \t]*-->\n?/g;
+/**
+ * The header's signed-in controls ("Dashboard", "Sign out"): they ship hidden and only site.js shows them,
+ * so this page, which loads no script, prints the header without them.
+ */
+const SIGNED_IN_CONTROLS = /<(a|button) [^>]*\bdata-signed-in\b[^>]*>[^<]*<\/\1>\n?/g;
+/** site/partials/header.html as this page prints it. */
+const pageHeaderSource = (partial: string): string => partial.replace(FEATURE_BLOCK, '').replace(SIGNED_IN_CONTROLS, '');
 /** A feature:no-whop block of the footer: the payments line of a build without "whop" (Paddle), as production prints it. */
 const NO_WHOP_BLOCK = /<!--[ \t]*feature:no-whop[ \t]*-->\n?([\s\S]*?)<!--[ \t]*\/feature:no-whop[ \t]*-->\n?/g;
 /**
@@ -418,8 +425,13 @@ describe('Content-Security-Policy', () => {
 describe("the site's header, footer and layout", () => {
   const partials = { logo: logoPartial, header: headerPartial, footer: footerPartial };
 
-  it('header: site/partials/header.html as the site build renders it', () => {
-    expect(siteHeader()).toBe(squeeze(expandTokens(headerPartial.replace(FEATURE_BLOCK, ''), SITE_TOKENS, partials)));
+  it('header: site/partials/header.html as the site build renders it, without the signed-in controls only site.js shows', () => {
+    expect([...headerPartial.matchAll(SIGNED_IN_CONTROLS)].map((match) => match[0].trim())).toEqual([
+      '<a href="/dashboard" data-signed-in hidden>Dashboard</a>',
+      '<button class="btn btn-secondary btn-sm" type="button" data-signed-in data-sign-out hidden>Sign out</button>',
+    ]);
+    expect(siteHeader()).toBe(squeeze(expandTokens(pageHeaderSource(headerPartial), SITE_TOKENS, partials)));
+    expect(siteHeader()).not.toMatch(/data-signed-in|data-sign-out|<button|\/dashboard/);
   });
 
   it('footer: site/partials/footer.html without its feature blocks (the links every build has), with the payments line of production', () => {
@@ -457,7 +469,7 @@ describe("the site's header, footer and layout", () => {
         .replace(/\{\{image\}\}/g, '/assets/img/og.png')
         .replace('{{body}}', main),
       SITE_TOKENS,
-      { ...partials, header: headerPartial.replace(FEATURE_BLOCK, ''), footer: standInFooterSource(footerPartial) },
+      { ...partials, header: pageHeaderSource(headerPartial), footer: standInFooterSource(footerPartial) },
     );
     expect(expected).not.toMatch(/\{\{/);
     expect(html).toBe(expected);

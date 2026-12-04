@@ -1446,6 +1446,32 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-04: Signed-in header and the top-up on the plan card (branch `header-topup`; not deployed, the wording waits
+  for Ahmad's approval).** Their request: the homepage, `/pricing` and `/docs` should show the signed-in state when a
+  valid session exists, and the plan card should show the top-up as its own row, a purchase history without card data,
+  and which images are used first.
+  - **Header** (`site/partials/header.html`, `site/public/assets/js/site.js`): every page stays one static, cached HTML
+    for everyone. The header ships "Dashboard" and "Sign out" hidden (`data-signed-in`); `site.js` asks the new
+    `GET /auth/session` (`src/routes/auth.ts`: `{ signed_in }`, `Cache-Control: no-store`, no D1 read without the
+    `ltc_session` cookie, a suspended account counts as signed in, the cookie is never cleared there) and swaps them for
+    "Sign in" and "Start free" (the footer's two `/login` links are hidden too, as the dashboard always did). Without
+    JavaScript or without a clear answer the page stays signed out. "Sign out" is the dashboard's: `POST /auth/logout`,
+    then `/`. The dashboard shows the same controls at once instead of adding its own button. The verification pages
+    (`/v/...`, no script) keep the signed-out header (`src/batch/verify-page.ts`, unchanged output). No cookie and no
+    browser storage is added. Each page view of a static page now makes one Worker request (`/auth/session`).
+  - **Plan card** (`site/public/assets/js/dashboard/billing.js`, helpers in `dashboard/helpers.js`): one row per usable
+    top-up ("Top-up: 1,000 images left, bought on Dec 4, 2026, valid until Dec 4, 2027"), a line saying which images
+    pay first in words that hold for every image (PDF blocks and, on Free, AI images named), and a "Purchase history"
+    with one row per top-up bought (day, images, amount when held, the provider's payment reference, "Used up",
+    "Expired" or "Refunded"). The old "used only after the monthly allowance" sentence, not true on Free for AI images
+    nor for a PDF bigger than what is left, is gone from the dashboard (`/pricing` and `/docs/limits` still print their
+    approved sentence). `GET /api/me` adds `created_at` to `topups` and a `purchases` list
+    (`src/routes/dashboard.ts`); a Whop amount comes from the `ltc:whop_payment` note, so it shows for 90 days (the
+    cleanup of `webhook_events`), and a Paddle top-up has none.
+  - Tests: `tests/auth-session.test.ts`, `tests/node/header-session.test.ts`, new cases in `tests/dashboard-api.test.ts`
+    and `tests/node/dashboard.test.ts`; `tests/node/site.test.ts`, `tests/node/og-checker.test.ts` and
+    `tests/verify-page.test.ts` follow the header.
+
 - **2026-12-04: Sections 14 to 17 live in production, with the approvals of 2026-12-04 ("live in production").** Worker
   `linktocard-production`, version `9a11e570-5523-4449-95c7-7d22e4c23c80` at 100%, deployed at 10:33 UTC with
   `npm run deploy:production` from commit `7c09065` (a clean checkout; `check:golive` passed inside the script);

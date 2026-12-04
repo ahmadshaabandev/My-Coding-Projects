@@ -1046,10 +1046,23 @@ function topupOfPayment(db: D1Database, paymentId: string | null): Promise<Pick<
   return first<Pick<TopupRow, 'user_id'>>(db, 'SELECT user_id FROM topups WHERE paddle_transaction_id = ?1', paymentId);
 }
 
+/**
+ * The key of a top-up payment's note (ltc:whop_payment) is this prefix and the payment id. GET /api/me reads
+ * the notes with it for the dashboard's purchase history (src/routes/dashboard.ts); like every note, one is
+ * deleted by the 90-day cleanup of webhook_events, and the history then shows that purchase without its amount.
+ */
+export const WHOP_PAYMENT_NOTE_PREFIX = noteId(NOTE.payment, '');
+
+/** A top-up payment note's "<total>:<currency>" as numbers and a lower-case code; null for anything else. */
+export function parsePaymentNote(result: string | null | undefined): { amount: number; currency: string } | null {
+  const match = /^(\d+(?:\.\d+)?):([a-z_]{1,16})$/.exec(result ?? '');
+  return match ? { amount: Number(match[1]), currency: match[2]! } : null;
+}
+
 /** The total a credited top-up payment was noted with (ltc:whop_payment), when it is in `currency`. */
 async function creditedTotal(db: D1Database, paymentId: string, currency: string | null): Promise<number | null> {
-  const match = /^(\d+(?:\.\d+)?):([a-z_]{1,16})$/.exec((await readNote(db, noteId(NOTE.payment, paymentId)))?.result ?? '');
-  return match && currency !== null && match[2] === currency ? Number(match[1]) : null;
+  const noted = parsePaymentNote((await readNote(db, noteId(NOTE.payment, paymentId)))?.result);
+  return noted && currency !== null && noted.currency === currency ? noted.amount : null;
 }
 
 /**

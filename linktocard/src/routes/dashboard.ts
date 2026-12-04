@@ -23,7 +23,9 @@ import { PLANS, PLAN_ORDER, TOPUP, getPlan } from '../billing/plans';
 import {
   WHOP_CHECKOUT_FAILED,
   WHOP_ITEMS,
+  WHOP_PAYMENT_NOTE_PREFIX,
   createWhopCheckoutConfiguration,
+  parsePaymentNote,
   replaceOpenPlanCheckout,
   retrieveWhopMembership,
   signWhopCheckoutMetadata,
@@ -51,6 +53,8 @@ import type { AppEnv, Env, SiteRow, TopupRow, UserRow } from '../types';
 
 const MAX_CONTACT_MESSAGE_CHARS = 4000;
 const RECENT_RENDERS = 50;
+/** Top-up purchases GET /api/me lists, newest first: far more than an account buys. */
+const RECENT_PURCHASES = 100;
 const ACTIVE_SUBSCRIPTION_STATUSES: readonly string[] = ['active', 'trialing', 'past_due'];
 const PAID_PLANS: readonly PaidPlanId[] = ['starter', 'pro'];
 
@@ -152,6 +156,47 @@ dashboardRouter.post('/contact', requireSameOrigin, async (c) => {
 /* Account                                                             */
 /* ------------------------------------------------------------------ */
 
+type PurchaseRow = Pick<TopupRow, 'id' | 'paddle_transaction_id' | 'images' | 'remaining' | 'created_at' | 'expires_at' | 'refunded_at'> & {
+  payment_note: string | null;
+};
+
+/**
+ * The account's top-up purchases for the dashboard's purchase history, newest first (at most RECENT_PURCHASES):
+ * when, how many images, what is left, and the provider's payment reference (a Whop payment pay_... or a Paddle
+ * transaction txn_..., told by its prefix). Nothing about the card: the provider keeps that. The amount is the
+ * total Whop reported for the payment when it was credited (the ltc:whop_payment note, src/billing/whop.ts), and
+ * null where none is held: every Paddle top-up, and a Whop one whose note the 90-day cleanup has deleted.
+ * status: 'refunded' (refunded or lost to a dispute), else 'used_up' (no image left), else 'expired', else 'active'.
+ */
+async function topupPurchases(db: D1Database, userId: string, now: number): Promise<Array<Record<string, unknown>>> {
+  const rows = await all<PurchaseRow>(
+    db,
+    `SELECT t.id, t.paddle_transaction_id, t.images, t.remaining, t.created_at, t.expires_at, t.refunded_at, n.result AS payment_note
+     FROM topups t LEFT JOIN webhook_events n ON n.event_id = ?2 || t.paddle_transaction_id
+     WHERE t.user_id = ?1 ORDER BY t.created_at DESC, t.id DESC LIMIT ?3`,
+    userId,
+    WHOP_PAYMENT_NOTE_PREFIX,
+    RECENT_PURCHASES,
+  );
+  return rows.map((row) => {
+    const provider = billingProviderOf(row.paddle_transaction_id);
+    const noted = provider === 'whop' ? parsePaymentNote(row.payment_note) : null;
+    return {
+      id: row.id,
+      item: 'topup',
+      images: row.images,
+      remaining: row.remaining,
+      created_at: iso(row.created_at),
+      expires_at: iso(row.expires_at),
+      refunded_at: isoOrNull(row.refunded_at),
+      status: row.refunded_at !== null ? 'refunded' : row.remaining <= 0 ? 'used_up' : row.expires_at <= now ? 'expired' : 'active',
+      provider,
+      payment_ref: row.paddle_transaction_id,
+      amount: noted ? { value: noted.amount, currency: noted.currency } : null,
+    };
+  });
+}
+
 dashboardRouter.get('/me', requireSessionAllowSuspended, async (c) => {
   const user = c.var.user;
   const now = Date.now();
@@ -159,9 +204,9 @@ dashboardRouter.get('/me', requireSessionAllowSuspended, async (c) => {
   // The provider of the account's billing, told by the prefix of the subscription it holds,
   // else of its billing customer (a top-up buyer); null before any purchase.
   const provider = billingProviderOf(user.paddle_subscription_id) ?? billingProviderOf(user.paddle_customer_id);
-  const topups = await all<Pick<TopupRow, 'id' | 'images' | 'remaining' | 'expires_at'>>(
+  const topups = await all<Pick<TopupRow, 'id' | 'images' | 'remaining' | 'created_at' | 'expires_at'>>(
     c.env.DB,
-    `SELECT id, images, remaining, expires_at FROM topups
+    `SELECT id, images, remaining, created_at, expires_at FROM topups
      WHERE user_id = ?1 AND refunded_at IS NULL AND remaining > 0 AND expires_at > ?2 ORDER BY expires_at, id`,
     user.id,
     now,
@@ -183,7 +228,10 @@ dashboardRouter.get('/me', requireSessionAllowSuspended, async (c) => {
     // usage.pdf: PDFs charged this period and the images they counted as. They are already counted
     // in usage.used, or in a top-up when the block did not fit in the allowance (src/lib/quota.ts).
     usage: { ...usageJson(await getUsage(c.env.DB, user, now)), pdf: await getPdfUsage(c.env.DB, user, now) },
-    topups: topups.map((topup) => ({ ...topup, expires_at: iso(topup.expires_at) })),
+    // The top-ups that can still be used, in the order they are used; created_at is the day it was bought.
+    topups: topups.map((topup) => ({ ...topup, created_at: iso(topup.created_at), expires_at: iso(topup.expires_at) })),
+    // Every top-up bought, newest first, used or not: the dashboard's purchase history (topupPurchases).
+    purchases: await topupPurchases(c.env.DB, user.id, now),
     limits: {
       fonts: fontLimits(plan),
       templates: LIMITS.maxTemplatesPerUser,

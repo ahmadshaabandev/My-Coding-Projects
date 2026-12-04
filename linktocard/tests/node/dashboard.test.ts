@@ -44,6 +44,9 @@ interface Helpers {
   renderSummary(render: Render, names?: Record<string, string>): Record<'template' | 'via' | 'size' | 'format' | 'bytes' | 'counted', string>;
   usageView(usage: Usage): { percent: number; level: string; exhausted: boolean };
   pdfUsageLine(usage: Usage & { pdf?: unknown }, config: { pdf_enabled?: boolean } | null): string | null;
+  topupDetails(topup: { remaining: number; created_at?: string; expires_at: string }, timeZone?: string): string;
+  topupOrderLine(usage: { limit: number }, plan: string, config: Record<string, unknown> | null): string;
+  purchaseLine(purchase: Record<string, unknown>, timeZone?: string): string;
   billingActions(user: User, config: { paddle: unknown; plans?: Array<{ id: string; top_ups: boolean }> } | null): BillingAction[];
   moreImagesHint(actions: BillingAction[]): string;
   checkoutSnapshot(item: string, me: Me): Snapshot;
@@ -336,6 +339,63 @@ describe('usage and billing', () => {
     expect(billing).toContain("Paid plans remove it.${topUpInPlay ? ' A top-up adds images: the mark stays.' : ''}");
     // Checkout closed: the old notice, which already covers top-ups.
     expect(billing).toContain('Paid plans and top-ups are coming soon, so there is nothing to buy here yet.');
+  });
+
+  // The owner's request of 2026-12-04: "show the top-up as its own clear row: 'Top-up: 1,000 images left, bought on
+  // [date], valid until [date]'", a purchase history row with no card data, and which images are used first.
+  it('shows each top-up as its own row: images left, the day it was bought and the day it ends', () => {
+    const topup = { id: 'tu_1', images: TOPUP.images, remaining: TOPUP.images, created_at: '2026-12-04T10:00:00.000Z', expires_at: '2027-12-04T10:00:00.000Z' };
+    expect(`Top-up: ${helpers.topupDetails(topup, 'UTC')}`).toBe('Top-up: 1,000 images left, bought on Dec 4, 2026, valid until Dec 4, 2027');
+    expect(helpers.topupDetails({ ...topup, remaining: 1 }, 'UTC')).toBe('1 image left, bought on Dec 4, 2026, valid until Dec 4, 2027');
+    // The day is the viewer's, as every other date of the dashboard (formatDate).
+    expect(helpers.topupDetails({ ...topup, created_at: '2026-12-04T23:30:00.000Z' }, 'Asia/Beirut')).toBe('1,000 images left, bought on Dec 5, 2026, valid until Dec 4, 2027');
+    // An older answer without created_at still gives a true row.
+    expect(helpers.topupDetails({ remaining: 640, expires_at: '2027-12-04T10:00:00.000Z' }, 'UTC')).toBe('640 images left, valid until Dec 4, 2027');
+    const billing = readFileSync(join(ROOT, 'site/public/assets/js/dashboard/billing.js'), 'utf8');
+    expect(billing).toContain("topups.map((topup) => h('p', { class: 'usage-topups' }, h('strong', {}, 'Top-up:'), ` ${topupDetails(topup)}`)),");
+  });
+
+  it('says which images are used first in words that hold for every image, numbers from /api/me and /api/config', () => {
+    const plansConfig = (['free', 'starter', 'pro'] as const).map((id) => ({ id, name: PLANS[id].name, monthly_images: PLANS[id].monthlyImages }));
+    const production = { pdf_enabled: true, plans: plansConfig, ai: { enabled: true, free_plan_allowance: false } };
+    expect(helpers.topupOrderLine({ limit: PLANS.free.monthlyImages }, 'free', production)).toBe(
+      `Top-up images are used after your ${PLANS.free.monthlyImages} monthly images. A PDF that needs more images than are left this period is taken whole from top-up images. On the Free plan, AI images use top-up images only.`,
+    );
+    expect(helpers.topupOrderLine({ limit: PLANS.starter.monthlyImages }, 'starter', production)).toBe(
+      `Top-up images are used after your ${PLANS.starter.monthlyImages.toLocaleString('en-US')} monthly images. A PDF that needs more images than are left this period is taken whole from top-up images.`,
+    );
+    // Without PDFs, and where Free's monthly images do pay for AI images, those sentences go.
+    expect(helpers.topupOrderLine({ limit: 100 }, 'free', { pdf_enabled: false, plans: plansConfig, ai: { enabled: true, free_plan_allowance: true } })).toBe(
+      'Top-up images are used after your 100 monthly images.',
+    );
+    expect(helpers.topupOrderLine({ limit: 100 }, 'free', { pdf_enabled: false, ai: { enabled: false } })).toBe('Top-up images are used after your 100 monthly images.');
+    // The period's own number: a plan change can adjust this period's images.
+    expect(helpers.topupOrderLine({ limit: 1450 }, 'starter', null)).toBe('Top-up images are used after your 1,450 monthly images.');
+    // The old sentence was not true on Free for AI images, nor for a PDF bigger than what is left.
+    const billing = readFileSync(join(ROOT, 'site/public/assets/js/dashboard/billing.js'), 'utf8');
+    expect(billing).not.toContain('used only after the monthly allowance');
+    expect(billing).toContain("topups.length > 0 ? h('p', { class: 'hint' }, topupOrderLine(usage, ctx.me.user.plan, ctx.config)) : null,");
+    // Said once on the card: next to the top-ups held, else in the hint under the buttons.
+    expect(billing).toContain("const order = ctx.me.topups.length > 0 ? '' : ` ${topupOrderLine(ctx.me.usage, user.plan, config)}`;");
+  });
+
+  it('lists every top-up bought in the purchase history: day, images, amount when known, payment reference, status', () => {
+    const base = { id: 'tu_1', item: 'topup', images: 1000, remaining: 1000, created_at: '2026-12-04T10:00:00.000Z', expires_at: '2027-12-04T10:00:00.000Z', refunded_at: null };
+    expect(helpers.purchaseLine({ ...base, status: 'active', provider: 'whop', payment_ref: 'pay_xxxxxxxxxxxxxx', amount: { value: 8, currency: 'usd' } }, 'UTC')).toBe(
+      'Dec 4, 2026 · Top-up of 1,000 images · Paid $8 · Whop payment pay_xxxxxxxxxxxxxx',
+    );
+    expect(helpers.purchaseLine({ ...base, status: 'used_up', remaining: 0, provider: 'paddle', payment_ref: 'txn_01abc', amount: null }, 'UTC')).toBe(
+      'Dec 4, 2026 · Top-up of 1,000 images · Paddle transaction txn_01abc · Used up',
+    );
+    expect(helpers.purchaseLine({ ...base, status: 'refunded', provider: 'whop', payment_ref: 'pay_x', amount: { value: 8.5, currency: 'eur' } }, 'UTC')).toBe(
+      'Dec 4, 2026 · Top-up of 1,000 images · Paid €8.50 · Whop payment pay_x · Refunded',
+    );
+    expect(helpers.purchaseLine({ ...base, status: 'expired', provider: null, payment_ref: 'other_1', amount: { value: 8, currency: 'whop_usd' } }, 'UTC')).toBe(
+      'Dec 4, 2026 · Top-up of 1,000 images · Paid 8 WHOP_USD · Payment other_1 · Expired',
+    );
+    const billing = readFileSync(join(ROOT, 'site/public/assets/js/dashboard/billing.js'), 'utf8');
+    expect(billing).toContain("purchases.length > 0 ? h('p', { class: 'kicker' }, 'Purchase history') : null,");
+    expect(billing).toContain("purchases.map((purchase) => h('p', { class: 'usage-pdf' }, purchaseLine(purchase))),");
   });
 
   it('knows when a checkout has reached the account', () => {

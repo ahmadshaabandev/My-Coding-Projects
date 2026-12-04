@@ -8,7 +8,7 @@
  *   /api/webhooks/whop      Whop billing notifications (raw body, Standard Webhooks signature check;
  *                           mounted before every other /api router: no session, Origin or content-type rule)
  *   /healthz                liveness
- *   /auth/*                 magic-link sign-in
+ *   /auth/*                 magic-link sign-in, sign-out, and GET /auth/session (signed in or not, for the static pages' header)
  *   /playground/card.png    share card builder playground (and /playground/from-check/..., link cards)
  *   /v/{id}, /v/{id}.json   certificate verification pages (public; BATCH_ENABLED)
  *   /v1/og/...              signed card URLs (public)

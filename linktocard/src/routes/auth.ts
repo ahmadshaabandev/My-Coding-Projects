@@ -4,6 +4,7 @@
  *   POST /auth/magic-link  { email, next? }  -> { ok: true }            (mails a link)
  *   POST /auth/verify      { token, next? }  -> { ok: true, redirect }  (sets the session cookie)
  *   POST /auth/logout                        -> { ok: true }            (clears it)
+ *   GET  /auth/session                       -> { signed_in }           (no-store; the static pages' header)
  *
  * Verifying is a POST on purpose: mail scanners pre-fetch GET links and would
  * burn the single-use token. The emailed link opens the static /login/verify
@@ -23,6 +24,7 @@ import {
   clearedSessionCookie,
   createSession,
   destroySession,
+  getSessionUser,
   readSessionId,
   sessionCookie,
 } from '../auth/session';
@@ -101,6 +103,19 @@ authRouter.post('/verify', async (c) => {
   const session = await createSession(c.env.DB, user.id, now);
   c.header('Set-Cookie', sessionCookie(c.env, session.id));
   return c.json({ ok: true, redirect: safeNextPath(body.next) ?? DEFAULT_REDIRECT });
+});
+
+/**
+ * Whether this browser is signed in, for the header of the static pages (site/public/assets/js/site.js):
+ * the pages are the same cached HTML for everyone, so the header asks here. Without our cookie the
+ * answer is false and D1 is not read; with one, the session is checked as for any signed-in route
+ * (getSessionUser: an expired session is deleted). A suspended account is signed in: it can open the
+ * dashboard, which tells it why nothing else works. The cookie is never cleared here: a request sent
+ * with an old cookie must not sign out a session that another tab has just started.
+ */
+authRouter.get('/session', async (c) => {
+  if (readSessionId(c.req.raw) === null) return c.json({ signed_in: false });
+  return c.json({ signed_in: (await getSessionUser(c, c.env)) !== null });
 });
 
 authRouter.post('/logout', async (c) => {

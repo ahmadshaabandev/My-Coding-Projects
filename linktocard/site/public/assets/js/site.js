@@ -1,4 +1,4 @@
-// Loaded on every page: copy buttons, the current nav link, and the docs menu.
+// Loaded on every page: copy buttons, the current nav link, the signed-in header, and the docs menu.
 
 async function copyFrom(button) {
   const source = button.dataset.copyTarget
@@ -31,6 +31,52 @@ for (const link of document.querySelectorAll('.site-nav > a[href]:not(.btn)')) {
   const path = new URL(link.href).pathname;
   if (location.pathname === path || location.pathname.startsWith(`${path}/`)) link.setAttribute('aria-current', 'page');
 }
+
+// Signed in, the header offers "Dashboard" and "Sign out" instead of "Sign in" and "Start free", and the
+// footer drops its links to /login. Every page is the same cached HTML for everyone, so the header asks
+// GET /auth/session (never cached; no database read without the session cookie) and the signed-in
+// controls ship hidden (data-signed-in, site/partials/header.html). Without JavaScript, or without a
+// clear answer, the page stays as built: signed out. The dashboard switches the header itself, at once.
+function showSignedIn(signedIn) {
+  const show = (node, shown) => {
+    if (node.hidden === shown) node.hidden = !shown;
+  };
+  for (const link of document.querySelectorAll('.site-header a[href="/login"], .site-footer a[href="/login"]')) show(link.closest('li') ?? link, !signedIn);
+  for (const control of document.querySelectorAll('.site-header [data-signed-in]')) show(control, signedIn);
+}
+
+function checkSession() {
+  fetch('/auth/session', { credentials: 'same-origin', cache: 'no-store' })
+    .then((response) => (response.ok ? response.json() : null))
+    .then((answer) => {
+      if (typeof answer?.signed_in === 'boolean') showSignedIn(answer.signed_in);
+    })
+    .catch(() => {
+      // A network error leaves the header as it is.
+    });
+}
+
+if (document.querySelector('.site-header [data-signed-in]')) {
+  checkSession();
+  // A page brought back from the back/forward cache shows what it showed when it was left: ask again.
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted) checkSession();
+  });
+}
+
+// "Sign out", as the dashboard always did it: end the session, then go to the home page either way.
+document.addEventListener('click', async (event) => {
+  const control = event.target.closest('[data-sign-out]');
+  if (!control || control.getAttribute('aria-busy') === 'true') return;
+  control.setAttribute('aria-busy', 'true');
+  try {
+    await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' });
+  } catch {
+    // Signed out or not, the home page below asks again and shows the truth.
+  } finally {
+    location.assign('/');
+  }
+});
 
 // The docs sidebar is a <details> that ships open, so it works without JavaScript.
 // Here it becomes a menu: closed on small screens, always open beside the text on wide ones.

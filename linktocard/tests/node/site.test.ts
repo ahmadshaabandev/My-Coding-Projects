@@ -18,6 +18,11 @@ afterAll(() => rmSync(temp, { recursive: true, force: true }));
 
 const HAND_BUILT = ['index.html', 'pricing.html', 'contact.html', 'login.html', 'login/verify.html', 'dashboard.html', '404.html'];
 const HEADER_LINKS = ['/', '/docs', '/pricing', '/login'];
+/** The header's signed-in controls (site/partials/header.html), hidden until site.js or the dashboard shows them. */
+const SIGNED_IN_CONTROLS = [
+  '<a href="/dashboard" data-signed-in hidden>Dashboard</a>',
+  '<button class="btn btn-secondary btn-sm" type="button" data-signed-in data-sign-out hidden>Sign out</button>',
+];
 // The comparison pages are linked from the footer only: the header carries nothing but the way in.
 const FOOTER_LINKS = ['/terms', '/privacy', '/refund', '/pricing', '/docs', '/contact', '/compare/bannerbear', '/compare/vercel-og', '/tools/og-checker'];
 /** The Open Graph checker's guides (site/content/guides/<slug>.md). */
@@ -116,10 +121,14 @@ describe('built site', () => {
       expect(page.html, where).toMatch(/<title>[^<]+<\/title>/);
       expect(page.html, where).toMatch(/<meta name="description" content="[^"]+">/);
       const header = page.html.slice(page.html.indexOf('<header class="site-header"'), page.html.indexOf('</header>'));
-      // Logo, Docs, Pricing, Sign in and the one primary action: nothing else competes with "Start free".
-      expect([...header.matchAll(/<a [^>]*href="([^"]+)"/g)].map((match) => match[1]), `${where} header`).toEqual([...HEADER_LINKS, '/login']);
-      expect(header, where).toContain('<a class="btn btn-primary btn-sm" href="/login">Start free</a>');
-      expect(header.match(/class="btn/g), `${where} header buttons`).toHaveLength(1);
+      // Logo, Docs, Pricing, Sign in and the one primary action: nothing else competes with "Start free". The
+      // signed-in controls ship hidden, and site.js shows them in place of the /login links (tests/node/header-session.test.ts).
+      const shown = header.replace(/<(a|button) [^>]*\bhidden>[^<]*<\/\1>/g, '');
+      expect([...shown.matchAll(/<a [^>]*href="([^"]+)"/g)].map((match) => match[1]), `${where} header`).toEqual([...HEADER_LINKS, '/login']);
+      expect(shown, where).toContain('<a class="btn btn-primary btn-sm" href="/login">Start free</a>');
+      expect(shown.match(/class="btn/g), `${where} header buttons`).toHaveLength(1);
+      expect(header.length - shown.length, `${where} hidden header controls`).toBe(SIGNED_IN_CONTROLS.reduce((sum, control) => sum + control.length, 0));
+      for (const control of SIGNED_IN_CONTROLS) expect(header, where).toContain(control);
       const footer = page.html.slice(page.html.indexOf('<footer'), page.html.indexOf('</footer>'));
       for (const href of FOOTER_LINKS) expect(footer, `${where} footer ${href}`).toContain(`href="${href}"`);
       expect(footer, where).toContain('Payments secured by Paddle');

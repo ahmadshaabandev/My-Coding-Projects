@@ -259,7 +259,8 @@ describe('the built page', () => {
     expect(html).toContain('<script type="module" src="/assets/js/og-checker.js"></script>');
     expect(html).toContain('<label class="label" for="check-url">Paste a page URL</label>');
     expect(html.match(/<input\b/g)).toHaveLength(1);
-    expect(html.match(/<button class="btn/g)).toHaveLength(1);
+    // The page's own: the site header ships a hidden "Sign out" button of its own (tests/node/header-session.test.ts).
+    expect(html.slice(html.indexOf('</header>')).match(/<button class="btn/g)).toHaveLength(1);
     expect(html).toContain('<link rel="canonical" href="https://linktocard.com/tools/og-checker">');
   });
 

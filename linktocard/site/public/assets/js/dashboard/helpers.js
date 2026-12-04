@@ -364,6 +364,65 @@ export function pdfUsageLine(usage, config) {
   return `${pdfs}, counted as ${formatCount(images)} image${images === 1 ? '' : 's'}.`;
 }
 
+/**
+ * One top-up that can still be used (GET /api/me topups), after the plan card's "Top-up:" label:
+ * "1,000 images left, bought on Dec 4, 2026, valid until Dec 4, 2027".
+ */
+export function topupDetails(topup, timeZone) {
+  const left = `${formatCount(topup.remaining)} ${topup.remaining === 1 ? 'image' : 'images'} left`;
+  const bought = topup.created_at ? `, bought on ${formatDate(topup.created_at, timeZone)}` : '';
+  return `${left}${bought}, valid until ${formatDate(topup.expires_at, timeZone)}`;
+}
+
+/**
+ * Which images pay first, in words that hold for every image: the period's images (usage.limit, the
+ * plan's monthly images unless a plan change adjusted this period), then top-up images. Two exceptions
+ * are said where they apply: a PDF is charged as one block, so one that needs more images than are left
+ * this period is taken whole from a top-up (src/lib/quota.ts chargeClaimedPdf), and on Free, whose
+ * monthly images do not pay for AI images (/api/config ai.free_plan_allowance false), AI images use
+ * top-up images only.
+ */
+export function topupOrderLine(usage, plan, config) {
+  const sentences = [`Top-up images are used after your ${formatCount(usage.limit)} monthly images.`];
+  if (config?.pdf_enabled === true) sentences.push('A PDF that needs more images than are left this period is taken whole from top-up images.');
+  if (plan === 'free' && config?.ai?.enabled === true && config.ai.free_plan_allowance === false) {
+    const name = config.plans?.find((entry) => entry.id === 'free')?.name ?? 'Free';
+    sentences.push(`On the ${name} plan, AI images use top-up images only.`);
+  }
+  return sentences.join(' ');
+}
+
+const PAYMENT_NAMES = {
+  paddle: 'Paddle transaction',
+  // feature:whop
+  whop: 'Whop payment',
+  // /feature:whop
+};
+const PURCHASE_STATUS = { used_up: 'Used up', expired: 'Expired', refunded: 'Refunded' };
+
+/** "$8", "$8.50", or "8 XYZ" for a code Intl does not know. */
+function formatMoney({ value, currency }) {
+  try {
+    const digits = Number.isInteger(value) ? 0 : 2;
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency: currency.toUpperCase(), minimumFractionDigits: digits, maximumFractionDigits: 2 }).format(value);
+  } catch {
+    return `${value} ${String(currency).toUpperCase()}`;
+  }
+}
+
+/**
+ * One row of the plan card's purchase history (GET /api/me purchases): the day, what was bought, the amount
+ * when the server holds it, the provider's payment reference, and the status unless the top-up is still in
+ * use: "Dec 4, 2026 · Top-up of 1,000 images · Paddle transaction txn_... · Used up". No card details: the API has none.
+ */
+export function purchaseLine(purchase, timeZone) {
+  const parts = [formatDate(purchase.created_at, timeZone), `Top-up of ${formatCount(purchase.images)} ${purchase.images === 1 ? 'image' : 'images'}`];
+  if (purchase.amount && Number.isFinite(purchase.amount.value) && typeof purchase.amount.currency === 'string') parts.push(`Paid ${formatMoney(purchase.amount)}`);
+  if (purchase.payment_ref) parts.push(`${PAYMENT_NAMES[purchase.provider] ?? 'Payment'} ${purchase.payment_ref}`);
+  if (PURCHASE_STATUS[purchase.status]) parts.push(PURCHASE_STATUS[purchase.status]);
+  return parts.join(' · ');
+}
+
 // The statuses for which the API accepts a plan change (src/routes/dashboard.ts).
 const CHANGEABLE = ['active', 'trialing', 'past_due'];
 

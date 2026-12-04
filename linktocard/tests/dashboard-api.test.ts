@@ -212,6 +212,19 @@ describe('GET /api/config and /api/me', () => {
       now + 100 * DAY_MS,
     );
     const me = await json<Record<string, unknown>>(await dashboard(cookie, 'GET', '/api/me'));
+    const bought = new Date(now - DAY_MS).toISOString();
+    const purchase = (id: string, ref: string, fields: Record<string, unknown>) => ({
+      id,
+      item: 'topup',
+      images: 1000,
+      created_at: bought,
+      expires_at: new Date(now + 100 * DAY_MS).toISOString(),
+      refunded_at: null,
+      provider: 'paddle',
+      payment_ref: ref,
+      amount: null,
+      ...fields,
+    });
     expect(me).toEqual({
       user: {
         id: user.id,
@@ -230,7 +243,14 @@ describe('GET /api/config and /api/me', () => {
         billing_provider: 'paddle',
       },
       usage: expect.objectContaining({ plan: 'starter', limit: 2000, used: 0, topup_remaining: 640, period_end: new Date(periodEnd).toISOString() }),
-      topups: [{ id: 'tu_me_live', images: 1000, remaining: 640, expires_at: new Date(now + 100 * DAY_MS).toISOString() }],
+      topups: [{ id: 'tu_me_live', images: 1000, remaining: 640, created_at: bought, expires_at: new Date(now + 100 * DAY_MS).toISOString() }],
+      // Every top-up bought, newest first (here all on one day, so by id): a Paddle transaction holds no amount.
+      purchases: [
+        purchase('tu_me_spent', 'txn_me_spent', { remaining: 0, status: 'used_up' }),
+        purchase('tu_me_refunded', 'txn_me_refunded', { remaining: 1000, refunded_at: bought, status: 'refunded' }),
+        purchase('tu_me_live', 'txn_me_live', { remaining: 640, status: 'active' }),
+        purchase('tu_me_expired', 'txn_me_expired', { remaining: 1000, expires_at: bought, status: 'expired' }),
+      ],
       limits: {
         fonts: { max_files: PLANS.starter.fonts.maxFiles, max_bytes_per_file: PLANS.starter.fonts.maxBytesPerFile },
         templates: LIMITS.maxTemplatesPerUser,
@@ -240,9 +260,48 @@ describe('GET /api/config and /api/me', () => {
     });
 
     const free = await signedIn();
-    const freeMe = await json<{ user: Record<string, unknown>; topups: unknown[] }>(await dashboard(free.cookie, 'GET', '/api/me'));
+    const freeMe = await json<{ user: Record<string, unknown>; topups: unknown[]; purchases: unknown[] }>(await dashboard(free.cookie, 'GET', '/api/me'));
     expect(freeMe.user).toMatchObject({ plan: 'free', subscription: null, has_billing: false });
     expect(freeMe.topups).toEqual([]);
+    expect(freeMe.purchases).toEqual([]);
+  });
+
+  it("lists a Whop top-up in the purchase history with the amount noted when it was credited, and only the account's own", async () => {
+    const { user, cookie } = await signedIn('free');
+    const other = await signedIn('free');
+    const now = Date.now();
+    await run(
+      env.DB,
+      `INSERT INTO topups (id, user_id, paddle_transaction_id, images, remaining, created_at, expires_at, refunded_at) VALUES
+       ('tu_hist_new', ?1, 'pay_hist_new', 1000, 1000, ?2, ?3, NULL),
+       ('tu_hist_old', ?1, 'pay_hist_old', 1000, 250, ?4, ?3, NULL),
+       ('tu_hist_other', ?5, 'pay_hist_other', 1000, 1000, ?2, ?3, NULL)`,
+      user.id,
+      now - 1000,
+      now + 365 * DAY_MS,
+      now - 30 * DAY_MS,
+      other.user.id,
+    );
+    // The note src/billing/whop.ts writes when it credits a top-up; the older payment's was removed by the 90-day cleanup.
+    await run(
+      env.DB,
+      `INSERT INTO webhook_events (event_id, event_type, received_at, processed_at, user_id, result) VALUES ('ltc:whop_payment:pay_hist_new', 'ltc.whop_payment', ?1, ?1, ?2, '8:usd')`,
+      now,
+      user.id,
+    );
+    const me = await json<{ topups: Array<Record<string, unknown>>; purchases: Array<Record<string, unknown>> }>(await dashboard(cookie, 'GET', '/api/me'));
+    expect(me.topups.map((topup) => [topup.id, topup.created_at])).toEqual([
+      ['tu_hist_new', new Date(now - 1000).toISOString()],
+      ['tu_hist_old', new Date(now - 30 * DAY_MS).toISOString()],
+    ]);
+    expect(me.purchases).toEqual([
+      expect.objectContaining({ id: 'tu_hist_new', status: 'active', provider: 'whop', payment_ref: 'pay_hist_new', amount: { value: 8, currency: 'usd' } }),
+      expect.objectContaining({ id: 'tu_hist_old', status: 'active', remaining: 250, provider: 'whop', payment_ref: 'pay_hist_old', amount: null }),
+    ]);
+    // Nothing that could describe a card: the history holds exactly these fields.
+    for (const entry of me.purchases) {
+      expect(Object.keys(entry).sort()).toEqual(['amount', 'created_at', 'expires_at', 'id', 'images', 'item', 'payment_ref', 'provider', 'refunded_at', 'remaining', 'status']);
+    }
   });
 
   it("gives the plan in force in usage.plan: Free once a cancellation has taken effect, on the very load that settles it (the Bulk preview's note goes by it)", async () => {

@@ -28,21 +28,17 @@ const VIEWS = { overview, sites, templates, bulk, ai, keys, fonts, renders };
 const publishedTabs = () => [...document.querySelectorAll('[data-dashboard-tab]')].map((node) => node.dataset.dashboardTab);
 const baseTitle = document.title;
 
-async function signOut(control) {
-  control.setAttribute('aria-busy', 'true');
-  try {
-    await fetch('/auth/logout', { method: 'POST', credentials: 'same-origin' });
-  } finally {
-    location.assign('/');
-  }
-}
-
-/** The site's header and footer offer "Sign in" and "Start free"; signed in, the header offers the way out instead. */
+/**
+ * The site's header and footer offer "Sign in" and "Start free"; signed in, the header offers "Dashboard"
+ * and "Sign out" instead. Those ship hidden in every page's header (data-signed-in); site.js shows them
+ * on the other pages once GET /auth/session answers, and handles "Sign out" everywhere. Here the account
+ * is already known, so they are shown at once.
+ */
 function adaptChrome() {
   for (const link of document.querySelectorAll('.site-header a[href="/login"], .site-footer a[href="/login"]')) {
-    (link.closest('li') ?? link).remove();
+    (link.closest('li') ?? link).hidden = true;
   }
-  document.querySelector('.site-nav')?.append(button('Sign out', { small: true, onclick: (event) => signOut(event.currentTarget) }));
+  for (const control of document.querySelectorAll('.site-header [data-signed-in]')) control.hidden = false;
 }
 
 function start(app, me, config) {

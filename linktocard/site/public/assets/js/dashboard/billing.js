@@ -4,7 +4,7 @@
 import { canBuyTopUp, checkoutAction, openCheckout, recallCheckout, rememberCheckout } from '../checkout.js';
 import { api } from './client.js';
 import { alertBox, button, confirmDialog, errorSlot, h, showError, withBusy } from './dom.js';
-import { billingActions, checkoutSettled, checkoutSnapshot, formatCount, formatDate, moreImagesHint, pdfUsageLine, pollUntil, usageView } from './helpers.js';
+import { billingActions, checkoutSettled, checkoutSnapshot, formatCount, formatDate, moreImagesHint, pdfUsageLine, pollUntil, purchaseLine, topupDetails, topupOrderLine, usageView } from './helpers.js';
 // feature:whop
 // Whop: checkouts on whop.com that the server creates, and the return page's own wording.
 import { startWhopCheckout } from '../checkout.js';
@@ -103,6 +103,7 @@ function whopReturnNotice(ctx, { status, item }) {
 // /feature:whop
 function usageBlock(ctx) {
   const { usage, topups } = ctx.me;
+  const purchases = ctx.me.purchases ?? [];
   const view = usageView(usage);
   const reset = formatDate(usage.period_end);
   const pdfLine = pdfUsageLine(usage, ctx.config);
@@ -123,16 +124,9 @@ function usageBlock(ctx) {
     h('p', { class: 'usage-line' }, h('span', {}, `${formatCount(usage.used)} of ${formatCount(usage.limit)} used`), h('span', {}, `Resets ${reset}`)),
     // PDFs separately: how many, and how many of the used images they took (only when /api/me sends usage.pdf).
     pdfLine ? h('p', { class: 'usage-pdf' }, pdfLine) : null,
-    usage.topup_remaining > 0
-      ? h(
-          'p',
-          { class: 'usage-topups' },
-          h('strong', {}, `+ ${formatCount(usage.topup_remaining)} top-up images`),
-          ' in reserve, used only after the monthly allowance. ',
-          topups.map((topup) => `${formatCount(topup.remaining)} valid until ${formatDate(topup.expires_at)}`).join('; '),
-          '.',
-        )
-      : null,
+    // Each top-up that can still be used, on its own row, then which images pay first.
+    topups.map((topup) => h('p', { class: 'usage-topups' }, h('strong', {}, 'Top-up:'), ` ${topupDetails(topup)}`)),
+    topups.length > 0 ? h('p', { class: 'hint' }, topupOrderLine(usage, ctx.me.user.plan, ctx.config)) : null,
     view.exhausted
       ? alertBox('danger', h('strong', {}, 'This period\'s images are used up. '), `New cards answer with an error until ${reset}. Cards that were already rendered keep working.`)
       : view.level === 'warn'
@@ -141,6 +135,9 @@ function usageBlock(ctx) {
     usage.watermark
       ? h('p', { class: 'hint' }, `Cards made on the Free plan carry a small Link To Card mark in the corner. Paid plans remove it.${topUpInPlay ? ' A top-up adds images: the mark stays.' : ''}`)
       : null,
+    // Every top-up bought, used up or not: the day, the images, the amount and the payment reference (no card details).
+    purchases.length > 0 ? h('p', { class: 'kicker' }, 'Purchase history') : null,
+    purchases.map((purchase) => h('p', { class: 'usage-pdf' }, purchaseLine(purchase))),
   );
 }
 
@@ -267,12 +264,14 @@ function billingBlock(ctx, { primary }) {
     return button(label, { variant, 'data-checkout': action.item, onclick: (event) => checkout(action.item, event.currentTarget) });
   });
 
-  const topUp = `A top-up is ${formatCount(config.topup.images)} extra images for $${config.topup.price_usd}, valid for ${config.topup.valid_days} days and used only after the monthly allowance. It is a one-time payment that you start yourself.`;
+  // Which images pay first is said once on the card: above, next to the top-ups the account holds, or here.
+  const order = ctx.me.topups.length > 0 ? '' : ` ${topupOrderLine(ctx.me.usage, user.plan, config)}`;
+  const topUp = `A top-up is ${formatCount(config.topup.images)} extra images for $${config.topup.price_usd}, valid for ${config.topup.valid_days} days. It is a one-time payment that you start yourself.`;
   // On Free the top-up sits next to the upgrades, so the text says what it does not change.
   const explain =
     user.plan === 'free'
-      ? `${starter.name}: ${priceLine(starter)}. ${pro.name}: ${priceLine(pro)}. No watermark on either.${canBuyTopUp(config, user.plan) ? ` ${topUp} It does not change your plan: you stay on Free, and cards keep the corner mark.` : ''}`
-      : topUp;
+      ? `${starter.name}: ${priceLine(starter)}. ${pro.name}: ${priceLine(pro)}. No watermark on either.${canBuyTopUp(config, user.plan) ? ` ${topUp} It does not change your plan: you stay on Free, and cards keep the corner mark.${order}` : ''}`
+      : `${topUp}${order}`;
 
   // feature:whop
   if (config.whop) {
