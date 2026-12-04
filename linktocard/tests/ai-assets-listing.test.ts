@@ -1,0 +1,119 @@
+// GET /api/ai/assets as the dashboard's Recent AI images reads it (site/public/assets/js/dashboard/ai.js creditLine;
+// the cards themselves: tests/node/dashboard-ai-images.test.ts), through the real Worker app with the mock provider.
+// Each listed cover or QR code carries what its own charge took: credits_used and charged_to, written in the batch
+// that takes the credit ('plan': the plan's monthly images, 'topup': a top-up). The owner's production test of
+// 2026-12-04 made one cover and one QR code on the Free plan, each charged 1 credit once to the top-up; the QR code's
+// SVG came with it (its row: credits_used 0, charged_to null). A cover paid another way (here a signed cover drawn
+// again in the plan's new mark under the charge-once rule) is listed with charged_to null too, so the card says no
+// credit line for it rather than guess. Uploads take nothing.
+import { env } from 'cloudflare:workers';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { buildAiCoverUrl } from '../src/ai/signed-cover';
+import { all, run } from '../src/db/client';
+import { addTopup, mockOutbound, postAccount, resetAi } from './ai-helpers';
+import { dash, makePreset, tool2Account, uploadLogo, type Tool2Account } from './ai-bulk-helpers';
+import { call, createSite, siteSecret, usageOf } from './app-helpers';
+
+beforeEach(() => {
+  resetAi();
+  mockOutbound();
+});
+afterEach(() => vi.restoreAllMocks());
+
+interface Listed {
+  id: string;
+  kind: string;
+  url: string | null;
+  parent_id: string | null;
+  credits_used: number;
+  charged_to: 'plan' | 'topup' | null;
+  created_at: string;
+  expires_at: string | null;
+}
+
+async function listed(account: Pick<Tool2Account, 'cookie' | 'bindings'>): Promise<Listed[]> {
+  const response = await dash(account, 'GET', '/api/ai/assets');
+  expect(response.status).toBe(200);
+  return ((await response.json()) as { assets: Listed[] }).assets;
+}
+
+const ledger = (userId: string) => all<{ template: string; charged_to: string }>(env.DB, 'SELECT template, charged_to FROM renders WHERE user_id = ?1 ORDER BY template', userId);
+
+/** One cover and one QR code from the dashboard's own routes (POST /api/ai/covers, /api/ai/qr). */
+async function coverAndQr(account: Tool2Account): Promise<{ cover: { id: string; url: string }; qr: { id: string; png_url: string; svg_url: string } }> {
+  const cover = await postAccount({ cookie: account.cookie }, 'covers', { title: 'Shipping a zero-downtime Postgres migration', style: 'geometric' }, account.bindings);
+  expect(cover.status, await cover.clone().text()).toBe(200);
+  expect(((await cover.clone().json()) as { credits_used: number }).credits_used).toBe(1);
+  const qr = await postAccount({ cookie: account.cookie }, 'qr', { url: 'https://example.com/menu', style: 'geometric' }, account.bindings);
+  expect(qr.status, await qr.clone().text()).toBe(200);
+  expect(((await qr.clone().json()) as { credits_used: number }).credits_used).toBe(1);
+  return { cover: (await cover.json()) as { id: string; url: string }, qr: (await qr.json()) as { id: string; png_url: string; svg_url: string } };
+}
+
+describe('GET /api/ai/assets: the credit of each listed image', () => {
+  it("the owner's case: on the Free plan, a cover and a QR code each 1 credit from top-up images; the SVG comes with the QR code", async () => {
+    const account = await tool2Account('free');
+    await addTopup(account.user.id, 2);
+    const { cover, qr } = await coverAndQr(account);
+    // One credit each, both from the top-up; the Free plan's monthly images pay for no AI image.
+    const usage = await usageOf(account.user.id);
+    expect(usage.topup_remaining).toBe(0);
+    expect(usage.used).toBe(0);
+    expect(await ledger(account.user.id)).toEqual([
+      { template: 'ai-cover', charged_to: 'topup' },
+      { template: 'ai-qr', charged_to: 'topup' },
+    ]);
+
+    const assets = await listed(account);
+    expect(assets).toHaveLength(3);
+    // Newest first: the QR code and its SVG (stored in the same request), then the cover.
+    expect(assets.at(-1)!.id).toBe(cover.id);
+    const byKind = Object.fromEntries(assets.map((asset) => [asset.kind, asset]));
+    expect(byKind.cover).toMatchObject({ id: cover.id, url: cover.url, credits_used: 1, charged_to: 'topup', expires_at: null });
+    expect(byKind.qr).toMatchObject({ id: qr.id, url: qr.png_url, credits_used: 1, charged_to: 'topup', expires_at: null });
+    expect(byKind.qr_svg).toMatchObject({ url: qr.svg_url, parent_id: qr.id, credits_used: 0, charged_to: null, expires_at: null });
+    // The date each card shows.
+    for (const asset of assets) expect(Number.isNaN(Date.parse(asset.created_at)), asset.kind).toBe(false);
+    expect(byKind.qr!.created_at).toBe(byKind.qr_svg!.created_at);
+  });
+
+  it("a Starter plan's monthly images: charged_to 'plan', 1 credit each, the SVG with its QR code", async () => {
+    const account = await tool2Account('starter');
+    const { cover, qr } = await coverAndQr(account);
+    expect((await usageOf(account.user.id)).used).toBe(2);
+    const assets = await listed(account);
+    expect(assets.find((asset) => asset.id === cover.id)).toMatchObject({ kind: 'cover', credits_used: 1, charged_to: 'plan' });
+    expect(assets.find((asset) => asset.id === qr.id)).toMatchObject({ kind: 'qr', credits_used: 1, charged_to: 'plan' });
+    expect(assets.find((asset) => asset.kind === 'qr_svg')).toMatchObject({ parent_id: qr.id, credits_used: 0, charged_to: null });
+  });
+
+  it('a signed cover drawn again in the new mark under the charge-once rule is listed with charged_to null and credits_used 0', async () => {
+    const account = await tool2Account('free');
+    const site = await createSite(account.user.id);
+    const preset = await makePreset(account, { name: 'Signed', style: 'geometric', palette: ['#0f766e'] });
+    await addTopup(account.user.id, 1);
+    const url = await buildAiCoverUrl({ baseUrl: 'http://localhost', siteId: site.id, preset: preset.id as string, title: 'Marked, then not', secret: await siteSecret(site) });
+    const path = url.slice('http://localhost'.length);
+    const marked = await call(path, {}, account.bindings);
+    expect(marked.headers.get('x-ltc-credits-used')).toBe('1');
+    await run(env.DB, "UPDATE users SET plan = 'starter' WHERE id = ?1", account.user.id);
+    const unmarked = await call(path, {}, account.bindings);
+    expect(unmarked.status).toBe(200);
+    expect(unmarked.headers.get('x-ltc-credits-used')).toBe('0');
+
+    const covers = (await listed(account)).filter((asset) => asset.kind === 'cover');
+    expect(covers).toHaveLength(2);
+    // Newest first: the copy in the new mark took no credit of its own and is listed so; the first took the top-up's.
+    expect(covers[0]).toMatchObject({ credits_used: 0, charged_to: null });
+    expect(covers[1]).toMatchObject({ credits_used: 1, charged_to: 'topup' });
+    expect((await usageOf(account.user.id)).topup_remaining).toBe(0);
+  });
+
+  it('an upload (a logo) is listed with no credit and takes none', async () => {
+    const account = await tool2Account('starter');
+    const id = await uploadLogo(account);
+    expect((await listed(account)).find((asset) => asset.id === id)).toMatchObject({ kind: 'logo', url: null, credits_used: 0, charged_to: null });
+    expect((await usageOf(account.user.id)).used).toBe(0);
+    expect(await ledger(account.user.id)).toEqual([]);
+  });
+});

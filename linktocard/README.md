@@ -1447,10 +1447,11 @@ it if it is wrong.
 ## Changelog
 
 - **2026-12-04: The cover and QR tools say when the credit is used, take one tap per request, and never show a blank
-  frame (branch `header-topup`; not deployed, the wording waits for Ahmad's approval).** From their production test
-  (one cover and one QR code, each charged 1 credit once): after "The cover is ready" the form still offered "Make the
-  full cover (1 credit)", which makes a new cover and takes a new credit, and "Your cover" looked blank on an iPhone
-  although the PNG was served.
+  frame; the dashboard's AI images say the credit each used (branch `header-topup`; not deployed, the wording waits for
+  Ahmad's approval).** From their production test (one cover and one QR code, each charged 1 credit once): after "The
+  cover is ready" the form still offered "Make the full cover (1 credit)", which makes a new cover and takes a new
+  credit, "Your cover" looked blank on an iPhone although the PNG was served, and Recent AI images in the dashboard
+  showed no credit and no way to the tools.
   - **Words** (`site/public/assets/js/ai-cover.js`, `ai-qr.js`; one `<p class="hint">` per page beside the button, one
     in the result): signed in, a note beside the paid button says the credit is used once the image is made (it is
     taken after the image is stored, in the batch that marks it paid) and that opening or downloading is free; once an
@@ -1476,6 +1477,22 @@ it if it is wrong.
   - Tests: `tests/node/ai-paid-flow.test.ts` (32 cases, the built pages run in `tests/node/helpers/fake-dom.ts`, which
     now has form controls, element listeners and `#id`); each of 15 reverted fixes fails at least one of them. A
     Chromium run at phone width (mocked API, no server) gave the same: one POST for two clicks, a tap and Enter.
+  - **Dashboard, AI tab** (`site/public/assets/js/dashboard/ai.js` `creditLine`; no CSS change): each card in Recent AI
+    images keeps its date and, for a cover or a QR code, gets a line from the row's `credits_used` and `charged_to` in
+    `GET /api/ai/assets` (written in the batch that takes the credit): "1 credit used, from top-up images." or "…, from
+    the plan’s monthly images." ('plan': the period's allowance); a QR code reads "1 credit used for the PNG and the
+    SVG, from …" (the SVG is charged with its PNG; its own row, 0 and null, is the card's SVG link, not a card). A
+    cover or QR code listed with `charged_to` null was paid in a way the listing does not tell (a ledger row written
+    before the mark, or a signed cover drawn again in the plan's new mark under the charge-once rule, which took no
+    credit of its own), so its card has no credit line rather than a guess. A logo or reference upload says "No credit
+    used: uploads cost nothing." The same lines in the read-only mode used while AI is paused. While AI is on, "Make a
+    cover" (`/tools/og-image-generator`) and "Make a QR code" (`/tools/ai-qr-code-art`) sit beside the "Recent AI
+    images" heading (`ai-dash-head`, `btn btn-secondary btn-sm`), so they also stand above "No AI images yet."; the
+    intro sentence keeps its links. Not in the read-only mode, where new AI images are paused. Tests:
+    `tests/node/dashboard-ai-images.test.ts` (7; each of 5 reverted changes fails at least two) and
+    `tests/ai-assets-listing.test.ts` (4, the real route: the owner's case on Free with a top-up, a Starter plan's
+    'plan', a signed cover drawn again in the new mark listed with `charged_to` null and 0 credits, a logo with none).
+    Chromium at 390 and 1280 px (production's build, mocked API): the lines as above, no horizontal scroll.
 
 - **2026-12-04: Signed-in header and the top-up on the plan card (branch `header-topup`; not deployed, the wording waits
   for Ahmad's approval).** Their request: the homepage, `/pricing` and `/docs` should show the signed-in state when a

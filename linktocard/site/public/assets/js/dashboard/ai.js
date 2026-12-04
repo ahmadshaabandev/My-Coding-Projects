@@ -6,6 +6,10 @@
 // says ai_read_only, the tab shows "New AI images are paused.", the recent AI images with Copy link
 // and Delete, and the finished batches with their ZIP. No other controls.
 //
+// Each recent image says when it was made and, for a cover or a QR code, the credit its own charge
+// used and what paid it (creditLine). While AI is on, "Make a cover" and "Make a QR code" sit beside
+// the "Recent AI images" heading, so they show above an empty list too.
+//
 //   GET/POST /api/ai/presets, PATCH/DELETE /api/ai/presets/{id}
 //   GET /api/ai/batches, GET /api/ai/batches/{id}, GET /api/ai/batches/{id}/zip
 //   GET /api/ai/assets, DELETE /api/ai/assets/{id}
@@ -54,15 +58,40 @@ function problemBox(problem) {
   return alertBox('danger', h('strong', {}, `${problem.title} `), problem.message ?? '', problem.action ? [' ', h('a', { href: problem.action.href }, problem.action.text)] : null);
 }
 
+/** What paid an image, as GET /api/ai/assets says it (charged_to). */
+const PAID_FROM = { plan: 'the plan’s monthly images', topup: 'top-up images' };
+
+/**
+ * The credit line of one listed image, or null. GET /api/ai/assets gives each row's credits_used and charged_to,
+ * written in the database batch that takes the credit (src/lib/quota.ts markAsset): 'plan' when the period's
+ * allowance (the plan's monthly images) paid it, 'topup' when a top-up did. A QR code is charged once for its PNG and
+ * its SVG (src/ai/service.ts createQr, chargeAiImage with the SVG as `extra`); the SVG's own row says credits_used 0,
+ * charged_to null and is not a card of its own. A cover or QR code listed with charged_to null was paid in a way this
+ * listing does not say (a ledger row written before the mark, a signed cover drawn again in the plan's new mark under
+ * the charge-once rule: src/ai/storage.ts paidSql), so its card says nothing about a credit rather than guess.
+ * Uploads (logo, reference) never take a credit (src/ai/service.ts createUpload).
+ */
+export function creditLine(asset) {
+  if (asset?.kind === 'logo' || asset?.kind === 'reference') return 'No credit used: uploads cost nothing.';
+  if (asset?.kind !== 'cover' && asset?.kind !== 'qr') return null;
+  const from = asset.charged_to === 'plan' || asset.charged_to === 'topup' ? PAID_FROM[asset.charged_to] : null;
+  const count = asset.credits_used;
+  if (from === null || !Number.isInteger(count) || count < 1) return null;
+  const used = `${count.toLocaleString('en-US')} ${count === 1 ? 'credit' : 'credits'} used`;
+  return asset.kind === 'qr' ? `${used} for the PNG and the SVG, from ${from}.` : `${used}, from ${from}.`;
+}
+
 /** One AI image: its thumbnail, Copy link, the SVG of a QR code (not in read-only mode) and Delete; `onDeleted` reloads the list. */
 function imageCard(asset, svg, { readOnly = false, onDeleted }) {
   const kind = KIND_LABELS[asset.kind] ?? label(asset.kind);
+  const credit = creditLine(asset);
   return h(
     'li',
     { class: 'ai-dash-image' },
     asset.url ? h('a', { href: asset.url, class: 'ai-dash-thumb' }, h('img', { src: asset.url, alt: `${kind}, ${asset.width} × ${asset.height}`, width: String(asset.width), height: String(asset.height), loading: 'lazy' })) : h('div', { class: 'ai-dash-thumb ai-dash-nothumb' }, kind),
     h('p', {}, h('strong', {}, kind), ` ${asset.width} × ${asset.height}`),
     h('p', { class: 'muted' }, when(asset.created_at), asset.expires_at ? `. Kept until ${when(asset.expires_at)}` : ''),
+    credit ? h('p', { class: 'muted' }, credit) : null,
     h(
       'div',
       { class: 'cluster' },
@@ -184,7 +213,17 @@ export async function mount(ctx) {
     presetsBox,
     h('h3', {}, 'Batches'),
     batchesBox,
-    h('h3', {}, 'Recent AI images'),
+    h(
+      'div',
+      { class: 'ai-dash-head' },
+      h('h3', {}, 'Recent AI images'),
+      h(
+        'div',
+        { class: 'cluster' },
+        h('a', { class: 'btn btn-secondary btn-sm', href: '/tools/og-image-generator' }, 'Make a cover'),
+        h('a', { class: 'btn btn-secondary btn-sm', href: '/tools/ai-qr-code-art' }, 'Make a QR code'),
+      ),
+    ),
     imagesBox,
   );
 
