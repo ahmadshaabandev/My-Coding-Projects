@@ -1437,11 +1437,17 @@ it if it is wrong.
     once; a `POST` cover or QR code answers 500 "The image could not be charged. Nothing was charged; try again." (its
     own image is never 7 days old). Non-AI charges (cards, email images, charts) run their statements byte for byte as
     before and read no `ai_assets` row; PDFs have their own statements.
-  - **Accepted, as the report proposed.** A signed cover made in the other plan mark is paid by the charge record its
-    first mark's cover wrote; when the customer deletes that first cover, `deleteAsset` deletes the record, the other
-    mark's cover becomes unpaid, and the clean-up deletes it once it is 7 days old; a later view in that mark makes a
-    new one, charged once. Staging may hold covers paid only by a ledger row (code before `3ec32a6`): GO-LIVE.md section
-    15 step 2 counts them, read only, before the deploy. A remake is a new picture and passes the same gates as a first
+  - **Accepted, as the report proposed, and what it touches.** A signed cover made in the other plan mark (the plan
+    changed between views) under the first mark's live charge record is stored with `meta.paid_before`, which counts
+    as paid for good: the clean-up never deletes it, also after the customer deletes the first mark's cover
+    (`deleteAsset` deletes the record); a later view in that mark then charges that stored cover once (as before this
+    change). Only a rarer cover can become unpaid: one in the other mark stored unpaid before the first mark's charge,
+    and served only while that charge record is live (no `paid_before`). When the customer deletes the first mark's
+    cover, the record goes, that cover is unpaid again, and, unless a later view charges it first, the clean-up deletes
+    it after it is 7 days old; a later view in that mark then makes a new one, charged once. Staging may hold covers
+    paid only by a ledger row (code before `3ec32a6`): GO-LIVE.md section 15 step 2 counts them, read only, before the
+    deploy; one whose ledger row has already expired and been deleted cannot be told apart from an unpaid one and is
+    in the `unpaid` number (staging only, from about 2026-12-05). A remake is a new picture and passes the same gates as a first
     one (budget, caps, rate limit, output check).
   - **Wording, as approved.** Draft 20 (`site/content/privacy.md`, "Full-size AI images"): "An image that is still not
     paid for is deleted by our daily clean-up after it is 7 days old." in place of "Otherwise it is kept until your
@@ -1451,22 +1457,25 @@ it if it is wrong.
     time, and it is counted once, like a first view." The 7 is the new token `[[ai.unpaidKeepDays]]`
     (`scripts/ai-site-tokens.ts`, from `AI.unpaidImageKeepDays`). Both are AI text, dated `updated.ai`, which stays
     2026-12-01 and is provisional: it must be the production deploy day (GO-LIVE.md section 15, "The legal date").
-    `/docs/ai-images` made true in three places: "Signed cover URLs" ("A cover that no view has charged by the time it
-    is 7 days old is deleted by our daily clean-up and is never charged; the next view then makes a new cover, as for a
-    first view, and it is charged once."), "What counts" ("One that is still not paid for when it is 7 days old is
-    deleted by our daily clean-up, with its files, and is never charged; a later view of that signed cover URL, or a
+    `/docs/ai-images` made true in three places: "Signed cover URLs" ("A cover that is still not paid for is deleted by
+    our daily clean-up after it is 7 days old, and is never charged; the next view then makes a new cover, as for a
+    first view, and it is charged once."), "What counts" ("One that is still not paid for is deleted by our daily
+    clean-up after it is 7 days old, with its files, and is never charged; a later view of that signed cover URL, or a
     later try of that batch item, then makes a new cover (a new picture, made under the same limits and checks as a
     first one) and charges it once.") and "What is kept" ("...; unless a later view or try charges it, our daily
     clean-up deletes it once it is 7 days old." in place of "..., so unless a later view or try charges it, it is kept
     until your account is deleted."). `openapi.yaml`, the 429s, the emails and the dashboard: unchanged.
-  - **Tests.** New `tests/ai-unpaid-cleanup.test.ts` (15 tests): an unpaid QR code 8 days old goes with its PNG and SVG
-    objects and its pending ledger row, one 6 days old stays; an unpaid cover without `paid_before`, a signed one and a
+  - **Tests.** New `tests/ai-unpaid-cleanup.test.ts` (18 tests): an unpaid QR code 8 days old goes with its PNG and SVG
+    objects and its pending ledger row, one 6 days old stays; of two unpaid covers 7 days and 1 minute and 7 days less 1
+    minute old, the run and the runbook's count take exactly the older; an unpaid cover without `paid_before`, a signed one and a
     QR PNG without its SVG go (and the runbook's read-only count says so first); an orphaned SVG goes, a paid PNG's SVG
     stays; paid images never go (allowance, top-up, `paid_before`, a ledger row alone, a live charge record), 400 days
     old; an image charged between the SELECT and the DELETE keeps its row and object; a young pending ledger row stays;
     501 rows take two runs (500, then 1); a signed cover deleted and viewed is made once more and charged once; the race
     (the cleanup deletes between a view's read and its take) takes no credit for the deleted cover and the view answers
-    200 with a new cover charged once; a bulk cover of a finished job goes; the guard takes nothing for a missing row or
+    200 with a new cover charged once; a bulk cover of a finished job goes; a signed cover made in the other plan mark
+    (`paid_before`) stays after the first mark's cover and its record are deleted, and the next view charges it once,
+    while one served only through that record is deleted and made again, charged once; the guard takes nothing for a missing row or
     a row with another R2 key, from the allowance or a top-up, and a 402 stays a 402; a charge without `markAsset`
     prepares no statement that reads `ai_assets`; GO-LIVE.md section 15's read-only count is the cleanup's own rule
     (`unpaidImagesCountSql`, the same `unpaidImageSql` with D1's clock). `tests/node/legal-pages.test.ts`: drafts 20 and 21 once each, in
@@ -1474,7 +1483,9 @@ it if it is wrong.
     `AI_TERMS`/`AI_PRIVACY` moved on purpose); `tests/node/ai-site.test.ts`: the token and the three docs sentences
     (the "What is kept" pin moved on purpose), and section 15's owner words and way back. Mutations, each restored byte for byte (sha256), run against the file's first 14 tests: `NOT paidSql` for the
     COALESCE (7 tests fail), the guard removed (2), objects before rows (1), no pending-row delete (3), the `DELETE`
-    without its unpaid re-check (1), a deleted image answered as 402 (2).
+    without its unpaid re-check (1), a deleted image answered as 402 (2). After review round 1, against all 18: the
+    cut-off bound one day later in `deleteUnpaidAiImages`, its pinned line left as it was (3 fail, the 7-day line
+    among them), and `paid_before` dropped from `paidSql` (3).
   - **Checked locally:** typecheck; smoke (115 checks); `check:golive` passed with no `FAILED` line; `git diff 1d56d0b --
     package.json package-lock.json site/public/assets/css` is empty. `npm test` on the same source code (before a
     comment in `src/lib/quota.ts` and one more test): Workers 111 files, 3096 passed, 1 skipped; Node 46 files, 1036

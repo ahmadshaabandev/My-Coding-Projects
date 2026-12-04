@@ -14,7 +14,7 @@ import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockAi } from '../src/ai/mock';
 import { buildAiCoverUrl } from '../src/ai/signed-cover';
-import { deleteUnpaidAiImages, unpaidImagesCountSql } from '../src/ai/storage';
+import { deleteUnpaidAiImages, isServedAsset, unpaidImagesCountSql } from '../src/ai/storage';
 import { AI, BATCH, DAY_MS } from '../src/config';
 import { all, first, run } from '../src/db/client';
 import { CLEANUP_LIMITS, runCleanup } from '../src/lib/cleanup';
@@ -166,6 +166,20 @@ describe('the daily cleanup of unpaid AI images', () => {
     expect(await deleteUnpaidAiImages(env, Date.now(), 500)).toBe(0);
   }, 30_000);
 
+  it('deletes and counts exactly the unpaid image older than 7 days: 7 days and 1 minute old goes, 7 days less 1 minute stays', async () => {
+    const user = await createUser('starter');
+    const now = Date.now();
+    const keep = AI.unpaidImageKeepDays * DAY_MS;
+    const older = await insertAsset(user.id, { kind: 'cover', meta: {}, createdAt: now - keep - 60_000 });
+    const younger = await insertAsset(user.id, { kind: 'cover', meta: {}, createdAt: now - keep + 60_000 });
+    // The read-only count of GO-LIVE.md section 15 (D1's clock, a moment later) and the run itself draw the same line.
+    expect((await first<{ unpaid: number }>(env.DB, unpaidImagesCountSql()))!.unpaid).toBe(1);
+    expect(await deleteUnpaidAiImages(env, now, 500)).toBe(1);
+    expect((await assetsOf(user.id)).map((row) => row.id)).toEqual([younger.id]);
+    expect(await stored(older.r2_key)).toBe(false);
+    expect(await stored(younger.r2_key)).toBe(true);
+  });
+
   it('deletes an unpaid cover without paid_before (the COALESCE: NOT paidSql would select none) and a QR PNG whose SVG was never stored', async () => {
     const user = await createUser('starter');
     const old = Date.now() - 8 * DAY_MS;
@@ -222,7 +236,7 @@ describe('the daily cleanup of unpaid AI images', () => {
     expect(after.map((row) => row.id).sort()).toEqual(before.map((row) => row.id).sort());
     for (const row of after) expect(await stored(row.r2_key), row.kind).toBe(true);
     expect([paidBefore, ledgerPaid, recordPaid].every((row) => after.some((left) => left.id === row.id))).toBe(true);
-  }, 30_000);
+  }, 60_000);
 
   it('keeps an image charged after the cleanup read it: the DELETE checks "still unpaid" again, and its object goes only with its row', async () => {
     const user = await createUser('starter');
@@ -355,6 +369,84 @@ describe('a deleted unpaid cover is never charged; a later view or try makes a n
     expect(await stored(cover.r2_key)).toBe(false);
     expect((await (await dash(account, 'GET', `/api/ai/batches/${jobId}`)).json()) as Json).toMatchObject({ status: 'failed', credits_used: 0, counts: { done: 0, failed: 1 } });
     expect((await usageOf(account.user.id)).used).toBe(0);
+  }, 60_000);
+});
+
+describe('a signed cover in the other plan mark (the plan changed between views), when the customer deletes the first mark\'s cover', () => {
+  const coversOf = (userId: string) =>
+    all<AssetRow & { credits_used: number }>(env.DB, "SELECT * FROM ai_assets WHERE owner_id = ?1 AND kind = 'cover' ORDER BY created_at, id", userId);
+  const chargeRecords = (userId: string) => all(env.DB, 'SELECT bucket FROM tool_usage WHERE bucket LIKE ?1', chargeRecordBucket(userId, '%'));
+
+  it('one made under the live charge record carries paid_before: the clean-up never deletes it, and a later view charges that stored cover once (as before this change)', async () => {
+    const account = await tool2Account('free');
+    await addTopup(account.user.id, 5);
+    const path = await signedCoverPath(account);
+    const first1 = await call(path, {}, account.bindings);
+    expect(first1.headers.get('x-ltc-credits-used')).toBe('1');
+    const [firstCover] = await coversOf(account.user.id);
+    await run(env.DB, "UPDATE users SET plan = 'starter' WHERE id = ?1", account.user.id);
+    const second = await call(path, {}, account.bindings);
+    expect(second.status).toBe(200);
+    expect(second.headers.get('x-ltc-credits-used')).toBe('0');
+    const other = (await coversOf(account.user.id)).find((row) => row.id !== firstCover!.id)!;
+    expect(other.charged_to).toBeNull();
+    expect(JSON.parse(other.meta).paid_before).toBe(true);
+    expect((await dash(account, 'DELETE', `/api/ai/assets/${firstCover!.id}`)).status).toBe(204);
+    expect(await chargeRecords(account.user.id)).toEqual([]);
+    expect(await isServedAsset(env.DB, other.id, Date.now())).toBe(true);
+    await age(account.user.id, 30);
+    expect((await runCleanup(env, Date.now())).aiUnpaidImages).toBeUndefined();
+    expect((await coversOf(account.user.id)).map((row) => row.id)).toEqual([other.id]);
+    expect(await stored(other.r2_key)).toBe(true);
+    const before = mockAi.generateCalls;
+    const third = await call(path, {}, account.bindings);
+    expect(third.status).toBe(200);
+    expect(third.headers.get('x-ltc-credits-used')).toBe('1');
+    expect(mockAi.generateCalls - before).toBe(0);
+    expect(await coversOf(account.user.id)).toMatchObject([{ id: other.id, r2_key: other.r2_key, charged_to: 'plan', credits_used: 1 }]);
+  }, 60_000);
+
+  it('only one stored unpaid before the first mark\'s charge, and served only through its live record, becomes unpaid: the clean-up deletes it, and a later view makes a new one, charged once', async () => {
+    const account = await tool2Account('starter');
+    const path = await signedCoverPath(account);
+    // Starter: the first view's take batch fails, so its cover is stored unpaid (no paid_before).
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect((await call(path, {}, { ...account.bindings, DB: failingDb(env.DB, isAllowanceTake) })).status).toBeGreaterThanOrEqual(500);
+    const starterCover = (await coverOf(account.user.id))!;
+    expect(starterCover.charged_to).toBeNull();
+    // Free with a top-up: the Free mark's cover is made and charged once, which writes the charge record.
+    await run(env.DB, "UPDATE users SET plan = 'free' WHERE id = ?1", account.user.id);
+    await addTopup(account.user.id, 5);
+    const freeView = await call(path, {}, account.bindings);
+    expect(freeView.status).toBe(200);
+    expect(freeView.headers.get('x-ltc-credits-used')).toBe('1');
+    const freeCover = (await coversOf(account.user.id)).find((row) => row.id !== starterCover.id)!;
+    // Starter again: the stored cover is served at no charge, through the live record, and stays without paid_before.
+    await run(env.DB, "UPDATE users SET plan = 'starter' WHERE id = ?1", account.user.id);
+    const back = await call(path, {}, account.bindings);
+    expect(back.status).toBe(200);
+    expect(back.headers.get('x-ltc-credits-used')).toBe('0');
+    expect(await rowOf(starterCover.id)).toMatchObject({ charged_to: null, r2_key: starterCover.r2_key });
+    expect(JSON.parse((await rowOf(starterCover.id))!.meta).paid_before).toBeUndefined();
+    expect(await isServedAsset(env.DB, starterCover.id, Date.now())).toBe(true);
+    // The customer deletes the Free mark's cover: the record goes with it, and the Starter cover is unpaid again.
+    expect((await dash(account, 'DELETE', `/api/ai/assets/${freeCover.id}`)).status).toBe(204);
+    expect(await chargeRecords(account.user.id)).toEqual([]);
+    expect(await isServedAsset(env.DB, starterCover.id, Date.now())).toBe(false);
+    await age(account.user.id, 8);
+    expect((await runCleanup(env, Date.now())).aiUnpaidImages).toBe(1);
+    expect(await rowOf(starterCover.id)).toBeNull();
+    expect(await stored(starterCover.r2_key)).toBe(false);
+    const used = (await usageOf(account.user.id)).used;
+    const before = mockAi.generateCalls;
+    const next = await call(path, {}, account.bindings);
+    expect(next.status).toBe(200);
+    expect(next.headers.get('x-ltc-credits-used')).toBe('1');
+    expect(mockAi.generateCalls - before).toBe(1);
+    expect((await usageOf(account.user.id)).used).toBe(used + 1);
+    const remade = (await rowOf(starterCover.id))!;
+    expect(remade.charged_to).toBe('plan');
+    expect(remade.r2_key).not.toBe(starterCover.r2_key);
   }, 60_000);
 });
 

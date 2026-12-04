@@ -1414,9 +1414,14 @@ What it changes:
   before.
 - **What customers see.** A later view of a deleted signed cover URL, or a later try of its batch item, makes a new
   picture under the same limits and checks as a first one (budget, daily caps, rate limit, output check), and charges
-  it once. A signed cover made in the other plan mark is paid by the charge record that the first mark's cover wrote;
-  when the customer deletes that first cover, the record goes with it, so the other mark's cover becomes unpaid and the
-  clean-up deletes it once it is 7 days old (accepted; a later view in that mark makes a new one, charged once).
+  it once. A signed cover made in the other plan mark (the plan changed between views) under the first mark's live
+  charge record is stored with `paid_before`, which counts as paid for good: the clean-up never deletes it, also after
+  the customer deletes the first mark's cover (which deletes the record); a later view in that mark then charges that
+  stored cover once and serves it (as today; this change leaves it as it was). Only a rarer cover can become unpaid: one
+  in the other mark that was stored unpaid (its charge did not complete) before the first mark's charge, and is served
+  only while that charge record is live (it has no `paid_before`). When the customer deletes the first mark's cover, the
+  record goes with it and that cover becomes unpaid again; unless a later view charges it first, the clean-up deletes
+  it after it is 7 days old, and a later view in that mark then makes a new one, charged once (accepted).
 - **The wording, as approved.** Draft 20 (privacy policy, section 5, "Full-size AI images"): "An image that is still not
   paid for is deleted by our daily clean-up after it is 7 days old.", in place of "Otherwise it is kept until your
   account is deleted." Draft 21 (terms, the "AI images" paragraph), after "Any other such image is never counted or
@@ -1464,7 +1469,12 @@ Steps (engineer, with your OK for step 4):
 
    Those images were paid for. They count as paid while their ledger row is there, but the daily cleanup deletes that
    row once it expires (after the plan's cache days); from then on they count as unpaid, and the clean-up deletes them. If either answers more than 0, stop and tell Ahmad before
-   step 3; marking them from their ledger row is a write and needs their OK.
+   step 3; marking them from their ledger row is a write and needs their OK. This count cannot see such an image whose
+   ledger row has already expired and been deleted: nothing then records that it was paid, it cannot be told apart
+   from an unpaid one, and it is part of the `unpaid` number above. On staging that can happen from about 2026-12-05 on
+   (a Free plan's ledger rows expire after 7 days, and staging's AI code before `3ec32a6` ran from 2026-11-28), so
+   run this step there as early as you can, and tell Ahmad, with the numbers, that staging's `unpaid` number may
+   include such images. Production is not affected (its AI code always had the mark).
 3. **Staging**, then its check:
 
    ```sh

@@ -1607,10 +1607,10 @@ describe('unpaid images, a stopped cover maker, reused backgrounds, held-until t
     for (const [name, site] of BUILDS) {
       const docs = page(site, 'docs/ai-images.html');
       expect(section(docs, 'signed-cover-urls'), name).toContain(
-        `the next view then charges the cover once. A cover that no view has charged by the time it is ${days} days old is deleted by our daily clean-up and is never charged; the next view then makes a new cover, as for a first view, and it is charged once. A cover is served,`,
+        `the next view then charges the cover once. A cover that is still not paid for is deleted by our daily clean-up after it is ${days} days old, and is never charged; the next view then makes a new cover, as for a first view, and it is charged once. A cover is served,`,
       );
       expect(section(docs, 'what-counts'), name).toContain(
-        `it is served from then on. One that is still not paid for when it is ${days} days old is deleted by our daily clean-up, with its files, and is never charged; a later view of that signed cover URL, or a later try of that batch item, then makes a new cover (a new picture, made under the same limits and checks as a first one) and charges it once.`,
+        `it is served from then on. One that is still not paid for is deleted by our daily clean-up after it is ${days} days old, with its files, and is never charged; a later view of that signed cover URL, or a later try of that batch item, then makes a new cover (a new picture, made under the same limits and checks as a first one) and charges it once.`,
       );
     }
     const source = read('site/content/docs/ai-images.md');
