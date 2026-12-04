@@ -1438,9 +1438,13 @@ and the only bound on them per account was the 60 failed-render places (20 for t
 3). With this limit alone it is about 3 x $2.16 = $6.48 a day on Free and 10 x $2.16 = $21.60 on Starter and Pro;
 section 17's browser time per day bounds it further. Pages:
 `/docs/pdf` (a "Renders at once" bullet under "Limits", a row of its limits table, the 429 row of its error table, a
-sentence on `HEAD`, and a sentence in "Images and fonts" on the 60 seconds for all of a PDF's images together),
-`/docs/bulk` and `openapi.yaml`; one new API message, the 422 `image_fetch_failed` (reason `timeout`) "The images in this
-document did not finish downloading within 60 s together. Use faster hosts, or fewer or smaller images.". The terms do not change: their line on the documented limits
+sentence on `HEAD`, and a sentence in "Images and fonts" on the 60 seconds for all of a PDF's images together, for
+`POST /v1/pdf`, bulk documents and signed links),
+`/docs/bulk` and `openapi.yaml`; two new API messages: the 429 `rate_limited` of the limit on renders at once "3 PDF
+renders are already running for this account, the most that may run at once on your plan. Retry in a few seconds: a
+render that ends frees its place." (10 on Starter and Pro), and the 422 `image_fetch_failed` (reason `timeout`) "The
+images in this document did not finish downloading within 60 s together. Use faster hosts, or fewer or smaller
+images." (for `POST /v1/pdf`, bulk documents and signed links only). The terms do not change: their line on the documented limits
 already covers it. `/api/config` does not change.
 
 Steps (engineer, with your OK for step 3):

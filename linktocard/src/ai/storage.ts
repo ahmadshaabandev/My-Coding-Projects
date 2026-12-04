@@ -312,9 +312,14 @@ async function deleteObjectsOfDeletedRows(bucket: R2Bucket, keys: string[]): Pro
  *
  * The 'pending' ledger rows of the deleted ids go too when they are already older than AI.creditHoldMs at the run that
  * deletes the image (no live charge has them): left, the next signed view would make a cover, find its charge a
- * duplicate of that row, and answer 503. A younger one is not looked at again (the deleted id is never a candidate
- * again): it stays until its own expires_at, unless a later charge of that fixed id takes it over once it is older
- * than AI.creditHoldMs (src/lib/quota.ts chargeRender's takeOverPendingBefore, src/ai/service.ts pendingCutoff).
+ * duplicate of that row, and answer 503. A younger one (a charge claimed in the last AI.creditHoldMs) stays until its
+ * own expires_at or until a later charge of that fixed id takes it over (src/lib/quota.ts chargeRender's
+ * takeOverPendingBefore). For a signed cover the next view still makes the cover again and answers that 503 (after
+ * one model call: a new cover's charge takes over no pending row); a view after that, once the row is older than
+ * AI.creditHoldMs, charges the stored cover and takes the row over (src/ai/service.ts pendingCutoff). For a bulk
+ * item the next delivery's charge takes it over, the row having been claimed before that delivery claimed the item.
+ * A cover made again under that id that stays unpaid is deleted again once AI.unpaidImageKeepDays old, with that
+ * row, by then old enough.
  */
 export async function deleteUnpaidAiImages(env: Pick<Env, 'DB' | 'BUCKET'>, now: number, limit: number): Promise<number> {
   const cutoff = now - AI.unpaidImageKeepDays * DAY_MS;

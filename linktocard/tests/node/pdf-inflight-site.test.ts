@@ -44,6 +44,11 @@ const { free, paid } = PDF.maxRendersInFlight;
 const [FREE, STARTER, PRO] = [PLANS.free.name, PLANS.starter.name, PLANS.pro.name];
 const STALE_MINUTES = 3;
 
+/** The deadline on all of a PDF's images together (PDF.maxAssetDownloadMs) covers the renders that hold a place, not the free tools. */
+const downloads = (bulk: boolean): string =>
+  `For POST /v1/pdf${bulk ? ', bulk documents' : ''} and signed PDF links, all of a PDF's images together must finish downloading within ${PDF.maxAssetDownloadMs / 1000} seconds, counted from when the render starts; ` +
+  'past that the request fails the same way, with the reason timeout, before printing, and nothing is counted.';
+
 const bullet = (bulk: boolean): string =>
   `Renders at once. An account can have at most ${free} PDF renders running at the same time on ${FREE}, also while it holds top-up images, and ${paid} on ${STARTER} and ${PRO} ` +
   `(API${bulk ? ', bulk documents' : ''} and signed links together); more answer 429 rate_limited for a few seconds. Identical requests render once and do not use extra places. ` +
@@ -89,6 +94,7 @@ describe('renders at once: /docs/pdf and /docs/bulk', () => {
       expect([site.features.pdf, site.features.batch]).toEqual([true, true]);
       const text = page(site, 'docs/pdf.html');
       expect(text.split(bullet(true))).toHaveLength(2);
+      expect(text.split(downloads(true))).toHaveLength(2);
       expect(text).toContain(
         `Renders at once (POST /v1/pdf, bulk documents and signed PDF links of an account together)${free} on ${FREE}, also with top-up images, and ${paid} on ${STARTER} and ${PRO}; more answer HTTP 429 for a few seconds (rows of a bulk document wait in the queue instead), and identical requests render once`,
       );
@@ -109,6 +115,7 @@ describe('renders at once: /docs/pdf and /docs/bulk', () => {
     expect([pdfOnly.features.pdf, pdfOnly.features.batch]).toEqual([true, false]);
     const text = page(pdfOnly, 'docs/pdf.html');
     expect(text.split(bullet(false))).toHaveLength(2);
+    expect(text.split(downloads(false))).toHaveLength(2);
     expect(text).toContain(
       `Renders at once (POST /v1/pdf and signed PDF links of an account together)${free} on ${FREE}, also with top-up images, and ${paid} on ${STARTER} and ${PRO}; more answer HTTP 429 for a few seconds, and identical requests render once`,
     );

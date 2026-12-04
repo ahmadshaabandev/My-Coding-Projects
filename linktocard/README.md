@@ -1453,8 +1453,9 @@ it if it is wrong.
     `PDF.maxAssetDownloadMs` (60 s, `src/config.ts`) of the reservation (`src/pdf/assets.ts`: each download stops at its
     own 4 s or at that deadline, whichever comes first, and one that ends after it fails the request; `src/pdf/service.ts`
     passes the reservation time). The 30 s to spare that `tests/pdf-inflight.test.ts` pins covers the round trips
-    between the claim and the reservation and after the call. The free tools and the dashboard's Bulk preview, which
-    hold no place, pass no deadline and are unchanged (round 3 above). Past it the request answers 422 `image_fetch_failed` with reason `timeout` and the
+    between the claim and the reservation and after the call. Round 2 also gave the free tools and the dashboard's Bulk
+    preview this deadline, counted from the start of their downloads; round 3 (above) removed it again. Past the
+    deadline the request answers 422 `image_fetch_failed` with reason `timeout` and the
     message "The images in this document did not finish downloading within 60 s together. Use faster hosts, or fewer or
     smaller images.", before the browser; its places are freed and its browser time is given back. With the 75 s of the
     browser call that leaves 45 s of the 180 s for the rest. `/docs/pdf` says so (`[[pdf.maxAssetDownloadSeconds]]`), as

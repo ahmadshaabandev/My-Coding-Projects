@@ -445,8 +445,8 @@ describe('inlineRemoteAssets', () => {
   });
 
   it('without a deadline (the free tools, which hold no place) the downloads together have none: only each image\'s own timeout', async () => {
-    // Each download answers PDF.maxAssetDownloadMs + 1 s after the first one started (the clock moves on, not the
-    // timers): with a default deadline counted from the call, the second image would fail with reason "timeout".
+    // Each download moves the clock on by PDF.maxAssetDownloadMs + 1 s (the clock, not the timers): with a default
+    // deadline counted from the call, the downloads would fail with reason "timeout".
     const begun = Date.now();
     const clock = vi.spyOn(Date, 'now');
     let calls = 0;
