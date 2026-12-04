@@ -36,7 +36,9 @@ describe('deployed before migration 0006', () => {
     vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => void logs.push(args.map(String).join(' ')));
     vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({ id: 'em_1' }));
     const ctx = createExecutionContext();
-    await worker.scheduled(createScheduledController({ scheduledTime: Date.now(), cron: '17 3 * * *' }), off, ctx);
+    // The cleanup runs on the hourly cron's 03:17 UTC run only (src/index.ts, DAILY_JOBS_UTC_HOUR).
+    const at0317 = Math.floor(Date.now() / 86_400_000) * 86_400_000 + (3 * 60 + 17) * 60_000;
+    await worker.scheduled(createScheduledController({ scheduledTime: at0317, cron: '17 * * * *' }), off, ctx);
     await waitOnExecutionContext(ctx);
     expect(errors.filter((line) => /cleanup failed|pdf budget alarm failed/.test(line))).toEqual([]);
     expect(logs.some((line) => line.startsWith('cleanup:'))).toBe(true);

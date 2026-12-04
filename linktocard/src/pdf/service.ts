@@ -9,17 +9,19 @@
  *                  mark + file name
  *   2. R2 lookup   hit -> served, quota untouched
  *   3. pre-checks  less than PDF.baseUnits images left in any one place -> 402; the day's failed
- *                  renders used up -> 429; Free without a usable top-up image while the free
- *                  brake is on -> 429 (guard.ts)
+ *                  renders used up -> 429; the day's browser time used up -> 429; Free without a
+ *                  usable top-up image while the free brake is on -> 429 (guard.ts)
  *   4. claim       signed links: the site's rate limit (RL_KEY). Then the ledger row of the
  *                  cache key, 'pending' (claimPdf). Held by an identical request -> wait for it
  *                  (looking read-only) and serve its PDF free; its failure remembered -> the
  *                  same answer, nothing rendered or counted
- *   5. reserve     a place under the failed-render caps (guard.ts), then the Free rate limit
- *                  (RL_PDF_FREE; not for batch rows, see reserveAndPrint)
+ *   5. reserve     a place under the failed-render caps and 75 s of the day's browser time, in one
+ *                  batch (guard.ts), then the Free rate limit (RL_PDF_FREE; not for batch rows, see
+ *                  reserveAndPrint)
  *   6. prepare     sanitise and fill in the template (template_error before any download)
  *   7. assets      remote images inlined as data: URIs (image_fetch_failed)
- *   8. browser     one quickAction call; a browser_usage row records it whatever happens
+ *   8. browser     one quickAction call; a browser_usage row records it whatever happens, and its
+ *                  measured time replaces the 75 s held (settleBrowserTime)
  *   9. pages       > PDF.maxPages -> 422, not charged; unreadable count -> 500, not charged
  *  10. charge      pdfUnits(pages) as one block (chargeClaimedPdf): charged | quota_exceeded
  *                  (402, the PDF is not returned)
@@ -58,6 +60,7 @@ import type { Env, TemplateRow, UsageSummary, UserRow } from '../types';
 import { inlineRemoteAssets } from './assets';
 import { bundledFontFaces } from './fonts';
 import {
+  assertBrowserTimeAllowance,
   assertFailedRenderAllowance,
   assertFreeBrowserCapacity,
   documentFailureNote,
@@ -70,6 +73,7 @@ import {
   readRememberedFailure,
   recallFailure,
   reserveFailedRender,
+  settleBrowserTime,
   type FailedRenderReservation,
   type FailureScope,
   type RememberedFailure,
@@ -285,8 +289,11 @@ async function recordBrowserUsage(
  */
 const MAX_INLINED_CHARS = Math.ceil((PDF.maxAssetBytes * 4) / 3) + 64 * 1024;
 
-/** One print: the PDF, or the browser's error and whose fault it was (src/pdf/render.ts failureCause). */
-export type PrintAttempt = { rendered: RenderedPdf; error: null; cause: null } | { rendered: null; error: ApiError; cause: FailureCause };
+/**
+ * One print: the PDF, or the browser's error and whose fault it was (src/pdf/render.ts failureCause), with the browser
+ * time it used: the larger of X-Browser-Ms-Used and the measured length of the call, as browser_usage counts it.
+ */
+export type PrintAttempt = ({ rendered: RenderedPdf; error: null; cause: null } | { rendered: null; error: ApiError; cause: FailureCause }) & { browserTimeMs: number };
 
 /** Steps 5-7: inline the images, print once, record the browser time. Throws only before the browser runs. */
 async function printAttempt(env: Env, prepared: PreparedPdf, attempt: RenderAttempt, now: number): Promise<PrintAttempt> {
@@ -318,8 +325,9 @@ async function printAttempt(env: Env, prepared: PreparedPdf, attempt: RenderAtte
   };
   const outcome = await printPdf(env.BROWSER, request);
   await recordBrowserUsage(env.DB, attempt, outcome, now);
-  if (outcome.error) return { rendered: null, error: outcome.error, cause: outcome.cause ?? 'provider' };
-  return { rendered: { bytes: outcome.bytes!, pages: outcome.pages!, browserMs: outcome.browserMs, warnings: prepared.warnings }, error: null, cause: null };
+  const browserTimeMs = Math.max(outcome.browserMs ?? 0, outcome.wallMs);
+  if (outcome.error) return { rendered: null, error: outcome.error, cause: outcome.cause ?? 'provider', browserTimeMs };
+  return { rendered: { bytes: outcome.bytes!, pages: outcome.pages!, browserMs: outcome.browserMs, warnings: prepared.warnings }, error: null, cause: null, browserTimeMs };
 }
 
 /** Steps 5-7 for a caller that only needs the PDF (the free tools): the browser's error is thrown after it is recorded. */
@@ -557,7 +565,7 @@ async function answerRemembered(env: Env, request: PdfRequest, failure: Remember
 }
 
 /**
- * The checks every render passes before it claims anything: 402, the failed-render cap, the free brake. The brake
+ * The checks every render passes before it claims anything: 402, the failed-render cap, the day's browser time, the free brake. The brake
  * applies to Free accounts that hold no usable top-up image (option B, approved 2026-12-01): a Free account that holds
  * at least one is not paused by it, and the render's browser time is recorded so that it never counts toward the brake
  * (RenderPlan.holdsTopup, passed on to the browser_usage row; src/pdf/guard.ts FREE_TOPUP_USAGE_PLAN).
@@ -567,14 +575,15 @@ async function preRenderChecks(env: Env, request: PdfRequest, now: number): Prom
   if (capacity.largestBlock < PDF.baseUnits) throw pdfQuotaError(env, capacity.usage, PDF.baseUnits, true);
   const plan = capacity.usage.plan;
   await assertFailedRenderAllowance(env, failureScope(request), plan, now);
+  await assertBrowserTimeAllowance(env, failureScope(request), plan, now);
   if (plan === 'free' && !capacity.holdsTopup) await assertFreeBrowserCapacity(env, now);
   return { plan, holdsTopup: capacity.holdsTopup };
 }
 
 /**
  * HEAD of a signed link: what a GET would be refused with before it reaches the browser (402,
- * the site's failed-render cap, the free brake, a remembered failure). Never renders, counts
- * or reserves anything.
+ * the site's failed-render cap, the browser time of the owner's signed links, the free brake, a
+ * remembered failure). Never renders, counts or reserves anything.
  */
 export async function assertPdfWouldRender(env: Env, request: PdfRequest, cacheKey: string, now: number): Promise<void> {
   await preRenderChecks(env, request, now);
@@ -582,10 +591,12 @@ export async function assertPdfWouldRender(env: Env, request: PdfRequest, cacheK
 }
 
 /**
- * Takes a place under the failed-render cap, applies the Free render rate limit and prints. On
- * a browser error the place becomes a kept failure for a document failure and is given back
- * otherwise, and `release` is called with the failure to remember (if any); any other exception
- * gives the place back and calls `release` without one. Either way the error is rethrown.
+ * Takes a place under the failed-render cap and the day's browser time, applies the Free render
+ * rate limit and prints. Once the browser call is over, whatever its result, its measured time
+ * replaces the browser time held (settleBrowserTime). On a browser error the place becomes a kept
+ * failure for a document failure and is given back otherwise, and `release` is called with the
+ * failure to remember (if any); any other exception (all before the browser runs) gives the place
+ * and the browser time back and calls `release` without one. Either way the error is rethrown.
  */
 async function reserveAndPrint(
   env: Env,
@@ -608,6 +619,8 @@ async function reserveAndPrint(
     // is busy.
     if (plan === 'free' && request.source !== 'batch') await enforceRateLimit(env, 'RL_PDF_FREE', user.id);
     const print = await printAttempt(env, preparePdf(job), { userId: user.id, source: request.source, plan, holdsTopup }, now);
+    // The browser was used, whatever the result: its measured time replaces the 75 s held for it.
+    await settleBrowserTime(env, reservation, print.browserTimeMs);
     if (print.error === null) return { rendered: print.rendered, reservation };
     settled = true;
     // Only the document's own failures count and are remembered; Browser Run failing or busy is not the customer's doing.
@@ -622,6 +635,8 @@ async function reserveAndPrint(
   } catch (error) {
     if (!settled) {
       await giveBackFailedRender(env, reservation);
+      // Thrown before the browser ran (RL_PDF_FREE, the template, the images): no browser time was used.
+      await settleBrowserTime(env, reservation, 0);
       await release();
     }
     throw error;

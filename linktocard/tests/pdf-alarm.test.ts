@@ -1,5 +1,6 @@
-// The daily Browser Run budget alarm (src/pdf/alarm.ts), its place in the daily cron, and the
-// cleanup of browser_usage rows.
+// The Browser Run budget alarm (src/pdf/alarm.ts): hourly since the owner's decision of 2026-12-01, at most one
+// email per UTC hour naming the accounts with the most browser time; its place in the hourly cron, which runs the
+// daily jobs on its 03:17 UTC run only; and the cleanup of browser_usage rows.
 import { createExecutionContext, createScheduledController, waitOnExecutionContext } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,7 @@ import type { Env } from '../src/types';
 const RESEND_URL = 'https://api.resend.com/emails';
 /** 25 Nov 2026 03:17 UTC, when the daily cron runs. */
 const NOW = Date.UTC(2026, 10, 25, 3, 17);
+const HOUR = 3_600_000;
 
 interface Sent {
   to: string;
@@ -66,7 +68,7 @@ describe('runPdfBudgetAlarm', () => {
     expect(sent).toEqual([]);
   });
 
-  it('emails SUPPORT_EMAIL once per UTC day when over the budget, with minutes, budget and PDFs', async () => {
+  it('emails SUPPORT_EMAIL once per UTC hour when over the budget, with minutes, budget and PDFs', async () => {
     const sent = mockResend();
     await usage(NOW - 60_000, 15 * 60_000, 3);
     await usage(NOW - 120_000, 6 * 60_000, 1);
@@ -74,15 +76,21 @@ describe('runPdfBudgetAlarm', () => {
     const report = await runPdfBudgetAlarm(env, NOW);
     expect(report).toMatchObject({ browserMs: 21.5 * 60_000, attempts: 3, pdfs: 2, over: true, sent: true });
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ to: env.SUPPORT_EMAIL, subject: PDF_BUDGET_ALARM_SUBJECT, idempotencyKey: `pdf-budget-${env.ENVIRONMENT}-${Math.floor(NOW / DAY_MS)}` });
+    expect(sent[0]).toMatchObject({ to: env.SUPPORT_EMAIL, subject: PDF_BUDGET_ALARM_SUBJECT, idempotencyKey: `pdf-budget-${env.ENVIRONMENT}-h${Math.floor(NOW / HOUR)}` });
     expect(sent[0]!.subject).toBe('Link To Card: PDF browser time over budget');
     expect(sent[0]!.text).toContain('used 21.5 minutes of Browser Run time');
     expect(sent[0]!.text).toContain(`The daily budget is ${(PDF.dailyBrowserMsBudget / 60_000).toFixed(1)} minutes`);
     expect(sent[0]!.text).toContain('PDFs: 2 (from 3 render attempts');
 
-    // Later the same UTC day: no second email.
-    expect(await runPdfBudgetAlarm(env, NOW + 6 * 3_600_000)).toMatchObject({ over: true, sent: false, alreadySent: true });
+    expect(sent[0]!.text).toContain('This alert is checked every hour and sent at most once per UTC hour while the last 24 hours are over the budget.');
+
+    // Later the same UTC hour: no second email. The next hour, still over: one more.
+    expect(await runPdfBudgetAlarm(env, NOW + 40 * 60_000)).toMatchObject({ over: true, sent: false, alreadySent: true });
     expect(sent).toHaveLength(1);
+    const nextHour = (Math.floor(NOW / HOUR) + 1) * HOUR + 17 * 60_000;
+    expect(await runPdfBudgetAlarm(env, nextHour)).toMatchObject({ over: true, sent: true });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.idempotencyKey).toBe(`pdf-budget-${env.ENVIRONMENT}-h${Math.floor(nextHour / HOUR)}`);
   });
 
   it('counts attempts Browser Run reported no time for (timeouts, 5xx) at their measured length', async () => {
@@ -160,13 +168,74 @@ describe('runPdfBudgetAlarm', () => {
     expect(sent[0]!.text).toContain('The daily budget is 1.0 minutes');
   });
 
-  it('runs from the daily cron next to the cleanup', async () => {
-    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  it('names the top accounts by browser time in the 24 hours: id, plan and minutes, no email address', async () => {
+    const sent = mockResend();
+    const accounts = ['heavy', 'second', 'third', 'fourth', 'fifth', 'sixth'].map((name) => `u_alarm_${name}${++rowSeq}`);
+    for (const [i, userId] of accounts.entries()) {
+      await run(env.DB, "INSERT INTO users (id, email, created_at, plan) VALUES (?1, ?2, 1, 'pro')", userId, `${userId}@example.test`);
+      // 60, 50, 40, 30, 20 and 10 minutes, in two rows each; the heaviest also has a row older than 24 hours.
+      for (const part of [0, 1]) {
+        await run(
+          env.DB,
+          "INSERT INTO browser_usage (id, user_id, source, status, browser_ms, wall_ms, pages, created_at, plan) VALUES (?1, ?2, 'api', 500, 0, ?3, NULL, ?4, ?5)",
+          `bu_top${++rowSeq}`,
+          userId,
+          ((6 - i) * 10 * 60_000) / 2,
+          NOW - (part + 1) * 60_000,
+          i === 4 ? 'free_topup' : 'pro',
+        );
+      }
+    }
+    await run(env.DB, "INSERT INTO browser_usage (id, user_id, source, status, browser_ms, wall_ms, pages, created_at, plan) VALUES ('bu_top_old', ?1, 'api', 500, 0, ?2, NULL, ?3, 'pro')", accounts[5], 999 * 60_000, NOW - DAY_MS - 1);
+    // The free tools (no account) count in the total but are no account.
+    await usage(NOW - 60_000, 5 * 60_000);
+    const report = await runPdfBudgetAlarm(env, NOW);
+    expect(report).toMatchObject({ over: true, sent: true });
+    expect(report.topAccounts).toEqual([
+      { userId: accounts[0], plan: 'pro', browserMs: 60 * 60_000, attempts: 2 },
+      { userId: accounts[1], plan: 'pro', browserMs: 50 * 60_000, attempts: 2 },
+      { userId: accounts[2], plan: 'pro', browserMs: 40 * 60_000, attempts: 2 },
+      { userId: accounts[3], plan: 'pro', browserMs: 30 * 60_000, attempts: 2 },
+      { userId: accounts[4], plan: 'free_topup', browserMs: 20 * 60_000, attempts: 2 },
+    ]);
+    const { text } = sent[0]!;
+    expect(text).toContain(
+      `The 5 accounts with the most browser time in these 24 hours (account id, plan when the PDFs were made): 1. ${accounts[0]} (pro): 60.0 minutes, 2 render attempts; 2. ${accounts[1]} (pro): 50.0 minutes, 2 render attempts;`,
+    );
+    expect(text).toContain(`5. ${accounts[4]} (free with top-up images): 20.0 minutes, 2 render attempts.`);
+    expect(text).not.toContain(accounts[5]!);
+    expect(text).not.toContain('@');
+  });
+
+  it('says so when no account used browser time (all of it the free tools)', async () => {
+    const sent = mockResend();
+    await usage(NOW - 60_000, PDF.dailyBrowserMsBudget * 2);
+    expect(await runPdfBudgetAlarm(env, NOW)).toMatchObject({ sent: true, topAccounts: [] });
+    expect(sent[0]!.text).toContain('No account used browser time in these 24 hours');
+  });
+});
+
+describe('the hourly cron', () => {
+  const runAt = async (scheduledTime: number): Promise<string[]> => {
+    const logs: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => void logs.push(String(args[0])));
+    const ctx = createExecutionContext();
+    await worker.scheduled(createScheduledController({ scheduledTime, cron: '17 * * * *' }), env, ctx);
+    await waitOnExecutionContext(ctx);
+    log.mockRestore();
+    return logs;
+  };
+  const today = Math.floor(Date.now() / DAY_MS) * DAY_MS;
+
+  it('runs the alarm on every hourly run, and the daily jobs (cleanup, Whop retries) only on the 03:17 UTC run', async () => {
     const sent = mockResend();
     await usage(Date.now() - 60_000, PDF.dailyBrowserMsBudget * 3);
-    const ctx = createExecutionContext();
-    await worker.scheduled(createScheduledController({ scheduledTime: Date.now(), cron: '17 3 * * *' }), env, ctx);
-    await waitOnExecutionContext(ctx);
+    const labels: string[][] = [];
+    for (let hour = 0; hour < 24; hour++) labels.push(await runAt(today + hour * HOUR + 17 * 60_000));
+    // The alarm read the budget on every run; the cleanup ran once, on the 03:17 run.
+    expect(labels.map((run) => run.filter((label) => label === 'pdf budget:').length)).toEqual(Array.from({ length: 24 }, () => 1));
+    expect(labels.map((run) => run.includes('cleanup:'))).toEqual(Array.from({ length: 24 }, (_, hour) => hour === 3));
+    // One email: every run read Date.now() (this hour), so the hour's key sent once.
     expect(sent.map((message) => message.subject)).toEqual([PDF_BUDGET_ALARM_SUBJECT]);
   });
 });

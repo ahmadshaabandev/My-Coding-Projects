@@ -16,9 +16,11 @@ compatibility_date = "2026-11-19"
 [limits]
 cpu_ms = 10000
 
-# Daily housekeeping (src/lib/cleanup.ts): expired sessions, sign-in tokens, cached images.
+# Every hour at minute 17: the PDF budget alarm (src/pdf/alarm.ts). The daily housekeeping (src/lib/cleanup.ts:
+# expired sessions, sign-in tokens, cached images) and the Whop period-end retries run only on the 03:17 UTC run
+# (src/index.ts scheduled(), DAILY_JOBS_UTC_HOUR in src/config.ts).
 [triggers]
-crons = ["17 3 * * *"]
+crons = ["17 * * * *"]
 
 # Static site. Requests that do not match run_worker_first are served straight from
 # assets, never invoke the Worker, and are not billed.
@@ -163,7 +165,7 @@ workers_dev = true
 preview_urls = false
 
 [env.staging.triggers]
-crons = ["17 3 * * *"]
+crons = ["17 * * * *"]
 
 [env.staging.vars]
 ENVIRONMENT = "staging"
@@ -294,7 +296,7 @@ preview_urls = false
 routes = [{ pattern = "linktocard.com", custom_domain = true }]
 
 [env.production.triggers]
-crons = ["17 3 * * *"]
+crons = ["17 * * * *"]
 
 [env.production.vars]
 ENVIRONMENT = "production"

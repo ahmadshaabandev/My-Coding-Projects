@@ -526,7 +526,9 @@ Staging, for the first real renders:
       `browser_usage` row.
 - [ ] Optional, to see the budget alarm once: set `PDF_DAILY_BROWSER_MS_BUDGET = "1"` under
       `[env.staging.vars]`, deploy, make one PDF, and expect the email "Link To Card: PDF browser
-      time over budget" at `SUPPORT_EMAIL` after the next daily cron (03:17 UTC). A budget that
+      time over budget" at `SUPPORT_EMAIL` after the next run of the cron (every hour at minute
+      17 since section 17; daily at 03:17 UTC before), naming the accounts that used the most
+      browser time (account id, plan, minutes; no email address). A budget that
       low engages the automatic brake (below) only once free-tool PDFs and those Free accounts made
       while they held no top-up images have used that much browser time; a paid account's API, signed or
       bulk PDF does not (its Bulk preview, made by the free PDF tool, does). While it is on,
@@ -590,9 +592,19 @@ Production, only when you approve PDFs:
       hour after 10 included hours a month; 0.23-1.2 s per PDF measured on staging, so about
       $0.000006-$0.00003 per PDF; a print that cannot finish about 61 s, or $0.0015. What bounds it,
       all in `src/config.ts` `PDF`:
-      - The daily cron emails `SUPPORT_EMAIL` once per UTC day when the last 24 hours went over
-        `PDF_DAILY_BROWSER_MS_BUDGET` (default `PDF.dailyBrowserMsBudget`). Attempts Browser Run
-        reports no time for (timeouts, errors) count with their measured length.
+      - The cron emails `SUPPORT_EMAIL` when the last 24 hours went over
+        `PDF_DAILY_BROWSER_MS_BUDGET` (default `PDF.dailyBrowserMsBudget`): since section 17 it runs
+        every hour (minute 17) and sends at most one email per UTC hour, with the 5 accounts that
+        used the most browser time in those 24 hours (account id, plan, minutes, render attempts;
+        no email address); before, once per UTC day after 03:17 UTC, with the totals only. Attempts
+        Browser Run reports no time for (timeouts, errors) count with their measured length.
+      - Browser time per day (section 17): every render that reaches the browser, whatever its
+        result, uses the account's `PDF.maxBrowserMsPerDay` (15, 60 and 180 minutes on Free,
+        Starter and Pro, a Free account with top-up images at the Free value) for `POST /v1/pdf`
+        and bulk rows, and `PDF.maxSignedBrowserMsPerDay` (15 and 60 minutes) for the signed links of
+        all of its sites together; once less than 75 s of it is left, 429 until 00:00 UTC. That
+        bounds Browser Run's own errors too: about 30 minutes ($0.045) a day per account on Free and
+        4 hours ($0.36) on Pro.
       - Renders that reach the browser and fail because of the document (more than
         `PDF.maxPages` pages, a PDF over `PDF.maxPdfBytes`, a timeout, a document the browser
         cannot render, an unreadable page count), or need more images than are left (402 after
@@ -609,14 +621,15 @@ Production, only when you approve PDFs:
         Browser Run's own errors (5xx that is not a timeout, 400, unreachable, busy, a body that
         stopped) do not count, so an outage on Cloudflare's side locks nobody out. They are not in
         that $0.09 bound either, and the brake bounds them only for the free tools and the Free
-        accounts without top-up images. What bounds them: each render holds its place under the caps until
+        accounts without top-up images. What bounds them: the browser time per day above (section 17,
+        once deployed), and each render holds its place under the caps until
         its browser call ends, so one account has at most 20 + 40 browser calls in flight at once
         (`POST /v1/pdf` and bulk rows; signed links; the places are counted per UTC day, so for at
         most a few minutes after 00:00 UTC, while calls that took their place the day before are
         still running, up to twice that), and Free API and signed renders, top-up holders'
         included, have the Free render rate limit (10 a minute). Whether a customer can make Browser
-        Run fail like that on purpose is not verified: the report made after deploy 3, a separate
-        open item.
+        Run fail like that on purpose is not verified: the report made after deploy 3, answered by
+        the browser time per day (its option B, section 17) once that is deployed.
       - A failed document is remembered for `PDF.failedRenderMemoryMs` and the identical
         request is answered without rendering, so a failing signed link opened again and again
         uses the browser once per 10 minutes. Identical requests at the same time render once.
@@ -1562,3 +1575,108 @@ chart maker alone has no PDFs).
 - `/docs/ai-images`: "... print the PNG at least 7 cm wide for a link of up to 240 characters as the code holds it (the
   `encoded_url` of the answer; spaces and accented or non-Latin letters make it longer than the link you sent), and at
   least 11.5 cm for a longer one."
+
+## 17. PDF browser time per day and the hourly cost alarm
+
+**State: prepared on branch `pdf-timecap` (on top of `1d56d0b`, what production runs since option B), not deployed.
+No migration.** Your words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3
+renders at once on Free incl. top-up holders, 10 on paid). Then build the per-account daily browser-time cap with your
+draft limits (API/Bulk: Free 15, Starter 60, Pro 180 min; signed links: Free 15, paid 60) plus the hourly per-account
+cost alert, along with your Terms sentence. No staging crash test needed for now; the cap covers it either way." and
+"Run the full suite and review as usual, deploy to staging, then send me the results before production."
+
+What it changes:
+
+- **Browser time per account and UTC day** (`src/pdf/guard.ts` "Browser time per day", numbers in `src/config.ts`
+  `PDF.maxBrowserMsPerDay` and `PDF.maxSignedBrowserMsPerDay`): `POST /v1/pdf` and bulk rows of one account together
+  have 15 minutes on Free (a Free account with top-up images too), 60 on Starter and 180 on Pro; the signed links of
+  all of an account's sites together have 15 minutes on Free and 60 on Starter and Pro. Every call that reaches the
+  browser uses it, whatever its result: a PDF, a document failure, Browser Run's own failures (5xx, 400, unreachable, a
+  body that stopped) and busy answers. A render holds 75 seconds (`CALL_TIMEOUT_MS`) of it from the D1 batch that takes
+  its failed-render place until its call ends, so requests at the same time cannot pass it together; then its measured
+  time (the larger of `X-Browser-Ms-Used` and the call's length, as `browser_usage` counts it) replaces the 75 seconds.
+  A render cut off before it ends keeps the 75 seconds. Once less than 75 seconds of it is left: 429 `rate_limited`
+  until 00:00 UTC (a few seconds
+  while renders still running hold the rest); a bulk row fails with that message and uses no image. Stored PDFs, the
+  free tools and the dashboard's Bulk preview are not affected; `HEAD` of a signed link answers the 429 and holds
+  nothing. Counters in `tool_usage` (`pdfbt:<user>:<day>`, `pdfbto:<user>:<day>`, count = ms), kept until the end of
+  the next UTC day and then removed by the daily cleanup, like the failed-render counters. The worst case per account per day becomes about 30 minutes ($0.045) on Free, top-up
+  holders included, about 2 hours ($0.18) on Starter and about 4 hours ($0.36) on Pro, at $0.09 per browser hour, down
+  from about $129.60 (the report after deploy 3); at most a little more, by how far the renders still running at the
+  limit run over their 75 s (at most about 2 s in all for 12 Free timeouts at once in the review's tests).
+- **The cost alarm runs every hour** (`src/pdf/alarm.ts`): the cron is `17 * * * *` in every environment of
+  `wrangler.toml`; `src/index.ts` `scheduled()` runs the daily jobs (the cleanup, the Whop period-end retries) only on
+  the 03:17 UTC run (`DAILY_JOBS_UTC_HOUR`, by the run's `scheduledTime`), so nothing daily runs 24 times. The budget
+  check is unchanged (the last 24 hours against `PDF_DAILY_BROWSER_MS_BUDGET`, default 20 minutes); the email goes out at
+  most once per UTC hour (`tool_usage` `pdf-budget-alarm:h<hour>`, Resend key `pdf-budget-<env>-h<hour>`) and names the 5
+  accounts with the most browser time in those 24 hours: account id, the plan recorded with their renders, minutes and
+  render attempts, no email address. While the last 24 hours stay over the budget that is up to 24 emails a day.
+- **Wording.** The approved Terms sentence, character for character, in the `feature:pdf` paragraph "What a PDF counts
+  as", right after "a failed render is not counted.": "To keep the service available to everyone, the time our renderer
+  spends on your PDFs is limited per day, as the PDF documentation describes; renders that fail use that time too, but
+  are never counted as images." Made true to match (README.md changelog, 2026-12-01 "PDF browser time"): `/docs/pdf`
+  (a "Browser time per day" bullet, the 429 row, `HEAD`, the limits table), `/docs/bulk`, `/pricing` and `/docs/limits`
+  (a "PDF browser time per day" row), `openapi.yaml` (`POST /v1/pdf`, the signed link's `HEAD`, the PDF 429), the
+  two new 429 messages, and (review round 1) the 429 causes of the n8n, Zapier and Stripe-webhook PDF guides and the
+  PDF note of `/docs/api`. The privacy policy is not changed: its "Failed PDF requests" line lists the per-day counts of
+  failed renders (and of renders in progress), kept until the end of the next day (UTC), but not the new per-day
+  browser-time totals (an account id, a UTC day and milliseconds, kept as long). Whether to add them there is yours to
+  decide; this round has no approved sentence for it.
+
+**The legal date.** The sentence is in a `feature:pdf` block, so it moves `updated.pdf` only; that is 2026-12-01 in the
+front matter of `site/content/terms.md` already (option B), the provisional day of this deploy. If it goes out on a
+later UTC day, the lead sets `updated.pdf` to that day first, updates the pins `npm test` names
+(`tests/node/legal-pages.test.ts`: `featureDates` and the printed "Last updated" dates; `tests/node/whop-site.test.ts`:
+the terms' printed "Last updated" dates), and commits; the live terms then say
+"Last updated: " with the later of `updated` and that day.
+
+Steps (engineer, with your OK for step 3):
+
+1. **The commit.** Record the hash you deploy (this branch merged with the other rounds of the same staging round). On it:
+
+   ```sh
+   npm ci
+   npm run typecheck
+   npm test
+   npm run smoke
+   npm run check:golive
+   ```
+
+   All pass; `check:golive` ends without a `FAILED` line.
+2. **Staging**, then its check:
+
+   ```sh
+   npm run deploy:staging
+   npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev --checkout closed
+   ```
+
+   In the Cloudflare dashboard (Workers, `linktocard-staging`, Settings, Trigger events) the cron reads `17 * * * *`.
+3. **Production**, with your OK: `npm run deploy:production`. Write down the `Current Version ID` it prints; it goes
+   into README.md ("Status, stated plainly", the changelog) and this section.
+4. **The check:**
+
+   ```sh
+   NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open
+   ```
+
+   It must end with `check:deploy OK (https://linktocard.com)`.
+5. **Live checks** (read only, no account, nothing charged):
+   - `/terms`: the approved sentence once, and "Last updated: " with the day of "The legal date".
+   - `/docs/pdf`: the "Browser time per day" bullet with "15 minutes on Free (also with top-up images), 60 on Starter
+     and 180 on Pro" and "15 minutes on Free and 60 on Starter and Pro"; `/pricing` and `/docs/limits`: the row "PDF
+     browser time per day".
+   - The production Worker's cron reads `17 * * * *` (dashboard, as in step 2). The next 03:17 UTC run logs `cleanup:`
+     once, and the other runs log only `pdf budget:` (`npx wrangler tail --env production` around minute 17, or the
+     Worker's logs in the dashboard).
+   - Optional, read only, a day later: `npx wrangler d1 execute DB --env production --remote --command "SELECT bucket,
+     count FROM tool_usage WHERE bucket LIKE 'pdfbt%' AND bucket NOT LIKE '%:r:%' ORDER BY count DESC LIMIT 5"`: the
+     largest day totals in ms, far below the limits for normal use (a PDF takes about a second).
+6. **The way back.** No migration, so a rollback is clean:
+   `npx wrangler rollback a1d5479d-152a-4ebb-a910-f9864a3e1cad --env production -m "<why>"` brings back option B
+   (`1d56d0b`), site and Worker: no browser-time limit, the daily alarm. A rollback changes the Worker's code, not
+   necessarily its cron triggers: check the dashboard, and if it still reads `17 * * * *`, set `17 3 * * *` back from a
+   checkout of `1d56d0b` with `npx wrangler triggers deploy --env production` (until then the old code would run the
+   cleanup and the Whop retries every hour; its alarm still sends at most once a day). The only new data are the
+   `pdfbt:` and `pdfbto:` rows in `tool_usage`, which the old code never reads and the daily cleanup deletes once they
+   expire, and the alarm's `pdf-budget-alarm:h<hour>` rows, likewise. Then put the branch back to `1d56d0b`'s state for
+   the next deploy.

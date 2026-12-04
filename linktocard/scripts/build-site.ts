@@ -595,8 +595,31 @@ function pdfSampleJson(id: PdfStarterTemplate['id']): string {
  * repeated here; tests/node/pdf-site.test.ts checks that both still read this way.
  */
 function pdfDuplicateWaitMs(): number {
-  const callTimeoutMs = 2 * PDF.renderTimeoutMs + 15_000;
-  return callTimeoutMs + 15_000;
+  return pdfCallTimeoutMs() + 15_000;
+}
+
+/**
+ * The longest a browser call is waited for, CALL_TIMEOUT_MS in src/pdf/render.ts, repeated here like
+ * pdfDuplicateWaitMs: what a render holds of the day's PDF browser time while it runs (src/pdf/guard.ts).
+ */
+function pdfCallTimeoutMs(): number {
+  return 2 * PDF.renderTimeoutMs + 15_000;
+}
+
+/**
+ * The day's PDF browser time in words (PDF.maxBrowserMsPerDay, the owner's decision of 2026-12-01): "15 minutes on Free
+ * (also with top-up images), 60 on Starter and 180 on Pro".
+ */
+export function browserMinutesPerDayText(budget: { readonly free: number; readonly starter: number; readonly pro: number }): string {
+  const minutes = (ms: number): string => formatCount(ms / 60_000);
+  return `${minutes(budget.free)} minutes on ${PLANS.free.name} (also with top-up images), ${minutes(budget.starter)} on ${PLANS.starter.name} and ${minutes(budget.pro)} on ${PLANS.pro.name}`;
+}
+
+/** The same for the signed links of all of an account's sites (PDF.maxSignedBrowserMsPerDay): "15 minutes on Free and 60 on Starter and Pro". */
+export function signedBrowserMinutesPerDayText(budget: { readonly free: number; readonly paid: number }): string {
+  const minutes = (ms: number): string => formatCount(ms / 60_000);
+  if (budget.free === budget.paid) return `${minutes(budget.free)} minutes on every plan`;
+  return `${minutes(budget.free)} minutes on ${PLANS.free.name} and ${minutes(budget.paid)} on ${PLANS.starter.name} and ${PLANS.pro.name}`;
 }
 
 /** The in-browser PDF tools (LOCAL_PDF). The toolkit numbers they point to come from scripts/v3-site-tokens.ts. */
@@ -670,6 +693,10 @@ function pdfTokens(): Record<string, string> {
     'pdf.failedSignedRendersPerDay': failedRendersPerDayText(PDF.maxFailedSignedRendersPerDay),
     'pdf.failedRendersPerSite': PDF.maxFailedRendersPerDay.free === PDF.maxFailedRendersPerDay.paid ? String(PDF.maxFailedRendersPerDay.free) : `${PDF.maxFailedRendersPerDay.free} or ${PDF.maxFailedRendersPerDay.paid}`,
     'pdf.browserUsageRetentionDays': String(PDF.browserUsageRetentionDays),
+    // The day's PDF browser time (PDF.maxBrowserMsPerDay, maxSignedBrowserMsPerDay) and what a running render holds of it.
+    'pdf.browserMinutesPerDay': browserMinutesPerDayText(PDF.maxBrowserMsPerDay),
+    'pdf.signedBrowserMinutesPerDay': signedBrowserMinutesPerDayText(PDF.maxSignedBrowserMsPerDay),
+    'pdf.callTimeoutSeconds': String(pdfCallTimeoutMs() / 1000),
     'pdf.formats': PDF.formats.join(', '),
     'pdf.defaultFormat': PDF.defaultFormat,
     'pdf.templateIds': PDF_TEMPLATES.map((template) => template.id).join(', '),
@@ -929,6 +956,17 @@ function limitsTable(site: SiteFeatures): string {
     // The per-plan limits of build v3 tools, published with their features (src/config.ts BATCH, EMAIL_FIELDS).
     ...(site.batch ? [perPlan('Rows per bulk-documents batch', (plan) => formatCount(BATCH.maxRows[plan.id]))] : []),
     ...(site.email ? [perPlan('New personalized email images per site per day', (plan) => formatCount(EMAIL_FIELDS.maxUniqueRendersPerDay[plan.id]))] : []),
+    // The day's PDF browser time (src/config.ts PDF, the owner's decision of 2026-12-01), published with the PDF pages.
+    ...(site.pdf
+      ? [
+          perPlan(
+            'PDF browser time per day',
+            (plan) =>
+              `${formatCount(PDF.maxBrowserMsPerDay[plan.id] / 60_000)} minutes for the API${site.batch ? ' and bulk documents' : ''}, ` +
+              `${formatCount((plan.id === 'free' ? PDF.maxSignedBrowserMsPerDay.free : PDF.maxSignedBrowserMsPerDay.paid) / 60_000)} for signed PDF links`,
+          ),
+        ]
+      : []),
     perPlan('Support', (plan) => plan.support),
   ];
   const sizes = Object.values(SIZES).map((size) => `${size.width} x ${size.height} (${size.id})`).join(', ');
@@ -1028,7 +1066,7 @@ function pdfUnitsTable(): string {
   );
 }
 
-function pdfLimitsTable(): string {
+function pdfLimitsTable(site: SiteFeatures): string {
   const formats = PDF.formats.map((format) => (format === PDF.defaultFormat ? `${format} (default)` : format)).join(', ');
   return htmlTable(
     ['Limit', 'Value'],
@@ -1054,6 +1092,12 @@ function pdfLimitsTable(): string {
         `${failedRendersPerDayText(PDF.maxFailedRendersPerDay)}, ` +
           'per account for POST /v1/pdf and per site for signed PDF links; then new PDFs there answer HTTP 429 until 00:00 UTC. ' +
           `Signed PDF links of all of an account's sites together: ${failedRendersPerDayText(PDF.maxFailedSignedRendersPerDay)}`,
+      ],
+      [
+        'Browser time per day (every render that reaches the browser, whatever its result)',
+        `${browserMinutesPerDayText(PDF.maxBrowserMsPerDay)}, per account for POST /v1/pdf${site.batch ? ' and bulk documents together' : ''}; ` +
+          `${signedBrowserMinutesPerDayText(PDF.maxSignedBrowserMsPerDay)} for the signed PDF links of all of an account's sites together. ` +
+          `A render holds ${pdfCallTimeoutMs() / 1000} seconds of it while it runs; once less than that is left, new PDFs there answer HTTP 429 until 00:00 UTC`,
       ],
       ['A failed document sent again', `the same answer, without rendering or counting, for ${PDF.failedRenderMemoryMs / 60_000} minutes`],
       ['Request body', `${inUnits(PDF.maxRequestBodyBytes, MB)} MB`],
@@ -1188,7 +1232,7 @@ function loadPartials(paths: Paths, features: SiteSwitches, config: SiteConfig):
     'template-gallery': templateGallery(paths.siteDir),
     // Used only by `feature: pdf` pages; harmless to build when the feature is off.
     'pdf-units-table': pdfUnitsTable(),
-    'pdf-limits-table': pdfLimitsTable(),
+    'pdf-limits-table': pdfLimitsTable(features),
     'pdf-templates': pdfTemplateList(),
     'pdf-format-options': pdfFormatOptions(),
     // The style and motif <option>s of the AI image pages (scripts/ai-site-tokens.ts).

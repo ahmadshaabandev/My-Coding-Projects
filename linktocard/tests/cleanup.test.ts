@@ -211,8 +211,10 @@ describe('the scheduled handler', () => {
     await run(env.DB, "INSERT INTO sessions (id_hash, user_id, created_at, expires_at) VALUES ('ses_cron', ?1, 0, 1)", user.id);
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
 
+    // The cleanup runs on the cron's 03:17 UTC run only (src/index.ts, DAILY_JOBS_UTC_HOUR).
+    const at0317 = Math.floor(Date.now() / 86_400_000) * 86_400_000 + (3 * 60 + 17) * 60_000;
     const ctx = createExecutionContext();
-    await worker.scheduled(createScheduledController({ scheduledTime: Date.now(), cron: '17 3 * * *' }), env, ctx);
+    await worker.scheduled(createScheduledController({ scheduledTime: at0317, cron: '17 * * * *' }), env, ctx);
     await waitOnExecutionContext(ctx);
     expect(await exists('sessions', 'id_hash', 'ses_cron')).toBe(false);
     expect(log.mock.calls.some(([label]) => label === 'cleanup:')).toBe(true);
@@ -220,7 +222,7 @@ describe('the scheduled handler', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const broken = { ...env, DB: { prepare: () => { throw new Error('D1 is down'); } } as unknown as D1Database };
     const failingCtx = createExecutionContext();
-    await worker.scheduled(createScheduledController(), broken, failingCtx);
+    await worker.scheduled(createScheduledController({ scheduledTime: at0317, cron: '17 * * * *' }), broken, failingCtx);
     await waitOnExecutionContext(failingCtx);
     expect(errors).toHaveBeenCalledWith('cleanup failed:', expect.any(Error));
     vi.restoreAllMocks();

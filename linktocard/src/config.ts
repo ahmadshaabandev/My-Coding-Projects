@@ -250,6 +250,28 @@ export const PDF = {
    */
   maxFailedSignedRendersPerDay: { free: 40, paid: 40 },
   /**
+   * Browser time per UTC day, in ms, for POST /v1/pdf and bulk-document rows of one account together, by the owner's
+   * plan; a Free account that holds top-up images has the Free value. Every render that reaches the browser uses it,
+   * whatever its result (a PDF, a failure of the document, of Browser Run itself, or Browser Run busy): its measured
+   * time, the larger of X-Browser-Ms-Used and the measured length of the call. A render holds CALL_TIMEOUT_MS
+   * (src/pdf/render.ts, 75 s) of it while it runs, taken in the batch that takes its failed-render place, and one cut
+   * off before it ends keeps those 75 s. Once less than 75 s of it is left, new PDFs of that scope answer 429 until
+   * 00:00 UTC; stored PDFs, the free tools and the dashboard's Bulk preview are not affected (src/pdf/guard.ts
+   * "Browser time per day"). The owner's
+   * decision of 2026-12-01 ("4. Browser time: approved ... the per-account daily browser-time cap with your draft
+   * limits (API/Bulk: Free 15, Starter 60, Pro 180 min; signed links: Free 15, paid 60)"). At the price the README
+   * records (Browser Run on Workers Paid: 10 browser hours a month included, then $0.09 per browser hour), one
+   * account's API and bulk renders cost about $0.02 a day on Free, $0.09 on Starter and $0.27 on Pro at most (more
+   * only by how far the renders still running at the limit go over their 75 s, a few seconds).
+   */
+  maxBrowserMsPerDay: { free: 15 * 60_000, starter: 60 * 60_000, pro: 180 * 60_000 },
+  /**
+   * The same for the signed PDF links of all of an account's sites together (one count per account, whatever the
+   * number of sites, a deleted site's time included), by the owner's plan: about $0.02 a day on Free and $0.09 on a
+   * paid plan at most. The owner's decision of 2026-12-01, as above.
+   */
+  maxSignedBrowserMsPerDay: { free: 15 * 60_000, paid: 60 * 60_000 },
+  /**
    * Automatic brake: while the free tools (the dashboard's Bulk preview included, on every plan)
    * and the PDF renders made on the Free plan while the account held no usable top-up image
    * (decided when each is made, browser_usage.plan) in the last 24 hours used more than this many
@@ -320,6 +342,13 @@ export const API_KEY_PREFIX = 'ltc_';
 export const SITE_SECRET_PREFIX = 'ltcs_';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The cron (wrangler.toml, every environment: "17 * * * *") runs every hour, for the PDF budget alarm
+ * (src/pdf/alarm.ts). The daily jobs (the cleanup, the retry of Whop period-end cancels) run only on the run of this
+ * UTC hour, 03:17 UTC as before the alarm became hourly (src/index.ts scheduled(), by the run's scheduledTime).
+ */
+export const DAILY_JOBS_UTC_HOUR = 3;
 
 /*
  * Build v3 tools (owner decision 2026-11-26). Each spends the existing image units; no new Paddle

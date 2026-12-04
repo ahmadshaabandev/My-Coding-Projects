@@ -224,6 +224,27 @@ const OPTION_B_TERMS_SWAPS: ReadonlyArray<{ now: readonly string[]; before: read
 ];
 
 /**
+ * The browser-time cap (the owner's decision of 2026-12-01, "4. Browser time: approved ... along with your Terms
+ * sentence"): the approved sentence, character for character, right after "a failed render is not counted." in the
+ * feature:pdf paragraph "What a PDF counts as" (dated `updated.pdf`, 2026-12-01, provisional: the day it ships, UTC,
+ * GO-LIVE.md section 17). In a build with PDFs, the line with the sentence, put back to the line of deploy 2.
+ */
+const TIMECAP_TERMS_SENTENCE =
+  ' To keep the service available to everyone, the time our renderer spends on your PDFs is limited per day, as the PDF documentation describes; renders that fail use that time too, but are never counted as images.';
+const TIMECAP_TERMS_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }> = [
+  {
+    now: [
+      '**What a PDF counts as:** a PDF of 1 to [[pdf.basePages]] pages counts as [[pdf.baseUnits]] images, and every further [[pdf.extraPagesPerUnit]] pages started count as one more, up to [[pdf.maxUnits]] images for the longest PDF of [[pdf.maxPages]] pages. A PDF is taken as one block, from your monthly allowance or from a single top-up, never split between them; if neither has enough left, it is not rendered or not delivered, and nothing is charged. Like images, a PDF is stored for the cache period of your plan and served again without counting, and a failed render is not counted.' +
+        TIMECAP_TERMS_SENTENCE +
+        ' PDFs made on the Free plan carry the line "[[pdf.freeMark]]" in the footer of every page.',
+    ],
+    before: [
+      '**What a PDF counts as:** a PDF of 1 to [[pdf.basePages]] pages counts as [[pdf.baseUnits]] images, and every further [[pdf.extraPagesPerUnit]] pages started count as one more, up to [[pdf.maxUnits]] images for the longest PDF of [[pdf.maxPages]] pages. A PDF is taken as one block, from your monthly allowance or from a single top-up, never split between them; if neither has enough left, it is not rendered or not delivered, and nothing is charged. Like images, a PDF is stored for the cache period of your plan and served again without counting, and a failed render is not counted. PDFs made on the Free plan carry the line "[[pdf.freeMark]]" in the footer of every page.',
+    ],
+  },
+];
+
+/**
  * What production publishes of the terms and the privacy policy since deploy 1 of the rollout (2026-11-30): the
  * blocks of cards from links (feature "linkcards") and of the chart maker (feature "charts"), each as the lines it
  * adds to the source (the markers take their own lines with them). Existing text of site/content/terms.md and
@@ -480,8 +501,8 @@ describe('the Terms of Service', () => {
     expect(siteFeatures(deploy2PaddleEnv()).ai).toBe(false);
     const lines = deploy2PaddleSource('terms').split('\n');
     // Option B's sentence on PDFs (2026-12-01) is feature:pdf text too, and the Bulk preview clause in it (approved wording 1
-    // of 2026-12-01, evening) feature:batch text: undone first.
-    const before = withoutBlocks(withSwapsUndone(lines, [...PDF_TERMS_SWAPS, ...BULK_PREVIEW_TERMS_SWAPS, ...OPTION_B_TERMS_SWAPS], 'terms'), [...PDF_TERMS, ...BATCH_TERMS, ...TOOLKIT_TERMS, ...EMAIL_TERMS], 'terms');
+    // of 2026-12-01, evening) feature:batch text; so is the browser-time sentence (2026-12-01, feature:pdf): undone first.
+    const before = withoutBlocks(withSwapsUndone(lines, [...PDF_TERMS_SWAPS, ...BULK_PREVIEW_TERMS_SWAPS, ...OPTION_B_TERMS_SWAPS, ...TIMECAP_TERMS_SWAPS], 'terms'), [...PDF_TERMS, ...BATCH_TERMS, ...TOOLKIT_TERMS, ...EMAIL_TERMS], 'terms');
     expect(before.join('\n')).toBe(deploy1PaddleSource('terms'));
     // Draft 10: the free PDF tools' daily cap, next to the hourly one.
     const source = deploy2PaddleSource('terms');

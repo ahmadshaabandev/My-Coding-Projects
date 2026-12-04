@@ -1431,11 +1431,26 @@ describe('the daily retry of a failed period-end cancel (runWhopPendingCancels)'
     const logs: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => void logs.push(args.map(String).join(' ')));
     const ctx = createExecutionContext();
-    await worker.scheduled(createScheduledController({ scheduledTime: NOW, cron: '17 3 * * *' }), WHOP, ctx);
+    // The daily jobs run on the hourly cron's 03:17 UTC run only (src/index.ts, DAILY_JOBS_UTC_HOUR).
+    await worker.scheduled(createScheduledController({ scheduledTime: Math.floor(NOW / DAY_MS) * DAY_MS + (3 * 60 + 17) * 60_000, cron: '17 * * * *' }), WHOP, ctx);
     await waitOnExecutionContext(ctx);
     expect(calls.map((call) => call.method)).toEqual(['GET', 'POST']);
     expect(await audit(noteId('whop_cancel', starter))).toBeNull();
     expect(logs.some((line) => line.startsWith('whop pending cancels:') && line.includes('"settled":1'))).toBe(true);
+  });
+
+  it('does not run on the hourly cron\'s other runs: only at 03:17 UTC, never 24 times a day', async () => {
+    const { starter } = await failedUpgrade();
+    const calls = mockCron((id) => membershipResponse(id, { cancel_at_period_end: false }));
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const day = Math.floor(NOW / DAY_MS) * DAY_MS;
+    for (const hour of [0, 2, 4, 12, 23]) {
+      const ctx = createExecutionContext();
+      await worker.scheduled(createScheduledController({ scheduledTime: day + (hour * 60 + 17) * 60_000, cron: '17 * * * *' }), WHOP, ctx);
+      await waitOnExecutionContext(ctx);
+    }
+    expect(calls.filter((call) => call.url.includes('whop.com'))).toEqual([]);
+    expect(await audit(noteId('whop_cancel', starter))).toMatchObject({ result: 'pending' });
   });
 });
 
