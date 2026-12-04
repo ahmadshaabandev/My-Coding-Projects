@@ -1719,10 +1719,12 @@ What it changes:
   (`pdf-budget-<env>-<claim time in ms>`). A first try Resend clearly refused (a 4xx other than 409, including 429; or
   no `RESEND_API_KEY`) frees the row and the next hourly run claims again. A try without a clear answer (no answer
   within 10 seconds, a network error, a 5xx, 409 `concurrent_idempotent_requests`), or a Worker stopped mid-send, leaves
-  the row pending, and each next hourly run that is still over the budget retries it under the same key, one retry an
-  hour: the retry first moves the row to 6 hours past its own hour, so every attempt that may have gone out starts the
-  6 hours. Resend keeps a key 24 hours and answers 409 `invalid_idempotent_request` to a repeated key with another
-  payload: if an earlier attempt went out, nothing arrives twice; if none did, the retry goes out. A retry that clearly
+  the row pending, and each next hourly run that is still over the budget retries it under the same key until the row
+  expires (then a new claim): the retry first moves the row to 6 hours past its own hour, only if the row still holds
+  what that run read (one retry at a time), so every attempt that may have gone out starts the 6 hours. Resend keeps a
+  key 24 hours and answers 409 `invalid_idempotent_request` to a repeated key with another payload: if an earlier
+  attempt went out, nothing arrives twice (a claim whose retries get no clear answer for more than a day could
+  deliver a second copy, at least 24 hours after the first); if none did, the retry goes out. A retry that clearly
   did not go out (that 409, or a clear refusal) gives its hour back, so the next email waits 6 hours from the last
   attempt that went out or may have (no clear answer). The new row does not see the old
   code's rows (`pdf-budget-alarm:<day>` in production, `pdf-budget-alarm:h<hour>` on staging since 2026-12-04), so right

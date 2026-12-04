@@ -27,9 +27,12 @@
  *     and stays pending (an earlier attempt's outcome is still not known); the next hour tries again.
  *   - No clear answer (the 10 s timeout, a network error, a 5xx, 409 concurrent_idempotent_requests), or a Worker
  *     stopped between the claim and the send: the email may or may not have gone out. The row stays pending, and the
- *     next hourly run that finds the last 24 hours still over the budget retries under the claim's key. A retry first
- *     takes its hour by moving expires_at to 6 hours past it (one retry per hour; the row then outlasts this attempt
- *     by 6 hours, whatever its answer). If an earlier attempt went out, Resend answers 409 and nothing arrives twice;
+ *     next hourly run that finds the last 24 hours still over the budget retries under the claim's key, until the row
+ *     expires (then a new claim). A retry first takes its hour by moving expires_at to 6 hours past it, only if the
+ *     row still holds what it read (one retry at a time; another in the same hour only after a refused one gave its
+ *     hour back); the row then outlasts the attempt by 6 hours unless its answer shows it did not go out. If an
+ *     earlier attempt went out, Resend answers 409 and nothing arrives twice (within Resend's 24 hours: a claim whose
+ *     retries get no clear answer for more than a day could deliver a second copy, at least 24 hours after the first);
  *     if none did, this one goes out. So no email is sent twice within 6 hours, an alert that stays due is retried
  *     every hour, and the next email waits 6 hours from the last attempt that may have gone out (an attempt without a
  *     clear answer counts as one that may have).
@@ -50,8 +53,12 @@ const CLAIM_ALARM_SQL =
   'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, -?2, ?3) ON CONFLICT (bucket) DO UPDATE SET count = excluded.count, expires_at = excluded.expires_at WHERE tool_usage.expires_at <= ?2';
 /** The claim's email went out (or Resend says its key was used): ?1 bucket, ?2 claim time, ?3 the row lasts at least until. */
 const CONFIRM_ALARM_SQL = 'UPDATE tool_usage SET count = ?2, expires_at = MAX(expires_at, ?3) WHERE bucket = ?1 AND count = -?2';
-/** A retry takes its hour: ?1 bucket, ?2 claim time, ?3 6 hours past this hour; 1 change = this run retries (one per hour). */
-const RETRY_ALARM_SQL = 'UPDATE tool_usage SET expires_at = ?3 WHERE bucket = ?1 AND count = -?2 AND expires_at < ?3';
+/**
+ * A retry takes its hour: ?1 bucket, ?2 claim time, ?3 6 hours past this hour, ?4 the hold this run read. Only if the
+ * row still holds what this run read (another run's retry in the same hour, in flight or given back, makes it differ),
+ * so a give-back below restores the hold before this retry and nothing else; 1 change = this run retries.
+ */
+const RETRY_ALARM_SQL = 'UPDATE tool_usage SET expires_at = ?3 WHERE bucket = ?1 AND count = -?2 AND expires_at = ?4 AND ?4 < ?3';
 /**
  * A retry that clearly did not go out (409 invalid_idempotent_request, or a clear refusal) gives back the hour it took:
  * ?1 bucket, ?2 claim time, ?3 the until it set, ?4 the hold before it, ?5 the new count (claim time to confirm, -claim
@@ -214,8 +221,8 @@ export async function runPdfBudgetAlarm(env: Env, now: number): Promise<PdfBudge
     if (!held || held.count >= 0 || Math.floor(-held.count / HOUR_MS) >= hour) return { ...report, alreadySent: true };
     claimAt = -held.count;
     heldUntil = held.expires_at;
-    // Take this hour's retry: the row now lasts 6 hours past this attempt, which may go out. One run per hour.
-    if ((await run(env.DB, RETRY_ALARM_SQL, ALARM_BUCKET, claimAt, until)) !== 1) return { ...report, alreadySent: true };
+    // Take this hour's retry: the row now lasts 6 hours past this attempt, which may go out. One run at a time.
+    if ((await run(env.DB, RETRY_ALARM_SQL, ALARM_BUCKET, claimAt, until, heldUntil)) !== 1) return { ...report, alreadySent: true };
     report.retried = true;
   }
 
