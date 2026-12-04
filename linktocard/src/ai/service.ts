@@ -13,7 +13,9 @@
  *   reportAbuse          the public "Report this QR code" form
  *
  * Credits: an image is charged only once it exists and is stored, through the ledger of every image
- * (src/lib/quota.ts chargeRender: a `renders` row whose cache key is the asset id). Starter and Pro
+ * (src/lib/quota.ts chargeRender: a `renders` row whose cache key is the asset id), and only while the
+ * row it read is still stored: an image whose charge never completed is deleted by the daily cleanup
+ * once it is AI.unpaidImageKeepDays old (src/ai/storage.ts deleteUnpaidAiImages), and never charged. Starter and Pro
  * pay from their monthly allowance, then from top-ups; the Free plan only from top-ups
  * (AI.freePlanAllowance false: 402 ai_credits_required otherwise). Nothing is charged for a request
  * that was refused, flagged, unclean, failed or timed out. A Free account's images carry the Free
@@ -390,8 +392,10 @@ interface ChargeOptions {
  * Takes the credit of one stored image through the ledger, and in the same transaction marks the
  * image paid (charged_to, credits_used: what src/ai/storage.ts serves and lists by), writes
  * `chargeRecord`, the charge-once record of a signed cover, and deletes `hold`. 'held_elsewhere': a ledger
- * row for this id exists already, so another attempt at a fixed id holds its charge; nothing was
- * taken and nothing is deleted. When nothing could be taken, the image (and `extra`, the SVG of a QR
+ * row for this id exists already, so another attempt at a fixed id holds its charge, or the image was
+ * deleted after it was read (the daily cleanup of unpaid images: chargeRender takes a credit only while
+ * this exact row is stored); nothing was taken and nothing is deleted. Either way the caller looks at
+ * the image again: a deleted one is gone, and a cover with a fixed id is then made again and charged once. When nothing could be taken, the image (and `extra`, the SVG of a QR
  * code) is deleted again and 402 answers. Sends the 90% / 100% allowance notices like every charge.
  */
 async function takeAiCredit(env: Env, background: Background, user: UserRow, asset: AiAssetRow, template: string, now: number, options: ChargeOptions = {}): Promise<AiCharge> {

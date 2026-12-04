@@ -16,6 +16,9 @@
  *      row 'plan' or 'topup' in the same batch   (atomic)
  *   3. if nothing was left, release the ledger row
  *
+ * An AI image (RenderCharge.markAsset) is taken in step 2 only while the exact ai_assets row the charge read is still
+ * stored (AI_ASSET_STORED below): one that the daily cleanup deleted meanwhile is never charged.
+ *
  * A crash or D1 error after step 1 leaves a 'pending' ledger row with no counter
  * change: the customer keeps a cached image they were never charged for. That is
  * the deliberate direction of failure - this module can under-count in rare
@@ -89,6 +92,9 @@ export interface RenderCharge {
    * 'plan' or 'topup', credits_used) in the batch that takes the image, guarded by the take's own
    * condition like chargeRecord, so a stored AI image is marked paid if and only if it was taken.
    * src/ai/storage.ts serves and lists an AI cover or QR code only when it is paid.
+   * The take also requires that exact row (this id, this account, and `r2Key` above: the object the
+   * charge read) to be stored still (LABEL_LEDGER_PLAN_AI_SQL): an image deleted meanwhile (the daily
+   * cleanup of unpaid images, src/ai/storage.ts deleteUnpaidAiImages) is never charged.
    */
   markAsset?: { id: string; credits: number };
 }
@@ -201,6 +207,20 @@ const ALLOWANCE_LEFT = 'user_id = ?1 AND period_start = ?2 AND used < MAX(0, ?3 
 const LABEL_LEDGER_PLAN_SQL = `UPDATE renders SET charged_to = 'plan'
   WHERE cache_key = ?4 AND user_id = ?1 AND created_at = ?5 AND charged_to = 'pending'
     AND EXISTS (SELECT 1 FROM usage_periods WHERE ${ALLOWANCE_LEFT})`;
+/*
+ * The guard of an AI charge (RenderCharge.markAsset; the owner's decision of 2026-12-01: "Delete them after 7 days, with
+ * the charge-code guard so a deleted image can never be charged"): the label statement of the take batches also
+ * requires the exact ai_assets row the charge read, its id (?X) of this account (?1) with the R2 key (?Y) it read.
+ * Every other statement of the batch requires the row that the label wrote (OUR_LEDGER_ROW), so when the image was
+ * deleted after its charge read it (src/ai/storage.ts deleteUnpaidAiImages deletes rows before their objects), nothing
+ * is labelled, taken, recorded, released or marked. Used only for a charge with markAsset: every other image charge
+ * (cards, email images, charts) runs LABEL_LEDGER_PLAN_SQL and LABEL_LEDGER_TOPUP_SQL as they are, with no ai_assets
+ * read; PDFs (chargeClaimedPdf) have statements of their own.
+ */
+const AI_ASSET_STORED = (id: string, r2Key: string): string => `EXISTS (SELECT 1 FROM ai_assets WHERE id = ${id} AND owner_id = ?1 AND r2_key = ${r2Key})`;
+// LABEL_LEDGER_PLAN_SQL's ?1 to ?5, and ?6 asset id, ?7 its R2 key.
+const LABEL_LEDGER_PLAN_AI_SQL = `${LABEL_LEDGER_PLAN_SQL}
+    AND ${AI_ASSET_STORED('?6', '?7')}`;
 const TAKE_FROM_ALLOWANCE_SQL = `UPDATE usage_periods SET used = used + 1
   WHERE ${ALLOWANCE_LEFT} AND ${OUR_LEDGER_ROW('plan', '?4', '?5')}
   RETURNING used, MAX(0, ?3 + allowance_adjust) AS allowance, notified_90, notified_100`;
@@ -226,6 +246,12 @@ const SETTLE_ENDED_PLAN_SQL = `UPDATE users SET
 // them run before the take changes anything, so inside the batch either all three apply or none does.
 const LABEL_LEDGER_TOPUP_SQL = `UPDATE renders SET charged_to = 'topup'
   WHERE cache_key = ?3 AND user_id = ?1 AND created_at = ?2 AND charged_to = 'pending' AND EXISTS (${NEXT_TOPUP})`;
+// LABEL_LEDGER_TOPUP_SQL's ?1 to ?3, and ?4 asset id, ?5 its R2 key (AI_ASSET_STORED above).
+const LABEL_LEDGER_TOPUP_AI_SQL = `${LABEL_LEDGER_TOPUP_SQL}
+    AND ${AI_ASSET_STORED('?4', '?5')}`;
+// Last in an AI charge's top-up batch, after the take: whether the image the charge read is still stored (?1 account,
+// ?2 asset id, ?3 its R2 key). When nothing was taken it tells a deleted image (answered 'duplicate') from no credit.
+const AI_ASSET_STORED_SQL = `SELECT ${AI_ASSET_STORED('?2', '?3')} AS stored`;
 const COUNT_TOPUP_USE_SQL = `UPDATE usage_periods SET topup_used = topup_used + 1
   WHERE user_id = ?1 AND period_start = ?4 AND EXISTS (${NEXT_TOPUP}) AND ${OUR_LEDGER_ROW('topup', '?3', '?2')}`;
 const TAKE_FROM_TOPUP_SQL = `UPDATE topups SET remaining = remaining - 1 WHERE id = (${NEXT_TOPUP}) AND ${OUR_LEDGER_ROW('topup', '?3', '?2')}`;
@@ -308,12 +334,12 @@ const RELEASE_HOLD_TOPUP_SQL = `DELETE FROM tool_usage WHERE bucket = ?3 AND EXI
  * batch that takes it, guarded by the take's condition and the row the batch labelled, like the
  * charge record and the hold release, so the mark and the take apply together or not at all.
  */
-// Allowance batch: ?1 user, ?2 period start, ?3 plan monthly images, ?4 asset id, ?5 credits, ?6 cache key, ?7 claim time.
+// Allowance batch: ?1 user, ?2 period start, ?3 plan monthly images, ?4 asset id, ?5 credits, ?6 cache key, ?7 claim time, ?8 its R2 key.
 const MARK_ASSET_ALLOWANCE_SQL = `UPDATE ai_assets SET credits_used = ?5, charged_to = 'plan'
-  WHERE id = ?4 AND owner_id = ?1 AND EXISTS (SELECT 1 FROM usage_periods WHERE ${ALLOWANCE_LEFT}) AND ${OUR_LEDGER_ROW('plan', '?6', '?7')}`;
-// Top-up batch: ?1 user, ?2 now (the claim time), ?3 asset id, ?4 credits, ?5 cache key.
+  WHERE id = ?4 AND owner_id = ?1 AND r2_key = ?8 AND EXISTS (SELECT 1 FROM usage_periods WHERE ${ALLOWANCE_LEFT}) AND ${OUR_LEDGER_ROW('plan', '?6', '?7')}`;
+// Top-up batch: ?1 user, ?2 now (the claim time), ?3 asset id, ?4 credits, ?5 cache key, ?6 its R2 key.
 const MARK_ASSET_TOPUP_SQL = `UPDATE ai_assets SET credits_used = ?4, charged_to = 'topup'
-  WHERE id = ?3 AND owner_id = ?1 AND EXISTS (${NEXT_TOPUP}) AND ${OUR_LEDGER_ROW('topup', '?5', '?2')}`;
+  WHERE id = ?3 AND owner_id = ?1 AND r2_key = ?6 AND EXISTS (${NEXT_TOPUP}) AND ${OUR_LEDGER_ROW('topup', '?5', '?2')}`;
 
 /*
  * PDFs: a block of ?4 images. In each batch the statements that label the ledger row and count
@@ -587,6 +613,9 @@ async function claimLedgerRow(db: D1Database, userId: string, period: Period, re
   return claimed !== null;
 }
 
+/** RenderCharge.markAsset with the R2 key the charge read (RenderCharge.r2Key): the take requires that exact row (AI_ASSET_STORED). */
+type GuardedAsset = NonNullable<RenderCharge['markAsset']> & { r2Key: string };
+
 /** `now` is the claim time: the claimed row's created_at. */
 async function takeFromAllowance(
   db: D1Database,
@@ -597,15 +626,17 @@ async function takeFromAllowance(
   now: number,
   record: RenderCharge['chargeRecord'],
   hold: RenderCharge['releaseHold'],
-  asset: RenderCharge['markAsset'],
+  asset: GuardedAsset | undefined,
 ): Promise<{ taken: AllowanceRow | null; counters: Counters }> {
   const recording = record ? [db.prepare(CHARGE_RECORD_ALLOWANCE_SQL).bind(userId, period.start, limit, record.bucket, now + record.ttlMs, now, cacheKey)] : [];
   const releasing = hold ? [db.prepare(RELEASE_HOLD_ALLOWANCE_SQL).bind(userId, period.start, limit, hold, cacheKey, now)] : [];
-  const marking = asset ? [db.prepare(MARK_ASSET_ALLOWANCE_SQL).bind(userId, period.start, limit, asset.id, asset.credits, cacheKey, now)] : [];
+  const marking = asset ? [db.prepare(MARK_ASSET_ALLOWANCE_SQL).bind(userId, period.start, limit, asset.id, asset.credits, cacheKey, now, asset.r2Key)] : [];
   const take = 2 + recording.length + releasing.length + marking.length;
   const results = await db.batch([
     db.prepare(OPEN_PERIOD_SQL).bind(userId, period.start, period.end),
-    db.prepare(LABEL_LEDGER_PLAN_SQL).bind(userId, period.start, limit, cacheKey, now),
+    asset
+      ? db.prepare(LABEL_LEDGER_PLAN_AI_SQL).bind(userId, period.start, limit, cacheKey, now, asset.id, asset.r2Key)
+      : db.prepare(LABEL_LEDGER_PLAN_SQL).bind(userId, period.start, limit, cacheKey, now),
     ...recording,
     ...releasing,
     ...marking,
@@ -624,22 +655,24 @@ async function takeFromTopup(
   now: number,
   record: RenderCharge['chargeRecord'],
   hold: RenderCharge['releaseHold'],
-  asset: RenderCharge['markAsset'],
-): Promise<{ taken: boolean; counters: Counters }> {
+  asset: GuardedAsset | undefined,
+): Promise<{ taken: boolean; counters: Counters; assetGone: boolean }> {
   const recording = record ? [db.prepare(CHARGE_RECORD_TOPUP_SQL).bind(userId, now, record.bucket, now + record.ttlMs, cacheKey)] : [];
   const releasing = hold ? [db.prepare(RELEASE_HOLD_TOPUP_SQL).bind(userId, now, hold, cacheKey)] : [];
-  const marking = asset ? [db.prepare(MARK_ASSET_TOPUP_SQL).bind(userId, now, asset.id, asset.credits, cacheKey)] : [];
+  const marking = asset ? [db.prepare(MARK_ASSET_TOPUP_SQL).bind(userId, now, asset.id, asset.credits, cacheKey, asset.r2Key)] : [];
   const take = 2 + recording.length + releasing.length + marking.length;
   const results = await db.batch([
-    db.prepare(LABEL_LEDGER_TOPUP_SQL).bind(userId, now, cacheKey),
+    asset ? db.prepare(LABEL_LEDGER_TOPUP_AI_SQL).bind(userId, now, cacheKey, asset.id, asset.r2Key) : db.prepare(LABEL_LEDGER_TOPUP_SQL).bind(userId, now, cacheKey),
     db.prepare(COUNT_TOPUP_USE_SQL).bind(userId, now, cacheKey, period.start),
     ...recording,
     ...releasing,
     ...marking,
     db.prepare(TAKE_FROM_TOPUP_SQL).bind(userId, now, cacheKey),
     countersStatement(db, userId, period, now),
+    ...(asset ? [db.prepare(AI_ASSET_STORED_SQL).bind(userId, asset.id, asset.r2Key)] : []),
   ]);
-  return { taken: results[take]?.meta.changes === 1, counters: countersFrom(results, take + 1) };
+  const assetGone = asset !== undefined && rowsOf<{ stored: number }>(results, take + 2)[0]?.stored !== 1;
+  return { taken: results[take]?.meta.changes === 1, counters: countersFrom(results, take + 1), assetGone };
 }
 
 /** Records that a notice was sent for this allowance; true for exactly one caller per period and allowance. */
@@ -693,7 +726,11 @@ async function claimNotices(db: D1Database, userId: string, period: Period, due:
  *                   render.releaseHold deleted and render.markAsset marked in the same batch)
  *   duplicate       an unexpired ledger row already covers this cache key (paid, or another
  *                   request's 'pending' claim), or another request took this claim over before
- *                   its take (options.takeOverPendingBefore): no charge, no record
+ *                   its take (options.takeOverPendingBefore): no charge, no record. Also an AI
+ *                   image (render.markAsset) whose row, as the charge read it (id, account,
+ *                   render.r2Key), is no longer stored when it is taken (deleted meanwhile,
+ *                   AI_ASSET_STORED): nothing taken, the ledger row released, no record; the
+ *                   caller looks at the image again and finds none
  *   quota_exceeded  nothing left; the ledger row was released again, no record
  *
  * If D1 fails after the ledger row is claimed the error propagates and the row
@@ -718,8 +755,9 @@ export async function chargeRender(
   if (!(await claimLedgerRow(db, user.id, period, render, now, options.takeOverPendingBefore ?? null))) return { status: 'duplicate' };
 
   // fromAllowance false (AI images on the Free plan, src/ai/service.ts): only a top-up may pay.
+  const asset: GuardedAsset | undefined = render.markAsset ? { ...render.markAsset, r2Key: render.r2Key } : undefined;
   if (options.fromAllowance !== false) {
-    const allowance = await takeFromAllowance(db, user.id, period, PLANS[planId].monthlyImages, render.cacheKey, now, render.chargeRecord, render.releaseHold, render.markAsset);
+    const allowance = await takeFromAllowance(db, user.id, period, PLANS[planId].monthlyImages, render.cacheKey, now, render.chargeRecord, render.releaseHold, asset);
     if (allowance.taken) {
       // The take committed: from here on nothing may throw (claimNotices logs a failed claim and carries on).
       const { crossed90, crossed100 } = await claimNotices(db, user.id, period, crossedThresholds(allowance.taken));
@@ -730,13 +768,16 @@ export async function chargeRender(
     await run(db, OPEN_PERIOD_SQL, user.id, period.start, period.end);
   }
 
-  const topup = await takeFromTopup(db, user.id, period, render.cacheKey, now, render.chargeRecord, render.releaseHold, render.markAsset);
+  const topup = await takeFromTopup(db, user.id, period, render.cacheKey, now, render.chargeRecord, render.releaseHold, asset);
   const usage = summarize(planId, period, topup.counters);
   if (topup.taken) return { status: 'charged', chargedTo: 'topup', usage, crossed90: false, crossed100: false };
 
   // Nothing taken. The row is still this claim's (released: nothing was left), or another request
   // took it over (only with takeOverPendingBefore) and is charging the image itself.
   if ((await run(db, RELEASE_LEDGER_SQL, render.cacheKey, user.id, now)) === 0) return { status: 'duplicate' };
+  // An AI image deleted after this charge read it (AI_ASSET_STORED): not a lack of credit, so no 402 (which would
+  // delete the image and tell the customer to buy credits). The caller looks again, finds no image and makes a new one.
+  if (topup.assetGone) return { status: 'duplicate' };
   return { status: 'quota_exceeded', usage };
 }
 

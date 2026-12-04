@@ -1584,12 +1584,47 @@ describe('unpaid images, a stopped cover maker, reused backgrounds, held-until t
       const paused = section(docs, 'when-new-ai-images-are-paused');
       expect(paused, name).toContain('Every image that is already online keeps its link under /i/ai/ and stays online for as long as it is kept (see What is kept); a cover or QR code whose charge did not complete stays offline (see What counts).');
       expect(paused, name).not.toContain('Every image already made keeps its link');
-      expect(section(docs, 'what-is-kept'), name).toContain('One whose charge did not complete is not listed there (see What counts), so unless a later view or try charges it, it is kept until your account is deleted.');
+      // Since the unpaid cleanup (2026-12-01): deleted after AI.unpaidImageKeepDays instead of kept until the account goes.
+      expect(section(docs, 'what-is-kept'), name).toContain(`One whose charge did not complete is not listed there (see What counts); unless a later view or try charges it, our daily clean-up deletes it once it is ${AI.unpaidImageKeepDays} days old.`);
+      expect(section(docs, 'what-is-kept'), name).not.toContain('it is kept until your account is deleted');
     }
     const signedPath = pathBlock('/v1/ai/cover/{site_id}.png');
     expect(signedPath).not.toContain('A cover is never served without its charge.');
     expect(signedPath).toContain('A cover is served, here and at its /i/ai/ address, only once it is paid for: until then its /i/ai/ address answers 404 and the dashboard does not list it.');
     expect(signedPath).toContain('HEAD answers the headers and never makes or charges a cover; for a cover that is stored but not paid for yet, it answers as for one not made yet (X-LTC-Cache miss).');
+  });
+
+  it('say that an image still unpaid after AI.unpaidImageKeepDays is deleted and never charged, and that a later view or try makes a new cover, charged once (owner decision of 2026-12-01)', () => {
+    // The code: the daily cleanup deletes unpaid covers and QR codes once AI.unpaidImageKeepDays old (COALESCE: a cover
+    // without paid_before is selected too), and an AI charge takes a credit only while the row it read is stored.
+    expect(tokens['ai.unpaidKeepDays']).toBe(String(AI.unpaidImageKeepDays));
+    expect(AI.unpaidImageKeepDays).toBe(7);
+    expect(storage).toContain('const cutoff = now - AI.unpaidImageKeepDays * DAY_MS;');
+    expect(storage).toContain("(${a}.kind IN ('cover', 'qr') AND COALESCE(${paidSql(a, now)}, 0) = 0)");
+    expect(read('src/lib/cleanup.ts')).toContain('const deleted = await deleteUnpaidAiImages(env, now, step);');
+    expect(read('src/lib/quota.ts')).toContain('const AI_ASSET_STORED = (id: string, r2Key: string): string => `EXISTS (SELECT 1 FROM ai_assets WHERE id = ${id} AND owner_id = ?1 AND r2_key = ${r2Key})`;');
+    const days = AI.unpaidImageKeepDays;
+    for (const [name, site] of BUILDS) {
+      const docs = page(site, 'docs/ai-images.html');
+      expect(section(docs, 'signed-cover-urls'), name).toContain(
+        `the next view then charges the cover once. A cover that is still not paid for is deleted by our daily clean-up after it is ${days} days old, and is never charged; the next view then makes a new cover, as for a first view, and it is charged once. A cover is served,`,
+      );
+      expect(section(docs, 'what-counts'), name).toContain(
+        `it is served from then on. One that is still not paid for is deleted by our daily clean-up after it is ${days} days old, with its files, and is never charged; a later view of that signed cover URL, or a later try of that batch item, then makes a new cover (a new picture, made under the same limits and checks as a first one) and charges it once.`,
+      );
+    }
+    const source = read('site/content/docs/ai-images.md');
+    expect(source.split('[[ai.unpaidKeepDays]]')).toHaveLength(4);
+    expect(source).not.toMatch(/\b7 days old\b/);
+    // GO-LIVE.md section 15 (its read-only count is pinned to the cleanup's own rule in tests/ai-unpaid-cleanup.test.ts):
+    // the owner's words, and the way back is option B's version, which brings no deleted image back.
+    const golive = read('GO-LIVE.md');
+    const fifteen = golive.slice(golive.indexOf('## 15. Unpaid AI images: 7-day clean-up'));
+    expect(fifteen.length).toBeGreaterThan(1000);
+    expect(fifteen).toContain('"5. Unpaid AI images: approved. Delete them after 7 days, with the\ncharge-code guard so a deleted image can never be charged, plus drafts 20 and 21 as written."');
+    expect(fifteen).toContain('`npx wrangler rollback a1d5479d-152a-4ebb-a910-f9864a3e1cad --env production -m "<why>"`');
+    expect(fifteen).toContain('A rollback does not bring deleted images back');
+    expect(golive.indexOf('## 15. ')).toBeGreaterThan(golive.indexOf('## 13. '));
   });
 
   it('say what views of a signed cover get when its maker was stopped while drawing it: the 503 until at most the hold, then the next view makes it, charged once (nit-4)', () => {

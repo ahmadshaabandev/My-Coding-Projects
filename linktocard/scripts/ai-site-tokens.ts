@@ -196,6 +196,9 @@ export function aiSiteTokens(): Record<string, string> {
     'ai.abuseRetentionDays': String(AI.abuse.retentionDays),
     // How long the charge of a signed cover URL is remembered (the privacy policy, section 5).
     'ai.signedCoverChargeDays': String(AI.signedCover.chargeMemoryDays),
+    // After how many days a full-size cover or QR code that is still not paid for is deleted by the daily cleanup
+    // (AI.unpaidImageKeepDays, src/ai/storage.ts deleteUnpaidAiImages): the privacy policy, section 5, and the terms.
+    'ai.unpaidKeepDays': String(AI.unpaidImageKeepDays),
     // The longest a paid AI request can take (AI.modelRequestMs: every drawing and check at AI.timeoutMs, finishing),
     // rounded up to whole minutes: how long a client should wait for the answer (/docs/ai-images, Covers and QR codes).
     'ai.requestMaxText': plural(Math.ceil(AI.modelRequestMs / MINUTE_MS), 'minute'),

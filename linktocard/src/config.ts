@@ -747,6 +747,15 @@ export const AI = {
   /** An account's generated backgrounds (reusable with background_id) and its uploads are kept this long. */
   backgroundTtlMs: DAY_MS,
   uploadTtlMs: DAY_MS,
+  /**
+   * A full-size cover or QR code (with its SVG) whose charge never completed, and that is still not paid for (src/ai/storage.ts
+   * paidSql), is deleted by the daily cleanup once it is this many days old (src/ai/storage.ts deleteUnpaidAiImages). The
+   * owner's decision of 2026-12-01: "Unpaid AI images: approved. Delete them after 7 days, with the charge-code guard so a
+   * deleted image can never be charged" (the guard: src/lib/quota.ts LABEL_LEDGER_PLAN_AI_SQL). The privacy policy and the
+   * terms print it (site token ai.unpaidKeepDays). Longer than any live charge (creditHoldMs) and the same as the Free
+   * plan's cache days, so the image and its stale 'pending' ledger row go at about the same time.
+   */
+  unpaidImageKeepDays: 7,
 
   /* Spend cap (estimated neurons per UTC day, D1). AI_DAILY_NEURON_BUDGET and AI_FREE_DAILY_NEURON_BUDGET override. */
   dailyNeuronBudget: 200_000,
