@@ -29,6 +29,24 @@
  *                      its place for the day: its browser time is unknown and unrecorded, so it
  *                      must not be free. Stored PDFs are still served: a cache hit never gets
  *                      this far.
+ *   renders at once    PDF.maxRendersInFlight renders per account at the same time, by the
+ *                      owner's plan (Free, top-up holders included: 3; Starter and Pro: 10; the
+ *                      owner's decision of 2026-12-01), for POST /v1/pdf, bulk rows and the signed
+ *                      links of all of the account's sites together. A render takes a place
+ *                      "pdfc:<user id>:r:<id>" in the batch that takes its failed-render places
+ *                      and its browser time (and only with them), before the Free render rate
+ *                      limit, the template and the image downloads, and frees it on every way out
+ *                      once the render has ended, whatever the result, or when it stops before the
+ *                      browser (a template or an image that fails, the Free render rate limit).
+ *                      So the place also bounds an account's image downloads at once. Unlike a
+ *                      failed-render place it has no daily part: only places still alive count,
+ *                      so a render cut off before it ends frees its place after
+ *                      PDF_PENDING_STALE_MS, counted from the reservation. Refused: 429 for a few
+ *                      seconds, before the Free render rate limit (no request of it used) and
+ *                      before any download; the bulk consumer puts the row back in the queue
+ *                      without using one of its tries (src/batch/consumer.ts). Identical requests
+ *                      wait for the one that renders (src/pdf/service.ts) and take no place; HEAD
+ *                      never takes one.
  *   failure memory     a document failure and a 402 after rendering are remembered for
  *                      PDF.failedRenderMemoryMs by cache key (tool_usage, bucket
  *                      "pdfm:<cache key>:<JSON of the answer>", count = the images a 402 needed).
@@ -57,9 +75,9 @@
  *                      2026-12-01. Every render that reaches the browser uses it, whatever its result: a PDF, a
  *                      failure of the document, of Browser Run itself, or Browser Run busy. Before it starts, a
  *                      render takes a place "<counter>:r:<id>" that holds CALL_TIMEOUT_MS (75 s, the longest a call
- *                      is waited for) of the day's time, in the batch that takes its failed-render places, so
- *                      concurrent renders cannot pass the budget together: kept ms + (places + 1) x CALL_TIMEOUT_MS
- *                      <= limit. Once the browser call is over, the place is replaced by the measured time (the
+ *                      is waited for) of the day's time, last in the batch that takes its failed-render places and
+ *                      its place among the renders at once, so concurrent renders cannot pass the budget together:
+ *                      kept ms + (places + 1) x CALL_TIMEOUT_MS <= limit. Once the browser call is over, the place is replaced by the measured time (the
  *                      larger of X-Browser-Ms-Used and the call's measured length, as browser_usage records it); a
  *                      render that never reached the browser gives it back whole, and one cut off before it ends
  *                      keeps the 75 s. Refused: 429 until 00:00 UTC when kept time and cut-off renders leave less than
@@ -109,11 +127,21 @@ interface Cap {
 /**
  * The places one render holds while it runs: a tool_usage row "<counter>:r:<random>" per cap,
  * whose count is the time until which the render is presumed alive (PDF_PENDING_STALE_MS after
- * it started). null when limits are off.
+ * it started), its place among the account's renders at once (`inFlight`, the same shape under
+ * "pdfc:<user id>") and its hold on the day's browser time (`browserTime`). null when limits are
+ * off.
  */
-export type FailedRenderReservation = { rows: Array<{ counter: string; row: string }>; day: number; browserTime?: BrowserTimeHold } | null;
+export type FailedRenderReservation = { rows: Array<{ counter: string; row: string }>; inFlight: string; day: number; browserTime?: BrowserTimeHold } | null;
 
 const COUNTER_PREFIX: Record<CapKind, string> = { account: 'pdff', site: 'pdffs', sites: 'pdffo' };
+
+/** PDF renders an account may have in the browser at once, for a plan id: Free (top-up holders included) or paid. */
+export function rendersInFlightLimit(planId: string): number {
+  return planId === 'free' ? PDF.maxRendersInFlight.free : PDF.maxRendersInFlight.paid;
+}
+
+/** The account's renders at once: "pdfc:<user id>", with no day (its places are never kept). */
+const inFlightCounter = (scope: FailureScope): string => `pdfc:${scope.kind === 'account' ? scope.id : scope.ownerId}`;
 
 /** The day's allowance of failed renders for a plan id ('free', 'starter', 'pro'). */
 export function failedRendersPerDay(planId: string): number {
@@ -154,6 +182,25 @@ function capReached(cap: Cap, day: number, now: number): ApiError {
     headers: { 'retry-after': String(retryAfter) },
     details: { limit, scope: cap.kind, period_seconds: DAY_MS / 1000, retry_after_seconds: retryAfter },
   });
+}
+
+/** The 429s of the limit on renders at once (src/batch/consumer.ts puts such a row back without using a try). */
+const rendersAtOnceErrors = new WeakSet<ApiError>();
+
+/** True for the 429 of the limit on renders at once (PDF.maxRendersInFlight). */
+export function isRendersAtOnceLimit(error: unknown): boolean {
+  return error instanceof ApiError && rendersAtOnceErrors.has(error);
+}
+
+/** The account's renders at once fill PDF.maxRendersInFlight: a short wait, nothing counted. */
+function rendersAtOnce(limit: number): ApiError {
+  const error = new ApiError(
+    'rate_limited',
+    `${limit} PDF renders are already running for this account, the most that may run at once on your plan. Retry in a few seconds: a render that ends frees its place.`,
+    { headers: { 'retry-after': String(IN_PROGRESS_RETRY_SECONDS) }, details: { limit, retry_after_seconds: IN_PROGRESS_RETRY_SECONDS } },
+  );
+  rendersAtOnceErrors.add(error);
+  return error;
 }
 
 /** Renders still running take the last places: a short wait, not the day's end. */
@@ -198,36 +245,64 @@ const TAKE_PLACE_SQL = `INSERT INTO tool_usage (bucket, count, expires_at)
   WHERE COALESCE((SELECT count FROM tool_usage WHERE bucket = ?4), 0) + (SELECT COUNT(*) FROM tool_usage WHERE bucket > ?5 AND bucket < ?6) < ?7
     AND (?8 = '' OR EXISTS (SELECT 1 FROM tool_usage WHERE bucket = ?8))
   RETURNING bucket`;
+// Takes a place among the account's renders at once: only places still alive count (no kept part). ?1 the new row,
+// ?2 alive until (also its expiry), ?3/?4 the account's places, ?5 the time of the reservation, ?6 limit, ?7 the previous
+// row of this reservation.
+const TAKE_IN_FLIGHT_SQL = `INSERT INTO tool_usage (bucket, count, expires_at)
+  SELECT ?1, ?2, ?2
+  WHERE (SELECT COUNT(*) FROM tool_usage WHERE bucket > ?3 AND bucket < ?4 AND count > ?5) < ?6
+    AND EXISTS (SELECT 1 FROM tool_usage WHERE bucket = ?7)
+  RETURNING bucket`;
 // Undoes the earlier places of a reservation whose last place was not free.
 const UNDO_PLACE_SQL = 'DELETE FROM tool_usage WHERE bucket = ?1 AND NOT EXISTS (SELECT 1 FROM tool_usage WHERE bucket = ?2)';
 
 /**
- * Takes a place under every cap of the scope before a render starts: kept failures, renders cut
- * off and renders running together stay under the limit. One batch (one transaction) decides,
- * so concurrent renders can never pass a cap together. Refused: 429 until 00:00 UTC when kept
- * failures fill the cap, otherwise a 429 of a few seconds (renders still running hold the rest).
- * The same batch takes the render's browser time for the day last (takeBrowserTime; settled with
- * settleBrowserTime), refused the same two ways.
+ * Takes, in one batch (one transaction), every bound a render holds while it runs: a place under
+ * every failed-render cap of the scope (kept failures, renders cut off and renders running
+ * together stay under the limit), then a place among the account's renders at once
+ * (PDF.maxRendersInFlight; only renders still alive count), then the render's hold on the day's
+ * browser time (takeBrowserTime; settled with settleBrowserTime). Each statement runs only when
+ * the one before it took its place, and the places are undone unless the last one was taken, so
+ * concurrent renders can never pass a cap or a limit together and a refused render holds nothing.
+ * src/pdf/service.ts calls it before the Free render rate limit, the template and the image
+ * downloads. Refused: 429 for a few seconds when the account already has its renders at once;
+ * otherwise 429 until 00:00 UTC when kept failures fill a cap or the day's browser time is spent,
+ * or a 429 of a few seconds when renders still running hold the rest. `now` is the render's time
+ * (its claim's), which sets the day and how long its failed-render places and its browser time
+ * are presumed alive; `at` is the time of this reservation: a place among the renders at once
+ * counts while it is alive at `at` and stays alive PDF_PENDING_STALE_MS after it.
  */
-export async function reserveFailedRender(env: Env, scope: FailureScope, planId: string, now: number): Promise<FailedRenderReservation> {
+export async function reserveFailedRender(env: Env, scope: FailureScope, planId: string, now: number, at: number = now): Promise<FailedRenderReservation> {
   if (limitsDisabled(env)) return null;
   const day = Math.floor(now / DAY_MS);
   const caps = capsOf(scope, planId, day);
   const id = randomId('r');
   const rows = caps.map((cap) => ({ counter: cap.counter, row: `${placesFrom(cap.counter)}${id}` }));
+  const inFlightOf = inFlightCounter(scope);
+  const inFlight = `${placesFrom(inFlightOf)}${id}`;
+  const inFlightLimit = rendersInFlightLimit(planId);
   const aliveUntil = now + PDF_PENDING_STALE_MS;
+  const inFlightAliveUntil = at + PDF_PENDING_STALE_MS;
   const expiresAt = (day + 2) * DAY_MS;
-  // The day's browser time is taken last, after every failed-render place (src/pdf/guard.ts "Browser time per day").
+  // The day's browser time is taken last, after every failed-render place and the place among the renders at once
+  // ("Browser time per day" below); the places before it are undone unless it was taken.
   const time = browserTimeHold(scope, planId, day, id);
   const last = time.hold.row;
   const results = await env.DB.batch([
     ...caps.map((cap, i) =>
       env.DB.prepare(TAKE_PLACE_SQL).bind(rows[i]!.row, aliveUntil, expiresAt, cap.counter, placesFrom(cap.counter), placesTo(cap.counter), cap.limit, i === 0 ? '' : rows[i - 1]!.row),
     ),
-    takeBrowserTime(env.DB, time, aliveUntil, expiresAt, rows[rows.length - 1]!.row),
-    ...rows.map(({ row }) => env.DB.prepare(UNDO_PLACE_SQL).bind(row, last)),
+    // Taken only when every failed-render place was.
+    env.DB.prepare(TAKE_IN_FLIGHT_SQL).bind(inFlight, inFlightAliveUntil, placesFrom(inFlightOf), placesTo(inFlightOf), at, inFlightLimit, rows[rows.length - 1]!.row),
+    // Taken only when the place among the renders at once was.
+    takeBrowserTime(env.DB, time, aliveUntil, expiresAt, inFlight),
+    ...[...rows.map(({ row }) => row), inFlight].map((row) => env.DB.prepare(UNDO_PLACE_SQL).bind(row, last)),
   ]);
-  if ((results[caps.length]?.results ?? []).length === 1) return { rows, day, browserTime: time.hold };
+  const taken = (i: number): boolean => (results[i]?.results ?? []).length === 1;
+  if (taken(caps.length + 1)) return { rows, inFlight, day, browserTime: time.hold };
+  // Every failed-render place was taken, the place among the renders at once was not: the account already has its
+  // renders at once (a short wait; nothing about the day's caps or time needs to be read).
+  if (caps.every((_cap, i) => taken(i)) && !taken(caps.length)) throw rendersAtOnce(inFlightLimit);
   // A cap that is full for the day says so first; otherwise renders still running hold the places.
   const states = await Promise.all(caps.map((cap) => capState(env.DB, cap, now)));
   caps.forEach((cap, i) => {
@@ -242,11 +317,14 @@ export async function reserveFailedRender(env: Env, scope: FailureScope, planId:
   throw placesInUse(caps[0]!, 0);
 }
 
-/** Returns the places: the render produced a PDF, or failed for a reason that is not the document's. Never throws. */
+/**
+ * Returns the places, its place among the renders at once included: the render produced a PDF, or failed for a reason
+ * that is not the document's. Never throws.
+ */
 export async function giveBackFailedRender(env: Env, reservation: FailedRenderReservation): Promise<void> {
   if (reservation === null) return;
   try {
-    await env.DB.batch(reservation.rows.map(({ row }) => env.DB.prepare('DELETE FROM tool_usage WHERE bucket = ?1').bind(row)));
+    await env.DB.batch([...reservation.rows.map(({ row }) => row), reservation.inFlight].map((row) => env.DB.prepare('DELETE FROM tool_usage WHERE bucket = ?1').bind(row)));
   } catch (error) {
     console.error('returning a failed-render place failed:', error);
   }
@@ -257,19 +335,24 @@ const KEEP_FAILURE_SQL = `INSERT INTO tool_usage (bucket, count, expires_at)
   SELECT ?1, 1, ?2 WHERE EXISTS (SELECT 1 FROM tool_usage WHERE bucket = ?3)
   ON CONFLICT (bucket) DO UPDATE SET count = count + 1`;
 
-/** The render failed because of the document, or needed more images than were left: it counts. Never throws. */
+/**
+ * The render failed because of the document, or needed more images than were left: it counts. Its place among the
+ * renders at once is freed (the render has ended). Never throws.
+ */
 export async function keepFailedRender(env: Env, reservation: FailedRenderReservation): Promise<void> {
   if (reservation === null) return;
   const expiresAt = (reservation.day + 2) * DAY_MS;
   try {
-    await env.DB.batch(
-      reservation.rows.flatMap(({ counter, row }) => [
+    await env.DB.batch([
+      ...reservation.rows.flatMap(({ counter, row }) => [
         env.DB.prepare(KEEP_FAILURE_SQL).bind(counter, expiresAt, row),
         env.DB.prepare('DELETE FROM tool_usage WHERE bucket = ?1').bind(row),
       ]),
-    );
+      env.DB.prepare('DELETE FROM tool_usage WHERE bucket = ?1').bind(reservation.inFlight),
+    ]);
   } catch (error) {
-    // The place stays taken: once its time is up it counts as a render that was cut off.
+    // The places stay taken: once their time is up the failed-render ones count as a render that was cut off, and the
+    // one among the renders at once stops counting.
     console.error('counting a failed render failed:', error);
   }
 }
@@ -316,8 +399,8 @@ function browserTimeHold(scope: FailureScope, planId: string, day: number, id: s
 }
 
 // Takes a render's browser time: ?1 its place, ?2 alive until, ?3 expiry, ?4 counter (ms kept), ?5/?6 its places, ?7 the
-// ms each place holds (CALL_TIMEOUT_MS), ?8 the day's limit in ms, ?9 the place this batch took just before (the last
-// failed-render place), so the browser time is taken only when every place before it was.
+// ms each place holds (CALL_TIMEOUT_MS), ?8 the day's limit in ms, ?9 the place this batch took just before (the place among
+// the renders at once), so the browser time is taken only when every place before it was.
 const TAKE_TIME_SQL = `INSERT INTO tool_usage (bucket, count, expires_at)
   SELECT ?1, ?2, ?3
   WHERE COALESCE((SELECT count FROM tool_usage WHERE bucket = ?4), 0) + ((SELECT COUNT(*) FROM tool_usage WHERE bucket > ?5 AND bucket < ?6) + 1) * ?7 <= ?8

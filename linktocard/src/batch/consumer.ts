@@ -22,6 +22,10 @@
  *   - Only Browser Run failing or being busy (and our own transient failures) is retried, with
  *     a growing delay. A document error fails the row at once; a quota error fails the row and
  *     every row still queued with quota_exceeded, so the batch ends partial (the contract).
+ *   - A row that meets the account's limit on PDF renders at once (PDF.maxRendersInFlight,
+ *     src/pdf/guard.ts) reached nothing: it goes back to the queue after the limit's Retry-After
+ *     without using one of its tries, and on the message's last delivery as a new message
+ *     (waitForPlace). It is never failed for it, unless the queue cannot take it back.
  *   - Browser Run on Workers Paid allows 30 quick actions per second (browser-run/limits), shared
  *     by staging, production and interactive PDFs. Rows are rendered one after another, and each
  *     rendered row takes at least minRowMs, so one environment stays at max_concurrency rows per
@@ -39,6 +43,7 @@ import { getUserById } from '../db/client';
 import { ApiError, isApiError } from '../lib/errors';
 import { featureEnabled } from '../lib/features';
 import type { Background } from '../lib/http';
+import { isRendersAtOnceLimit } from '../pdf/guard';
 import { pdfEnabled } from '../pdf/render';
 import type { BatchQueueMessage, Env, UserRow } from '../types';
 import { verificationFields } from './certificates';
@@ -47,10 +52,37 @@ import type { BatchQueueSettings, BatchRecord, BatchRender, BatchRenderResult, R
 
 /** Longest delay Queues accepts for a message or a retry: 24 hours (queues/platform/limits). */
 const QUEUES_MAX_DELAY_SECONDS = 86_400;
+/**
+ * The row met the account's limit on PDF renders at once: nothing reached the browser, nothing was counted or charged.
+ * Back to the queue after the limit's Retry-After, without using one of the row's tries. On the message's last
+ * delivery a retry() would delete the message (and strand the row), so the row goes back as a new message. Only when
+ * the queue cannot take it does the row fail, with the limit's message.
+ */
+async function waitForPlace(ctx: RowContext, batchId: string, key: RowClaim, error: RowError, retryAfterSeconds: number | null): Promise<Outcome> {
+  const { env, deps } = ctx;
+  const delaySeconds = clampDelay(retryAfterSeconds ?? 1);
+  if (!isLastDelivery(ctx.messageAttempts, deps.settings)) {
+    await releaseRow(env.DB, key, error, null, { uncounted: true });
+    // Released, or the claim was lost and its new holder finishes the row: either way the message is retried.
+    return { kind: 'retry', delaySeconds };
+  }
+  try {
+    if (!env.BATCH_QUEUE) throw new Error('BATCH_QUEUE is not bound');
+    await env.BATCH_QUEUE.send({ batchId, rows: [key.index], attempt: 1 }, { delaySeconds });
+  } catch (sendError) {
+    console.error(`batch ${batchId} row ${key.index}: could not be queued again after the limit on renders at once:`, sendError);
+    await failRow(env.DB, key, error, deps.now());
+    return { kind: 'ack' };
+  }
+  await releaseRow(env.DB, key, error, null, { uncounted: true });
+  return { kind: 'ack' };
+}
+
 /** A render that threw: the row fails, or goes back to the queue when the cause is worth another try. */
 async function renderFailed(ctx: RowContext, batch: BatchRecord, row: ClaimedRow, key: RowClaim, thrown: unknown): Promise<Outcome> {
   const { env, deps } = ctx;
   const { failure, error, retryAfterSeconds } = classifyRowError(thrown);
+  if (isRendersAtOnceLimit(thrown)) return waitForPlace(ctx, batch.id, key, error, retryAfterSeconds);
   if (failure === 'quota') {
     await failRow(env.DB, key, error, deps.now());
     await failQueuedRows(env.DB, batch.id, error, deps.now());
@@ -148,7 +180,8 @@ export interface ClassifiedFailure {
 /** Error codes that mean "later" or "not us": everything else an ApiError says is final. */
 const CAUSE_BY_CODE: Partial<Record<ApiError['code'], RowFailureCause>> = {
   quota_exceeded: 'quota',
-  // Browser Run's 429, the failed-render cap, the free brake and the Free render rate limit.
+  // Browser Run's 429, the failed-render cap, the free brake and the Free render rate limit (the limit on
+  // renders at once is told apart before this table: waitForPlace).
   rate_limited: 'busy',
   // Browser Run failed or could not be reached (src/pdf/render.ts failureCause: 'provider').
   render_failed: 'provider',

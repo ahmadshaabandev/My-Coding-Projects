@@ -1400,6 +1400,71 @@ Steps (engineer, with your OK for step 3):
    deletes them with the other rows after `PDF.browserUsageRetentionDays`). Then put the branch back to deploy 3's
    state for the next deploy.
 
+## 14. PDF renders at once (interim limit)
+
+**State: prepared on branch `pdf-inflight` (on top of `1d56d0b`, the records of option B), not deployed. No
+migration.** Your words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3 renders at
+once on Free incl. top-up holders, 10 on paid). Then build the per-account daily browser-time cap with your draft limits
+(API/Bulk: Free 15, Starter 60, Pro 180 min; signed links: Free 15, paid 60) plus the hourly per-account cost alert,
+along with your Terms sentence. No staging crash test needed for now; the cap covers it either way." and "Run the full
+suite and review as usual, deploy to staging, then send me the results before production." This section is the first
+part only, the limit on renders at once; the daily browser-time cap and the hourly alert follow as their own change.
+
+What it changes: an account can have at most `PDF.maxRendersInFlight` PDF renders in the browser at the same time
+(`src/config.ts`: 3 on Free, also while it holds top-up images, and 10 on Starter and Pro), for `POST /v1/pdf`, its bulk
+rows and the signed links of all of its sites together. A render takes its place right before its browser call, in the
+same D1 batch as its failed-render places (`src/pdf/guard.ts` `reserveFailedRender`), and frees it when the call has
+ended, whatever the result; a render cut off before it ends stops holding it after 3 minutes (`PDF_PENDING_STALE_MS`).
+More answer 429 `rate_limited` with `Retry-After: 5`, without using the Free render rate limit (`RL_PDF_FREE` comes
+after the places are taken) or downloading their images (a read-only look comes first); a bulk row that meets the limit goes back to the queue without
+using one of its tries. Identical requests that wait for one render, `HEAD` of a signed link, the free tools and the
+dashboard's Bulk preview take no place. Why: Browser Run's own failures count under no daily cap, and until now the
+only bound on them per account was the 60 failed-render places (20 for the API and bulk, 40 for signed links), about
+60 x 24 h x $0.09 = $129.60 a day per account at most if each call ran 75 s around the clock (the report after deploy
+3). With this limit it is about 3 x $2.16 = $6.48 a day on Free and 10 x $2.16 = $21.60 on Starter and Pro. Pages:
+`/docs/pdf` (a "Renders at once" bullet under "Limits", a row of its limits table, the 429 row of its error table, a
+sentence on `HEAD`), `/docs/bulk` and `openapi.yaml`. The terms do not change: their line on the documented limits
+already covers it. `/api/config` does not change.
+
+Steps (engineer, with your OK for step 3):
+
+1. **The commit.** Record the hash you deploy (the commit of this section). On it, in a clean checkout:
+
+   ```sh
+   npm ci
+   npm run typecheck
+   npm test
+   npm run smoke
+   npm run check:golive
+   ```
+
+   All four pass; `check:golive` ends without a `FAILED` line.
+2. **Staging**, then its check:
+
+   ```sh
+   npm run deploy:staging
+   npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev --checkout closed
+   ```
+
+3. **Production**, with your OK:
+
+   ```sh
+   npm run deploy:production
+   NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open
+   ```
+
+   Write down the `Current Version ID` (also `npx wrangler deployments status --env production`) for README.md and
+   this section. The check must end with `check:deploy OK (https://linktocard.com)`.
+4. **Live checks** (read only, no account, nothing charged):
+   - `/docs/pdf` ("Limits"): the bullet "Renders at once. An account can have at most 3 PDF renders running at the
+     same time on Free, also while it holds top-up images, and 10 on Starter and Pro (API, bulk documents and signed
+     links together); more answer 429 rate_limited for a few seconds. Identical requests render once and do not use
+     extra places. ..."
+   - `https://linktocard.com/api/config` is the same as before step 3 (save it before; it may be up to 5 minutes old).
+5. **The way back.** No migration and no new kind of data (the places are `tool_usage` rows that expire within 3
+   minutes), so a rollback is clean: `npx wrangler rollback a1d5479d-152a-4ebb-a910-f9864a3e1cad --env production -m
+   "<why>"` brings back option B, site and Worker, without the limit.
+
 ## 15. Unpaid AI images: 7-day clean-up
 
 **State: prepared on 2026-12-01 on branch `ai-unpaid` (on top of `1d56d0b`, production's code since option B), not

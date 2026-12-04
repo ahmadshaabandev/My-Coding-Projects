@@ -15,9 +15,12 @@
  *                  cache key, 'pending' (claimPdf). Held by an identical request -> wait for it
  *                  (looking read-only) and serve its PDF free; its failure remembered -> the
  *                  same answer, nothing rendered or counted
- *   5. reserve     a place under the failed-render caps and 75 s of the day's browser time, in one
- *                  batch (guard.ts), then the Free rate limit (RL_PDF_FREE; not for batch rows, see
- *                  reserveAndPrint)
+ *   5. reserve     in one batch (guard.ts reserveFailedRender): a place under the failed-render
+ *                  caps, a place among the account's renders at once (PDF.maxRendersInFlight) and
+ *                  75 s of the day's browser time; then the Free rate limit (RL_PDF_FREE; not for
+ *                  batch rows, see reserveAndPrint). A request refused in the batch holds nothing,
+ *                  uses no RL_PDF_FREE request and downloads nothing; one refused by RL_PDF_FREE
+ *                  gives everything back
  *   6. prepare     sanitise and fill in the template (template_error before any download)
  *   7. assets      remote images inlined as data: URIs (image_fetch_failed)
  *   8. browser     one quickAction call; a browser_usage row records it whatever happens, and its
@@ -27,11 +30,15 @@
  *                  (402, the PDF is not returned)
  *  11. store       in R2 with its file name, pages and units as metadata
  *
- * Every way out after step 4 settles the claim (paid, or released) and after step 5 the place
- * (given back, or kept as a failure when the document itself failed or the PDF did not fit). A
- * request cut off by the runtime settles neither: its claim is taken over after
- * PDF_PENDING_STALE_MS and its place counts as a failure (src/pdf/guard.ts). The free tools run
- * steps 6-9 only: never stored, never counted against an account.
+ * Every way out after step 4 settles the claim (paid, or released) and after step 5 the places
+ * (given back, or the failed-render ones kept as a failure when the document itself failed or the
+ * PDF did not fit; the one among the renders at once is always freed) and the browser time (the
+ * measured time kept once the browser ran, given back whole when it did not: a template or an
+ * image that failed, RL_PDF_FREE). A request cut off by the runtime settles none of them: its claim
+ * is taken over after PDF_PENDING_STALE_MS, its failed-render place counts as a failure, its
+ * browser time keeps the 75 s and its place among the renders at once stops counting then
+ * (src/pdf/guard.ts). The free tools run steps 6-9 only: never stored, never counted against an
+ * account, and not under the limit on renders at once or the browser time per day.
  */
 import { quotaRemedy, topUpOnSale } from '../billing/offers';
 import { formatCount, getPlan } from '../billing/plans';
@@ -248,7 +255,7 @@ export function browserUsagePlan(attempt: RenderAttempt): string | null {
   return attempt.plan ?? null;
 }
 
-/** Steps 4 of the module comment: pure, throws template_error / invalid_request before anything is downloaded. */
+/** Step 6 of the module comment: pure, throws template_error / invalid_request before anything is downloaded. */
 export function preparePdf(job: PdfJob): PreparedPdf {
   const document = preparePdfDocument({ html: job.template.html, css: job.template.css, data: job.data, trusted: job.trusted }, { fontFaces: bundledFontFaces });
   // Next to the free mark, the header and footer are printed as plain text (src/pdf/template.ts, src/pdf/page.ts headerFooter).
@@ -295,7 +302,7 @@ const MAX_INLINED_CHARS = Math.ceil((PDF.maxAssetBytes * 4) / 3) + 64 * 1024;
  */
 export type PrintAttempt = ({ rendered: RenderedPdf; error: null; cause: null } | { rendered: null; error: ApiError; cause: FailureCause }) & { browserTimeMs: number };
 
-/** Steps 5-7: inline the images, print once, record the browser time. Throws only before the browser runs. */
+/** Steps 7-8 (and 9's page count, src/pdf/render.ts): inline the images, print once, record the browser time. Throws only before the browser runs. */
 async function printAttempt(env: Env, prepared: PreparedPdf, attempt: RenderAttempt, now: number): Promise<PrintAttempt> {
   if (!env.BROWSER) throw new ApiError('not_configured', 'PDF rendering is not enabled yet.');
   const parts = [prepared.document, prepared.header, prepared.footer];
@@ -330,7 +337,7 @@ async function printAttempt(env: Env, prepared: PreparedPdf, attempt: RenderAtte
   return { rendered: { bytes: outcome.bytes!, pages: outcome.pages!, browserMs: outcome.browserMs, warnings: prepared.warnings }, error: null, cause: null, browserTimeMs };
 }
 
-/** Steps 5-7 for a caller that only needs the PDF (the free tools): the browser's error is thrown after it is recorded. */
+/** Steps 7-9 for a caller that only needs the PDF (the free tools, no reservation): the browser's error is thrown after it is recorded. */
 export async function printPrepared(env: Env, prepared: PreparedPdf, attempt: RenderAttempt, now: number): Promise<RenderedPdf> {
   const result = await printAttempt(env, prepared, attempt, now);
   if (result.error) throw result.error;
@@ -591,12 +598,18 @@ export async function assertPdfWouldRender(env: Env, request: PdfRequest, cacheK
 }
 
 /**
- * Takes a place under the failed-render cap and the day's browser time, applies the Free render
- * rate limit and prints. Once the browser call is over, whatever its result, its measured time
- * replaces the browser time held (settleBrowserTime). On a browser error the place becomes a kept
- * failure for a document failure and is given back otherwise, and `release` is called with the
- * failure to remember (if any); any other exception (all before the browser runs) gives the place
- * and the browser time back and calls `release` without one. Either way the error is rethrown.
+ * Takes, in one batch, a place under the failed-render caps, a place among the account's renders
+ * at once and the day's browser time (src/pdf/guard.ts reserveFailedRender), then applies the Free
+ * render rate limit, prepares the document and its images and prints. A request refused in the
+ * batch holds nothing, uses no RL_PDF_FREE request and downloads nothing; while the places are
+ * held, the request downloads its images and builds its document, so the place among the renders
+ * at once also bounds an account's downloads at once. Once the browser call is over, whatever its
+ * result, its measured time replaces the browser time held (settleBrowserTime). On a browser error
+ * the failed-render places become a kept failure for a document failure and are given back
+ * otherwise, the place among the renders at once is freed either way, and `release` is called with
+ * the failure to remember (if any); any other exception (all before the browser runs: RL_PDF_FREE,
+ * the template, the images) gives every place and the whole browser time back and calls `release`
+ * without one. Either way the error is rethrown.
  */
 async function reserveAndPrint(
   env: Env,
@@ -611,12 +624,13 @@ async function reserveAndPrint(
   let reservation: FailedRenderReservation = null;
   let settled = false;
   try {
-    reservation = await reserveFailedRender(env, failureScope(request), plan, now);
-    // Batch rows skip RL_PDF_FREE (decision D12): a Free batch is bounded by BATCH.maxRows.free,
-    // BATCH.maxActivePerAccount, the allowance checked before it is accepted, the failed-render
-    // cap and, for an account without a usable top-up image, the free brake (option B exempts a
-    // holder), and the queue consumer paces rows itself and honours Retry-After when the browser
-    // is busy.
+    // The place among the renders at once counts from the time of this reservation (its claim may be older).
+    reservation = await reserveFailedRender(env, failureScope(request), plan, now, Date.now());
+    // After the batch, so that a request refused there uses no RL_PDF_FREE request. Batch rows skip RL_PDF_FREE
+    // (decision D12): a Free batch is bounded by BATCH.maxRows.free, BATCH.maxActivePerAccount, the allowance checked
+    // before it is accepted, the failed-render cap, the account's renders at once, its browser time per day and, for an
+    // account without a usable top-up image, the free brake (option B exempts a holder), and the queue consumer paces
+    // rows itself and honours Retry-After when the browser is busy.
     if (plan === 'free' && request.source !== 'batch') await enforceRateLimit(env, 'RL_PDF_FREE', user.id);
     const print = await printAttempt(env, preparePdf(job), { userId: user.id, source: request.source, plan, holdsTopup }, now);
     // The browser was used, whatever the result: its measured time replaces the 75 s held for it.
@@ -634,8 +648,9 @@ async function reserveAndPrint(
     throw print.error;
   } catch (error) {
     if (!settled) {
+      // Thrown before the browser ran (RL_PDF_FREE, the template, the images): every place is freed, the place among
+      // the renders at once included, and no browser time was used.
       await giveBackFailedRender(env, reservation);
-      // Thrown before the browser ran (RL_PDF_FREE, the template, the images): no browser time was used.
       await settleBrowserTime(env, reservation, 0);
       await release();
     }
@@ -770,7 +785,7 @@ async function waitedTooLong(env: Env, request: PdfRequest, ledger: PdfLedgerSta
 }
 
 /**
- * Steps 3-9 for a PDF that is not in R2. The ledger row is claimed before anything is rendered:
+ * Steps 3-11 for a PDF that is not in R2. The ledger row is claimed before anything is rendered:
  * of several identical requests exactly one renders and the others wait for its result (the
  * stored PDF, the remembered failure, or the row released so that one of them renders). A
  * remembered failure is answered without rendering.

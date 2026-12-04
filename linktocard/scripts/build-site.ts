@@ -622,6 +622,13 @@ export function signedBrowserMinutesPerDayText(budget: { readonly free: number; 
   return `${minutes(budget.free)} minutes on ${PLANS.free.name} and ${minutes(budget.paid)} on ${PLANS.starter.name} and ${PLANS.pro.name}`;
 }
 
+/**
+ * How long a render that was cut off before it ended keeps its place among the account's renders at once:
+ * PDF_PENDING_STALE_MS in src/lib/quota.ts (180_000), which does not load outside the Worker, so it is repeated here;
+ * tests/node/pdf-inflight-site.test.ts checks that both still read this way.
+ */
+const PDF_PENDING_STALE_MS = 180_000;
+
 /** The in-browser PDF tools (LOCAL_PDF). The toolkit numbers they point to come from scripts/v3-site-tokens.ts. */
 function localPdfTokens(): Record<string, string> {
   return {
@@ -692,6 +699,10 @@ function pdfTokens(): Record<string, string> {
     'pdf.failedRendersPerDay': failedRendersPerDayText(PDF.maxFailedRendersPerDay),
     'pdf.failedSignedRendersPerDay': failedRendersPerDayText(PDF.maxFailedSignedRendersPerDay),
     'pdf.failedRendersPerSite': PDF.maxFailedRendersPerDay.free === PDF.maxFailedRendersPerDay.paid ? String(PDF.maxFailedRendersPerDay.free) : `${PDF.maxFailedRendersPerDay.free} or ${PDF.maxFailedRendersPerDay.paid}`,
+    // Renders at once (PDF.maxRendersInFlight); a render cut off before it ended holds its place until PDF_PENDING_STALE_MS.
+    'pdf.rendersInFlightFree': String(PDF.maxRendersInFlight.free),
+    'pdf.rendersInFlightPaid': String(PDF.maxRendersInFlight.paid),
+    'pdf.rendersInFlightStaleMinutes': String(PDF_PENDING_STALE_MS / 60_000),
     'pdf.browserUsageRetentionDays': String(PDF.browserUsageRetentionDays),
     // The day's PDF browser time (PDF.maxBrowserMsPerDay, maxSignedBrowserMsPerDay) and what a running render holds of it.
     'pdf.browserMinutesPerDay': browserMinutesPerDayText(PDF.maxBrowserMsPerDay),
@@ -1098,6 +1109,11 @@ function pdfLimitsTable(site: SiteFeatures): string {
         `${browserMinutesPerDayText(PDF.maxBrowserMsPerDay)}, per account for POST /v1/pdf${site.batch ? ' and bulk documents together' : ''}; ` +
           `${signedBrowserMinutesPerDayText(PDF.maxSignedBrowserMsPerDay)} for the signed PDF links of all of an account's sites together. ` +
           `A render holds ${pdfCallTimeoutMs() / 1000} seconds of it while it runs; once less than that is left, new PDFs there answer HTTP 429 until 00:00 UTC`,
+      ],
+      [
+        `Renders at once (${site.batch ? 'POST /v1/pdf, bulk documents and signed PDF links' : 'POST /v1/pdf and signed PDF links'} of an account together)`,
+        `${PDF.maxRendersInFlight.free} on ${PLANS.free.name}, also with top-up images, and ${PDF.maxRendersInFlight.paid} on ${PLANS.starter.name} and ${PLANS.pro.name}; ` +
+          `more answer HTTP 429 for a few seconds${site.batch ? ' (rows of a bulk document wait in the queue instead)' : ''}, and identical requests render once`,
       ],
       ['A failed document sent again', `the same answer, without rendering or counting, for ${PDF.failedRenderMemoryMs / 60_000} minutes`],
       ['Request body', `${inUnits(PDF.maxRequestBodyBytes, MB)} MB`],
