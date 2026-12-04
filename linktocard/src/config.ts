@@ -228,6 +228,16 @@ export const PDF = {
   maxDepth: 64,
   /** Distinct remote images (<img src>, CSS url()) fetched and inlined for one PDF. */
   maxRemoteAssets: 30,
+  /**
+   * How long all of one PDF's remote images together may take to download (src/pdf/assets.ts), counted from the
+   * render's reservation for a render with an account (src/pdf/service.ts reserveAndPrint) and from the start of the
+   * downloads for the free tools; each image also keeps its own LIMITS.imageFetchTimeoutMs. Past it the request fails
+   * with 422 image_fetch_failed (reason "timeout") before the browser runs. With the browser call's CALL_TIMEOUT_MS
+   * (src/pdf/render.ts) it keeps a render's whole run inside PDF_PENDING_STALE_MS (src/lib/quota.ts), the time for
+   * which its claim, its failed-render places and its place among the renders at once are presumed alive, so a render
+   * still running always holds them (tests/pdf-inflight.test.ts pins the sum).
+   */
+  maxAssetDownloadMs: 60_000,
   /** Download name of a PDF (Content-Disposition), in characters including ".pdf". */
   maxFilenameChars: 120,
   /** Free PDF tools: PDFs per client and hour after which Turnstile is required (only when TURNSTILE_SECRET_KEY is set). */

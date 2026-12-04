@@ -1423,7 +1423,10 @@ failed-render places and its browser time for the day (section 17), in that orde
 cap, browser-time and brake checks, before the Free render rate limit (`RL_PDF_FREE`), the template and the image
 downloads. It frees it when the render has ended, whatever the result, and also when the request stops before the
 browser (a template or an image that fails, `RL_PDF_FREE`); a render cut off before it ends stops holding it 3 minutes
-(`PDF_PENDING_STALE_MS`) after it was taken. While it holds the place, a request downloads its images and builds its
+(`PDF_PENDING_STALE_MS`) after it was taken. A render still running always holds it: all of its images must be
+downloaded within 60 seconds of the reservation (`PDF.maxAssetDownloadMs`, `src/pdf/assets.ts`; past that the request
+answers 422 `image_fetch_failed` with reason `timeout`, before the browser, and nothing is counted), and the browser
+call stops after 75 seconds (`CALL_TIMEOUT_MS`), well inside the 3 minutes. While it holds the place, a request downloads its images and builds its
 document, so the limit also bounds an account's image downloads at once. More answer 429 `rate_limited` with
 `Retry-After: 5`, without using an `RL_PDF_FREE` request or downloading anything; a bulk row that meets the limit goes
 back to the queue without using one of its tries (only the daily stale sweep, `BATCH.staleAfterDays` after the batch
@@ -1689,7 +1692,9 @@ What it changes:
   the next UTC day and then removed by the daily cleanup, like the failed-render counters. The worst case per account per UTC day becomes about 30 minutes ($0.045) on Free, top-up
   holders included, about 2 hours ($0.18) on Starter and about 4 hours ($0.36) on Pro, at $0.09 per browser hour, down
   from about $129.60 (the report after deploy 3); at most a little more, by how far the renders still running at the
-  limit run over their 75 s (at most about 2 s in all for 12 Free timeouts at once in the review's tests). A 24-hour
+  limit run over their 75 s: with the limit on renders at once (section 14) at most 3 such renders run at the same
+  time on Free and 10 on Starter and Pro (pdf-timecap's review, before that limit, measured about 2 s in all for 12
+  Free timeouts at once). A 24-hour
   window across 00:00 UTC can hold up to about twice that: the end of one UTC day's budget and the start of the next.
 - **The cost alarm runs every hour** (`src/pdf/alarm.ts`): the cron is `17 * * * *` in every environment of
   `wrangler.toml`; `src/index.ts` `scheduled()` runs the daily jobs (the cleanup, the Whop period-end retries) only on

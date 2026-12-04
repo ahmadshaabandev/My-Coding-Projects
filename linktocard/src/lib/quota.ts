@@ -367,10 +367,12 @@ const NEXT_TOPUP_FOR_BLOCK = `SELECT id FROM topups
  *
  * PDF_PENDING_STALE_MS is measured from the claim (created_at is the time of the claim, also
  * for a request that claims after waiting for another one) and must be longer than anything a
- * live claimant does between its claim and its charge: up to 30 remote images (4 at a time,
- * 4 s each, about 30-50 s), the browser call (at most 75 s, CALL_TIMEOUT_MS in
- * src/pdf/render.ts) and a few D1 round trips. Taking over a live claimant only costs it its
- * charge (its batches no longer match), never a double charge.
+ * live claimant does between its claim and its charge: its remote images (all of them within
+ * PDF.maxAssetDownloadMs, 60 s, of its reservation, src/pdf/assets.ts; without that deadline
+ * images too large for a shared slot are downloaded again one at a time, which could take
+ * minutes), the browser call (at most 75 s, CALL_TIMEOUT_MS in src/pdf/render.ts) and a few D1
+ * round trips (tests/pdf-inflight.test.ts pins the sum). Taking over a live claimant only costs
+ * it its charge (its batches no longer match), never a double charge.
  */
 export const PDF_PENDING_STALE_MS = 180_000;
 const PDF_LEDGER_STATE_SQL = 'SELECT charged_to, created_at, expires_at FROM renders WHERE cache_key = ?1';

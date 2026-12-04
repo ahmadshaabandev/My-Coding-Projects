@@ -41,7 +41,10 @@
  *                      So the place also bounds an account's image downloads at once. Unlike a
  *                      failed-render place it has no daily part: only places still alive count,
  *                      so a render cut off before it ends frees its place after
- *                      PDF_PENDING_STALE_MS, counted from the reservation. Refused: 429 for a few
+ *                      PDF_PENDING_STALE_MS, counted from the reservation. A render still running
+ *                      always holds it: its images must be downloaded within PDF.maxAssetDownloadMs
+ *                      of the reservation (src/pdf/assets.ts), and that plus the browser call's
+ *                      CALL_TIMEOUT_MS fits inside PDF_PENDING_STALE_MS. Refused: 429 for a few
  *                      seconds, before the Free render rate limit (no request of it used) and
  *                      before any download; the bulk consumer puts the row back in the queue
  *                      without using one of its tries (src/batch/consumer.ts). Identical requests

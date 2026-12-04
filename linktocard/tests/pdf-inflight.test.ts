@@ -17,6 +17,7 @@ import { batchPdfJob, batchRenderResult } from '../src/batch/render';
 import type { BatchRender } from '../src/batch/types';
 import { resetFreeBrake } from '../src/pdf/guard';
 import { parsePdfRequest } from '../src/pdf/input';
+import { CALL_TIMEOUT_MS } from '../src/pdf/render';
 import { getPdf } from '../src/pdf/service';
 import type { BatchQueueMessage, Env, RateLimitBinding } from '../src/types';
 import { apiKeyFor, bearer, call, createSite, createUser, dohAnswer, errorOf, requestUrl, setUsed, usageOf, userRow } from './app-helpers';
@@ -593,6 +594,76 @@ describe('where the place is taken', () => {
     open();
     expect((await running).creditsUsed).toBeGreaterThan(0);
     expect(await placesAlive(owner.id)).toBe(0);
+  });
+});
+
+describe('a render still running always holds its place (MONEY-PDF-1-1)', () => {
+  it('its downloads (PDF.maxAssetDownloadMs) and its browser call (CALL_TIMEOUT_MS) fit inside PDF_PENDING_STALE_MS, with 30 s to spare', () => {
+    expect(PDF.maxAssetDownloadMs + CALL_TIMEOUT_MS + 30_000).toBeLessThanOrEqual(PDF_PENDING_STALE_MS);
+  });
+
+  it('a render whose downloads end past PDF.maxAssetDownloadMs after its reservation never reaches the browser and frees its place: the browser calls in flight never pass the limit', async () => {
+    const owner = await createUser('free');
+    const key = await apiKeyFor(owner.id);
+    let release: () => void = () => undefined;
+    const { fetched } = imageHost(new Promise<void>((resolve) => (release = resolve)));
+    const { browser, open } = gated();
+    const real = Date.now.bind(Date);
+    const a = postPdf(key.secret, withImage('slow'), limitsOn(browser));
+    await until(() => fetched.length >= 1);
+    // 150 s later, A still downloading: B and C reach the browser.
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + 150_000);
+    const b = postPdf(key.secret, invoice(), limitsOn(browser));
+    const c = postPdf(key.secret, invoice(), limitsOn(browser));
+    await until(() => browser.calls.length >= 2);
+    expect(browser.calls).toHaveLength(2);
+    // Past PDF_PENDING_STALE_MS after A's reservation (where A's place would stop counting), A's download ends: A is
+    // refused before the browser, with its place freed and its browser time given back.
+    clock.mockImplementation(() => real() + PDF_PENDING_STALE_MS + 1_000);
+    release();
+    const refused = await a;
+    expect(refused.status).toBe(422);
+    const error = await errorOf(refused);
+    expect(error.code).toBe('image_fetch_failed');
+    expect(error.message).toBe(
+      `The images in this document did not finish downloading within ${PDF.maxAssetDownloadMs / 1000} s together. Use faster hosts, or fewer or smaller images.`,
+    );
+    expect(error.details).toMatchObject({ reason: 'timeout', url: fetched[0] });
+    expect(browser.calls).toHaveLength(2);
+    expect(await placesAlive(owner.id)).toBe(2);
+    expect(await counterPlaces(`pdfbt:${owner.id}:${utcDay()}`)).toBe(2);
+    // D takes the place A freed (3 in the browser, the limit); E is refused.
+    const d = postPdf(key.secret, invoice(), limitsOn(browser));
+    await until(() => browser.calls.length >= 3);
+    expect(browser.calls).toHaveLength(PDF.maxRendersInFlight.free);
+    await expectRendersAtOnce(await postPdf(key.secret, invoice(), limitsOn(browser)), PDF.maxRendersInFlight.free);
+    open();
+    expect((await Promise.all([b, c, d])).map((response) => response.status)).toEqual([200, 200, 200]);
+    clock.mockRestore();
+  });
+
+  it('the deadline counts from the reservation: time spent before the downloads (here in the Free render rate limit) uses it up', async () => {
+    const owner = await createUser('free');
+    const key = await apiKeyFor(owner.id);
+    const { fetched } = imageHost();
+    const browser = mockBrowser();
+    const real = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, 'now');
+    // RL_PDF_FREE runs after the reservation; it answers PDF.maxAssetDownloadMs later (the clock moves on).
+    const limiter: RateLimitBinding = {
+      limit: async () => {
+        clock.mockImplementation(() => real() + PDF.maxAssetDownloadMs + 1_000);
+        return { success: true };
+      },
+    };
+    const response = await postPdf(key.secret, withImage('late'), limitsOn(browser, { RL_PDF_FREE: limiter }));
+    clock.mockRestore();
+    expect(response.status).toBe(422);
+    expect(await errorOf(response)).toMatchObject({ code: 'image_fetch_failed', details: { reason: 'timeout' } });
+    expect(fetched).toEqual([]);
+    expect(browser.calls).toEqual([]);
+    expect(await placesAlive(owner.id)).toBe(0);
+    expect(await counterPlaces(`pdfbt:${owner.id}:${utcDay()}`)).toBe(0);
   });
 });
 

@@ -9,9 +9,11 @@
  *   - Link To Card's own hosts are refused, so a document cannot reach our internal paths;
  *   - all images of one document together may be at most PDF.maxAssetBytes, and the downloads
  *     in flight at once never read more than that together;
- *   - at most PDF.maxRemoteAssets distinct URLs (src/pdf/template.ts counts them).
+ *   - at most PDF.maxRemoteAssets distinct URLs (src/pdf/template.ts counts them);
+ *   - all of them end by one deadline (PDF.maxAssetDownloadMs after the render's reservation),
+ *     so a render reaches the browser while its claim and places are still presumed alive.
  */
-import { PDF } from '../config';
+import { LIMITS, PDF } from '../config';
 import { ApiError } from '../lib/errors';
 import { fetchRemoteImage, type ImageFetchOptions } from '../render/proxy';
 
@@ -29,6 +31,11 @@ const SLOT_BYTES = Math.floor(PDF.maxAssetBytes / CONCURRENCY);
 export interface AssetOptions {
   /** This deployment's origin; its host is refused like OWN_HOSTS. */
   appUrl: string;
+  /**
+   * When every download must have ended, in ms since the epoch: PDF.maxAssetDownloadMs after the render's reservation
+   * (src/pdf/service.ts reserveAndPrint). Without it, PDF.maxAssetDownloadMs after this call.
+   */
+  deadline?: number;
   /** Test hooks, passed to the guarded fetcher. */
   fetchOptions?: Pick<ImageFetchOptions, 'fetchImpl' | 'resolveHost' | 'timeoutMs'>;
 }
@@ -67,6 +74,15 @@ function totalTooLarge(): ApiError {
   );
 }
 
+/** The document's downloads did not all end by the deadline; `url` was still downloading or not yet started. */
+function downloadsTooSlow(url: string): ApiError {
+  return new ApiError(
+    'image_fetch_failed',
+    `The images in this document did not finish downloading within ${PDF.maxAssetDownloadMs / 1000} s together. Use faster hosts, or fewer or smaller images.`,
+    { details: { reason: 'timeout', url } },
+  );
+}
+
 /** The guarded fetcher's fetch, refusing our own hosts on every hop (a redirect included). */
 function refusingOwnHosts(appUrl: string, base: typeof fetch): typeof fetch {
   return (input, init) => {
@@ -90,10 +106,24 @@ export async function inlineRemoteAssets(urls: readonly string[], options: Asset
   // as a method of another object); tests replace it with vi.spyOn.
   const base = options.fetchOptions?.fetchImpl ?? ((input, init) => fetch(input, init));
   const fetchImpl = refusingOwnHosts(options.appUrl, base);
-  const fetchOne = (url: string, maxBytes: number) =>
-    fetchRemoteImage(url, { ...options.fetchOptions, fetchImpl, maxBytes }).catch((error: unknown) => {
+  const deadline = options.deadline ?? Date.now() + PDF.maxAssetDownloadMs;
+  const perImageMs = options.fetchOptions?.timeoutMs ?? LIMITS.imageFetchTimeoutMs;
+  // Each download stops at its own timeout or at the document's deadline, whichever comes first, so the downloads
+  // (the one-at-a-time pass for large images included) never run past the deadline.
+  const fetchOne = async (url: string, maxBytes: number) => {
+    const left = deadline - Date.now();
+    if (left <= 0) throw downloadsTooSlow(url);
+    const timeoutMs = Math.min(perImageMs, left);
+    let image: Awaited<ReturnType<typeof fetchRemoteImage>>;
+    try {
+      image = await fetchRemoteImage(url, { ...options.fetchOptions, fetchImpl, maxBytes, timeoutMs });
+    } catch (error) {
+      if (timeoutMs < perImageMs && error instanceof ApiError && error.details?.reason === 'timeout') throw downloadsTooSlow(url);
       throw forPdf(error);
-    });
+    }
+    if (Date.now() > deadline) throw downloadsTooSlow(url);
+    return image;
+  };
   const tooLarge = (error: unknown): boolean => error instanceof ApiError && error.details?.reason === 'too_large';
   let next = 0;
   /** Bytes of the images downloaded so far. */

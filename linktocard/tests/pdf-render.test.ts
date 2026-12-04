@@ -402,6 +402,48 @@ describe('inlineRemoteAssets', () => {
     expect(peakOpenBytes()).toBeLessThanOrEqual(PDF.maxAssetBytes);
   });
 
+  it(`ends every download by the document's deadline (PDF.maxAssetDownloadMs), the one-at-a-time pass for large images included`, async () => {
+    // Every image is over a parallel download's share the first time (declared length), then small: without the
+    // deadline the second pass downloads them one at a time.
+    const seen = new Map<string, number>();
+    const started: number[] = [];
+    const fetchImpl = (async (input: RequestInfo | URL) => {
+      const href = requestUrl(input).href;
+      started.push(Date.now());
+      seen.set(href, (seen.get(href) ?? 0) + 1);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      if (seen.get(href) === 1) return new Response(PNG.slice(), { headers: { 'content-type': 'image/png', 'content-length': String(PDF.maxAssetBytes) } });
+      return new Response(PNG.slice(), { headers: { 'content-type': 'image/png' } });
+    }) as unknown as typeof fetch;
+    const urls = Array.from({ length: 12 }, (_, i) => `https://img${i}.example.org/a.png`);
+    // The large pass alone takes 12 x 40 ms; the deadline allows about half of it.
+    const deadline = Date.now() + 300;
+    const error = await inlineRemoteAssets(urls, { appUrl: 'https://linktocard.test', deadline, fetchOptions: { fetchImpl, resolveHost, timeoutMs: 60_000 } }).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toMatchObject({ code: 'image_fetch_failed', details: { reason: 'timeout' } });
+    expect((error as Error).message).toBe(
+      `The images in this document did not finish downloading within ${PDF.maxAssetDownloadMs / 1000} s together. Use faster hosts, or fewer or smaller images.`,
+    );
+    expect(Date.now()).toBeLessThan(deadline + 200);
+    expect(started.every((at) => at <= deadline)).toBe(true);
+    expect(seen.size).toBe(12);
+  });
+
+  it('cuts a download still running at the deadline: it stops at the deadline, not at its own timeout', async () => {
+    const fetchImpl = (async (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted'))))) as unknown as typeof fetch;
+    const begun = Date.now();
+    const error = await inlineRemoteAssets(['https://img.example.org/slow.png'], {
+      appUrl: 'https://linktocard.test',
+      deadline: begun + 150,
+      fetchOptions: { fetchImpl, resolveHost, timeoutMs: 60_000 },
+    }).catch((caught: unknown) => caught);
+    expect(error).toMatchObject({ code: 'image_fetch_failed', details: { reason: 'timeout', url: 'https://img.example.org/slow.png' } });
+    expect((error as Error).message).toContain(`within ${PDF.maxAssetDownloadMs / 1000} s together`);
+    expect(Date.now() - begun).toBeLessThan(2_000);
+  });
+
   it('knows our hosts', () => {
     expect(isOwnHost('LINKTOCARD.COM.', 'http://localhost:8787')).toBe(true);
     expect(isOwnHost('notlinktocard.com', 'http://localhost:8787')).toBe(false);

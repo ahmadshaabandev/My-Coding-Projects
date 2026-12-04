@@ -685,6 +685,7 @@ function pdfTokens(): Record<string, string> {
     'pdf.maxElements': formatCount(PDF.maxElements),
     'pdf.maxDepth': String(PDF.maxDepth),
     'pdf.maxRemoteAssets': String(PDF.maxRemoteAssets),
+    'pdf.maxAssetDownloadSeconds': String(PDF.maxAssetDownloadMs / 1000),
     'pdf.maxFilenameChars': String(PDF.maxFilenameChars),
     'pdf.freeMark': PDF.freeMark,
     'pdf.freeMarkMinBottomMm': String(PDF.freeMarkMinBottomMm),

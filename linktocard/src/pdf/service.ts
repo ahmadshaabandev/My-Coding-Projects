@@ -302,8 +302,12 @@ const MAX_INLINED_CHARS = Math.ceil((PDF.maxAssetBytes * 4) / 3) + 64 * 1024;
  */
 export type PrintAttempt = ({ rendered: RenderedPdf; error: null; cause: null } | { rendered: null; error: ApiError; cause: FailureCause }) & { browserTimeMs: number };
 
-/** Steps 7-8 (and 9's page count, src/pdf/render.ts): inline the images, print once, record the browser time. Throws only before the browser runs. */
-async function printAttempt(env: Env, prepared: PreparedPdf, attempt: RenderAttempt, now: number): Promise<PrintAttempt> {
+/**
+ * Steps 7-8 (and 9's page count, src/pdf/render.ts): inline the images, print once, record the browser time. Throws only
+ * before the browser runs. `downloadsBy` is when every image download must have ended (src/pdf/assets.ts); without it,
+ * PDF.maxAssetDownloadMs after the downloads start.
+ */
+async function printAttempt(env: Env, prepared: PreparedPdf, attempt: RenderAttempt, now: number, downloadsBy?: number): Promise<PrintAttempt> {
   if (!env.BROWSER) throw new ApiError('not_configured', 'PDF rendering is not enabled yet.');
   const parts = [prepared.document, prepared.header, prepared.footer];
   const urls = [...new Set(parts.flatMap((part) => part?.remoteUrls ?? []))];
@@ -312,7 +316,7 @@ async function printAttempt(env: Env, prepared: PreparedPdf, attempt: RenderAtte
       details: { limit: PDF.maxRemoteAssets },
     });
   }
-  const inlined = await inlineRemoteAssets(urls, { appUrl: env.APP_URL });
+  const inlined = await inlineRemoteAssets(urls, { appUrl: env.APP_URL, deadline: downloadsBy });
   const resolve = (url: string): string | undefined => inlined.get(url);
   // The images are within PDF.maxAssetBytes once each; every further use repeats the whole
   // data: URI in the document, so the copies are counted against the same budget before the
@@ -625,14 +629,17 @@ async function reserveAndPrint(
   let settled = false;
   try {
     // The place among the renders at once counts from the time of this reservation (its claim may be older).
-    reservation = await reserveFailedRender(env, failureScope(request), plan, now, Date.now());
+    const reservedAt = Date.now();
+    reservation = await reserveFailedRender(env, failureScope(request), plan, now, reservedAt);
     // After the batch, so that a request refused there uses no RL_PDF_FREE request. Batch rows skip RL_PDF_FREE
     // (decision D12): a Free batch is bounded by BATCH.maxRows.free, BATCH.maxActivePerAccount, the allowance checked
     // before it is accepted, the failed-render cap, the account's renders at once, its browser time per day and, for an
     // account without a usable top-up image, the free brake (option B exempts a holder), and the queue consumer paces
     // rows itself and honours Retry-After when the browser is busy.
     if (plan === 'free' && request.source !== 'batch') await enforceRateLimit(env, 'RL_PDF_FREE', user.id);
-    const print = await printAttempt(env, preparePdf(job), { userId: user.id, source: request.source, plan, holdsTopup }, now);
+    // The images must be downloaded within PDF.maxAssetDownloadMs of the reservation, so that the browser call
+    // (CALL_TIMEOUT_MS) ends while the claim and the places are still presumed alive (PDF_PENDING_STALE_MS).
+    const print = await printAttempt(env, preparePdf(job), { userId: user.id, source: request.source, plan, holdsTopup }, now, reservedAt + PDF.maxAssetDownloadMs);
     // The browser was used, whatever the result: its measured time replaces the 75 s held for it.
     await settleBrowserTime(env, reservation, print.browserTimeMs);
     if (print.error === null) return { rendered: print.rendered, reservation };

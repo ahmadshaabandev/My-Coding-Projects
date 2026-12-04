@@ -1101,7 +1101,9 @@ rollout and turning them on in production are GO-LIVE.md section 10.
     render takes its place in the batch of its failed-render places, before its browser-time hold, so before
     `RL_PDF_FREE`, the template and the image downloads; it frees it on every way out (a template or an image that
     fails included), and a place whose render was cut off stops counting `PDF_PENDING_STALE_MS` after its reservation.
-    Over the limit: 429 with `Retry-After: 5`, no `RL_PDF_FREE` request used and nothing downloaded; a bulk row over it
+    A render still running always holds it: all of its images must be downloaded within `PDF.maxAssetDownloadMs` (60 s)
+    of the reservation (`src/pdf/assets.ts`; past it 422 `image_fetch_failed`, reason `timeout`, before the browser),
+    and that plus the browser call's 75 s fits inside the 180 s. Over the limit: 429 with `Retry-After: 5`, no `RL_PDF_FREE` request used and nothing downloaded; a bulk row over it
     goes back to the queue without using a try. Identical requests that wait for one render, `HEAD` of a signed link,
     the free tools and the dashboard's Bulk preview take no place.
 
@@ -1439,6 +1441,38 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-04: Integration of the four rounds prepared on 2026-12-01, review fixes, round 2 (branch `integrate-dec4`,
+  prepared, not deployed).** The review of round 1 found one serious finding and three nits; each nit was reproduced
+  before it was fixed. Nothing was pushed, deployed or run against a remote database or bucket; no legal text changed.
+  - **MONEY-PDF-1-1 (serious).** A render's place among the renders at once (and its claim and failed-render places)
+    is presumed alive for `PDF_PENDING_STALE_MS` (180 s) after its reservation, but a render could still be running
+    after that: its images had no deadline together, and images too large for a shared slot are downloaded again one
+    at a time (up to 30 x 4 s), then the browser call can take 75 s. Its place then stopped counting, so a Free account
+    could have more than 3 browser calls in flight. All of a PDF's images must now be downloaded within
+    `PDF.maxAssetDownloadMs` (60 s, `src/config.ts`) of the reservation (`src/pdf/assets.ts`: each download stops at its
+    own 4 s or at that deadline, whichever comes first, and one that ends after it fails the request; `src/pdf/service.ts`
+    passes the reservation time). Past it the request answers 422 `image_fetch_failed` with reason `timeout` and the
+    message "The images in this document did not finish downloading within 60 s together. Use faster hosts, or fewer or
+    smaller images.", before the browser; its places are freed and its browser time is given back. With the 75 s of the
+    browser call that leaves 45 s of the 180 s for the rest. `/docs/pdf` says so (`[[pdf.maxAssetDownloadSeconds]]`), as
+    do the comment on `PDF_PENDING_STALE_MS` (`src/lib/quota.ts`, whose old figure of "about 30-50 s" for the images left
+    out the one-at-a-time pass), GO-LIVE.md section 14 and the "renders at once" entry above. Tests:
+    `tests/pdf-inflight.test.ts` (the sum pinned; the review's case, a render whose download ends 181 s after its
+    reservation, is refused before the browser and frees its place, and a fourth request is refused; time spent before
+    the downloads counts) and `tests/pdf-render.test.ts` (the one-at-a-time pass and a download still running both stop
+    at the deadline). With the deadline removed, or counted from the start of the downloads, they fail.
+  - **MONEY-PDF-1-2 and TEXT-1-1.** The round-1 entry below said an answer this code cannot read is `render_failed`
+    "as before"; before round 1 it was 500 `internal_error`. It now says "HTTP 500 as before, now `render_failed`
+    instead of `internal_error`".
+  - **TEXT-1-2.** GO-LIVE.md section 17's worst case named 12 Free timeouts at once, which the limit on renders at once
+    rules out for one account. It now says that at most 3 such renders run at the same time on Free and 10 on Starter
+    and Pro, and keeps the 2 s as what pdf-timecap's review measured before that limit.
+  - **Checked locally:** `npm run typecheck`; `npm test` (the site build, then Workers 113 files, 3169
+    passed, 1 skipped, and Node 47 files, 1050 passed; 7 min 38 s, no timing test failed); `npm run smoke` (115 checks, port
+    8799); `npm run check:golive` (exit 0, no `FAILED` line); `git diff 1d56d0b -- package.json package-lock.json
+    site/public/assets/css` is empty. Not done: staging and production (GO-LIVE.md section 18, with Ahmad's OK for
+    production).
+
 - **2026-12-04: Integration of the four rounds prepared on 2026-12-01, review fixes, round 1 (branch `integrate-dec4`,
   prepared, not deployed).** The review of stage 2 found one serious finding and seven nits; each nit was reproduced
   before it was fixed. Nothing was pushed, deployed or run against a remote database or bucket; no legal text changed.
@@ -1455,8 +1489,8 @@ it if it is wrong.
   - **MONEY-PDF-0-2 and SCOPE-0-2.** A browser call whose answer this code cannot read (one that is not a `Response`)
     threw after the call, so the browser-time hold was given back whole and no `browser_usage` row was written.
     `src/pdf/render.ts` now reads the answer inside `printOnce`'s own handling: such an answer is a renderer failure
-    (`render_failed`, HTTP 500, as before; new message "The PDF renderer returned an answer that could not be read. Try
-    again; if it keeps happening, contact support."), recorded with the call's measured time, which is kept under the
+    (HTTP 500 as before, now `render_failed` instead of `internal_error`, with the new message "The PDF renderer
+    returned an answer that could not be read. Try again; if it keeps happening, contact support."), recorded with the call's measured time, which is kept under the
     account's browser time like any other call; the failed-render places are given back and the in-flight place freed.
     So every call that reaches the browser now uses browser time, as `/docs/pdf` and `openapi.yaml` already said. Test:
     `tests/pdf-inflight.test.ts` (fails when the old throw is put back).
