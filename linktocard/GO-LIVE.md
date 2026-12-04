@@ -1783,8 +1783,9 @@ Steps (engineer, with your OK for step 3):
 
 ## 18. One release for sections 14 to 17
 
-**State: integrated on 2026-12-04 on branch `integrate-dec4` (from `1d56d0b`, production's code since option B), not
-deployed.** Sections 14 (renders at once), 15 (unpaid AI images), 16 (approved wording of 2026-12-01, evening) and 17
+**State: integrated on 2026-12-04 (from `1d56d0b`, production's code since option B); steps 1 to 5 done on commit
+`8ae7c25`: staging version `5955d2b9-6603-4bd9-8773-517d15111b0e`, all checks as expected (README.md changelog,
+2026-12-04 "rounds 3 and 4"). Waiting for Ahmad's OK (step 5); not in production.** Sections 14 (renders at once), 15 (unpaid AI images), 16 (approved wording of 2026-12-01, evening) and 17
 (browser time per day and the hourly alarm) were prepared on four branches and are merged into one commit. They ship in
 ONE staging deploy and ONE production deploy, both from that same commit; do not deploy any of them alone. Each
 section's own steps still say what to check; this section gives the order, which replaces the order of their steps.

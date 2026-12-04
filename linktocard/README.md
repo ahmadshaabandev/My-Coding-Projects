@@ -21,8 +21,9 @@ on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
-- **Prepared, not deployed: one release of four changes, integrated on 2026-12-04 on branch `integrate-dec4`** (from
-  production's code, `1d56d0b`; no migration). It holds: PDF renders at once, at most 3 per Free account (top-up holders
+- **On staging, not in production: one release of four changes, integrated on 2026-12-04** (from production's code,
+  `1d56d0b`; no migration; commit `8ae7c25` on `claude/link-to-card-mvp-a5yy3s`, staging Worker version
+  `5955d2b9-6603-4bd9-8773-517d15111b0e` since 2026-12-04 07:06 UTC; changelog, 2026-12-04 "rounds 3 and 4"). It holds: PDF renders at once, at most 3 per Free account (top-up holders
   included) and 10 on Starter and Pro (GO-LIVE.md section 14); unpaid AI images deleted after 7 days, with the charge
   guard and drafts 20 and 21 (section 15); the approved wording of 2026-12-01 (evening): the Bulk preview clause in the
   Terms Top-up line, the privacy "Records of PDF renders" row and the print-size wording (section 16); and the PDF
@@ -1441,6 +1442,44 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-04: Integration of the four rounds prepared on 2026-12-01, review fixes, rounds 3 and 4; staging.** Round
+  3 (`4556fe6`) fixed what round 2's review left open: one serious finding (a gap in the tests) and four nits. Round 4
+  (`8ae7c25`) fixed the six nits of an independent review of round 3 (two lenses, two skeptics per finding; nothing
+  serious). No legal text changed; no migration.
+  - **SCOPE-2-1 (serious, tests only).** No test pinned the order inside the reservation batch (`src/pdf/guard.ts`
+    `reserveFailedRender`: failed-render places, then the place among the renders at once, then the browser-time
+    hold). New test in `tests/pdf-inflight.test.ts`: with the renders at once full and the browser time held by a
+    render still running, the answer is the renders-at-once 429, and no time hold and no failed-render place is left
+    behind. Moving the renders-at-once statement out of the batch, after the time hold, makes it fail.
+  - **MONEY-PDF-2-1, TEXT-2-1, CT-3-1.** Round 2 had also given the free PDF tools and the dashboard's Bulk preview the
+    60 s deadline on all of a PDF's images (from the start of their downloads), which nobody asked for and whose
+    reason (a place presumed alive for 180 s) does not apply to them: they hold no place. `inlineRemoteAssets` again
+    has no such deadline when its caller passes none (`src/pdf/assets.ts`), as in production; only `reserveAndPrint`
+    passes the reservation time plus `PDF.maxAssetDownloadMs`. Test in `tests/pdf-render.test.ts` (it fails with the
+    round-2 default). `/docs/pdf` scopes its sentence to `POST /v1/pdf`, bulk documents (in builds that publish them)
+    and signed PDF links, pinned in `tests/node/pdf-inflight-site.test.ts` for builds with and without bulk documents.
+    GO-LIVE.md section 14 lists that sentence and both new API messages (the renders-at-once 429 and the 422 timeout;
+    TEXT-3-2).
+  - **MONEY-AI-2-1, TEXT-3-1.** The `deleteUnpaidAiImages` docstring (`src/ai/storage.ts`) now says which `pending`
+    ledger rows go (those already older than `AI.creditHoldMs` at the run that deletes the image) and what happens to
+    a younger one: for a signed cover the next view makes the cover again and answers 503 (a new cover's charge takes
+    over no pending row), and a view after that charges the stored cover and takes the row over; for a bulk item the
+    next delivery's charge takes it over. Comment only: such a row needs a charge claimed in the 5 minutes before the
+    03:17 UTC run on an image at least 7 days old.
+  - **TEXT-2-2, CT-3-3, TEXT-3-3, CT-3-4.** The round-2 entry below says what counts from the reservation and what from
+    the claim, and that round 2 also gave the free tools the deadline and round 3 removed it; the free-tool test's
+    comment says which download trips a default deadline.
+  - **Checked** on a clean checkout of `8ae7c25`: `npm run typecheck`; `npm test` (the site build, then Workers 113
+    files, 3171 passed and 1 skipped; Node 47 files, 1050 passed); `npm run smoke` (115 checks); `npm run
+    check:golive` (no `FAILED` line); no change to `package.json`, the lockfile or the CSS since `1d56d0b`.
+  - **Staging** (GO-LIVE.md section 18, steps 2 to 5): section 15's read-only counts before the deploy, staging and
+    production: 0 unpaid images and 0 paid only by their ledger row in both (neither database holds a full-size AI
+    image). `npm run deploy:staging` from `8ae7c25`: version `5955d2b9-6603-4bd9-8773-517d15111b0e`, trigger
+    `17 * * * *`; `check:deploy --checkout closed` OK; the live checks of sections 14 to 17 (18 sentences and counts,
+    "Last updated: 4 December 2026" once on `/terms` and on `/privacy`) all as expected; a free HTML-to-PDF render with
+    a remote image gave a 1-page PDF in 1.3 s. The 07:17 UTC cron run on that version ended `ok` and logged only
+    `pdf budget:` (no `cleanup:`), over the budget `false`, nothing sent. (`4556fe6` was on staging first, version
+    `7ed709be-9aa7-4bf0-bc7d-4c2d43d713f5`, with the same checks.)
 - **2026-12-04: Integration of the four rounds prepared on 2026-12-01, review fixes, round 2 (branch `integrate-dec4`,
   prepared, not deployed).** The review of round 1 found one serious finding and three nits; each nit was reproduced
   before it was fixed. Nothing was pushed, deployed or run against a remote database or bucket; no legal text changed.
