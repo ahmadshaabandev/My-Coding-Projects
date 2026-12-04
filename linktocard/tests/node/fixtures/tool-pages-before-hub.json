@@ -1,0 +1,561 @@
+{
+  "_comment": "The title, meta description, canonical URL, og:title, og:description and h1 of every page under /tools/ and of /tools, as the builds of commit bd248a0 (before the home page became a neutral hub, 2026-11-30) printed them, exactly as in the HTML. tests/node/home-tools.test.ts checks that each build still prints them. Keys: the build (default: no SITE_* variable; staging: deploy:staging; prod-now: deploy 2's features; prod-d3: deploy:production), then the output file.",
+  "default": {
+    "tools/og-checker.html": {
+      "title": "Open Graph checker - see how your link looks when shared - Link To Card",
+      "description": "Free Open Graph checker. Paste a page URL to see its og: and twitter: tags, test its og:image, get a plain fix for each problem and approximate previews for Facebook, LinkedIn, X, WhatsApp, Slack, Discord and iMessage.",
+      "canonical": "https://linktocard.com/tools/og-checker",
+      "ogTitle": "Open Graph checker - see how your link looks when shared - Link To Card",
+      "ogDescription": "Free Open Graph checker. Paste a page URL to see its og: and twitter: tags, test its og:image, get a plain fix for each problem and approximate previews for Facebook, LinkedIn, X, WhatsApp, Slack, Discord and iMessage.",
+      "h1": [
+        "Open Graph checker."
+      ]
+    }
+  },
+  "staging": {
+    "tools.html": {
+      "title": "Free tools - Link To Card",
+      "description": "Every free Link To Card tool in one place, starting with link preview checkers for every app at once or one app at a time. No account needed, and each tool says what it cannot check.",
+      "canonical": "https://linktocard.com/tools",
+      "ogTitle": "Free tools - Link To Card",
+      "ogDescription": "Every free Link To Card tool in one place, starting with link preview checkers for every app at once or one app at a time. No account needed, and each tool says what it cannot check.",
+      "h1": [
+        "Free tools."
+      ]
+    },
+    "tools/ai-qr-code-art.html": {
+      "title": "AI QR code art - a QR code on an AI background that still scans - Link To Card",
+      "description": "Put a QR code for your link on a picture drawn by an AI model. The code sits on a solid light plate over the picture, and every code is read back by a decoder before you see it. Free preview without an account.",
+      "canonical": "https://linktocard.com/tools/ai-qr-code-art",
+      "ogTitle": "AI QR code art - a QR code on an AI background that still scans - Link To Card",
+      "ogDescription": "Put a QR code for your link on a picture drawn by an AI model. The code sits on a solid light plate over the picture, and every code is read back by a decoder before you see it. Free preview without an account.",
+      "h1": [
+        "AI QR code art."
+      ]
+    },
+    "tools/bar-graph-maker.html": {
+      "title": "Bar graph maker - make a bar chart image, free - Link To Card",
+      "description": "Free bar graph maker with no sign-up. Type or paste your data, choose grouped, stacked or horizontal bars, and download the bar chart as a PNG image.",
+      "canonical": "https://linktocard.com/tools/bar-graph-maker",
+      "ogTitle": "Bar graph maker - make a bar chart image, free - Link To Card",
+      "ogDescription": "Free bar graph maker with no sign-up. Type or paste your data, choose grouped, stacked or horizontal bars, and download the bar chart as a PNG image.",
+      "h1": [
+        "Bar graph maker."
+      ]
+    },
+    "tools/bulk-blog-covers.html": {
+      "title": "Bulk blog covers - a cover image for every post, from your feed or a CSV - Link To Card",
+      "description": "Make a cover image or a newsletter header for every post at once. Save a brand preset, then give it your RSS or Atom feed, a CSV file or a list through the API. An AI model draws each background; your titles are set on it as real text.",
+      "canonical": "https://linktocard.com/tools/bulk-blog-covers",
+      "ogTitle": "Bulk blog covers - a cover image for every post, from your feed or a CSV - Link To Card",
+      "ogDescription": "Make a cover image or a newsletter header for every post at once. Save a brand preset, then give it your RSS or Atom feed, a CSV file or a list through the API. An AI model draws each background; your titles are set on it as real text.",
+      "h1": [
+        "Bulk blog covers."
+      ]
+    },
+    "tools/certificate-generator.html": {
+      "title": "Free certificate generator - certificates of completion as PDF - Link To Card",
+      "description": "Free certificate of completion generator with no sign-up. Enter the recipient, what they completed and who issues it, and download a landscape PDF certificate for your course, workshop or programme.",
+      "canonical": "https://linktocard.com/tools/certificate-generator",
+      "ogTitle": "Free certificate generator - certificates of completion as PDF - Link To Card",
+      "ogDescription": "Free certificate of completion generator with no sign-up. Enter the recipient, what they completed and who issues it, and download a landscape PDF certificate for your course, workshop or programme.",
+      "h1": [
+        "Certificate generator."
+      ]
+    },
+    "tools/chart-maker.html": {
+      "title": "Chart maker - make a bar, line or pie chart image, free - Link To Card",
+      "description": "Free chart and graph maker with no sign-up. Type or paste your data, pick a bar, line, area, pie or doughnut chart, and download it as a PNG image for emails, slides and reports.",
+      "canonical": "https://linktocard.com/tools/chart-maker",
+      "ogTitle": "Chart maker - make a bar, line or pie chart image, free - Link To Card",
+      "ogDescription": "Free chart and graph maker with no sign-up. Type or paste your data, pick a bar, line, area, pie or doughnut chart, and download it as a PNG image for emails, slides and reports.",
+      "h1": [
+        "Chart maker."
+      ]
+    },
+    "tools/discord-embed-preview.html": {
+      "title": "Discord embed preview - check how your link looks in Discord - Link To Card",
+      "description": "Free Discord embed checker. Paste a URL to see the layout Discord picks from your tags, whether the title and description fit Discord's limits, the theme-color accent and an approximate embed.",
+      "canonical": "https://linktocard.com/tools/discord-embed-preview",
+      "ogTitle": "Discord embed preview - check how your link looks in Discord - Link To Card",
+      "ogDescription": "Free Discord embed checker. Paste a URL to see the layout Discord picks from your tags, whether the title and description fit Discord's limits, the theme-color accent and an approximate embed.",
+      "h1": [
+        "Discord embed preview."
+      ]
+    },
+    "tools/html-to-pdf.html": {
+      "title": "Free HTML to PDF converter - paste HTML and CSS, get a PDF - Link To Card",
+      "description": "Free HTML to PDF converter with no sign-up. Paste your own HTML and CSS, choose the paper size, and download a PDF printed by headless Chrome with JavaScript turned off.",
+      "canonical": "https://linktocard.com/tools/html-to-pdf",
+      "ogTitle": "Free HTML to PDF converter - paste HTML and CSS, get a PDF - Link To Card",
+      "ogDescription": "Free HTML to PDF converter with no sign-up. Paste your own HTML and CSS, choose the paper size, and download a PDF printed by headless Chrome with JavaScript turned off.",
+      "h1": [
+        "HTML to PDF."
+      ]
+    },
+    "tools/image-to-pdf.html": {
+      "title": "Image to PDF free - JPG, PNG, WebP and GIF to PDF in your browser - Link To Card",
+      "description": "Turn JPG, PNG, WebP and GIF images into one PDF for free, one image per page. This page works in your browser, so your photos stay on your device. No sign-up, no watermark.",
+      "canonical": "https://linktocard.com/tools/image-to-pdf",
+      "ogTitle": "Image to PDF free - JPG, PNG, WebP and GIF to PDF in your browser - Link To Card",
+      "ogDescription": "Turn JPG, PNG, WebP and GIF images into one PDF for free, one image per page. This page works in your browser, so your photos stay on your device. No sign-up, no watermark.",
+      "h1": [
+        "Images to PDF."
+      ]
+    },
+    "tools/invoice-generator.html": {
+      "title": "Free invoice generator - make a PDF invoice in your browser - Link To Card",
+      "description": "Free invoice generator with no sign-up. Fill in your business, your client and the lines; the page adds up the amounts and the tax as you type and makes a clean PDF invoice.",
+      "canonical": "https://linktocard.com/tools/invoice-generator",
+      "ogTitle": "Free invoice generator - make a PDF invoice in your browser - Link To Card",
+      "ogDescription": "Free invoice generator with no sign-up. Fill in your business, your client and the lines; the page adds up the amounts and the tax as you type and makes a clean PDF invoice.",
+      "h1": [
+        "Invoice generator."
+      ]
+    },
+    "tools/line-graph-maker.html": {
+      "title": "Line graph maker - make a line chart image, free - Link To Card",
+      "description": "Free line graph maker with no sign-up. Enter values over time or paste them from a spreadsheet, compare several series, and download the line chart as a PNG image.",
+      "canonical": "https://linktocard.com/tools/line-graph-maker",
+      "ogTitle": "Line graph maker - make a line chart image, free - Link To Card",
+      "ogDescription": "Free line graph maker with no sign-up. Enter values over time or paste them from a spreadsheet, compare several series, and download the line chart as a PNG image.",
+      "h1": [
+        "Line graph maker."
+      ]
+    },
+    "tools/linkedin-post-preview.html": {
+      "title": "LinkedIn post preview - see how your link may look on LinkedIn - Link To Card",
+      "description": "Free LinkedIn link preview checker. Paste a URL to see an approximate LinkedIn preview drawn from its Open Graph tags, test its og:image and get a plain fix for each problem.",
+      "canonical": "https://linktocard.com/tools/linkedin-post-preview",
+      "ogTitle": "LinkedIn post preview - see how your link may look on LinkedIn - Link To Card",
+      "ogDescription": "Free LinkedIn link preview checker. Paste a URL to see an approximate LinkedIn preview drawn from its Open Graph tags, test its og:image and get a plain fix for each problem.",
+      "h1": [
+        "LinkedIn post preview."
+      ]
+    },
+    "tools/merge-pdf.html": {
+      "title": "Merge PDF files free, in your browser, without uploading them - Link To Card",
+      "description": "Combine PDF files into one for free. This page merges them in your browser, so your files stay on your device. Drag them into order and download. No sign-up, no watermark.",
+      "canonical": "https://linktocard.com/tools/merge-pdf",
+      "ogTitle": "Merge PDF files free, in your browser, without uploading them - Link To Card",
+      "ogDescription": "Combine PDF files into one for free. This page merges them in your browser, so your files stay on your device. Drag them into order and download. No sign-up, no watermark.",
+      "h1": [
+        "Merge PDF files."
+      ]
+    },
+    "tools/og-checker.html": {
+      "title": "Open Graph checker - see how your link looks when shared - Link To Card",
+      "description": "Free Open Graph checker. Paste a page URL to see its og: and twitter: tags, test its og:image, get a plain fix for each problem and approximate previews for Facebook, LinkedIn, X, WhatsApp, Slack, Discord and iMessage.",
+      "canonical": "https://linktocard.com/tools/og-checker",
+      "ogTitle": "Open Graph checker - see how your link looks when shared - Link To Card",
+      "ogDescription": "Free Open Graph checker. Paste a page URL to see its og: and twitter: tags, test its og:image, get a plain fix for each problem and approximate previews for Facebook, LinkedIn, X, WhatsApp, Slack, Discord and iMessage.",
+      "h1": [
+        "Open Graph checker."
+      ]
+    },
+    "tools/og-image-generator.html": {
+      "title": "OG image generator - an AI background with your title on top - Link To Card",
+      "description": "Make an Open Graph image for a page. An AI model draws a background in the style and colours you choose, and your title, description and site name are set on it as real text. Free preview without an account.",
+      "canonical": "https://linktocard.com/tools/og-image-generator",
+      "ogTitle": "OG image generator - an AI background with your title on top - Link To Card",
+      "ogDescription": "Make an Open Graph image for a page. An AI model draws a background in the style and colours you choose, and your title, description and site name are set on it as real text. Free preview without an account.",
+      "h1": [
+        "OG image generator."
+      ]
+    },
+    "tools/pie-chart-maker.html": {
+      "title": "Pie chart maker - make a pie or doughnut chart image, free - Link To Card",
+      "description": "Free pie chart maker with no sign-up. Enter each slice and its value or paste them from a spreadsheet, choose pie or doughnut, and download the chart as a PNG image.",
+      "canonical": "https://linktocard.com/tools/pie-chart-maker",
+      "ogTitle": "Pie chart maker - make a pie or doughnut chart image, free - Link To Card",
+      "ogDescription": "Free pie chart maker with no sign-up. Enter each slice and its value or paste them from a spreadsheet, choose pie or doughnut, and download the chart as a PNG image.",
+      "h1": [
+        "Pie chart maker."
+      ]
+    },
+    "tools/slack-link-preview.html": {
+      "title": "Slack link preview - check how a link may unfurl in Slack - Link To Card",
+      "description": "Free Slack link preview checker. Paste a URL to see an approximate Slack unfurl with site name, title, description and image, the tags it is drawn from and a plain fix for each problem.",
+      "canonical": "https://linktocard.com/tools/slack-link-preview",
+      "ogTitle": "Slack link preview - check how a link may unfurl in Slack - Link To Card",
+      "ogDescription": "Free Slack link preview checker. Paste a URL to see an approximate Slack unfurl with site name, title, description and image, the tags it is drawn from and a plain fix for each problem.",
+      "h1": [
+        "Slack link preview."
+      ]
+    },
+    "tools/whatsapp-link-preview.html": {
+      "title": "WhatsApp link preview - check your link's title and image - Link To Card",
+      "description": "Free WhatsApp link preview checker. Paste a URL to see an approximate WhatsApp preview, test the og:image it uses, read the page's Open Graph tags and get a plain fix for each problem.",
+      "canonical": "https://linktocard.com/tools/whatsapp-link-preview",
+      "ogTitle": "WhatsApp link preview - check your link's title and image - Link To Card",
+      "ogDescription": "Free WhatsApp link preview checker. Paste a URL to see an approximate WhatsApp preview, test the og:image it uses, read the page's Open Graph tags and get a plain fix for each problem.",
+      "h1": [
+        "WhatsApp link preview."
+      ]
+    },
+    "tools/x-card-validator.html": {
+      "title": "X card validator - check your Twitter card tags - Link To Card",
+      "description": "Free, independent X card validator. Paste a URL to see its twitter:card and og: tags, an approximate X card, whether the card images use https and a plain fix for each problem.",
+      "canonical": "https://linktocard.com/tools/x-card-validator",
+      "ogTitle": "X card validator - check your Twitter card tags - Link To Card",
+      "ogDescription": "Free, independent X card validator. Paste a URL to see its twitter:card and og: tags, an approximate X card, whether the card images use https and a plain fix for each problem.",
+      "h1": [
+        "X card validator."
+      ]
+    }
+  },
+  "prod-now": {
+    "tools.html": {
+      "title": "Free tools - Link To Card",
+      "description": "Every free Link To Card tool in one place, starting with link preview checkers for every app at once or one app at a time. No account needed, and each tool says what it cannot check.",
+      "canonical": "https://linktocard.com/tools",
+      "ogTitle": "Free tools - Link To Card",
+      "ogDescription": "Every free Link To Card tool in one place, starting with link preview checkers for every app at once or one app at a time. No account needed, and each tool says what it cannot check.",
+      "h1": [
+        "Free tools."
+      ]
+    },
+    "tools/bar-graph-maker.html": {
+      "title": "Bar graph maker - make a bar chart image, free - Link To Card",
+      "description": "Free bar graph maker with no sign-up. Type or paste your data, choose grouped, stacked or horizontal bars, and download the bar chart as a PNG image.",
+      "canonical": "https://linktocard.com/tools/bar-graph-maker",
+      "ogTitle": "Bar graph maker - make a bar chart image, free - Link To Card",
+      "ogDescription": "Free bar graph maker with no sign-up. Type or paste your data, choose grouped, stacked or horizontal bars, and download the bar chart as a PNG image.",
+      "h1": [
+        "Bar graph maker."
+      ]
+    },
+    "tools/certificate-generator.html": {
+      "title": "Free certificate generator - certificates of completion as PDF - Link To Card",
+      "description": "Free certificate of completion generator with no sign-up. Enter the recipient, what they completed and who issues it, and download a landscape PDF certificate for your course, workshop or programme.",
+      "canonical": "https://linktocard.com/tools/certificate-generator",
+      "ogTitle": "Free certificate generator - certificates of completion as PDF - Link To Card",
+      "ogDescription": "Free certificate of completion generator with no sign-up. Enter the recipient, what they completed and who issues it, and download a landscape PDF certificate for your course, workshop or programme.",
+      "h1": [
+        "Certificate generator."
+      ]
+    },
+    "tools/chart-maker.html": {
+      "title": "Chart maker - make a bar, line or pie chart image, free - Link To Card",
+      "description": "Free chart and graph maker with no sign-up. Type or paste your data, pick a bar, line, area, pie or doughnut chart, and download it as a PNG image for emails, slides and reports.",
+      "canonical": "https://linktocard.com/tools/chart-maker",
+      "ogTitle": "Chart maker - make a bar, line or pie chart image, free - Link To Card",
+      "ogDescription": "Free chart and graph maker with no sign-up. Type or paste your data, pick a bar, line, area, pie or doughnut chart, and download it as a PNG image for emails, slides and reports.",
+      "h1": [
+        "Chart maker."
+      ]
+    },
+    "tools/discord-embed-preview.html": {
+      "title": "Discord embed preview - check how your link looks in Discord - Link To Card",
+      "description": "Free Discord embed checker. Paste a URL to see the layout Discord picks from your tags, whether the title and description fit Discord's limits, the theme-color accent and an approximate embed.",
+      "canonical": "https://linktocard.com/tools/discord-embed-preview",
+      "ogTitle": "Discord embed preview - check how your link looks in Discord - Link To Card",
+      "ogDescription": "Free Discord embed checker. Paste a URL to see the layout Discord picks from your tags, whether the title and description fit Discord's limits, the theme-color accent and an approximate embed.",
+      "h1": [
+        "Discord embed preview."
+      ]
+    },
+    "tools/html-to-pdf.html": {
+      "title": "Free HTML to PDF converter - paste HTML and CSS, get a PDF - Link To Card",
+      "description": "Free HTML to PDF converter with no sign-up. Paste your own HTML and CSS, choose the paper size, and download a PDF printed by headless Chrome with JavaScript turned off.",
+      "canonical": "https://linktocard.com/tools/html-to-pdf",
+      "ogTitle": "Free HTML to PDF converter - paste HTML and CSS, get a PDF - Link To Card",
+      "ogDescription": "Free HTML to PDF converter with no sign-up. Paste your own HTML and CSS, choose the paper size, and download a PDF printed by headless Chrome with JavaScript turned off.",
+      "h1": [
+        "HTML to PDF."
+      ]
+    },
+    "tools/image-to-pdf.html": {
+      "title": "Image to PDF free - JPG, PNG, WebP and GIF to PDF in your browser - Link To Card",
+      "description": "Turn JPG, PNG, WebP and GIF images into one PDF for free, one image per page. This page works in your browser, so your photos stay on your device. No sign-up, no watermark.",
+      "canonical": "https://linktocard.com/tools/image-to-pdf",
+      "ogTitle": "Image to PDF free - JPG, PNG, WebP and GIF to PDF in your browser - Link To Card",
+      "ogDescription": "Turn JPG, PNG, WebP and GIF images into one PDF for free, one image per page. This page works in your browser, so your photos stay on your device. No sign-up, no watermark.",
+      "h1": [
+        "Images to PDF."
+      ]
+    },
+    "tools/invoice-generator.html": {
+      "title": "Free invoice generator - make a PDF invoice in your browser - Link To Card",
+      "description": "Free invoice generator with no sign-up. Fill in your business, your client and the lines; the page adds up the amounts and the tax as you type and makes a clean PDF invoice.",
+      "canonical": "https://linktocard.com/tools/invoice-generator",
+      "ogTitle": "Free invoice generator - make a PDF invoice in your browser - Link To Card",
+      "ogDescription": "Free invoice generator with no sign-up. Fill in your business, your client and the lines; the page adds up the amounts and the tax as you type and makes a clean PDF invoice.",
+      "h1": [
+        "Invoice generator."
+      ]
+    },
+    "tools/line-graph-maker.html": {
+      "title": "Line graph maker - make a line chart image, free - Link To Card",
+      "description": "Free line graph maker with no sign-up. Enter values over time or paste them from a spreadsheet, compare several series, and download the line chart as a PNG image.",
+      "canonical": "https://linktocard.com/tools/line-graph-maker",
+      "ogTitle": "Line graph maker - make a line chart image, free - Link To Card",
+      "ogDescription": "Free line graph maker with no sign-up. Enter values over time or paste them from a spreadsheet, compare several series, and download the line chart as a PNG image.",
+      "h1": [
+        "Line graph maker."
+      ]
+    },
+    "tools/linkedin-post-preview.html": {
+      "title": "LinkedIn post preview - see how your link may look on LinkedIn - Link To Card",
+      "description": "Free LinkedIn link preview checker. Paste a URL to see an approximate LinkedIn preview drawn from its Open Graph tags, test its og:image and get a plain fix for each problem.",
+      "canonical": "https://linktocard.com/tools/linkedin-post-preview",
+      "ogTitle": "LinkedIn post preview - see how your link may look on LinkedIn - Link To Card",
+      "ogDescription": "Free LinkedIn link preview checker. Paste a URL to see an approximate LinkedIn preview drawn from its Open Graph tags, test its og:image and get a plain fix for each problem.",
+      "h1": [
+        "LinkedIn post preview."
+      ]
+    },
+    "tools/merge-pdf.html": {
+      "title": "Merge PDF files free, in your browser, without uploading them - Link To Card",
+      "description": "Combine PDF files into one for free. This page merges them in your browser, so your files stay on your device. Drag them into order and download. No sign-up, no watermark.",
+      "canonical": "https://linktocard.com/tools/merge-pdf",
+      "ogTitle": "Merge PDF files free, in your browser, without uploading them - Link To Card",
+      "ogDescription": "Combine PDF files into one for free. This page merges them in your browser, so your files stay on your device. Drag them into order and download. No sign-up, no watermark.",
+      "h1": [
+        "Merge PDF files."
+      ]
+    },
+    "tools/og-checker.html": {
+      "title": "Open Graph checker - see how your link looks when shared - Link To Card",
+      "description": "Free Open Graph checker. Paste a page URL to see its og: and twitter: tags, test its og:image, get a plain fix for each problem and approximate previews for Facebook, LinkedIn, X, WhatsApp, Slack, Discord and iMessage.",
+      "canonical": "https://linktocard.com/tools/og-checker",
+      "ogTitle": "Open Graph checker - see how your link looks when shared - Link To Card",
+      "ogDescription": "Free Open Graph checker. Paste a page URL to see its og: and twitter: tags, test its og:image, get a plain fix for each problem and approximate previews for Facebook, LinkedIn, X, WhatsApp, Slack, Discord and iMessage.",
+      "h1": [
+        "Open Graph checker."
+      ]
+    },
+    "tools/pie-chart-maker.html": {
+      "title": "Pie chart maker - make a pie or doughnut chart image, free - Link To Card",
+      "description": "Free pie chart maker with no sign-up. Enter each slice and its value or paste them from a spreadsheet, choose pie or doughnut, and download the chart as a PNG image.",
+      "canonical": "https://linktocard.com/tools/pie-chart-maker",
+      "ogTitle": "Pie chart maker - make a pie or doughnut chart image, free - Link To Card",
+      "ogDescription": "Free pie chart maker with no sign-up. Enter each slice and its value or paste them from a spreadsheet, choose pie or doughnut, and download the chart as a PNG image.",
+      "h1": [
+        "Pie chart maker."
+      ]
+    },
+    "tools/slack-link-preview.html": {
+      "title": "Slack link preview - check how a link may unfurl in Slack - Link To Card",
+      "description": "Free Slack link preview checker. Paste a URL to see an approximate Slack unfurl with site name, title, description and image, the tags it is drawn from and a plain fix for each problem.",
+      "canonical": "https://linktocard.com/tools/slack-link-preview",
+      "ogTitle": "Slack link preview - check how a link may unfurl in Slack - Link To Card",
+      "ogDescription": "Free Slack link preview checker. Paste a URL to see an approximate Slack unfurl with site name, title, description and image, the tags it is drawn from and a plain fix for each problem.",
+      "h1": [
+        "Slack link preview."
+      ]
+    },
+    "tools/whatsapp-link-preview.html": {
+      "title": "WhatsApp link preview - check your link's title and image - Link To Card",
+      "description": "Free WhatsApp link preview checker. Paste a URL to see an approximate WhatsApp preview, test the og:image it uses, read the page's Open Graph tags and get a plain fix for each problem.",
+      "canonical": "https://linktocard.com/tools/whatsapp-link-preview",
+      "ogTitle": "WhatsApp link preview - check your link's title and image - Link To Card",
+      "ogDescription": "Free WhatsApp link preview checker. Paste a URL to see an approximate WhatsApp preview, test the og:image it uses, read the page's Open Graph tags and get a plain fix for each problem.",
+      "h1": [
+        "WhatsApp link preview."
+      ]
+    },
+    "tools/x-card-validator.html": {
+      "title": "X card validator - check your Twitter card tags - Link To Card",
+      "description": "Free, independent X card validator. Paste a URL to see its twitter:card and og: tags, an approximate X card, whether the card images use https and a plain fix for each problem.",
+      "canonical": "https://linktocard.com/tools/x-card-validator",
+      "ogTitle": "X card validator - check your Twitter card tags - Link To Card",
+      "ogDescription": "Free, independent X card validator. Paste a URL to see its twitter:card and og: tags, an approximate X card, whether the card images use https and a plain fix for each problem.",
+      "h1": [
+        "X card validator."
+      ]
+    }
+  },
+  "prod-d3": {
+    "tools.html": {
+      "title": "Free tools - Link To Card",
+      "description": "Every free Link To Card tool in one place, starting with link preview checkers for every app at once or one app at a time. No account needed, and each tool says what it cannot check.",
+      "canonical": "https://linktocard.com/tools",
+      "ogTitle": "Free tools - Link To Card",
+      "ogDescription": "Every free Link To Card tool in one place, starting with link preview checkers for every app at once or one app at a time. No account needed, and each tool says what it cannot check.",
+      "h1": [
+        "Free tools."
+      ]
+    },
+    "tools/ai-qr-code-art.html": {
+      "title": "AI QR code art - a QR code on an AI background that still scans - Link To Card",
+      "description": "Put a QR code for your link on a picture drawn by an AI model. The code sits on a solid light plate over the picture, and every code is read back by a decoder before you see it. Each code needs an account and costs 1 credit.",
+      "canonical": "https://linktocard.com/tools/ai-qr-code-art",
+      "ogTitle": "AI QR code art - a QR code on an AI background that still scans - Link To Card",
+      "ogDescription": "Put a QR code for your link on a picture drawn by an AI model. The code sits on a solid light plate over the picture, and every code is read back by a decoder before you see it. Each code needs an account and costs 1 credit.",
+      "h1": [
+        "AI QR code art."
+      ]
+    },
+    "tools/bar-graph-maker.html": {
+      "title": "Bar graph maker - make a bar chart image, free - Link To Card",
+      "description": "Free bar graph maker with no sign-up. Type or paste your data, choose grouped, stacked or horizontal bars, and download the bar chart as a PNG image.",
+      "canonical": "https://linktocard.com/tools/bar-graph-maker",
+      "ogTitle": "Bar graph maker - make a bar chart image, free - Link To Card",
+      "ogDescription": "Free bar graph maker with no sign-up. Type or paste your data, choose grouped, stacked or horizontal bars, and download the bar chart as a PNG image.",
+      "h1": [
+        "Bar graph maker."
+      ]
+    },
+    "tools/bulk-blog-covers.html": {
+      "title": "Bulk blog covers - a cover image for every post, from your feed or a CSV - Link To Card",
+      "description": "Make a cover image or a newsletter header for every post at once. Save a brand preset, then give it your RSS or Atom feed, a CSV file or a list through the API. An AI model draws each background; your titles are set on it as real text.",
+      "canonical": "https://linktocard.com/tools/bulk-blog-covers",
+      "ogTitle": "Bulk blog covers - a cover image for every post, from your feed or a CSV - Link To Card",
+      "ogDescription": "Make a cover image or a newsletter header for every post at once. Save a brand preset, then give it your RSS or Atom feed, a CSV file or a list through the API. An AI model draws each background; your titles are set on it as real text.",
+      "h1": [
+        "Bulk blog covers."
+      ]
+    },
+    "tools/certificate-generator.html": {
+      "title": "Free certificate generator - certificates of completion as PDF - Link To Card",
+      "description": "Free certificate of completion generator with no sign-up. Enter the recipient, what they completed and who issues it, and download a landscape PDF certificate for your course, workshop or programme.",
+      "canonical": "https://linktocard.com/tools/certificate-generator",
+      "ogTitle": "Free certificate generator - certificates of completion as PDF - Link To Card",
+      "ogDescription": "Free certificate of completion generator with no sign-up. Enter the recipient, what they completed and who issues it, and download a landscape PDF certificate for your course, workshop or programme.",
+      "h1": [
+        "Certificate generator."
+      ]
+    },
+    "tools/chart-maker.html": {
+      "title": "Chart maker - make a bar, line or pie chart image, free - Link To Card",
+      "description": "Free chart and graph maker with no sign-up. Type or paste your data, pick a bar, line, area, pie or doughnut chart, and download it as a PNG image for emails, slides and reports.",
+      "canonical": "https://linktocard.com/tools/chart-maker",
+      "ogTitle": "Chart maker - make a bar, line or pie chart image, free - Link To Card",
+      "ogDescription": "Free chart and graph maker with no sign-up. Type or paste your data, pick a bar, line, area, pie or doughnut chart, and download it as a PNG image for emails, slides and reports.",
+      "h1": [
+        "Chart maker."
+      ]
+    },
+    "tools/discord-embed-preview.html": {
+      "title": "Discord embed preview - check how your link looks in Discord - Link To Card",
+      "description": "Free Discord embed checker. Paste a URL to see the layout Discord picks from your tags, whether the title and description fit Discord's limits, the theme-color accent and an approximate embed.",
+      "canonical": "https://linktocard.com/tools/discord-embed-preview",
+      "ogTitle": "Discord embed preview - check how your link looks in Discord - Link To Card",
+      "ogDescription": "Free Discord embed checker. Paste a URL to see the layout Discord picks from your tags, whether the title and description fit Discord's limits, the theme-color accent and an approximate embed.",
+      "h1": [
+        "Discord embed preview."
+      ]
+    },
+    "tools/html-to-pdf.html": {
+      "title": "Free HTML to PDF converter - paste HTML and CSS, get a PDF - Link To Card",
+      "description": "Free HTML to PDF converter with no sign-up. Paste your own HTML and CSS, choose the paper size, and download a PDF printed by headless Chrome with JavaScript turned off.",
+      "canonical": "https://linktocard.com/tools/html-to-pdf",
+      "ogTitle": "Free HTML to PDF converter - paste HTML and CSS, get a PDF - Link To Card",
+      "ogDescription": "Free HTML to PDF converter with no sign-up. Paste your own HTML and CSS, choose the paper size, and download a PDF printed by headless Chrome with JavaScript turned off.",
+      "h1": [
+        "HTML to PDF."
+      ]
+    },
+    "tools/image-to-pdf.html": {
+      "title": "Image to PDF free - JPG, PNG, WebP and GIF to PDF in your browser - Link To Card",
+      "description": "Turn JPG, PNG, WebP and GIF images into one PDF for free, one image per page. This page works in your browser, so your photos stay on your device. No sign-up, no watermark.",
+      "canonical": "https://linktocard.com/tools/image-to-pdf",
+      "ogTitle": "Image to PDF free - JPG, PNG, WebP and GIF to PDF in your browser - Link To Card",
+      "ogDescription": "Turn JPG, PNG, WebP and GIF images into one PDF for free, one image per page. This page works in your browser, so your photos stay on your device. No sign-up, no watermark.",
+      "h1": [
+        "Images to PDF."
+      ]
+    },
+    "tools/invoice-generator.html": {
+      "title": "Free invoice generator - make a PDF invoice in your browser - Link To Card",
+      "description": "Free invoice generator with no sign-up. Fill in your business, your client and the lines; the page adds up the amounts and the tax as you type and makes a clean PDF invoice.",
+      "canonical": "https://linktocard.com/tools/invoice-generator",
+      "ogTitle": "Free invoice generator - make a PDF invoice in your browser - Link To Card",
+      "ogDescription": "Free invoice generator with no sign-up. Fill in your business, your client and the lines; the page adds up the amounts and the tax as you type and makes a clean PDF invoice.",
+      "h1": [
+        "Invoice generator."
+      ]
+    },
+    "tools/line-graph-maker.html": {
+      "title": "Line graph maker - make a line chart image, free - Link To Card",
+      "description": "Free line graph maker with no sign-up. Enter values over time or paste them from a spreadsheet, compare several series, and download the line chart as a PNG image.",
+      "canonical": "https://linktocard.com/tools/line-graph-maker",
+      "ogTitle": "Line graph maker - make a line chart image, free - Link To Card",
+      "ogDescription": "Free line graph maker with no sign-up. Enter values over time or paste them from a spreadsheet, compare several series, and download the line chart as a PNG image.",
+      "h1": [
+        "Line graph maker."
+      ]
+    },
+    "tools/linkedin-post-preview.html": {
+      "title": "LinkedIn post preview - see how your link may look on LinkedIn - Link To Card",
+      "description": "Free LinkedIn link preview checker. Paste a URL to see an approximate LinkedIn preview drawn from its Open Graph tags, test its og:image and get a plain fix for each problem.",
+      "canonical": "https://linktocard.com/tools/linkedin-post-preview",
+      "ogTitle": "LinkedIn post preview - see how your link may look on LinkedIn - Link To Card",
+      "ogDescription": "Free LinkedIn link preview checker. Paste a URL to see an approximate LinkedIn preview drawn from its Open Graph tags, test its og:image and get a plain fix for each problem.",
+      "h1": [
+        "LinkedIn post preview."
+      ]
+    },
+    "tools/merge-pdf.html": {
+      "title": "Merge PDF files free, in your browser, without uploading them - Link To Card",
+      "description": "Combine PDF files into one for free. This page merges them in your browser, so your files stay on your device. Drag them into order and download. No sign-up, no watermark.",
+      "canonical": "https://linktocard.com/tools/merge-pdf",
+      "ogTitle": "Merge PDF files free, in your browser, without uploading them - Link To Card",
+      "ogDescription": "Combine PDF files into one for free. This page merges them in your browser, so your files stay on your device. Drag them into order and download. No sign-up, no watermark.",
+      "h1": [
+        "Merge PDF files."
+      ]
+    },
+    "tools/og-checker.html": {
+      "title": "Open Graph checker - see how your link looks when shared - Link To Card",
+      "description": "Free Open Graph checker. Paste a page URL to see its og: and twitter: tags, test its og:image, get a plain fix for each problem and approximate previews for Facebook, LinkedIn, X, WhatsApp, Slack, Discord and iMessage.",
+      "canonical": "https://linktocard.com/tools/og-checker",
+      "ogTitle": "Open Graph checker - see how your link looks when shared - Link To Card",
+      "ogDescription": "Free Open Graph checker. Paste a page URL to see its og: and twitter: tags, test its og:image, get a plain fix for each problem and approximate previews for Facebook, LinkedIn, X, WhatsApp, Slack, Discord and iMessage.",
+      "h1": [
+        "Open Graph checker."
+      ]
+    },
+    "tools/og-image-generator.html": {
+      "title": "OG image generator - an AI background with your title on top - Link To Card",
+      "description": "Make an Open Graph image for a page. An AI model draws a background in the style and colours you choose, and your title, description and site name are set on it as real text. Each image needs an account and costs 1 credit.",
+      "canonical": "https://linktocard.com/tools/og-image-generator",
+      "ogTitle": "OG image generator - an AI background with your title on top - Link To Card",
+      "ogDescription": "Make an Open Graph image for a page. An AI model draws a background in the style and colours you choose, and your title, description and site name are set on it as real text. Each image needs an account and costs 1 credit.",
+      "h1": [
+        "OG image generator."
+      ]
+    },
+    "tools/pie-chart-maker.html": {
+      "title": "Pie chart maker - make a pie or doughnut chart image, free - Link To Card",
+      "description": "Free pie chart maker with no sign-up. Enter each slice and its value or paste them from a spreadsheet, choose pie or doughnut, and download the chart as a PNG image.",
+      "canonical": "https://linktocard.com/tools/pie-chart-maker",
+      "ogTitle": "Pie chart maker - make a pie or doughnut chart image, free - Link To Card",
+      "ogDescription": "Free pie chart maker with no sign-up. Enter each slice and its value or paste them from a spreadsheet, choose pie or doughnut, and download the chart as a PNG image.",
+      "h1": [
+        "Pie chart maker."
+      ]
+    },
+    "tools/slack-link-preview.html": {
+      "title": "Slack link preview - check how a link may unfurl in Slack - Link To Card",
+      "description": "Free Slack link preview checker. Paste a URL to see an approximate Slack unfurl with site name, title, description and image, the tags it is drawn from and a plain fix for each problem.",
+      "canonical": "https://linktocard.com/tools/slack-link-preview",
+      "ogTitle": "Slack link preview - check how a link may unfurl in Slack - Link To Card",
+      "ogDescription": "Free Slack link preview checker. Paste a URL to see an approximate Slack unfurl with site name, title, description and image, the tags it is drawn from and a plain fix for each problem.",
+      "h1": [
+        "Slack link preview."
+      ]
+    },
+    "tools/whatsapp-link-preview.html": {
+      "title": "WhatsApp link preview - check your link's title and image - Link To Card",
+      "description": "Free WhatsApp link preview checker. Paste a URL to see an approximate WhatsApp preview, test the og:image it uses, read the page's Open Graph tags and get a plain fix for each problem.",
+      "canonical": "https://linktocard.com/tools/whatsapp-link-preview",
+      "ogTitle": "WhatsApp link preview - check your link's title and image - Link To Card",
+      "ogDescription": "Free WhatsApp link preview checker. Paste a URL to see an approximate WhatsApp preview, test the og:image it uses, read the page's Open Graph tags and get a plain fix for each problem.",
+      "h1": [
+        "WhatsApp link preview."
+      ]
+    },
+    "tools/x-card-validator.html": {
+      "title": "X card validator - check your Twitter card tags - Link To Card",
+      "description": "Free, independent X card validator. Paste a URL to see its twitter:card and og: tags, an approximate X card, whether the card images use https and a plain fix for each problem.",
+      "canonical": "https://linktocard.com/tools/x-card-validator",
+      "ogTitle": "X card validator - check your Twitter card tags - Link To Card",
+      "ogDescription": "Free, independent X card validator. Paste a URL to see its twitter:card and og: tags, an approximate X card, whether the card images use https and a plain fix for each problem.",
+      "h1": [
+        "X card validator."
+      ]
+    }
+  }
+}

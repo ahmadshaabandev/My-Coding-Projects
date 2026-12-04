@@ -1,0 +1,82 @@
+/**
+ * GET /i/{userId}/{cacheKey}.{ext} - a stored image, as returned in `url` by
+ * POST /v1/images. The 256-bit cache key in the path is the capability; there
+ * is nothing to sign. Never renders, never counts.
+ *
+ * GET /i/{userId}/{cacheKey}.pdf - a stored PDF (POST /v1/pdf `url`), shown inline under the
+ * file name it was rendered with (R2 metadata). Like every PDF endpoint it answers 503 while
+ * PDFs are switched off.
+ *
+ * GET /i/ai/{id}.{png|jpg|svg} - an AI image (a cover, a QR code and its SVG, a free preview),
+ * read from R2 through its ai_assets row (src/ai/storage.ts). The 256-bit id is the capability.
+ * It is served whatever AI_ENABLED says: a cover that pages use in their meta tags must not go
+ * offline with the switch (there are none in production while the switch has always been off).
+ */
+import { Hono } from 'hono';
+import { getUserById } from '../db/client';
+import { ApiError } from '../lib/errors';
+import { etagFor, matchesEtag, notModified } from '../lib/http';
+import { parseImageFile, readStoredImage, storedImageHeaders } from '../lib/images';
+import { findServedAsset } from '../ai/storage';
+import { assertPdfEnabled } from '../pdf/render';
+import { parsePdfFile, readStoredPdf, storedPdfHeaders } from '../pdf/service';
+import type { AppEnv } from '../types';
+
+const USER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+export const imagesRouter = new Hono<AppEnv>();
+
+imagesRouter.get('/ai/:file', async (c) => {
+  const request = c.req.raw;
+  const head = request.method === 'HEAD';
+  const conditional = /^[0-9a-f]{64}\./.test(c.req.param('file')) && matchesEtag(request, etagFor(c.req.param('file').slice(0, 64)));
+  const served = await findServedAsset(c.env, c.req.param('file'), Date.now(), !head && !conditional);
+  if (!served) throw new ApiError('not_found', 'Image not found. It was deleted, or it has expired.');
+  if (conditional) return notModified(served.headers);
+  return new Response(head ? null : served.body, { headers: served.headers });
+});
+
+imagesRouter.get('/:userId/:file', async (c, next) => {
+  if (!c.req.param('file').endsWith('.pdf')) return next();
+  assertPdfEnabled(c.env);
+  const request = c.req.raw;
+  const userId = c.req.param('userId');
+  const cacheKey = parsePdfFile(c.req.param('file'));
+  const now = Date.now();
+  const head = request.method === 'HEAD';
+  const conditional = cacheKey !== null && matchesEtag(request, etagFor(cacheKey));
+
+  const owner = cacheKey && USER_ID_RE.test(userId) ? await getUserById(c.env.DB, userId) : null;
+  if (owner && owner.suspended_at !== null) {
+    throw new ApiError('account_suspended', `This account is suspended. Contact ${c.env.SUPPORT_EMAIL}.`);
+  }
+  const stored = owner && cacheKey ? await readStoredPdf(c.env.BUCKET, owner.id, cacheKey, now, !head && !conditional) : null;
+  if (!stored) throw new ApiError('not_found', 'PDF not found. It may have expired: render it again to get a fresh URL.');
+
+  const headers = storedPdfHeaders(stored.pdf, 'hit', now);
+  if (conditional) return notModified(headers);
+  if (head) headers.set('content-length', String(stored.pdf.bytes));
+  return new Response(stored.body, { headers });
+});
+
+imagesRouter.get('/:userId/:file', async (c) => {
+  const request = c.req.raw;
+  const userId = c.req.param('userId');
+  const file = parseImageFile(c.req.param('file'));
+  const now = Date.now();
+  const head = request.method === 'HEAD';
+  const conditional = file !== null && matchesEtag(request, etagFor(file.cacheKey));
+
+  // Suspending an account must also take its stored images offline, so the owner is looked up first.
+  const owner = file && USER_ID_RE.test(userId) ? await getUserById(c.env.DB, userId) : null;
+  if (owner && owner.suspended_at !== null) {
+    throw new ApiError('account_suspended', `This account is suspended. Contact ${c.env.SUPPORT_EMAIL}.`);
+  }
+  const stored = owner && file ? await readStoredImage(c.env.BUCKET, owner.id, file.cacheKey, file.format, now, !head && !conditional) : null;
+  if (!stored) throw new ApiError('not_found', 'Image not found. It may have expired: render it again to get a fresh URL.');
+
+  const headers = storedImageHeaders(stored.image, 'hit', now);
+  if (conditional) return notModified(headers);
+  if (head) headers.set('content-length', String(stored.image.bytes));
+  return new Response(stored.body, { headers });
+});

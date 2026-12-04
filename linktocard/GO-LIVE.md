@@ -1,0 +1,1823 @@
+# Go-live checklist
+
+Everything here is done by Ahmad, in accounts that are in Ahmad's own name. Nothing in this
+repository holds a secret; every key is typed into Cloudflare or Paddle directly.
+
+Work top to bottom. Step 0 decides whether the rest is worth doing.
+
+## 0. Go / no-go: can Paddle pay out to you? (do this first, it is free)
+
+This is the one risk that can make the whole project pointless, and it could not be verified
+from documentation.
+
+What is known (from Paddle's published pages, read through search excerpts, not first-hand):
+
+- Lebanon is **not on Paddle's list of unsupported seller countries**. No Paddle page says
+  "Lebanon is supported" either. Support is by absence from the exclusion list.
+- Paddle accepts individuals (no company needed) after identity verification.
+- Payouts are monthly, by **wire transfer or Payoneer**, with a $100 minimum and a $15 fee
+  on international (SWIFT) wires. No payout in LBP.
+
+What is **not** known:
+
+- Whether Paddle will actually approve an individual resident in Lebanon.
+- Whether a USD wire from Paddle arrives in a Lebanese bank account, or whether Payoneer is
+  usable for you.
+
+Before buying the domain or paying for anything:
+
+- [ ] Create the Paddle account as an individual, country Lebanon, and complete identity
+      verification.
+- [ ] Ask Paddle support in writing: "Do you onboard individual sellers resident in Lebanon,
+      and can you pay out by USD wire to a Lebanese bank or to Payoneer?" Keep the answer.
+- [ ] Ask your bank (and Payoneer, if you plan to use it) whether inbound USD from a UK
+      payments company is accepted on your account.
+
+If any answer is no, stop here. The product cannot collect money without Paddle or Whop (the
+build requests rule out every other processor); selling through Whop instead is
+[GO-LIVE-WHOP.md](GO-LIVE-WHOP.md).
+
+## 1. Accounts to open
+
+- [ ] **Cloudflare** account. Subscribe to **Workers Paid** ($5/month): rendering an image
+      takes 100-400 ms of CPU and the free plan allows 10 ms per request, so the free plan
+      cannot run this service, not even for staging renders.
+- [ ] In Cloudflare, enable **R2** (free allowance: 10 GB storage; it asks for a payment
+      method).
+- [ ] **Domain** `linktocard.com` on your Cloudflare account (registered there or moved to
+      Cloudflare nameservers). Optional: `link2card.com` as a redirect.
+- [ ] **Resend** account. Add and verify the domain `linktocard.com` (DNS records Resend
+      shows you). Sign-in emails are sent from `login@linktocard.com`.
+- [ ] **Paddle**: a sandbox account (instant) and the live account from step 0.
+- [ ] A working inbox for `support@linktocard.com`. Cloudflare Email Routing can forward it
+      to your own mailbox for free.
+
+## 2. Your legal name and address
+
+Paddle's domain review checks that the seller named in the terms matches the Paddle account.
+
+- [x] **Done 2026-11-23.** `site/site.config.json` names the seller as Ahmad Shaaban, trading
+      as Link To Card, Nahr Street, Shehim, Chouf, Lebanon, contact support@linktocard.com. The
+      terms, privacy policy and refund policy show all three; every page's footer reads
+      "© 2026 Link To Card · Ahmad Shaaban · Shehim, Chouf, Lebanon · support@linktocard.com" with
+      links to Terms, Privacy, Refunds and Pricing. Pricing, terms and refund policy state that
+      Paddle is the Merchant of Record and handles payments and taxes. Verified live on staging.
+- [ ] Check that the name matches your Paddle account exactly (Paddle compares them). If Paddle
+      shows it differently, change `legalName` and redeploy.
+- [x] `npm run check:golive` passes: no placeholder is left on any page.
+- [ ] Read `/terms`, `/privacy` and `/refund` in full. They are drafts written with AI
+      assistance. The choices that are yours to confirm are listed in README.md under
+      "Assumptions to confirm". Have a lawyer read them if you can.
+
+## 3. Staging deploy (Paddle sandbox)
+
+**Done on 2026-11-22** in the Cloudflare account Names On Base: D1 `linktocard-staging`
+(migrations 0001-0004 applied), R2 bucket `linktocard-staging`, the Worker at
+https://linktocard-staging.names-on-base.workers.dev, and `SIGNING_MASTER_SECRET` set to a
+random value that nobody has seen. That is fine: the dashboard shows each site's own secret,
+and the master key is only ever needed by the Worker. Never change it while staging URLs
+should keep working. A throwaway test account used for the live check is purged by the daily
+cleanup. Also done on 2026-11-22: `RESEND_API_KEY` (sign-in mail verified in a real inbox), and
+the Paddle sandbox catalog, client token, default payment link and webhook destination, created
+through the Paddle API exactly as `scripts/seed-paddle-sandbox.md` describes, with both Paddle
+secrets set. A sandbox checkout, plan switches, a top-up, the portal link and a period-end
+cancellation were run on staging and worked. The commands are kept for reference:
+
+```sh
+npm install
+npx wrangler login
+
+npx wrangler d1 create linktocard-staging        # paste the printed id into wrangler.toml, [env.staging]
+npx wrangler r2 bucket create linktocard-staging
+npx wrangler d1 migrations apply DB --env staging --remote
+
+npm run deploy:staging                            # prints https://linktocard-staging.<subdomain>.workers.dev
+```
+
+- [ ] Put the printed URL into `APP_URL` under `[env.staging.vars]` in `wrangler.toml`.
+- [ ] Set the secrets (each command asks for the value; nothing is written to disk):
+
+```sh
+npx wrangler secret put SIGNING_MASTER_SECRET --env staging   # a long random string, e.g. `openssl rand -base64 48`
+npx wrangler secret put RESEND_API_KEY --env staging
+npx wrangler secret put PADDLE_API_KEY --env staging          # sandbox key
+npx wrangler secret put PADDLE_WEBHOOK_SECRET --env staging   # sandbox notification secret
+```
+
+- [ ] Follow `scripts/seed-paddle-sandbox.md` to create the sandbox catalog, then paste the
+      client token and the three price ids into `[env.staging.vars]`.
+- [ ] `npm run deploy:staging` again.
+- [ ] Check the live deployment: `npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev`
+      (for a minute or two after a deploy, Cloudflare may still serve some pages from its cache;
+      re-run before reading a failure as real)
+      (public pages, headers and five real renders). After you can sign in, create a test API key
+      and site and run it again with `LTC_API_KEY`, `LTC_SITE_ID` and `LTC_SITE_SECRET` set for the
+      full check.
+- [ ] Sign in on staging, create a site, open a signed URL, see the image.
+- [ ] Do one sandbox checkout for Starter with a Paddle test card and confirm the dashboard
+      shows the Starter plan within a minute. **This has never been run**: the test suite
+      only replays correctly signed copies of Paddle's published example events.
+- [ ] Cancel the sandbox subscription from the billing portal and confirm the account stays
+      on Starter until the period end, then returns to Free.
+- [ ] Open the browser console during checkout. If Paddle's overlay is blocked, the
+      Content-Security-Policy line in `site/public/_headers` needs the missing host added.
+
+`SIGNING_MASTER_SECRET` must never change once customers have signed URLs: every site secret
+is derived from it. Store it in a password manager.
+
+Note: `*.workers.dev` blocks some automated clients (Cloudflare's Browser Integrity Check
+cannot be turned off there). Staging is for your own testing. Production must use the real
+domain.
+
+## 4. Production deploy
+
+> **Before the next production deploy, whatever it is for** (opening checkout in section 6,
+> Turnstile in 9b, a copy fix): `npx wrangler d1 migrations list DB --env production --remote`
+> shows what is pending. A migration is applied before the deploy whose code needs it, and not for
+> any other deploy: `npx wrangler d1 migrations apply DB --env production --remote` applies every
+> pending file at once. On 2026-11-30 the only pending file was `0009_ai.sql`, which was applied at
+> deploy 3 only (the exception below), on 2026-12-01; since then no migration is pending. History: production was set up at 0001-0004 and got `0005_og_checks.sql`
+> with the OG checker; on 2026-11-26 `0006_pdf.sql` (`pdf_usage`, `browser_usage`) and
+> `0007_browser_usage_plan.sql` (one nullable column, `browser_usage.plan`) were pending, and were
+> applied on 2026-11-27 with `0008_batches.sql` (section 11). They only create tables, indexes and that column.
+>
+> Since build v3 (2026-11-26), two more things came first, whatever the deploy was for: the
+> migration `0008_batches.sql` (tables `batches`, `batch_rows`, `certificates`; the routes use them
+> only while `BATCH_ENABLED` is `"true"`, and the daily cleanup skips them while they are missing), and
+> the production queue, which `wrangler.toml` binds as `BATCH_QUEUE`:
+> `npx wrangler queues create linktocard-batch-production`. Without the queue, `npm run deploy:production`
+> fails. Both were done on 2026-11-27; section 11 has the details.
+>
+> One exception, by your words of 2026-11-30: `0009_ai.sql` (the AI tables) is applied once, at deploy 3 only, right
+> before it (section 12, step 5). It was: on 2026-12-01 at 11:31 UTC, right before deploy 3, and no other deploy ran it.
+> Until deploy 3 the branch's `npm run deploy:production` was deploy 3, held by its guard; since deploy 3 the guard is
+> out, and a production deploy is a normal `npm run deploy:production` again (section 12, "Another production deploy
+> before deploy 3 (history)").
+
+**Done on 2026-11-23**, with checkout off until live Paddle is approved:
+
+- D1 `linktocard-production` (migrations 0001-0004), R2 bucket `linktocard-production` with
+  the two expiry rules below, the Worker on https://linktocard.com, and a separate Worker
+  `linktocard-www-redirect` (`redirect/`, `npm run deploy:www`) that answers every
+  `www.linktocard.com` request with a 301 to the same path on `linktocard.com`.
+- Secrets: `SIGNING_MASTER_SECRET` (a random value nobody has seen, different from staging;
+  see the note in section 3) and `RESEND_API_KEY`. **No Paddle secret and no Paddle value is
+  set**, so `/api/config` reports no Paddle configuration and the pricing buttons say
+  "Coming soon". The Free plan and sign-in work normally.
+- DNS: Cloudflare added one proxied `AAAA 100::` record each for `linktocard.com` and
+  `www.linktocard.com` (Worker custom domains). The email records (Resend, Email Routing,
+  DMARC) were not touched.
+- Verified live: every page loads with the seller details and the Paddle wording;
+  `npm run check:deploy` passed with a throwaway account (all templates, the API in three
+  formats, a signed image, caching, counting); a sign-in email to a real address was
+  accepted by Resend with no error; a browser sign-in, the dashboard and sign-out worked;
+  `www` redirects. The throwaway account
+  is removed by the next daily cleanup.
+
+The commands, for reference or a rebuild:
+
+```sh
+npx wrangler d1 create linktocard-production      # paste the id into wrangler.toml, [env.production]
+npx wrangler r2 bucket create linktocard-production
+npx wrangler d1 migrations apply DB --env production --remote
+npm run deploy:production                          # runs the placeholder check first
+```
+
+- [x] Secrets `SIGNING_MASTER_SECRET` and `RESEND_API_KEY` with `--env production`. The live
+      Paddle key and webhook secret come in section 6.
+- [x] Backstop for storage: expired images are deleted by a daily job; these rules remove
+      anything it misses.
+
+```sh
+npx wrangler r2 bucket lifecycle add linktocard-production expire-renders r/ --expire-days 100
+npx wrangler r2 bucket lifecycle add linktocard-production expire-playground p/ --expire-days 2
+```
+
+- [ ] Optional: a Cloudflare redirect rule from `link2card.com` to `https://linktocard.com`.
+
+### 4a. Zone settings to change by hand (the deploy token cannot change zone settings)
+
+- [ ] **Always Use HTTPS: on.** SSL/TLS > Edge Certificates. It was off at deploy time, so
+      `http://linktocard.com` served pages without redirecting to HTTPS.
+- [ ] **Minimum TLS version: 1.2.** Same page. It was 1.0.
+- [x] **Web Analytics: on** for linktocard.com (owner decision of 2026-11-27; it had been on
+      with automatic setup). Cloudflare injects its beacon script into the pages for browsers,
+      `site/public/_headers` allows it, and the privacy policy names it. Checked in Chromium on
+      2026-11-27: the beacon loads, reports to `/cdn-cgi/rum` (204), and sets no cookie or storage.
+      Verification pages keep a policy without script, so it is blocked there (the browser logs one
+      CSP violation on each `/v/` page; `/v/` is left as is by your decision). The beacon reports page
+      addresses without their query string (`?token=...` of a sign-in link, `?url=...` of a checker
+      never reach it; checked in Chromium). If you turn it off later, change the privacy policy's
+      sentences that name it. Privacy section 11 and Terms section 12 promise an email to account
+      holders before a significant change takes effect; on 2026-11-27 production had one account
+      (free plan), presumably yours.
+- [ ] Check the certificate: open https://linktocard.com and https://www.linktocard.com in a
+      browser and look at the padlock. (The deploy session could not see the real certificate:
+      its network proxy re-terminates TLS, and the token has no SSL read permission.)
+- [ ] Optional later: HSTS (same page), once you are sure the site will stay on HTTPS.
+
+## 5. Spending cap (do this on the day you deploy)
+
+Cloudflare has no exact hard cap. Use all three layers:
+
+- [ ] **Workers spending limit**: Cloudflare dashboard > Billing > Spend Management >
+      Workers > set a monthly limit (for example $20) with blocking enabled. When reached,
+      Cloudflare stops running the Worker (visitors see error 1103; static pages keep
+      working). It reacts with a delay, so the bill can end slightly above the limit, and it
+      does **not** cover R2 or D1.
+- [ ] **Budget alert**: Billing > Billable Usage > create a budget alert (for example $10).
+      Email only, arrives the next day, but it is the only alert that includes R2 and D1.
+- [ ] Already in the code: a per-request CPU ceiling (`limits.cpu_ms` in `wrangler.toml`),
+      rate limits per IP, per key and per account, and hard monthly quotas per customer.
+
+Month-one cost with no customers: Workers Paid $5 plus the domain. R2 and D1 stay inside
+their included allowances at this scale. Paddle has no monthly fee; it keeps a percentage of
+each sale (check the current rate on Paddle's pricing page).
+
+## 6. Paddle live
+
+**State on 2026-12-01, deploy 3 of the rollout: production version `5584884f-60cf-4910-99d3-51617b908a95`**, deployed
+11:31:50 UTC from commit `e71cec5`, right after `0009_ai.sql` was applied (11:31 UTC): the AI image tools (the OG image
+generator, bulk blog covers and AI QR code art, `/docs/ai-images` and the `/v1/ai/...` API), the home page as a hub of
+the tools, and the terms and privacy policy dated 1 December 2026 (section 12). `check:deploy --checkout open` passed
+after it, and so did the live checks of section 12 step 9 but your paid test, still to do. Its way back is
+`269d8f7f-bf0f-4d7c-9376-6b996659b5ea` (deploy 2, below; section 12 step 10 says when and how). Next: option B (the
+top-up exemption from the free brake), as its own deploy.
+
+**Before it, deploy 2 of the rollout: production version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`**, deployed 2026-11-30 at 10:19:54 UTC
+from commit `d509abd`: PDF documents with HTML to PDF and the invoice and certificate generators, bulk
+documents, the PDF toolkit API and email images (sections 10 and 11). Its way back is
+`a94fefcc-4dd2-4277-9b65-0ac75675277f` (deploy 1), then `d04edfe7-8c3d-4b81-8029-df4df93da0d0` and the
+versions below.
+
+**Before it, deploy 1 of the rollout: production version `a94fefcc-4dd2-4277-9b65-0ac75675277f`**, deployed 08:55:55 UTC
+from commit `c94badf`: cards from links, chart images and `/docs/integrations` (section 11). Its way
+back is `d04edfe7-8c3d-4b81-8029-df4df93da0d0`.
+
+**Before it: production version `d04edfe7-8c3d-4b81-8029-df4df93da0d0`**, deployed 07:05:36
+UTC from commit `dfdede5` ("an account it names" in privacy section 5); before it
+`50bb6bf1-b41c-4680-9dd1-0c18a94c59c6`, deployed 03:16:40 UTC from commit `ab8fa14` (privacy policy
+section 5: how long our Whop alerts stay in the support mailbox; the weekly step is in section 7);
+before it `140cd4a6-5e36-489d-a9c5-0bafb99b1d67`, deployed
+03:04:09 UTC from commit `d576177` (an `error:` alert says the event may not have been applied, check
+the record); before it `74355272-98f7-4c83-a884-8683a920da8e`, deployed 02:30:26 UTC from commit
+`2bdfcc6`: the go-live code below plus the email alert on a Whop payment or membership that was not
+applied, and its sentence in the privacy policy (dated 30 November 2026). `check:deploy --checkout
+open` passed after each. The way back is `50bb6bf1-b41c-4680-9dd1-0c18a94c59c6` ("the account it
+names"), then `140cd4a6-5e36-489d-a9c5-0bafb99b1d67` (privacy policy without the retention item), then `74355272-98f7-4c83-a884-8683a920da8e` (the alert's first
+wording), then `da9c04f6-e856-42ba-81ef-fac04278cf08` (Whop route kept, no alert); the older versions
+below remove the Whop route.
+
+**State on 2026-11-29: checkout is open through Whop, not Paddle** (Ahmad's words "Whop approved, go
+live"; [GO-LIVE-WHOP.md](GO-LIVE-WHOP.md)). Production Worker `linktocard-production`, version
+`da9c04f6-e856-42ba-81ef-fac04278cf08`, deployed 2026-11-29 at 23:35:56 UTC from branch commit
+`6dbce86`: `BILLING_PROVIDER = "whop"`, `CHECKOUT_ENABLED = "true"`, site feature `whop`; `AI_ENABLED`
+and the other tool switches unchanged (`"false"`). Versions on the way there, for "Way back":
+`07d4ff54-7e2d-41a6-a037-00114058a34a` (before go-live), `cd8a755e-5acb-4f9d-81e8-268e2a291baa` and
+`66f92e43-af32-40b0-b977-cb1c894711f9` (the same code after each Whop `secret put`, 23:34:58 and
+23:34:59 UTC). Rolling back to any of them removes `/api/webhooks/whop`: GO-LIVE-WHOP.md "If something
+is wrong". `npm run check:deploy -- https://linktocard.com --checkout open` passed after the deploy.
+Live Paddle below is unchanged (values, secrets, notification destination) and sells nothing while
+`BILLING_PROVIDER` is `"whop"`; its "Left to do" items wait, and opening Paddle's checkout while any
+Whop membership runs is Ahmad's decision (GO-LIVE-WHOP.md, Stage B).
+
+**State on 2026-11-23: live account and code ready; checkout closed until Paddle approves the domain.**
+For the day Paddle approves, follow [GO-LIVE-PAID.md](GO-LIVE-PAID.md): the short checklist that opens checkout and then, once you say "PDF approved, enable it", switches on the paid tools, in order.
+To open checkout through Whop instead, for your words "Whop approved, go live", follow [GO-LIVE-WHOP.md](GO-LIVE-WHOP.md); the Whop dashboard settings are in `scripts/setup-whop.md`.
+
+Done through the Paddle API with a temporary setup key (additive only, nothing edited or deleted):
+
+| | Sandbox | Live |
+| --- | --- | --- |
+| Starter, $9/month | `pri_01m82bzchs8tna3fz949myr8fm` | `pri_01m84q5rxc7p4wemzgrmca6fg8` (product `pro_01m84q5rd785vnyj56k43d9dzb`) |
+| Pro, $29/month | `pri_01m82bzcsrnsf4143bxmahcqpx` | `pri_01m84q5s5x5bwwdkj1rca0dc5d` (product `pro_01m84q5s1nzx5t7p3fzcmyrgkz`) |
+| Top-up, $8 one-time | `pri_01m82bzd1t7wfsswxz18b9e81z` | `pri_01m84q5se0b8mmt14heam77enr` (product `pro_01m84q5s9m8n35sxnkv06bvcbk`) |
+
+All prices: USD, tax added on top (`tax_mode: external`), quantity exactly 1. No discounts exist in
+live. Client-side token `live_af7ed7091e4363c559f5abbf6fc` ("Link To Card production"). Notification
+destination `ntfset_01m84q5ss0c74z9e6es9g2bpdx` -> `https://linktocard.com/webhooks/paddle`, the 11
+events, traffic source "all"; its secret is the production `PADDLE_WEBHOOK_SECRET` (never recreate the
+destination: that would rotate the secret). Payment methods: card, PayPal, Apple Pay (Bancontact
+turned off). Live tax mode `location` and balance currency USD were read and left unchanged; every
+price carries its own `external` tax mode, so the account default does not change what customers pay.
+
+Production Worker: live token and price ids in `wrangler.toml`, `PADDLE_ENV = "production"`,
+`PADDLE_API_KEY` (a live key with only `customer_portal_session.write` and `subscription.write`;
+checked with a request that creates nothing) and `PADDLE_WEBHOOK_SECRET` as secrets,
+`CHECKOUT_ENABLED = "false"`. Webhooks are accepted only from Paddle's live addresses (`GET
+https://api.paddle.com/ips`, fetched by the Worker); a non-Paddle sender gets 403. Paddle Retain is
+not used: Paddle.js tries to load Retain's script on live accounts and the CSP blocks it.
+
+Left to do, in order:
+
+- [ ] Wait for website approval of `linktocard.com` (submitted; `pending_review` on 2026-11-23). Then
+      check Apple Pay's status for the domain on the same page (it read `unverified` while in review).
+- [ ] After approval: set the default payment link to `https://linktocard.com/pricing`
+      (`PATCH /settings/checkout-url`, or Checkout > Checkout settings).
+- [ ] After approval: check the pending migrations (the note at the top of section 4; none is pending
+      since deploy 3 applied `0009_ai.sql`), set
+      `CHECKOUT_ENABLED = "true"` in `[env.production.vars]` and `npm run deploy:production`.
+      The buttons stop saying "Coming soon".
+- [ ] Bank details: Business account > Payouts > Payout settings.
+- [ ] Delete the temporary setup key once nothing more is needed from it.
+
+
+- [ ] Recreate the catalog in the **live** Paddle account with exactly the names and prices
+      in `scripts/seed-paddle-sandbox.md` (the pricing page must match the catalog).
+- [ ] Create the live notification destination pointing at
+      `https://linktocard.com/webhooks/paddle` with the same events.
+- [ ] Submit `linktocard.com` for **website approval** in Paddle. The site must already be
+      live on the real domain with your legal name on it. Live checkout does not work until
+      the domain is approved.
+- [ ] After approval: set the default payment link to `https://linktocard.com/pricing`.
+- [ ] Put the live client token and price ids into `[env.production.vars]`, set
+      `PADDLE_API_KEY` and `PADDLE_WEBHOOK_SECRET` (live values) as secrets, deploy.
+- [ ] Set your payout method and threshold in Paddle. A higher threshold means fewer $15
+      wire fees.
+- [ ] Buy your own Starter plan with a real card, check the plan flips, then refund it from
+      Paddle. That proves checkout, webhook, entitlement and refund on live.
+- [ ] From a second account that is on Free, buy the top-up (allowed without a subscription
+      since 2026-11-28): the top-up images arrive, the account stays on Free and a new card still
+      carries the corner mark. Refund it from Paddle. Run it in the sandbox on staging first
+      (`scripts/seed-paddle-sandbox.md` section 8, step 5).
+
+## 7. After launch
+
+- [ ] Look at the `webhook_events` table weekly at first:
+      `npx wrangler d1 execute DB --env production --remote --command "SELECT result, COUNT(*) FROM webhook_events GROUP BY result"`.
+      `error:...` rows mean a webhook failed. `ignored:no_user` on a paid top-up means a
+      customer paid and was not credited: fix it by hand and refund or credit them. While
+      production sells through Whop, such a Whop payment or membership also emails
+      `SUPPORT_EMAIL` (at most 20 a UTC day; README.md "Billing provider switch"), which does not
+      replace this look: refunds, disputes and Paddle send no such email.
+- [ ] Every week, with Whop: clear our Whop alerts out of the `support@linktocard.com` mailbox.
+      Search it for the subjects that start `Link To Card (production): Whop` and
+      `Link To Card (staging): Whop` (a payment or membership that may not have been applied) and
+      for `Link To Card: a replaced Whop membership is still renewing` (the pending-cancel alarm).
+      Delete each alert once its matter is handled, every alert that names a deleted account,
+      and every alert older than 80 days, together with any reply or forward that quotes one;
+      then empty the mailbox's Trash. Privacy policy section 5 promises it: "deleted from our
+      support mailbox once the matter is handled or an account it names is deleted, and at the
+      latest 90 days after the alert was sent". Nothing in the code deletes mail, so this step is
+      what keeps that sentence true; a week's slack under 80 days stays within the 90.
+- [ ] Every week, with the AI image tools: clear the AI abuse reports out of the same mailbox. The
+      "Report this QR code" form emails each report to `SUPPORT_EMAIL` with the subject
+      `Link To Card: AI image abuse report` (`reportAbuse` in `src/ai/service.ts`), with the reported
+      link or image address, what the report says and, as reply-to, the reporter's email if given.
+      Staging sends them already (`0009_ai.sql` applied, `AI_ENABLED = "true"`) and production does
+      from section 12, step 5 on, both to `support@linktocard.com` under that one subject, so the
+      search finds staging's and production's alike. Delete each report once its matter is handled
+      (for a harmful link, its host in `ai_url_blocklist`: GO-LIVE-AI.md, "If something is wrong"),
+      and every report older than 80 days, together with any reply or forward that quotes one; then
+      empty the mailbox's Trash. Privacy policy section 5 promises it (draft 14, approved by Ahmad on
+      2026-11-30): "Abuse reports in our support mailbox: deleted once the matter is handled, and at
+      the latest 90 days after the report". Nothing in the code deletes mail (the daily cleanup
+      deletes only the database copy in `ai_abuse_log`, after `AI.abuse.retentionDays` days), so this
+      step is what keeps that sentence true. Deleting at 80 days, once a week, keeps every report
+      under the 90 of `AI.abuse.retentionDays`; if that number changes, keep this one 10 under it.
+- [ ] Changing a price id later orphans existing subscribers on the old price. Add a new
+      price only together with a code change.
+
+## 8. Deleting an account on request
+
+The terms and the privacy policy promise deletion when a customer emails support. Check that the
+request comes from the account's own email address.
+
+- [ ] If the account has a paid subscription, cancel it in the Paddle dashboard first (and refund
+      it if the refund policy applies). Deleting the account does not stop Paddle from billing.
+- [ ] If the customer pays through Whop instead, cancel the membership in the Whop dashboard first
+      (and refund it if the refund policy applies). Deleting the account does not stop Whop from
+      billing either. A Whop membership is stored as a `mem_...` id in
+      `users.paddle_subscription_id`, which holds either provider's id.
+- [ ] Mark the account. This suspends it at once (API keys, signed URLs and the dashboard stop
+      working) and queues it for the daily cleanup. Stored addresses are lower-case; the command
+      lower-cases what you paste. It must print exactly one row (the account's id and email). No
+      row means nothing was marked: retype the address in lower case and run it again.
+
+```sh
+npx wrangler d1 execute DB --env production --remote --command "UPDATE users SET suspended_at = CAST(strftime('%s','now') AS INTEGER) * 1000, suspended_reason = 'deletion requested', deletion_requested_at = CAST(strftime('%s','now') AS INTEGER) * 1000 WHERE email = lower(trim('customer@example.com')) RETURNING id, email"
+```
+
+- [ ] The next daily cleanup (03:17 UTC) deletes the account's rendered images and fonts from R2,
+      then every database row of the account: sites, keys, templates, fonts, usage, top-ups,
+      rendered-image and stored-PDF records, PDF counts, sessions, sign-in requests and its
+      webhook log entries, and (since build v3) its batches, their rows and its certificate
+      records, whose verification pages answer 404 from then on. Its rows of PDF browser time stay, without the account id, until they
+      age out (`PDF.browserUsageRetentionDays`). An account
+      with more than 6,000 stored images takes one more day per 6,000.
+- [ ] With Whop, delete any alert in the support mailbox that names the account's id, the
+      pending-cancel alarm included (privacy policy section 5: an alert is deleted when an
+      account it names is deleted; section 7 has the weekly sweep).
+      The end of its membership (canceled or expired), when Whop reports it later, sends no alert:
+      no account holds it any more.
+- [ ] Confirm the next day that the row is gone, then reply to the customer:
+      `npx wrangler d1 execute DB --env production --remote --command "SELECT COUNT(*) FROM users WHERE email = lower(trim('customer@example.com'))"`
+- [ ] Copies already cached at Cloudflare's edge or in browsers expire within 24 hours. Paddle
+      keeps its own order records as Merchant of Record; deletion there is requested from Paddle.
+      Whop keeps its own records of Whop purchases under its own obligations (its privacy policy,
+      https://whop.com/privacy/); deletion there is requested from Whop.
+
+## 9. Privacy policy upkeep
+
+- [ ] The privacy policy names the outside companies that process personal data (Cloudflare,
+      Resend, Paddle; Whop instead of Paddle in a site build with the `whop` feature). Whoever
+      hosts the `support@linktocard.com` mailbox also receives personal data (contact-form
+      messages, support email, with Whop the alerts on a payment or membership that was not
+      applied, which can name the buyer's email, and, once `0009_ai.sql` is applied (section 12,
+      step 5), the AI abuse reports sent with the "Report this QR code" form: the reported link or
+      image address, what the report says and, as reply-to, the reporter's email if given;
+      `reportAbuse` in `src/ai/service.ts`). Privacy policy section 5 says how long our Whop
+      alerts stay there (approved by Ahmad on 2026-11-30); section 7 has the weekly step that keeps
+      it true. That the AI abuse reports pass through Resend to the mailbox, and how long they stay
+      there, are drafts 13 and 14: approved by Ahmad on 2026-11-30 and in `site/content/privacy.md`
+      (section 12, step 1 (d)), printed in production from deploy 3 on. The mailbox copy of each
+      report is deleted by section 7's weekly step for the abuse reports, which keeps draft 14 true.
+      Once you have chosen the mailbox host, add it to
+      `site/content/privacy.md` and rebuild. If it is Cloudflare Email Routing forwarding to your
+      own mailbox, name your mailbox provider too. Checked 2026-11-30 through the Cloudflare API:
+      the MX records of `linktocard.com` are `route1/2/3.mx.cloudflare.net`, so Cloudflare Email
+      Routing receives the mail; where it forwards `support@` is not recorded here, and the deploy
+      token cannot read the routing rules (403 "Authentication error"). Ahmad reads it in the
+      Cloudflare dashboard: `linktocard.com`, Email, Email Routing, Routing rules.
+
+## 9b. Turnstile for the OG checker (optional, recommended)
+
+Without it the checker allows 20 uncached checks per hour per IP and nothing else. With it,
+visitors are asked to confirm they are human from the 6th check in an hour.
+
+Prepared, not switched on (2026-11-30): production has neither key, and deploy 2 of the tool rollout
+went out without them on 2026-11-30, as Ahmad's words allowed; the site key is still to come from
+them. The free AI previews of deploy 3 (section 12) need it on every preview: until both keys are set they
+are refused (503 `not_configured`), and production's AI pages offer none (`SITE_AI_FREE_PREVIEWS=off`); paid AI
+images do not need it. The steps, what visitors see after each, and the way back are in GO-LIVE-PAID.md, "Step 2 in
+detail", and README.md, "Turnstile". The order matters: the site key deployed first, the secret only
+after.
+
+- [ ] Cloudflare dashboard > Turnstile > Add widget: hostname `linktocard.com`, mode Managed.
+- [ ] Put the site key (public) in `wrangler.toml` under `[env.production.vars]` as
+      `TURNSTILE_SITE_KEY = "..."`, check the pending migrations (the note at the top of section 4; none is
+      pending since deploy 3), then `npm run deploy:production`. The site's Content-Security-Policy already allows
+      `https://challenges.cloudflare.com`. Visitors see no change yet. Deploy 3 is out (2026-12-01, section 12),
+      so this is a normal deploy of the branch. `check:golive` refuses Cloudflare's
+      test site keys (`1x00000000000000000000AA` and the like) under `[env.production.vars]`. The free AI
+      previews also need `SITE_AI_FREE_PREVIEWS=on` in `deploy:production`, after the secret (section 12,
+      "Free previews, later").
+- [ ] Only then set the secret key: `npx wrangler secret put TURNSTILE_SECRET_KEY --env production`
+      (Ahmad, outside the chat). From then on the checks are asked for.
+
+## 10. PDF documents (staging first; production only after Ahmad approves)
+
+PDF documents are built and tested against a mocked Browser Run binding; Browser Run cannot be
+reached from the build environment. Real renders were checked on staging on 2026-11-25 and 26
+(README.md, "Not verified"). The fixes of 2026-11-26 (README changelog) have not been deployed
+to staging yet, so run the staging list below again after the next staging deploy. Production
+has PDFs on since deploy 2 of the tool rollout (deployed 2026-11-30, version
+`269d8f7f-bf0f-4d7c-9376-6b996659b5ea`; `PDF_ENABLED = "true"`, site built with `SITE_PDF=on`), with
+HTML to PDF and the invoice and certificate generators, bulk documents, the PDF toolkit and email
+images (section 11), and with the caps you approved: "Deploy 2 caps: approved. 10 free PDFs a day per
+network plus a 20-minute daily free browser cap, failed renders on paid accounts 20 and 40. Free plan
+images keep paying for PDFs, so draft 11 is not needed." Below, [x] marks what deploy 2 did and what
+was checked on production with it.
+
+Staging, for the first real renders:
+
+- [ ] Apply the new migration (and any earlier one not applied yet):
+      `npx wrangler d1 migrations apply DB --env staging --remote`. It adds `0006_pdf.sql` and
+      `0007_browser_usage_plan.sql` (the plan each render was made on, read by the free brake).
+- [ ] `npm run deploy:staging`. It builds the site with `SITE_PDF=on` and deploys the Worker with
+      the `BROWSER` binding (`[env.staging.browser]` in `wrangler.toml`).
+- [ ] `/api/config` on staging reports `"pdf_enabled": true`.
+- [ ] Make a PDF on `/tools/html-to-pdf`, `/tools/invoice-generator` and
+      `/tools/certificate-generator`, then one with `POST /v1/pdf` for each of the five starter
+      templates (`/docs/pdf` has the request), and open one signed PDF link.
+- [ ] Watch `npx wrangler tail --env staging` meanwhile, and work through the PDF list under
+      "Not verified" in README.md. The two that would stop every PDF: the document itself
+      must load with `allowRequestPattern: ['^data:']`, and the page count must be readable
+      (a log line "page count cannot be read" means every PDF fails with 500).
+- [ ] Browser time is recorded per attempt:
+      `npx wrangler d1 execute DB --env staging --remote --command "SELECT source, status, browser_ms, pages FROM browser_usage ORDER BY created_at DESC LIMIT 10"`
+- [ ] Remote images are fetched by the Worker only: put an image at an address whose requests
+      you can see (a request-logging service, or a file on a server you control) in a
+      document's `<img src>` and in a CSS `url()`, make the PDF, and check the log: each address
+      was requested once, by the Worker's image fetcher (no Chrome User-Agent). This does not
+      test `allowRequestPattern`: the sanitiser replaces every address it can see with a
+      `data:` URI before the browser gets the document, so a browser request cannot happen here.
+- [ ] `allowRequestPattern: ['^data:']` itself, the safety net for a gap in the sanitiser: call
+      Browser Run directly, not through Link To Card, so that nothing rewrites the HTML. With an
+      API token that has Browser Run - Edit (the deploy token does not), `POST
+      https://api.cloudflare.com/client/v4/accounts/<account id>/browser-run/pdf` (Cloudflare's
+      Browser Run docs, "PDF endpoint", have the curl form) with
+      `{"html": "<link rel=stylesheet href=https://<logger>/a.css><img src=https://<logger>/b.png><style>p{background:url(https://<logger>/c.png)}</style><p>x</p>", "allowRequestPattern": ["^data:"], "setJavaScriptEnabled": false}`.
+      Expect a PDF and no request at all in the logger. Any request means a sanitiser gap would
+      reach the open web: keep PDFs off until it is understood.
+- [ ] A Free account's PDF with a header and a footer (the `/docs/pdf` example footer): both
+      print as plain text in the fixed style, with the page numbers, above the "Made with Link To
+      Card" line on every page, and the response warns that their markup and styles were not
+      used. The same request on a Starter account prints them as written, without the line.
+- [ ] A PDF over the size limit (`PDF.maxPdfBytes`): print a document with one
+      `data:image/png` made of identical noise rows, about 12000 x 1500 pixels (locally in
+      Chromium that made a 54 MB PDF). Expect 422 `template_error` "The PDF is larger than 20 MB,
+      ..." with `details.max_bytes`, nothing charged, and a `browser_usage` row with status 200,
+      `pages` empty and `wall_ms` set. Whether Browser Run sends `Content-Length` on PDF answers
+      is not known; it only decides whether the body is refused before or while it is read.
+- [ ] The same failing request twice within `PDF.failedRenderMemoryMs` (10 minutes): the second
+      answer is the same 422 with
+      "(An identical request failed like this at ...)" at the end of the message, and no new
+      `browser_usage` row.
+- [ ] Optional, to see the budget alarm once: set `PDF_DAILY_BROWSER_MS_BUDGET = "1"` under
+      `[env.staging.vars]`, deploy, make one PDF, and expect the email "Link To Card: PDF browser
+      time over budget" at `SUPPORT_EMAIL` after the next run of the cron (every hour at minute
+      17 since section 17; daily at 03:17 UTC before), naming the accounts that used the most
+      browser time (account id, plan, minutes; no email address). A budget that
+      low engages the automatic brake (below) only once free-tool PDFs and those Free accounts made
+      while they held no top-up images have used that much browser time; a paid account's API, signed or
+      bulk PDF does not (its Bulk preview, made by the free PDF tool, does). While it is on,
+      free-tool PDFs (the Bulk preview included, on every plan) and the Free-plan PDFs of accounts
+      that hold no top-up images answer 429 on staging with `Retry-After: 3600`. Remove the line
+      and deploy again; the brake then lifts within a minute.
+- [ ] Staging is public (workers.dev) with PDFs on as soon as it is deployed: the limits below
+      apply there too, and its browser time is billed like production's.
+
+Production, only when you approve PDFs:
+
+- [x] Migrations: already applied before an earlier deploy (the note at the top of section 4);
+      `npx wrangler d1 migrations list DB --env production --remote` should list nothing. Before
+      deploy 2 (2026-11-30): `0001`-`0008` applied; only `0009_ai.sql` is pending, which waits for
+      deploy 3 and was not applied.
+- [ ] Turnstile was to come first (section 9b). Your words of 2026-11-30: "Turnstile: I'll get the
+      widget created and send you the site key. Prepare deploy 2 to use it, but deploy 2 may go out
+      without it, relying on the caps." Without it the free tools are limited only per IPv4 address
+      or IPv6 /64: `PDF.toolPdfsPerHour` (5) PDFs per hour and `PDF.toolPdfsPerDay` (10) per UTC day
+      from each, so one visitor with many IPv6 networks gets 10 from each network; the brake on free
+      browser time (below: 20 minutes in 24 hours for the free tools and the Free-plan PDFs together; since
+      option B, section 13, only Free-plan PDFs made without a top-up image count) bounds them all.
+      Deploy 2 went out without Turnstile on 2026-11-30; it is still not set in production.
+- [x] `wrangler.toml`, `[env.production.vars]`: `PDF_ENABLED = "true"` (deploy 2, with
+      `BATCH_ENABLED`, `PDF_TOOLKIT_ENABLED` and `EMAIL_FIELDS_ENABLED`).
+- [x] `package.json`: in `deploy:production`, change `SITE_PDF=off` to `SITE_PDF=on` (deploy 2:
+      `SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email SITE_PDF=on`). Together
+      with the legal dates below, update the tests that pin the production build and the legal dates on purpose, so that each launch is
+      a deliberate change: `tests/node/site-features.test.ts` (the script), `tests/node/v3-site.test.ts`,
+      `tests/node/production-site.test.ts`, `tests/node/production-docs-claims.test.ts` (what the
+      production docs pages say while their tool is off), `tests/node/legal-pages.test.ts` (the
+      production Terms equal to `89270a7` plus the counterfeit rule, the top-up lines, the four card sizes and the cards-from-links and chart blocks of deploy 1, `legalUpdated` 2026-11-25 and each
+      legal page's date) and the date pins in `tests/node/site.test.ts`. They fail until updated: that is
+      their job. Deploy 2 updated them, with `tests/node/helpers/production-switches.ts`, `home-tools`,
+      `whop-site` and `pdf-site`, and `legal-pages` pins the exact pdf, batch, toolkit and email lines.
+- [x] Deploy 2 dates the legal text instead of raising `legalUpdated` in `site/site.config.json`
+      (it stays 2026-11-25): `updated.pdf`, `updated.batch`, `updated.toolkit` and `updated.email`
+      2026-11-30 in the front matter of `terms.md` and `privacy.md`, with the drafts you approved
+      ("Deploy 2 legal: approved, the existing text plus file drafts 1, 7 and 10"). Otherwise: set
+      `legalUpdated` to the launch date. The PDF parts of the terms
+      and the privacy policy go live with the PDF pages: in the terms, the immediate suspension when
+      a counterfeit document is reported ("always urgent") and "and other files" in section 5. The
+      rule against counterfeit or misleading documents itself has been in force in every build since
+      2026-11-27 (owner decision). Saying "PDF approved" approves that text too; decide whether section 12
+      of the terms calls for an email to account holders. The pages' own `updated:` dates need no
+      change: the later date wins.
+- [x] `npm test`, then `npm run deploy:production` (deploy 2, 2026-11-30: `npm test` passed with
+      Workers 2920 passed, 1 skipped, and Node 926 passed; version
+      `269d8f7f-bf0f-4d7c-9376-6b996659b5ea` deployed at 10:19:54 UTC; `check:deploy --checkout open`
+      passed). Then `/api/config` reports `"pdf_enabled": true`: read on linktocard.com at 10:39 UTC,
+      with `"batch": {"enabled": true, ...}`; a free HTML to PDF there answered 200 `application/pdf`
+      (1 page, with "Made with Link To Card"). Not checked: a PDF through `POST /v1/pdf` (it needs an
+      API key of your account).
+- [ ] Turnstile (section 9b) also covers the free PDF tools: with `TURNSTILE_SECRET_KEY` set,
+      they ask for it after `PDF.toolTurnstileAfterPdfs` PDFs per client and hour. With or without
+      it, they make at most `PDF.toolPdfsPerHour` PDFs per client and hour and
+      `PDF.toolPdfsPerDay` per client and UTC day (`src/pdf/limits.ts`; 429 with `Retry-After` to
+      the next hour or to 00:00 UTC). A PDF counted there stays counted when its print fails.
+- [ ] Cost: Browser Run is billed by browser time beyond what Workers Paid includes (check
+      Cloudflare's current Browser Run pricing). What you were told on 2026-11-30: $0.09 per browser
+      hour after 10 included hours a month; 0.23-1.2 s per PDF measured on staging, so about
+      $0.000006-$0.00003 per PDF; a print that cannot finish about 61 s, or $0.0015. What bounds it,
+      all in `src/config.ts` `PDF`:
+      - The cron emails `SUPPORT_EMAIL` when the last 24 hours went over
+        `PDF_DAILY_BROWSER_MS_BUDGET` (default `PDF.dailyBrowserMsBudget`): since section 17 it runs
+        every hour (minute 17) and sends at most one email per UTC hour, with the 5 accounts that
+        used the most browser time in those 24 hours (account id, plan, minutes, render attempts;
+        no email address); before, once per UTC day after 03:17 UTC, with the totals only. Attempts
+        Browser Run reports no time for (timeouts, errors) count with their measured length.
+      - Browser time per day (section 17): every render that reaches the browser, whatever its
+        result, uses the account's `PDF.maxBrowserMsPerDay` (15, 60 and 180 minutes on Free,
+        Starter and Pro, a Free account with top-up images at the Free value) for `POST /v1/pdf`
+        and bulk rows, and `PDF.maxSignedBrowserMsPerDay` (15 and 60 minutes) for the signed links of
+        all of its sites together; once less than 75 s of it is left, 429 until 00:00 UTC. That
+        bounds Browser Run's own errors too: about 30 minutes ($0.045) per account and UTC day on Free
+        and 4 hours ($0.36) on Pro (up to about twice that in a 24-hour window across 00:00 UTC).
+      - Renders that reach the browser and fail because of the document (more than
+        `PDF.maxPages` pages, a PDF over `PDF.maxPdfBytes`, a timeout, a document the browser
+        cannot render, an unreadable page count), or need more images than are left (402 after
+        rendering), are capped at `PDF.maxFailedRendersPerDay` per UTC day (20 on every plan since
+        your caps of 2026-11-30):
+        per account for `POST /v1/pdf`, and per site for signed PDF links, so visitors of a
+        failing link can stop only that site's new signed PDFs. Signed links of all of an
+        account's sites together have `PDF.maxFailedSignedRendersPerDay` (40 on every plan; a
+        re-created site starts no new count), so one account's counted failures stay below
+        `maxFailedRendersPerDay + maxFailedSignedRendersPerDay` (60) a day: at the measured 61 s
+        of a print that cannot finish, about 1 browser hour, or $0.09, a day at worst on any plan
+        for those failures (10 hours on a paid plan before 2026-11-30, with 200 and 400).
+        Then 429 until 00:00 UTC. A render cut off before it ends counts as a failure.
+        Browser Run's own errors (5xx that is not a timeout, 400, unreachable, busy, a body that
+        stopped) do not count, so an outage on Cloudflare's side locks nobody out. They are not in
+        that $0.09 bound either, and the brake bounds them only for the free tools and the Free
+        accounts without top-up images. What bounds them: the browser time per day above (section 17,
+        once deployed); the limit on renders at once (section 14, once deployed): at most 3 browser
+        calls in flight per account on Free, top-up holders included, and 10 on Starter and Pro
+        (`PDF.maxRendersInFlight`; `POST /v1/pdf`, bulk rows and signed links together), each place
+        taken in the reservation batch before `RL_PDF_FREE` and the image downloads; and, under that
+        limit, each render holds its place under the caps until its browser call ends, so the
+        failed-render places alone allow one account at most 20 + 40 browser calls in flight at once
+        (`POST /v1/pdf` and bulk rows; signed links; the places are counted per UTC day, so for at
+        most a few minutes after 00:00 UTC, while calls that took their place the day before are
+        still running, up to twice that), and Free API and signed renders, top-up holders'
+        included, have the Free render rate limit (10 a minute). Whether a customer can make Browser
+        Run fail like that on purpose is not verified: the report made after deploy 3, answered by
+        the browser time per day (its option B, section 17) once that is deployed.
+      - A failed document is remembered for `PDF.failedRenderMemoryMs` and the identical
+        request is answered without rendering, so a failing signed link opened again and again
+        uses the browser once per 10 minutes. Identical requests at the same time render once.
+      - The automatic brake: while the browser time of the free tools (the dashboard's Bulk
+        preview included, on every plan) and of Free-plan renders made without a top-up image (by
+        the plan and top-up status recorded with each) in the last 24 hours is over `PDF.freeBrakeBudgetMultiple` times the daily budget
+        (1 since your caps of 2026-11-30: 20 minutes of browser time with the default budget, about
+        $0.03 a day at most, 10 hours a month, the amount included; 5, or 100 minutes, before), the
+        free tools and the Free-plan renders of accounts that hold no top-up images answer 429; it
+        lifts as that use ages out of the 24 hours. The API, signed and bulk PDFs of Starter and
+        Pro keep rendering and their browser time never counts toward it. Since option B (section
+        13) the same PDFs of a Free account that holds a top-up image keep rendering, and the browser
+        time of those it makes while it holds one (checked once per request, before it renders or
+        waits) never counts, also after it stops holding one
+        (it is recorded with each render, `browser_usage.plan` `free_topup`); those it made while it
+        held none count, also after it buys one. Stored PDFs keep being served. Lowering
+        `PDF_DAILY_BROWSER_MS_BUDGET` and deploying engages it on purpose once tool PDFs and the
+        Free-plan PDFs made without a top-up image have used that much browser time.
+      - To stop PDFs completely, set `PDF_ENABLED = "false"` and deploy. That is a full stop:
+        stored PDFs (`/i/...pdf`) and every signed `/v1/pdf` link, including PDFs customers
+        have already paid for and invoice links already emailed, answer 503 until it is
+        switched back.
+
+## 11. Build v3 tools (staging first; production feature by feature)
+
+Built and tested locally on 2026-11-26 and checked on staging the same day (README.md, "Build v3
+tools" and "Not verified"). Each tool has a Worker switch in `wrangler.toml` and a site feature in
+`SITE_FEATURES`. Turning a tool on in production is your approval, one tool at a time.
+
+**What production has, by your decision of 2026-11-27** (deployed 2026-11-27, Worker version `f0eb445e`;
+the audit fixes deployed the same day as `bb46082a`, then the analytics and Terms decisions as
+`65d05a46`, then the new homepage and top-up wording on 2026-11-28 as
+`7ad2e85a-6eec-42a6-8b69-41cf25c0fd9a`, then the cache fix the same day as `07d4ff54-7e2d-41a6-a037-00114058a34a`; roll
+back to `7ad2e85a-6eec-42a6-8b69-41cf25c0fd9a`, or `65d05a46-7193-40bf-9a84-c4c2e3f2f7d8` before the new homepage):
+
+- **On since the deploy of 2026-11-27 (`npm run deploy:production`):** the site build
+  `SITE_FEATURES=previews,localpdf,apidocs SITE_PDF=off`. It publishes the tools hub `/tools`, the
+  five one-app preview checkers (`/tools/x-card-validator`, `/tools/linkedin-post-preview`,
+  `/tools/slack-link-preview`, `/tools/discord-embed-preview`, `/tools/whatsapp-link-preview`),
+  `/tools/merge-pdf` and `/tools/image-to-pdf` (in the browser, nothing uploaded or counted), and
+  the docs pages `/docs/bulk`, `/docs/pdf-tools`, `/docs/link-cards` and `/docs/email-images`
+  (`/docs/integrations` stayed out; deploy 1 below publishes it). Each docs page opens with a
+  notice that its API is not switched on yet on linktocard.com, is `noindex` and is left out of
+  `sitemap.xml` and the docs navigation. The footer of every page, the verification page's
+  included, gains Merge PDF, Image to PDF and All free tools; the pricing page gains two lines that
+  say the free tools count nothing. `tests/node/production-site.test.ts` proves that nothing else
+  on the site changes.
+- **Off until deploy 2 of the rollout (deployed 2026-11-30, below):** PDF documents (`PDF_ENABLED`),
+  bulk documents (`BATCH_ENABLED`), the PDF toolkit API (`PDF_TOOLKIT_ENABLED`) and email images
+  (`EMAIL_FIELDS_ENABLED`) were `"false"` in production, and their site features (`pdf`, `batch`,
+  `toolkit`, `email`) out of its site build, waiting for your words "PDF approved, enable it"; your
+  words of 2026-11-30 approved the four tools for deploy 2 (below).
+- **Deploy 1 of the tool rollout (deployed 2026-11-30, version `a94fefcc-4dd2-4277-9b65-0ac75675277f`):** your words of 2026-11-30, "Approved: turn
+  on all 12 staging tools in production, in three deploys". Deploy 1 is cards from links
+  (`LINK_CARDS_ENABLED = "true"` under `[env.production.vars]`, site feature `linkcards`), chart images
+  (`CHARTS_ENABLED = "true"`, site feature `charts`) and the Zapier, Make and n8n docs page (site
+  feature `integrations`, no switch): `deploy:production` builds
+  `SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations SITE_PDF=off`. It adds
+  the four chart maker pages, `/docs/charts` and `/docs/integrations`; `/docs/link-cards` loses its
+  notice and joins the sitemap and the docs navigation; the terms and the privacy policy print their
+  existing cards-from-links and chart maker blocks, whose wording and dates wait for your OK before
+  the deploy. The invoice and certificate generators are not in it: they render PDFs with Browser Run
+  and share `PDF_ENABLED` and the `pdf` site feature with HTML to PDF, so they come with deploy 2.
+  The Worker version is recorded here and in README.md after the deploy.
+- **Deploy 2 of the tool rollout (deployed 2026-11-30, version `269d8f7f-bf0f-4d7c-9376-6b996659b5ea`):** your words of 2026-11-30, "Any use that
+  costs us money must draw on the Whop plans or credits (Starter, Pro, top-up). Give free users only a
+  small free allowance with a hard daily cap."; "Deploy 2 caps: approved. 10 free PDFs a day per network
+  plus a 20-minute daily free browser cap, failed renders on paid accounts 20 and 40. Free plan images
+  keep paying for PDFs, so draft 11 is not needed."; "Deploy 2 legal: approved, the existing text plus
+  file drafts 1, 7 and 10." Deploy 2 is HTML to PDF and the invoice and certificate generators
+  (`PDF_ENABLED = "true"`, site feature `pdf`), bulk documents (`BATCH_ENABLED = "true"`, `batch`), the
+  PDF toolkit API (`PDF_TOOLKIT_ENABLED = "true"`, `toolkit`) and email images
+  (`EMAIL_FIELDS_ENABLED = "true"`, `email`) under `[env.production.vars]`: `deploy:production` builds
+  `SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email SITE_PDF=on`.
+  It adds `/docs/pdf`, the three free PDF tool pages, the three PDF guides and the email images guide;
+  `/docs/bulk`, `/docs/pdf-tools` and `/docs/email-images` lose their notice and join the sitemap and the
+  docs navigation; the terms and the privacy policy print their pdf, batch, toolkit and email blocks
+  with drafts 1, 7 and 10, dated `updated.pdf`, `updated.batch`, `updated.toolkit` and `updated.email`
+  2026-11-30 (`legalUpdated` stays 2026-11-25). The caps, in `src/config.ts` `PDF`: the free PDF tools
+  `toolPdfsPerHour` 5 and, new, `toolPdfsPerDay` 10 per network; `freeBrakeBudgetMultiple` 1 (20 minutes
+  of free browser time in 24 hours); `maxFailedRendersPerDay` 20 and `maxFailedSignedRendersPerDay` 40 on
+  every plan. Turnstile is prepared, not switched on (section 9b): deploy 2 went out without it.
+  Already in place: the `BROWSER` binding, the queue and migrations `0006`-`0008` (11a); the
+  `{{open}}` query of 11c ran on production on 2026-11-30 and returned 0 rows. `AI_ENABLED` stays
+  `"false"`. Deployed 2026-11-30 at 10:19:54 UTC from commit `d509abd` (staging
+  `cb70e5d1-085a-4918-9451-842d82dcacf5`), after typecheck, `npm test`, smoke and `check:golive`
+  passed; production's D1 had `0001`-`0008` applied, and only `0009_ai.sql`
+  (deploy 3) pending, not applied. After it `check:deploy --checkout open` passed and the live checks
+  in README.md ("Status, stated plainly") held: one free HTML to PDF, the new pages without a notice,
+  401 `invalid_api_key` for a bad key on `/v1/batches`, `/v1/pdf-tools/merge` and `/v1/pdf`, and 404
+  for `GET /v/<unknown id>`. Not checked, as each needs an API key of your account: a PDF through
+  `POST /v1/pdf`, a real batch, a toolkit merge and an email-image URL with `open`. Still yours to
+  decide (README.md, "Free use, capped"): a Free account that holds top-up images counts as Free for
+  the free brake (since decided, 2026-12-01: option B, section 13), and about 20 prints that hit
+  Browser Run's ~61 s timeout engage the brake for all free use for up to 24 hours (since option B:
+  for the free tools and the Free accounts without top-up images). The way back is `a94fefcc-4dd2-4277-9b65-0ac75675277f` (deploy 1):
+  after it, `/v1/pdf`, `POST /api/tools/pdf`, `/v1/batches`, `/api/batches` and `/v1/pdf-tools/...`
+  answer 503, and so does every stored `/i/...pdf`; `/v/...` answers its 503 notice page; batch rows
+  still queued fail, uncharged; and the open-field images of emails sent since answer 403 once caches
+  let the request through.
+- **Not approved:** publishing the Zapier, Make and n8n connectors on the three platforms (your work,
+  `integrations/README.md`); their docs page says they are being prepared for listing.
+- **Deploy 3 of the rollout (deployed 2026-12-01, version `5584884f-60cf-4910-99d3-51617b908a95`):** the AI image tools, built on 2026-11-28 and on
+  staging since then. Your words of 2026-11-30 approve their numbers, drafts 8 and 9, indexing and migration
+  `0009_ai.sql` "once, at deploy 3 only", and hold the deploy until you confirm Whop's rules on AI images and do the
+  phone QR scan. Whop's rules: confirmed in writing on 2026-11-30 (section 12, step 1 (a)); the phone QR scan:
+  passed on 2026-12-01 (step 1 (b)). The change is live: `AI_ENABLED = "true"` under `[env.production.vars]`, and `ai` in `SITE_FEATURES=`
+  of `deploy:production` with `SITE_AI_INDEX=on` and `SITE_WEB_RISK=off`. The runbook, in order, with each step's result, is section 12; the
+  checklist of the tools themselves is [GO-LIVE-AI.md](GO-LIVE-AI.md).
+- **Unchanged:** Paddle, the webhook and `CHECKOUT_ENABLED`.
+
+### 11a. Before the next deploy of each environment (whatever it is for)
+
+- [x] Create the queue the environment's `wrangler.toml` section binds, once per environment, or
+      `wrangler deploy` fails (staging 2026-11-26, production 2026-11-27):
+
+```sh
+npx wrangler queues create linktocard-batch-staging
+npx wrangler queues create linktocard-batch-production
+```
+
+- [x] Apply the migrations before the code that uses them. Production had `0001`-`0005`;
+      `0006_pdf.sql`, `0007_browser_usage_plan.sql` and `0008_batches.sql` were applied on 2026-11-27
+      before that day's deploy (section 4); the D1 Time Travel bookmark taken just before was
+      `00000010-00000000-00005130-f91334fbd3a021a4216f5f2af1d966f7`, and the Worker version before
+      the deploy `69b021dd-7ff5-421a-9ce5-ac708078a28d`. `0009_ai.sql` (the AI tables) is not for these tools: it is applied once, at deploy 3 only (section 12). The charge-once records of email images are rows of
+      `tool_usage` (migration `0005`), and the free pages need no migration of their own.
+
+```sh
+npx wrangler d1 migrations apply DB --env staging --remote
+npx wrangler d1 migrations apply DB --env production --remote
+```
+
+- [ ] The production queue must exist even with `BATCH_ENABLED = "false"`: `wrangler.toml` binds it in
+      `[env.production]` whatever the switches say, and `wrangler deploy --env production` fails
+      without it. Check with `npx wrangler queues list`.
+- [ ] Know what goes live with any production deploy, switches or not: the approved free pages above;
+      the `email` size (1200 x 400) in the API, the size lists of the docs and the dashboard's size
+      picker, which the five social starter templates refuse with 400 `invalid_request`
+      (`details.reason` `size_not_supported`; the dashboard's URL builder and preview answer it too,
+      and its size picker offers a starter only the sizes it is laid out for, falling back to Link
+      preview); the charge-once code of email images, which
+      does nothing while `EMAIL_FIELDS_ENABLED` is `"false"`; the verification page's footer read
+      from the static site (`/assets/partials/footer.html`); `/api/sign` refusing
+      `open` as a data name; `/v/*` reaching the Worker, which answers a "not available" page (503)
+      while `BATCH_ENABLED` is `"false"` (with no canonical URL), and the certificate revoke routes
+      answering 503 `not_configured` before any key or session check; the Terms of `89270a7` plus the
+      counterfeit rule, dated 27 November 2026, and the privacy policy of the same date, which names
+      Cloudflare Web Analytics; the site's CSP that lets the Web Analytics script run. With deploy 1
+      of the rollout (deployed 2026-11-30): cards from links, chart images, `/docs/integrations`,
+      and the cards-from-links and chart maker blocks of the terms and the privacy policy. With deploy
+      2 of the rollout (deployed 2026-11-30): PDF documents with the three free PDF tools, bulk documents, the PDF toolkit API and
+      email images, their pages and docs, and their blocks of the terms and the privacy policy. With deploy 3 (deployed
+      2026-12-01, section 12): the AI image tools, their four pages (indexed), the dashboard's AI images tab, the
+      `/v1/ai/...` API, and their blocks of the terms and the privacy policy with drafts 8 and 9; it needs
+      `0009_ai.sql` applied first. The two email starter templates do not: they answer 404
+      everywhere while `EMAIL_FIELDS_ENABLED` is `"false"`, and the free playground never offers them. The bundle is about
+      3.2 MB gzipped (README.md, "Deploying").
+
+### 11b. Staging
+
+- [ ] 11a for staging, then `npm run deploy:staging` (all nine site features, `localpdf` and `apidocs`
+      included, and `SITE_PDF=on`; all four switches are `"true"` under `[env.staging.vars]`).
+- [ ] `/api/config` on staging reports `"pdf_enabled": true` and a `batch` block with `"enabled": true`.
+- [ ] **Bulk documents:** in the dashboard's **Bulk documents** tab, upload a CSV of a few
+      certificates, preview row 1, start the batch, follow it to Finished, download the ZIP, open
+      a verification page, revoke one and check `/v/{id}.json` says revoked. Repeat with the
+      `POST /v1/batches` quickstart of `/docs/bulk`. Print one certificate and scan its QR code with
+      a phone. Make one verified certificate on a Free account: the free mark and the QR code must
+      both be readable. Watch `npx wrangler tail --env staging`, and
+      `npx wrangler d1 execute DB --env staging --remote --command "SELECT source, status, wall_ms FROM browser_usage ORDER BY created_at DESC LIMIT 10"`
+      should show `batch` rows.
+- [ ] **PDF toolkit:** run each operation of `/docs/pdf-tools` once, with a `url`, a `pdf_id` and an
+      upload; open a result's `url`; a Free account's result carries the mark on every page. Try a
+      `url` file near the input limit: a download must finish within the image fetcher's timeout
+      (`LIMITS.imageFetchTimeoutMs`); if large files time out, give the toolkit its own timeout in
+      `src/config.ts`.
+- [ ] **Cards from links:** `POST /v1/cards/from-url` for one of your own pages, and a signed
+      `/v1/link/...` URL in a page's `og:image`, checked with the OG checker.
+- [ ] **Email images:** sign the worked example of `/docs/email-images` with your staging site's
+      secret, put it into a test email of your email platform with its merge tag, and send it to a
+      contact named `Zoë & Jo`.
+- [ ] **Free pages:** `/tools`, the five one-app preview pages, `/tools/merge-pdf` and
+      `/tools/image-to-pdf` in Chrome, Firefox and Safari and on a phone.
+- [ ] **Connectors:** test each one against staging with a staging API key, as
+      `integrations/README.md` ("Before any of them") describes.
+- [ ] Emergency brakes on staging, once: `BATCH_ENABLED = "false"` and a deploy makes rows that
+      arrive fail with `not_configured`, uncharged; `npx wrangler queues pause-delivery linktocard-batch-staging`
+      holds the queue's messages without failing them (`resume-delivery` continues). Both are
+      listed by the installed Wrangler's `wrangler queues --help`.
+
+### 11c. Production, one tool at a time
+
+For each tool you approve, in one change:
+
+1. `wrangler.toml`, `[env.production.vars]`: its switch to `"true"`.
+2. `package.json`, `deploy:production`: add its site feature to `SITE_FEATURES=`, keeping
+   `previews,localpdf,apidocs` (for example `SITE_FEATURES=previews,localpdf,apidocs,batch` with
+   `SITE_PDF=on`: the build refuses `batch` or `toolkit` without `pdf`), and
+   update the tests that pin the production build and the legal dates on purpose, so that each launch is
+   a deliberate change: `tests/node/helpers/production-switches.ts` (each switch's production value
+   and the `deploy:production` site build, one entry per switch; deploy 1 changed `LINK_CARDS_ENABLED`
+   and `CHARTS_ENABLED`, deploy 2 `PDF_ENABLED`, `BATCH_ENABLED`, `PDF_TOOLKIT_ENABLED` and
+   `EMAIL_FIELDS_ENABLED`), `tests/node/site-features.test.ts` (the script), `tests/node/v3-site.test.ts`,
+   `tests/node/production-site.test.ts`, `tests/node/production-docs-claims.test.ts` (what the
+   production docs pages say while their tool is off), `tests/node/legal-pages.test.ts` (the
+   production Terms equal to `89270a7` plus the counterfeit rule, the top-up lines, the four card sizes and the cards-from-links and chart blocks of deploy 1, `legalUpdated` 2026-11-25 and each
+   legal page's date) and the date pins in `tests/node/site.test.ts` (with step 3). With its feature on, the tool's docs page loses its
+   "Not switched on yet" notice and joins the docs navigation and the sitemap by itself.
+3. `site/site.config.json`: set `legalUpdated` to the launch day when the tool has text in the terms
+   or the privacy policy (bulk documents, the PDF toolkit, cards from links, email images). That text
+   goes live with the tool's site feature, and the date tells readers that the pages changed. Deploys
+   1 and 2 dated it per feature instead (`updated.<feature>` in the page's front matter, the same
+   effect on the pages that print the text), and left `legalUpdated` at 2026-11-25.
+4. 11a done for production; then `npm test` and `npm run deploy:production`.
+
+| Tool | Needs first | Switch | Site feature | Then check |
+| --- | --- | --- | --- | --- |
+| Bulk documents (deploy 2 of 2026-11-30) | PDFs on in production (section 10), 11a | `BATCH_ENABLED` | `batch` | `/api/config` has `"batch": {"enabled": true, ...}`; one small batch |
+| PDF toolkit (deploy 2 of 2026-11-30) | PDFs on as well: its results are served under `/i/...pdf`, which answers 503 while `PDF_ENABLED` is off | `PDF_TOOLKIT_ENABLED` | `toolkit` | one merge, and its `url` opens |
+| Cards from links (deploy 1 of 2026-11-30) | nothing | `LINK_CARDS_ENABLED` | `linkcards` | one card from your own page |
+| Email images (deploy 2 of 2026-11-30) | the `{{open}}` query below (0 rows on 2026-11-30) | `EMAIL_FIELDS_ENABLED` | `email` | one open-field URL in a test email |
+| One-app preview pages and `/tools` | nothing; approved for production on 2026-11-27 | none | `previews` | the six pages load |
+| Merge PDF and Image to PDF (in the browser) | nothing; approved for production on 2026-11-27 | none | `localpdf` | both make a PDF from two files |
+| The docs pages of tools that are off, with their notice | nothing; approved for production on 2026-11-27 | none | `apidocs` | each opens with its notice |
+| Connectors page (deploy 1 of 2026-11-30) | the connectors published (below) or still "being prepared" | none | `integrations` | the page's status line matches reality |
+| Chart images (deploy 1 of 2026-11-30) | your OK (below) | `CHARTS_ENABLED` | `charts` | `/tools/chart-maker` draws a chart; one signed chart URL and one `POST /v1/charts` each answer, and their second request says `X-LTC-Credits-Used: 0` |
+
+- **Connectors.** Publishing them is your work in your own accounts; the steps, the accounts each
+  platform needs and what could not be tested here are in `integrations/README.md` ("Publishing:
+  what Ahmad does"). A step whose tool is off in production stops with "... is not enabled yet.", so
+  switch the tool on first or leave the step out of that version. `/docs/integrations` says the
+  connectors are being prepared for listing; when one is listed, change that text and the test in
+  `tests/node/v3-docs-draft.test.ts` that forbids saying so.
+- **Chart images (built 2026-11-28; your OK of 2026-11-30, deploy 1, deployed 2026-11-30).** The
+  change is made, together with cards from links and the connectors page: `CHARTS_ENABLED = "true"`
+  under `[env.production.vars]` in `wrangler.toml`; `charts` in `SITE_FEATURES=` of
+  `deploy:production` (`previews,localpdf,apidocs,whop,linkcards,charts,integrations`); and the tests
+  that pin the production build updated on purpose (`tests/node/helpers/production-switches.ts`,
+  `site-features`, `production-site`, `home-tools`, `charts-site`, `forbidden-deps`, `wrangler-v3`,
+  `whop-site`, `ai-site`, `legal-pages`, `production-docs-claims` and `v3-site` under `tests/node/`).
+  The privacy policy's chart maker line is dated with `updated.charts` (28 November 2026), earlier
+  than the Whop date production prints (30 November 2026), so production's date does not move;
+  production's Paddle build would show 28 November. No migration is needed (the charge records are
+  rows of `tool_usage`).
+- **Cost.** A batch's documents are PDFs: Browser Run time, the PDF cost alarm (hourly since section 17)
+  and the free brake (section 10) cover them, the failed-render cap counts them per account like `POST /v1/pdf`, and
+  each environment's queue consumer renders at most `BATCH.maxConsumerConcurrency` rows at a time,
+  each at least `BATCH.minRowMs`. The toolkit runs in the Worker (CPU, no browser) behind `RL_PDF_TOOLS`
+  per key; link cards behind the daily page checks per key or site; email images behind
+  `EMAIL_FIELDS.maxUniqueRendersPerDay` per site.
+- **Before turning email images on in production:** a URL that a customer's own code signed with a
+  parameter named `open` (allowed while the switch is off, though `/api/sign` refuses it) is read
+  differently once it is on. When its value is not a list of field names (`open=Mon-Fri 8-18`) it
+  keeps working as before; when it is one (`open=daily`), the field it names becomes unsigned and
+  `{{open}}` renders empty. Look for custom templates that use it:
+  `npx wrangler d1 execute DB --env production --remote --command "SELECT id, user_id FROM templates WHERE deleted_at IS NULL AND (html LIKE '%{{open}}%' OR html LIKE '%{{ open }}%')"`,
+  and tell their owners to rename the parameter first. Ran on production on 2026-11-30, before deploy
+  2: 0 rows (the one production account is a Free account).
+- **Stopping a tool:** its switch to `"false"` and a deploy: since deploy 3 (2026-12-01) the branch's
+  `npm run deploy:production`, or a `wrangler rollback` where that is enough (section 12, "Another production
+  deploy before deploy 3 (history)"). What stopping a tool does to things customers already have, not only
+  to new requests:
+  - **Bulk documents** (`BATCH_ENABLED`): rows still queued fail with `not_configured`, uncharged.
+    `GET /v1/batches`, a batch's status and its ZIP downloads answer 503, finished and paid batches
+    included; each document's own `/i/...pdf` link keeps working while `PDF_ENABLED` is on.
+    Verification pages answer a "not available" page; printed QR codes work again once it is back
+    on. To hold rows instead, `npx wrangler queues pause-delivery linktocard-batch-production`
+    keeps their messages, but only for the queue's message retention (4 days by default, up to 14
+    when configured, per Cloudflare's Queues limits page; `src/config.ts` BATCH assumes 4): messages older than
+    that are deleted, and the daily cleanup fails the rows of batches older than
+    `BATCH.staleAfterDays` (5) days, uncharged. Resume within that time.
+  - **PDF toolkit** (`PDF_TOOLKIT_ENABLED`): new requests answer 503; stored results stay under
+    `/i/...pdf` while `PDF_ENABLED` is on.
+  - **Cards from links** (`LINK_CARDS_ENABLED`): every `/v1/link/...` URL answers 503, stored cards
+    included, so the `og:image` of every page that uses one breaks until it is back on.
+  - **Email images** (`EMAIL_FIELDS_ENABLED`): every open-field image in emails already sent
+    answers 403 `invalid_signature` (values already rendered and paid for included) once the edge
+    and the mail providers' image caches let the request through, so readers see broken images. The
+    email starters answer 404 for any URL that names them. Turn it off only when a broken image is
+    better than what it stops. Charge records stay for up to 400 days
+    (`EMAIL_FIELDS.chargeMemoryDays`). If the tool is switched back on, images that were already
+    counted re-render without being counted again.
+
+## 12. Deploy 3: the AI image tools (deployed 2026-12-01)
+
+**State: deployed on 2026-12-01.** Production Worker `linktocard-production`, version
+`5584884f-60cf-4910-99d3-51617b908a95` at 100% (created 11:31:50 UTC), deployed with `npm run deploy:production` from
+branch commit `e71cec5` (section 6); migration `0009_ai.sql` applied to production's D1 at 11:31 UTC (step 5), D1
+time-travel bookmark before it `00000034-00000000-00005134-9088580a311f05c67cd6989dbf76a52e`; staging ran the same
+commit first, version `86da1772-ad9d-4b1c-85c5-ccff849c503c` (step 3). `check:deploy --checkout open` passed and the
+live checks of step 9 passed; the paid test of step 9, yours, is still to do. The rollback target is deploy 2,
+`269d8f7f-bf0f-4d7c-9376-6b996659b5ea` (step 10). Your words of 2026-12-01: "QR scan result: all codes worked on both iPhone and Android, including code 4 (the link ended in last=END-OF-LINK-7Q4Z) on the printed A4 page 1 at 7 cm, and all four on-screen PNGs. Deploy 3 is approved for production, built from the recorded commit, with the hub homepage and the legal changes, and the AI pages' date set to the deploy day. Set the migration variable and apply 0009_ai.sql once. Rollback target is 269d8f7f. Print-size line: ship it with the 0.5 mm numbers per your rule. After deploy 3 is verified live, ship option B (the brake) as its own deploy."
+Option B (the top-up exemption from the free brake) comes next, as its own deploy; it is not part of deploy 3.
+Your words of 2026-11-30: "Deploy 3: numbers approved (Workers AI,
+1 credit per image, Free plan images don't pay, 3 previews per IP per day, $2.20 daily global cap, 100 per account per
+day). Lower the staging AI cap. Drafts 8 and 9 approved. AI pages may be indexed. I allow migration 0009_ai.sql to be
+applied once, at deploy 3 only. Do not deploy 3 until I confirm Whop's rules on AI images and do the phone QR scan."
+Whop's rules on AI images: confirmed in writing on 2026-11-30 (step 1 (a)). The phone QR scan: passed on 2026-12-01
+(step 1 (b)).
+Deploy 3 is the OG image generator, bulk blog covers and AI QR code art (`/tools/og-image-generator`,
+`/tools/bulk-blog-covers`, `/tools/ai-qr-code-art`), `/docs/ai-images` and the `/v1/ai/...` API. The change is in the
+repository and in production: `AI_ENABLED = "true"` under `[env.production.vars]` (`AI_PROVIDER = "workers-ai"` and `[env.production.ai]`
+were there already), and `deploy:production` builds
+`SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off`
+(the four AI pages indexed and in `sitemap.xml`; no Web Risk text, as the Worker has no `WEB_RISK_API_KEY`; no free AI
+preview on the pages, as production has no Turnstile yet). The
+terms and the privacy policy print their AI text with drafts 8 and 9, and the privacy policy with drafts 12 to 15 too
+(draft 15 since 2026-12-01 in draft 16's wording, step 1 (d)); since 2026-12-01 both also print drafts 16 to 19 (the
+privacy policy 16 and 18, the terms 17, 17b and 19, step 1 (d)), dated `updated.ai` 2026-12-01, the deploy day ("The
+legal date"). Since 2026-12-01 the privacy policy also says, in every build, where the playground's previews come from
+(section 5: "the playground of the share card builder", step 1 (d)), dated by its own `updated`, also 2026-12-01.
+
+**The deploy 3 guard (your words of 2026-11-30: "land the pre-deploy guard first, so npm run deploy:production refuses
+deploy 3 until I confirm"), taken out on 2026-12-01, once deploy 3 was live.** Until then `deploy:production` ran
+`scripts/deploy3-guard.ts` first, then `check:golive`, and both held deploy 3 until the shell set
+`DEPLOY3_OWNER_CONFIRMED=whop-ai-rules,phone-qr-scan` (after step 1 (a) and (b)) and `DEPLOY3_MIGRATION=0009_ai.sql`
+(after step 5); they were set in step 6, in the one shell of step 7, and unset after it. The commit that recorded
+deploy 3 took the hold out ("After the deploy", at the end of this section): `deploy:production` is now
+`npm run check:golive`, then the build and `wrangler deploy`, and needs no variable. It kept the checks of how
+`wrangler.toml` is read: `check:golive` reads it line by line and also as wrangler itself reads it for
+`--env production` (wrangler's own `unstable_readConfig`, on this machine, with no network and no login), and refuses
+where the two disagree on `AI_ENABLED`, `TURNSTILE_SITE_KEY` or a daily AI budget (a quoted key with an escape, for
+example), where wrangler cannot be loaded (run `npm ci`) or cannot read the file, and where `wrangler deploy` would read
+another file than `wrangler.toml` (a `wrangler.json` or `wrangler.jsonc` here or in a directory above, which wrangler
+prefers): `goLiveWranglerReadProblems` (`unreadVarProblems` and `wranglerVarProblems` of `scripts/deploy3-guard.ts`)
+and `wranglerConfigFileProblems`. It also refuses a Cloudflare Turnstile test site key (staging's
+`1x00000000000000000000AA` and the like) under `[env.production.vars]` (`goLiveTurnstileProblems`), which reads only
+the line form, so the readers above are what catch a `TURNSTILE_SITE_KEY` that wrangler reads otherwise.
+`tests/node/deploy3-guard.test.ts` and `tests/node/deploy3-golive.test.ts` pin them. They guard the npm script only:
+a bare `wrangler deploy --env production` runs none of them.
+
+**Another production deploy before deploy 3 (history).** Until deploy 3 was out, the branch's
+`npm run deploy:production` was deploy 3, and any other production deploy was to be built from deploy 2's state (a git
+worktree at `6779ffa`, the last deploy-2 commit, plus the one change). None was made: production ran deploy 2,
+`269d8f7f-bf0f-4d7c-9376-6b996659b5ea`, until deploy 3 replaced it. From deploy 3 on, any later production deploy (a
+switch-off from GO-LIVE-PAID.md or GO-LIVE-WHOP.md, a tool stopped as in 11c, the Turnstile site key, option B) is a
+normal `npm run deploy:production` from the branch, after `npm test` and with your OK. The rollback target for the next
+production deploy is deploy 3's version, `5584884f-60cf-4910-99d3-51617b908a95`
+(`npx wrangler rollback 5584884f-60cf-4910-99d3-51617b908a95 --env production -m "<why>"`; GO-LIVE-PAID.md, "Way
+back"); `269d8f7f-bf0f-4d7c-9376-6b996659b5ea` stays deploy 2's version, for the record and for step 10.
+
+The approved numbers, where they live and what enforces them (nothing in `wrangler.toml` overrides them for
+production; staging keeps its lower budgets, `AI_DAILY_NEURON_BUDGET = "20000"` and `AI_FREE_DAILY_NEURON_BUDGET = "2000"`).
+The tests in the last column check the defaults and how the code enforces them; `tests/ai-turnstile-off.test.ts` runs
+the Worker with production's variables as the test writes them, not as `wrangler.toml` has them.
+`tests/node/deploy3-golive.test.ts` reads `wrangler.toml` itself: production may set no budget above the defaults (or one
+the Worker would ignore), and staging must keep 20,000 and 2,000.
+
+| Approved | In the code | Enforced by, and the test |
+| --- | --- | --- |
+| Workers AI | `AI_PROVIDER = "workers-ai"` and the `AI` binding of `[env.production.ai]`; the model and the check model in `AI` of `src/config.ts` | `src/ai/provider.ts` |
+| 1 credit per image | `AI.creditsPerImage` (1) | `src/ai/service.ts` charges it per cover, QR code, batch cover and first view of a signed cover URL; `tests/ai-covers.test.ts`, `tests/ai-turnstile-off.test.ts`. The credit is held before the first model call (`holdAiCredit`) and the charge takes it in the same batch, so with credits for one image, parallel requests make one image and the others answer without a model call: 402 once the credit is spent, 503 `ai_busy` (`credits_held`) while it is only held. The paid work runs in `waitUntil`, so a client that goes away after the model call still has its image stored and charged; a hold whose request called the model and whose Worker stopped before the charge lasts `AI.modelCreditHoldMs` (5 minutes from the request's start, longer than any request may still run: `AI.modelRequestMs`, 3 minutes), so the credit is not taken and cannot pay for another model call meanwhile; until it expires, the account's requests that need it answer 503 `credits_held` with `details.held_until`, and a bulk item waits for it and never fails for it (it pauses the job after `AI.bulkHeldCreditsWaitMs`, 10 minutes). A cover with a fixed id (signed cover URL, bulk item) is made by one request at a time (`claimCover`), and other views of it wait for that one but never make it themselves (only a bulk item does); `tests/ai-credit-hold.test.ts`, `tests/ai-stopped-requests.test.ts`. An AI cover or QR code is served from `/i/ai/` and listed only once it is charged: the batch that takes its credit marks it (`markAsset` in `src/lib/quota.ts`, `servedSql` in `src/ai/storage.ts`), and a bulk delivery charges, with no model call, a cover that an earlier delivery stored but could not charge (`takeOverPendingBefore`), with the credit hold that delivery kept for it (`keep`, when its take failed without an answer); a bulk item whose cover was charged is never failed or cancelled and ends done, counted in the job's `credits_used`: every batch that writes an item's status runs the paid-cover rule in the same transaction (`SETTLE_PAID_SQL` in `bookkeeping`, `src/ai/batches.ts`: a retry, the last try, the kill switch, an account that is gone, a pause, a resume, a cancel, a delivery that makes nothing, the daily sweep, which goes by a job's last activity, and the owner's deletion of the cover, which settles its item first: `settleBeforeDelete`), with `paidPresetCover` before an item would fail; a delivery that finds an item claimed by a try that stopped without writing it waits for the claim to time out, also in a paused or cancelled job, and then makes it, queues it again or cancels it (`waitForClaim`); `tests/ai-unpaid-images.test.ts`, `tests/ai-paid-items.test.ts`. Since the change of section 15 (prepared, not deployed), one that is still unpaid after `AI.unpaidImageKeepDays` (7) days is deleted by the daily cleanup (`deleteUnpaidAiImages` in `src/ai/storage.ts`), and the take requires the exact image row it read (`AI_ASSET_STORED` in `src/lib/quota.ts`), so a deleted image is never charged; `tests/ai-unpaid-cleanup.test.ts` |
+| Free plan images don't pay | `AI.freePlanAllowance` (`false`) | 402 `ai_credits_required` unless Starter, Pro or top-up images pay (`src/ai/service.ts` `holdAiCredit` before a model call, `assertCanPay` where none is called); `tests/ai-uploads-retry.test.ts`, `tests/ai-turnstile-off.test.ts`, `tests/ai-credit-hold.test.ts` |
+| 3 free previews per IP a day | `AI.freePreviewsPerIpPerDay` (3; and 1 per page, `AI.freePreviewsPerPagePerIpPerDay`) | `src/ai/limits.ts` `reserveFreePreview`, per IPv4 address or IPv6 /64 and UTC day, 429 after; `tests/ai-covers.test.ts` |
+| Free previews need Turnstile | both `TURNSTILE_SITE_KEY` and the secret `TURNSTILE_SECRET_KEY` | `src/ai/limits.ts` `assertTurnstile`: without both, every free preview answers 503 `not_configured` (`details.reason` `turnstile_not_configured`) before anything is counted or drawn; `tests/ai-turnstile-off.test.ts`. In production, Cloudflare's test values count as none (`freePreviewsReady`; `tests/ai-billed-output.test.ts`), and `check:golive` refuses a Turnstile test site key under `[env.production.vars]` (`tests/node/deploy3-golive.test.ts`). The site offers free previews only when built with `SITE_AI_FREE_PREVIEWS=on`; `deploy:production` sets `off` (`tests/node/production-site.test.ts`, `tests/node/ai-site.test.ts`) |
+| $2.20 daily global cap | `AI.dailyNeuronBudget` (200,000 estimated neurons a day, about $2.20 at $0.011 per 1,000) | `src/ai/budget.ts` `reserveBudget`: 503 `ai_busy` until 00:00 UTC, nothing charged; `tests/ai-covers.test.ts` ("spend cap"). Every model call that may be billed counts its estimate: one that answered, an answer with no usable image included (`BilledModelError` in `src/ai/provider.ts`), and one that ran out of time (`src/ai/checks.ts`; `tests/ai-billed-output.test.ts`). `AI_DAILY_NEURON_BUDGET` in `wrangler.toml`: `tests/node/deploy3-golive.test.ts` |
+| Free previews' share | `AI.freeDailyNeuronBudget` (20,000) | the same, for the free previews only; `AI_FREE_DAILY_NEURON_BUDGET` in `wrangler.toml`: `tests/node/deploy3-golive.test.ts` |
+| 100 per account per day | `AI.maxImagesPerAccountPerDay` (100, retries counted) | `src/ai/budget.ts` `reserveAccountImage`, 429; `tests/ai-covers.test.ts`. A generation that answered with no usable image stays counted (`tests/ai-billed-output.test.ts`) |
+
+**Turnstile is not set up in production** (no site key, no secret; section 9b). Deploy 3 went out without it: the free
+previews fail closed (step 9 checked it). `/api/config` then says `"free_previews": false`, and `POST /api/tools/ai/cover-preview` and
+`/api/tools/ai/qr-preview` answer 503 `not_configured`. `deploy:production` builds the site with
+`SITE_AI_FREE_PREVIEWS=off`, so the AI pages and the pages that point to them offer no free preview: each image needs an
+account and a credit. Signed in, the cover and QR pages make the full-size image with credits; signed out, they lead to
+the sign-in. Paid images with credits never ask for Turnstile. When your site key arrives, it goes out with a normal
+`npm run deploy:production` (below); the secret comes only after the site key is deployed.
+
+**Free previews, later.** They come with Turnstile, in this order: the site key first, the secret only after
+(GO-LIVE-PAID.md, "Step 2 in detail", says why), and the pages last.
+
+- The site key: `TURNSTILE_SITE_KEY = "<the site key you send>"` under `[env.production.vars]`, the key of the
+  production widget for `linktocard.com` (`check:golive` refuses Cloudflare's test keys); `npm test`, your OK,
+  `npm run deploy:production`. `/api/config` shows the key, still with
+  `"free_previews": false`.
+- The secret: you run `npx wrangler secret put TURNSTILE_SECRET_KEY --env production`. With deploy 3 in production,
+  `/api/config` then says `"free_previews": true` (up to 5 minutes later) and the Worker makes free previews, each after
+  the check. The pages' script offers them; their text still describes paid images only.
+- The pages: `SITE_AI_FREE_PREVIEWS=off` to `on` in `deploy:production`, with the pins `npm test` names
+  (`PRODUCTION_BUILD_ENV` in `tests/node/helpers/production-switches.ts` and the script in
+  `tests/node/site-features.test.ts` among them); your OK, `npm run deploy:production`. The AI pages, `/tools`, the home
+  page and the checkers' cover link then offer the free preview. Not before the secret: the pages would offer free
+  previews that the Worker refuses.
+- The check: `https://linktocard.com/api/config` has `"free_previews": true`; signed out, one free preview on
+  `/tools/og-image-generator` and one on `/tools/ai-qr-code-art`, each after the Turnstile check.
+
+Draft 12 (approved on 2026-11-30, step 1 (d)) is the privacy policy's Turnstile sentence for the time before this.
+
+**The legal date.** `updated.ai: 2026-12-01` in the front matter of `site/content/terms.md` and
+`site/content/privacy.md`, and the privacy policy's own `updated: 2026-12-01`, were provisional until deploy 3 went out on that day, so they are final: 2026-12-01 is the day
+you approved drafts 16, 17, 17b, 18 and 19, the last change to the AI text (drafts 8 and 9, and 12 to 15, were approved
+on 2026-11-30), and the corrected 17b and the privacy policy's playground line (no feature's text, so it dates the
+privacy policy in every build). Your words of 2026-11-30: "Use the actual
+deploy day as the date.", and of 2026-12-01: "set the AI pages' legal date to the deploy-3 day". So the first part of step 2, (a), sets `updated.ai` on both pages,
+and `updated` on the privacy policy, to the deploy day (UTC) and updates the pins that name the date, and its suites,
+(b), run on that commit: `tests/node/legal-pages.test.ts` (the `updated.ai` lines of the front matter, the privacy
+policy's `updated` line, and "Last updated" of the terms and the privacy policy in production, on staging, in
+production's Paddle build and, for the privacy policy, in every other build it lists), `tests/node/ai-site.test.ts`
+(`updated.ai`), `tests/node/whop-site.test.ts` ("Last updated" of the terms and the privacy policy, on staging, in
+production, in production's Paddle build and, for the privacy policy, in the plain build) and
+`tests/node/charts-site.test.ts` (the privacy policy's "Last updated", on staging, in production and in the build with
+the chart maker alone).
+`npm test` names the ones of the day. If deploy 3 goes out on 2026-12-01, nothing changes. Step 9 checks the date the
+pages show. No email to account holders goes out (step 1 (c)). Deploy 3 went out on 2026-12-01: nothing changed, and
+both pages say "Last updated: 1 December 2026" (step 9).
+
+In this order, each step after the one before has passed (all run on 2026-12-01; each step's result is under it):
+
+1. **Your decisions** (yours, in writing; without (a) and (b), stop). (a) Whop's rules on AI images: **confirmed on
+   2026-11-30**, in your words: "Whop confirmed in writing (support email, 30 Nov 2026): AI image tools are not on the prohibited or restricted list, they're fine to sell through our existing plans and credits, no prior approval is needed, and there's no AI-specific disclosure requirement beyond the ToS (no adult content, deepfakes or IP infringement). Whop doesn't issue formal sign-offs, so record this as the Whop confirmation in the runbook. The Whop blocker is cleared." This is the Whop
+   confirmation: a support email, not a formal sign-off, which Whop does not issue. Its three ToS limits and how the
+   tools keep them: no adult content (the image check refuses nudity, in generated backgrounds and in uploads); no
+   deepfakes (the prompt is built from fixed style, motif and colour lists, with no text a visitor typed; the check
+   refuses faces, people and bodies); no IP infringement (the check refuses brand logos in generated backgrounds; a logo
+   the customer uploads is theirs to have rights to, Terms section 4 and "You are responsible for your content"). If
+   Whop's rules change before deploy 3, this confirmation no longer holds: stop and ask again.
+   (b) The phone QR scan of [GO-LIVE-AI.md](GO-LIVE-AI.md) ("Real phones"): every code opens exactly its URL, on an
+   iPhone and an Android phone, printed and on screen. **Passed on 2026-12-01**, in your words: "QR scan result: all codes worked on both iPhone and Android, including code 4 (the link ended in last=END-OF-LINK-7Q4Z) on the printed A4 page 1 at 7 cm, and all four on-screen PNGs."
+   The print sizes the pages give (`AI.qr.printModuleMm` 0.5 mm, `AI.qr.printLongLinkChars` 240) were set with it
+   ("Print-size line: ship it with the 0.5 mm numbers per your rule."). (c) The email to account holders: **decided on 2026-11-30**,
+   in your words: "Skip the account-holder email if the only production account is mine". Production's only account is
+   yours (checked read only on 2026-11-30: one row in `users`, the Free plan, no top-up, no render), so no email goes
+   out. Before step 4, before anything that cannot be undone, you list the accounts again, read only, in your own
+   terminal (it prints their email addresses):
+   `npx wrangler d1 execute DB --env production --remote --command "SELECT id, email, created_at FROM users WHERE deletion_requested_at IS NULL"`.
+   Go on only if it prints exactly one row and that row is your own account (the address you sign in with). Any other
+   row, or none: stop before step 4, and the email to account holders is decided again first ("If it belongs to anyone
+   else, tell me first"). **On 2026-12-01** the list (run read only by the engineer, without printing the addresses)
+   returned two rows, not one, and both are your own accounts: one created 2026-11-23 on the Free plan, one created
+   2026-11-30 on the Pro plan (the Pro one is the account you sign in with; the other is an address you have said is yours). Neither has a
+   render, an AI image, a top-up or a billing customer. Your rule, "Skip the account-holder email if the only production
+   account is mine", holds in substance, as no account belongs to anyone else, so no email went out.
+   (d) The legal drafts of deploy 3's review: **approved on 2026-11-30 and in `site/content/privacy.md`**,
+   word for word: draft 13 (the Resend row: a "Report this QR code" report passes through Resend to our support
+   mailbox), draft 14 with 90 days (section 5: the mailbox copy of an abuse report is deleted once handled, at the
+   latest `AI.abuse.retentionDays` days after the report; `AI.abuse.retentionDays` in `src/config.ts` is 90, so the
+   database copy and the refused QR links are deleted after 90 days too; nothing in the code deletes mail, so the
+   mailbox copy is deleted by section 7's weekly step for the abuse reports, which holds from step 5 on), draft 15
+   (a refused QR link keeps the signed-in account's ID, removed when the account is deleted; since 2026-12-01 no longer
+   in the page word for word: draft 16 below replaced its sentence) and draft 12 (the cookies section's Turnstile
+   sentence). Drafts 16, 17, 17b, 18 and 19: **approved on 2026-12-01** ("Drafts 16, 17, 17b, 18
+   and 19: all approved as worded in your re-checked version"), as worded in the recheck of 2026-12-01 at `bd248a0`,
+   and in the pages word for word: in `site/content/privacy.md`, draft 16 (a refused QR link keeps the account ID if it
+   came from a full-size QR code request, signed in or with an API key; a refused free preview keeps none) and draft 18
+   (section 5: a full-size AI image whose charge could not be completed is not shown or served until it is paid for);
+   in `site/content/terms.md`, draft 19 (an image whose count could not be completed when it was made), draft 17 (a
+   request whose answer does not reach you continues on our side and counts if it finishes) and draft 17b (a request
+   that answers with an error from our side after its image was counted; since 2026-12-01 in its corrected wording,
+   below). Also **approved on 2026-12-01**, in your
+   words: "Approved: privacy line 198 → "playground of the share card builder", and the corrected 17b grammar
+   ("…also counts")": in `site/content/terms.md`, draft 17b now reads "A request that answers with an error from our
+   side after its image was counted also counts; that image is in the AI images tab too."; in
+   `site/content/privacy.md` (section 5, every build), "Previews from the playground of the share card builder: about
+   one day." in place of "on the home page", so the privacy policy's own `updated` is 2026-12-01 ("The legal date").
+   They are pinned in `tests/node/legal-pages.test.ts`. Why first: (a) and (b) are your
+   conditions for deploy 3, the migration of step 5 is allowed once, at deploy 3 only, and (c) and (d) decide what goes
+   out with it.
+   `DEPLOY3_OWNER_CONFIRMED` (step 6) stands for (a) and (b) only.
+2. **The legal date, then the suites** (engineer). (a) Your words: "Use the actual deploy day as the date." The deploy
+   day is the UTC day steps 2 to 7 run on, so start early in it. Set `updated.ai` in the front matter of
+   `site/content/terms.md` and `site/content/privacy.md`, and `updated` in that of `site/content/privacy.md`, to that
+   day, update the pins "The legal date" lists, and commit; on 2026-12-01 there is nothing to change. (b) Then, on that commit, which is the commit to deploy:
+
+   ```sh
+   npm run typecheck
+   npm test
+   npm run smoke
+   npm run check:golive
+   ```
+
+   Why: `npm test` builds the production site exactly as `deploy:production` will and checks it page by page
+   (`tests/node/production-site.test.ts`), with the Workers tests of the fail-closed free previews; `smoke` runs the
+   Worker in `wrangler dev`. `check:golive` stops `deploy:production` on a placeholder, a billing mismatch or a
+   Turnstile test key, and held deploy 3 until the commit that recorded it. Here it had to fail on the deploy 3 hold
+   alone: one "Go-live check FAILED: this deploy:production would ship deploy 3" with its `DEPLOY3_...` lines, and no
+   other `FAILED` line. It passed in step 7.
+   If the deploy slips to another UTC day before step 5, do (a) again with the new day, then (b) and step 3 on the new
+   commit. Steps 5 to 7 run on the day (a) set: start step 5 only with at least an hour left before 00:00 UTC; with
+   less, stop before step 5, and on the next UTC day do (a), (b) and step 3 again first. From step 5 on, steps 6 and 7
+   follow at once and do not wait for a new date: if step 7 still ends after 00:00 UTC, the pages keep the day (a) set,
+   and step 9 says what then.
+   **Done on 2026-12-01:** the deploy day was 2026-12-01, so (a) changed nothing. (b) on commit
+   `e71cec5a663b1e73a82af477bfa6416529bfb629`, in a clean checkout: typecheck passed; `npm test` passed (Workers: 109
+   files, 3061 passed, 1 skipped; Node: 45 files, 1036 passed); smoke OK (115 checks); `check:golive` exited 1 on the
+   deploy 3 hold alone (one `FAILED` line), as it had to. (Since the commit that recorded deploy 3 there is no hold, and
+   `check:golive` passes.)
+3. **Staging** (same code, every feature), then its check:
+
+   ```sh
+   npm run deploy:staging
+   npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev --checkout closed
+   ```
+
+   Why: the last run of this exact commit on Cloudflare before production, before anything changes in production's
+   database: if staging fails, deploy 3 waits and production is not migrated. Staging's checkout stays closed (its Whop
+   API key is removed, GO-LIVE-WHOP.md step 3). **Done on 2026-12-01:** staging version
+   `86da1772-ad9d-4b1c-85c5-ccff849c503c`; `check:deploy OK (https://linktocard-staging.names-on-base.workers.dev)`.
+4. **Read only: what production's database still needs.**
+
+   ```sh
+   npx wrangler d1 migrations list DB --env production --remote
+   ```
+
+   It must list exactly one migration, `0009_ai.sql`. Anything else: stop and ask. Optional, also read only, for the
+   record: `npx wrangler d1 time-travel info DB --env production` prints the bookmark of the database as it is now.
+   **Done on 2026-12-01, 11:31 UTC:** it listed exactly `0009_ai.sql`. The bookmark before the migration:
+   `00000034-00000000-00005134-9088580a311f05c67cd6989dbf76a52e`.
+5. **Apply `0009_ai.sql`, once.**
+
+   ```sh
+   npx wrangler d1 migrations apply DB --env production --remote
+   ```
+
+   Wrangler asks for a yes before it applies to the remote database, and records the migration, so running it again
+   applies nothing; `npx wrangler d1 migrations list DB --env production --remote` then lists none. Why now, right
+   before the deploy: the AI routes of deploy 3 store every image in these tables, so the code must not run without
+   them (if it did, each AI route would answer 503 `not_configured` before any model call, credit hold or free-preview
+   count: `assertAiTables` in `src/ai/storage.ts`, `tests/ai-migration-lag.test.ts`). Why it is safe for the deploy-2 Worker that is still running: `0009_ai.sql` only creates six new tables
+   (`ai_assets`, `ai_presets`, `ai_batches`, `ai_batch_items`, `ai_url_blocklist`, `ai_abuse_log`) and six indexes on
+   those new tables. It has no `ALTER`, `DROP`, `INSERT`, `UPDATE` or `DELETE`, and no index on a table that exists; its
+   foreign keys point at `users (id)` but declaring them changes nothing in `users`. The only moment it holds the
+   database is the instant it takes to create six empty tables, as any write does. With `AI_ENABLED` `"false"` the
+   running code uses the new tables in four places: the daily cleanup's AI part (today it logs "ai_assets is missing:
+   apply migration 0009_ai.sql" and skips), `GET /api/me` (`ai_read_only`, false with no AI image), the AI routes that
+   keep working while off (`GET /api/ai/assets` and the like, which answer empty lists instead of 503), and the public
+   "Report this QR code" route, `POST /api/tools/ai/report`. From now on that route accepts reports (202 instead of
+   503): it stores each in `ai_abuse_log` (the reported address, the reason and the reporter's email if given) and
+   emails it to the support mailbox, while deploy 2's site has no page with the form and its privacy policy no AI text.
+   It needs a same-origin request, so only a hand-made one reaches it; still, steps 6 and 7 follow at once. An account
+   deletion cascades into the new tables. **Done on 2026-12-01, 11:31:24 UTC:** `0009_ai.sql` applied (13 commands);
+   `migrations list` then said "No migrations to apply".
+6. **The guard's two variables**, in the shell that runs step 7, now that both are true (the guard is out since the
+   commit that recorded deploy 3; this step is the record):
+
+   ```sh
+   export DEPLOY3_OWNER_CONFIRMED=whop-ai-rules,phone-qr-scan
+   export DEPLOY3_MIGRATION=0009_ai.sql
+   ```
+
+   `DEPLOY3_OWNER_CONFIRMED` only after step 1 (a) and (b), `DEPLOY3_MIGRATION` only after step 5. Not in a profile or a
+   file: they are for this one deploy. **Done on 2026-12-01:** both set in that shell only, and unset after step 7.
+7. **Production**, at once, with your OK:
+
+   ```sh
+   npm run deploy:production
+   ```
+
+   On 2026-12-01 it ran the guard and `check:golive` (both passed with the two variables), built the site with `ai`,
+   `SITE_AI_INDEX=on` and `SITE_AI_FREE_PREVIEWS=off`, and deployed; the `Current Version ID` it printed was written
+   down (also `npx wrangler deployments status --env production`), and that shell's
+   `DEPLOY3_OWNER_CONFIRMED DEPLOY3_MIGRATION` were unset. Since the commit that recorded deploy 3 there is no guard:
+   `deploy:production` runs `check:golive` alone, then the build and `wrangler deploy`, and needs no variable.
+   **Done on 2026-12-01:** production Worker version
+   `5584884f-60cf-4910-99d3-51617b908a95` at 100%, created 11:31:50 UTC; the two variables unset after it.
+8. **The check:**
+
+   ```sh
+   NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open
+   ```
+
+   `NODE_USE_ENV_PROXY=1` lets Node use the HTTPS proxy of a Claude cloud session; on a machine without a proxy it
+   changes nothing. It must end with `check:deploy OK (https://linktocard.com)`. **Done on 2026-12-01:** 36 ok, 0
+   failed, the API key and signed URL checks skipped (no key set), `check:deploy OK (https://linktocard.com)`.
+9. **Live checks** (read only, no account, nothing charged, but for the last one, yours):
+   - `/tools/og-image-generator`, `/tools/bulk-blog-covers`, `/tools/ai-qr-code-art` and `/docs/ai-images` answer 200
+     (404 before); none has `<meta name="robots" content="noindex">`, and all four are in
+     `https://linktocard.com/sitemap.xml`.
+   - `https://linktocard.com/api/config` (up to 5 minutes old) has `"ai": {"enabled": true, "turnstile_site_key": null,
+     "free_previews": false, ...}`.
+   - A free preview is refused while Turnstile is not set up: a `POST` to `https://linktocard.com/api/tools/ai/cover-preview`
+     with the headers `origin: https://linktocard.com` and `content-type: application/json` and the body
+     `{"title":"Test","style":"geometric","turnstile_token":"x"}` answers 503 `not_configured` with
+     `"details": {"reason": "turnstile_not_configured"}`. No image is drawn and nothing is counted. In a browser, the
+     tool pages offer no free preview and show no check: each image needs an account and a credit.
+   - The API is on: `POST /v1/ai/covers` with `Authorization: Bearer ltc_invalid` and the body `{}` answers 401
+     `invalid_api_key` (503 `not_configured` before). `/v1/ai/usage` is no route: it answers 404 now (503 before); the
+     account's usage is `GET /v1/usage`.
+   - Legal: `/terms` has section 4b with draft 9 ("we do not promise that it can be protected by copyright") once;
+     `/privacy` has draft 8 ("a batch and its items ... are kept until your account is deleted" and "kept for 400 days
+     from that count"); both say "Last updated: " with the day step 2 (a) set, exactly, which step 2 keeps the day
+     step 7 ran (UTC): 1 December 2026 if (a) changed nothing. Another date: the deployed commit is not the one of
+     step 2 (b), so stop and tell Ahmad. If step 7 ended after 00:00 UTC (the one case step 2 leaves), the day (a) set
+     is the day before the deploy day: the deploy stays, as its text is the approved one; tell Ahmad, who decides
+     whether a later deploy moves the date.
+   - Yours, with your account (1 credit each), **still to do**. It needs images that pay for AI images: Free plan
+     images do not (`AI.freePlanAllowance` is `false`). The account you sign in with is on the Pro plan now (step 1 (c),
+     2026-12-01), so no top-up is needed first: its Pro images pay. Without images that pay, a cover answers 402
+     `ai_credits_required`: that is the approved rule, not a broken deploy, and no reason for step 10. Then one
+     full-size cover and one QR code with credits, the QR code scanned with two phones. Then the queries of
+     GO-LIVE-AI.md ("How often the safety check refuses") with `--env production`.
+
+   **Done on 2026-12-01** (read only, all but the last): the four AI pages answer 200, none has `noindex`, and all four
+   are in `sitemap.xml`; `/api/config` has `"ai": {"enabled": true, "turnstile_site_key": null, "free_previews":
+   false, ...}`; the free cover preview answers 503 `not_configured` with `"reason": "turnstile_not_configured"`;
+   `POST /v1/ai/covers` with `Bearer ltc_invalid` answers 401 `invalid_api_key`, and `/v1/ai/usage` 404. `/terms` has
+   section 4b with draft 9 and draft 17b's corrected sentence, and `/privacy` draft 8 and the playground line; both say
+   "Last updated: 1 December 2026". The home page's `og:image` and `twitter:image` are `og-home.png` (served 200,
+   1200 x 630, byte for byte the repository's file), `/tools/share-card-builder` keeps `og.png`, and the print-size
+   line is live. Production's D1 after the deploy, read only: `ai_assets` 0, `ai_batches` 0, `ai_abuse_log` 0,
+   `ai_presets` 0, `ai_url_blocklist` 0. Your paid test (the last item) is still to do.
+10. **The way back.** Once production holds any AI image, batch or report (the paid cover and QR code of step 9 will
+    be some; read right after the deploy, it held none: step 9), the way back is the soft off: `AI_ENABLED = "false"` under `[env.production.vars]`, keeping `ai`, `SITE_AI_INDEX=on` and the other
+    settings of `deploy:production`; the pin of `AI_ENABLED` in `tests/node/helpers/production-switches.ts` and whatever
+    else `npm test` names; your OK; `npm run deploy:production` (GO-LIVE-AI.md, "Fast off"; since the hold is out it
+    needs no variable). New AI images stop (503 `not_configured`) and nothing is charged; what was made
+    stays reachable; the site keeps the approved AI text of the terms and the privacy policy, which describes the AI data
+    production still holds, and the dashboard's AI images tab, read-only ("New AI images are paused.": Copy link,
+    Delete, finished batches with their ZIP); the "Report this QR code" form keeps working.
+
+    `npx wrangler rollback 269d8f7f-bf0f-4d7c-9376-6b996659b5ea --env production -m "<why>"` brings back deploy 2 (the
+    version deploy 3 replaced), site and Worker. Use it only for a Worker that is broken, and follow it at once with the soft-off deploy above, from a
+    commit without the fault: a fault outside the AI routes stays with `AI_ENABLED = "false"`, so fix it first, the
+    same day. It does not undo `0009_ai.sql`, and need not: the tables stay (step 5). What it does, read from the code
+    (`src/routes/ai.ts`, `tests/ai-switch-off.test.ts`): deploy 2 has `AI_ENABLED = "false"`, so every AI route that
+    would generate, check or upload answers 503 `not_configured` (the free previews, covers, QR codes, uploads, batch
+    starts and `resume`, preset changes); what was made stays: images under `/i/ai/`, signed cover URLs of covers
+    already paid for, and the account routes that read, delete, cancel or download (they find the tables). Queued batch
+    covers fail, uncharged. Until the soft-off deploy, the site is deploy 2's, and that breaks three things:
+    - The terms lose section 4b and the privacy policy its AI text (still dated 30 November 2026), while production
+      keeps full-size AI images until they are deleted, batches and their items until the account is deleted, signed
+      cover records for `AI.signedCover.chargeMemoryDays` days, and refused QR links and reports, with the reporter's
+      email, for `AI.abuse.retentionDays` days. The privacy policy then leaves out data that production holds.
+    - The dashboard has no AI images tab, so customers cannot see or delete the AI images they paid for in the page;
+      only the API and their `/i/ai/` links reach them.
+    - The four AI pages answer 404, but the "Report this QR code" route (`POST /api/tools/ai/report`) still accepts
+      reports, stores them and emails them to the support mailbox, with no page and no privacy text for it.
+
+    Only while production holds no AI image, batch or report (this read-only query answers 0, 0 and 0:
+    `npx wrangler d1 execute DB --env production --remote --command "SELECT (SELECT COUNT(*) FROM ai_assets) AS images, (SELECT COUNT(*) FROM ai_batches) AS batches, (SELECT COUNT(*) FROM ai_abuse_log) AS log"`)
+    may a rollback stay: then put `wrangler.toml` (`AI_ENABLED = "false"`), `package.json` (`deploy:production` without
+    `ai`, `SITE_AI_INDEX`, `SITE_WEB_RISK` and `SITE_AI_FREE_PREVIEWS`) and the pinned tests back to deploy 2's, so the
+    next deploy does not switch it on again. While any exists, `ai` stays in `deploy:production`.
+
+After the deploy (done on 2026-12-01, in the commit that recorded deploy 3): README.md ("Status, stated plainly", the
+changelog, and your decisions of step 1), this section and section 6 got the date and the Worker version, and the same
+commit took the hold out and kept the checks of how `wrangler.toml` is read ("The deploy 3 guard", above):
+
+- Out: `tsx scripts/deploy3-guard.ts && ` at the start of `deploy:production`; the `goLiveDeploy3Problems` call and
+  its output in `checkGoLive` (`scripts/build-site.ts`), with `goLiveDeploy3Problems` and `DEPLOY3_HOLD_HELP`; the
+  hold's code in `scripts/deploy3-guard.ts` (`deploy3Problems`, `deploy3Headline`, `deploy3Part`,
+  `productionSiteFeatures`, the names of the two variables and the command-line part); and the tests of the hold: those
+  that called `deploy3Problems`, `deploy3Headline` or `goLiveDeploy3Problems`, ran the guard or `check:golive` with and
+  without the `DEPLOY3_...` variables, or pinned the guard in `deploy:production` or the hold's call in `checkGoLive`.
+  The other tests that ran `check:golive` with both variables set (`tests/node/site.test.ts`,
+  `tests/node/site-features.test.ts`, `tests/node/home-tools.test.ts`) run it with none now.
+- Kept, with their tests: `goLiveWranglerReadProblems` (`unreadVarProblems` and `wranglerVarProblems`) and
+  `wranglerConfigFileProblems`, which `checkGoLive` runs on their own, `goLiveTurnstileProblems`, and the readers of
+  `scripts/deploy3-guard.ts` they use. Their tests are those that call them, and the budget test of
+  `tests/node/deploy3-golive.test.ts` (`budgetProblems`), which reads `wrangler.toml` through `unreadVarProblems` and
+  `wranglerVarProblems`. No test called both kinds, so each test went or stayed whole; the check that said so stays,
+  with the hold's names taken out of it. After the commit, `npm run check:golive` passes with no `DEPLOY3_...`
+  variable, and still refuses a quoted key with an escape under `[env.production.vars]`, a `wrangler.json` next to
+  `wrangler.toml` and a Turnstile test site key under `[env.production.vars]` (each tried with a scratch edit, put back
+  byte for byte).
+
+## 13. Option B deploy (top-up exemption from the free brake)
+
+**State: deployed on 2026-12-01 (built on branch `b-brake`, on top of the deploy 3 records since merge `2dbbd26`;
+review round 2 the same day), from commit `90f8513`: production Worker `a1d5479d-152a-4ebb-a910-f9864a3e1cad` at 100%,
+created 18:17:55 UTC. No migration.** How it ran: step 1 on `90f8513` in a clean checkout: typecheck, `npm test`
+(Workers 110 files, 3082 passed, 1 skipped; Node 46 files, 1034 passed), smoke (115 checks) and `check:golive`
+(passed, no `FAILED` line). Step 2: staging version `d533e53f-53bd-471c-8c60-7eb7dced5723`, `check:deploy --checkout
+closed` OK (36 ok, 0 failed). Step 3: the read-only check answered `topups` 0 and `rows` 0 (at 18:08 and again at
+18:17 UTC), then `npm run deploy:production`. Step 4: `check:deploy --checkout open`: 36 ok, 0 failed (API key and
+signed URL checks skipped, no key set), `check:deploy OK (https://linktocard.com)`. Step 5: `/terms` has the approved
+Top-up line once and no "adds images only" (the edge served the old page for about 30 seconds after the deploy),
+"Last updated: 1 December 2026"; `/pricing` and `/docs/limits` the approved `topup.keepsPlan`; the home page the
+approved short line three times; `/docs/pdf` the new "Limits" sentence and no "never engage it" or "Starter and Pro
+are not affected"; `/api/config` unchanged. The way back is deploy 3, `5584884f-60cf-4910-99d3-51617b908a95` (step 6). Your words of 2026-12-01: "2. Brake:
+option B, as its own small deploy right after deploy 3. Its three wording changes (Terms line 183, the pricing page and
+/docs/limits, and the short homepage/counting-rules version) are approved as written, plus the matching 429 message,
+docs/pdf.md and OpenAPI. Run the full suite before shipping it. 3. Fix the Bulk preview wording (Starter/Pro previews do
+hit the brake) in the same B deploy."
+
+What it changes: a Free account that holds at least one usable top-up image (not refunded or revoked, not expired, at
+least one image left) is not paused by the free brake, and the browser time of the PDFs it makes while it holds one
+(checked once per request, before it renders or waits for an identical one) never counts toward the brake, also
+after it stops holding one (`src/pdf/service.ts` `preRenderChecks`, `src/pdf/guard.ts`). Whether a render counts is
+decided when it is made and recorded with it: `browser_usage.plan` is
+`free_topup` for a Free render of an account that held a usable top-up image (review round 2; before it, holders' rows
+were left out only while they still held one, so a holder that used up its top-up, or whose top-up expired or was
+refunded, brought its last 24 hours back into the sum at once). A Free account's PDFs made while it held none count,
+also after it buys a top-up. Rows already recorded before this deploy say `free` for every Free render, holders'
+included, and count as they do under deploy 3. The free tools, the dashboard's Bulk preview included, stay braked on
+every plan; Free accounts without a top-up, Starter and Pro are as before. The approved
+wording of the terms, the pricing page, `/docs/limits`, the home page and the counting rules, and the texts made true to
+match (the brake's 429, `/docs/pdf`, `openapi.yaml`, the Bulk preview hint): README.md changelog, 2026-12-01 "Option B".
+One more fact is recorded per render: the record of each PDF render already holds the account's plan at the time, and
+`free_topup` in that column also says that the Free account held a usable top-up image then. The top-up records show
+that for a past render only while its ledger rows last (7 days on Free), and `browser_usage` rows are kept
+`PDF.browserUsageRetentionDays` (90) days. The privacy policy is not changed in this deploy (its records-of-PDF-renders line says "its plan at the
+time"; whether to name the top-up there is yours to decide). `/api/config` does not change.
+
+**The legal date.** The terms' Top-up line is text every build prints (`updated`) with a sentence on PDFs in a
+`feature:pdf` block (`updated.pdf`); both are 2026-12-01 in the front matter of `site/content/terms.md`, the provisional
+day of this deploy. If it goes out on a later UTC day, set both to that day first, update the pins `npm test` names
+(`tests/node/legal-pages.test.ts`, `tests/node/whop-site.test.ts`: the terms' "Last updated" and `featureDates`), and
+commit; the live terms must then say "Last updated: " with that day.
+
+Steps (engineer, with your OK for step 3):
+
+1. **The commit.** This change is on top of the commit that records deploy 3 (section 12, "After the deploy": the
+   deploy 3 hold is out of `deploy:production` and `check:golive`; merge `2dbbd26`). Record the hash you deploy. On it:
+
+   ```sh
+   npm ci
+   npm run typecheck
+   npm test
+   npm run smoke
+   npm run check:golive
+   ```
+
+   All four pass; `check:golive` ends without a `FAILED` line. (Before the merge of the deploy 3 records, `check:golive`
+   failed on the deploy 3 hold alone: never deploy a commit of the branch from before `2dbbd26`.)
+2. **Staging**, then its check:
+
+   ```sh
+   npm run deploy:staging
+   npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev --checkout closed
+   ```
+
+3. **Production**, with your OK. First, read only: no Free render of the last 24 hours may come from an account that
+   holds or held a top-up, because rows recorded before this deploy say `free` for holders too and would count, which
+   the brake's 429 and `/docs/pdf` ("made while their accounts held no top-up images") would then not say:
+
+   ```sh
+   npx wrangler d1 execute DB --env production --remote --command "SELECT (SELECT COUNT(*) FROM topups) AS topups, (SELECT COUNT(*) FROM browser_usage AS b WHERE b.created_at > (unixepoch() - 86400) * 1000 AND (b.plan = 'free' OR b.plan IS NULL) AND b.user_id IN (SELECT user_id FROM topups)) AS rows"
+   ```
+
+   It must answer `rows` 0 (with `topups` 0 nothing can be a holder at all). Otherwise wait until those rows are more
+   than 24 hours old. Then:
+
+   ```sh
+   npm run deploy:production
+   ```
+
+   Write down the `Current Version ID` it prints (also `npx wrangler deployments status --env production`); it goes
+   into README.md ("Status, stated plainly", the changelog) and this section. In "Status, stated plainly", deploy 2's
+   item then drops its open question on whether a Free account that holds top-up images counts as Free for the free
+   brake (option B decided it); its question on about 20 timed-out prints stays.
+4. **The check:**
+
+   ```sh
+   NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open
+   ```
+
+   It must end with `check:deploy OK (https://linktocard.com)`.
+5. **Live checks** (read only, no account, nothing charged):
+   - `/terms`: once, "A top-up adds images; it does not change your plan, and Free-plan images keep their mark. While
+     you hold top-up images, PDFs you make on the Free plan are not paused by the daily limit on free PDF rendering.",
+     and "Last updated: " with the day of "The legal date" (1 December 2026 if it is still 2026-12-01).
+   - `/pricing` and `/docs/limits`: "A top-up adds images: it is not a subscription and it does not change your plan.
+     On Free, what you make with top-up images still carries the watermark, and the plan's cache time, fonts and other
+     limits stay the same, except one: while you hold top-up images, your PDFs are not paused by the daily brake on
+     free PDF rendering."
+   - The home page (the line under the pricing cards, the FAQ and the counting rules): "A top-up adds images: it does
+     not change your plan, and on Free the watermark stays."
+   - `/docs/pdf` ("Limits"): "When the free tools and the PDFs made on the Free plan while their accounts held no
+     top-up images have together used their daily allowance of browser time in the last 24 hours, new PDFs in the
+     free tools (the dashboard's Bulk preview included: the free PDF tool makes it, on every plan) and on the Free plan
+     answer 429 rate_limited, ..." and no "never engage it" or "Starter and Pro are not affected".
+   - `https://linktocard.com/api/config` is the same as before step 3 (save it before; it may be up to 5 minutes old).
+6. **The way back.** No migration, so a rollback is clean:
+   `npx wrangler rollback 5584884f-60cf-4910-99d3-51617b908a95 --env production -m "<why>"` brings back deploy 3, site and Worker: Free
+   accounts with top-up images are braked again and the pages say so as before. The only new data are the
+   `browser_usage` rows with plan `free_topup` written in the meantime: deploy 3's brake counts `free` rows and rows
+   without a plan, so it leaves those out, and they age out of its 24-hour window within a day (the daily cleanup
+   deletes them with the other rows after `PDF.browserUsageRetentionDays`). Then put the branch back to deploy 3's
+   state for the next deploy.
+
+## 14. PDF renders at once (interim limit)
+
+**State: prepared on branch `pdf-inflight` (on top of `1d56d0b`, the records of option B), not deployed; merged with
+sections 15, 16 and 17 on branch `integrate-dec4`, at the base order of the reservation (below), to go out in one
+staging round and one production deploy, in the order of section 18. No migration.** Your words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3 renders at
+once on Free incl. top-up holders, 10 on paid). Then build the per-account daily browser-time cap with your draft limits
+(API/Bulk: Free 15, Starter 60, Pro 180 min; signed links: Free 15, paid 60) plus the hourly per-account cost alert,
+along with your Terms sentence. No staging crash test needed for now; the cap covers it either way." and "Run the full
+suite and review as usual, deploy to staging, then send me the results before production." This section is the first
+part, the limit on renders at once; the daily browser-time cap and the hourly alert are section 17.
+
+What it changes: an account can have at most `PDF.maxRendersInFlight` PDF renders in the browser at the same time
+(`src/config.ts`: 3 on Free, also while it holds top-up images, and 10 on Starter and Pro), for `POST /v1/pdf`, its bulk
+rows and the signed links of all of its sites together. A render takes its place in the same D1 batch as its
+failed-render places and its browser time for the day (section 17), in that order (`src/pdf/guard.ts`
+`reserveFailedRender`), at the place where the failed-render places were always taken: after the 402, failed-render
+cap, browser-time and brake checks, before the Free render rate limit (`RL_PDF_FREE`), the template and the image
+downloads. It frees it when the render has ended, whatever the result, and also when the request stops before the
+browser (a template or an image that fails, `RL_PDF_FREE`); a render cut off before it ends stops holding it 3 minutes
+(`PDF_PENDING_STALE_MS`) after it was taken. A render still running always holds it: all of its images must be
+downloaded within 60 seconds of the reservation (`PDF.maxAssetDownloadMs`, `src/pdf/assets.ts`; past that the request
+answers 422 `image_fetch_failed` with reason `timeout`, before the browser, and nothing is counted), and the browser
+call stops after 75 seconds (`CALL_TIMEOUT_MS`), well inside the 3 minutes. The free tools and the dashboard's Bulk
+preview take no place and have no such deadline: each of their images keeps only its own timeout, as before. While it holds the place, a request downloads its images and builds its
+document, so the limit also bounds an account's image downloads at once. More answer 429 `rate_limited` with
+`Retry-After: 5`, without using an `RL_PDF_FREE` request or downloading anything; a bulk row that meets the limit goes
+back to the queue without using one of its tries (only the daily stale sweep, `BATCH.staleAfterDays` after the batch
+was accepted, or a queue that cannot take it back fails such a row). Identical requests that wait for one render, `HEAD` of a signed link, the free tools and the
+dashboard's Bulk preview take no place. Why: before section 17, Browser Run's own failures counted under no daily cap,
+and the only bound on them per account was the 60 failed-render places (20 for the API and bulk, 40 for signed links), about
+60 x 24 h x $0.09 = $129.60 a day per account at most if each call ran 75 s around the clock (the report after deploy
+3). With this limit alone it is about 3 x $2.16 = $6.48 a day on Free and 10 x $2.16 = $21.60 on Starter and Pro;
+section 17's browser time per day bounds it further. Pages:
+`/docs/pdf` (a "Renders at once" bullet under "Limits", a row of its limits table, the 429 row of its error table, a
+sentence on `HEAD`, and a sentence in "Images and fonts" on the 60 seconds for all of a PDF's images together),
+`/docs/bulk` and `openapi.yaml`; one new API message, the 422 `image_fetch_failed` (reason `timeout`) "The images in this
+document did not finish downloading within 60 s together. Use faster hosts, or fewer or smaller images.". The terms do not change: their line on the documented limits
+already covers it. `/api/config` does not change.
+
+Steps (engineer, with your OK for step 3):
+
+1. **The commit.** Record the hash you deploy (the integration commit of sections 14 to 17). On it, in a clean checkout:
+
+   ```sh
+   npm ci
+   npm run typecheck
+   npm test
+   npm run smoke
+   npm run check:golive
+   ```
+
+   All four pass; `check:golive` ends without a `FAILED` line.
+2. **Staging**, then its check:
+
+   ```sh
+   npm run deploy:staging
+   npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev --checkout closed
+   ```
+
+3. **Production**, with your OK:
+
+   ```sh
+   npm run deploy:production
+   NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open
+   ```
+
+   Write down the `Current Version ID` (also `npx wrangler deployments status --env production`) for README.md and
+   this section. The check must end with `check:deploy OK (https://linktocard.com)`.
+4. **Live checks** (read only, no account, nothing charged):
+   - `/docs/pdf` ("Limits"): the bullet "Renders at once. An account can have at most 3 PDF renders running at the
+     same time on Free, also while it holds top-up images, and 10 on Starter and Pro (API, bulk documents and signed
+     links together); more answer 429 rate_limited for a few seconds. Identical requests render once and do not use
+     extra places. ..."
+   - `https://linktocard.com/api/config` is the same as before step 3 (save it before; it may be up to 5 minutes old).
+5. **The way back.** No migration and no new kind of data (the places are `tool_usage` rows that expire within 3
+   minutes), so a rollback is clean: `npx wrangler rollback a1d5479d-152a-4ebb-a910-f9864a3e1cad --env production -m
+   "<why>"` brings back option B, site and Worker, without the limit (and without sections 15 to 17: see their own
+   "way back" for what a rollback leaves).
+
+## 15. Unpaid AI images: 7-day clean-up
+
+**State: prepared on 2026-12-01 on branch `ai-unpaid` (on top of `1d56d0b`, production's code since option B), not
+deployed; merged with sections 14, 16 and 17 on branch `integrate-dec4`, to go out in one staging round and one
+production deploy, in the order of section 18 (do not deploy it alone). No migration.** Your words of 2026-12-01: "5. Unpaid AI images: approved. Delete them after 7 days, with the
+charge-code guard so a deleted image can never be charged, plus drafts 20 and 21 as written." and "Run the full suite
+and review as usual, deploy to staging, then send me the results before production."
+
+What it changes:
+
+- **The clean-up.** The daily cleanup (03:17 UTC) deletes every full-size AI cover and QR code of an account whose
+  charge never completed and that is still not paid for once it is `AI.unpaidImageKeepDays` (7) days old, with its
+  SVG file, its R2 objects and its stale `pending` ledger row, and QR SVG files left without their PNG
+  (`deleteUnpaidAiImages` in `src/ai/storage.ts`, from `cleanAi` in `src/lib/cleanup.ts`; at most
+  `CLEANUP_LIMITS.aiUnpaidDeletesPerRun`, 500, a run; the run's report says `aiUnpaidImages`). "Not paid" is the rule
+  that already hides such an image (`paidSql`): no paid mark, no paid ledger row, no `paid_before`, no live charge
+  record. Rows go first, and each `DELETE` checks "still unpaid" again in its own statement; only the objects of the
+  rows it deleted go after. A paid image is never deleted: the charge marks it paid in the batch that takes its
+  credit. A failed R2 delete is tried once more and its keys are logged; such objects stay under the account's prefix
+  until account deletion.
+- **The guard.** An AI charge (a cover, a QR code, a batch cover, the first view of a signed cover) takes a credit only
+  while the exact image row it read (its id, account and R2 key) is still stored (`LABEL_LEDGER_PLAN_AI_SQL`,
+  `LABEL_LEDGER_TOPUP_AI_SQL`, `AI_ASSET_STORED` in `src/lib/quota.ts`). If the clean-up deleted it in the meantime,
+  nothing is taken and the view or try looks again, finds no image and makes a new cover, charged once; a `POST`
+  cover or QR code answers that nothing was charged. Card, email image, chart and PDF charges run their statements as
+  before.
+- **What customers see.** A later view of a deleted signed cover URL, or a later try of its batch item, makes a new
+  picture under the same limits and checks as a first one (budget, daily caps, rate limit, output check), and charges
+  it once. A signed cover made in the other plan mark (the plan changed between views) under the first mark's live
+  charge record is stored with `paid_before`, which counts as paid for good: the clean-up never deletes it, also after
+  the customer deletes the first mark's cover (which deletes the record); a later view in that mark then charges that
+  stored cover once and serves it (as today; this change leaves it as it was). Only a rarer cover can become unpaid: one
+  in the other mark that was stored unpaid (its charge did not complete) before the first mark's charge, and is served
+  only while that charge record is live (it has no `paid_before`). When the customer deletes the first mark's cover, the
+  record goes with it and that cover becomes unpaid again; unless a later view charges it first, the clean-up deletes
+  it after it is 7 days old, and a later view in that mark then makes a new one, charged once (accepted).
+- **The wording, as approved.** Draft 20 (privacy policy, section 5, "Full-size AI images"): "An image that is still not
+  paid for is deleted by our daily clean-up after it is 7 days old.", in place of "Otherwise it is kept until your
+  account is deleted." Draft 21 (terms, the "AI images" paragraph), after "Any other such image is never counted or
+  shown.": "An image still not counted is deleted by our daily clean-up after it is 7 days old. A later view of that
+  signed cover URL, or a later try of that batch item, then makes a new cover, when one can be made at that time, and
+  it is counted once, like a first view." Both print the 7 from `AI.unpaidImageKeepDays` through the token
+  `[[ai.unpaidKeepDays]]`; `/docs/ai-images` says the same in four places (README.md changelog: 2026-12-01 "Unpaid AI
+  images" for three, and the 2026-12-04 integration entry for "Batches").
+
+**The legal date.** Drafts 20 and 21 are AI text (in `feature:ai` blocks), so `updated.ai` dates them on both pages:
+`2026-12-04` since the integration of 2026-12-04 (it was `2026-12-01`), which is provisional. It must be the day this
+goes to production (UTC): if that is a later day, set `updated.ai` in the front matter of `site/content/terms.md` and
+`site/content/privacy.md` to that day first, with the other keys of the release (section 18, "The legal dates"),
+update the pins `npm test` names (`tests/node/legal-pages.test.ts` and the other `updated.ai` pins), and commit; the
+live pages must then say "Last updated: " with that day.
+
+Steps (engineer, with your OK for step 4):
+
+1. **The suites**, on the commit you deploy (record its hash):
+
+   ```sh
+   npm ci
+   npm run typecheck
+   npm test
+   npm run smoke
+   npm run check:golive
+   ```
+
+   All pass; `check:golive` ends without a `FAILED` line.
+2. **Read only, staging and production:** how many images the first clean-up run will delete (unpaid, older than 7
+   days, and QR SVG files without their PNG; at most 500 of them go in one run, the rest in the next ones):
+
+   ```sh
+   npx wrangler d1 execute DB --env staging --remote --command "SELECT COUNT(*) AS unpaid FROM ai_assets a WHERE (a.owner_id IS NOT NULL AND a.expires_at IS NULL AND a.created_at <= ((unixepoch() - 7 * 86400) * 1000) AND ((a.kind IN ('cover', 'qr') AND COALESCE((a.charged_to IS NOT NULL OR EXISTS (SELECT 1 FROM renders r WHERE r.cache_key = a.id AND r.user_id = a.owner_id AND r.r2_key LIKE 'ai/%' AND r.charged_to IN ('plan', 'topup')) OR (a.kind = 'cover' AND CASE WHEN json_valid(a.meta) THEN json_extract(a.meta, '$.paid_before') END = 1) OR (a.kind = 'cover' AND CASE WHEN json_valid(a.meta) THEN json_extract(a.meta, '$.signed') END = 1 AND EXISTS (SELECT 1 FROM tool_usage t WHERE t.bucket = 'emailpaid:' || a.owner_id || ':' || CASE WHEN json_valid(a.meta) THEN json_extract(a.meta, '$.charge_key') END AND t.expires_at > (unixepoch() * 1000)))), 0) = 0) OR (a.kind = 'qr_svg' AND NOT EXISTS (SELECT 1 FROM ai_assets p WHERE p.id = a.parent_id))))"
+   npx wrangler d1 execute DB --env production --remote --command "SELECT COUNT(*) AS unpaid FROM ai_assets a WHERE (a.owner_id IS NOT NULL AND a.expires_at IS NULL AND a.created_at <= ((unixepoch() - 7 * 86400) * 1000) AND ((a.kind IN ('cover', 'qr') AND COALESCE((a.charged_to IS NOT NULL OR EXISTS (SELECT 1 FROM renders r WHERE r.cache_key = a.id AND r.user_id = a.owner_id AND r.r2_key LIKE 'ai/%' AND r.charged_to IN ('plan', 'topup')) OR (a.kind = 'cover' AND CASE WHEN json_valid(a.meta) THEN json_extract(a.meta, '$.paid_before') END = 1) OR (a.kind = 'cover' AND CASE WHEN json_valid(a.meta) THEN json_extract(a.meta, '$.signed') END = 1 AND EXISTS (SELECT 1 FROM tool_usage t WHERE t.bucket = 'emailpaid:' || a.owner_id || ':' || CASE WHEN json_valid(a.meta) THEN json_extract(a.meta, '$.charge_key') END AND t.expires_at > (unixepoch() * 1000)))), 0) = 0) OR (a.kind = 'qr_svg' AND NOT EXISTS (SELECT 1 FROM ai_assets p WHERE p.id = a.parent_id))))"
+   ```
+
+   Write both numbers down: the first run deletes them, and nothing brings them back. And how many covers and QR codes
+   are paid only by their ledger row, with no paid mark (code before commit `3ec32a6` of 2026-11-30 could leave them;
+   staging ran such code from 2026-11-28; production's AI code, from deploy 3 on, always had the mark):
+
+   ```sh
+   npx wrangler d1 execute DB --env staging --remote --command "SELECT COUNT(*) AS ledger_only FROM ai_assets a WHERE a.owner_id IS NOT NULL AND a.kind IN ('cover', 'qr') AND a.expires_at IS NULL AND a.charged_to IS NULL AND EXISTS (SELECT 1 FROM renders r WHERE r.cache_key = a.id AND r.user_id = a.owner_id AND r.r2_key LIKE 'ai/%' AND r.charged_to IN ('plan', 'topup'))"
+   npx wrangler d1 execute DB --env production --remote --command "SELECT COUNT(*) AS ledger_only FROM ai_assets a WHERE a.owner_id IS NOT NULL AND a.kind IN ('cover', 'qr') AND a.expires_at IS NULL AND a.charged_to IS NULL AND EXISTS (SELECT 1 FROM renders r WHERE r.cache_key = a.id AND r.user_id = a.owner_id AND r.r2_key LIKE 'ai/%' AND r.charged_to IN ('plan', 'topup'))"
+   ```
+
+   Those images were paid for. They count as paid while their ledger row is there, but the daily cleanup deletes that
+   row once it expires (after the plan's cache days); from then on they count as unpaid, and the clean-up deletes them. If either answers more than 0, stop and tell Ahmad before
+   step 3; marking them from their ledger row is a write and needs their OK. This count cannot see such an image whose
+   ledger row has already expired and been deleted: nothing then records that it was paid, it cannot be told apart
+   from an unpaid one, and it is part of the `unpaid` number above. On staging that can happen from about 2026-12-05 on
+   (a Free plan's ledger rows expire after 7 days, and staging's AI code before `3ec32a6` ran from 2026-11-28), so
+   run this step there as early as you can, and tell Ahmad, with the numbers, that staging's `unpaid` number may
+   include such images. Production is not affected (its AI code always had the mark).
+3. **Staging**, then its check:
+
+   ```sh
+   npm run deploy:staging
+   npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev --checkout closed
+   ```
+
+   It must end with `check:deploy OK`. Send Ahmad the results (the suites, the numbers of step 2, the staging version)
+   before step 4.
+4. **Production**, with Ahmad's OK, after "The legal date" above:
+
+   ```sh
+   npm run deploy:production
+   ```
+
+   Write down the `Current Version ID` it prints; it goes into README.md ("Status, stated plainly", the changelog) and
+   this section.
+5. **The check:**
+
+   ```sh
+   NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open
+   ```
+
+   It must end with `check:deploy OK (https://linktocard.com)`.
+6. **Live checks** (read only, no account, nothing charged):
+   - `/privacy`: once, "An image that is still not paid for is deleted by our daily clean-up after it is 7 days old.",
+     and no "Otherwise it is kept until your account is deleted."
+   - `/terms`: once, "An image still not counted is deleted by our daily clean-up after it is 7 days old. A later view of
+     that signed cover URL, or a later try of that batch item, then makes a new cover, when one can be made at that
+     time, and it is counted once, like a first view."
+   - Both: "Last updated: " with the day of "The legal date" (4 December 2026 if it is still 2026-12-04).
+   - `/docs/ai-images`: "our daily clean-up deletes it once it is 7 days old" under "What is kept".
+7. **The way back.** No migration, so a rollback is clean:
+   `npx wrangler rollback a1d5479d-152a-4ebb-a910-f9864a3e1cad --env production -m "<why>"` brings back option B's
+   version, site and Worker: no clean-up of unpaid images and no guard, and the pages say again that such an image is
+   kept until the account is deleted. A rollback does not bring deleted images back: what the clean-up deleted stays
+   deleted (a later view of a signed cover URL or a later try of a batch item makes a new cover, charged once, as
+   before). Then put the branch back to option B's state for the next deploy.
+
+## 16. Approved wording of 2026-12-01 (evening)
+
+**State: prepared, not deployed (branch `legal-wording`); merged with sections 14, 15 and 17 on branch
+`integrate-dec4`, to go out in one staging round and one production deploy, in the order of section 18 (do not deploy
+it alone).** It goes out in the same staging round as the other changes
+prepared that day, and to production only after Ahmad has seen the staging results. Ahmad's words of 2026-12-01:
+"Approved 1–3 exactly as written: the Bulk preview clause in the Terms Top-up line, the privacy "Records of PDF
+renders" row, and the print-size wording on the tool page and /docs/ai-images (wording fix, no per-code size display
+for now). Dates move to the day it ships. Include them in the same staging round and send me the results before
+production."
+
+**What and where.**
+
+1. `site/content/terms.md`, the Top-up line of section 6. In a build with bulk documents (`batch`), the sentence on
+   PDFs ends ", except the "Preview row 1" check in the Bulk documents tab of your dashboard, which the free PDF tool
+   makes." (a `feature:batch` block between the `feature:pdf` sentence and a `feature:pdf` full stop). A build with
+   PDFs and without bulk documents prints the sentence as before.
+2. `site/content/privacy.md`, section 5, the "Records of PDF renders" row (`feature:pdf`): "... its plan at the time,
+   including whether a Free account held top-up images then, whether it worked, ...". The retention stays the token
+   `[[pdf.browserUsageRetentionDays]]` (90 days).
+3. `site/pages/tools/ai-qr-code-art.html` (the "Long links make denser codes" bullet) and
+   `site/content/docs/ai-images.md` (the "It is read back before you get it." bullet): the print bands count the link
+   as the code holds it, `encoded_url`. Numbers through the `ai.qrPrint*` tokens, unchanged.
+
+**The dates.** "Dates move to the day it ships": `updated.batch` of `terms.md` (the clause is bulk text) and
+`updated.pdf` of `privacy.md` (the row is PDF text) are 2026-12-04, the provisional ship day of the one release of
+sections 14 to 17 (section 18), set by the integration of 2026-12-04 with the other keys of that release. If production
+ships on a later UTC day, the lead sets all of them to that day first (section 18, "The legal dates"), and with them
+what names them: `tests/node/legal-pages.test.ts` (`featureDatesOf` and the deploy 1 front-matter check of the terms,
+which lists `updated.batch`) and the README's dates paragraph ("Today `terms.md` has ...", which `legal-pages.test.ts`
+checks against the front matter), then runs `npm test`. The printed "Last updated" of both pages moves with them in
+every build with PDFs, bulk documents or AI images, so these "Last updated" pins move too:
+`tests/node/legal-pages.test.ts` (those of the terms and the privacy policy in such builds),
+`tests/node/whop-site.test.ts` ("Last updated" of the terms and the privacy policy on staging, in production and in
+production's Paddle build; the plain build has none of those features) and `tests/node/charts-site.test.ts` (the
+privacy policy's "Last updated" on staging and in production; the build with the chart maker alone has no PDFs).
+
+**Live checks after production** (read only, no account, nothing charged):
+
+- `/terms`: once, "While you hold top-up images, PDFs you make on the Free plan are not paused by the daily limit on
+  free PDF rendering, except the "Preview row 1" check in the Bulk documents tab of your dashboard, which the free PDF
+  tool makes.", and "Last updated: " with the ship day.
+- `/privacy`: once, "Records of PDF renders (when, which account if any and its plan at the time, including whether a
+  Free account held top-up images then, whether it worked, the pages and the browser time; no document content): 90
+  days.", and "Last updated: " with the ship day.
+- `/tools/ai-qr-code-art`: "... or 11.5 cm if the link the code holds is longer than 240 characters. That is the link
+  shown after "the code opens" under your code; spaces and accented or non-Latin letters make it longer than you typed
+  it. Print the SVG at least 4 cm wide, ..."
+- `/docs/ai-images`: "... print the PNG at least 7 cm wide for a link of up to 240 characters as the code holds it (the
+  `encoded_url` of the answer; spaces and accented or non-Latin letters make it longer than the link you sent), and at
+  least 11.5 cm for a longer one."
+
+## 17. PDF browser time per day and the hourly cost alarm
+
+**State: prepared on branch `pdf-timecap` (on top of `1d56d0b`, what production runs since option B), not deployed;
+merged with sections 14, 15 and 16 on branch `integrate-dec4`, to go out in one staging round and one production
+deploy, in the order of section 18. No migration.** Your words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3
+renders at once on Free incl. top-up holders, 10 on paid). Then build the per-account daily browser-time cap with your
+draft limits (API/Bulk: Free 15, Starter 60, Pro 180 min; signed links: Free 15, paid 60) plus the hourly per-account
+cost alert, along with your Terms sentence. No staging crash test needed for now; the cap covers it either way." and
+"Run the full suite and review as usual, deploy to staging, then send me the results before production."
+
+What it changes:
+
+- **Browser time per account and UTC day** (`src/pdf/guard.ts` "Browser time per day", numbers in `src/config.ts`
+  `PDF.maxBrowserMsPerDay` and `PDF.maxSignedBrowserMsPerDay`): `POST /v1/pdf` and bulk rows of one account together
+  have 15 minutes on Free (a Free account with top-up images too), 60 on Starter and 180 on Pro; the signed links of
+  all of an account's sites together have 15 minutes on Free and 60 on Starter and Pro. Every call that reaches the
+  browser uses it, whatever its result: a PDF, a document failure, Browser Run's own failures (5xx, 400, unreachable, a
+  body that stopped) and busy answers. A render holds 75 seconds (`CALL_TIMEOUT_MS`) of it from the D1 batch that takes
+  its failed-render places and its place among the renders at once (section 14; the time is taken last in that batch,
+  before the Free render rate limit, the template and the image downloads) until its call ends, so requests at the
+  same time cannot pass it together; then its measured time (the larger of `X-Browser-Ms-Used` and the call's length,
+  as `browser_usage` counts it) replaces the 75 seconds. A request that stops before the browser (a template or an
+  image that fails, the Free render rate limit) gives the 75 seconds back whole. A render cut off before it ends keeps
+  the 75 seconds. Once less than 75 seconds of it is left: 429 `rate_limited`
+  until 00:00 UTC (a few seconds
+  while renders still running hold the rest); a bulk row fails with that message and uses no image. Stored PDFs, the
+  free tools and the dashboard's Bulk preview are not affected; `HEAD` of a signed link answers the 429 and holds
+  nothing. Counters in `tool_usage` (`pdfbt:<user>:<day>`, `pdfbto:<user>:<day>`, count = ms), kept until the end of
+  the next UTC day and then removed by the daily cleanup, like the failed-render counters. The worst case per account per UTC day becomes about 30 minutes ($0.045) on Free, top-up
+  holders included, about 2 hours ($0.18) on Starter and about 4 hours ($0.36) on Pro, at $0.09 per browser hour, down
+  from about $129.60 (the report after deploy 3); at most a little more, by how far the renders still running at the
+  limit run over their 75 s: with the limit on renders at once (section 14) at most 3 such renders run at the same
+  time on Free and 10 on Starter and Pro (pdf-timecap's review, before that limit, measured about 2 s in all for 12
+  Free timeouts at once). A 24-hour
+  window across 00:00 UTC can hold up to about twice that: the end of one UTC day's budget and the start of the next.
+- **The cost alarm runs every hour** (`src/pdf/alarm.ts`): the cron is `17 * * * *` in every environment of
+  `wrangler.toml`; `src/index.ts` `scheduled()` runs the daily jobs (the cleanup, the Whop period-end retries) only on
+  the 03:17 UTC run (`DAILY_JOBS_UTC_HOUR`, by the run's `scheduledTime`), so nothing daily runs 24 times. The budget
+  check is unchanged (the last 24 hours against `PDF_DAILY_BROWSER_MS_BUDGET`, default 20 minutes); the email goes out at
+  most once per UTC hour (`tool_usage` `pdf-budget-alarm:h<hour>`, Resend key `pdf-budget-<env>-h<hour>`) and names the 5
+  accounts with the most browser time in those 24 hours: account id, the plan recorded with their renders, minutes and
+  render attempts, no email address. While the last 24 hours stay over the budget that is up to 24 emails a day.
+- **Wording.** The approved Terms sentence, character for character, in the `feature:pdf` paragraph "What a PDF counts
+  as", right after "a failed render is not counted.": "To keep the service available to everyone, the time our renderer
+  spends on your PDFs is limited per day, as the PDF documentation describes; renders that fail use that time too, but
+  are never counted as images." Made true to match (README.md changelog, 2026-12-01 "PDF browser time"): `/docs/pdf`
+  (a "Browser time per day" bullet, the 429 row, `HEAD`, the limits table), `/docs/bulk`, `/pricing` and `/docs/limits`
+  (a "PDF browser time per day" row), `openapi.yaml` (`POST /v1/pdf`, the signed link's `HEAD`, the PDF 429), the
+  two new 429 messages, and (review round 1) the 429 causes of the n8n, Zapier and Stripe-webhook PDF guides and the
+  PDF note of `/docs/api`. The privacy policy is not changed: its "Failed PDF requests" line lists the per-day counts of
+  failed renders (and of renders in progress), kept until the end of the next day (UTC), but not the new per-day
+  browser-time totals (an account id, a UTC day and milliseconds, kept as long). Whether to add them there is yours to
+  decide; this round has no approved sentence for it.
+
+**The legal date.** The sentence is in a `feature:pdf` block, so it moves `updated.pdf` only; that is 2026-12-04 in the
+front matter of `site/content/terms.md` since the integration of 2026-12-04 (2026-12-01 before, for option B), the
+provisional day of this deploy. If it goes out on a later UTC day, the lead sets `updated.pdf` to that day first, with
+the other keys of the release (section 18, "The legal dates"), updates the pins `npm test` names
+(`tests/node/legal-pages.test.ts`: `featureDates` and the printed "Last updated" dates; `tests/node/whop-site.test.ts`:
+the terms' printed "Last updated" dates), and commits; the live terms then say
+"Last updated: " with the later of `updated` and that day.
+
+Steps (engineer, with your OK for step 3):
+
+1. **The commit.** Record the hash you deploy (this branch merged with the other rounds of the same staging round). On it:
+
+   ```sh
+   npm ci
+   npm run typecheck
+   npm test
+   npm run smoke
+   npm run check:golive
+   ```
+
+   All pass; `check:golive` ends without a `FAILED` line.
+2. **Staging**, then its check:
+
+   ```sh
+   npm run deploy:staging
+   npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev --checkout closed
+   ```
+
+   In the Cloudflare dashboard (Workers, `linktocard-staging`, Settings, Trigger events) the cron reads `17 * * * *`.
+3. **Production**, with your OK: `npm run deploy:production`. Write down the `Current Version ID` it prints; it goes
+   into README.md ("Status, stated plainly", the changelog) and this section.
+4. **The check:**
+
+   ```sh
+   NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open
+   ```
+
+   It must end with `check:deploy OK (https://linktocard.com)`.
+5. **Live checks** (read only, no account, nothing charged):
+   - `/terms`: the approved sentence once, and "Last updated: " with the day of "The legal date".
+   - `/docs/pdf`: the "Browser time per day" bullet with "15 minutes on Free (also with top-up images), 60 on Starter
+     and 180 on Pro" and "15 minutes on Free and 60 on Starter and Pro"; `/pricing` and `/docs/limits`: the row "PDF
+     browser time per day".
+   - The production Worker's cron reads `17 * * * *` (dashboard, as in step 2). The next 03:17 UTC run logs `cleanup:`
+     once, and the other runs log only `pdf budget:` (`npx wrangler tail --env production` around minute 17, or the
+     Worker's logs in the dashboard).
+   - Optional, read only, a day later: `npx wrangler d1 execute DB --env production --remote --command "SELECT bucket,
+     count FROM tool_usage WHERE bucket LIKE 'pdfbt%' AND bucket NOT LIKE '%:r:%' ORDER BY count DESC LIMIT 5"`: the
+     largest day totals in ms, far below the limits for normal use (a PDF takes about a second).
+6. **The way back.** No migration, so a rollback is clean:
+   `npx wrangler rollback a1d5479d-152a-4ebb-a910-f9864a3e1cad --env production -m "<why>"` brings back option B
+   (`1d56d0b`), site and Worker: no browser-time limit, the daily alarm. A rollback changes the Worker's code, not
+   necessarily its cron triggers: check the dashboard, and if it still reads `17 * * * *`, set `17 3 * * *` back from a
+   checkout of `1d56d0b` with `npx wrangler triggers deploy --env production` (until then the old code would run the
+   cleanup and the Whop retries every hour; its alarm still sends at most once a day). The only new data are the
+   `pdfbt:` and `pdfbto:` rows in `tool_usage`, which the old code never reads and the daily cleanup deletes once they
+   expire, and the alarm's `pdf-budget-alarm:h<hour>` rows, likewise. Then put the branch back to `1d56d0b`'s state for
+   the next deploy.
+
+## 18. One release for sections 14 to 17
+
+**State: integrated on 2026-12-04 on branch `integrate-dec4` (from `1d56d0b`, production's code since option B), not
+deployed.** Sections 14 (renders at once), 15 (unpaid AI images), 16 (approved wording of 2026-12-01, evening) and 17
+(browser time per day and the hourly alarm) were prepared on four branches and are merged into one commit. They ship in
+ONE staging deploy and ONE production deploy, both from that same commit; do not deploy any of them alone. Each
+section's own steps still say what to check; this section gives the order, which replaces the order of their steps.
+
+**The legal dates.** Every new legal change of the release dates to the production ship day (UTC), provisional
+2026-12-04: the terms' `updated.pdf` (section 17's sentence), `updated.batch` (section 16's Bulk preview clause) and
+`updated.ai` (draft 21), and the privacy policy's `updated.pdf` (section 16's row) and `updated.ai` (draft 20). None of
+the four changed text that every build prints, so `updated` stays 2026-12-01 on both pages. Staging and production
+print all of these features, so both pages say "Last updated: 4 December 2026" there. If production goes out on a
+later UTC day, set the five keys to that day first, with the pins and the README paragraph that section 16, "The
+dates", names, run `npm test`, commit, and deploy staging again from that commit before production.
+
+In this order:
+
+1. **The suites** on the commit (record its hash): `npm ci`, `npm run typecheck`, `npm test`, `npm run smoke`,
+   `npm run check:golive` (no `FAILED` line).
+2. **Read only, staging:** section 15 step 2's queries against `--env staging` (the unpaid count and the ledger-only
+   count); write the numbers down. Run the same queries against `--env production` before step 6 (step 6 of this list,
+   the production deploy), and stop if the ledger-only count is above 0 (section 15 step 2).
+3. **Staging:** `npm run deploy:staging`.
+4. **Its check:** `npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev --checkout closed`; it
+   must end with `check:deploy OK`.
+5. **Live checks of sections 14 to 17 on staging** (their own "Live checks", read against the staging address), and
+   the staging Worker's cron reads `17 * * * *` (section 17 step 2). Send Ahmad the results: the suites, the numbers of
+   step 2, the staging version and the live checks. **Wait for Ahmad's OK.**
+6. **Production**, with that OK: `npm run deploy:production`. Write down the `Current Version ID` it prints, for
+   README.md ("Status, stated plainly", the changelog) and this section.
+7. **Its check:** `NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open`; it must end with
+   `check:deploy OK (https://linktocard.com)`.
+8. **Live checks of sections 14 to 17 in production** (their own "Live checks"), "Last updated: " with the ship day on
+   `/terms` and `/privacy`.
+
+**The way back** (one release, one rollback):
+
+```sh
+npx wrangler rollback a1d5479d-152a-4ebb-a910-f9864a3e1cad --env production -m "<why>"
+```
+
+It brings back option B's version, site and Worker, without all four sections. It does not bring deleted images back: what the clean-up of section 15 deleted stays deleted. Check the cron triggers afterwards as
+section 17 step 6 says. Then put the branch back to option B's state (`1d56d0b`) for the next deploy.
