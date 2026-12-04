@@ -344,6 +344,83 @@ export function problemOf(answer) {
   return describeAiError(answer.status, answer.body, { retryAfter: Number.isFinite(retry) && retry > 0 ? retry : null });
 }
 
+/* ------------------------------------------------------------------ paid requests whose answer was lost */
+
+/**
+ * A paid request (POST /api/ai/covers, POST /api/ai/qr) takes its credit only after the image is made and stored, in
+ * the one database batch that also marks the image paid (src/ai/service.ts chargeAiImage, src/lib/quota.ts
+ * chargeRender); nothing after that batch can fail the request. So every answer with an error code of ours says
+ * that nothing was taken, except internal_error: a database error out of that batch, which may have committed. The
+ * work also runs to its end when the page stops waiting (src/ai/service.ts untilSettled). Whether the image was made
+ * is open after no answer at all (status 0), an answer that is not ours (no error code: a 502, 503 or 504 of the
+ * network in front), internal_error, or a 2xx whose body could not be read (`made` says whether the body is one).
+ */
+export function outcomeUnknown(answer, made) {
+  if (answer.ok) return !made(answer.body);
+  if (answer.status === 0) return true;
+  const code = answer.body?.error?.code;
+  if (typeof code !== 'string') return answer.status >= 500;
+  return code === 'internal_error';
+}
+
+/**
+ * `request` for a paid POST: an aborted request (the browser stops a page's requests when it leaves the page, or puts
+ * it in its back-forward cache) answers status 0 like a lost one, since the server may have made the image anyway.
+ */
+export function paidRequest(path, json) {
+  return request(path, { method: 'POST', json }).catch(() => ({ ok: false, status: 0, body: null, headers: new Headers() }));
+}
+
+/** How many of the account's newest images are read before a paid request, and after one whose outcome is open. */
+const LOOKUP_LIMIT = 20;
+/** The waits before each look at the account's images after a paid request whose outcome is open: at once, then twice more. */
+export const LOOKUP_WAITS_MS = [0, 4000, 8000];
+
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * What the account held just before a paid request: the ids of its newest images (GET /api/ai/assets) and the
+ * server's time of that answer (its Date header). Only the server's times are compared, because a phone's clock can
+ * be wrong. null when it could not be read: then no image can be shown as that request's (findMadeImage).
+ */
+export async function imagesBefore() {
+  const answer = await request(`${API.assets}?limit=${LOOKUP_LIMIT}`).catch(() => ({ ok: false }));
+  const since = Date.parse(answer.headers?.get?.('date') ?? '');
+  if (!answer.ok || !Array.isArray(answer.body?.assets) || !Number.isFinite(since)) return null;
+  return { ids: new Set(answer.body.assets.map((asset) => asset?.id)), since };
+}
+
+/**
+ * The image a paid request made when its outcome is open (outcomeUnknown): { image, assets }, or null. A match is an
+ * image of `kind` (and of `parentId`, the background a preview was bought with) in GET /api/ai/assets that `before`
+ * did not hold, made by a request that started after `before` was read (its created_at, the server's time at the
+ * start of the request that made it, is not before the Date of `before`), and paid. An image made before the tap
+ * that sent the request is therefore never one. The account is looked at again after each of LOOKUP_WAITS_MS, as the
+ * server may still be making it; two or more matches are no match, since only one can be this request's.
+ */
+export async function findMadeImage(before, kind, { parentId, waits = LOOKUP_WAITS_MS } = {}) {
+  if (!before) return null;
+  for (const wait of waits) {
+    if (wait > 0) await pause(wait);
+    const answer = await request(`${API.assets}?limit=${LOOKUP_LIMIT}`).catch(() => ({ ok: false }));
+    if (!answer.ok || !Array.isArray(answer.body?.assets)) continue;
+    const assets = answer.body.assets;
+    const made = assets.filter(
+      (asset) =>
+        asset?.kind === kind &&
+        !before.ids.has(asset.id) &&
+        Date.parse(asset.created_at) >= before.since &&
+        (asset.charged_to === 'plan' || asset.charged_to === 'topup') &&
+        Number(asset.credits_used) > 0 &&
+        typeof asset.url === 'string' &&
+        (parentId === undefined || asset.parent_id === parentId),
+    );
+    if (made.length === 1) return { image: made[0], assets };
+    if (made.length > 1) return null;
+  }
+  return null;
+}
+
 /** GET /api/config's ai block, or null when the switch is off or the server cannot be reached. */
 export async function loadAiConfig() {
   const answer = await request(API.config);
@@ -445,6 +522,107 @@ export function showProblem(box, problem) {
   box.replaceChildren(el('strong', {}, `${problem.title} `), problem.message ?? '');
   if (problem.action) box.append(' ', el('a', { href: problem.action.href }, problem.action.text));
   box.hidden = false;
+}
+
+/**
+ * One lock for the make, preview and paid controls of a tool page. take() is called on the first tap, before any
+ * await: from then until release() (in a finally) every control of the lock is disabled, the tapped one says
+ * `label`, and `held` is true, so the form's submit handler (Enter in a text field too) does nothing. A second tap
+ * can never send a second request, paid or not, while one is running. add() puts in a control made later.
+ */
+export function pageLock(controls) {
+  const all = new Set(controls.filter(Boolean));
+  let held = false;
+  let busy = null;
+  return {
+    get held() {
+      return held;
+    },
+    add(control) {
+      all.add(control);
+      control.disabled = held;
+    },
+    take(control, label) {
+      if (held) return false;
+      held = true;
+      for (const each of all) each.disabled = true;
+      if (control && label) {
+        busy = { control, text: control.textContent, label };
+        control.textContent = label;
+        control.setAttribute('aria-busy', 'true');
+      }
+      return true;
+    },
+    release() {
+      if (busy) {
+        // A label set while the lock was held (the result's own words) stays.
+        if (busy.control.textContent === busy.label) busy.control.textContent = busy.text;
+        busy.control.removeAttribute('aria-busy');
+        busy = null;
+      }
+      for (const each of all) each.disabled = false;
+      held = false;
+    },
+  };
+}
+
+/** How long an image that failed to load waits before its one more try, and how long it may take before its link shows. */
+export const IMAGE_RETRY_MS = 1500;
+export const IMAGE_STALL_MS = 20_000;
+
+/**
+ * The image of a result frame (.ai-frame: the img and a line of text), so that the frame is never a blank box: from
+ * show() on, the line says the image is loading; on load the image shows and the line goes. On an error it tries once
+ * more after IMAGE_RETRY_MS, with a query that GET /i/ai/ ignores (src/routes/images.ts reads the path only), so no
+ * failure the browser kept for the address answers it; a second error puts a direct link to the file in the line.
+ * When neither comes within IMAGE_STALL_MS the line links the file too, and the image still shows if it loads
+ * later. A later show() replaces an earlier one, whose events are then ignored.
+ */
+export function imageFrame(image, line) {
+  let turn = 0;
+  let stall = null;
+  let retry = null;
+  const say = (text, href) => {
+    line.replaceChildren(text);
+    if (href) line.append(' ', el('a', { href }, 'Open the image'));
+    line.hidden = false;
+  };
+  return {
+    show(src, alt, width, height) {
+      const mine = ++turn;
+      clearTimeout(stall);
+      clearTimeout(retry);
+      let retried = false;
+      image.hidden = true;
+      image.onload = () => {
+        if (mine !== turn) return;
+        clearTimeout(stall);
+        image.hidden = false;
+        line.hidden = true;
+        line.replaceChildren();
+      };
+      image.onerror = () => {
+        if (mine !== turn) return;
+        if (!retried) {
+          retried = true;
+          retry = setTimeout(() => {
+            if (mine === turn) image.src = `${src}${src.includes('?') ? '&' : '?'}retry=1`;
+          }, IMAGE_RETRY_MS);
+          return;
+        }
+        clearTimeout(stall);
+        say('The image did not load.', src);
+      };
+      image.width = width;
+      image.height = height;
+      image.alt = alt;
+      say('Loading the image…');
+      stall = setTimeout(() => {
+        if (mine === turn && image.hidden) say('The image is slow to load.', src);
+      }, IMAGE_STALL_MS);
+      image.src = src;
+    },
+  };
 }
 
 /** Values of a form, with every checked palette colour under `palette`. */

@@ -87,12 +87,13 @@ noindex: no-ai-index
 <button class="btn btn-primary" id="ai-submit" type="submit" data-preview-label="Make a preview">Make the full cover</button>
 <!-- /feature:no-ai-free-previews -->
 </div>
+<p class="hint" id="ai-charge-note" hidden></p>
 <p class="alert alert-danger" id="ai-error" role="alert" hidden></p>
 </form>
 
 <section class="card ai-result" id="ai-result" aria-labelledby="ai-result-title" hidden>
 <h2 class="label" id="ai-result-title" tabindex="-1">Preview</h2>
-<div class="ai-frame ai-frame-cover"><img id="ai-image" alt="" hidden></div>
+<div class="ai-frame ai-frame-cover"><img id="ai-image" alt="" hidden><p class="hint" id="ai-image-status" hidden></p></div>
 <p class="hint" id="ai-expires"></p>
 <div class="ai-next" id="ai-next">
 <p id="ai-credits"></p>
@@ -107,6 +108,7 @@ noindex: no-ai-index
 <a class="btn btn-secondary" id="ai-open" href="/">Open the PNG</a>
 <button class="btn btn-secondary" id="ai-regenerate" type="button">New background</button>
 </div>
+<p class="hint" id="ai-final-note" hidden></p>
 <p class="label" id="ai-meta-title">Meta tags for the page&rsquo;s <code>&lt;head&gt;</code></p>
 <div class="code-block ai-meta" id="ai-meta"><button class="copy-btn" type="button" data-copy aria-describedby="ai-meta-title">Copy</button><pre><code id="ai-meta-code"></code></pre></div>
 </div>

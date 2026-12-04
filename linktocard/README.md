@@ -1446,6 +1446,37 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-04: The cover and QR tools say when the credit is used, take one tap per request, and never show a blank
+  frame (branch `header-topup`; not deployed, the wording waits for Ahmad's approval).** From their production test
+  (one cover and one QR code, each charged 1 credit once): after "The cover is ready" the form still offered "Make the
+  full cover (1 credit)", which makes a new cover and takes a new credit, and "Your cover" looked blank on an iPhone
+  although the PNG was served.
+  - **Words** (`site/public/assets/js/ai-cover.js`, `ai-qr.js`; one `<p class="hint">` per page beside the button, one
+    in the result): signed in, a note beside the paid button says the credit is used once the image is made (it is
+    taken after the image is stored, in the batch that marks it paid) and that opening or downloading is free; once an
+    image is made the button reads "Make another cover (1 credit)" or "Make another QR code (1 credit)", and the note
+    says a new one uses one more credit. Without free previews (production) "New background" is not shown: it made the
+    same request as the form's button. With free previews the same facts stand beside "Get the full cover", "Get the
+    PNG and SVG" and "New background". The count is `credits_per_image` from `/api/config`, singular or plural.
+  - **One lock** (`pageLock` in `ai-tools.js`): from the first tap until its request ends, every make, preview and paid
+    control is disabled and the form's submit handler (Enter in a text field too) does nothing. `ai-bulk.js` is
+    unchanged: its one paid start control is disabled by its own tap before any await, and no other control starts a batch.
+  - **A lost answer** (`outcomeUnknown`, `imagesBefore`, `findMadeImage`): after no answer, an answer that is not ours (a
+    502, 503 or 504 of the network in front), `internal_error` (the one error that can follow a taken credit: a
+    database error out of the charge batch) or an unreadable 2xx, the page does not offer the request again. It looks
+    in `GET /api/ai/assets` (at once, then after 4 and 8 seconds) for the one paid image of that kind that the read
+    just before the request did not hold and whose request started after that read's `Date` (server times only), and
+    shows it, "made and charged once"; else it sends the visitor to Recent AI images in the dashboard, without saying
+    that nothing was charged. Every paid request now reads `GET /api/ai/assets?limit=20` first.
+  - **The frame** (`imageFrame`): "Loading the image…" from the moment the result shows; one more try 1.5 s after an
+    error (with `?retry=1`, which `/i/ai/` ignores); then, or after 20 s without an answer, a direct link to the file.
+    Previews too. No CSS change. Before, the image stayed hidden with nothing in the frame until it loaded, and a load
+    error went to the alert at the end of the result card, below the meta tags.
+  - A problem of the form's own button now shows under it (`#ai-error`), not at the end of the result card.
+  - Tests: `tests/node/ai-paid-flow.test.ts` (32 cases, the built pages run in `tests/node/helpers/fake-dom.ts`, which
+    now has form controls, element listeners and `#id`); each of 15 reverted fixes fails at least one of them. A
+    Chromium run at phone width (mocked API, no server) gave the same: one POST for two clicks, a tap and Enter.
+
 - **2026-12-04: Signed-in header and the top-up on the plan card (branch `header-topup`; not deployed, the wording waits
   for Ahmad's approval).** Their request: the homepage, `/pricing` and `/docs` should show the signed-in state when a
   valid session exists, and the plan card should show the top-up as its own row, a purchase history without card data,

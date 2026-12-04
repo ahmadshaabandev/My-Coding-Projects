@@ -10,19 +10,32 @@
 // Without free previews (GET /api/config ai.free_previews false: the deployment has no Turnstile yet,
 // and every free preview would answer 503), the page says so (#ai-no-free), shows no check, and its
 // button makes the PNG and SVG with credits when signed in (step 2, a new background), or leads to the
-// sign-in when not.
+// sign-in when not. A note beside the paid button says when the credit is used (chargeNote); once a
+// code is made the button reads "Make another QR code".
 //
 // The page checks the link's form before it asks the server, so a typing mistake costs no preview;
 // the server's checks decide. Text is only ever set as a value, an attribute or textContent.
+//
+// One lock (pageLock) covers every make, preview and paid control: from the first tap until its
+// request ends, none of them can send another. A paid request whose outcome is open (outcomeUnknown)
+// is not offered again blindly: the account's images are looked up (findMadeImage), and the code it
+// made is shown, or the visitor is sent to look in the dashboard. The image frame shows a line while
+// the image loads, and a link to the file if it does not (imageFrame).
 import {
   API,
   URL_REASONS,
   aiCreditsLeft,
+  findMadeImage,
   formValues,
   freePreviewsOn,
+  imageFrame,
+  imagesBefore,
   loadAiConfig,
   loadMe,
   localTime,
+  outcomeUnknown,
+  pageLock,
+  paidRequest,
   paletteControl,
   problemOf,
   qrPreviewRequest,
@@ -42,6 +55,31 @@ const PAGE = '/tools/ai-qr-code-art';
 const STATE_KEY = 'ltc-ai-qr';
 
 const credits = (count) => `${count.toLocaleString('en-US')} ${count === 1 ? 'credit' : 'credits'}`;
+
+/**
+ * When the credit of a paid QR code is used, beside its paid button (owner's request of 2026-12-04). It is taken
+ * after the code is read back and its PNG and SVG are stored, in the batch that marks it paid (src/ai/service.ts
+ * paidQr, chargeAiImage); the SVG costs nothing of its own, and GET /i/ai/ never charges. `made`: a code was made on
+ * this page.
+ */
+export function chargeNote(count, made) {
+  if (!made) return `${credits(count)} ${count === 1 ? 'is' : 'are'} used once the PNG and SVG are made, for both together. Downloading them is free.`;
+  return `Your QR code is made and ${credits(count)} ${count === 1 ? 'was' : 'were'} used, for the PNG and SVG together. Downloading them is free. Making another makes a new QR code and uses ${count.toLocaleString('en-US')} more ${count === 1 ? 'credit' : 'credits'}.`;
+}
+
+/** The line over a code found in the account after its request ended without a clear answer (findMadeImage). */
+export function foundNote(count) {
+  return `Your request ended without a clear answer, so we looked in your account: this QR code was made and charged once (${credits(count)}, for the PNG and SVG together).`;
+}
+
+/** The problem shown when a paid request ended without a clear answer and no code of it was found. */
+export function lostProblem(count) {
+  return {
+    title: 'We could not tell whether your QR code was made.',
+    message: `If it was, ${credits(count)} ${count === 1 ? 'was' : 'were'} used and it is listed under Recent AI images in your dashboard, which can take a few minutes. Look there before you try again.`,
+    action: { text: 'Open Recent AI images', href: '/dashboard#ai' },
+  };
+}
 
 /**
  * The reason the server would refuse this link for its form alone (src/ai/url-safety.ts parseQrUrl),
@@ -107,10 +145,11 @@ function startReport() {
   });
 }
 
-async function start(main) {
+export async function start(main) {
   const $ = (id) => document.getElementById(id);
   const form = $('ai-form');
   const submit = $('ai-submit');
+  const note = $('ai-charge-note');
   const errorBox = $('ai-error');
   const status = $('ai-status');
   const result = $('ai-result');
@@ -119,6 +158,9 @@ async function start(main) {
   const resultError = $('ai-result-error');
   const buy = $('ai-buy');
   const signin = $('ai-signin');
+  const finalNote = $('ai-final-note');
+  const frame = imageFrame(image, $('ai-image-status'));
+  const lock = pageLock([submit, buy]);
   const urlInput = form.elements.url;
   const max = Number(form.dataset.maxPalette) || 3;
   const maxChars = urlInput.maxLength > 0 ? urlInput.maxLength : 512;
@@ -134,47 +176,47 @@ async function start(main) {
   main.dataset.aiReady = 'true';
   let account = me;
   const freePreviews = freePreviewsOn(ai);
+  const cost = ai.credits_per_image;
   const widget = freePreviews ? turnstileWidget($('ai-widget'), ai.turnstile_site_key, { onerror: (problem) => showProblem(errorBox, problem) }) : null;
-  if (!freePreviews) {
-    showFreePreviewsOff(main);
-    submit.textContent = account ? `Make the PNG and SVG (${credits(ai.credits_per_image)})` : 'Sign in to make the QR code';
-  } else {
-    showFreePreviewsOn(main);
-  }
+  if (!freePreviews) showFreePreviewsOff(main);
+  else showFreePreviewsOn(main);
   let preview = null;
+  let made = false; // a paid code was made on this page: the form's button makes another one
 
   const resumeHref = () => signInHref(`${PAGE}?resume=1`);
 
-  function showImage(src, alt, side) {
-    image.hidden = true;
-    image.onload = () => {
-      image.hidden = false;
-    };
-    image.onerror = () => showProblem(resultError, { title: 'The image could not be loaded.', message: 'Reload the page and try again.' });
-    image.width = side;
-    image.height = side;
-    image.alt = alt;
-    image.src = src;
+  /**
+   * The form's button and the note beside it. Without free previews the button is the paid one: "Make the PNG and
+   * SVG", then "Make another QR code", with the note saying when the credit is used. With them it makes a free
+   * preview, and the facts stand beside the paid button of the result instead (showCredits, showCode).
+   */
+  function labelSubmit() {
+    const paid = !freePreviews && account;
+    if (!freePreviews) submit.textContent = !account ? 'Sign in to make the QR code' : made ? `Make another QR code (${credits(cost)})` : `Make the PNG and SVG (${credits(cost)})`;
+    note.textContent = paid ? chargeNote(cost, made) : '';
+    note.hidden = !paid;
+    if (paid) submit.setAttribute('aria-describedby', note.id);
+    else submit.removeAttribute('aria-describedby');
   }
+  labelSubmit();
 
   function showCredits() {
     const line = $('ai-credits');
     line.replaceChildren();
     if (!account) {
-      line.textContent = `The ${ai.qr.paid_side} × ${ai.qr.paid_side} PNG and the SVG need an account and cost ${credits(ai.credits_per_image)}.`;
+      line.textContent = `The ${ai.qr.paid_side} × ${ai.qr.paid_side} PNG and the SVG need an account and cost ${credits(cost)}.`;
       signin.href = resumeHref();
       signin.hidden = false;
       buy.hidden = true;
       return;
     }
     const left = aiCreditsLeft(account, ai);
-    line.append(`The ${ai.qr.paid_side} × ${ai.qr.paid_side} PNG and the SVG cost ${credits(ai.credits_per_image)}. You have ${credits(left)} for AI images.`);
+    line.append(`${chargeNote(cost, false)} You have ${credits(left)} for AI images.`);
     if (account.user.plan === 'free' && ai.free_plan_allowance !== true) line.append(' On the Free plan, top-up images pay for them; the monthly images do not.');
-    if (left < ai.credits_per_image) line.append(' ', Object.assign(document.createElement('a'), { href: '/pricing', textContent: 'See top-ups and plans' }));
+    if (left < cost) line.append(' ', Object.assign(document.createElement('a'), { href: '/pricing', textContent: 'See top-ups and plans' }));
     signin.hidden = true;
     buy.hidden = false;
-    buy.textContent = `Get the PNG and SVG (${credits(ai.credits_per_image)})`;
-    delete buy.dataset.label;
+    buy.textContent = `Get the PNG and SVG (${credits(cost)})`;
   }
 
   function verifiedLine(target, url, extra) {
@@ -184,13 +226,42 @@ async function start(main) {
   function showPreview(focus) {
     resultError.hidden = true;
     resultTitle.textContent = 'Preview';
-    showImage(preview.image_url, `Preview of a QR code for ${preview.encoded_url}`, preview.width ?? ai.qr.preview_side);
+    frame.show(preview.image_url, `Preview of a QR code for ${preview.encoded_url}`, preview.width ?? ai.qr.preview_side, preview.width ?? ai.qr.preview_side);
     verifiedLine($('ai-verified'), preview.encoded_url, `Free preview with a corner mark, kept until ${localTime(preview.expires_at)}.`);
     $('ai-next').hidden = false;
     $('ai-final').hidden = true;
     showCredits();
     result.hidden = false;
     if (focus) resultTitle.focus();
+  }
+
+  /**
+   * The paid code, from the answer of POST /api/ai/qr, or found in the account (`found`: the line saying so; the
+   * answer's encoded_url is then not known, so the line says what is).
+   */
+  function showCode(code, found) {
+    made = true;
+    tabMemory.remove(STATE_KEY);
+    resultTitle.textContent = 'Your QR code';
+    const size = `${code.width} × ${code.height} PNG, kept until you delete it in the dashboard.${account?.user?.plan === 'free' ? ' On the Free plan it carries the corner mark.' : ''}`;
+    if (found) {
+      frame.show(code.png_url, 'Your QR code', code.width, code.width);
+      $('ai-verified').textContent = `${found} ${size}`;
+    } else {
+      frame.show(code.png_url, `QR code for ${code.encoded_url}`, code.width, code.width);
+      verifiedLine($('ai-verified'), code.encoded_url, size);
+    }
+    $('ai-png').href = code.png_url;
+    $('ai-svg').href = code.svg_url ?? '';
+    $('ai-svg').hidden = !code.svg_url;
+    $('ai-next').hidden = true;
+    $('ai-final').hidden = false;
+    finalNote.textContent = freePreviews ? chargeNote(cost, true) : '';
+    finalNote.hidden = !freePreviews;
+    errorBox.hidden = true;
+    result.hidden = false;
+    status.textContent = 'The QR code is ready.';
+    resultTitle.focus();
   }
 
   if (new URLSearchParams(location.search).get('resume') === '1') {
@@ -207,6 +278,8 @@ async function start(main) {
   urlInput.addEventListener('input', () => urlInput.removeAttribute('aria-invalid'));
 
   form.addEventListener('submit', async () => {
+    // While a request runs, Enter in a text field (or any other way of sending the form) does nothing.
+    if (lock.held) return;
     errorBox.hidden = true;
     const values = formValues(form);
     const reason = urlProblem(values.url, maxChars);
@@ -228,10 +301,17 @@ async function start(main) {
       widget.focus();
       return;
     }
-    setBusy(submit, true, 'Making the preview…');
+    lock.take(submit, 'Making the preview…');
     status.textContent = 'Making the preview. Checking the link, drawing the picture and reading the code back takes a few seconds.';
-    const answer = await request(API.qrPreview, { method: 'POST', json: qrPreviewRequest(values, widget.take(), max) });
-    setBusy(submit, false);
+    let answer;
+    try {
+      answer = await request(API.qrPreview, { method: 'POST', json: qrPreviewRequest(values, widget.take(), max) });
+    } catch {
+      answer = { ok: false, status: 0, body: null };
+    } finally {
+      lock.release();
+      labelSubmit();
+    }
     if (!answer.ok) {
       const problem = problemOf(answer);
       showProblem(errorBox, problem);
@@ -250,44 +330,58 @@ async function start(main) {
 
   /** The paid PNG and SVG: from the preview's background, or a new one without a preview (one credit either way). */
   async function makeCode(control) {
+    if (!lock.take(control, 'Making the code…')) return;
     resultError.hidden = true;
-    // Without a preview on screen, problems show under the form.
-    const problemBox = result.hidden ? errorBox : resultError;
-    setBusy(control, true, 'Making the code…');
+    // Under the button that was tapped: the form's own (or any, without a result on screen), or the result's.
+    const problemBox = control === submit || result.hidden ? errorBox : resultError;
     status.textContent = 'Making the full-size code.';
-    const values = { ...formValues(form), url: preview?.values.url ?? urlInput.value, background_id: preview?.background_id };
-    const answer = await request(API.qr, { method: 'POST', json: qrRequest(values, max) });
-    setBusy(control, false);
-    if (answer.status === 401) {
-      account = null;
-      showCredits();
-      showProblem(problemBox, { title: 'You are signed out.', message: 'Sign in again to get the PNG and SVG.', action: { text: 'Sign in', href: resumeHref() } });
-      return;
-    }
-    if (!answer.ok) {
-      const problem = problemOf(answer);
-      showProblem(problemBox, problem);
-      status.textContent = problem.title;
-      if (problem.code === 'url_refused' || problem.field === 'url') {
-        urlInput.setAttribute('aria-invalid', 'true');
-        urlInput.focus();
+    try {
+      const values = { ...formValues(form), url: preview?.values.url ?? urlInput.value, background_id: preview?.background_id };
+      const body = qrRequest(values, max);
+      // What the account holds now, so that a code found after a lost answer is this request's (findMadeImage).
+      const before = await imagesBefore();
+      const answer = await paidRequest(API.qr, body);
+      if (answer.status === 401) {
+        account = null;
+        showCredits();
+        showProblem(problemBox, { title: 'You are signed out.', message: 'Sign in again to get the PNG and SVG.', action: { text: 'Sign in', href: resumeHref() } });
+        return;
       }
-      return;
+      if (outcomeUnknown(answer, (code) => typeof code?.png_url === 'string')) {
+        // The code may have been made and charged: never offer the same paid request again blindly.
+        status.textContent = 'Checking whether the QR code was made.';
+        const found = await findMadeImage(before, 'qr', { parentId: body.background_id });
+        if (!found) {
+          const problem = lostProblem(cost);
+          showProblem(problemBox, problem);
+          status.textContent = problem.title;
+          return;
+        }
+        account = (await loadMe().catch(() => null)) ?? account;
+        const svg = found.assets.find((asset) => asset?.kind === 'qr_svg' && asset.parent_id === found.image.id);
+        showCode({ png_url: found.image.url, svg_url: typeof svg?.url === 'string' ? svg.url : null, width: found.image.width, height: found.image.height }, foundNote(Number(found.image.credits_used)));
+        return;
+      }
+      if (!answer.ok) {
+        const problem = problemOf(answer);
+        showProblem(problemBox, problem);
+        status.textContent = problem.title;
+        if (problem.code === 'url_refused' || problem.field === 'url') {
+          urlInput.setAttribute('aria-invalid', 'true');
+          urlInput.focus();
+        }
+        return;
+      }
+      const code = answer.body;
+      if (code.usage) account = { ...account, usage: code.usage };
+      showCode(code);
+    } catch {
+      showProblem(problemBox, { title: 'That did not work.', message: 'Try again.' });
+      status.textContent = 'That did not work.';
+    } finally {
+      lock.release();
+      labelSubmit();
     }
-    const code = answer.body;
-    if (code.usage) account = { ...account, usage: code.usage };
-    tabMemory.remove(STATE_KEY);
-    resultTitle.textContent = 'Your QR code';
-    showImage(code.png_url, `QR code for ${code.encoded_url}`, code.width);
-    verifiedLine($('ai-verified'), code.encoded_url, `${code.width} × ${code.height} PNG, kept until you delete it in the dashboard.${account?.user?.plan === 'free' ? ' On the Free plan it carries the corner mark.' : ''}`);
-    $('ai-png').href = code.png_url;
-    $('ai-svg').href = code.svg_url;
-    $('ai-next').hidden = true;
-    $('ai-final').hidden = false;
-    errorBox.hidden = true;
-    result.hidden = false;
-    status.textContent = 'The QR code is ready.';
-    resultTitle.focus();
   }
 
   buy.addEventListener('click', () => makeCode(buy));

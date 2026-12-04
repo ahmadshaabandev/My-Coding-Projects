@@ -4,12 +4,18 @@
  * matches, hidden, get/set/removeAttribute, href, dataset, textContent, addEventListener), plus a stubbed fetch and
  * location. No headless browser and no new dependency (tests/node/dependencies.test.ts).
  *
- * The selector engine knows what site.js uses: type, *, .class, [attr], [attr="value"], :not(<compound>), the
- * descendant and child (>) combinators, and selector lists. Anything else throws, so a script change that needs
- * more says so here instead of quietly matching nothing.
+ * The selector engine knows what site.js and the AI tool pages use: type, *, #id, .class, [attr], [attr="value"],
+ * :not(<compound>), the descendant and child (>) combinators, and selector lists. Anything else throws, so a script
+ * change that needs more says so here instead of quietly matching nothing.
+ *
+ * For the AI tool pages (ai-cover.js, ai-qr.js, imported as modules with this page's globals in place;
+ * tests/node/ai-paid-flow.test.ts) the elements also take listeners of their own, click() (nothing while disabled;
+ * a submit button then sends its form's submit event), form controls (elements, value, checked, disabled, type,
+ * name), writable dataset and textContent, and the few changes the scripts make (append, replaceChildren, remove,
+ * createElement). An img keeps src, onload and onerror as plain properties: the test fires them.
  */
-import { type ChildNode, type Document, type Element, isTag } from 'domhandler';
-import { textContent } from 'domutils';
+import { type ChildNode, type Document, Element, Text, isTag } from 'domhandler';
+import { appendChild, removeElement, textContent } from 'domutils';
 import { parseDocument } from 'htmlparser2';
 
 interface Compound {
@@ -56,6 +62,12 @@ function parseCompound(text: string, whole: string): Compound {
     rest = rest.slice(tag[0].length);
   }
   while (rest.length > 0) {
+    const id = /^#([\w-]+)/.exec(rest);
+    if (id) {
+      compound.attrs.push({ name: 'id', value: id[1] });
+      rest = rest.slice(id[0].length);
+      continue;
+    }
     const cls = /^\.([\w-]+)/.exec(rest);
     const attr = /^\[([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'|([\w-]+)))?\]/.exec(rest);
     if (cls) {
@@ -157,14 +169,145 @@ function descendants(root: { children: ChildNode[] }): Element[] {
 
 export type Listener = (event: Record<string, unknown>) => unknown;
 
+const CONTROLS = new Set(['input', 'select', 'textarea', 'button']);
+
 export class FakeElement {
   /** Set by scripts on a <details> (the docs menu); kept as a plain property. */
   open?: boolean;
+  /** Listeners on this element itself (addEventListener), by event type. */
+  readonly listeners = new Map<string, Listener[]>();
+  /** A form control's value and checked state once a script or a test sets them (the attribute is the default). */
+  private typed: { value?: string; checked?: boolean } = {};
 
   constructor(
     readonly node: Element,
     private readonly page: FakePage,
   ) {}
+
+  get id(): string {
+    return this.node.attribs.id ?? '';
+  }
+  get disabled(): boolean {
+    return 'disabled' in this.node.attribs;
+  }
+  set disabled(value: boolean) {
+    if (value) this.node.attribs.disabled = '';
+    else delete this.node.attribs.disabled;
+  }
+  set textContent(value: string) {
+    for (const child of [...this.node.children]) removeElement(child);
+    if (String(value) !== '') appendChild(this.node, new Text(String(value)));
+  }
+  get className(): string {
+    return this.node.attribs.class ?? '';
+  }
+  set className(value: string) {
+    this.node.attribs.class = String(value);
+  }
+  set href(value: string) {
+    this.node.attribs.href = String(value);
+  }
+  get name(): string {
+    return this.node.attribs.name ?? '';
+  }
+  get type(): string {
+    const tag = this.node.name.toLowerCase();
+    const type = (this.node.attribs.type ?? '').toLowerCase();
+    if (tag === 'button') return type || 'submit';
+    if (tag === 'select') return 'select-one';
+    if (tag === 'textarea') return 'textarea';
+    return type || 'text';
+  }
+  get maxLength(): number {
+    const max = Number(this.node.attribs.maxlength);
+    return Number.isFinite(max) && this.node.attribs.maxlength !== undefined ? max : -1;
+  }
+  get options(): FakeElement[] {
+    return this.querySelectorAll('option');
+  }
+  get value(): string {
+    if (this.typed.value !== undefined) return this.typed.value;
+    const tag = this.node.name.toLowerCase();
+    if (tag === 'select') {
+      const options = this.options;
+      const chosen = options.find((option) => option.hasAttribute('selected')) ?? options[0];
+      return chosen ? (chosen.getAttribute('value') ?? chosen.textContent) : '';
+    }
+    if (tag === 'textarea') return this.textContent;
+    return this.node.attribs.value ?? '';
+  }
+  set value(value: string) {
+    this.typed.value = String(value);
+  }
+  get checked(): boolean {
+    return this.typed.checked ?? 'checked' in this.node.attribs;
+  }
+  set checked(value: boolean) {
+    this.typed.checked = Boolean(value);
+  }
+  /** A form's controls, in document order, also by name (form.elements.title). */
+  get elements(): FakeElement[] & Record<string, FakeElement> {
+    const controls = descendants(this.node).filter((node) => CONTROLS.has(node.name.toLowerCase())).map((node) => this.page.wrap(node));
+    const named = controls as FakeElement[] & Record<string, FakeElement>;
+    for (const control of controls) if (control.name && !(control.name in named)) named[control.name] = control;
+    return named;
+  }
+  get children(): FakeElement[] {
+    return this.node.children.filter((child): child is Element => isTag(child)).map((child) => this.page.wrap(child));
+  }
+  get lastElementChild(): FakeElement | null {
+    return this.children.at(-1) ?? null;
+  }
+  get dataset(): Record<string, string | undefined> {
+    const attribs = this.node.attribs;
+    const attr = (key: string): string => `data-${key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
+    return new Proxy({} as Record<string, string | undefined>, {
+      get: (_target, key) => (typeof key === 'string' ? attribs[attr(key)] : undefined),
+      set: (_target, key, value) => {
+        attribs[attr(String(key))] = String(value);
+        return true;
+      },
+      deleteProperty: (_target, key) => {
+        delete attribs[attr(String(key))];
+        return true;
+      },
+      has: (_target, key) => typeof key === 'string' && attr(key) in attribs,
+      ownKeys: () => Object.keys(attribs).filter((name) => name.startsWith('data-')).map((name) => name.slice(5).replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase())),
+      getOwnPropertyDescriptor: (_target, key) => (typeof key === 'string' && attr(key) in attribs ? { enumerable: true, configurable: true, value: attribs[attr(key)] } : undefined),
+    });
+  }
+  append(...items: Array<FakeElement | string>): void {
+    for (const item of items) appendChild(this.node, typeof item === 'string' ? new Text(item) : item.node);
+  }
+  replaceChildren(...items: Array<FakeElement | string>): void {
+    for (const child of [...this.node.children]) removeElement(child);
+    this.append(...items);
+  }
+  remove(): void {
+    removeElement(this.node);
+  }
+  focus(): void {
+    this.page.activeElement = this;
+  }
+  addEventListener(type: string, listener: Listener): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  /** Calls this element's listeners of `type` at once (no bubbling) and returns what they started. */
+  fire(type: string, event: Record<string, unknown> = {}): Promise<unknown[]> {
+    const full = { target: this, preventDefault: () => undefined, ...event };
+    return Promise.all((this.listeners.get(type) ?? []).map((listener) => listener(full)));
+  }
+  /**
+   * A tap, as a browser makes it: nothing at all on a disabled control; else its click listeners, and a submit
+   * button's form gets its submit event. Synchronous up to the listeners' first await, like a real tap.
+   */
+  click(): Promise<unknown[]> {
+    if (this.disabled) return Promise.resolve([]);
+    const started = [this.fire('click')];
+    const form = this.node.name.toLowerCase() === 'button' && this.type === 'submit' ? this.closest('form') : null;
+    if (form) started.push(form.fire('submit'));
+    return Promise.all(started).then((all) => all.flat());
+  }
 
   get tagName(): string {
     return this.node.name.toUpperCase();
@@ -178,13 +321,6 @@ export class FakeElement {
   }
   get href(): string {
     return new URL(this.node.attribs.href ?? '', this.page.location.href).href;
-  }
-  get dataset(): Record<string, string> {
-    const data: Record<string, string> = {};
-    for (const [name, value] of Object.entries(this.node.attribs)) {
-      if (name.startsWith('data-')) data[name.slice(5).replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase())] = value;
-    }
-    return data;
   }
   get textContent(): string {
     return textContent(this.node);
@@ -228,15 +364,19 @@ export interface FetchCall {
 }
 
 /** What the stubbed fetch answers: a status and a JSON body, or an Error to reject with (a network failure). */
-export type FetchAnswer = { status: number; body?: unknown; badJson?: boolean } | Error;
+export type FetchAnswer = { status: number; body?: unknown; badJson?: boolean; headers?: Record<string, string> } | Error;
+/** An answer decided per call, or one that comes later (a promise the test settles): a request still running. */
+export type FetchResponder = (call: FetchCall) => FetchAnswer | Promise<FetchAnswer>;
 
 export class FakePage {
-  readonly location: { href: string; pathname: string; assign: (url: string) => void; assigned: string[] };
+  readonly location: { href: string; pathname: string; search: string; assign: (url: string) => void; assigned: string[] };
   readonly fetchCalls: FetchCall[] = [];
   readonly documentListeners = new Map<string, Listener[]>();
   readonly windowListeners = new Map<string, Listener[]>();
-  /** Answers by path; a path without one answers 404. */
-  answers = new Map<string, FetchAnswer>();
+  /** Answers by path (with its query); a path without one answers 404. */
+  answers = new Map<string, FetchAnswer | FetchResponder>();
+  /** The element a script last focused. */
+  activeElement: FakeElement | null = null;
   private readonly root: Document;
   private readonly wrapped = new WeakMap<Element, FakeElement>();
 
@@ -244,7 +384,7 @@ export class FakePage {
     this.root = parseDocument(html);
     const assigned: string[] = [];
     const parsedUrl = new URL(url);
-    this.location = { href: parsedUrl.href, pathname: parsedUrl.pathname, assign: (to: string) => void assigned.push(to), assigned };
+    this.location = { href: parsedUrl.href, pathname: parsedUrl.pathname, search: parsedUrl.search, assign: (to: string) => void assigned.push(to), assigned };
   }
 
   wrap(node: Element): FakeElement {
@@ -261,6 +401,8 @@ export class FakePage {
     querySelector: (selector: string): FakeElement | null => this.document.querySelectorAll(selector)[0] ?? null,
     addEventListener: (type: string, listener: Listener) => this.listen(this.documentListeners, type, listener),
     createRange: () => ({ selectNodeContents: () => undefined }),
+    getElementById: (id: string): FakeElement | null => descendants(this.root).filter((node) => node.attribs.id === id).map((node) => this.wrap(node))[0] ?? null,
+    createElement: (tag: string): FakeElement => this.wrap(new Element(tag.toLowerCase(), {})),
   };
 
   readonly window = {
@@ -272,13 +414,17 @@ export class FakePage {
   readonly navigator = { clipboard: { writeText: async () => undefined } };
 
   readonly fetch = (url: string, init?: Record<string, unknown>): Promise<unknown> => {
-    this.fetchCalls.push({ url, init });
-    const answer = this.answers.get(url) ?? { status: 404, body: { error: { code: 'not_found' } } };
-    if (answer instanceof Error) return Promise.reject(answer);
-    return Promise.resolve({
-      ok: answer.status >= 200 && answer.status < 300,
-      status: answer.status,
-      json: () => (answer.badJson ? Promise.reject(new SyntaxError('Unexpected token < in JSON')) : Promise.resolve(answer.body)),
+    const call = { url, init };
+    this.fetchCalls.push(call);
+    const given = this.answers.get(url) ?? { status: 404, body: { error: { code: 'not_found' } } };
+    return Promise.resolve(typeof given === 'function' ? given(call) : given).then((answer) => {
+      if (answer instanceof Error) throw answer;
+      return {
+        ok: answer.status >= 200 && answer.status < 300,
+        status: answer.status,
+        headers: new Headers(answer.headers ?? {}),
+        json: () => (answer.badJson ? Promise.reject(new SyntaxError('Unexpected token < in JSON')) : Promise.resolve(answer.body)),
+      };
     });
   };
 

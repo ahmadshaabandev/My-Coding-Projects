@@ -70,12 +70,13 @@ noindex: no-ai-index
 <button class="btn btn-primary" id="ai-submit" type="submit" data-preview-label="Make a preview">Make the QR code</button>
 <!-- /feature:no-ai-free-previews -->
 </div>
+<p class="hint" id="ai-charge-note" hidden></p>
 <p class="alert alert-danger" id="ai-error" role="alert" hidden></p>
 </form>
 
 <section class="card ai-result" id="ai-result" aria-labelledby="ai-result-title" hidden>
 <h2 class="label" id="ai-result-title" tabindex="-1">Preview</h2>
-<div class="ai-frame ai-frame-square"><img id="ai-image" alt="" hidden></div>
+<div class="ai-frame ai-frame-square"><img id="ai-image" alt="" hidden><p class="hint" id="ai-image-status" hidden></p></div>
 <p class="hint" id="ai-verified"></p>
 <div class="ai-next" id="ai-next">
 <p id="ai-credits"></p>
@@ -90,6 +91,7 @@ noindex: no-ai-index
 <a class="btn btn-primary" id="ai-png" href="/" download>Download the PNG</a>
 <a class="btn btn-secondary" id="ai-svg" href="/" download>Download the SVG</a>
 </div>
+<p class="hint" id="ai-final-note" hidden></p>
 <p class="hint">The SVG holds the QR code and its plate only, for print. Scan the code with your own phones before you print it.</p>
 </div>
 <p class="alert alert-danger" id="ai-result-error" role="alert" hidden></p>
