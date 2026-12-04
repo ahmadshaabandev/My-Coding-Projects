@@ -266,7 +266,7 @@ describe('GET /api/config and /api/me', () => {
     expect(freeMe.purchases).toEqual([]);
   });
 
-  it("lists a Whop top-up in the purchase history with the amount noted when it was credited, and only the account's own", async () => {
+  it("lists a Whop top-up in the top-up purchases with the amount noted when it was credited, and only the account's own", async () => {
     const { user, cookie } = await signedIn('free');
     const other = await signedIn('free');
     const now = Date.now();

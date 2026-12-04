@@ -367,6 +367,11 @@ mark.placeholder {
   .site-header .brand-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .site-nav { font-size: var(--text-sm); }
 }
+/* Signed in (site.js shows the "Dashboard" link), Docs, Pricing, Dashboard and Sign out do not fit the
+   narrowest phones: there "Pricing" waits in the footer. Nothing else changes. */
+@media (max-width: 21.24rem) {
+  .site-nav:has(> a[data-signed-in]:not([hidden])) > a[href="/pricing"] { display: none; }
+}
 
 .site-footer { margin-top: auto; padding-block: var(--space-8) var(--space-6); border-top: 2px solid var(--line); }
 .footer-grid {

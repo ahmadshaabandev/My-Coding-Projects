@@ -37,12 +37,14 @@ for (const link of document.querySelectorAll('.site-nav > a[href]:not(.btn)')) {
 // GET /auth/session (never cached; no database read without the session cookie) and the signed-in
 // controls ship hidden (data-signed-in, site/partials/header.html). Without JavaScript, or without a
 // clear answer, the page stays as built: signed out. The dashboard switches the header itself, at once.
+// "Dashboard" stays hidden on the dashboard itself (marked as the current page above): there it would
+// only point to the page, and the header keeps the three items that fit the narrowest phones.
 function showSignedIn(signedIn) {
   const show = (node, shown) => {
     if (node.hidden === shown) node.hidden = !shown;
   };
   for (const link of document.querySelectorAll('.site-header a[href="/login"], .site-footer a[href="/login"]')) show(link.closest('li') ?? link, !signedIn);
-  for (const control of document.querySelectorAll('.site-header [data-signed-in]')) show(control, signedIn);
+  for (const control of document.querySelectorAll('.site-header [data-signed-in]')) show(control, signedIn && control.getAttribute('aria-current') !== 'page');
 }
 
 function checkSession() {

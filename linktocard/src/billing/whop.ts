@@ -1048,7 +1048,7 @@ function topupOfPayment(db: D1Database, paymentId: string | null): Promise<Pick<
 
 /**
  * The key of a top-up payment's note (ltc:whop_payment) is this prefix and the payment id. GET /api/me reads
- * the notes with it for the dashboard's purchase history (src/routes/dashboard.ts); like every note, one is
+ * the notes with it for the dashboard's top-up purchases (src/routes/dashboard.ts); like every note, one is
  * deleted by the 90-day cleanup of webhook_events, and the history then shows that purchase without its amount.
  */
 export const WHOP_PAYMENT_NOTE_PREFIX = noteId(NOTE.payment, '');

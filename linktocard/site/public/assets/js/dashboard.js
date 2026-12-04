@@ -32,13 +32,14 @@ const baseTitle = document.title;
  * The site's header and footer offer "Sign in" and "Start free"; signed in, the header offers "Dashboard"
  * and "Sign out" instead. Those ship hidden in every page's header (data-signed-in); site.js shows them
  * on the other pages once GET /auth/session answers, and handles "Sign out" everywhere. Here the account
- * is already known, so they are shown at once.
+ * is already known, so "Sign out" is shown at once. "Dashboard" stays hidden: it is this page, and the
+ * header keeps the three items (Docs, Pricing, Sign out) that fit the narrowest phones.
  */
 function adaptChrome() {
   for (const link of document.querySelectorAll('.site-header a[href="/login"], .site-footer a[href="/login"]')) {
     (link.closest('li') ?? link).hidden = true;
   }
-  for (const control of document.querySelectorAll('.site-header [data-signed-in]')) control.hidden = false;
+  for (const control of document.querySelectorAll('.site-header [data-sign-out]')) control.hidden = false;
 }
 
 function start(app, me, config) {

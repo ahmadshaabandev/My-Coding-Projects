@@ -3,8 +3,9 @@
 // for everyone: the header ships both link sets, the signed-in one hidden, and site.js swaps them after asking
 // GET /auth/session (tests/auth-session.test.ts). Checked here on the build "deploy:production" makes: the markup of
 // every page, the published site.js (no cookie, no storage, the dashboard's sign-out), the dashboard's own switch,
-// and that the verification pages (/v/..., no script) keep their signed-out header and footer.
-// The swap itself runs in a real browser against `wrangler dev` (README "Tests").
+// and that the verification pages (/v/..., no script) keep their signed-out header and footer. The swap itself is
+// run here too: the built site.js against the built pages' own header and footer in a small fake document
+// (helpers/fake-dom.ts) with a stubbed fetch and location.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FOOTER_ASSET, buildSite } from '../../scripts/build-site';
+import { type FakeElement, type FetchAnswer, FakePage, settle } from './helpers/fake-dom';
 import { PRODUCTION_BUILD_ENV } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -63,6 +65,14 @@ describe('the header of the production build', () => {
     const css = readFileSync(join(outDir, 'assets/css/site.css'), 'utf8');
     expect(css).toContain('[hidden] { display: none !important; }');
   });
+
+  it('fits the narrowest phones signed in: below 340px the header hides "Pricing" (the footer keeps it) while "Dashboard" shows', () => {
+    // Docs, Pricing, Dashboard and Sign out end 16px past a 320px screen (measured in Chromium); the signed-out
+    // header, and the dashboard's Docs, Pricing, Sign out, fit. A hide rule only: no size, gap or colour changes.
+    const css = readFileSync(join(outDir, 'assets/css/site.css'), 'utf8');
+    expect(css).toMatch(/@media \(max-width: 21\.24rem\) \{\s*\.site-nav:has\(> a\[data-signed-in\]:not\(\[hidden\]\)\) > a\[href="\/pricing"\] \{ display: none; \}\s*\}/);
+    expect(pageHtml('index.html').match(/<a href="\/pricing">Pricing<\/a>/g)?.length).toBeGreaterThanOrEqual(2);
+  });
 });
 
 describe('site.js as the production build publishes it', () => {
@@ -94,12 +104,117 @@ describe('site.js as the production build publishes it', () => {
 });
 
 describe('the dashboard', () => {
-  it('shows the same hidden controls at once (it knows the account), and no longer adds a "Sign out" button of its own', () => {
+  it('shows the header\'s "Sign out" at once (it knows the account) and keeps "Dashboard", this page, hidden; no "Sign out" button of its own', () => {
     const source = readFileSync(join(ROOT, 'site/public/assets/js/dashboard.js'), 'utf8');
-    expect(source).toContain("for (const control of document.querySelectorAll('.site-header [data-signed-in]')) control.hidden = false;");
+    expect(source).toContain("for (const control of document.querySelectorAll('.site-header [data-sign-out]')) control.hidden = false;");
+    expect(source).not.toContain("document.querySelectorAll('.site-header [data-signed-in]')");
     expect(source).toContain("(link.closest('li') ?? link).hidden = true;");
     expect(source).not.toContain("button('Sign out'");
     expect(source).not.toContain('/auth/logout');
+  });
+});
+
+describe('site.js run against the built pages (fake document, stubbed fetch and location)', () => {
+  const script = (): string => readFileSync(join(outDir, 'assets/js/site.js'), 'utf8');
+  const URLS: Record<string, string> = {
+    'index.html': 'https://linktocard.com/',
+    'pricing.html': 'https://linktocard.com/pricing',
+    'docs.html': 'https://linktocard.com/docs',
+    'dashboard.html': 'https://linktocard.com/dashboard',
+  };
+  const SIGNED_OUT_NAV = ['Docs', 'Pricing', 'Sign in', 'Start free'];
+  const SIGNED_IN_NAV = ['Docs', 'Pricing', 'Dashboard', 'Sign out'];
+
+  /** The page as site.js leaves it once the answer to GET /auth/session (or its failure) has been handled. */
+  async function load(outPath: string, answer: FetchAnswer, html = pageHtml(outPath)): Promise<FakePage> {
+    const page = new FakePage(html, URLS[outPath]);
+    page.answers.set('/auth/session', answer);
+    page.run(script());
+    await settle();
+    return page;
+  }
+  const visibleNav = (page: FakePage): string[] => page.document.querySelectorAll('.site-nav > *').filter((node) => !node.hidden).map((node) => node.textContent.trim());
+  const footerLoginShown = (page: FakePage): boolean[] => page.document.querySelectorAll('.site-footer a[href="/login"]').map((link) => !(link.closest('li') ?? link).hidden);
+  const signOut = (page: FakePage): FakeElement => {
+    const control = page.document.querySelector('.site-header [data-sign-out]');
+    if (!control) throw new Error('no sign-out control');
+    return control;
+  };
+  const sessionCalls = (page: FakePage) => page.fetchCalls.filter((call) => call.url === '/auth/session');
+
+  it.each(['index.html', 'pricing.html', 'docs.html'])('%s signed in: Dashboard and Sign out instead of Sign in and Start free; the footer\'s /login links hidden', async (outPath) => {
+    const page = await load(outPath, { status: 200, body: { signed_in: true } });
+    expect(sessionCalls(page)).toEqual([{ url: '/auth/session', init: { credentials: 'same-origin', cache: 'no-store' } }]);
+    expect(visibleNav(page)).toEqual(SIGNED_IN_NAV);
+    expect(footerLoginShown(page)).toEqual([false, false]);
+  });
+
+  it.each(['index.html', 'pricing.html', 'docs.html'])('%s signed out, or without a clear answer: the page stays as built', async (outPath) => {
+    const answers = [
+      { status: 200, body: { signed_in: false } },
+      { status: 500, body: { error: { code: 'internal' } } },
+      { status: 200, badJson: true },
+      { status: 200, body: { signed_in: 'yes' } },
+      { status: 200, body: null },
+      new TypeError('Failed to fetch'),
+    ];
+    for (const answer of answers) {
+      const page = await load(outPath, answer);
+      expect(sessionCalls(page), JSON.stringify(answer)).toHaveLength(1);
+      expect(visibleNav(page), JSON.stringify(answer)).toEqual(SIGNED_OUT_NAV);
+      expect(footerLoginShown(page), JSON.stringify(answer)).toEqual([true, true]);
+    }
+  });
+
+  it('asks again when the page comes back from the back/forward cache, and shows the new answer either way', async () => {
+    const page = await load('pricing.html', { status: 200, body: { signed_in: true } });
+    expect(visibleNav(page)).toEqual(SIGNED_IN_NAV);
+    page.answers.set('/auth/session', { status: 200, body: { signed_in: false } });
+    await page.dispatch('window', 'pageshow', { persisted: false });
+    expect(sessionCalls(page)).toHaveLength(1);
+    await page.dispatch('window', 'pageshow', { persisted: true });
+    expect(sessionCalls(page)).toHaveLength(2);
+    expect(visibleNav(page)).toEqual(SIGNED_OUT_NAV);
+    expect(footerLoginShown(page)).toEqual([true, true]);
+    page.answers.set('/auth/session', { status: 200, body: { signed_in: true } });
+    await page.dispatch('window', 'pageshow', { persisted: true });
+    expect(visibleNav(page)).toEqual(SIGNED_IN_NAV);
+  });
+
+  it('keeps "Dashboard" hidden on the dashboard itself (the current page), so its header stays Docs, Pricing, Sign out', async () => {
+    const page = await load('dashboard.html', { status: 200, body: { signed_in: true } });
+    expect(page.document.querySelector('.site-header a[href="/dashboard"]')?.getAttribute('aria-current')).toBe('page');
+    expect(visibleNav(page)).toEqual(['Docs', 'Pricing', 'Sign out']);
+  });
+
+  it('"Sign out" ends the session with POST /auth/logout, once however often it is pressed, then goes to the home page', async () => {
+    const page = await load('index.html', { status: 200, body: { signed_in: true } });
+    page.answers.set('/auth/logout', { status: 200, body: { ok: true } });
+    const control = signOut(page);
+    await Promise.all([page.click(control), page.click(control)]);
+    expect(page.fetchCalls.filter((call) => call.url === '/auth/logout')).toEqual([{ url: '/auth/logout', init: { method: 'POST', credentials: 'same-origin' } }]);
+    expect(control.getAttribute('aria-busy')).toBe('true');
+    expect(page.location.assigned).toEqual(['/']);
+    // A click elsewhere signs nobody out.
+    const other = await load('index.html', { status: 200, body: { signed_in: true } });
+    await other.click(other.document.querySelector('.site-header a[href="/docs"]') as FakeElement);
+    expect(other.fetchCalls.some((call) => call.url === '/auth/logout')).toBe(false);
+    expect(other.location.assigned).toEqual([]);
+  });
+
+  it('"Sign out" still goes to the home page when the request fails (that page asks again and shows the truth)', async () => {
+    const page = await load('docs.html', { status: 200, body: { signed_in: true } });
+    page.answers.set('/auth/logout', new TypeError('Failed to fetch'));
+    await page.click(signOut(page));
+    expect(page.location.assigned).toEqual(['/']);
+  });
+
+  it('asks nothing on a page whose header has no signed-in controls', async () => {
+    const html = pageHtml('index.html').replace(SIGNED_IN.map((line) => `\n${line}`).join(''), '');
+    expect(html).not.toContain('data-signed-in');
+    const page = await load('index.html', { status: 200, body: { signed_in: true } }, html);
+    expect(sessionCalls(page)).toEqual([]);
+    expect(visibleNav(page)).toEqual(SIGNED_OUT_NAV);
   });
 });
 

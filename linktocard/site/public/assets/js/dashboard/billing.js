@@ -136,7 +136,7 @@ function usageBlock(ctx) {
       ? h('p', { class: 'hint' }, `Cards made on the Free plan carry a small Link To Card mark in the corner. Paid plans remove it.${topUpInPlay ? ' A top-up adds images: the mark stays.' : ''}`)
       : null,
     // Every top-up bought, used up or not: the day, the images, the amount and the payment reference (no card details).
-    purchases.length > 0 ? h('p', { class: 'kicker' }, 'Purchase history') : null,
+    purchases.length > 0 ? h('p', { class: 'kicker' }, 'Top-up purchases') : null,
     purchases.map((purchase) => h('p', { class: 'usage-pdf' }, purchaseLine(purchase))),
   );
 }

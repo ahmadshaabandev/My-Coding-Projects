@@ -161,7 +161,7 @@ type PurchaseRow = Pick<TopupRow, 'id' | 'paddle_transaction_id' | 'images' | 'r
 };
 
 /**
- * The account's top-up purchases for the dashboard's purchase history, newest first (at most RECENT_PURCHASES):
+ * The account's top-up purchases for the dashboard's "Top-up purchases" list, newest first (at most RECENT_PURCHASES):
  * when, how many images, what is left, and the provider's payment reference (a Whop payment pay_... or a Paddle
  * transaction txn_..., told by its prefix). Nothing about the card: the provider keeps that. The amount is the
  * total Whop reported for the payment when it was credited (the ltc:whop_payment note, src/billing/whop.ts), and
@@ -230,7 +230,7 @@ dashboardRouter.get('/me', requireSessionAllowSuspended, async (c) => {
     usage: { ...usageJson(await getUsage(c.env.DB, user, now)), pdf: await getPdfUsage(c.env.DB, user, now) },
     // The top-ups that can still be used, in the order they are used; created_at is the day it was bought.
     topups: topups.map((topup) => ({ ...topup, created_at: iso(topup.created_at), expires_at: iso(topup.expires_at) })),
-    // Every top-up bought, newest first, used or not: the dashboard's purchase history (topupPurchases).
+    // Every top-up bought, newest first, used or not: the dashboard's "Top-up purchases" (topupPurchases).
     purchases: await topupPurchases(c.env.DB, user.id, now),
     limits: {
       fonts: fontLimits(plan),

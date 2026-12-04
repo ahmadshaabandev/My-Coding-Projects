@@ -379,7 +379,7 @@ describe('usage and billing', () => {
     expect(billing).toContain("const order = ctx.me.topups.length > 0 ? '' : ` ${topupOrderLine(ctx.me.usage, user.plan, config)}`;");
   });
 
-  it('lists every top-up bought in the purchase history: day, images, amount when known, payment reference, status', () => {
+  it('lists every top-up bought under "Top-up purchases" (the purchase history of the request; plan payments are not in it): day, images, amount when known, payment reference, status', () => {
     const base = { id: 'tu_1', item: 'topup', images: 1000, remaining: 1000, created_at: '2026-12-04T10:00:00.000Z', expires_at: '2027-12-04T10:00:00.000Z', refunded_at: null };
     expect(helpers.purchaseLine({ ...base, status: 'active', provider: 'whop', payment_ref: 'pay_xxxxxxxxxxxxxx', amount: { value: 8, currency: 'usd' } }, 'UTC')).toBe(
       'Dec 4, 2026 · Top-up of 1,000 images · Paid $8 · Whop payment pay_xxxxxxxxxxxxxx',
@@ -394,7 +394,7 @@ describe('usage and billing', () => {
       'Dec 4, 2026 · Top-up of 1,000 images · Paid 8 WHOP_USD · Payment other_1 · Expired',
     );
     const billing = readFileSync(join(ROOT, 'site/public/assets/js/dashboard/billing.js'), 'utf8');
-    expect(billing).toContain("purchases.length > 0 ? h('p', { class: 'kicker' }, 'Purchase history') : null,");
+    expect(billing).toContain("purchases.length > 0 ? h('p', { class: 'kicker' }, 'Top-up purchases') : null,");
     expect(billing).toContain("purchases.map((purchase) => h('p', { class: 'usage-pdf' }, purchaseLine(purchase))),");
   });
 

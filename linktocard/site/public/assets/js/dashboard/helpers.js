@@ -411,7 +411,7 @@ function formatMoney({ value, currency }) {
 }
 
 /**
- * One row of the plan card's purchase history (GET /api/me purchases): the day, what was bought, the amount
+ * One row of the plan card's top-up purchases (GET /api/me purchases): the day, what was bought, the amount
  * when the server holds it, the provider's payment reference, and the status unless the top-up is still in
  * use: "Dec 4, 2026 · Top-up of 1,000 images · Paddle transaction txn_... · Used up". No card details: the API has none.
  */

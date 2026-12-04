@@ -1456,20 +1456,26 @@ it if it is wrong.
     `ltc_session` cookie, a suspended account counts as signed in, the cookie is never cleared there) and swaps them for
     "Sign in" and "Start free" (the footer's two `/login` links are hidden too, as the dashboard always did). Without
     JavaScript or without a clear answer the page stays signed out. "Sign out" is the dashboard's: `POST /auth/logout`,
-    then `/`. The dashboard shows the same controls at once instead of adding its own button. The verification pages
-    (`/v/...`, no script) keep the signed-out header (`src/batch/verify-page.ts`, unchanged output). No cookie and no
-    browser storage is added. Each page view of a static page now makes one Worker request (`/auth/session`).
+    then `/`. The dashboard shows that "Sign out" at once instead of adding its own button, and keeps "Dashboard"
+    hidden (it is the page itself; `site.js` leaves a signed-in link to the current page hidden too), so its header is
+    Docs, Pricing, Sign out as before. On phones narrower than 340px the four signed-in items do not fit, so one rule
+    in `site.css` (`max-width: 21.24rem`) hides the header's "Pricing" while "Dashboard" shows; the footer still links
+    to it. The verification pages (`/v/...`, no script) keep the signed-out header (`src/batch/verify-page.ts`,
+    unchanged output). No cookie and no browser storage is added. Each page view of a static page now makes one Worker
+    request (`/auth/session`).
   - **Plan card** (`site/public/assets/js/dashboard/billing.js`, helpers in `dashboard/helpers.js`): one row per usable
     top-up ("Top-up: 1,000 images left, bought on Dec 4, 2026, valid until Dec 4, 2027"), a line saying which images
-    pay first in words that hold for every image (PDF blocks and, on Free, AI images named), and a "Purchase history"
-    with one row per top-up bought (day, images, amount when held, the provider's payment reference, "Used up",
+    pay first in words that hold for every image (PDF blocks and, on Free, AI images named), and "Top-up purchases"
+    (plan payments are not listed) with one row per top-up bought (day, images, amount when held, the provider's payment reference, "Used up",
     "Expired" or "Refunded"). The old "used only after the monthly allowance" sentence, not true on Free for AI images
     nor for a PDF bigger than what is left, is gone from the dashboard (`/pricing` and `/docs/limits` still print their
     approved sentence). `GET /api/me` adds `created_at` to `topups` and a `purchases` list
     (`src/routes/dashboard.ts`); a Whop amount comes from the `ltc:whop_payment` note, so it shows for 90 days (the
     cleanup of `webhook_events`), and a Paddle top-up has none.
-  - Tests: `tests/auth-session.test.ts`, `tests/node/header-session.test.ts`, new cases in `tests/dashboard-api.test.ts`
-    and `tests/node/dashboard.test.ts`; `tests/node/site.test.ts`, `tests/node/og-checker.test.ts` and
+  - Tests: `tests/auth-session.test.ts`, `tests/node/header-session.test.ts` (the built header, and the built `site.js`
+    run against a small fake document with the built pages' header and footer: the swap for true, false, a 500, a
+    failed request and a back/forward-cache return, and "Sign out"), new cases in `tests/dashboard-api.test.ts` and
+    `tests/node/dashboard.test.ts`; `tests/node/site.test.ts`, `tests/node/og-checker.test.ts` and
     `tests/verify-page.test.ts` follow the header.
 
 - **2026-12-04: Sections 14 to 17 live in production, with the approvals of 2026-12-04 ("live in production").** Worker
