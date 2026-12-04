@@ -23,23 +23,56 @@ interface Sent {
   idempotencyKey: string | null;
 }
 
-function mockResend(status = 200, delivered?: Sent[]): Sent[] {
+function mockResend(status = 200): Sent[] {
   const sent: Sent[] = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (url !== RESEND_URL) throw new Error(`unexpected outbound request: ${url}`);
     const body = JSON.parse(String(init?.body)) as { to: string; subject: string; text: string };
-    const message = { to: body.to, subject: body.subject, text: body.text, idempotencyKey: new Headers(init?.headers).get('idempotency-key') };
-    sent.push(message);
-    // status 0: Resend took the message (`delivered`) but the Worker saw no answer (the timeout, a network error).
-    if (status === 0) {
-      delivered?.push(message);
-      throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
-    }
-    if (status >= 500) delivered?.push(message);
-    return status === 200 ? Response.json({ id: `em_${sent.length}` }) : Response.json({ name: status >= 500 ? 'application_error' : 'validation_error', message: 'nope' }, { status });
+    sent.push({ to: body.to, subject: body.subject, text: body.text, idempotencyKey: new Headers(init?.headers).get('idempotency-key') });
+    return status === 200 ? Response.json({ id: `em_${sent.length}` }) : Response.json({ name: status === 429 ? 'rate_limit_exceeded' : 'validation_error', message: 'nope' }, { status });
   });
   return sent;
+}
+
+/**
+ * What one request to Resend does: 'ok'; 'timeout' or 500 before Resend acted (nothing sent); 'took-then-timeout' or
+ * 'took-then-500' (Resend sent it, the Worker saw no clear answer); a 4xx refusal (nothing sent).
+ */
+type ResendStep = 'ok' | 'timeout' | 500 | 'took-then-timeout' | 'took-then-500' | 422 | 429;
+
+/**
+ * Resend with its idempotency keys (resend.com/docs/dashboard/emails/idempotency-keys): a key is kept 24 hours; a
+ * request that repeats a seen key with another payload answers 409 invalid_idempotent_request, with the same payload
+ * the first answer. `delivered` is what reached the inbox; `requests` every request the Worker made.
+ */
+function resendServer(steps: ResendStep[]): { delivered: Sent[]; requests: Sent[] } {
+  const seen = new Map<string, string>();
+  const delivered: Sent[] = [];
+  const requests: Sent[] = [];
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (url !== RESEND_URL) throw new Error(`unexpected outbound request: ${url}`);
+    const raw = String(init?.body);
+    const body = JSON.parse(raw) as { to: string; subject: string; text: string };
+    const key = new Headers(init?.headers).get('idempotency-key');
+    const message = { to: body.to, subject: body.subject, text: body.text, idempotencyKey: key };
+    requests.push(message);
+    const step = steps.shift() ?? 'ok';
+    if (step === 'timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    if (step === 500) return Response.json({ name: 'application_error', message: 'try later' }, { status: 500 });
+    if (step === 422 || step === 429) return Response.json({ name: step === 429 ? 'rate_limit_exceeded' : 'validation_error', message: 'no' }, { status: step });
+    if (key !== null && seen.has(key)) {
+      if (seen.get(key) !== raw) return Response.json({ name: 'invalid_idempotent_request', message: 'key used with another payload' }, { status: 409 });
+      return Response.json({ id: 'em_first' });
+    }
+    if (key !== null) seen.set(key, raw);
+    delivered.push(message);
+    if (step === 'took-then-timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+    if (step === 'took-then-500') return Response.json({ name: 'application_error', message: 'oops' }, { status: 500 });
+    return Response.json({ id: `em_${delivered.length}` });
+  });
+  return { delivered, requests };
 }
 
 let rowSeq = 0;
@@ -83,7 +116,7 @@ describe('runPdfBudgetAlarm', () => {
     const report = await runPdfBudgetAlarm(env, NOW);
     expect(report).toMatchObject({ browserMs: 21.5 * 60_000, attempts: 3, pdfs: 2, over: true, sent: true });
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ to: env.SUPPORT_EMAIL, subject: PDF_BUDGET_ALARM_SUBJECT, idempotencyKey: `pdf-budget-${env.ENVIRONMENT}-h${Math.floor(NOW / HOUR)}` });
+    expect(sent[0]).toMatchObject({ to: env.SUPPORT_EMAIL, subject: PDF_BUDGET_ALARM_SUBJECT, idempotencyKey: `pdf-budget-${env.ENVIRONMENT}-${NOW}` });
     expect(sent[0]!.subject).toBe('Link To Card: PDF browser time over budget');
     expect(sent[0]!.text).toContain('used 21.5 minutes of Browser Run time');
     expect(sent[0]!.text).toContain(`The daily budget is ${(PDF.dailyBrowserMsBudget / 60_000).toFixed(1)} minutes`);
@@ -103,7 +136,7 @@ describe('runPdfBudgetAlarm', () => {
     const sixHoursOn = (hour + PDF.budgetAlarmEveryHours) * HOUR + 5_000;
     expect(await runPdfBudgetAlarm(env, sixHoursOn)).toMatchObject({ over: true, sent: true });
     expect(sent).toHaveLength(2);
-    expect(sent[1]!.idempotencyKey).toBe(`pdf-budget-${env.ENVIRONMENT}-h${Math.floor(sixHoursOn / HOUR)}`);
+    expect(sent[1]!.idempotencyKey).toBe(`pdf-budget-${env.ENVIRONMENT}-${sixHoursOn}`);
     // The same holds from that email on: the next can go 6 hours after its hour, not before.
     expect(await runPdfBudgetAlarm(env, (hour + 2 * PDF.budgetAlarmEveryHours) * HOUR - 1)).toMatchObject({ sent: false, alreadySent: true });
     expect(await runPdfBudgetAlarm(env, (hour + 2 * PDF.budgetAlarmEveryHours) * HOUR + 17 * 60_000)).toMatchObject({ sent: true });
@@ -177,26 +210,83 @@ describe('runPdfBudgetAlarm', () => {
     expect(sent).toHaveLength(1);
   });
 
-  it.each([
-    ['no answer within the timeout', 0],
-    ['a 5xx answer', 500],
-  ])('keeps the 6 hours after a send that may have gone out all the same (%s): no second email within them', async (_label, status) => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const delivered: Sent[] = [];
-    mockResend(status, delivered);
+  const hourOf = (time: number): number => Math.floor(time / HOUR);
+  const atHour = (hours: number): number => (hourOf(NOW) + hours) * HOUR + 17 * 60_000;
+  const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+  it.each(['took-then-timeout', 'took-then-500'] as const)(
+    'a send Resend took but answered unclearly (%s) is sent again the next hour under the same key: Resend answers 409, nothing arrives twice, and the next email waits the 6 hours',
+    async (step) => {
+      quiet();
+      const { delivered, requests } = resendServer([step]);
+      await usage(NOW - 60_000, PDF.dailyBrowserMsBudget * 2);
+      expect(await runPdfBudgetAlarm(env, NOW)).toMatchObject({ over: true, sent: false, alreadySent: false, retried: false });
+      expect(await runPdfBudgetAlarm(env, atHour(1))).toMatchObject({ sent: false, alreadySent: true, retried: true });
+      expect(requests.map((request) => request.idempotencyKey)).toEqual([`pdf-budget-${env.ENVIRONMENT}-${NOW}`, `pdf-budget-${env.ENVIRONMENT}-${NOW}`]);
+      for (let later = 2; later < PDF.budgetAlarmEveryHours; later++) {
+        expect(await runPdfBudgetAlarm(env, atHour(later)), `hour +${later}`).toMatchObject({ sent: false, alreadySent: true, retried: false });
+      }
+      expect(requests).toHaveLength(2);
+      expect(delivered).toHaveLength(1);
+      expect(await runPdfBudgetAlarm(env, atHour(PDF.budgetAlarmEveryHours))).toMatchObject({ sent: true, retried: false });
+      expect(delivered).toHaveLength(2);
+    },
+  );
+
+  it.each(['timeout', 500] as const)(
+    'a send that never reached Resend (%s) is not lost: the next hour sends it under the same key, and the next email waits 6 hours from then',
+    async (step) => {
+      quiet();
+      const { delivered, requests } = resendServer([step]);
+      await usage(NOW - 60_000, PDF.dailyBrowserMsBudget * 2);
+      expect(await runPdfBudgetAlarm(env, NOW)).toMatchObject({ sent: false });
+      expect(delivered).toHaveLength(0);
+      expect(await runPdfBudgetAlarm(env, atHour(1))).toMatchObject({ sent: true, retried: true });
+      expect(delivered.map((message) => message.idempotencyKey)).toEqual([`pdf-budget-${env.ENVIRONMENT}-${NOW}`]);
+      for (let later = 2; later <= PDF.budgetAlarmEveryHours; later++) {
+        expect(await runPdfBudgetAlarm(env, atHour(later)), `hour +${later}`).toMatchObject({ sent: false, alreadySent: true });
+      }
+      expect(await runPdfBudgetAlarm(env, atHour(1 + PDF.budgetAlarmEveryHours))).toMatchObject({ sent: true });
+      expect(delivered).toHaveLength(2);
+      expect(requests).toHaveLength(3);
+    },
+  );
+
+  it('a Worker stopped between the claim and the send: the next hour sends it under the claim\'s key', async () => {
+    const { delivered } = resendServer([]);
     await usage(NOW - 60_000, PDF.dailyBrowserMsBudget * 2);
-    expect(await runPdfBudgetAlarm(env, NOW)).toMatchObject({ over: true, sent: false, alreadySent: false });
-    expect(delivered).toHaveLength(1);
-    vi.restoreAllMocks();
-    vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const sent = mockResend();
-    const hour = Math.floor(NOW / HOUR);
-    for (let later = 1; later < PDF.budgetAlarmEveryHours; later++) {
-      expect(await runPdfBudgetAlarm(env, (hour + later) * HOUR + 17 * 60_000), `hour +${later}`).toMatchObject({ sent: false, alreadySent: true });
+    // What a claim leaves when the run stops before Resend answers: pending (count = -claim time) for 6 hours.
+    await run(env.DB, 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3)', 'pdf-budget-alarm', -NOW, (hourOf(NOW) + PDF.budgetAlarmEveryHours) * HOUR);
+    expect(await runPdfBudgetAlarm(env, NOW + 60_000)).toMatchObject({ sent: false, alreadySent: true });
+    expect(await runPdfBudgetAlarm(env, atHour(1))).toMatchObject({ sent: true, retried: true });
+    expect(delivered.map((message) => message.idempotencyKey)).toEqual([`pdf-budget-${env.ENVIRONMENT}-${NOW}`]);
+  });
+
+  it.each([422, 429, 'no RESEND_API_KEY'] as const)('a clear refusal of a first try (%s) frees the row: the next hour claims again under a new key and sends', async (refusal) => {
+    quiet();
+    await usage(NOW - 60_000, PDF.dailyBrowserMsBudget * 2);
+    if (refusal === 'no RESEND_API_KEY') {
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      expect(await runPdfBudgetAlarm({ ...env, RESEND_API_KEY: '' }, NOW)).toMatchObject({ sent: false, alreadySent: false });
+    } else {
+      resendServer([refusal]);
+      expect(await runPdfBudgetAlarm(env, NOW)).toMatchObject({ sent: false, alreadySent: false });
     }
-    expect(sent).toHaveLength(0);
-    expect(await runPdfBudgetAlarm(env, (hour + PDF.budgetAlarmEveryHours) * HOUR + 17 * 60_000)).toMatchObject({ sent: true });
-    expect(sent).toHaveLength(1);
+    vi.restoreAllMocks();
+    const { delivered } = resendServer([]);
+    expect(await runPdfBudgetAlarm(env, atHour(1))).toMatchObject({ sent: true, retried: false });
+    expect(delivered.map((message) => message.idempotencyKey)).toEqual([`pdf-budget-${env.ENVIRONMENT}-${atHour(1)}`]);
+  });
+
+  it('a retry that is refused stays pending and is tried again the next hour, under the same key', async () => {
+    quiet();
+    const { delivered, requests } = resendServer(['timeout', 429]);
+    await usage(NOW - 60_000, PDF.dailyBrowserMsBudget * 2);
+    await runPdfBudgetAlarm(env, NOW);
+    expect(await runPdfBudgetAlarm(env, atHour(1))).toMatchObject({ sent: false, retried: true });
+    expect(await runPdfBudgetAlarm(env, atHour(2))).toMatchObject({ sent: true, retried: true });
+    expect(new Set(requests.map((request) => request.idempotencyKey))).toEqual(new Set([`pdf-budget-${env.ENVIRONMENT}-${NOW}`]));
+    expect(delivered).toHaveLength(1);
   });
 
   it('uses PDF_DAILY_BROWSER_MS_BUDGET when it is a positive whole number', async () => {

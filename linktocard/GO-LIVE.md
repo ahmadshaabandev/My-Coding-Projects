@@ -528,7 +528,9 @@ Staging, for the first real renders:
       `[env.staging.vars]`, deploy, make one PDF, and expect the email "Link To Card: PDF browser
       time over budget" at `SUPPORT_EMAIL` after the next run of the cron (every hour at minute
       17 since section 17; daily at 03:17 UTC before), naming the accounts that used the most
-      browser time (account id, plan, minutes; no email address). A budget that
+      browser time (account id, plan, minutes; no email address). If staging sent one in the 6 hours
+      before (the `tool_usage` row `pdf-budget-alarm` has `expires_at` in the future), it comes on
+      the first run after that row expires. A budget that
       low engages the automatic brake (below) only once free-tool PDFs and those Free accounts made
       while they held no top-up images have used that much browser time; a paid account's API, signed or
       bulk PDF does not (its Bulk preview, made by the free PDF tool, does). While it is on,
@@ -1709,15 +1711,22 @@ What it changes:
   check is unchanged (the last 24 hours against `PDF_DAILY_BROWSER_MS_BUDGET`, default 20 minutes); the email goes out at
   most once every 6 hours (`PDF.budgetAlarmEveryHours`, your decision of 2026-12-04: "cap at one per 6 hours instead of
   hourly, and keep the hourly check and the top-5 list"; one `tool_usage` row `pdf-budget-alarm` that lasts until the
-  hour the next email may go, Resend key `pdf-budget-<env>-h<hour>`) and names the 5
+  hour the next email may go) and names the 5
   accounts with the most browser time in those 24 hours: account id, the plan recorded with their renders, minutes and
   render attempts, no email address. While the last 24 hours stay over the budget that is up to 4 emails a day (after
-  one at 07:17 UTC the next at 13:17 UTC at the earliest). A send Resend clearly refused (a 4xx, or no
-  `RESEND_API_KEY`) is retried by the next hourly run; one that may have gone out all the same (no answer within 10
-  seconds, a network error, a 5xx) is not, so it cannot arrive twice: the next email waits for the 6 hours. The new
-  row does not see the old code's `pdf-budget-alarm:<day>` rows, so right after the deploy the first email could come
-  sooner than 6 hours after one the old code sent; production had no alarm row at all before the deploy of
-  2026-12-04 (read-only count that morning), so that cannot happen there.
+  one at 07:17 UTC the next at 13:17 UTC at the earliest), per environment: staging and production each have their own
+  row and both write to `SUPPORT_EMAIL`. Each claim has its own Resend `Idempotency-Key`
+  (`pdf-budget-<env>-<claim time in ms>`). A first try Resend clearly refused (a 4xx other than 409, including 429; or
+  no `RESEND_API_KEY`) frees the row and the next hourly run claims again. A try without a clear answer (no answer
+  within 10 seconds, a network error, a 5xx), or a Worker stopped mid-send, leaves the row pending, and the next hourly
+  run that is still over the budget sends it again under the same key: Resend keeps a key 24 hours and answers 409 to
+  a repeated key with another payload, so if the first went out nothing arrives twice, and if it did not, the email
+  goes out then and the next waits 6 hours from that run. The new row does not see the old code's rows
+  (`pdf-budget-alarm:<day>` in production, `pdf-budget-alarm:h<hour>` on staging since 2026-12-04), so right after the
+  deploy the first email could come sooner than 6 hours after one the old code sent. The old production code sends
+  only at 03:17 UTC: a production deploy at or after 08:17 UTC (its first hourly run 6 hours after 03:17 or later)
+  cannot do that; otherwise check first that `SELECT bucket FROM tool_usage WHERE bucket LIKE 'pdf-budget-alarm:%'`
+  shows no row of that UTC day (section 18 step 6). Production had no alarm row on 2026-12-04 at about 08:25 UTC.
 - **Wording.** The approved Terms sentence, character for character, in the `feature:pdf` paragraph "What a PDF counts
   as", right after "a failed render is not counted.": "To keep the service available to everyone, the time our renderer
   spends on your PDFs is limited per day, as the PDF documentation describes; renders that fail use that time too, but
@@ -1822,7 +1831,10 @@ In this order:
    the staging Worker's cron reads `17 * * * *` (section 17 step 2). Send Ahmad the results: the suites, the numbers of
    step 2, the staging version and the live checks. **Wait for Ahmad's OK.**
 6. **Production**, with that OK: `npm run deploy:production`. Write down the `Current Version ID` it prints, for
-   README.md ("Status, stated plainly", the changelog) and this section.
+   README.md ("Status, stated plainly", the changelog) and this section. Before 08:17 UTC, first run (read only)
+   `npx wrangler d1 execute DB --env production --remote --command "SELECT bucket FROM tool_usage WHERE bucket LIKE
+   'pdf-budget-alarm:%'"`: if it shows a row of that UTC day, the old alarm emailed at 03:17; wait until 08:17 UTC
+   (section 17, "The cost alarm").
 7. **Its check:** `NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open`; it must end with
    `check:deploy OK (https://linktocard.com)`.
 8. **Live checks of sections 14 to 17 in production** (their own "Live checks"), "Last updated: " with the ship day on

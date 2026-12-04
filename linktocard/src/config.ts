@@ -217,7 +217,8 @@ export const PDF = {
   dailyBrowserMsBudget: 20 * 60 * 1000,
   /**
    * The PDF cost alarm email goes out at most once in this many hourly checks (the owner's decision of 2026-12-04:
-   * "cap at one per 6 hours instead of hourly, and keep the hourly check and the top-5 list"); at most 4 a day.
+   * "cap at one per 6 hours instead of hourly, and keep the hourly check and the top-5 list"); at most 4 a day per
+   * environment (staging and production each have their own row).
    */
   budgetAlarmEveryHours: 6,
   /** browser_usage rows are kept this long. */

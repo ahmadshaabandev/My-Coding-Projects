@@ -1452,15 +1452,25 @@ it if it is wrong.
     without bulk documents prints option B's sentence. Pinned in `tests/node/topup-site.test.ts`.
   - **Cost alarm** (`src/pdf/alarm.ts`): still checked every hour and still naming the top 5 accounts, it now emails at
     most once every `PDF.budgetAlarmEveryHours` (6) hours: one `tool_usage` row `pdf-budget-alarm` lasts until the hour
-    the next email may go, taken over atomically once expired. At most 4 a day. The email's last line says so.
+    the next email may go, taken over atomically once expired. At most 4 a day per environment. The email's last line
+    says so.
   - **ALARM-1 (serious, found by the review of this change, two skeptics).** A send that failed in any way removed the
     row, so after a send Resend took but answered late (the 10 s timeout) or with a 5xx, the next hourly run sent
-    again under the next hour's Resend key: two emails an hour apart. Now only a clear refusal (a 4xx, or no
-    `RESEND_API_KEY`) frees the row; `sendEmail` (`src/lib/email.ts`) returns the HTTP status of a failed answer for
-    this. Tests in `tests/pdf-alarm.test.ts` (a timeout and a 5xx each keep the 6 hours); with every failure freeing
-    the row, both fail. Nits of the same review: the tests' comments, GO-LIVE.md section 17 (the failure rule; the old
-    code's rows are not seen, and production had none before the deploy), section 18 (the top-up sentence in the
-    live checks, what a rollback brings back) and this entry.
+    again under the next hour's Resend key: two emails an hour apart. A first fix (`dd3428f`) kept the row after such
+    a send; two further checkers found that this loses the alert when Resend never took it and the over-budget period
+    ends within the 6 hours (serious), and that a sentence on the transition from the old code assumed a deploy that
+    day. Now each claim has its own Resend `Idempotency-Key` (`pdf-budget-<env>-<claim time in ms>`, the claim time
+    kept in the row, negative while the email is not known to have gone out): a try without a clear answer, or a
+    Worker stopped mid-send, is sent again by the next hourly run still over the budget under the same key (Resend
+    keeps a key 24 hours and answers 409 to a repeated key with another payload, so nothing arrives twice; a 409 marks
+    it sent); a clear refusal of a first try (a 4xx other than 409, or no `RESEND_API_KEY`) frees the row; a retry
+    that is refused stays pending. `sendEmail` (`src/lib/email.ts`) returns the HTTP status of a failed answer.
+    `tests/pdf-alarm.test.ts` runs these against a Resend stand-in with its idempotency keys: Resend took it but
+    answered unclearly (retry, 409, one email), it never reached Resend (retry sends, the next waits 6 hours from
+    then), a Worker stopped mid-send, refusals (422, 429, no key), a refused retry. Each of three mutations (a key per
+    run, no retry, every failure freeing the row) fails 5 or 6 of them. GO-LIVE.md section 17 (the rule, per
+    environment, the old code's rows and the 08:17 UTC guard), section 18 step 6 (that guard) and step 8 (the top-up
+    sentence), section 10 (the optional check) and what a rollback brings back are updated.
   - **Not changed:** the 60-second limit on a PDF's images, and the privacy policy.
 - **2026-12-04: Integration of the four rounds prepared on 2026-12-01, review fixes, rounds 3 and 4; staging.** Round
   3 (`4556fe6`) fixed what round 2's review left open: one serious finding (a gap in the tests) and four nits. Round 4

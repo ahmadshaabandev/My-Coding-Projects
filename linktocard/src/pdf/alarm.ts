@@ -14,10 +14,19 @@
  * "pdf-budget-alarm", expires_at = the start of the UTC hour PDF.budgetAlarmEveryHours after the hour of the email
  * it allowed): a run claims it when there is no such row or it has expired, and only the run that claims it sends.
  * So after an email at 07:17 UTC the next can go at 13:17 UTC at the earliest, whatever the cron's seconds of
- * jitter. A send Resend clearly refused (a 4xx answer, or no RESEND_API_KEY) removes the row again so the next hourly
- * run retries. A send that may have gone out all the same (no answer within the timeout, a network error, a 5xx)
- * keeps it: a retry would carry the next hour's Resend key, which Resend cannot match to the first, so the email
- * could arrive twice within the 6 hours; the next email waits for the row to expire instead.
+ * jitter. The row's count is the claim time in ms: negative while the email is not known to have gone out, positive
+ * once it has. The Resend Idempotency-Key is "pdf-budget-<env>-<claim time>", one per claim. Resend keeps a key for
+ * 24 hours and answers 409 (invalid_idempotent_request, concurrent_idempotent_requests) to a request that repeats a
+ * key it has seen with another payload or that is still in flight, so a retry under the same key cannot arrive twice.
+ *   - Resend took it (2xx): the row is confirmed.
+ *   - A clear refusal of a first try (a 4xx other than 409, including 429; or no RESEND_API_KEY): nothing was sent; the
+ *     row is removed and the next hourly run claims again, under a new key. A retry that is refused stays pending (the
+ *     first try's outcome is still not known) and is tried again the next hour, until the row expires.
+ *   - No clear answer (the 10 s timeout, a network error, a 5xx), or a Worker stopped between the claim and the send:
+ *     the email may or may not have gone out. The row stays pending, and the next hourly run that finds the last 24
+ *     hours still over the budget sends it again under the claim's key: if the first went out, Resend answers 409 and
+ *     the row is confirmed, nothing sent twice; if it did not, the email goes out then and the next one waits
+ *     PDF.budgetAlarmEveryHours hours from that run. So an email is never sent twice and is not lost for 6 hours.
  */
 import { DAY_MS, PDF } from '../config';
 import { all, first, isMissingColumnError, isMissingTableError, run } from '../db/client';
@@ -30,9 +39,11 @@ export const BUDGET_ALARM_TOP_ACCOUNTS = 5;
 const HOUR_MS = 60 * 60 * 1000;
 /** The one row that allows an email (see the header): it lasts until the hour the next email may go. */
 const ALARM_BUCKET = 'pdf-budget-alarm';
-/** ?1 bucket, ?2 now, ?3 until: inserted, or taken over once expired; 1 change = this run may send. */
+/** ?1 bucket, ?2 now, ?3 until: inserted as pending (count -now), or taken over once expired; 1 change = this run may send. */
 const CLAIM_ALARM_SQL =
-  'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3) ON CONFLICT (bucket) DO UPDATE SET count = excluded.count, expires_at = excluded.expires_at WHERE tool_usage.expires_at <= ?2';
+  'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, -?2, ?3) ON CONFLICT (bucket) DO UPDATE SET count = excluded.count, expires_at = excluded.expires_at WHERE tool_usage.expires_at <= ?2';
+/** The claim's email went out (or Resend says its key was used): ?1 bucket, ?2 claim time, ?3 the row lasts at least until. */
+const CONFIRM_ALARM_SQL = 'UPDATE tool_usage SET count = ?2, expires_at = MAX(expires_at, ?3) WHERE bucket = ?1 AND count = -?2';
 
 /** Browser time of the browser_usage rows a query selects: per row the larger of reported and measured. */
 export const BROWSER_MS_SQL = 'COALESCE(SUM(MAX(COALESCE(browser_ms, 0), COALESCE(wall_ms, 0))), 0)';
@@ -49,10 +60,15 @@ export interface PdfBudgetReport {
   unreported: number;
   /** The accounts with the most browser time in the 24 hours, most first: read only when an email is sent, null if that read failed. */
   topAccounts: AccountBrowserTime[] | null;
-  /** over the budget; sent = this run sent the email; alreadySent = an earlier run sent one within PDF.budgetAlarmEveryHours hours. */
+  /**
+   * over the budget; sent = this run's email went out; alreadySent = the 6-hour row is held: an earlier run's email
+   * went out within PDF.budgetAlarmEveryHours hours, or a claim of this hour is still sending; retried = this run sent
+   * again, under its claim's key, an earlier run's email whose outcome was not known.
+   */
   over: boolean;
   sent: boolean;
   alreadySent: boolean;
+  retried: boolean;
 }
 
 /** One account's browser time in the 24 hours, from browser_usage grouped by user_id. */
@@ -167,13 +183,21 @@ export async function runPdfBudgetAlarm(env: Env, now: number): Promise<PdfBudge
     over: false,
     sent: false,
     alreadySent: false,
+    retried: false,
   };
   report.over = report.browserMs > report.budgetMs;
   if (!report.over) return report;
 
   const hour = Math.floor(now / HOUR_MS);
-  const claimed = await run(env.DB, CLAIM_ALARM_SQL, ALARM_BUCKET, now, (hour + PDF.budgetAlarmEveryHours) * HOUR_MS);
-  if (claimed !== 1) return { ...report, alreadySent: true };
+  const until = (hour + PDF.budgetAlarmEveryHours) * HOUR_MS;
+  let claimAt = now;
+  if ((await run(env.DB, CLAIM_ALARM_SQL, ALARM_BUCKET, now, until)) !== 1) {
+    // Held. A claim of an earlier hour whose email is not known to have gone out is sent again under its key.
+    const held = await first<{ count: number }>(env.DB, 'SELECT count FROM tool_usage WHERE bucket = ?1 AND expires_at > ?2', ALARM_BUCKET, now);
+    if (!held || held.count >= 0 || Math.floor(-held.count / HOUR_MS) >= hour) return { ...report, alreadySent: true };
+    claimAt = -held.count;
+    report.retried = true;
+  }
 
   report.topAccounts = await topBrowserAccounts(env.DB, now).catch((error: unknown) => {
     // The email still goes out with the totals, and says the accounts could not be read.
@@ -182,14 +206,29 @@ export async function runPdfBudgetAlarm(env: Env, now: number): Promise<PdfBudge
   });
   // The environment is part of the key: staging and production may send through one Resend team.
   const environment = env.ENVIRONMENT || 'unknown';
-  const result = await sendEmail(env, { to: env.SUPPORT_EMAIL, ...budgetAlarmEmail(report, now, environment), idempotencyKey: `pdf-budget-${environment}-h${hour}` });
-  if (!result.ok) {
+  const result = await sendEmail(env, {
+    to: env.SUPPORT_EMAIL,
+    ...budgetAlarmEmail(report, now, environment),
+    idempotencyKey: `pdf-budget-${environment}-${claimAt}`,
+  });
+  if (result.ok) {
+    // Sent by this run: the next email waits PDF.budgetAlarmEveryHours hours from this run's hour (a retry extends the row).
+    await run(env.DB, CONFIRM_ALARM_SQL, ALARM_BUCKET, claimAt, until);
+    return { ...report, sent: true };
+  }
+  if (result.status === 409) {
+    // Resend has seen this key: the claim's email went out earlier (or is going out now). Nothing sent twice.
+    await run(env.DB, CONFIRM_ALARM_SQL, ALARM_BUCKET, claimAt, 0);
+    return { ...report, alreadySent: true };
+  }
+  const refused = result.error === 'not_configured' || (result.status !== undefined && result.status >= 400 && result.status < 500);
+  if (refused && !report.retried) {
+    // Not sent: the next hourly run claims again, under a new key.
     console.error(`PDF budget alarm email was not sent: ${result.error}`);
-    // Refused (4xx, or not configured): not sent, so the next hourly run may retry. Otherwise it may have gone out.
-    const refused = result.error === 'not_configured' || (result.status !== undefined && result.status >= 400 && result.status < 500);
-    if (refused) await run(env.DB, 'DELETE FROM tool_usage WHERE bucket = ?1', ALARM_BUCKET);
-    else console.error(`The PDF budget alarm email may have been sent all the same; the next one waits ${PDF.budgetAlarmEveryHours} hours.`);
+    await run(env.DB, 'DELETE FROM tool_usage WHERE bucket = ?1 AND count = -?2', ALARM_BUCKET, claimAt);
     return report;
   }
-  return { ...report, sent: true };
+  // No clear answer, or a retry that failed: the email may have gone out. The next hourly run tries again under this key.
+  console.error(`PDF budget alarm email: no clear answer (${result.error}); the next hourly run sends it again under the same key.`);
+  return report;
 }
