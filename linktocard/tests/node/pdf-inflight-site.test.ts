@@ -48,7 +48,7 @@ const bullet = (bulk: boolean): string =>
   `Renders at once. An account can have at most ${free} PDF renders running at the same time on ${FREE}, also while it holds top-up images, and ${paid} on ${STARTER} and ${PRO} ` +
   `(API${bulk ? ', bulk documents' : ''} and signed links together); more answer 429 rate_limited for a few seconds. Identical requests render once and do not use extra places. ` +
   'The answer has a Retry-After header and details { "limit", "retry_after_seconds" }, and nothing is counted or charged. ' +
-  `A render takes its place right before the browser starts on it and frees it when it ends, whatever the result; one that was cut off before it ended (see What counts) holds it for at most ${STALE_MINUTES} minutes.` +
+  `A render takes its place before its remote images are downloaded and frees it when it ends, whatever the result, also when it stops before the browser (for example on an image that cannot be loaded); one that was cut off before it ended (see What counts) holds it for at most ${STALE_MINUTES} minutes.` +
   (bulk ? ' A bulk document that meets the limit waits in the queue and is tried again a few seconds later, without using one of its tries.' : '');
 
 let production: RenderedSite;
@@ -90,7 +90,7 @@ describe('renders at once: /docs/pdf and /docs/bulk', () => {
       const text = page(site, 'docs/pdf.html');
       expect(text.split(bullet(true))).toHaveLength(2);
       expect(text).toContain(
-        `Renders at once (POST /v1/pdf, bulk documents and signed PDF links of an account together)${free} on ${FREE}, also with top-up images, and ${paid} on ${STARTER} and ${PRO}; more answer HTTP 429 for a few seconds, and identical requests render once`,
+        `Renders at once (POST /v1/pdf, bulk documents and signed PDF links of an account together)${free} on ${FREE}, also with top-up images, and ${paid} on ${STARTER} and ${PRO}; more answer HTTP 429 for a few seconds (rows of a bulk document wait in the queue instead), and identical requests render once`,
       );
       expect(text).toContain(
         `the account already has as many renders at once as its plan allows (${free} on ${FREE}, ${paid} on ${STARTER} and ${PRO}; a Retry-After of a few seconds); or the renderer is busy for a moment.`,
@@ -109,7 +109,9 @@ describe('renders at once: /docs/pdf and /docs/bulk', () => {
     expect([pdfOnly.features.pdf, pdfOnly.features.batch]).toEqual([true, false]);
     const text = page(pdfOnly, 'docs/pdf.html');
     expect(text.split(bullet(false))).toHaveLength(2);
-    expect(text).toContain('Renders at once (POST /v1/pdf and signed PDF links of an account together)');
+    expect(text).toContain(
+      `Renders at once (POST /v1/pdf and signed PDF links of an account together)${free} on ${FREE}, also with top-up images, and ${paid} on ${STARTER} and ${PRO}; more answer HTTP 429 for a few seconds, and identical requests render once`,
+    );
     expect(text).not.toContain('bulk document');
   });
 });
@@ -134,7 +136,7 @@ describe('renders at once: openapi.yaml', () => {
 
   it('POST /v1/pdf names bulk documents only in a build that publishes them', () => {
     for (const site of [production, staging]) {
-      expect(site.openapi.replace(/\s+/g, ' ')).toContain('Identical requests render once and do not use extra places. Bulk documents (POST /v1/batches) share the same limit. security:');
+      expect(site.openapi.replace(/\s+/g, ' ')).toContain('Identical requests render once and do not use extra places. Bulk documents (POST /v1/batches) share the same limit; a row over it waits in the queue and is tried again a few seconds later. security:');
     }
     expect(pdfOnly.openapi.replace(/\s+/g, ' ')).toContain('Identical requests render once and do not use extra places. security:');
     expect(pdfOnly.openapi).not.toContain('Bulk documents (POST /v1/batches) share');

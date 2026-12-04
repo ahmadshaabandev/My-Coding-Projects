@@ -649,7 +649,8 @@ async function reserveAndPrint(
   } catch (error) {
     if (!settled) {
       // Thrown before the browser ran (RL_PDF_FREE, the template, the images): every place is freed, the place among
-      // the renders at once included, and no browser time was used.
+      // the renders at once included, and no browser time was used. (The one exception, a browser binding that answers
+      // something other than a Response, src/pdf/render.ts printOnce, also gives the time back: never seen.)
       await giveBackFailedRender(env, reservation);
       await settleBrowserTime(env, reservation, 0);
       await release();

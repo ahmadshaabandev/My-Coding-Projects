@@ -404,8 +404,10 @@ describe('releasing a claim', () => {
         const value = Reflect.get(target, prop, target);
         if (prop === 'batch') {
           return async (statements: D1PreparedStatement[]) => {
-            // The first charging batch is the one with five statements (allowance).
-            if (fail && statements.length === 5) {
+            // The first charging batch is the one with five statements (allowance) after the browser call: the
+            // reservation before it (failed-render place, place among the renders at once, browser time and the two
+            // undo statements) has five statements too.
+            if (fail && browser.calls.length > 0 && statements.length === 5) {
               fail = false;
               throw new Error('D1_ERROR: simulated');
             }

@@ -40,7 +40,7 @@ const accountTime = (userId: string, day = utcDay()): string => `pdfbt:${userId}
 const sitesTime = (userId: string, day = utcDay()): string => `pdfbto:${userId}:${day}`;
 const preset = (bucket: string, ms: number): Promise<number> =>
   run(env.DB, 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3) ON CONFLICT (bucket) DO UPDATE SET count = excluded.count', bucket, ms, (utcDay() + 2) * DAY_MS);
-/** The places of renders under a counter (running, or cut off and never settled): browser time (pdfbt, pdfbto) or failed renders (pdff, pdffs, pdffo). */
+/** The places of renders under a counter (running, or cut off and never settled): browser time (pdfbt, pdfbto), failed renders (pdff, pdffs, pdffo) or renders at once (pdfc). */
 const placesOf = async (counter: string): Promise<number> =>
   (await first<{ n: number }>(env.DB, 'SELECT COUNT(*) AS n FROM tool_usage WHERE bucket > ?1 AND bucket < ?2', `${counter}:r:`, `${counter}:r;`))?.n ?? 0;
 /** A place of another render that is still running under a counter: alive for PDF_PENDING_STALE_MS from now. */
@@ -159,8 +159,10 @@ describe('the time is held before the browser runs, in the batch of the failed-r
     for (let i = 0; i < 300 && answered < 8; i++) await sleep(20);
     expect(browser.calls).toHaveLength(4);
     expect(await placesOf(accountTime(owner.id))).toBe(4);
-    // The 8 refused by the browser time left no failed-render place behind: only the 4 running hold one.
+    // The 8 refused by the browser time left no failed-render place and no place among the renders at once behind
+    // (the same batch takes those first, src/pdf/guard.ts reserveFailedRender): only the 4 running hold one.
     expect(await placesOf(`pdff:${owner.id}:${utcDay()}`)).toBe(4);
+    expect(await placesOf(`pdfc:${owner.id}`)).toBe(4);
     open();
     const responses = await Promise.all(requests);
     expect(responses.map((response) => response.status).sort()).toEqual([200, 200, 200, 200, ...Array.from({ length: 8 }, () => 429)]);
@@ -177,19 +179,22 @@ describe('the time is held before the browser runs, in the batch of the failed-r
     // Each ended with its measured time, far less than the 75 s it held: room again.
     expect(await placesOf(accountTime(owner.id))).toBe(0);
     expect(await placesOf(`pdff:${owner.id}:${utcDay()}`)).toBe(0);
+    expect(await placesOf(`pdfc:${owner.id}`)).toBe(0);
     const kept = await counterOf(accountTime(owner.id));
     expect(kept).toBeGreaterThanOrEqual(limit - 4 * CALL_TIMEOUT_MS);
     expect(kept).toBeLessThan(limit - 3 * CALL_TIMEOUT_MS);
     expect((await postPdf(key.secret, invoice(), limitsOn(browser))).status).toBe(200);
   }, 60_000);
 
-  it('a render the batch refuses for browser time takes no failed-render place: 25 retries, then a render once the time is free', async () => {
+  it('a render the batch refuses for browser time takes no failed-render place and no place among the renders at once: 25 retries, then a render once the time is free', async () => {
     const owner = await createUser('pro');
     const key = await apiKeyFor(owner.id);
     const limit = PDF.maxBrowserMsPerDay.pro;
     const failed = `pdff:${owner.id}:${utcDay()}`;
     // Room for 2 renders less a millisecond, and another render running: the read-only pre-check passes (it does not count
-    // renders running), the batch refuses (kept + 2 x 75 s > limit), so the failed-render place it took must be undone.
+    // renders running), the batch refuses (kept + 2 x 75 s > limit), so the failed-render place and the place among the
+    // renders at once it took must be undone. 25 retries: more than the Pro limit on renders at once (10), so a place
+    // left behind by each refusal would turn the answer into the renders-at-once 429.
     await preset(accountTime(owner.id), limit - 2 * CALL_TIMEOUT_MS + 1);
     await liveHold(accountTime(owner.id));
     const browser = mockBrowser();
@@ -198,6 +203,7 @@ describe('the time is held before the browser runs, in the batch of the failed-r
       expect(refused.status).toBe(429);
       expect(await errorOf(refused)).toMatchObject({ code: 'rate_limited', details: { limit_ms: limit, scope: 'account', running: 1, retry_after_seconds: 5 } });
       expect(await placesOf(failed)).toBe(0);
+      expect(await placesOf(`pdfc:${owner.id}`)).toBe(0);
     }
     expect(await counterOf(failed)).toBe(0);
     expect(browser.calls).toEqual([]);
@@ -207,7 +213,7 @@ describe('the time is held before the browser runs, in the batch of the failed-r
     expect(await placesOf(failed)).toBe(0);
   });
 
-  it('a signed link the batch refuses for browser time takes neither the site\'s nor the account\'s failed-render place', async () => {
+  it('a signed link the batch refuses for browser time takes neither the site\'s nor the account\'s failed-render place, nor a place among the renders at once', async () => {
     const owner = await createUser('free');
     const site = await createSite(owner.id);
     const limit = PDF.maxSignedBrowserMsPerDay.free;
@@ -220,6 +226,7 @@ describe('the time is held before the browser runs, in the batch of the failed-r
       expect(await errorOf(refused)).toMatchObject({ code: 'rate_limited', details: { limit_ms: limit, scope: 'sites', running: 1 } });
       expect(await placesOf(`pdffs:${site.id}:${utcDay()}`)).toBe(0);
       expect(await placesOf(`pdffo:${owner.id}:${utcDay()}`)).toBe(0);
+      expect(await placesOf(`pdfc:${owner.id}`)).toBe(0);
     }
     expect(browser.calls).toEqual([]);
   });

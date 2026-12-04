@@ -1402,33 +1402,40 @@ Steps (engineer, with your OK for step 3):
 
 ## 14. PDF renders at once (interim limit)
 
-**State: prepared on branch `pdf-inflight` (on top of `1d56d0b`, the records of option B), not deployed. No
-migration.** Your words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3 renders at
+**State: prepared on branch `pdf-inflight` (on top of `1d56d0b`, the records of option B), not deployed; merged with
+sections 15, 16 and 17 on branch `integrate-dec4`, at the base order of the reservation (below), to go out in one
+staging round and one production deploy. No migration.** Your words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3 renders at
 once on Free incl. top-up holders, 10 on paid). Then build the per-account daily browser-time cap with your draft limits
 (API/Bulk: Free 15, Starter 60, Pro 180 min; signed links: Free 15, paid 60) plus the hourly per-account cost alert,
 along with your Terms sentence. No staging crash test needed for now; the cap covers it either way." and "Run the full
 suite and review as usual, deploy to staging, then send me the results before production." This section is the first
-part only, the limit on renders at once; the daily browser-time cap and the hourly alert follow as their own change.
+part, the limit on renders at once; the daily browser-time cap and the hourly alert are section 17.
 
 What it changes: an account can have at most `PDF.maxRendersInFlight` PDF renders in the browser at the same time
 (`src/config.ts`: 3 on Free, also while it holds top-up images, and 10 on Starter and Pro), for `POST /v1/pdf`, its bulk
-rows and the signed links of all of its sites together. A render takes its place right before its browser call, in the
-same D1 batch as its failed-render places (`src/pdf/guard.ts` `reserveFailedRender`), and frees it when the call has
-ended, whatever the result; a render cut off before it ends stops holding it after 3 minutes (`PDF_PENDING_STALE_MS`).
-More answer 429 `rate_limited` with `Retry-After: 5`, without using the Free render rate limit (`RL_PDF_FREE` comes
-after the places are taken) or downloading their images (a read-only look comes first); a bulk row that meets the limit goes back to the queue without
-using one of its tries. Identical requests that wait for one render, `HEAD` of a signed link, the free tools and the
-dashboard's Bulk preview take no place. Why: Browser Run's own failures count under no daily cap, and until now the
-only bound on them per account was the 60 failed-render places (20 for the API and bulk, 40 for signed links), about
+rows and the signed links of all of its sites together. A render takes its place in the same D1 batch as its
+failed-render places and its browser time for the day (section 17), in that order (`src/pdf/guard.ts`
+`reserveFailedRender`), at the place where the failed-render places were always taken: after the 402, failed-render
+cap, browser-time and brake checks, before the Free render rate limit (`RL_PDF_FREE`), the template and the image
+downloads. It frees it when the render has ended, whatever the result, and also when the request stops before the
+browser (a template or an image that fails, `RL_PDF_FREE`); a render cut off before it ends stops holding it 3 minutes
+(`PDF_PENDING_STALE_MS`) after it was taken. While it holds the place, a request downloads its images and builds its
+document, so the limit also bounds an account's image downloads at once. More answer 429 `rate_limited` with
+`Retry-After: 5`, without using an `RL_PDF_FREE` request or downloading anything; a bulk row that meets the limit goes
+back to the queue without using one of its tries (only the daily stale sweep, `BATCH.staleAfterDays` after the batch
+was accepted, or a queue that cannot take it back fails such a row). Identical requests that wait for one render, `HEAD` of a signed link, the free tools and the
+dashboard's Bulk preview take no place. Why: before section 17, Browser Run's own failures counted under no daily cap,
+and the only bound on them per account was the 60 failed-render places (20 for the API and bulk, 40 for signed links), about
 60 x 24 h x $0.09 = $129.60 a day per account at most if each call ran 75 s around the clock (the report after deploy
-3). With this limit it is about 3 x $2.16 = $6.48 a day on Free and 10 x $2.16 = $21.60 on Starter and Pro. Pages:
+3). With this limit alone it is about 3 x $2.16 = $6.48 a day on Free and 10 x $2.16 = $21.60 on Starter and Pro;
+section 17's browser time per day bounds it further. Pages:
 `/docs/pdf` (a "Renders at once" bullet under "Limits", a row of its limits table, the 429 row of its error table, a
 sentence on `HEAD`), `/docs/bulk` and `openapi.yaml`. The terms do not change: their line on the documented limits
 already covers it. `/api/config` does not change.
 
 Steps (engineer, with your OK for step 3):
 
-1. **The commit.** Record the hash you deploy (the commit of this section). On it, in a clean checkout:
+1. **The commit.** Record the hash you deploy (the integration commit of sections 14 to 17). On it, in a clean checkout:
 
    ```sh
    npm ci
@@ -1463,7 +1470,8 @@ Steps (engineer, with your OK for step 3):
    - `https://linktocard.com/api/config` is the same as before step 3 (save it before; it may be up to 5 minutes old).
 5. **The way back.** No migration and no new kind of data (the places are `tool_usage` rows that expire within 3
    minutes), so a rollback is clean: `npx wrangler rollback a1d5479d-152a-4ebb-a910-f9864a3e1cad --env production -m
-   "<why>"` brings back option B, site and Worker, without the limit.
+   "<why>"` brings back option B, site and Worker, without the limit (and without sections 15 to 17: see their own
+   "way back" for what a rollback leaves).
 
 ## 15. Unpaid AI images: 7-day clean-up
 
@@ -1643,8 +1651,9 @@ chart maker alone has no PDFs).
 
 ## 17. PDF browser time per day and the hourly cost alarm
 
-**State: prepared on branch `pdf-timecap` (on top of `1d56d0b`, what production runs since option B), not deployed.
-No migration.** Your words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3
+**State: prepared on branch `pdf-timecap` (on top of `1d56d0b`, what production runs since option B), not deployed;
+merged with sections 14, 15 and 16 on branch `integrate-dec4`, to go out in one staging round and one production
+deploy. No migration.** Your words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3
 renders at once on Free incl. top-up holders, 10 on paid). Then build the per-account daily browser-time cap with your
 draft limits (API/Bulk: Free 15, Starter 60, Pro 180 min; signed links: Free 15, paid 60) plus the hourly per-account
 cost alert, along with your Terms sentence. No staging crash test needed for now; the cap covers it either way." and
@@ -1658,9 +1667,12 @@ What it changes:
   all of an account's sites together have 15 minutes on Free and 60 on Starter and Pro. Every call that reaches the
   browser uses it, whatever its result: a PDF, a document failure, Browser Run's own failures (5xx, 400, unreachable, a
   body that stopped) and busy answers. A render holds 75 seconds (`CALL_TIMEOUT_MS`) of it from the D1 batch that takes
-  its failed-render place until its call ends, so requests at the same time cannot pass it together; then its measured
-  time (the larger of `X-Browser-Ms-Used` and the call's length, as `browser_usage` counts it) replaces the 75 seconds.
-  A render cut off before it ends keeps the 75 seconds. Once less than 75 seconds of it is left: 429 `rate_limited`
+  its failed-render places and its place among the renders at once (section 14; the time is taken last in that batch,
+  before the Free render rate limit, the template and the image downloads) until its call ends, so requests at the
+  same time cannot pass it together; then its measured time (the larger of `X-Browser-Ms-Used` and the call's length,
+  as `browser_usage` counts it) replaces the 75 seconds. A request that stops before the browser (a template or an
+  image that fails, the Free render rate limit) gives the 75 seconds back whole. A render cut off before it ends keeps
+  the 75 seconds. Once less than 75 seconds of it is left: 429 `rate_limited`
   until 00:00 UTC (a few seconds
   while renders still running hold the rest); a bulk row fails with that message and uses no image. Stored PDFs, the
   free tools and the dashboard's Bulk preview are not affected; `HEAD` of a signed link answers the 429 and holds

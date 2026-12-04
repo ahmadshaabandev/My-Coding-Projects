@@ -24,8 +24,10 @@
  *     every row still queued with quota_exceeded, so the batch ends partial (the contract).
  *   - A row that meets the account's limit on PDF renders at once (PDF.maxRendersInFlight,
  *     src/pdf/guard.ts) reached nothing: it goes back to the queue after the limit's Retry-After
- *     without using one of its tries, and on the message's last delivery as a new message
- *     (waitForPlace). It is never failed for it, unless the queue cannot take it back.
+ *     without using one of its tries and without the minRowMs pacing, and on the message's last
+ *     delivery as a new message (waitForPlace). It is never failed for it, unless the queue cannot
+ *     take it back; like any row, it is failed by the daily stale sweep once it is still not made
+ *     BATCH.staleAfterDays after its batch was accepted (src/lib/cleanup.ts).
  *   - Browser Run on Workers Paid allows 30 quick actions per second (browser-run/limits), shared
  *     by staging, production and interactive PDFs. Rows are rendered one after another, and each
  *     rendered row takes at least minRowMs, so one environment stays at max_concurrency rows per
@@ -368,6 +370,9 @@ async function renderRow(ctx: RowContext, batch: BatchRecord, row: ClaimedRow, k
   const verification = batch.verify && row.certificateId !== null ? verificationFields(env.APP_URL, row.certificateId) : null;
   const started = deps.now();
   let cached = false;
+  // Refused at the account's limit on PDF renders at once: the reservation refused it before anything reached the
+  // browser, so the row is not paced (it goes back to the queue with the limit's Retry-After, waitForPlace).
+  let reachedNothing = false;
   try {
     let result: BatchRenderResult;
     try {
@@ -381,6 +386,7 @@ async function renderRow(ctx: RowContext, batch: BatchRecord, row: ClaimedRow, k
         background: ctx.background,
       });
     } catch (thrown) {
+      reachedNothing = isRendersAtOnceLimit(thrown);
       return await renderFailed(ctx, batch, row, key, thrown);
     }
     cached = result.cached;
@@ -388,7 +394,7 @@ async function renderRow(ctx: RowContext, batch: BatchRecord, row: ClaimedRow, k
     return await recordRow(ctx, batch, row, key, result);
   } finally {
     // Pacing: a row that may have reached the browser takes at least minRowMs.
-    if (!cached) {
+    if (!cached && !reachedNothing) {
       const wait = deps.settings.minRowMs - (deps.now() - started);
       if (wait > 0) await deps.sleep(wait);
     }

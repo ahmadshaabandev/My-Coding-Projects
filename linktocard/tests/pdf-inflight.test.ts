@@ -1,8 +1,10 @@
 // PDF renders at once per account (PDF.maxRendersInFlight, src/pdf/guard.ts, the owner's decision of 2026-12-01): 3 on
 // Free (top-up holders included) and 10 on Starter and Pro, shared by POST /v1/pdf, bulk rows and the signed links of all
-// of the account's sites. A place is taken right before the browser call, in the batch of the failed-render places, freed
-// on every way out, and stops counting after PDF_PENDING_STALE_MS when its render was cut off. Identical requests, HEAD
-// of a signed link and the free tools take none; a bulk row over the limit goes back to the queue without using a try.
+// of the account's sites. A place is taken in the batch of the failed-render places and the browser time (in that order),
+// before the Free render rate limit, the template and the image downloads (the base order, the lead's design decision of
+// the integration), freed on every way out, and stops counting after PDF_PENDING_STALE_MS from the reservation when its
+// render was cut off. Identical requests, HEAD of a signed link and the free tools take none; a bulk row over the limit
+// goes back to the queue without using a try.
 import { createExecutionContext, createMessageBatch, getQueueResult } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,11 +13,14 @@ import { BATCH, DAY_MS, PDF, RATE_LIMITS } from '../src/config';
 import { first, run } from '../src/db/client';
 import worker from '../src/index';
 import { PDF_PENDING_STALE_MS } from '../src/lib/quota';
+import { batchPdfJob, batchRenderResult } from '../src/batch/render';
+import type { BatchRender } from '../src/batch/types';
 import { resetFreeBrake } from '../src/pdf/guard';
+import { getPdf } from '../src/pdf/service';
 import type { BatchQueueMessage, Env, RateLimitBinding } from '../src/types';
 import { apiKeyFor, bearer, call, createSite, createUser, dohAnswer, errorOf, requestUrl, setUsed, usageOf } from './app-helpers';
-import { certificateRows, QUEUE_NAME, recordingQueue } from './batch-helpers';
-import { browserErrorResponse, counterOf, limitsOn, mockBrowser, pdfResponse, postPdf, postTool, signedPdfPath, slowDb, utcDay, type MockBrowser } from './pdf-helpers';
+import { batchEnv, certificateRows, deliver, messageFor, QUEUE_NAME, recordingQueue, storeBatch } from './batch-helpers';
+import { allowAll, browserErrorResponse, counterOf, limitsOn, mockBrowser, pdfResponse, postPdf, postTool, signedPdfPath, slowDb, utcDay, type MockBrowser } from './pdf-helpers';
 
 beforeEach(() => {
   resetFreeBrake();
@@ -56,6 +61,12 @@ async function placesAlive(userId: string, now: number = Date.now()): Promise<nu
 /** The account's places under its failed-render cap (POST /v1/pdf and bulk rows), alive or not. */
 async function failedRenderPlaces(userId: string): Promise<number> {
   const counter = `pdff:${userId}:${utcDay()}`;
+  const row = await first<{ n: number }>(env.DB, 'SELECT COUNT(*) AS n FROM tool_usage WHERE bucket > ?1 AND bucket < ?2', `${counter}:r:`, `${counter}:r;`);
+  return row?.n ?? 0;
+}
+
+/** The places of renders under any counter (running, or cut off and never settled), e.g. the browser time "pdfbt:<id>:<day>". */
+async function counterPlaces(counter: string): Promise<number> {
   const row = await first<{ n: number }>(env.DB, 'SELECT COUNT(*) AS n FROM tool_usage WHERE bucket > ?1 AND bucket < ?2', `${counter}:r:`, `${counter}:r;`);
   return row?.n ?? 0;
 }
@@ -214,6 +225,62 @@ describe('one limit for the API, the signed links of all sites and bulk rows', (
     expect(again.explicitAcks).toEqual(['m0']);
     expect(await bulk.row()).toMatchObject({ status: 'done', attempts: 1 });
     expect(extra.calls).toHaveLength(1);
+  });
+
+  it('a bulk row and two API renders hold a Free account\'s 3 places: a further API request and a signed link are refused, nothing counted', async () => {
+    const owner = await createUser('free');
+    const key = await apiKeyFor(owner.id);
+    const site = await createSite(owner.id);
+    const { browser, open } = gated();
+    const bulk = await bulkSetup(key.secret, browser);
+    const delivering = consume(bulk.bindings, bulk.messages);
+    await until(() => browser.calls.length >= 1);
+    expect(await placesAlive(owner.id)).toBe(1);
+    const running = [postPdf(key.secret, invoice(), limitsOn(browser)), postPdf(key.secret, invoice(), limitsOn(browser))];
+    await until(() => browser.calls.length >= 3);
+    expect(browser.calls).toHaveLength(3);
+    expect(await placesAlive(owner.id)).toBe(3);
+
+    const extra = mockBrowser();
+    await expectRendersAtOnce(await postPdf(key.secret, invoice(), limitsOn(extra)), 3);
+    await expectRendersAtOnce(await call(await signedPdfPath(site, 'invoice', { n: `${++seq}` }), {}, limitsOn(extra)), 3);
+    expect(extra.calls).toEqual([]);
+    expect(await counterOf(`pdff:${owner.id}:${utcDay()}`)).toBe(0);
+
+    open();
+    expect((await Promise.all(running)).map((response) => response.status)).toEqual([200, 200]);
+    expect((await delivering).explicitAcks).toEqual(['m0']);
+    expect(await bulk.row()).toMatchObject({ status: 'done', attempts: 1 });
+    expect(await placesAlive(owner.id)).toBe(0);
+  });
+
+  it('a bulk row refused at the limit is not paced (no minRowMs wait: nothing reached the browser); a row that renders is', async () => {
+    const realRender: BatchRender = async (bindings, request) => {
+      const job = await batchPdfJob(bindings.DB, request.user, request.batch, request.row, request.data, request.verification);
+      return batchRenderResult(await getPdf(bindings, request.background, { user: request.user, job, source: 'batch', siteId: null }, { now: request.now, withBody: false }));
+    };
+    const user = await createUser('starter');
+    await presetPlaces(user.id, PDF.maxRendersInFlight.paid);
+    const { batch } = await storeBatch({ template: 'invoice', rows: [{ invoice_number: `P-${++seq}` }] }, { user });
+    const browser = mockBrowser();
+    const bindings = batchEnv({ BROWSER: browser.binding, RATE_LIMITS_DISABLED: '0', RL_IP: allowAll, RL_KEY: allowAll, RL_PDF_KEY: allowAll, RL_PDF_FREE: allowAll, RL_TOOLS_PDF: allowAll });
+    const waits: number[] = [];
+    const sleep = async (ms: number): Promise<void> => {
+      waits.push(ms);
+    };
+    const settings = { ...BATCH };
+    expect(settings.minRowMs).toBeGreaterThan(0);
+    const refused = await deliver([{ id: 'p0', body: messageFor(batch.id, [0]) }], { render: realRender, sleep, settings }, bindings);
+    expect(refused.result.retryMessages).toHaveLength(1);
+    expect(browser.calls).toEqual([]);
+    expect(waits).toEqual([]);
+    // Once a place is free, the row renders, and that row is paced.
+    await run(env.DB, 'DELETE FROM tool_usage WHERE bucket > ?1 AND bucket < ?2', `pdfc:${user.id}:r:`, `pdfc:${user.id}:r;`);
+    const rendered = await deliver([{ id: 'p0', body: messageFor(batch.id, [0]), attempts: 2 }], { render: realRender, sleep, settings }, bindings);
+    expect(rendered.result.explicitAcks).toEqual(['p0']);
+    expect(browser.calls).toHaveLength(1);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toBeGreaterThan(0);
   });
 
   it('a bulk row that meets the limit on its message\'s last delivery goes back as a new message, never failed', async () => {
@@ -396,8 +463,8 @@ function countingLimiter(limit: number = RATE_LIMITS.RL_PDF_FREE.limit): RateLim
 
 const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
 
-/** Remote images from cdn.example.com: counts the downloads; each waits for `hold` when given. */
-function imageHost(hold: Promise<void> | null = null): { fetched: string[] } {
+/** Remote images from cdn.example.com: counts the downloads; each waits for `hold` when given, and answers `status`. */
+function imageHost(hold: Promise<void> | null = null, status = 200): { fetched: string[] } {
   const fetched: string[] = [];
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = requestUrl(input);
@@ -405,6 +472,7 @@ function imageHost(hold: Promise<void> | null = null): { fetched: string[] } {
     if (url.hostname === 'cdn.example.com') {
       fetched.push(url.href);
       if (hold) await hold;
+      if (status !== 200) return new Response('not found', { status });
       return new Response(PNG.slice(), { headers: { 'content-type': 'image/png' } });
     }
     throw new Error(`unexpected request ${url.href}`);
@@ -481,42 +549,91 @@ describe('where the place is taken', () => {
     expect(browser.calls).toEqual([]);
   });
 
-  it('right before the browser: a render still downloading its images holds no place, and a parallel request takes the last one', async () => {
+  it('before the downloads: a render still downloading its images holds its place, and a parallel request is refused before its own downloads, using no RL_PDF_FREE request', async () => {
     const owner = await createUser('free');
     const key = await apiKeyFor(owner.id);
     await presetPlaces(owner.id, PDF.maxRendersInFlight.free - 1);
     let release: () => void = () => undefined;
     const { fetched } = imageHost(new Promise<void>((resolve) => (release = resolve)));
     const browser = mockBrowser();
-    const slow = postPdf(key.secret, withImage('slow'), limitsOn(browser));
+    const limiter = countingLimiter();
+    const slow = postPdf(key.secret, withImage('slow'), limitsOn(browser, { RL_PDF_FREE: limiter }));
     await until(() => fetched.length >= 1);
     expect(fetched).toHaveLength(1);
-    expect(await placesAlive(owner.id)).toBe(PDF.maxRendersInFlight.free - 1);
-    expect((await postPdf(key.secret, invoice(), limitsOn(browser))).status).toBe(200);
-    expect(browser.calls).toHaveLength(1);
+    // The downloading render holds the last place (and its browser time), before any browser call.
+    expect(await placesAlive(owner.id)).toBe(PDF.maxRendersInFlight.free);
+    expect(await counterPlaces(`pdfbt:${owner.id}:${utcDay()}`)).toBe(1);
+    expect(browser.calls).toEqual([]);
+    expect(limiter.calls).toBe(1);
+    await expectRendersAtOnce(await postPdf(key.secret, withImage('parallel'), limitsOn(browser, { RL_PDF_FREE: limiter })), PDF.maxRendersInFlight.free);
+    expect(fetched).toHaveLength(1);
+    expect(limiter.calls).toBe(1);
     release();
     expect((await slow).status).toBe(200);
-    expect(browser.calls).toHaveLength(2);
+    expect(browser.calls).toHaveLength(1);
     expect(await placesAlive(owner.id)).toBe(PDF.maxRendersInFlight.free - 1);
   });
 
-  it('places are counted at the time of the reservation, not when the request began', async () => {
+  it('a place counts from the time of the reservation: alive until PDF_PENDING_STALE_MS after it', async () => {
+    const owner = await createUser('starter');
+    const key = await apiKeyFor(owner.id);
+    const { browser, open } = gated();
+    const before = Date.now();
+    const running = postPdf(key.secret, invoice(), limitsOn(browser));
+    await until(() => browser.calls.length >= 1);
+    const after = Date.now();
+    const row = await first<{ count: number; expires_at: number }>(env.DB, 'SELECT count, expires_at FROM tool_usage WHERE bucket > ?1 AND bucket < ?2', `pdfc:${owner.id}:r:`, `pdfc:${owner.id}:r;`);
+    expect(row!.count).toBeGreaterThanOrEqual(before + PDF_PENDING_STALE_MS);
+    expect(row!.count).toBeLessThanOrEqual(after + PDF_PENDING_STALE_MS);
+    expect(row!.expires_at).toBe(row!.count);
+    open();
+    expect((await running).status).toBe(200);
+    expect(await placesAlive(owner.id)).toBe(0);
+  });
+});
+
+describe('a request that stops before the browser frees its place and gives its browser time back', () => {
+  it.each([
+    ['its template fails (@import)', 422, 'template_error', () => ({ html: '<p>{{n}}</p>', css: '@import url(https://cdn.example.com/x.css);', data: { n: `${++seq}` } })],
+    ['an image cannot be downloaded (404)', 422, 'image_fetch_failed', () => withImage('missing')],
+  ] as const)('when %s (HTTP %i %s): no place, no hold, nothing counted, and the next request renders', async (_label, status, code, body) => {
     const owner = await createUser('free');
     const key = await apiKeyFor(owner.id);
-    let release: () => void = () => undefined;
-    const { fetched } = imageHost(new Promise<void>((resolve) => (release = resolve)));
+    await presetPlaces(owner.id, PDF.maxRendersInFlight.free - 1);
+    imageHost(null, 404);
     const browser = mockBrowser();
-    const slow = postPdf(key.secret, withImage('late'), limitsOn(browser));
-    await until(() => fetched.length >= 1);
-    // While it downloads, renders that were cut off hold every place, alive for one more second only.
-    const aliveUntil = Date.now() + 1_000;
-    for (let i = 0; i < PDF.maxRendersInFlight.free; i++) {
-      await run(env.DB, 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?2)', `pdfc:${owner.id}:r:cut-${++seq}`, aliveUntil);
-    }
-    await sleep(aliveUntil - Date.now() + 300);
-    release();
-    expect((await slow).status).toBe(200);
-    expect(browser.calls).toHaveLength(1);
+    const response = await postPdf(key.secret, body(), limitsOn(browser));
+    expect(response.status).toBe(status);
+    expect((await errorOf(response)).code).toBe(code);
+    expect(browser.calls).toEqual([]);
+    expect(await placesAlive(owner.id)).toBe(PDF.maxRendersInFlight.free - 1);
+    expect(await failedRenderPlaces(owner.id)).toBe(0);
+    expect(await counterOf(`pdff:${owner.id}:${utcDay()}`)).toBe(0);
+    expect(await counterPlaces(`pdfbt:${owner.id}:${utcDay()}`)).toBe(0);
+    expect(await counterOf(`pdfbt:${owner.id}:${utcDay()}`)).toBe(0);
+    // A leaked place would refuse this one: 2 held elsewhere + 1 leaked = 3.
+    expect((await postPdf(key.secret, invoice(), limitsOn(mockBrowser()))).status).toBe(200);
+  });
+});
+
+describe('a refusal in the batch leaves no place among the renders at once', () => {
+  it('refused by the failed-render cap\'s last place, held by a render still running: 429 of a few seconds, no pdfc place, no hold', async () => {
+    const owner = await createUser('free');
+    const key = await apiKeyFor(owner.id);
+    const counter = `pdff:${owner.id}:${utcDay()}`;
+    // One place short of the cap in kept failures, the last place held by a render still running: the read-only
+    // pre-check passes (it does not count renders running), the batch refuses at its first statement.
+    await run(env.DB, 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3)', counter, PDF.maxFailedRendersPerDay.free - 1, (utcDay() + 2) * DAY_MS);
+    await run(env.DB, 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3)', `${counter}:r:other`, Date.now() + PDF_PENDING_STALE_MS, (utcDay() + 2) * DAY_MS);
+    const browser = mockBrowser();
+    const refused = await postPdf(key.secret, invoice(), limitsOn(browser));
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe('5');
+    expect((await errorOf(refused)).details).toMatchObject({ scope: 'account', running: 1 });
+    expect(await placesAlive(owner.id)).toBe(0);
+    expect(await counterPlaces(`pdfbt:${owner.id}:${utcDay()}`)).toBe(0);
+    expect(await failedRenderPlaces(owner.id)).toBe(1);
+    expect(browser.calls).toEqual([]);
   });
 });
 

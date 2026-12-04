@@ -1415,6 +1415,60 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-04: Integration of the four rounds prepared on 2026-12-01, stage 1: renders at once, browser time per day,
+  unpaid AI images and the approved wording on one branch, the PDF reservation at the base order (branch
+  `integrate-dec4`, not deployed; GO-LIVE.md sections 14 to 17).** The branches `legal-wording` (`c333ca4`),
+  `ai-unpaid` (`42bd8e8`), `pdf-timecap` (`0eafef4`) and `pdf-inflight` (`d76d3b9`), each prepared from `1d56d0b`, are
+  merged in that order with `git merge --no-ff`; their entries below say what each does. What the merge decided:
+  - **One batch, at the base order.** `reserveFailedRender` (`src/pdf/guard.ts`) takes the three per-account bounds in
+    one D1 batch: the failed-render places, then the place among the renders at once (`pdfc`), then the browser-time
+    hold (`pdfbt`/`pdfbto`); each statement runs only when the one before it took its place, and the undo statements
+    key on the hold, the last one, so a refusal at any step leaves no place, in-flight place or hold behind. The caller
+    tells from the results which 429 to answer: renders at once (the `pdf-inflight` message, `Retry-After: 5`,
+    `details` `{ limit, retry_after_seconds }`), browser time, or the failed-render caps. The batch runs where the
+    failed-render places were always taken (`src/pdf/service.ts` `reserveAndPrint`): after the 402, failed-render cap,
+    browser-time and brake checks, before `RL_PDF_FREE`, the template and the image downloads. `pdf-inflight`'s round 1
+    had moved the reservation into `printAttempt`'s `beforeBrowser` hook, right before the browser call, behind a
+    read-only look (`assertRenderPlaceFree`), and `RL_PDF_FREE` after it; that move is dropped: it let `RL_PDF_FREE`
+    skip every Free request that stops before the browser, made refused requests download their images first, and
+    removed the per-account bound on concurrent downloads. Now a renders-at-once 429 uses no `RL_PDF_FREE` request and
+    downloads nothing; the in-flight place is held while the request downloads its images and builds its document, and
+    freed on every way out (a template or an image that fails included, with the browser-time hold given back whole);
+    it counts from the time of the reservation.
+  - **Kept from both.** From `pdf-inflight`: the counter and places, its 429, `HEAD` takes no place, identical requests
+    take one, a bulk row refused for renders at once goes back to the queue without using a try (`waitForPlace`,
+    `releaseRow` uncounted). From `pdf-timecap`: the time settled as max(browser ms, wall ms), `HEAD`'s read-only
+    check, its 429s until 00:00 UTC, a bulk row over the time budget fails uncharged, the hourly cron with the daily jobs
+    on the 03:17 UTC run only, the hourly alarm.
+  - **Findings closed here.** The time-refusal tests also show the in-flight place undone
+    (`tests/pdf-browser-time.test.ts`, and a failed-render-cap refusal in the batch in `tests/pdf-inflight.test.ts`);
+    the `/docs/pdf` limits row says that bulk rows over the renders-at-once limit wait in the queue (builds with bulk
+    documents only; the row of a build without them is unchanged); a bulk row refused for renders at once is no longer
+    paced by `BATCH.minRowMs` (`src/batch/consumer.ts`: nothing reached the browser); a test where a bulk row and two
+    API renders hold a Free account's places and an API request and a signed link are then refused; the consumer comment
+    and this README name the daily stale sweep (`BATCH.staleAfterDays`) as the other way a waiting row is failed. The
+    429 still says "a render that ends frees its place"; `/docs/pdf` states the 3-minute case of a render cut off, and
+    the message was left as it is.
+  - **Tests changed on purpose.** `tests/pdf-inflight.test.ts`: the test that pinned round 1's position ("a render still
+    downloading its images holds no place") now pins the base order (it holds its place, and a parallel request is
+    refused before its own downloads, using no `RL_PDF_FREE` request); the reservation-time test reads the place's alive
+    time; new: a template failure and an image failure free the place and give the time back, a failed-render-cap
+    refusal in the batch leaves no in-flight place or hold, the bulk-row tests above. `tests/pdf-ledger.test.ts` G7
+    picked the charge batch by its five statements, which the reservation batch now has too; it now picks the first one
+    after the browser call. `tests/node/pdf-inflight-site.test.ts`: the `/docs/pdf` bullet, the limits row and the
+    OpenAPI sentence on bulk documents.
+  - **Mutations**, each restored byte for byte (sha256), run against `tests/pdf-inflight.test.ts` and
+    `tests/pdf-browser-time.test.ts`: (a) the in-flight place taken outside the batch, on its own statement before it
+    (4 tests fail); (b) the in-flight place left out of the undo statements, so a time refusal leaves it behind (3);
+    (c) the in-flight place not freed when the request stops before the browser (4, the template and the image tests
+    among them); (d) `RL_PDF_FREE` moved before the reservation (3).
+  - **Checked locally (stage 1):** typecheck; the Workers files `tests/pdf-*.test.ts`, `tests/batch*.test.ts`,
+    `tests/cleanup.test.ts`, `tests/whop-webhook.test.ts`, `tests/ai-unpaid-cleanup.test.ts`,
+    `tests/pdftools-route.test.ts`, `tests/verify-*.test.ts` and `tests/quota.test.ts`; the Node files of the PDF,
+    brake, legal, AI, top-up, Whop, charts and docs pages. Not run here: the full `npm test`, smoke and
+    `check:golive` (stage 2), staging and production. The provisional legal dates (`updated.pdf`, `updated.batch` and
+    `updated.ai` of the terms, `updated.pdf` and `updated.ai` of the privacy policy, 2026-12-01 today) are not moved
+    to the ship day in this stage.
 - **2026-12-01: PDF browser time per account and UTC day, and the hourly PDF cost alarm with the top accounts; the
   approved Terms sentence (prepared, not deployed; GO-LIVE.md section 17).** Ahmad's words of 2026-12-01: "4. Browser
   time: approved. Ship the interim concurrency limit now (3 renders at once on Free incl. top-up holders, 10 on paid).
@@ -1619,7 +1673,8 @@ it if it is wrong.
   14).** Ahmad's words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3 renders at
   once on Free incl. top-up holders, 10 on paid). Then build the per-account daily browser-time cap with your draft
   limits [...] plus the hourly per-account cost alert, along with your Terms sentence." This is the first part; the
-  daily browser-time cap and the hourly alert are still to come. Nothing is deployed, pushed or migrated in this
+  daily browser-time cap and the hourly alert are the "PDF browser time" entry above, and both go out together from
+  branch `integrate-dec4` (the integration entry at the top says what the merge changed here). Nothing is deployed, pushed or migrated in this
   change; no migration is needed, no price, quota, stylesheet, template or dependency changed, and the legal pages are
   unchanged.
   - **Why.** Browser Run's own failures ('provider' and 'busy', `src/pdf/render.ts` `failureCause`) give their
@@ -1636,16 +1691,16 @@ it if it is wrong.
     is deleted with the failed-render places on every way out (a PDF, a document failure kept, a provider or busy
     failure given back, an error thrown before or after the call, a 402 after rendering). A render cut off before it
     ends stops holding its place after `PDF_PENDING_STALE_MS` (3 minutes), counted from the reservation: a place counts
-    while it is alive at the time another render reserves, not at the time that render began. The reservation moved
-    from before the Free render rate limit and the image downloads to right before the one `quickAction` call
-    (`printAttempt`'s `beforeBrowser` in `src/pdf/service.ts`), so a request refused earlier (402, the failed-render
-    cap, the brake, a template error, an image that cannot be downloaded) never holds a place. `RL_PDF_FREE` now comes
-    right after the places are taken: a Free request refused at the limit on renders at once uses none of its 10
-    renders a minute, and one refused by `RL_PDF_FREE` gives its places back at once. Before the template and the
-    downloads, a read-only look at the account's places (`assertRenderPlaceFree` in `src/pdf/guard.ts`) refuses a
-    request whose account already has its renders at once, so such a refusal downloads nothing; the batch still
-    decides. The cost of that order: a Free request over `RL_PDF_FREE` now fetches its remote images before it is
-    refused, as every Starter and Pro request does (`RL_PDF_KEY` and `RL_IP` still bound them). Identical requests that
+    while it is alive at the time another render reserves, not at the time that render began. Since the integration
+    (`integrate-dec4`), the reservation is where the failed-render places were always taken: after the 402, the
+    failed-render cap, the browser-time and the brake checks, and before `RL_PDF_FREE`, the template and the image
+    downloads, in one batch with the failed-render places and the day's browser time, in that order. So a Free request
+    refused at the limit on renders at once uses none of its 10 renders a minute and downloads nothing, one refused by
+    `RL_PDF_FREE` gives its places back at once, and a request that fails on its template or an image frees its place
+    (and gives its browser time back whole). The place is held while the request downloads its images and builds its
+    document, so the limit also bounds an account's image downloads at once. (Round 1 of this branch had moved the
+    reservation right before the one `quickAction` call, behind a read-only look; the integration dropped that move,
+    for the reasons in the integration entry.) Identical requests that
     wait for one render take none, `HEAD` of a signed link takes none and does not check it, and the free tools and the
     dashboard's Bulk preview (no account) are not under it.
   - **The answer.** 429 `rate_limited`, `Retry-After: 5` (the same short wait as "renders still running": a normal
@@ -1656,7 +1711,9 @@ it if it is wrong.
   - **Bulk rows.** The consumer (`src/batch/consumer.ts` `waitForPlace`) puts a row that meets the limit back in the
     queue after the Retry-After without using one of its tries (`releaseRow` with `uncounted`: `attempts` goes back by
     one), and on the message's last delivery sends the row again as a new message, so it is never failed for it unless
-    the queue cannot take it.
+    the queue cannot take it or it is still not made `BATCH.staleAfterDays` after its batch was accepted (the daily
+    stale sweep fails every such row, as for any row). Since the integration, such a row is not paced by
+    `BATCH.minRowMs` either: nothing reached the browser.
   - **Pages.** `/docs/pdf`: a "Renders at once" bullet under "Limits", a row of the PDF limits table, the 429 row and a
     sentence on `HEAD`; `/docs/bulk`: a bullet and its attempts row; `openapi.yaml`: `POST /v1/pdf`, the signed link,
     `PdfRateLimited` and `POST /v1/batches`. Numbers through `[[pdf.rendersInFlightFree]]`,
@@ -1668,8 +1725,8 @@ it if it is wrong.
     included); the stale window; identical requests, `HEAD`, the free tools and refused requests take none; bulk rows
     retried without using tries, also on the last delivery; with a counting `RL_PDF_FREE`, refusals at the limit use
     none of it and a burst of 10 on Free ends with 10 PDFs; a refusal by `RL_PDF_FREE` gives the places back; a full
-    account downloads no image; a render still downloading its images holds no place; places counted at the time of
-    the reservation. Mutations caught and restored byte for byte: the limit off by one, the place not freed on a
+    account downloads no image; places counted at the time of the reservation. (The integration changed the tests that
+    pinned round 1's position; see its entry.) Mutations caught and restored byte for byte: the limit off by one, the place not freed on a
     provider failure, and the place taken outside the batch (a read then an insert, or its own statement after the
     batch); in the review round, `RL_PDF_FREE` before the places, the claim's time in place of the reservation's, no
     read-only look, the place taken before the downloads, and the place not freed after a thrown error.
