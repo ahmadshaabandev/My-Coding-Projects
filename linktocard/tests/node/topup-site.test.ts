@@ -62,8 +62,14 @@ const EVERY_PLAN = `every plan, ${PLANS.free.name} included`;
  * build without PDFs prints it without the PDF exception and without claiming that a top-up changes nothing else.
  */
 const KEEPS_PLAN_PDF = `A top-up adds images: it is not a subscription and it does not change your plan. On ${PLANS.free.name}, what you make with top-up images still carries the watermark, and the plan's cache time, fonts and other limits stay the same, except one: while you hold top-up images, your PDFs are not paused by the daily brake on free PDF rendering.`;
+/**
+ * The owner's approved wording of 2026-12-04, character for character, where the build publishes bulk documents too:
+ * "Approved: the /pricing and /docs/limits wording as drafted (with the "Preview row 1" exception)". It matches the
+ * terms' Top-up line, whose exception for the Bulk preview prints in the same builds.
+ */
+const KEEPS_PLAN_PDF_BULK = `A top-up adds images: it is not a subscription and it does not change your plan. On ${PLANS.free.name}, what you make with top-up images still carries the watermark, and the plan's cache time, fonts and other limits stay the same, except one: while you hold top-up images, your PDFs are not paused by the daily brake on free PDF rendering, apart from the "Preview row 1" check in the Bulk documents tab of your dashboard, which the free PDF tool makes.`;
 const KEEPS_PLAN_NO_PDF = `A top-up adds images: it is not a subscription and it does not change your plan. On ${PLANS.free.name}, what you make with top-up images still carries the watermark, and the plan's cache time, fonts and other limits stay the same.`;
-const keepsPlan = (site: RenderedSite): string => (site.features.pdf ? KEEPS_PLAN_PDF : KEEPS_PLAN_NO_PDF);
+const keepsPlan = (site: RenderedSite): string => (site.features.pdf ? (site.features.batch ? KEEPS_PLAN_PDF_BULK : KEEPS_PLAN_PDF) : KEEPS_PLAN_NO_PDF);
 /** The top-up line of a plan card: the price, the note that shows only while checkout is closed, and on a marked plan that the mark stays. */
 const cardLine = (plan: { watermark: boolean }): string =>
   `<li>Top-ups: ${price} per ${images} images<span ${CLOSED_NOTE_ATTR} hidden> (coming soon)</span>${plan.watermark ? '; the watermark stays' : ''}</li>`;
@@ -89,6 +95,8 @@ describe('plans.ts decides who can buy the top-up, and the site says so', () => 
     const withPdf = listTokens({ env: { SITE_PDF: 'on' }, now: NOW }).tokens;
     expect(withPdf['topup.keepsPlan']).toBe(KEEPS_PLAN_PDF);
     expect(withPdf['topup.keepsPlanShort']).toBe(KEEPS_PLAN_SHORT);
+    const withBulk = listTokens({ env: { SITE_PDF: 'on', SITE_FEATURES: 'pdf,batch' }, now: NOW }).tokens;
+    expect(withBulk['topup.keepsPlan']).toBe(KEEPS_PLAN_PDF_BULK);
     // No build says that a top-up adds images "only" or "and nothing else" (option B made both untrue).
     for (const value of [tokens, withPdf].flatMap((t) => [t['topup.keepsPlan'], t['topup.keepsPlanShort']])) expect(value).not.toMatch(/images only|nothing else/);
     expect(partials).toContain('topup-closed-note');

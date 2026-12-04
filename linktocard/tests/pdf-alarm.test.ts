@@ -51,7 +51,7 @@ async function usage(createdAt: number, browserMs: number | null, pages: number 
 
 beforeEach(async () => {
   await run(env.DB, 'DELETE FROM browser_usage');
-  await run(env.DB, "DELETE FROM tool_usage WHERE bucket LIKE 'pdf-budget-alarm:%'");
+  await run(env.DB, "DELETE FROM tool_usage WHERE bucket = 'pdf-budget-alarm' OR bucket LIKE 'pdf-budget-alarm:%'");
 });
 
 afterEach(() => {
@@ -68,7 +68,7 @@ describe('runPdfBudgetAlarm', () => {
     expect(sent).toEqual([]);
   });
 
-  it('emails SUPPORT_EMAIL once per UTC hour when over the budget, with minutes, budget and PDFs', async () => {
+  it(`emails SUPPORT_EMAIL at most once every ${PDF.budgetAlarmEveryHours} hours when over the budget, with minutes, budget and PDFs`, async () => {
     const sent = mockResend();
     await usage(NOW - 60_000, 15 * 60_000, 3);
     await usage(NOW - 120_000, 6 * 60_000, 1);
@@ -82,15 +82,27 @@ describe('runPdfBudgetAlarm', () => {
     expect(sent[0]!.text).toContain(`The daily budget is ${(PDF.dailyBrowserMsBudget / 60_000).toFixed(1)} minutes`);
     expect(sent[0]!.text).toContain('PDFs: 2 (from 3 render attempts');
 
-    expect(sent[0]!.text).toContain('This alert is checked every hour and sent at most once per UTC hour while the last 24 hours are over the budget.');
+    expect(PDF.budgetAlarmEveryHours).toBe(6);
+    expect(sent[0]!.text).toContain('This alert is checked every hour and sent at most once every 6 hours while the last 24 hours are over the budget.');
 
-    // Later the same UTC hour: no second email. The next hour, still over: one more.
+    // Later the same UTC hour and each of the next 5 hourly runs, still over: no second email. The run 6 hours after
+    // the email's hour sends one more, also when the cron fires a few seconds earlier in its minute than before.
+    const hour = Math.floor(NOW / HOUR);
     expect(await runPdfBudgetAlarm(env, NOW + 40 * 60_000)).toMatchObject({ over: true, sent: false, alreadySent: true });
+    for (let later = 1; later < PDF.budgetAlarmEveryHours; later++) {
+      expect(await runPdfBudgetAlarm(env, (hour + later) * HOUR + 17 * 60_000), `hour +${later}`).toMatchObject({ over: true, sent: false, alreadySent: true });
+    }
     expect(sent).toHaveLength(1);
-    const nextHour = (Math.floor(NOW / HOUR) + 1) * HOUR + 17 * 60_000;
-    expect(await runPdfBudgetAlarm(env, nextHour)).toMatchObject({ over: true, sent: true });
+    const sixHoursOn = (hour + PDF.budgetAlarmEveryHours) * HOUR + 5_000;
+    expect(await runPdfBudgetAlarm(env, sixHoursOn)).toMatchObject({ over: true, sent: true });
     expect(sent).toHaveLength(2);
-    expect(sent[1]!.idempotencyKey).toBe(`pdf-budget-${env.ENVIRONMENT}-h${Math.floor(nextHour / HOUR)}`);
+    expect(sent[1]!.idempotencyKey).toBe(`pdf-budget-${env.ENVIRONMENT}-h${Math.floor(sixHoursOn / HOUR)}`);
+    // The same holds from that email on: the next can go 6 hours after its hour, not before.
+    expect(await runPdfBudgetAlarm(env, (hour + 2 * PDF.budgetAlarmEveryHours) * HOUR - 1)).toMatchObject({ sent: false, alreadySent: true });
+    expect(await runPdfBudgetAlarm(env, (hour + 2 * PDF.budgetAlarmEveryHours) * HOUR + 17 * 60_000)).toMatchObject({ sent: true });
+    expect(sent).toHaveLength(3);
+    // At most 4 a day.
+    expect(Math.floor(24 / PDF.budgetAlarmEveryHours)).toBe(4);
   });
 
   it('counts attempts Browser Run reported no time for (timeouts, 5xx) at their measured length', async () => {

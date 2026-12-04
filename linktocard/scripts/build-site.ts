@@ -554,10 +554,13 @@ const nameList = (names: string[]): string => (names.length <= 1 ? names.join(''
  *                        output keeps its watermark (the Free plan). With `pdf` it names the one
  *                        exception the owner approved on 2026-12-01 (option B): while the account
  *                        holds top-up images, its PDFs are not paused by the free brake
- *                        (src/pdf/service.ts preRenderChecks). A build without PDFs does not mention them.
+ *                        (src/pdf/service.ts preRenderChecks). A build without PDFs does not mention them. With
+ *                        `batch` it also names the "Preview row 1" check of the Bulk documents tab, which the free PDF
+ *                        tool makes and so stays under the brake (the owner's wording of 2026-12-04, matching the
+ *                        terms' Top-up line); a build without bulk documents prints the sentence without it.
  *   topup.keepsPlanShort the same in one short sentence (approved on 2026-12-01 too).
  */
-function topUpTokens(pdf: boolean): Record<string, string> {
+function topUpTokens(pdf: boolean, batch: boolean): Record<string, string> {
   const plans = PLAN_ORDER.map((id) => PLANS[id]);
   const buyers = plans.filter((plan) => plan.topUps);
   if (buyers.length === 0) throw new Error('src/billing/plans.ts: no plan can buy the top-up, but the site describes one');
@@ -566,7 +569,8 @@ function topUpTokens(pdf: boolean): Record<string, string> {
   const marked = nameList(buyers.filter((plan) => plan.watermark).map((plan) => plan.name));
   const adds = 'A top-up adds images: it is not a subscription and it does not change your plan.';
   const stays = "the plan's cache time, fonts and other limits stay the same";
-  const brakeException = ', except one: while you hold top-up images, your PDFs are not paused by the daily brake on free PDF rendering';
+  const bulkPreview = ', apart from the "Preview row 1" check in the Bulk documents tab of your dashboard, which the free PDF tool makes';
+  const brakeException = `, except one: while you hold top-up images, your PDFs are not paused by the daily brake on free PDF rendering${batch ? bulkPreview : ''}`;
   return {
     'topup.plans': buyers.length === plans.length ? everyPlan : nameList(buyers.map((plan) => plan.name)),
     'topup.keepsPlan': marked
@@ -739,7 +743,7 @@ function buildTokens(config: SiteConfig, now: Date, features: SiteFeatures): Rec
     'topup.images': formatCount(TOPUP.images),
     'topup.validDays': String(TOPUP.validDays),
     'topup.paddleName': TOPUP.paddleProductName,
-    ...topUpTokens(features.pdf),
+    ...topUpTokens(features.pdf, features.batch),
     'limit.maxHtmlKb': String(LIMITS.maxHtmlBytes / KB),
     'limit.maxCssKb': String(LIMITS.maxCssBytes / KB),
     'limit.maxNodes': formatCount(LIMITS.maxNodes),

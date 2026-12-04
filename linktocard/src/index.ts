@@ -171,8 +171,8 @@ export default {
         ),
       );
     }
-    // Every hour: Browser Run time of the last 24 h against the daily budget; at most one email per UTC hour when over,
-    // naming the accounts that used the most.
+    // Every hour: Browser Run time of the last 24 h against the daily budget; when over, at most one email every
+    // PDF.budgetAlarmEveryHours (6) hours, naming the accounts that used the most.
     ctx.waitUntil(
       runPdfBudgetAlarm(env, now).then(
         (report) => console.log('pdf budget:', JSON.stringify(report)),

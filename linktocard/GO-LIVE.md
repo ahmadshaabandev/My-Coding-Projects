@@ -594,7 +594,7 @@ Production, only when you approve PDFs:
       all in `src/config.ts` `PDF`:
       - The cron emails `SUPPORT_EMAIL` when the last 24 hours went over
         `PDF_DAILY_BROWSER_MS_BUDGET` (default `PDF.dailyBrowserMsBudget`): since section 17 it runs
-        every hour (minute 17) and sends at most one email per UTC hour, with the 5 accounts that
+        every hour (minute 17) and sends at most one email every 6 hours (`PDF.budgetAlarmEveryHours`), with the 5 accounts that
         used the most browser time in those 24 hours (account id, plan, minutes, render attempts;
         no email address); before, once per UTC day after 03:17 UTC, with the totals only. Attempts
         Browser Run reports no time for (timeouts, errors) count with their measured length.
@@ -1707,9 +1707,12 @@ What it changes:
   `wrangler.toml`; `src/index.ts` `scheduled()` runs the daily jobs (the cleanup, the Whop period-end retries) only on
   the 03:17 UTC run (`DAILY_JOBS_UTC_HOUR`, by the run's `scheduledTime`), so nothing daily runs 24 times. The budget
   check is unchanged (the last 24 hours against `PDF_DAILY_BROWSER_MS_BUDGET`, default 20 minutes); the email goes out at
-  most once per UTC hour (`tool_usage` `pdf-budget-alarm:h<hour>`, Resend key `pdf-budget-<env>-h<hour>`) and names the 5
+  most once every 6 hours (`PDF.budgetAlarmEveryHours`, your decision of 2026-12-04: "cap at one per 6 hours instead of
+  hourly, and keep the hourly check and the top-5 list"; one `tool_usage` row `pdf-budget-alarm` that lasts until the
+  hour the next email may go, Resend key `pdf-budget-<env>-h<hour>`) and names the 5
   accounts with the most browser time in those 24 hours: account id, the plan recorded with their renders, minutes and
-  render attempts, no email address. While the last 24 hours stay over the budget that is up to 24 emails a day.
+  render attempts, no email address. While the last 24 hours stay over the budget that is up to 4 emails a day (after
+  one at 07:17 UTC the next at 13:17 UTC at the earliest).
 - **Wording.** The approved Terms sentence, character for character, in the `feature:pdf` paragraph "What a PDF counts
   as", right after "a failed render is not counted.": "To keep the service available to everyone, the time our renderer
   spends on your PDFs is limited per day, as the PDF documentation describes; renders that fail use that time too, but
@@ -1778,7 +1781,7 @@ Steps (engineer, with your OK for step 3):
    checkout of `1d56d0b` with `npx wrangler triggers deploy --env production` (until then the old code would run the
    cleanup and the Whop retries every hour; its alarm still sends at most once a day). The only new data are the
    `pdfbt:` and `pdfbto:` rows in `tool_usage`, which the old code never reads and the daily cleanup deletes once they
-   expire, and the alarm's `pdf-budget-alarm:h<hour>` rows, likewise. Then put the branch back to `1d56d0b`'s state for
+   expire, and the alarm's `pdf-budget-alarm` row, likewise (the old code writes its own `pdf-budget-alarm:<day>` rows). Then put the branch back to `1d56d0b`'s state for
    the next deploy.
 
 ## 18. One release for sections 14 to 17

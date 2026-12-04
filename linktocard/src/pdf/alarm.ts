@@ -1,17 +1,20 @@
 /**
  * Hourly alarm on Browser Run time, run by the hourly cron (src/index.ts scheduled(); hourly since the owner's
  * decision of 2026-12-01, daily at 03:17 UTC before): when the browser time of all PDF renders of the last 24 hours
- * is over the budget, SUPPORT_EMAIL gets one email, at most once per UTC hour, that names the accounts that used the
- * most of it (account id, plan, minutes; no email address). The time of each attempt is the larger of
+ * is over the budget, SUPPORT_EMAIL gets one email, at most once every PDF.budgetAlarmEveryHours (6) hours (the
+ * owner's decision of 2026-12-04; once per UTC hour before), that names the accounts that used the most of it
+ * (account id, plan, minutes; no email address). The time of each attempt is the larger of
  * browser_usage.browser_ms (X-Browser-Ms-Used) and wall_ms (the measured length of the call).
  * Browser Run answers PDF quick actions with X-Browser-Ms-Used: 0 (seen on staging, 2026-11-25),
  * and reports nothing for timeouts and 5xx answers, so the measured length is what counts in
  * practice; it is an upper bound of the browser time.
  *
  * The budget is PDF_DAILY_BROWSER_MS_BUDGET (milliseconds) when it is set to a positive whole
- * number, otherwise PDF.dailyBrowserMsBudget. "Once per hour" is an atomic D1 row (tool_usage,
- * bucket "pdf-budget-alarm:h<UTC hour number>"): the first run that inserts it sends; a failed
- * send removes it again so a rerun can retry.
+ * number, otherwise PDF.dailyBrowserMsBudget. "Once every 6 hours" is one atomic D1 row (tool_usage, bucket
+ * "pdf-budget-alarm", expires_at = the start of the UTC hour PDF.budgetAlarmEveryHours after the hour of the email
+ * it allowed): a run claims it when there is no such row or it has expired, and only the run that claims it sends.
+ * So after an email at 07:17 UTC the next can go at 13:17 UTC at the earliest, whatever the cron's seconds of
+ * jitter. A failed send removes the row again so the next hourly run can retry.
  */
 import { DAY_MS, PDF } from '../config';
 import { all, first, isMissingColumnError, isMissingTableError, run } from '../db/client';
@@ -22,6 +25,11 @@ export const PDF_BUDGET_ALARM_SUBJECT = 'Link To Card: PDF browser time over bud
 /** Accounts the email names, by browser time in the 24 hours. */
 export const BUDGET_ALARM_TOP_ACCOUNTS = 5;
 const HOUR_MS = 60 * 60 * 1000;
+/** The one row that allows an email (see the header): it lasts until the hour the next email may go. */
+const ALARM_BUCKET = 'pdf-budget-alarm';
+/** ?1 bucket, ?2 now, ?3 until: inserted, or taken over once expired; 1 change = this run may send. */
+const CLAIM_ALARM_SQL =
+  'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3) ON CONFLICT (bucket) DO UPDATE SET count = excluded.count, expires_at = excluded.expires_at WHERE tool_usage.expires_at <= ?2';
 
 /** Browser time of the browser_usage rows a query selects: per row the larger of reported and measured. */
 export const BROWSER_MS_SQL = 'COALESCE(SUM(MAX(COALESCE(browser_ms, 0), COALESCE(wall_ms, 0))), 0)';
@@ -38,7 +46,7 @@ export interface PdfBudgetReport {
   unreported: number;
   /** The accounts with the most browser time in the 24 hours, most first: read only when an email is sent, null if that read failed. */
   topAccounts: AccountBrowserTime[] | null;
-  /** over the budget; sent = this run sent the email; alreadySent = an earlier run this UTC hour did. */
+  /** over the budget; sent = this run sent the email; alreadySent = an earlier run sent one within PDF.budgetAlarmEveryHours hours. */
   over: boolean;
   sent: boolean;
   alreadySent: boolean;
@@ -98,7 +106,7 @@ export function budgetAlarmEmail(
     `In the 24 hours up to ${new Date(now).toISOString()}, PDF rendering${where} used ${minutes(report.browserMs)} of Browser Run time. The daily budget is ${minutes(report.budgetMs)}.`,
     `PDFs: ${report.pdfs} (from ${report.attempts} render attempts that reached the browser).${unreported}`,
     ...(report.topAccounts !== undefined ? [topAccountsText(report.topAccounts)] : []),
-    'Per-account and per-source numbers are in the browser_usage table. The budget is the Worker variable PDF_DAILY_BROWSER_MS_BUDGET (milliseconds). This alert is checked every hour and sent at most once per UTC hour while the last 24 hours are over the budget.',
+    `Per-account and per-source numbers are in the browser_usage table. The budget is the Worker variable PDF_DAILY_BROWSER_MS_BUDGET (milliseconds). This alert is checked every hour and sent at most once every ${PDF.budgetAlarmEveryHours} hours while the last 24 hours are over the budget.`,
   ];
   return {
     subject: PDF_BUDGET_ALARM_SUBJECT,
@@ -161,13 +169,7 @@ export async function runPdfBudgetAlarm(env: Env, now: number): Promise<PdfBudge
   if (!report.over) return report;
 
   const hour = Math.floor(now / HOUR_MS);
-  const bucket = `pdf-budget-alarm:h${hour}`;
-  const claimed = await run(
-    env.DB,
-    'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, 1, ?2) ON CONFLICT (bucket) DO NOTHING',
-    bucket,
-    (hour + 1) * HOUR_MS + DAY_MS,
-  );
+  const claimed = await run(env.DB, CLAIM_ALARM_SQL, ALARM_BUCKET, now, (hour + PDF.budgetAlarmEveryHours) * HOUR_MS);
   if (claimed !== 1) return { ...report, alreadySent: true };
 
   report.topAccounts = await topBrowserAccounts(env.DB, now).catch((error: unknown) => {
@@ -180,7 +182,7 @@ export async function runPdfBudgetAlarm(env: Env, now: number): Promise<PdfBudge
   const result = await sendEmail(env, { to: env.SUPPORT_EMAIL, ...budgetAlarmEmail(report, now, environment), idempotencyKey: `pdf-budget-${environment}-h${hour}` });
   if (!result.ok) {
     console.error(`PDF budget alarm email was not sent: ${result.error}`);
-    await run(env.DB, 'DELETE FROM tool_usage WHERE bucket = ?1', bucket);
+    await run(env.DB, 'DELETE FROM tool_usage WHERE bucket = ?1', ALARM_BUCKET);
     return report;
   }
   return { ...report, sent: true };

@@ -578,7 +578,7 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | `WHOP_COMPANY_ID` | The Whop business (`biz_...`): sent with each checkout, and events of any other business are ignored. Empty locally |
 | `WHOP_PLAN_STARTER`, `WHOP_PLAN_PRO`, `WHOP_PLAN_TOPUP` | The three Whop plan ids (`plan_...`), public. Empty locally, so a Whop checkout stays closed there |
 | `PDF_ENABLED` | `"true"` turns the PDF endpoints on; they also need the `BROWSER` binding. Anything else: every PDF endpoint answers 503 and `/api/config` reports `pdf_enabled: false`. `"true"` locally, on staging and, since deploy 2 of the rollout (2026-11-30), on production |
-| `PDF_DAILY_BROWSER_MS_BUDGET` | Optional. Browser Run milliseconds per 24 hours above which the hourly cron emails `SUPPORT_EMAIL` (at most once per UTC hour, with the top accounts). Unset: `PDF.dailyBrowserMsBudget` in `src/config.ts` |
+| `PDF_DAILY_BROWSER_MS_BUDGET` | Optional. Browser Run milliseconds per 24 hours above which the hourly cron emails `SUPPORT_EMAIL` (at most once every 6 hours, `PDF.budgetAlarmEveryHours`, with the top accounts). Unset: `PDF.dailyBrowserMsBudget` in `src/config.ts` |
 | `BATCH_ENABLED` | `"true"` turns bulk documents and the verification pages on (`/v1/batches`, `/api/batches`, `/v/...`, certificate revoking). Batches also need PDFs on and the `BATCH_QUEUE` binding; the verification pages and revoking do not. Off: 503 `not_configured` (also for the listings, status and ZIP downloads of finished batches; each document's `/i/...pdf` link keeps working), `/v/...` a 503 notice page, and queued rows fail uncharged. `wrangler queues pause-delivery` holds rows instead, for the queue's retention only (4 days by default): GO-LIVE.md 11c. `"true"` locally, on staging and, since deploy 2 of the rollout (2026-11-30), on production |
 | `PDF_TOOLKIT_ENABLED` | `"true"` turns `/v1/pdf-tools/*` on. Its stored results are served under `/i/...pdf`, which needs `PDF_ENABLED` too. `"true"` locally, on staging and, since deploy 2 of the rollout (2026-11-30), on production |
 | `LINK_CARDS_ENABLED` | `"true"` turns `POST /v1/cards/from-url` and `/v1/link/...` on. Off: every `/v1/link/...` URL answers 503, stored cards included, so pages that use one show no image. `"true"` locally, on staging and, since deploy 1 of the rollout (2026-11-30), on production |
@@ -1032,7 +1032,7 @@ rollout and turning them on in production are GO-LIVE.md section 10.
 - **Cost tracking.** Every browser call is a row in `browser_usage` (kept
   `PDF.browserUsageRetentionDays` days), with the time Browser Run reported and the measured
   length of the call (counted when Browser Run reports none: timeouts, 5xx). The hourly cron (since
-  2026-12-01; daily at 03:17 UTC before) emails `SUPPORT_EMAIL`, at most once per UTC hour, when the last 24 hours
+  2026-12-01; daily at 03:17 UTC before) emails `SUPPORT_EMAIL`, at most once every 6 hours (`PDF.budgetAlarmEveryHours`), when the last 24 hours
   used more browser time than `PDF_DAILY_BROWSER_MS_BUDGET`, with the 5 accounts that used the most (account id,
   plan, minutes; `src/pdf/alarm.ts`). Automatic limits (`src/pdf/guard.ts`):
   - the failed-render cap: `PDF.maxFailedRendersPerDay` renders per UTC day (20 on every plan since
