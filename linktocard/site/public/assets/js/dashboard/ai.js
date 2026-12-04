@@ -16,9 +16,10 @@
 //   POST /api/ai/uploads (a preset's logo)
 //
 // Everything from the server is set as text or as an attribute (dom.js h()).
-import { API, aiCreditsLeft, fitImage, paletteControl, presetRequest, problemOf, request, uploadImage } from '../ai-tools.js';
+import { API, aiCreditsLeft, fitImage, linkParts, paletteControl, presetRequest, problemOf, request, uploadImage } from '../ai-tools.js';
 import { BATCH_ENDED, batchCounts, batchOf, batchPaused, batchStatusText } from '../ai-bulk.js';
 import { alertBox, button, confirmDialog, copyButton, dataTable, errorSlot, field, h, toast } from './dom.js';
+import { formatDateTime } from './helpers.js';
 
 const POLL_MS = 5000;
 
@@ -30,9 +31,10 @@ export const label = (id) => {
 
 const KIND_LABELS = { cover: 'Cover', qr: 'QR code', logo: 'Logo', reference: 'Reference image' };
 
-function when(iso) {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+/** A date and time in the style of every other tab (helpers.js formatDateTime): "Dec 4, 2026, 7:27 PM"; '' for none. */
+export function when(iso) {
+  const date = typeof iso === 'string' ? new Date(iso) : new Date(Number.NaN);
+  return Number.isNaN(date.getTime()) ? '' : formatDateTime(iso);
 }
 
 /** Where a batch's posts came from, in words. */
@@ -45,6 +47,16 @@ export function batchSource(batch) {
     }
   }
   return batch?.source === 'csv' ? 'CSV file' : batch?.source === 'items' ? 'List (API)' : '';
+}
+
+/**
+ * The batch's "Posts" cell: the preset's name and batchSource, with the feed's host able to break before its dots and
+ * after its hyphens (linkParts) on a 320 px phone instead of mid-word. Nodes for h(), text set as text.
+ */
+export function batchPosts(batch) {
+  const name = batch?.preset?.name ? `${batch.preset.name}: ` : '';
+  const source = batchSource(batch);
+  return source.startsWith('Feed ') ? [`${name}Feed `, ...linkParts(source.slice('Feed '.length))] : [`${name}${source}`];
 }
 
 async function load(path, key) {
@@ -160,7 +172,7 @@ async function mountReadOnly() {
             [{ label: 'Started' }, { label: 'Posts' }, { label: 'Covers' }, { label: '' }],
             finished.map((batch) => [
               when(batch.created_at),
-              `${batch.preset?.name ? `${batch.preset.name}: ` : ''}${batchSource(batch)}`,
+              batchPosts(batch),
               batchStatusText(batch),
               h('a', { class: 'btn btn-secondary btn-sm', href: `${API.batches}/${encodeURIComponent(batch.id)}/zip` }, 'Download the ZIP'),
             ]),
@@ -379,10 +391,9 @@ export async function mount(ctx) {
     const { total, done, failed } = batchCounts(batch);
     const ended = BATCH_ENDED.includes(batch.status);
     const paused = batchPaused(batch);
-    const name = batch.preset?.name ? `${batch.preset.name}: ` : '';
     return [
       when(batch.created_at),
-      `${name}${batchSource(batch)}`,
+      batchPosts(batch),
       h(
         'span',
         { class: 'ai-dash-progress' },

@@ -17,13 +17,15 @@
 // The page checks the link's form before it asks the server, so a typing mistake costs no preview;
 // the server's checks decide. Text is only ever set as a value, an attribute or textContent.
 //
-// One lock (pageLock) covers every make, preview and paid control: from the first tap until its
-// request ends, none of them can send another. A paid request whose outcome is open (outcomeUnknown)
-// is not offered again blindly: the account's images are looked up for the request's own reference
-// (findMadeImage, request_ref) until the request cannot be running any more (lookupWaits), and the
-// code it made is shown, or the visitor is sent to look in the dashboard. The page keeps a record of
-// the request in its history entry until it has an answer (pendingPaid), so a reload, or Back to the
-// page, while it runs leads to the same lookup before the paid button is offered again (resumeLookup).
+// One lock (pageLock) covers every make, preview and paid control, and "Another picture", which would
+// hide the result card with the button that says "Looking for it…" and the words beside it: from the
+// first tap until its request ends, none of them can send another or take the result off the page. A
+// paid request whose outcome is open (outcomeUnknown) is not offered again blindly: the account's
+// images are looked up for the request's own reference (findMadeImage, request_ref) until the request
+// cannot be running any more (lookupWaits), and the code it made is shown, or the visitor is sent to
+// look in the dashboard. The page keeps a record of the request in its history entry until it has an
+// answer (pendingPaid), so a reload, or Back to the page, while it runs leads to the same lookup before
+// the paid button is offered again (resumeLookup).
 // The image frame shows a line while the image loads, and a link to the file if it does not (imageFrame).
 import {
   API,
@@ -34,6 +36,7 @@ import {
   formValues,
   freePreviewsOn,
   imageFrame,
+  linkParts,
   loadAiConfig,
   loadMe,
   localTime,
@@ -111,12 +114,13 @@ export function foundNote(count) {
 
 /**
  * The problem shown when no code of a paid request was found by the time the request could no longer be running.
- * `earlier`: a code made before is still shown below, which this sentence is not about.
+ * `earlier`: a code made before is still shown on the page, which this sentence is not about ("on this page", not
+ * "below": the problem shows under the button that was tapped, which is above that code when it is the form's).
  */
 export function lostProblem(count, earlier = false) {
   return {
     title: 'We could not tell whether your QR code was made.',
-    message: `If it was, ${credits(count)} ${count === 1 ? 'was' : 'were'} used and it is listed under Recent AI images in your dashboard. Look there before you try again.${earlier ? ' The QR code shown below is from an earlier request.' : ''}`,
+    message: `If it was, ${credits(count)} ${count === 1 ? 'was' : 'were'} used and it is listed under Recent AI images in your dashboard. Look there before you try again.${earlier ? ' The QR code shown on this page is from an earlier request.' : ''}`,
     action: { text: 'Open Recent AI images', href: '/dashboard#ai' },
   };
 }
@@ -200,8 +204,10 @@ export async function start(main) {
   const signin = $('ai-signin');
   const finalNote = $('ai-final-note');
   const credits$ = $('ai-credits');
+  const again = $('ai-again');
   const frame = imageFrame(image, $('ai-image-status'), { announce: (text) => (status.textContent = text) });
-  const lock = pageLock([submit, buy]);
+  // "Another picture" too: it hides the result card, with the busy button and the lookup's words in it (free previews).
+  const lock = pageLock([submit, buy, again]);
   const urlInput = form.elements.url;
   const max = Number(form.dataset.maxPalette) || 3;
   const maxChars = urlInput.maxLength > 0 ? urlInput.maxLength : 512;
@@ -275,8 +281,16 @@ export async function start(main) {
     buy.textContent = buyLabel(cost);
   }
 
+  /**
+   * "Read back by our server: the code opens <the address>. ..." On a narrow screen the address breaks only at its
+   * natural points (linkParts). ai-tools.css gives code in the result's hint lines word-break: break-all, which breaks
+   * anywhere, mid-word, whatever a <wbr> says; this one element sets it back to normal through the CSSOM (no stylesheet
+   * changes), so site.css's overflow-wrap: anywhere for code stays the fallback for a part wider than its line.
+   */
   function verifiedLine(target, url, extra) {
-    target.replaceChildren('Read back by our server: the code opens ', Object.assign(document.createElement('code'), { textContent: url }), `. ${extra}`);
+    const address = el('code', {}, ...linkParts(url));
+    address.style.wordBreak = 'normal';
+    target.replaceChildren('Read back by our server: the code opens ', address, `. ${extra}`);
   }
 
   function showPreview(focus) {
@@ -497,7 +511,9 @@ export async function start(main) {
 
   buy.addEventListener('click', () => makeCode(buy));
 
-  $('ai-again').addEventListener('click', () => {
+  again.addEventListener('click', () => {
+    // Locked while a request runs (a browser fires no click on a disabled button; this is for any other way in).
+    if (lock.held) return;
     result.hidden = true;
     preview = null;
     tabMemory.remove(STATE_KEY);

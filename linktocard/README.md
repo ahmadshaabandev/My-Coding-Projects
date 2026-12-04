@@ -1358,7 +1358,7 @@ it if it is wrong.
 | Top-up validity | Used only after the monthly allowance, valid 365 days from purchase. Any plan can buy one, Free included (decided by the owner on 2026-11-28; it was paid plans only before) | `src/billing/plans.ts` |
 | Custom fonts | Starter: 3 files up to 2 MB. Pro: 20 files up to 5 MB. TTF, OTF, WOFF (not WOFF2) | `src/billing/plans.ts` |
 | Per-account caps | 50 templates, 10 sites, 10 API keys | `src/config.ts` |
-| Rate limits | 300/min per IP, 120/min per key or site, 30/min playground, 60/min preview, 5/min sign-in, 20 sign-in emails per hour per client | `src/config.ts`, `wrangler.toml` |
+| Rate limits | 300/min per IP, 120/min per key or site, 30/min playground, 60/min preview, 30/min list of AI images per account, 5/min sign-in, 20 sign-in emails per hour per client | `src/config.ts`, `wrangler.toml` |
 | Output sizes | All four sizes on every plan | `src/config.ts` |
 | Plan changes | Both take effect at once. An upgrade is charged prorated and adds the larger allowance only for the time left in the period. A downgrade is not credited (`do_not_bill`), keeps the period's allowance, and the lower price applies from the next renewal. An upgrade never raises the allowance beyond what the time left pays for, so switching down and up cannot re-sell it | `src/billing/paddle.ts`, `src/lib/quota.ts` |
 | Cancellation | The plan stays until the paid period ends, then the account returns to Free | `src/billing/paddle.ts` |
@@ -1446,6 +1446,48 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-04: The owner's review of the cover and QR tools (staging f0e29ae8, commit 821a2de): the approved changes
+  (branch `header-topup`; not deployed, production stays on 9a11e570 until the owner's gates are met).**
+  - **Words.** The problem after a lookup that found nothing says "The cover shown on this page is from an earlier
+    request." and "The QR code shown on this page is from an earlier request." (before: "shown below", not true where
+    the problem stands above the image, under the form's button or "Make it now").
+  - **Free previews: nothing takes the lookup off the page** (`ai-cover.js`, `ai-qr.js`). "Another preview" and
+    "Another picture" (`#ai-again`) are in the page's lock: while the page looks for the image of a paid request they
+    are disabled (and their listener does nothing), so the result card with the button that says "Looking for it…" and
+    the words beside it stays for the whole lookup. Before, a tap hid the card and both with it (staging check e2). On
+    the cover page a problem of the check that you are a person that comes while a request holds the lock is shown
+    once the lock is released, as `#ai-error` then holds "Make it now" saying "Looking for it…". Both only matter with
+    free previews (staging); production's paid-only pages have no result card before an image.
+  - **Lookup traffic** (`src/routes/ai.ts`, `src/config.ts`, `wrangler.toml`). `GET /api/ai/assets` needs a session
+    (401 without one) and lists only the caller's own rows (`owner_id`), now pinned by tests. It is limited per account
+    by a new limiter, `RL_AI_LIST`: 30 requests per 60 seconds, keyed by the account id, 429 `rate_limited` with
+    `Retry-After: 60` through `enforceRateLimit`. Bindings: namespace 1010 (development), 2010 (staging), 3010
+    (production); the first deploy of each environment creates its namespace. A lookup makes at most 6 requests in its
+    first 40 s and 3 a minute after, so one tab stays far below it. The tool pages take a 429 as a failed look: the lock
+    stays and they look again on their schedule (a refused last look ends like any lookup that found nothing: the
+    dashboard problem, no claim either way). The dashboard's AI tab shows its own problem box ("Limit reached. …") in
+    Recent AI images. `/docs/limits` and `/docs/api` list the limiter with the AI tools only: "Per account, the list of
+    AI images in the dashboard and the cover and QR tools", "30 requests per minute".
+  - **Footer.** Every page of the production build, of a build with every feature and of the plain `npm run build:site`
+    prints the one footer, which links to `/pricing` twice (`tests/node/header-session.test.ts`): the condition of
+    hiding "Pricing" from the signed-in header below 340px. No page needed a change.
+  - **Dates.** The dashboard's AI tab used "4 Dec 2026, 19:27" where every other tab says "Dec 4, 2026, 7:27 PM"
+    (`dashboard/helpers.js` `formatDateTime`); it now uses that helper. The tool pages' times (`ai-tools.js`
+    `localTime`: the lookup note's "It can still be made until …", a preview's "Kept until …", "Held until … (your
+    time) at the latest.", the bulk page's preview) use the same style, with the date: "Dec 4, 2026, 7:27 PM" (was
+    "4 Dec, 19:27"). The server's own `credits_held` message keeps its "19:27 UTC" (API words, unchanged).
+  - **Long links** (`linkParts` in `ai-tools.js`). The address in "Read back by our server: the code opens …" and a
+    feed's host in the AI tab's batches table get a `<wbr>` after each run of "/" or "-" (a browser breaks after a
+    hyphen anyway) and before ". ? # & = _ ~ % + , ;", built as elements (never HTML), so the text and a copy of it are the address exactly. `ai-tools.css` gives code in
+    the QR result's hint lines `word-break: break-all`, which breaks anywhere whatever a `<wbr>` says (Chromium at
+    320 px: "menu|s"); no stylesheet was edited: `ai-qr.js` sets `word-break: normal` on that one element through the
+    CSSOM, so `overflow-wrap: anywhere` of `site.css` stays the fallback for a part wider than its line.
+  - Tests: `tests/node/ai-paid-flow.test.ts` (76; 10 new), `tests/node/dashboard-ai-images.test.ts` (10; 3 new),
+    `tests/ai-assets-listing.test.ts` (10; 4 new), `tests/node/header-session.test.ts` (4 new),
+    `tests/node/forbidden-deps.test.ts` (namespaces), `tests/node/site-features.test.ts` (the published row);
+    `fake-dom.ts` elements keep an inline style. Chromium at 320 px on the built pages (mocked API): see the round's
+    log.
+
 - **2026-12-04: The cover and QR tools say when the credit is used, take one tap per request, and never show a blank
   frame; the dashboard's AI images say the credit each used (branch `header-topup`; not deployed, the wording waits for
   Ahmad's approval).** From their production test (one cover and one QR code, each charged 1 credit once): after "The
@@ -1510,8 +1552,8 @@ it if it is wrong.
       time runs the rest of the same lookup. While it looks, the words stand beside the tapped control (the form's
       note, the line beside "Get the cover"/"Get the code", or the note under "New cover") and no note says an image
       "is made"; after a lookup that found nothing the notes no longer say so
-      either, and when an earlier image is still shown the problem says "The cover (QR code) shown below is from an
-      earlier request."
+      either, and when an earlier image is still shown the problem says "The cover (QR code) shown on this page is from
+      an earlier request." (the words of the owner's review of 2026-12-04; "below" was not true under the form's button).
     - Two paid images with the same `request_ref` (the same body delivered twice by the network; the server does
       not refuse a reference it has stored) are no match again, so the page never says "charged once" of either.
     - The result's paid buttons fit the result card at 320 px: "Get the cover (1 credit)", "New cover (1 credit)",

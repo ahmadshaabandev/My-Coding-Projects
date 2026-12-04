@@ -1158,7 +1158,7 @@ describe('free previews without Turnstile (deploy 3 goes out before the Turnstil
     for (const file of ['ai-cover.js', 'ai-qr.js', 'ai-bulk.js']) {
       const source = read(`site/public/assets/js/${file}`);
       expect(source, file).toContain('const freePreviews = freePreviewsOn(ai);');
-      expect(source, file).toContain('const widget = freePreviews ? turnstileWidget(');
+      expect(source, file).toMatch(/const widget = freePreviews\s*\? turnstileWidget\(/);
       expect(source, file).toContain('showFreePreviewsOff(main);');
     }
     expect(read('site/public/assets/js/ai-cover.js')).toContain('if (account) await makeCover(submit, { fresh: true });');
@@ -1704,10 +1704,14 @@ describe('unpaid images, a stopped cover maker, reused backgrounds, held-until t
     const body = { error: { code: 'ai_busy', message: server, details: { reason: 'credits_held', retry_after_seconds: 50, held_until: '2026-11-30T16:22:40.000Z' } } };
     const program = `const m = await import(${JSON.stringify(pathToFileURL(join(JS, 'ai-tools.js')).href)}); process.stdout.write(m.describeAiError(503, ${JSON.stringify(body)}).message);`;
     const inZone = (tz: string): string => execFileSync(process.execPath, ['--input-type=module', '-e', program], { env: { ...process.env, TZ: tz }, encoding: 'utf8' });
-    expect(inZone('Europe/London')).toBe(`${server} Held until 30 Nov, 16:23 (your time) at the latest.`);
-    expect(inZone('UTC')).toBe(`${server} Held until 30 Nov, 16:23 (your time) at the latest.`);
-    expect(inZone('Asia/Kolkata')).toBe(`${server} Held until 30 Nov, 21:53 (your time) at the latest.`);
-    expect(inZone('America/New_York')).toBe(`${server} Held until 30 Nov, 11:23 (your time) at the latest.`);
+    // In the dashboard's style since the owner's review of 2026-12-04 (localTime, helpers.js formatDateTime).
+    const held = (time: string): RegExp => new RegExp(`^${server.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} Held until Nov 30, 2026, ${time}\\s(AM|PM) \\(your time\\) at the latest\\.$`);
+    expect(inZone('Europe/London')).toMatch(held('4:23'));
+    expect(inZone('UTC')).toMatch(held('4:23'));
+    expect(inZone('Asia/Kolkata')).toMatch(held('9:53'));
+    expect(inZone('America/New_York')).toMatch(held('11:23'));
+    expect(inZone('UTC')).toContain(' PM (your time)');
+    expect(inZone('America/New_York')).toContain(' AM (your time)');
   });
 
   it('say that a batch waits for a cover still in progress, then pauses with cover_in_progress, and that a cover a try stored but could not charge is charged by the next try', () => {

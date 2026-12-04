@@ -143,6 +143,11 @@ name = "RL_PDF_TOOLS"
 namespace_id = "1009"
 simple = { limit = 30, period = 60 }
 
+[[ratelimits]]
+name = "RL_AI_LIST"
+namespace_id = "1010"
+simple = { limit = 30, period = 60 }
+
 # Bulk documents (POST /v1/batches): this Worker produces and consumes its own queue. The
 # consumer numbers are BATCH in src/config.ts (tests/node/wrangler-v3.test.ts compares them).
 # Each environment's queue must exist before its first deploy: npx wrangler queues create <name>.
@@ -270,6 +275,11 @@ simple = { limit = 3, period = 60 }
 [[env.staging.ratelimits]]
 name = "RL_PDF_TOOLS"
 namespace_id = "2009"
+simple = { limit = 30, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_AI_LIST"
+namespace_id = "2010"
 simple = { limit = 30, period = 60 }
 
 [[env.staging.queues.producers]]
@@ -402,6 +412,11 @@ simple = { limit = 3, period = 60 }
 [[env.production.ratelimits]]
 name = "RL_PDF_TOOLS"
 namespace_id = "3009"
+simple = { limit = 30, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_AI_LIST"
+namespace_id = "3010"
 simple = { limit = 30, period = 60 }
 
 [[env.production.queues.producers]]

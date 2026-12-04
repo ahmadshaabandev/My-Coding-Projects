@@ -296,9 +296,11 @@ describe('the two builds', () => {
   it('keeps the PDF rate limits out of the tables without PDFs, and lists them with', () => {
     const pdfScopes = (Object.keys(RATE_LIMITS) as RateLimitName[]).filter(isPdfRateLimit).map((name) => RATE_LIMITS[name].scope);
     expect(pdfScopes.length).toBeGreaterThan(0);
-    // Every limiter about PDFs belongs to a feature: the PDF toolkit's to "toolkit", the others to "pdf".
-    for (const name of Object.keys(RATE_LIMITS) as RateLimitName[]) expect(rateLimitFeature(name) !== null, name).toBe(/pdf/i.test(RATE_LIMITS[name].scope));
+    // Every limiter about PDFs belongs to a feature: the PDF toolkit's to "toolkit", the others to "pdf"; the list of AI
+    // images (RL_AI_LIST, which names the cover and QR tools) to "ai"; every other limiter is always published.
+    for (const name of Object.keys(RATE_LIMITS) as RateLimitName[]) expect(rateLimitFeature(name) !== null, name).toBe(/pdf/i.test(RATE_LIMITS[name].scope) || name === 'RL_AI_LIST');
     expect(rateLimitFeature('RL_PDF_TOOLS')).toBe('toolkit');
+    expect(rateLimitFeature('RL_AI_LIST')).toBe('ai');
     const cellOf = (scope: string): string => `<th scope="row">${scope.charAt(0).toUpperCase()}${scope.slice(1)}</th>`.replace(/&/g, '&amp;');
     const toolkit = renderSite({ env: { SITE_FEATURES: 'pdf,toolkit' }, now: NOW });
     for (const outPath of ['docs/limits.html', 'docs/api.html']) {
@@ -312,6 +314,18 @@ describe('the two builds', () => {
       expect(page(toolkit, outPath), outPath).toContain(toolkitCell);
     }
     expect(page(on, 'docs/limits.html')).toContain(`<td>${RATE_LIMITS.RL_PDF_KEY.limit} requests per ${RATE_LIMITS.RL_PDF_KEY.periodSeconds} seconds</td>`);
+  });
+
+  it('lists the limit of the list of AI images (RL_AI_LIST, owner\'s review of 2026-12-04) only where the AI tools are published, in its plain words', () => {
+    const row = '<tr><th scope="row">Per account, the list of AI images in the dashboard and the cover and QR tools</th><td>30 requests per minute</td></tr>';
+    const ai = renderSite({ env: { SITE_FEATURES: 'ai' }, now: NOW });
+    const production = renderSite({ env: { SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off', SITE_AI_FREE_PREVIEWS: 'off' }, now: NOW });
+    for (const outPath of ['docs/limits.html', 'docs/api.html']) {
+      expect(page(ai, outPath).replace(/\s*\n\s*/g, ''), outPath).toContain(row);
+      expect(page(production, outPath).replace(/\s*\n\s*/g, ''), outPath).toContain(row);
+      expect(page(off, outPath), outPath).not.toContain('the list of AI images');
+      expect(page(on, outPath), outPath).not.toContain('the list of AI images');
+    }
   });
 
   it('builds the tool hub and the one-app preview pages only with "previews", and links the hub from the footer then', () => {

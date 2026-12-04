@@ -8,6 +8,9 @@
 //   - the same lines in the read-only mode used while AI is paused, which has no link to make a new image
 //   - "Make a cover" and "Make a QR code" beside the "Recent AI images" heading, above an empty list too; the intro
 //     sentence keeps its links
+//   - the owner's review of 2026-12-04: every date in the style of the dashboard's other tabs (helpers.js
+//     formatDateTime, "Dec 4, 2026, 12:05 PM", not "4 Dec 2026, 12:05"); a 429 rate_limited of GET /api/ai/assets
+//     (RL_AI_LIST) shown in the tab's own problem box; a feed's host in the batches table breaks at its dots and hyphens
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -28,7 +31,8 @@ interface AiTab {
   creditLine(asset: Asset | null | undefined): string | null;
 }
 // Imported before a test puts a document in place, so ai-bulk.js (imported by the tab) does not start on its own.
-const tab = (await import(join(JS, 'dashboard/ai.js'))) as AiTab;
+const tab = (await import(join(JS, 'dashboard/ai.js'))) as AiTab & { when(iso: string): string; batchPosts(batch: Record<string, unknown>): Array<FakeElement | string> };
+const helpers = (await import(join(JS, 'dashboard/helpers.js'))) as { formatDateTime(iso: string, timeZone?: string): string };
 
 const APP = 'https://linktocard.com';
 /** Made-up ids (64 hex, as the server's): no real image. */
@@ -82,11 +86,11 @@ afterEach(() => {
   saved.clear();
 });
 
-async function mountTab(assets: Asset[] | FetchAnswer, { aiOn = true } = {}): Promise<{ page: FakePage; tab: Mounted }> {
+async function mountTab(assets: Asset[] | FetchAnswer, { aiOn = true, batches = [] as Asset[] } = {}): Promise<{ page: FakePage; tab: Mounted }> {
   const page = new FakePage('<!doctype html><html><body><main id="dash"></main></body></html>', `${APP}/dashboard#ai`);
   page.answers.set('/api/ai/assets', Array.isArray(assets) ? { status: 200, body: { assets } } : assets);
   page.answers.set('/api/ai/presets', { status: 200, body: { presets: [] } });
-  page.answers.set('/api/ai/batches', { status: 200, body: { batches: [] } });
+  page.answers.set('/api/ai/batches', { status: 200, body: { batches } });
   for (const key of ['document', 'location', 'fetch', 'window']) if (!saved.has(key)) saved.set(key, (globalThis as Record<string, unknown>)[key]);
   Object.assign(globalThis, { document: page.document, location: page.location, fetch: page.fetch, window: page.window });
   const mounted = await tab.mount({ config: { ai: aiOn ? AI_ON : { enabled: false } }, me: ME });
@@ -132,8 +136,9 @@ describe('Recent AI images: the credit each image used (finding 4)', () => {
     const list = cards(mounted.node);
     expect(list).toHaveLength(2);
     const [qr, cover] = list as [FakeElement, FakeElement];
-    expect(lines(qr)).toEqual(['QR code 2048 × 2048', expect.stringMatching(/^4 Dec 2026, \d\d:\d\d$/), '1 credit used for the PNG and the SVG, from top-up images.']);
-    expect(lines(cover)).toEqual(['Cover 1200 × 630', expect.stringMatching(/^4 Dec 2026, \d\d:\d\d$/), '1 credit used, from top-up images.']);
+    expect(lines(qr)).toEqual(['QR code 2048 × 2048', helpers.formatDateTime('2026-12-04T12:05:00.000Z'), '1 credit used for the PNG and the SVG, from top-up images.']);
+    expect(lines(cover)).toEqual(['Cover 1200 × 630', helpers.formatDateTime('2026-12-04T12:01:00.000Z'), '1 credit used, from top-up images.']);
+    expect(lines(cover)[1]).toMatch(/^Dec [45], 2026, \d{1,2}:\d\d\s[AP]M$/);
     const svgLink = qr.querySelectorAll('a.btn').find((link) => link.textContent === 'SVG');
     expect(svgLink?.getAttribute('href')).toBe(`${APP}/i/ai/${hexId('d')}.svg`);
     expect(cover.querySelectorAll('a.btn').map((link) => link.textContent)).toEqual([]);
@@ -144,9 +149,9 @@ describe('Recent AI images: the credit each image used (finding 4)', () => {
     const rows = [asset(hexId('b'), 'cover', { credits_used: 0, charged_to: null }), asset(hexId('e'), 'logo', { expires_at: '2026-12-11T12:00:00.000Z' })];
     const { tab: mounted } = await mountTab(rows);
     const [cover, logo] = cards(mounted.node) as [FakeElement, FakeElement];
-    expect(lines(cover)).toEqual(['Cover 1200 × 630', expect.stringMatching(/^4 Dec 2026, \d\d:\d\d$/)]);
+    expect(lines(cover)).toEqual(['Cover 1200 × 630', helpers.formatDateTime('2026-12-04T12:00:00.000Z')]);
     expect(cover.textContent).not.toMatch(/credit/i);
-    expect(lines(logo)).toEqual(['Logo 120 × 40', expect.stringMatching(/^4 Dec 2026, \d\d:\d\d\. Kept until 11 Dec 2026, \d\d:\d\d$/), 'No credit used: uploads cost nothing.']);
+    expect(lines(logo)).toEqual(['Logo 120 × 40', `${helpers.formatDateTime('2026-12-04T12:00:00.000Z')}. Kept until ${helpers.formatDateTime('2026-12-11T12:00:00.000Z')}`, 'No credit used: uploads cost nothing.']);
   });
 
   it('read-only mode (AI paused): the same date and credit lines, no SVG link, no upload, no link to make a new image', async () => {
@@ -200,5 +205,53 @@ describe('the AI tab links to the two tools (finding 4)', () => {
     const outPaths = production.pages.map((entry) => entry.outPath);
     expect(outPaths).toEqual(expect.arrayContaining(['dashboard.html', 'tools/og-image-generator.html', 'tools/ai-qr-code-art.html']));
     expect(production.pages.find((entry) => entry.outPath === 'dashboard.html')!.html).toContain('<template data-dashboard-tab="ai"></template>');
+  });
+});
+
+describe("the owner's review of 2026-12-04: dates, a refused list, a feed's host", () => {
+  it('every date of the tab in the style of the other tabs (helpers.js formatDateTime), in the visitor\'s time zone; none for a date that is not one', () => {
+    for (const iso of ['2026-12-04T19:27:00.000Z', '2027-01-31T09:14:00.000Z']) expect(tab.when(iso), iso).toBe(helpers.formatDateTime(iso));
+    expect(tab.when('2026-12-04T19:27:00.000Z')).toMatch(/^Dec [45], 2026, \d{1,2}:\d\d\s[AP]M$/);
+    for (const bad of ['', 'not a time', null, undefined]) expect(tab.when(bad as string), String(bad)).toBe('');
+  });
+
+  it('the batches table: the date in that style, and a feed\'s host with a <wbr> before each dot and after each hyphen, its text unchanged', async () => {
+    const batch = {
+      id: 'aib_1',
+      status: 'done',
+      source: 'rss',
+      source_url: 'https://engineering-blog.example-company.co.uk/feed.xml',
+      preset: { id: 'aip_1', name: 'Blog' },
+      created_at: '2026-12-04T12:00:00.000Z',
+      counts: { total: 2, done: 2, failed: 0, cancelled: 0, queued: 0, running: 0, paused: 0 },
+      items: [],
+    };
+    const { page, tab: mounted } = await mountTab([], { batches: [batch] });
+    Object.assign(globalThis, { document: page.document });
+    const parts = tab.batchPosts(batch).map((node) => (typeof node === 'string' ? node : `<${node.tagName.toLowerCase()}>`));
+    expect(parts.join('|')).toBe('Blog: Feed |engineering-|<wbr>|blog|<wbr>|.example-|<wbr>|company|<wbr>|.co|<wbr>|.uk');
+    const row = mounted.node.querySelectorAll('tbody tr')[0]!;
+    const cells = row.children;
+    expect(cells[0]!.textContent).toBe(helpers.formatDateTime('2026-12-04T12:00:00.000Z'));
+    expect(cells[1]!.textContent).toBe('Blog: Feed engineering-blog.example-company.co.uk');
+    expect(cells[1]!.querySelectorAll('wbr')).toHaveLength(5);
+    // A CSV or a list has no address: the words alone.
+    expect(tab.batchPosts({ source: 'csv', preset: { name: 'Blog' } })).toEqual(['Blog: CSV file']);
+    expect(tab.batchPosts({ source: 'rss', source_url: 'not a url' })).toEqual(['Feed']);
+  });
+
+  it('GET /api/ai/assets refused with 429 rate_limited (30 a minute per account): the tab\'s own problem box in Recent AI images; the rest of the tab is there', async () => {
+    const refused: FetchAnswer = { status: 429, headers: { 'retry-after': '60' }, body: { error: { code: 'rate_limited', message: 'Too many requests. Limit: 30 per 60 seconds. Retry shortly.', details: { limit: 30, period_seconds: 60 } } } };
+    for (const aiOn of [true, false]) {
+      const { tab: mounted } = await mountTab(refused, { aiOn });
+      const box = heading(mounted.node, 'Recent AI images');
+      const block = aiOn ? mounted.node.children[mounted.node.children.indexOf(box.parentElement!) + 1]! : mounted.node.children[mounted.node.children.indexOf(box) + 1]!;
+      const alert = block.querySelector('.alert')!;
+      expect(alert.getAttribute('role'), String(aiOn)).toBe('alert');
+      expect(alert.textContent, String(aiOn)).toBe('Limit reached. Too many requests. Limit: 30 per 60 seconds. Retry shortly.');
+      expect(cards(mounted.node), String(aiOn)).toHaveLength(0);
+      expect(heading(mounted.node, 'Batches'), String(aiOn)).toBeTruthy();
+      mounted.destroy();
+    }
   });
 });

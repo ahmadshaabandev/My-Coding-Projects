@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { FOOTER_ASSET, buildSite } from '../../scripts/build-site';
+import { FEATURES, FOOTER_ASSET, buildSite, renderSite } from '../../scripts/build-site';
 import { type FakeElement, type FetchAnswer, FakePage, settle } from './helpers/fake-dom';
 import { PRODUCTION_BUILD_ENV } from './helpers/production-switches';
 
@@ -236,5 +236,40 @@ describe('the verification pages (/v/..., no script)', () => {
     expect(asset).not.toMatch(/data-signed-in|data-sign-out|<script|<button/);
     // Its two links to /login stay: on the static pages site.js hides them once signed in.
     expect(asset.match(/href="\/login"/g)).toHaveLength(2);
+  });
+});
+
+describe('"Pricing" stays in the footer of every page (the condition of hiding it from the header below 340px, owner\'s review of 2026-12-04)', () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { scripts: Record<string, string> };
+  /** The variables "deploy:production" sets in front of `npm run build:site`, read from package.json itself. */
+  const deployEnv = (script: string): Record<string, string> => {
+    const step = pkg.scripts[script]!.split('&&').map((part) => part.trim()).find((part) => part.endsWith('npm run build:site'))!;
+    return Object.fromEntries(step.slice(0, -'npm run build:site'.length).trim().split(/\s+/).map((assignment) => assignment.split('=') as [string, string]));
+  };
+  const BUILDS: Record<string, Record<string, string>> = {
+    'deploy:production': deployEnv('deploy:production'),
+    'every feature on': { SITE_FEATURES: FEATURES.join(','), SITE_PDF: 'on', SITE_AI_FREE_PREVIEWS: 'on' },
+    // What `npm test` and `npm run build:site` write to site/dist without SITE_FEATURES.
+    'npm run build:site': {},
+  };
+  const footerOf = (html: string): string => html.slice(html.indexOf('<footer class="site-footer">'), html.indexOf('</footer>') + '</footer>'.length);
+
+  it('the production build is the one package.json deploys', () => {
+    expect(BUILDS['deploy:production']).toEqual({ ...PRODUCTION_BUILD_ENV });
+  });
+
+  it.each(Object.keys(BUILDS))('%s: every page prints the build\'s one footer, and it links to /pricing, visibly (no hidden attribute)', (name) => {
+    const site = renderSite({ env: BUILDS[name], now: NOW });
+    expect(site.pages.length, name).toBeGreaterThan(20);
+    expect(site.footer, name).not.toBeNull();
+    const links = [...site.footer!.matchAll(/<a\b[^>]*href="\/pricing"[^>]*>([^<]*)<\/a>/g)];
+    expect(links.map((link) => link[1]), name).toEqual(['Pricing', 'Pricing']);
+    for (const link of links) expect(link[0], name).not.toMatch(/\shidden|data-signed-in/);
+    for (const page of site.pages) {
+      expect(page.html.match(/<footer class="site-footer">/g), `${name}: ${page.outPath}`).toHaveLength(1);
+      expect(footerOf(page.html), `${name}: ${page.outPath}`).toBe(site.footer);
+    }
+    // The pages the Worker renders (/v/...) print the same footer, published as FOOTER_ASSET (src/batch/verify-page.ts).
+    expect(FOOTER_ASSET).toBe('assets/partials/footer.html');
   });
 });

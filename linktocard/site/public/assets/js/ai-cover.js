@@ -21,8 +21,11 @@
 // fit a 320 px phone: no label is wider than its card's content box (236 px there, in the form and in
 // the result), and the rate-limited "Make it now" fits the alert.
 //
-// One lock (pageLock) covers every make, preview and paid control: from the first tap until its
-// request ends, none of them can send another. A paid request whose outcome is open (outcomeUnknown:
+// One lock (pageLock) covers every make, preview and paid control, and "Another preview", which would
+// hide the result card with the button that says "Looking for it…" and the words beside it: from the
+// first tap until its request ends, none of them can send another or take the result off the page. A
+// problem of the check that you are a person that comes meanwhile waits for the end (checkProblem), as
+// #ai-error may then hold "Make it now". A paid request whose outcome is open (outcomeUnknown:
 // no answer, or one that does not say) is not offered again blindly: the account's images are looked
 // up for the request's own reference (findMadeImage, request_ref) until the request cannot be running
 // any more (lookupWaits), and the cover it made is shown, or the visitor is sent to look in the
@@ -121,12 +124,14 @@ export function foundNote(count) {
 
 /**
  * The problem shown when no cover of a paid request was found by the time the request could no longer be running.
- * `earlier`: a cover made before is still shown below, which this sentence is not about.
+ * `earlier`: a cover made before is still shown on the page, which this sentence is not about. The sentence says "on
+ * this page", not "below": the problem shows under the button that was tapped, which is above that cover (the form's
+ * button, "Make it now") or below it ("New cover").
  */
 export function lostProblem(count, earlier = false) {
   return {
     title: 'We could not tell whether your cover was made.',
-    message: `If it was, ${credits(count)} ${count === 1 ? 'was' : 'were'} used and it is listed under Recent AI images in your dashboard. Look there before you try again.${earlier ? ' The cover shown below is from an earlier request.' : ''}`,
+    message: `If it was, ${credits(count)} ${count === 1 ? 'was' : 'were'} used and it is listed under Recent AI images in your dashboard. Look there before you try again.${earlier ? ' The cover shown on this page is from an earlier request.' : ''}`,
     action: { text: 'Open Recent AI images', href: '/dashboard#ai' },
   };
 }
@@ -193,8 +198,10 @@ export async function start(main) {
   const regenerate = $('ai-regenerate');
   const finalNote = $('ai-final-note');
   const credits$ = $('ai-credits');
+  const again = $('ai-again');
   const frame = imageFrame(image, $('ai-image-status'), { announce: (text) => (status.textContent = text) });
-  const lock = pageLock([submit, buy, regenerate]);
+  // "Another preview" too: it hides the result card, with the busy button and the lookup's words in it (free previews).
+  const lock = pageLock([submit, buy, regenerate, again]);
   const max = Number(form.dataset.maxPalette) || 3;
   const palette = paletteControl($('ai-palette'), max);
   form.addEventListener('submit', (event) => event.preventDefault());
@@ -209,7 +216,25 @@ export async function start(main) {
   // Shown first, so that the widget can hide its box again when there is no site key (a local server).
   if (!freePreviews) showFreePreviewsOff(main);
   else showFreePreviewsOn(main);
-  const widget = freePreviews ? turnstileWidget($('ai-widget'), ai.turnstile_site_key, { onerror: (problem) => showProblem(errorBox, problem) }) : null;
+  /**
+   * A problem of the check that you are a person (the widget's own error) that came while a request held the lock: it
+   * is shown once the lock is released, if #ai-error is free then. Written at once, it would replace what #ai-error
+   * holds, which during "Make it now" is that button, saying "Looking for it…" while the page looks for its cover.
+   */
+  let checkProblem = null;
+  const widget = freePreviews
+    ? turnstileWidget($('ai-widget'), ai.turnstile_site_key, {
+        onerror: (problem) => {
+          if (lock.held) checkProblem = problem;
+          else showProblem(errorBox, problem);
+        },
+      })
+    : null;
+  /** After lock.release(): the problem of the check kept meanwhile, where nothing else is shown. */
+  function released() {
+    if (checkProblem && errorBox.hidden) showProblem(errorBox, checkProblem);
+    checkProblem = null;
+  }
 
   let preview = null;
   let made = false; // a full cover was made on this page: the form's button makes another one
@@ -360,6 +385,7 @@ export async function start(main) {
     } finally {
       lock.release();
       labelSubmit();
+      released();
     }
     if (!answer.ok) {
       const problem = problemOf(answer);
@@ -489,6 +515,7 @@ export async function start(main) {
     } finally {
       lock.release();
       labelSubmit();
+      released();
       refocus?.focus();
     }
   }
@@ -506,13 +533,16 @@ export async function start(main) {
     } finally {
       lock.release();
       labelSubmit();
+      released();
       refocus?.focus();
     }
   }
 
   buy.addEventListener('click', () => makeCover(buy, { fresh: !preview }));
   regenerate.addEventListener('click', () => makeCover(regenerate, { fresh: true }));
-  $('ai-again').addEventListener('click', () => {
+  again.addEventListener('click', () => {
+    // Locked while a request runs (a browser fires no click on a disabled button; this is for any other way in).
+    if (lock.held) return;
     result.hidden = true;
     preview = null;
     tabMemory.remove(STATE_KEY);

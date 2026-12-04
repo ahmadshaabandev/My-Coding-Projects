@@ -652,6 +652,24 @@ export function el(tag, attrs = {}, ...children) {
   return node;
 }
 
+/**
+ * A web address as text with a break opportunity (a <wbr> element) at each of its natural points, for a narrow screen:
+ * after a run of "/" or of "-" (where a browser breaks after a hyphen anyway, so every break is one of these), and
+ * before ".", "?", "#", "&", "=", "_", "~", "%", "+", "," and ";". The parts and the <wbr> elements, to append to an
+ * element: built in the DOM, never parsed as HTML, so the text stays the address exactly (a <wbr> adds no character to
+ * it, nor to a copy of it). A part still wider than its line is broken by the page's overflow-wrap.
+ */
+export function linkParts(address) {
+  const text = String(address ?? '');
+  const parts = text.split(/(?<=[/-])(?![/-])|(?=[.?#&=_~%+,;])/).filter((part) => part !== '');
+  const out = [];
+  parts.forEach((part, index) => {
+    if (index > 0) out.push(document.createElement('wbr'));
+    out.push(part);
+  });
+  return out;
+}
+
 /** Shows a problem in an alert element: the title in bold, the message, and a link when there is a next step. */
 export function showProblem(box, problem) {
   box.replaceChildren(el('strong', {}, `${problem.title} `), problem.message ?? '');
@@ -920,11 +938,15 @@ export const tabMemory = {
   },
 };
 
-/** "14:05 UTC tomorrow"-free wording: the local time and date an ISO timestamp names. */
-export function localTime(iso) {
+/**
+ * The visitor's own date and time an ISO timestamp names, in the dashboard's style (dashboard/helpers.js formatDateTime,
+ * whose words tests/node/ai-paid-flow.test.ts holds these to): "Dec 4, 2026, 7:27 PM". '' for a time that is not one.
+ * `timeZone` is for tests; the pages leave it out.
+ */
+export function localTime(iso, timeZone) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '';
-  return date.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(date);
 }
 
 /**

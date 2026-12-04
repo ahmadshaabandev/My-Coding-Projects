@@ -1013,10 +1013,12 @@ ${htmlTable(['Limit', 'Value'], sharedRows)}`;
 /**
  * The feature a limiter belongs to, or null for one that is always published: RL_PDF_TOOLS (the
  * PDF toolkit) is published with "toolkit", the other PDF limiters (RL_PDF_KEY, RL_PDF_FREE,
- * RL_TOOLS_PDF) with "pdf".
+ * RL_TOOLS_PDF) with "pdf", and RL_AI_LIST (the list of AI images, which names the cover and QR
+ * tools) with "ai".
  */
 export function rateLimitFeature(name: RateLimitName): Feature | null {
   if (name === 'RL_PDF_TOOLS') return 'toolkit';
+  if (name === 'RL_AI_LIST') return 'ai';
   return /_PDF(?:_|$)/.test(name) ? 'pdf' : null;
 }
 

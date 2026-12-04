@@ -107,6 +107,16 @@ describe('wrangler.toml agrees with src/config.ts', () => {
     );
   });
 
+  it('gives every limiter its own namespace: 10xx in development, 20xx in staging, 30xx in production, in RATE_LIMITS order (RL_AI_LIST 1010, 2010, 3010)', () => {
+    const order = Object.keys(RATE_LIMITS);
+    for (const [name, base] of [['development', 1000], ['staging', 2000], ['production', 3000]] as const) {
+      const ids = [...sections[name].matchAll(/name = "(RL_[A-Z_]+)"\s*\nnamespace_id = "(\d+)"/g)].map((entry) => [entry[1]!, Number(entry[2])] as const);
+      expect(ids.map(([limiter]) => limiter), name).toEqual(order);
+      expect(ids.map(([, id]) => id), name).toEqual(order.map((_limiter, index) => base + index + 1));
+    }
+    expect(order.at(-1)).toBe('RL_AI_LIST');
+  });
+
   it('declares every kill switch of FEATURE_FLAGS (chart images included): on for development and staging, in production as its production map says', () => {
     expect(Object.values(FEATURE_FLAGS)).toContain('CHARTS_ENABLED');
     for (const flag of Object.values(FEATURE_FLAGS)) {

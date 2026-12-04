@@ -12,9 +12,10 @@
  * tests/node/ai-paid-flow.test.ts) the elements also take listeners of their own, click() (nothing while disabled;
  * a submit button then sends its form's submit event), form controls (elements, value, checked, disabled, type,
  * name), writable dataset and textContent, and the few changes the scripts make (append, replaceChildren, remove,
- * createElement). An img keeps src, onload and onerror as plain properties: the test fires them. The page's history
- * models same-document navigation too: a link to a fragment adds an entry whose state is null (goToFragment), Back and
- * Forward move between this document's entries (go), and the window gets popstate and hashchange, as in a browser.
+ * createElement, an inline style as plain properties). An img keeps src, onload and onerror as plain properties: the
+ * test fires them. The page's history models same-document navigation too: a link to a fragment adds an entry whose
+ * state is null (goToFragment), Back and Forward move between this document's entries (go), and the window gets
+ * popstate and hashchange, as in a browser.
  */
 import { type ChildNode, type Document, Element, Text, isTag } from 'domhandler';
 import { appendChild, removeElement, textContent } from 'domutils';
@@ -176,6 +177,8 @@ const CONTROLS = new Set(['input', 'select', 'textarea', 'button']);
 export class FakeElement {
   /** Set by scripts on a <details> (the docs menu); kept as a plain property. */
   open?: boolean;
+  /** The element's inline style as a script sets it through the CSSOM (element.style.wordBreak = ...): plain properties. */
+  readonly style: Record<string, string> = {};
   /** Listeners on this element itself (addEventListener), by event type. */
   readonly listeners = new Map<string, Listener[]>();
   /** A form control's value and checked state once a script or a test sets them (the attribute is the default). */

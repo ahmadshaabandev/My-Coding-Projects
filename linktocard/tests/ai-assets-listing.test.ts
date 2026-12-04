@@ -6,10 +6,15 @@
 // SVG came with it (its row: credits_used 0, charged_to null). A cover paid another way (here a signed cover drawn
 // again in the plan's new mark under the charge-once rule) is listed with charged_to null too, so the card says no
 // credit line for it rather than guess. Uploads take nothing.
+// The owner's review of 2026-12-04 (lookup traffic): the route needs a session and lists only the caller's own images,
+// and it is limited per account by RL_AI_LIST (30 a minute): the dashboard's Recent AI images and the cover and QR tools
+// looking for the image of a paid request read it.
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { buildAiCoverUrl } from '../src/ai/signed-cover';
+import { RATE_LIMITS } from '../src/config';
 import { all, run } from '../src/db/client';
+import type { Env, RateLimitBinding } from '../src/types';
 import { addTopup, mockOutbound, postAccount, resetAi } from './ai-helpers';
 import { dash, makePreset, tool2Account, uploadLogo, type Tool2Account } from './ai-bulk-helpers';
 import { call, createSite, siteSecret, usageOf } from './app-helpers';
@@ -169,4 +174,85 @@ describe('GET /api/ai/assets: the credit of each listed image', () => {
     expect((await usageOf(account.user.id)).used).toBe(0);
     expect(await ledger(account.user.id)).toEqual([]);
   });
+});
+
+describe('GET /api/ai/assets: who may read it, and how often (owner\'s review of 2026-12-04)', () => {
+  it('signed out: 401, whatever the query; a session of another account never lists this one\'s images', async () => {
+    const owner = await tool2Account('free');
+    await addTopup(owner.user.id, 2);
+    const { cover, qr } = await coverAndQr(owner);
+    for (const path of ['/api/ai/assets', '/api/ai/assets?limit=20', `/api/ai/assets?owner_id=${owner.user.id}`]) {
+      const signedOut = await call(path, { headers: { origin: 'https://linktocard.test' } }, owner.bindings);
+      expect(signedOut.status, path).toBe(401);
+      expect(((await signedOut.json()) as { error: { code: string } }).error.code, path).toBe('unauthorized');
+      // A cookie that is not a session is no better.
+      const forged = await call(path, { headers: { cookie: 'ltc_session=not-a-session' } }, owner.bindings);
+      expect(forged.status, path).toBe(401);
+    }
+    const other = await tool2Account('starter');
+    const otherCover = await postAccount({ cookie: other.cookie }, 'covers', { title: 'Another account', style: 'geometric' }, other.bindings);
+    expect(otherCover.status).toBe(200);
+    const otherId = ((await otherCover.json()) as { id: string }).id;
+    // Each sees its own, however it asks: a query naming the other account changes nothing.
+    for (const path of ['/api/ai/assets', '/api/ai/assets?limit=100', `/api/ai/assets?owner_id=${owner.user.id}&user_id=${owner.user.id}`]) {
+      const response = await dash(other, 'GET', path);
+      expect(response.status, path).toBe(200);
+      const ids = ((await response.json()) as { assets: Listed[] }).assets.map((asset) => asset.id);
+      expect(ids, path).toEqual([otherId]);
+    }
+    const mine = (await listed(owner)).map((asset) => asset.id);
+    expect(mine).toEqual(expect.arrayContaining([cover.id, qr.id]));
+    expect(mine).not.toContain(otherId);
+  });
+
+  it('RL_AI_LIST is declared for this Worker and allows 30 lists a minute per account', () => {
+    expect(RATE_LIMITS.RL_AI_LIST).toMatchObject({ limit: 30, periodSeconds: 60 });
+    // The pool's binding from wrangler.toml (the same block in [env.staging] and [env.production]: forbidden-deps.test.ts).
+    expect(typeof (env as Env).RL_AI_LIST?.limit).toBe('function');
+  });
+
+  it('per account: the 31st list in a minute answers 429 rate_limited with Retry-After; another account\'s counter is its own and unaffected', async () => {
+    // A counting stand-in for the binding (the pool's counters roll over on the wall clock's minute, which a run could
+    // straddle): it records the key each list is counted under.
+    const counts = new Map<string, number>();
+    const binding: RateLimitBinding = {
+      limit: async ({ key }) => {
+        counts.set(key, (counts.get(key) ?? 0) + 1);
+        return { success: (counts.get(key) ?? 0) <= RATE_LIMITS.RL_AI_LIST.limit };
+      },
+    };
+    const overrides = { RATE_LIMITS_DISABLED: '0', RL_AI_LIST: binding } as Partial<Env>;
+    const first = await tool2Account('free', overrides);
+    const second = await tool2Account('free', overrides);
+    for (let n = 1; n <= RATE_LIMITS.RL_AI_LIST.limit; n += 1) expect((await dash(first, 'GET', '/api/ai/assets?limit=20')).status, `list ${n}`).toBe(200);
+    const refused = await dash(first, 'GET', '/api/ai/assets?limit=20');
+    expect(refused.status).toBe(429);
+    expect(refused.headers.get('retry-after')).toBe('60');
+    expect(((await refused.json()) as { error: { code: string; details?: unknown } }).error).toMatchObject({ code: 'rate_limited', details: { limit: 30, period_seconds: 60 } });
+    // The other account: its own 30, then its own 429.
+    for (let n = 1; n <= RATE_LIMITS.RL_AI_LIST.limit; n += 1) expect((await dash(second, 'GET', '/api/ai/assets')).status, `second, list ${n}`).toBe(200);
+    expect((await dash(second, 'GET', '/api/ai/assets')).status).toBe(429);
+    expect([...counts.keys()].sort()).toEqual([first.user.id, second.user.id].sort());
+    expect(counts.get(first.user.id)).toBe(31);
+    // Signed out, nothing is counted: the session comes first.
+    await call('/api/ai/assets', {}, first.bindings);
+    expect(counts.size).toBe(2);
+    // The routes that make images are not counted here (RL_KEY counts them).
+    expect((await dash(first, 'GET', '/api/ai/presets')).status).toBe(200);
+    expect(counts.get(first.user.id)).toBe(31);
+  });
+
+  it('the pool\'s real binding: 30 lists, then 429, per account (outside the last seconds of a wall-clock minute)', async () => {
+    // The local limiter counts per wall-clock minute: start early in one so the 31 lists fall in the same minute.
+    const intoMinute = Date.now() % 60_000;
+    if (intoMinute > 45_000) await new Promise((resolve) => setTimeout(resolve, 60_500 - intoMinute));
+    const limited = { RATE_LIMITS_DISABLED: undefined } as Partial<Env>;
+    const first = await tool2Account('starter', limited);
+    const second = await tool2Account('starter', limited);
+    const statuses: number[] = [];
+    for (let n = 0; n <= RATE_LIMITS.RL_AI_LIST.limit; n += 1) statuses.push((await dash(first, 'GET', '/api/ai/assets')).status);
+    expect(statuses.slice(0, RATE_LIMITS.RL_AI_LIST.limit).every((status) => status === 200)).toBe(true);
+    expect(statuses.at(-1)).toBe(429);
+    expect((await dash(second, 'GET', '/api/ai/assets')).status).toBe(200);
+  }, 90_000);
 });

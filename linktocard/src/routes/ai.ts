@@ -39,7 +39,8 @@
  * The images themselves are served by GET /i/ai/{id}.{png|jpg|svg} (src/routes/images.ts).
  * Limits: the free tools use RL_PLAYGROUND per client against bursts (their own counter) and
  * the D1 daily counts of src/ai/limits.ts; the account routes RL_KEY per account or key, the
- * /v1 routes RL_IP as well. Spend: src/ai/budget.ts. Credits: src/ai/service.ts.
+ * /v1 routes RL_IP as well; GET /api/ai/assets RL_AI_LIST per account. Spend: src/ai/budget.ts.
+ * Credits: src/ai/service.ts.
  */
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { requireApiKey, requireSameOrigin, requireSession } from '../auth/middleware';
@@ -252,7 +253,13 @@ function assetJson(c: Context<AppEnv>, row: AiAssetRow): Record<string, unknown>
   };
 }
 
+/**
+ * The account's images, newest first. Signed in only (requireSession), and only the caller's own rows (owner_id in
+ * listAccountAssets). RL_AI_LIST per account: the dashboard's Recent AI images and the tool pages' lookups for the image
+ * of a paid request (findMadeImage, which takes a 429 like any failed look and looks again on its schedule).
+ */
 aiDashboardRouter.get('/assets', requireSession, async (c) => {
+  await enforceRateLimit(c.env, 'RL_AI_LIST', c.var.user.id);
   const limit = Number(c.req.query('limit') ?? '50');
   const rows = await listAccountAssets(c.env.DB, c.var.user.id, Date.now(), Number.isFinite(limit) ? limit : 50);
   return c.json({ assets: rows.map((row) => assetJson(c, row)) });
