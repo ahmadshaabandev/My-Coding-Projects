@@ -1459,18 +1459,25 @@ it if it is wrong.
     again under the next hour's Resend key: two emails an hour apart. A first fix (`dd3428f`) kept the row after such
     a send; two further checkers found that this loses the alert when Resend never took it and the over-budget period
     ends within the 6 hours (serious), and that a sentence on the transition from the old code assumed a deploy that
-    day. Now each claim has its own Resend `Idempotency-Key` (`pdf-budget-<env>-<claim time in ms>`, the claim time
-    kept in the row, negative while the email is not known to have gone out): a try without a clear answer, or a
-    Worker stopped mid-send, is sent again by the next hourly run still over the budget under the same key (Resend
-    keeps a key 24 hours and answers 409 to a repeated key with another payload, so nothing arrives twice; a 409 marks
-    it sent); a clear refusal of a first try (a 4xx other than 409, or no `RESEND_API_KEY`) frees the row; a retry
-    that is refused stays pending. `sendEmail` (`src/lib/email.ts`) returns the HTTP status of a failed answer.
-    `tests/pdf-alarm.test.ts` runs these against a Resend stand-in with its idempotency keys: Resend took it but
-    answered unclearly (retry, 409, one email), it never reached Resend (retry sends, the next waits 6 hours from
-    then), a Worker stopped mid-send, refusals (422, 429, no key), a refused retry. Each of three mutations (a key per
-    run, no retry, every failure freeing the row) fails 5 or 6 of them. GO-LIVE.md section 17 (the rule, per
-    environment, the old code's rows and the 08:17 UTC guard), section 18 step 6 (that guard) and step 8 (the top-up
-    sentence), section 10 (the optional check) and what a rollback brings back are updated.
+    day. A second design (`cd4a8ed`, retry under the claim's key) was checked by two more checkers, who found that a
+    retry that went out without a clear answer did not start the 6 hours, and that a 409
+    `concurrent_idempotent_requests` was taken for "sent" (both serious). Now each claim has its own Resend
+    `Idempotency-Key` (`pdf-budget-<env>-<claim time in ms>`, the claim time kept in the row, negative while the email
+    is not known to have gone out). A try without a clear answer (timeout, network error, 5xx, 409
+    `concurrent_idempotent_requests`), or a Worker stopped mid-send, is retried by each next hourly run still over the
+    budget under the same key, one retry an hour; a retry first moves the row to 6 hours past its own hour, so every
+    attempt that may have gone out starts the 6 hours. Resend keeps a key 24 hours and answers 409
+    `invalid_idempotent_request` to a repeated key with another payload, which marks it sent: nothing arrives twice. A
+    clear refusal of a first try (a 4xx other than 409, or no `RESEND_API_KEY`) frees the row; a refused retry stays
+    pending. `sendEmail` (`src/lib/email.ts`) returns the HTTP status of a failed answer. `tests/pdf-alarm.test.ts`
+    runs these against a Resend stand-in with its idempotency keys and in-flight keys: took but answered unclearly
+    (retry, 409, one email), never reached Resend (the retry sends), a retry that went out unclearly (no fresh email
+    within 6 hours of it), two retriers in one hour, an in-flight 409 (first try and retry), a Worker stopped mid-send,
+    refusals (422, 429, no key), a refused retry. Each of six mutations (a key per run, no retry, every failure
+    freeing the row, no hour taken by a retry, any 409 taken for sent, an in-flight 409 taken for a refusal) fails at
+    least one of them. GO-LIVE.md section 17 (the rule, per environment, the old code's rows, deploy at 08:20 UTC or
+    later, the rollback), section 18 step 6 (that time) and step 8 (the top-up sentence), and section 10 (the
+    optional check) are updated.
   - **Not changed:** the 60-second limit on a PDF's images, and the privacy policy.
 - **2026-12-04: Integration of the four rounds prepared on 2026-12-01, review fixes, rounds 3 and 4; staging.** Round
   3 (`4556fe6`) fixed what round 2's review left open: one serious finding (a gap in the tests) and four nits. Round 4

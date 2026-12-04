@@ -39,7 +39,7 @@ function mockResend(status = 200): Sent[] {
  * What one request to Resend does: 'ok'; 'timeout' or 500 before Resend acted (nothing sent); 'took-then-timeout' or
  * 'took-then-500' (Resend sent it, the Worker saw no clear answer); a 4xx refusal (nothing sent).
  */
-type ResendStep = 'ok' | 'timeout' | 500 | 'took-then-timeout' | 'took-then-500' | 422 | 429;
+type ResendStep = 'ok' | 'timeout' | 500 | 'took-then-timeout' | 'took-then-500' | 'in-flight' | 422 | 429;
 
 /**
  * Resend with its idempotency keys (resend.com/docs/dashboard/emails/idempotency-keys): a key is kept 24 hours; a
@@ -61,6 +61,8 @@ function resendServer(steps: ResendStep[]): { delivered: Sent[]; requests: Sent[
     const step = steps.shift() ?? 'ok';
     if (step === 'timeout') throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
     if (step === 500) return Response.json({ name: 'application_error', message: 'try later' }, { status: 500 });
+    // Another request with this key is still being processed: nothing stored for this one.
+    if (step === 'in-flight') return Response.json({ name: 'concurrent_idempotent_requests', message: 'in progress' }, { status: 409 });
     if (step === 422 || step === 429) return Response.json({ name: step === 429 ? 'rate_limit_exceeded' : 'validation_error', message: 'no' }, { status: step });
     if (key !== null && seen.has(key)) {
       if (seen.get(key) !== raw) return Response.json({ name: 'invalid_idempotent_request', message: 'key used with another payload' }, { status: 409 });
@@ -215,7 +217,7 @@ describe('runPdfBudgetAlarm', () => {
   const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
   it.each(['took-then-timeout', 'took-then-500'] as const)(
-    'a send Resend took but answered unclearly (%s) is sent again the next hour under the same key: Resend answers 409, nothing arrives twice, and the next email waits the 6 hours',
+    'a send Resend took but answered unclearly (%s) is sent again the next hour under the same key: Resend answers 409, nothing arrives twice, and the next email waits 6 hours from the retry',
     async (step) => {
       quiet();
       const { delivered, requests } = resendServer([step]);
@@ -223,12 +225,13 @@ describe('runPdfBudgetAlarm', () => {
       expect(await runPdfBudgetAlarm(env, NOW)).toMatchObject({ over: true, sent: false, alreadySent: false, retried: false });
       expect(await runPdfBudgetAlarm(env, atHour(1))).toMatchObject({ sent: false, alreadySent: true, retried: true });
       expect(requests.map((request) => request.idempotencyKey)).toEqual([`pdf-budget-${env.ENVIRONMENT}-${NOW}`, `pdf-budget-${env.ENVIRONMENT}-${NOW}`]);
-      for (let later = 2; later < PDF.budgetAlarmEveryHours; later++) {
+      // The retry took hour +1, so the row lasts until 6 hours past it (one hour longer than the email needed).
+      for (let later = 2; later <= PDF.budgetAlarmEveryHours; later++) {
         expect(await runPdfBudgetAlarm(env, atHour(later)), `hour +${later}`).toMatchObject({ sent: false, alreadySent: true, retried: false });
       }
       expect(requests).toHaveLength(2);
       expect(delivered).toHaveLength(1);
-      expect(await runPdfBudgetAlarm(env, atHour(PDF.budgetAlarmEveryHours))).toMatchObject({ sent: true, retried: false });
+      expect(await runPdfBudgetAlarm(env, atHour(1 + PDF.budgetAlarmEveryHours))).toMatchObject({ sent: true, retried: false });
       expect(delivered).toHaveLength(2);
     },
   );
@@ -276,6 +279,51 @@ describe('runPdfBudgetAlarm', () => {
     const { delivered } = resendServer([]);
     expect(await runPdfBudgetAlarm(env, atHour(1))).toMatchObject({ sent: true, retried: false });
     expect(delivered.map((message) => message.idempotencyKey)).toEqual([`pdf-budget-${env.ENVIRONMENT}-${atHour(1)}`]);
+  });
+
+  it('a retry that went out without a clear answer starts the 6 hours: a later 409 confirms it, and no fresh claim sends within 6 hours of that retry', async () => {
+    quiet();
+    // Hours 0 to 4: nothing reaches Resend. Hour 5: the retry is sent, the answer is a 500. Hour 6: 409.
+    const { delivered } = resendServer(['timeout', 'timeout', 'timeout', 'timeout', 'timeout', 'took-then-500']);
+    await usage(NOW - 60_000, PDF.dailyBrowserMsBudget * 2);
+    const sentAt: number[] = [];
+    for (let later = 0; later <= 6 + PDF.budgetAlarmEveryHours; later++) {
+      const before = delivered.length;
+      await runPdfBudgetAlarm(env, later === 0 ? NOW : atHour(later));
+      if (delivered.length > before) sentAt.push(later);
+    }
+    // Hour 6's retry (answered 409) took its hour too, so the next email waits 6 hours from it: hour 12, never within
+    // 6 hours of hour 5's email.
+    expect(sentAt).toEqual([5, 6 + PDF.budgetAlarmEveryHours]);
+  });
+
+  it('two runs retrying in the same hour: one retries, the other waits (one retry per hour)', async () => {
+    quiet();
+    const { requests } = resendServer(['timeout']);
+    await usage(NOW - 60_000, PDF.dailyBrowserMsBudget * 2);
+    await runPdfBudgetAlarm(env, NOW);
+    const reports = await Promise.all([runPdfBudgetAlarm(env, atHour(1)), runPdfBudgetAlarm(env, atHour(1))]);
+    expect(reports.filter((report) => report.retried)).toHaveLength(1);
+    expect(reports.filter((report) => report.alreadySent)).toHaveLength(1);
+    expect(requests).toHaveLength(2);
+  });
+
+  it('409 concurrent_idempotent_requests (the key still in flight) is no clear answer: the row stays pending and the next hour retries', async () => {
+    quiet();
+    const { delivered } = resendServer(['timeout', 'in-flight']);
+    await usage(NOW - 60_000, PDF.dailyBrowserMsBudget * 2);
+    await runPdfBudgetAlarm(env, NOW);
+    expect(await runPdfBudgetAlarm(env, atHour(1))).toMatchObject({ sent: false, alreadySent: false, retried: true });
+    expect(await runPdfBudgetAlarm(env, atHour(2))).toMatchObject({ sent: true, retried: true });
+    expect(delivered).toHaveLength(1);
+    // The same answer to a first try is no refusal either: the row is not freed for a new key.
+    await run(env.DB, "DELETE FROM tool_usage WHERE bucket = 'pdf-budget-alarm'");
+    vi.restoreAllMocks();
+    quiet();
+    const second = resendServer(['in-flight']);
+    expect(await runPdfBudgetAlarm(env, atHour(20))).toMatchObject({ sent: false, alreadySent: false, retried: false });
+    expect(await runPdfBudgetAlarm(env, atHour(21))).toMatchObject({ sent: true, retried: true });
+    expect(second.delivered.map((message) => message.idempotencyKey)).toEqual([`pdf-budget-${env.ENVIRONMENT}-${atHour(20)}`]);
   });
 
   it('a retry that is refused stays pending and is tried again the next hour, under the same key', async () => {
