@@ -21,11 +21,20 @@ on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
-- **Prepared on 2026-12-01, not deployed: unpaid AI images are deleted after 7 days** (Ahmad's words of 2026-12-01: "5.
-  Unpaid AI images: approved. Delete them after 7 days, with the charge-code guard so a deleted image can never be
-  charged, plus drafts 20 and 21 as written."). On branch `ai-unpaid`, on top of production's code (`1d56d0b`); no
-  migration. Staging, then production with Ahmad's OK: GO-LIVE.md section 15. Until it goes out, production keeps an
-  unpaid image until the account is deleted, as its privacy policy says (changelog, 2026-12-01 "Unpaid AI images").
+- **Prepared, not deployed: one release of four changes, integrated on 2026-12-04 on branch `integrate-dec4`** (from
+  production's code, `1d56d0b`; no migration). It holds: PDF renders at once, at most 3 per Free account (top-up holders
+  included) and 10 on Starter and Pro (GO-LIVE.md section 14); unpaid AI images deleted after 7 days, with the charge
+  guard and drafts 20 and 21 (section 15); the approved wording of 2026-12-01 (evening): the Bulk preview clause in the
+  Terms Top-up line, the privacy "Records of PDF renders" row and the print-size wording (section 16); and the PDF
+  browser time per account and UTC day, the hourly PDF cost alarm with the top accounts and the approved Terms sentence
+  (section 17). Ahmad's words of 2026-12-01: "5. Unpaid AI images: approved. Delete them after 7 days, with the
+  charge-code guard so a deleted image can never be charged, plus drafts 20 and 21 as written." and "Run the full suite
+  and review as usual, deploy to staging, then send me the results before production." The four ship in ONE staging
+  deploy and ONE production deploy, both from the same commit, in the order of GO-LIVE.md section 18; none of them
+  goes out alone. Production only with Ahmad's OK, after they have seen the staging results. The new legal text is
+  dated the provisional ship day, 2026-12-04 (section 18, "The legal dates"). Until it goes out, production keeps an
+  unpaid image until the account is deleted, as its privacy policy says (changelog, 2026-12-01 "Unpaid AI images"),
+  and has no limit on PDF renders at once and no browser time per day.
 - **Deploy 3 of the tool rollout is live in production since 2026-12-01** (Ahmad's words of 2026-11-30: "Deploy 3:
   numbers approved (Workers AI, 1 credit per image, Free plan images don't pay, 3 previews per IP per day, $2.20 daily
   global cap, 100 per account per day). Lower the staging AI cap. Drafts 8 and 9 approved. AI pages may be indexed. I
@@ -1077,14 +1086,24 @@ rollout and turning them on in production are GO-LIVE.md section 10.
     either, so the caps' bound of about $0.09 a day per account (60 failed renders of about 61 s)
     does not cover them. What does bound them: the browser time per day above (about 30 minutes on Free
     and 4 hours on Pro per account and UTC day, up to about twice that in a 24-hour window across 00:00 UTC, once
-    deployed), and a render
-    holds its place under the caps until its browser call ends, so one account has at most 20 + 40
-    browser calls in flight at once (`POST /v1/pdf` and bulk rows; signed links; the places are counted
+    deployed); renders at once below (at most 3 browser calls in flight per account on Free, top-up holders
+    included, and 10 on Starter and Pro, once deployed); and, under that limit, a render
+    holds its place under the caps until its browser call ends, so the failed-render places alone allow one
+    account at most 20 + 40 browser calls in flight at once (`POST /v1/pdf` and bulk rows; signed links; the places are counted
     per UTC day, so for at most a few minutes after 00:00 UTC, while calls that took their place the day
     before are still running, up to twice that), and Free API and
     signed renders have the Free render rate limit (10 a minute). Whether a customer can make
     Browser Run fail like that on purpose is not verified; the report made after deploy 3 on these
     failures is answered by the browser time per day (its option B), once that is deployed.
+  - renders at once (the owner's decision of 2026-12-01, GO-LIVE.md section 14): `PDF.maxRendersInFlight` (3 on Free,
+    top-up holders included, and 10 on Starter and Pro) per account, for `POST /v1/pdf`, bulk rows and the signed links
+    of all of the account's sites together (`tool_usage` `pdfc:<user>:r:<id>`, one row per render, not per day). A
+    render takes its place in the batch of its failed-render places, before its browser-time hold, so before
+    `RL_PDF_FREE`, the template and the image downloads; it frees it on every way out (a template or an image that
+    fails included), and a place whose render was cut off stops counting `PDF_PENDING_STALE_MS` after its reservation.
+    Over the limit: 429 with `Retry-After: 5`, no `RL_PDF_FREE` request used and nothing downloaded; a bulk row over it
+    goes back to the queue without using a try. Identical requests that wait for one render, `HEAD` of a signed link,
+    the free tools and the dashboard's Bulk preview take no place.
 
   `HEAD` of a signed link runs the same checks a render runs first (402, the site's caps, the
   brake, a remembered failure) and never renders or counts. Identical requests that wait for
@@ -1420,6 +1439,49 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-04: Integration of the four rounds prepared on 2026-12-01, review fixes, round 1 (branch `integrate-dec4`,
+  prepared, not deployed).** The review of stage 2 found one serious finding and seven nits; each nit was reproduced
+  before it was fixed. Nothing was pushed, deployed or run against a remote database or bucket; no legal text changed.
+  - **TEXT-0-1 (serious).** "Status, stated plainly" still named only the unpaid-image change, on branch `ai-unpaid`,
+    with section 15 as its procedure, and the State lines of GO-LIVE.md sections 15 and 16 named only their own
+    branches. The status now has one bullet for the release (`integrate-dec4`, sections 14 to 17, one staging and one
+    production deploy in the order of section 18, none alone), and the State lines of sections 15, 16 and 17 say they
+    are merged on `integrate-dec4` and go out in the order of section 18, as section 14's did. Test:
+    `tests/node/deploy3-golive.test.ts` (the status bullet and the four State lines; both tests fail on the README and
+    GO-LIVE.md of `0e9e21e`).
+  - **MONEY-PDF-0-1.** The test of the in-flight place's alive time also passed with the place counted from the claim
+    time. It now calls `getPdf` with a claim a minute older than the reservation and fails with `now` passed as the
+    reservation time (`tests/pdf-inflight.test.ts`).
+  - **MONEY-PDF-0-2 and SCOPE-0-2.** A browser call whose answer this code cannot read (one that is not a `Response`)
+    threw after the call, so the browser-time hold was given back whole and no `browser_usage` row was written.
+    `src/pdf/render.ts` now reads the answer inside `printOnce`'s own handling: such an answer is a renderer failure
+    (`render_failed`, HTTP 500, as before; new message "The PDF renderer returned an answer that could not be read. Try
+    again; if it keeps happening, contact support."), recorded with the call's measured time, which is kept under the
+    account's browser time like any other call; the failed-render places are given back and the in-flight place freed.
+    So every call that reaches the browser now uses browser time, as `/docs/pdf` and `openapi.yaml` already said. Test:
+    `tests/pdf-inflight.test.ts` (fails when the old throw is put back).
+  - **MONEY-AI-0-1.** New in `tests/ai-unpaid-cleanup.test.ts`: the clean-up deletes a bulk item's cover between its
+    next try's read and its take (the item ends done, 1 credit, one model call, one new cover, one `plan` ledger row),
+    and a Free account with top-up images has its signed cover deleted between the view's read and its top-up take (one
+    top-up image used, for a new cover). With the guard removed (`AI_ASSET_STORED` always true) both fail.
+  - **TEXT-0-2.** GO-LIVE.md section 10 and the README's "what does bound them" now name the limit on renders at once
+    (3 on Free, top-up holders included, 10 on Starter and Pro) before the 20 + 40 failed-render places, and the
+    README's list of automatic limits has a "renders at once" entry.
+  - **TEXT-0-3.** `openapi.yaml` named bulk documents in two browser-time sentences outside any `feature:batch` block.
+    Each sentence now names `POST /v1/pdf` (and the signed links) only, and a separate sentence inside a
+    `feature:batch` block adds "Bulk documents (POST /v1/batches) share this endpoint's browser time." (`POST /v1/pdf`)
+    and "Bulk documents (POST /v1/batches) share the browser time of POST /v1/pdf." (`PdfRateLimited`). Test:
+    `tests/node/pdf-site.test.ts` (both sentences in a build with bulk documents, no "bulk documents" in one without).
+  - **TEXT-0-4.** The legal-wording, pdf-timecap and ai-unpaid entries below now say in the past tense that their keys
+    were 2026-12-01 in that round and are 2026-12-04 since the integration.
+  - **SCOPE-0-1.** The comment on `PDF.dailyBrowserMsBudget` (`src/config.ts`) says the email is sent at most once per
+    UTC hour, checked hourly, not once a day.
+  - **Checked locally:** `npm run typecheck`; `npm test` (the site build, then Workers 113 files, 3164
+    passed, 1 skipped, and Node 47 files, 1050 passed; 7 min 58 s, no timing test failed); `npm run smoke` (115 checks, port
+    8799); `npm run check:golive` (exit 0, no `FAILED` line); `git diff 1d56d0b -- package.json package-lock.json
+    site/public/assets/css` is empty. Not done: staging and production (GO-LIVE.md section 18, with Ahmad's OK for
+    production).
+
 - **2026-12-04: Integration of the four rounds prepared on 2026-12-01, stage 2: one release of GO-LIVE.md sections 14
   to 17, its legal dates on the provisional ship day, the open review findings, and the full checks (branch
   `integrate-dec4`, prepared, not deployed).** The four rounds (`legal-wording` `c333ca4`, `ai-unpaid` `42bd8e8`,
@@ -1563,8 +1625,8 @@ it if it is wrong.
     browser time in the 24 hours, from `browser_usage` grouped by `user_id`: account id, the plans recorded with the
     renders (`free_topup` printed as "free with top-up images"), minutes and attempts, no email address.
   - **Wording.** The Terms sentence the owner approved, character for character, after "a failed render is not
-    counted." in the `feature:pdf` paragraph "What a PDF counts as" (`updated.pdf` stays 2026-12-01, the provisional
-    day it ships). Made true to match, with every number from `src/config.ts` through tokens (`[[pdf.browserMinutesPerDay]]`,
+    counted." in the `feature:pdf` paragraph "What a PDF counts as" (`updated.pdf` was left at 2026-12-01 in this
+    round, the provisional day it ships; 2026-12-04 since the integration, GO-LIVE.md section 18). Made true to match, with every number from `src/config.ts` through tokens (`[[pdf.browserMinutesPerDay]]`,
     `[[pdf.signedBrowserMinutesPerDay]]`, `[[pdf.callTimeoutSeconds]]`): `/docs/pdf` (a "Browser time per day" bullet, its
     429 row, `HEAD`, a limits-table row), `/docs/bulk`, a "PDF browser time per day" row of the per-plan table of
     `/pricing` and `/docs/limits` (with PDFs on), `openapi.yaml` (`POST /v1/pdf`, the signed link's `HEAD`,
@@ -1621,7 +1683,7 @@ it if it is wrong.
   `tests/node/legal-pages.test.ts` and the dates paragraph above ("Today `terms.md` has ..."); if that day is later, the
   "Last updated" pins of the two pages in `tests/node/legal-pages.test.ts`, `tests/node/whop-site.test.ts` (staging,
   production, production's Paddle build) and `tests/node/charts-site.test.ts` (the privacy policy on staging and in
-  production) move too (GO-LIVE.md section 16). Every build still prints "Last updated: 1 December 2026" on both pages. Tests: `legal-pages.test.ts` pins the clause in the `deploy:production` and `deploy:staging` builds and
+  production) move too (GO-LIVE.md section 16). In this round every build still printed "Last updated: 1 December 2026" on both pages; since the integration the deployed builds print 4 December 2026 (GO-LIVE.md section 18). Tests: `legal-pages.test.ts` pins the clause in the `deploy:production` and `deploy:staging` builds and
   its absence from a PDF build without bulk documents, the privacy row in both deployed builds, and keeps deploy 2's
   history checks by undoing both changes first; `topup-site.test.ts` pins the Top-up line per build; `ai-site.test.ts`
   pins the print bullet and the docs sentence with today's token values and that the bands' link is the one the code
@@ -1681,8 +1743,9 @@ it if it is wrong.
     or shown.": "An image still not counted is deleted by our daily clean-up after it is 7 days old. A later view of
     that signed cover URL, or a later try of that batch item, then makes a new cover, when one can be made at that
     time, and it is counted once, like a first view." The 7 is the new token `[[ai.unpaidKeepDays]]`
-    (`scripts/ai-site-tokens.ts`, from `AI.unpaidImageKeepDays`). Both are AI text, dated `updated.ai`, which stays
-    2026-12-01 and is provisional: it must be the production deploy day (GO-LIVE.md section 15, "The legal date").
+    (`scripts/ai-site-tokens.ts`, from `AI.unpaidImageKeepDays`). Both are AI text, dated `updated.ai`, which this round
+    left at 2026-12-01 as provisional (it must be the production deploy day, GO-LIVE.md section 15, "The legal date");
+    2026-12-04 since the integration (entry "Integration of the four prepared rounds" above, GO-LIVE.md section 18).
     `/docs/ai-images` made true in three places: "Signed cover URLs" ("A cover that is still not paid for is deleted by
     our daily clean-up after it is 7 days old, and is never charged; the next view then makes a new cover, as for a
     first view, and it is charged once."), "What counts" ("One that is still not paid for is deleted by our daily
@@ -1705,7 +1768,7 @@ it if it is wrong.
     a row with another R2 key, from the allowance or a top-up, and a 402 stays a 402; a charge without `markAsset`
     prepares no statement that reads `ai_assets`; GO-LIVE.md section 15's read-only count is the cleanup's own rule
     (`unpaidImagesCountSql`, the same `unpaidImageSql` with D1's clock). `tests/node/legal-pages.test.ts`: drafts 20 and 21 once each, in
-    place, with the token, and `updated.ai` 2026-12-01 (the pins of drafts 18 and 19 and the source lines of
+    place, with the token, and `updated.ai` 2026-12-01 in this round, 2026-12-04 since the integration (the pins of drafts 18 and 19 and the source lines of
     `AI_TERMS`/`AI_PRIVACY` moved on purpose); `tests/node/ai-site.test.ts`: the token and the three docs sentences
     (the "What is kept" pin moved on purpose), and section 15's owner words and way back. Mutations, each restored byte for byte (sha256), run against the file's first 14 tests: `NOT paidSql` for the
     COALESCE (7 tests fail), the guard removed (2), objects before rows (1), no pending-row delete (3), the `DELETE`

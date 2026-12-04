@@ -213,7 +213,7 @@ export const PDF = {
    * top of the hourly limit (the owner's hard daily cap of 2026-11-30, src/pdf/limits.ts).
    */
   toolPdfsPerDay: 10,
-  /** Daily alarm: browser time over the last 24 h above this sends one email per day (PDF_DAILY_BROWSER_MS_BUDGET overrides). */
+  /** Alarm threshold: browser time over the last 24 h above this sends an email at most once per UTC hour (checked hourly, src/pdf/alarm.ts; PDF_DAILY_BROWSER_MS_BUDGET overrides). */
   dailyBrowserMsBudget: 20 * 60 * 1000,
   /** browser_usage rows are kept this long. */
   browserUsageRetentionDays: 90,

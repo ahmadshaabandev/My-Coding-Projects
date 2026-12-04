@@ -169,6 +169,11 @@ function tooLarge(): ApiError {
   );
 }
 
+/** The browser call returned something this code cannot read as an answer. */
+function unreadableAnswer(): ApiError {
+  return new ApiError('render_failed', 'The PDF renderer returned an answer that could not be read. Try again; if it keeps happening, contact support.');
+}
+
 /** The browser answered 200 but its body stopped, or did not finish before the deadline. */
 function bodyFailed(): ApiError {
   return new ApiError('render_failed', 'The PDF renderer did not finish sending the PDF. Try again in a moment.');
@@ -279,44 +284,56 @@ async function printOnce(browser: BrowserRun, request: PrintRequest): Promise<Om
       if (!(error instanceof ApiError)) console.error('Browser Run call failed:', error);
       return { status: 0, browserMs: null, wallMs: elapsed(), bytes: null, pages: null, error: apiError };
     }
-    const browserMs = browserMsOf(response);
-    const { status } = response;
-    const contentType = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
-
-    if (status !== 200 || contentType !== 'application/pdf') {
-      const message = await errorMessage(response, deadline);
-      if (status === 200) console.error(`Browser Run answered 200 with content-type "${contentType}"`);
-      return { status, browserMs, wallMs: elapsed(), bytes: null, pages: null, error: browserError(status === 200 ? 500 : status, message) };
-    }
-
-    let bytes: Uint8Array | null;
     try {
-      bytes = await readBody(response, PDF.maxPdfBytes, deadline);
+      return await readAnswer(response, deadline, elapsed);
     } catch (error) {
-      if (!(error instanceof ApiError)) console.error('Reading the PDF from Browser Run failed:', error);
-      else console.error(`Browser Run did not finish sending the PDF within ${CALL_TIMEOUT_MS} ms`);
-      return { status, browserMs, wallMs: elapsed(), bytes: null, pages: null, error: bodyFailed() };
+      // The call was made, so its time counts: an answer this code cannot read (one that is not a Response, say) is
+      // the renderer's failure, with the measured length of the call (MONEY-PDF-0-2).
+      console.error('Reading the answer of Browser Run failed:', error);
+      return { status: 0, browserMs: null, wallMs: elapsed(), bytes: null, pages: null, error: unreadableAnswer() };
     }
-    const wallMs = elapsed();
-    if (bytes === null) {
-      console.error(`Browser Run returned a PDF larger than ${PDF.maxPdfBytes} bytes; refused`);
-      return { status, browserMs, wallMs, bytes: null, pages: null, error: tooLarge() };
-    }
-    const pages = countPdfPages(bytes);
-    if (pages === null) {
-      console.error(`Browser Run returned a PDF whose page count cannot be read (${bytes.byteLength} bytes)`);
-      return {
-        status,
-        browserMs,
-        wallMs,
-        bytes,
-        pages: null,
-        error: new ApiError('render_failed', 'The PDF renderer returned a file that could not be read. Try again; if it keeps happening, contact support.'),
-      };
-    }
-    if (pages > PDF.maxPages) return { status, browserMs, wallMs, bytes, pages, error: tooManyPages(pages) };
-    return { status, browserMs, wallMs, bytes, pages, error: null };
   } finally {
     deadline.clear();
   }
+}
+
+/** The browser's answer to one print call, read within the call's deadline. Throws only on an answer it cannot read (one that is not a Response, say). */
+async function readAnswer(response: Response, deadline: Deadline, elapsed: () => number): Promise<Omit<PrintOutcome, 'cause'>> {
+  const browserMs = browserMsOf(response);
+  const { status } = response;
+  const contentType = (response.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+
+  if (status !== 200 || contentType !== 'application/pdf') {
+    const message = await errorMessage(response, deadline);
+    if (status === 200) console.error(`Browser Run answered 200 with content-type "${contentType}"`);
+    return { status, browserMs, wallMs: elapsed(), bytes: null, pages: null, error: browserError(status === 200 ? 500 : status, message) };
+  }
+
+  let bytes: Uint8Array | null;
+  try {
+    bytes = await readBody(response, PDF.maxPdfBytes, deadline);
+  } catch (error) {
+    if (!(error instanceof ApiError)) console.error('Reading the PDF from Browser Run failed:', error);
+    else console.error(`Browser Run did not finish sending the PDF within ${CALL_TIMEOUT_MS} ms`);
+    return { status, browserMs, wallMs: elapsed(), bytes: null, pages: null, error: bodyFailed() };
+  }
+  const wallMs = elapsed();
+  if (bytes === null) {
+    console.error(`Browser Run returned a PDF larger than ${PDF.maxPdfBytes} bytes; refused`);
+    return { status, browserMs, wallMs, bytes: null, pages: null, error: tooLarge() };
+  }
+  const pages = countPdfPages(bytes);
+  if (pages === null) {
+    console.error(`Browser Run returned a PDF whose page count cannot be read (${bytes.byteLength} bytes)`);
+    return {
+      status,
+      browserMs,
+      wallMs,
+      bytes,
+      pages: null,
+      error: new ApiError('render_failed', 'The PDF renderer returned a file that could not be read. Try again; if it keeps happening, contact support.'),
+    };
+  }
+  if (pages > PDF.maxPages) return { status, browserMs, wallMs, bytes, pages, error: tooManyPages(pages) };
+  return { status, browserMs, wallMs, bytes, pages, error: null };
 }

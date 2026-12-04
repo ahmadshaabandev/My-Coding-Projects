@@ -664,11 +664,23 @@ describe('openapi.yaml (PDF paths)', () => {
     const { free: sbFree, paid: sbPaid } = PDF.maxSignedBrowserMsPerDay;
     const holdSeconds = (2 * PDF.renderTimeoutMs + 15_000) / 1000;
     expect(text).toContain(
-      `Each account has ${min(btFree)} minutes a day on Free (also with top-up images), ${min(btStarter)} on Starter and ${min(btPro)} on Pro for this endpoint and any bulk documents it makes together; the signed links of all of an account's sites together have ${min(sbFree)} minutes on Free, ${min(sbPaid)} on Starter and ${min(sbPaid)} on Pro. A render that is still running holds ${holdSeconds} seconds of it until it ends`,
+      `Each account has ${min(btFree)} minutes a day on Free (also with top-up images), ${min(btStarter)} on Starter and ${min(btPro)} on Pro for this endpoint; the signed links of all of an account's sites together have ${min(sbFree)} minutes on Free, ${min(sbPaid)} on Starter and ${min(sbPaid)} on Pro.`,
     );
+    expect(text).toContain(`A render that is still running holds ${holdSeconds} seconds of it until it ends`);
     expect(text).toContain(
-      `the day's browser time used up (less than ${holdSeconds} seconds of it left; ${min(btFree)} minutes on Free, ${min(btStarter)} on Starter and ${min(btPro)} on Pro per account for POST /v1/pdf and any bulk documents of the account together; ${min(sbFree)} on Free, ${min(sbPaid)} on Starter and ${min(sbPaid)} on Pro for the signed links of all of an account's sites together; Retry-After is the time until 00:00 UTC, details { limit_ms, scope: account or sites, period_seconds, retry_after_seconds })`,
+      `the day's browser time used up (less than ${holdSeconds} seconds of it left; ${min(btFree)} minutes on Free, ${min(btStarter)} on Starter and ${min(btPro)} on Pro per account for POST /v1/pdf; ${min(sbFree)} on Free, ${min(sbPaid)} on Starter and ${min(sbPaid)} on Pro for the signed links of all of an account's sites together; Retry-After is the time until 00:00 UTC, details { limit_ms, scope: account or sites, period_seconds, retry_after_seconds })`,
     );
+    // Bulk documents share that time only in a build that offers them (feature:batch blocks; TEXT-0-3).
+    const BULK_SHARES = ["Bulk documents (POST /v1/batches) share this endpoint's browser time.", 'Bulk documents (POST /v1/batches) share the browser time of POST /v1/pdf.'];
+    const flatOpenapi = (features: string): string => renderSite({ env: { SITE_FEATURES: features }, now: NOW }).openapi.replace(/\s+/g, ' ');
+    const withBatch = flatOpenapi('pdf,batch,toolkit,ai');
+    const withoutBatch = flatOpenapi('pdf,toolkit,ai');
+    for (const sentence of BULK_SHARES) {
+      expect(text).not.toContain(sentence);
+      expect(withBatch).toContain(sentence);
+      expect(withoutBatch).not.toContain(sentence);
+    }
+    expect(withoutBatch).not.toMatch(/bulk documents/i);
     expect(text).toContain('or renders still running that hold the rest of it (Retry-After of a few seconds, details { limit_ms, scope, running, retry_after_seconds })');
     expect(text).not.toMatch(/far more browser time|on Free and \d+ on Starter and Pro/);
     expect(text).toContain('details { limit, scope: account, site or sites, period_seconds, retry_after_seconds }');

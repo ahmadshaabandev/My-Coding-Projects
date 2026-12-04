@@ -622,8 +622,12 @@ Production, only when you approve PDFs:
         stopped) do not count, so an outage on Cloudflare's side locks nobody out. They are not in
         that $0.09 bound either, and the brake bounds them only for the free tools and the Free
         accounts without top-up images. What bounds them: the browser time per day above (section 17,
-        once deployed), and each render holds its place under the caps until
-        its browser call ends, so one account has at most 20 + 40 browser calls in flight at once
+        once deployed); the limit on renders at once (section 14, once deployed): at most 3 browser
+        calls in flight per account on Free, top-up holders included, and 10 on Starter and Pro
+        (`PDF.maxRendersInFlight`; `POST /v1/pdf`, bulk rows and signed links together), each place
+        taken in the reservation batch before `RL_PDF_FREE` and the image downloads; and, under that
+        limit, each render holds its place under the caps until its browser call ends, so the
+        failed-render places alone allow one account at most 20 + 40 browser calls in flight at once
         (`POST /v1/pdf` and bulk rows; signed links; the places are counted per UTC day, so for at
         most a few minutes after 00:00 UTC, while calls that took their place the day before are
         still running, up to twice that), and Free API and signed renders, top-up holders'
@@ -1476,7 +1480,8 @@ Steps (engineer, with your OK for step 3):
 ## 15. Unpaid AI images: 7-day clean-up
 
 **State: prepared on 2026-12-01 on branch `ai-unpaid` (on top of `1d56d0b`, production's code since option B), not
-deployed. No migration.** Your words of 2026-12-01: "5. Unpaid AI images: approved. Delete them after 7 days, with the
+deployed; merged with sections 14, 16 and 17 on branch `integrate-dec4`, to go out in one staging round and one
+production deploy, in the order of section 18 (do not deploy it alone). No migration.** Your words of 2026-12-01: "5. Unpaid AI images: approved. Delete them after 7 days, with the
 charge-code guard so a deleted image can never be charged, plus drafts 20 and 21 as written." and "Run the full suite
 and review as usual, deploy to staging, then send me the results before production."
 
@@ -1603,7 +1608,9 @@ Steps (engineer, with your OK for step 4):
 
 ## 16. Approved wording of 2026-12-01 (evening)
 
-**State: prepared, not deployed (branch `legal-wording`).** It goes out in the same staging round as the other changes
+**State: prepared, not deployed (branch `legal-wording`); merged with sections 14, 15 and 17 on branch
+`integrate-dec4`, to go out in one staging round and one production deploy, in the order of section 18 (do not deploy
+it alone).** It goes out in the same staging round as the other changes
 prepared that day, and to production only after Ahmad has seen the staging results. Ahmad's words of 2026-12-01:
 "Approved 1–3 exactly as written: the Bulk preview clause in the Terms Top-up line, the privacy "Records of PDF
 renders" row, and the print-size wording on the tool page and /docs/ai-images (wording fix, no per-code size display
@@ -1655,7 +1662,7 @@ privacy policy's "Last updated" on staging and in production; the build with the
 
 **State: prepared on branch `pdf-timecap` (on top of `1d56d0b`, what production runs since option B), not deployed;
 merged with sections 14, 15 and 16 on branch `integrate-dec4`, to go out in one staging round and one production
-deploy. No migration.** Your words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3
+deploy, in the order of section 18. No migration.** Your words of 2026-12-01: "4. Browser time: approved. Ship the interim concurrency limit now (3
 renders at once on Free incl. top-up holders, 10 on paid). Then build the per-account daily browser-time cap with your
 draft limits (API/Bulk: Free 15, Starter 60, Pro 180 min; signed links: Free 15, paid 60) plus the hourly per-account
 cost alert, along with your Terms sentence. No staging crash test needed for now; the cap covers it either way." and

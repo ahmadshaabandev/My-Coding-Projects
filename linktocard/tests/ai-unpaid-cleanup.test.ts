@@ -43,6 +43,8 @@ afterEach(() => vi.restoreAllMocks());
 
 /** The take batch of an allowance charge (src/lib/quota.ts TAKE_FROM_ALLOWANCE_SQL). */
 const isAllowanceTake = (sql: string): boolean => sql.includes('SET used = used + 1');
+/** The take batch of a top-up charge (src/lib/quota.ts): one top-up image used. */
+const isTopupTake = (sql: string): boolean => sql.includes('SET remaining = remaining - 1');
 
 type AssetRow = { id: string; kind: string; charged_to: string | null; meta: string; r2_key: string; parent_id: string | null; created_at: number };
 /** The account's full-size images (covers, QR codes and their SVGs), not its backgrounds (which expire). */
@@ -355,6 +357,71 @@ describe('a deleted unpaid cover is never charged; a later view or try makes a n
     expect(await stored(remade.r2_key)).toBe(true);
     // One charge, for the new cover: one paid ledger row.
     expect(await all(env.DB, 'SELECT charged_to FROM renders WHERE user_id = ?1', account.user.id)).toEqual([{ charged_to: 'plan' }]);
+  }, 60_000);
+
+  it('the race on a top-up: a Free account with top-up images, the cleanup deletes the cover between a signed view\'s read and its top-up take; one top-up image is used, for a new cover (MONEY-AI-0-1)', async () => {
+    const account = await tool2Account('free');
+    await addTopup(account.user.id, 5);
+    const path = await signedCoverPath(account);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect((await call(path, {}, { ...account.bindings, DB: failingDb(env.DB, isTopupTake) })).status).toBe(500);
+    const cover = (await coverOf(account.user.id))!;
+    expect(cover.charged_to).toBeNull();
+    expect((await usageOf(account.user.id)).topup_remaining).toBe(5);
+    await age(account.user.id, 8);
+    const gate = gatedDb(env.DB, isTopupTake);
+    const before = mockAi.generateCalls;
+    const view = call(path, {}, { ...account.bindings, DB: gate.db });
+    // The view read the stored, unpaid cover and is about to take a top-up image for it.
+    await gate.reached;
+    expect(await deleteUnpaidAiImages(env, Date.now(), 500)).toBe(1);
+    expect(await stored(cover.r2_key)).toBe(false);
+    gate.release();
+    const response = await view;
+    expect(response.status).toBe(200);
+    expect(response.headers.get('x-ltc-credits-used')).toBe('1');
+    expect(mockAi.generateCalls - before).toBe(1);
+    expect((await usageOf(account.user.id)).topup_remaining).toBe(4);
+    const remade = (await rowOf(cover.id))!;
+    expect(remade.charged_to).toBe('topup');
+    expect(remade.r2_key).not.toBe(cover.r2_key);
+    expect(await stored(remade.r2_key)).toBe(true);
+    expect(await all(env.DB, 'SELECT charged_to FROM renders WHERE user_id = ?1', account.user.id)).toEqual([{ charged_to: 'topup' }]);
+  }, 60_000);
+
+  it('the race on a bulk item: its next try reads the old unpaid cover, the cleanup deletes it before the take; the item is done with one new cover, charged once (MONEY-AI-0-1)', async () => {
+    const account = await tool2Account('starter');
+    const preset = await makePreset(account);
+    const created = await dash(account, 'POST', '/api/ai/batches', { preset_id: preset.id, source: { items: items(1) } });
+    expect(created.status).toBe(202);
+    const jobId = ((await created.json()) as Json).id as string;
+    const body: AiBatchQueueMessage = account.queue.sent.splice(0)[0]!.body;
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    // The first try stores the cover, then its take fails: the item goes back to the queue, its cover unpaid.
+    expect((await consume(account, [{ body }], { ...account.bindings, DB: failingDb(env.DB, isAllowanceTake) })).retried).toHaveLength(1);
+    const cover = (await coverOf(account.user.id))!;
+    expect(cover.charged_to).toBeNull();
+    await age(account.user.id, 8);
+    // The first try's claim on the item has long timed out, so the next delivery takes the item.
+    await run(env.DB, 'UPDATE ai_batch_items SET claimed_at = claimed_at - ?2 WHERE batch_id = ?1', jobId, 8 * DAY_MS);
+    const gate = gatedDb(env.DB, isAllowanceTake);
+    const before = mockAi.generateCalls;
+    const delivery = consume(account, [{ body, attempts: 2 }], { ...account.bindings, DB: gate.db });
+    await gate.reached;
+    expect(await deleteUnpaidAiImages(env, Date.now(), 500)).toBe(1);
+    expect(await stored(cover.r2_key)).toBe(false);
+    gate.release();
+    expect((await delivery).retried).toEqual([]);
+    expect(await first(env.DB, 'SELECT status, attempts, credits_used FROM ai_batch_items WHERE batch_id = ?1', jobId)).toEqual({ status: 'done', attempts: 2, credits_used: 1 });
+    expect((await usageOf(account.user.id)).used).toBe(1);
+    expect(mockAi.generateCalls - before).toBe(1);
+    const covers = await all<AssetRow>(env.DB, "SELECT * FROM ai_assets WHERE owner_id = ?1 AND kind = 'cover'", account.user.id);
+    expect(covers).toHaveLength(1);
+    expect(covers[0]!.charged_to).toBe('plan');
+    expect(covers[0]!.r2_key).not.toBe(cover.r2_key);
+    expect(await stored(covers[0]!.r2_key)).toBe(true);
+    expect(await all(env.DB, 'SELECT charged_to FROM renders WHERE user_id = ?1', account.user.id)).toEqual([{ charged_to: 'plan' }]);
+    expect((await (await dash(account, 'GET', `/api/ai/batches/${jobId}`)).json()) as Json).toMatchObject({ status: 'done', credits_used: 1, counts: { done: 1 } });
   }, 60_000);
 
   it('a bulk cover of a finished job (its last try failed, uncharged) is deleted after 7 days with its pending ledger row; the job stays as it was', async () => {

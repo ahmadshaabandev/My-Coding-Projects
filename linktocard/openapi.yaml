@@ -432,9 +432,14 @@ paths:
         Browser time per UTC day: every render that reaches the browser uses it, whatever its
         result (a PDF, a failure caused by the document, or a failure of the renderer itself).
         Each account has 15 minutes a day on Free (also with top-up images), 60 on Starter and
-        180 on Pro for this endpoint and any bulk documents it makes together; the signed links
-        of all of an account's sites together have 15 minutes on Free, 60 on Starter and 60 on
-        Pro. A render that is still running holds 75 seconds of it until it ends and then keeps
+        180 on Pro for this endpoint; the signed links of all of an account's sites together have
+        15 minutes on Free, 60 on Starter and 60 on Pro.
+        # /feature:pdf
+        # feature:batch
+        Bulk documents (POST /v1/batches) share this endpoint's browser time.
+        # /feature:batch
+        # feature:pdf
+        A render that is still running holds 75 seconds of it until it ends and then keeps
         only the time it took; one cut off before it ends keeps the 75 seconds. Once less than 75
         seconds of it are left, new PDFs in that scope answer 429 until 00:00 UTC; stored PDFs
         keep working.
@@ -4391,9 +4396,8 @@ components:
         account's sites together); renders still running that hold the last places
         under such a cap (Retry-After of a few seconds, details { limit, scope, running,
         retry_after_seconds }); the day's browser time used up (less than 75 seconds of it left;
-        15 minutes on Free, 60 on Starter and 180 on Pro per account for POST /v1/pdf and any bulk
-        documents of the account together; 15 on Free, 60 on Starter and 60 on Pro for
-        the signed links of all of an account's sites together; Retry-After is the time
+        15 minutes on Free, 60 on Starter and 180 on Pro per account for POST /v1/pdf; 15 on Free,
+        60 on Starter and 60 on Pro for the signed links of all of an account's sites together; Retry-After is the time
         until 00:00 UTC, details { limit_ms, scope: account or sites, period_seconds,
         retry_after_seconds }), or renders still running that hold the rest of it (Retry-After of
         a few seconds, details { limit_ms, scope, running, retry_after_seconds }); the brake on the
@@ -4405,6 +4409,11 @@ components:
         taken over); the account's PDF renders at once, when as many are running as its plan
         allows (3 on Free, also with top-up images, and 10 on Starter and Pro; Retry-After of a
         few seconds, details { limit, retry_after_seconds }); or the renderer busy for a moment.
+        # /feature:pdf
+        # feature:batch
+        Bulk documents (POST /v1/batches) share the browser time of POST /v1/pdf.
+        # /feature:batch
+        # feature:pdf
       headers:
         Retry-After:
           $ref: "#/components/headers/Retry-After"

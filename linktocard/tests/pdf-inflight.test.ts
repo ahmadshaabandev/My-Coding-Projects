@@ -16,9 +16,10 @@ import { PDF_PENDING_STALE_MS } from '../src/lib/quota';
 import { batchPdfJob, batchRenderResult } from '../src/batch/render';
 import type { BatchRender } from '../src/batch/types';
 import { resetFreeBrake } from '../src/pdf/guard';
+import { parsePdfRequest } from '../src/pdf/input';
 import { getPdf } from '../src/pdf/service';
 import type { BatchQueueMessage, Env, RateLimitBinding } from '../src/types';
-import { apiKeyFor, bearer, call, createSite, createUser, dohAnswer, errorOf, requestUrl, setUsed, usageOf } from './app-helpers';
+import { apiKeyFor, bearer, call, createSite, createUser, dohAnswer, errorOf, requestUrl, setUsed, usageOf, userRow } from './app-helpers';
 import { batchEnv, certificateRows, deliver, messageFor, QUEUE_NAME, recordingQueue, storeBatch } from './batch-helpers';
 import { allowAll, browserErrorResponse, counterOf, limitsOn, mockBrowser, pdfResponse, postPdf, postTool, signedPdfPath, slowDb, utcDay, type MockBrowser } from './pdf-helpers';
 
@@ -574,12 +575,15 @@ describe('where the place is taken', () => {
     expect(await placesAlive(owner.id)).toBe(PDF.maxRendersInFlight.free - 1);
   });
 
-  it('a place counts from the time of the reservation: alive until PDF_PENDING_STALE_MS after it', async () => {
+  it('a place counts from the time of the reservation, not from its claim\'s: alive until PDF_PENDING_STALE_MS after the reservation (MONEY-PDF-0-1)', async () => {
     const owner = await createUser('starter');
-    const key = await apiKeyFor(owner.id);
+    const user = await userRow(owner.id);
+    const { job } = await parsePdfRequest(env.DB, user, invoice());
     const { browser, open } = gated();
+    // The claim is dated a minute before the reservation (as when a request's time is older than the moment it reserves).
+    const claimedAt = Date.now() - 60_000;
     const before = Date.now();
-    const running = postPdf(key.secret, invoice(), limitsOn(browser));
+    const running = getPdf(limitsOn(browser), (work) => void work.catch(() => undefined), { user, job, source: 'api', siteId: null }, { now: claimedAt, withBody: false });
     await until(() => browser.calls.length >= 1);
     const after = Date.now();
     const row = await first<{ count: number; expires_at: number }>(env.DB, 'SELECT count, expires_at FROM tool_usage WHERE bucket > ?1 AND bucket < ?2', `pdfc:${owner.id}:r:`, `pdfc:${owner.id}:r;`);
@@ -587,7 +591,7 @@ describe('where the place is taken', () => {
     expect(row!.count).toBeLessThanOrEqual(after + PDF_PENDING_STALE_MS);
     expect(row!.expires_at).toBe(row!.count);
     open();
-    expect((await running).status).toBe(200);
+    expect((await running).creditsUsed).toBeGreaterThan(0);
     expect(await placesAlive(owner.id)).toBe(0);
   });
 });
@@ -638,17 +642,28 @@ describe('a refusal in the batch leaves no place among the renders at once', () 
 });
 
 describe('a place is freed after an error thrown once it was taken', () => {
-  it('the browser binding answers something that is not a Response: 500, and the next request renders', async () => {
+  it('the browser binding answers something that is not a Response: 500, the call\'s time is kept, and the next request renders (MONEY-PDF-0-2)', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const owner = await createUser('free');
     const key = await apiKeyFor(owner.id);
     await presetPlaces(owner.id, PDF.maxRendersInFlight.free - 1);
-    // Reading its headers throws outside the browser call's own error handling (src/pdf/render.ts browserMsOf).
-    const broken = mockBrowser(() => ({ status: 200, headers: null }) as unknown as Response);
-    expect((await postPdf(key.secret, invoice(), limitsOn(broken))).status).toBe(500);
+    // Reading its headers throws (src/pdf/render.ts browserMsOf), after a call that took at least 60 ms.
+    const broken = mockBrowser(async () => {
+      await sleep(60);
+      return { status: 200, headers: null } as unknown as Response;
+    });
+    const response = await postPdf(key.secret, invoice(), limitsOn(broken));
+    expect(response.status).toBe(500);
+    expect(await errorOf(response)).toMatchObject({ code: 'render_failed', message: 'The PDF renderer returned an answer that could not be read. Try again; if it keeps happening, contact support.' });
     expect(broken.calls).toHaveLength(1);
     expect(await placesAlive(owner.id)).toBe(PDF.maxRendersInFlight.free - 1);
     expect(await failedRenderPlaces(owner.id)).toBe(0);
+    // The browser was called: its measured time is kept under the account's browser time and recorded like any call.
+    expect(await counterPlaces(`pdfbt:${owner.id}:${utcDay()}`)).toBe(0);
+    expect(await counterOf(`pdfbt:${owner.id}:${utcDay()}`)).toBeGreaterThanOrEqual(55);
+    const usage = await first<{ status: number; wall_ms: number }>(env.DB, 'SELECT status, wall_ms FROM browser_usage WHERE user_id = ?1', owner.id);
+    expect(usage).toMatchObject({ status: 0 });
+    expect(usage!.wall_ms).toBeGreaterThanOrEqual(55);
     expect((await postPdf(key.secret, invoice(), limitsOn(mockBrowser()))).status).toBe(200);
   });
 });

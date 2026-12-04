@@ -471,3 +471,38 @@ describe("README's status list and configuration table say what production's che
     expect(row).toContain('`"true"` locally, on staging and, since 2026-11-29 (GO-LIVE-WHOP.md), on production');
   });
 });
+
+describe('the README status and the State lines of GO-LIVE.md sections 14 to 17 name the one release of section 18 (TEXT-0-1)', () => {
+  const flat = (text: string): string => text.replace(/\s+/g, ' ');
+  const readme = read('README.md');
+  const goLive = read('GO-LIVE.md');
+
+  it('the status names the integrated branch, all four changes and section 18, and no longer one change on its own branch', () => {
+    const status = flat(readme.slice(readme.indexOf('## Status, stated plainly'), readme.indexOf('\n## ', readme.indexOf('## Status, stated plainly') + 1)));
+    const pending = status.split(' - **').filter((bullet) => /not deployed/i.test(bullet.slice(0, 200)) && /Prepared/.test(bullet.slice(0, 40)));
+    expect(pending).toHaveLength(1);
+    const bullet = pending[0]!;
+    for (const words of [
+      'one release of four changes, integrated on 2026-12-04 on branch `integrate-dec4`',
+      'PDF renders at once, at most 3 per Free account (top-up holders included) and 10 on Starter and Pro (GO-LIVE.md section 14)',
+      'unpaid AI images deleted after 7 days, with the charge guard and drafts 20 and 21 (section 15)',
+      'the Bulk preview clause in the Terms Top-up line, the privacy "Records of PDF renders" row and the print-size wording (section 16)',
+      'the hourly PDF cost alarm with the top accounts and the approved Terms sentence (section 17)',
+      'The four ship in ONE staging deploy and ONE production deploy, both from the same commit, in the order of GO-LIVE.md section 18; none of them goes out alone.',
+    ]) expect(bullet, words).toContain(words);
+    expect(status).not.toContain('On branch `ai-unpaid`');
+    expect(status).not.toMatch(/Staging, then production with Ahmad's OK: GO-LIVE\.md section 1[4-7]\b/);
+  });
+
+  it('each State line of sections 14 to 17 says it is merged on `integrate-dec4` and goes out in the order of section 18', () => {
+    for (const section of [14, 15, 16, 17]) {
+      const start = goLive.indexOf(`\n## ${section}. `);
+      expect(start, `section ${section}`).toBeGreaterThan(0);
+      const stateAt = goLive.indexOf('**State:', start);
+      const state = flat(goLive.slice(stateAt, goLive.indexOf('**', stateAt + 2) + 2));
+      expect(stateAt).toBeLessThan(goLive.indexOf('\n## ', start + 1));
+      expect(state, `section ${section}`).toContain('on branch `integrate-dec4`');
+      expect(state, `section ${section}`).toContain('in the order of section 18');
+    }
+  });
+});
