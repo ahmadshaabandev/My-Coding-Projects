@@ -21,6 +21,19 @@ on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
+- **Not deployed: the next change** (branch `next-change`, from `e32ed0f`; changelog, 2026-12-05 "The next change
+  built"): on the cover and QR tool pages one running paid request per tool (the live hold) and a request reference that
+  pays for one image at most; on the bulk page a request reference per batch start, one start per account, the same
+  covers answered with the unfinished batch, a logo recognised by its bytes, and the page's re-sends and look, which
+  close the known gap of the bullet below; the image frame that never waits on a stuck download, with a JPEG display
+  copy of each paid cover and QR code on our pages; the header's session check in `<head>`; the printed "(1 credit)"
+  labels; the daily limit's title said once; the sentence for a reply a page cannot read; P6. It changes the server
+  (`src/ai/runs.ts`, new; `src/ai/service.ts`, `src/ai/batches.ts`, `src/ai/storage.ts` and the display copy's
+  renderers; `ai_running` in `GET /api/me`; `running` and `preview_url` in `GET /api/ai/assets`; the session
+  `POST /api/ai/batches` and `GET /api/ai/batches?request_ref=`; `GET /i/ai/{id}-display.jpg`); no migration, secret,
+  variable or binding, and the cron stays `17 * * * *`. Its runbook is GO-LIVE.md section 20: staging first, then
+  production only with Ahmad's explicit OK, from the commit named in the final report to Ahmad. The way back is
+  `ce64ab9d-ad4b-4ad5-b705-1c2b9e29e0a2`.
 - **Live in production since 2026-12-05: the `header-topup` release** (the signed-in header, the dashboard's top-up
   rows, and the cover and QR tools' lookup of a paid request whose answer was lost, with the fixes of each review since;
   changelog from 2026-12-04 "Signed-in header and the top-up on the plan card" to 2026-12-05 "live in production").
@@ -33,7 +46,8 @@ on 2026-11-30 (step 1 (a)).
   new binding; no migration, secret or variable, and the cron stays `17 * * * *`. Ahmad's OK, in the owner's message of
   2026-12-05: "Ahmad approves deploying e32ed0fa65926c3b1ed79816118698bb2bc1189a to production, following GO-LIVE
   section 19." Not tested on real Safari, iOS or Firefox (Gate C waived: not done, not passed). Known gap, accepted by
-  the owner and first in the next server change: the bulk page's lost start (GO-LIVE.md section 19, "Known open item").
+  the owner and first in the next server change: the bulk page's lost start (GO-LIVE.md section 19, "Known open item"),
+  which the next change (bullet above) closes once it is deployed.
 - **Live in production since 2026-12-04: one release of four changes, integrated on 2026-12-04** (from production's
   code, `1d56d0b`; no migration). Worker `linktocard-production`, version `9a11e570-5523-4449-95c7-7d22e4c23c80` at
   100%, deployed 2026-12-04 at 10:33 UTC with `npm run deploy:production` from commit `7c09065` on
@@ -1460,6 +1474,147 @@ it if it is wrong.
   facts on the one-app preview pages beyond the sources their code comments cite.
 
 ## Changelog
+
+- **2026-12-05: The next change built: one running request per tool and a one-use request reference on the cover and
+  QR pages, the bulk page's batch start, the image frame and its display copy, the header's session check, printed
+  prices, and the owner's small items (branch `next-change`, from `e32ed0f`; not deployed: staging first, production
+  only with Ahmad's explicit OK, GO-LIVE.md section 20).**
+  - **Approved** by the owner on 2026-12-05: `docs/proposals/2026-12-live-hold.md` ("Owner decisions of 2026-12-05",
+    option C), `docs/proposals/2026-12-request-ref.md` (no migration, the 24-hour window) and
+    `docs/proposals/2026-12-next-change-plan.md` ("Plan accepted", with the answers recorded there under "Owner's
+    answers of 2026-12-05": the bulk design 1 to 9, the findings plan 10 to 17, the sentences of sections 3 to 5 and
+    choice 5.2 (b)). Their words: "Go ahead and write the code to staging. No production deploy until Ahmad approves."
+  - **Server** (`25f7c40`, `23ecbd7`, `6195975`, merged in `d5aba60`; `src/` 13 files, 1213 lines added and 113 removed
+    since `e32ed0f`; GO-LIVE.md section 20 lists each one):
+    - The cover and QR session routes: one running paid request per account and tool (the run row
+      `ai-run:{account}:{tool}:{ref}` in `tool_usage`, 5 minutes at most, released in a `finally`), so a second one gets
+      409 `conflict` `request_in_progress` with `Retry-After` 10 before anything is checked, held or charged; a request
+      reference pays for one image at most (a repeat gets that image with `"replayed": true`; a reference that paid for
+      another image gets 409 `request_ref_used`), for 24 hours (`AI.requestRefKeepMs`); `ai_running` in `GET /api/me`
+      and `running` in `GET /api/ai/assets`; the `credits_held` message for stopped requests in the owner's wording, with
+      `holds`, `stopped_requests` and `running` in its details. The owner's clock-jump case is refused by the server
+      (`tests/ai-running-requests.test.ts`).
+    - The bulk page's start (`POST /api/ai/batches` with the session): the job id derived from the account and the
+      request reference (no time limit); the same reference and body again answers 200 with that job (`replayed_by`
+      `request_ref`), another body 409 `request_ref_used`; one start per account (409 `request_in_progress`, run row of
+      tool `bulk`); an unfinished batch the bulk page started with the same covers answers 200 (`replayed_by`
+      `same_covers`), with C10 and C11; the 402, the cap and the feed fetch after the match; the insert guarded by the run
+      row, in `waitUntil`; `GET /api/ai/batches?request_ref=` answers `{ batches, running, matched }`; `POST
+      /api/ai/uploads` answers the account's upload of the same bytes, with nothing checked or counted.
+      `/v1/ai/batches` is unchanged.
+    - The display copy: a baseline JPEG beside each paid cover and QR code (`{key}-display.jpg`, `meta.display`; the QR
+      code's at 1024 px, kept only when it still decodes to its URL; quality 85, 70 above 300 KB), served at
+      `GET /i/ai/{id}-display.jpg` under the PNG's checks and deleted wherever the PNG is; named as `preview_url` only by
+      `POST /api/ai/covers`, `POST /api/ai/qr` and `GET /api/ai/assets` (not `/v1`, not `openapi.yaml`). Local CPU
+      (`tests/probes/display-copy.probe.ts`, median of 7): about +98 ms per cover and +130 to +228 ms per QR code.
+    - No migration, no secret, no variable, no binding; `wrangler.toml` unchanged; the cron stays `17 * * * *`.
+  - **Pages** (`6240aa1`, `8aa82ea`, `708b555`, `3b3175c`, merged in `15d3439` and `f9367e8`):
+    - The header (`session.js`, new, a classic script in `<head>` with a preload of `GET /auth/session`): "Sign in" and
+      "Start free" invisible for at most 3 s while the answer is pending (their space kept), then shown as built; the
+      request aborted at 10 s; without JavaScript the links show at once (`noscript.css`); the footer is never hidden;
+      `site.js` no longer asks. The `/v/` pages are unchanged.
+    - The image frame (`imageFrame` in `ai-tools.js`): the image shows while it arrives, the line laid over it; a first
+      error retries after 1.5 s, a second fails at once; at 8 s "The image is slow to load." with "Load it again" and
+      "Open the image"; at 30 s the download is cancelled; both use a fresh query. The frame shows `preview_url` and its
+      "Open the image" opens the PNG. Dashboard thumbnails show the display copy, decode asynchronously and give up 30 s
+      after they come into view, showing the card's kind name.
+    - The cover and QR pages: the takeover of a running request of their tool when they open, the 409 of a refused
+      tap, sentence 8, the early stop of the lookup, `"replayed": true` shown as found, the paid POST aborted at the end
+      of its window, `credits_held` held only by stopped requests worded with no title and in the visitor's time.
+    - The bulk page (Part 2, items 1 to 9 and 11 to 13; item 10 left out): a request reference per tap, the record
+      `{ tool: "bulk", ref, at }` in `history.state`, up to six sends of the same body and reference while the answers
+      are lost or unclear (the waits 0, 3, 5, 7, 10 and 15 s, each send waited for 15 s), then the look by reference
+      until `paidRequestEnd` (5:10 to 6:10, rounded up), also after a reload; no takeover when the page opens.
+    - Printed labels "Make the cover (1 credit)" and "Make the code (1 credit)" (production's build, from
+      `AI.creditsPerImage` through `ai.creditsPerImageText`); the daily limit's title said once; the unreadable-reply
+      sentence (WORD-1); P6 (the ZIP button's label may wrap at 320 px: 45 px of sideways scroll before, 0 after).
+  - **The approved text, word for word** ({time} is the visitor's local time as the pages format it; "1 credit" comes
+    from the configured number):
+    - Server, 409 `request_in_progress`, cover: "Your earlier cover request may still be in progress. Nothing was charged
+      for this one. If the cover is made, it is listed under Recent AI images in your dashboard."; QR: "Your earlier QR
+      code request may still be in progress. Nothing was charged for this one. If the QR code is made, it is listed
+      under Recent AI images in your dashboard."; bulk (S1): "Your earlier request to start a batch still counts as
+      running, for at most 5 minutes after it arrived. Nothing was created or charged for this one. See Batches in the AI
+      images tab of your dashboard."
+    - Server, 409 `request_ref_used`, cover and QR: "This request reference was already used for another image. Nothing
+      was charged. See Recent AI images in your dashboard."; bulk (S2): "This request reference was already used for
+      another batch. Nothing was created or charged for this request. See Batches in the AI images tab of your
+      dashboard."
+    - Server, `credits_held` (UTC kept): "Your remaining credits are held until {HH:MM} UTC by an AI image request that
+      stopped before it finished. Nothing was charged." / "…by AI image requests that stopped before they finished.
+      Nothing was charged."
+    - Server, a bulk item's `ENQUEUE_FAILED` (item 13): "This cover could not be queued. Nothing was charged for it; send
+      it again in a new job once this one has finished."
+    - Cover page: "A cover you asked for earlier may still be in progress. Looking in your account for it." (it opens
+      while a cover request runs); "A cover you asked for earlier may still be in progress, so nothing was made or
+      charged just now. Looking in your account for that cover." (a tap refused by that 409). QR page: "A QR code you
+      asked for earlier may still be in progress. Looking in your account for it."; "A QR code you asked for earlier may
+      still be in progress, so nothing was made or charged just now. Looking in your account for that QR code."
+    - While the time is ahead, those four notes and the existing looking note end: " It can still be made until {time}
+      (your time), and this page keeps looking until then at the latest."
+    - Sentence 8, after a refused tap or a takeover: "We looked in your account for the cover you asked for earlier: it
+      was made and charged once (1 credit)."; "We looked in your account for the QR code you asked for earlier: it was
+      made and charged once (1 credit, for the PNG and SVG together)."
+    - `credits_held` on the page (no title): "Your remaining credits are held by an AI image request that stopped before
+      it finished. Nothing was charged." / "Your remaining credits are held by AI image requests that stopped before
+      they finished. Nothing was charged.", then " Held until {time} (your time) at the latest."
+    - The daily limit: the title "AI images have reached their limit for today." once, then "Try again after 00:00 UTC.
+      Nothing was charged."
+    - A 2xx reply a page cannot read: "The server sent a reply this page could not read." and "Reload the page and try
+      again." (not for the bulk start, which looks).
+    - The image frame: "Load it again" (new); "Loading the image…", "The image is slow to load." (at 8 s), "The image
+      did not load." (second error, and at the 30 s cancel), "Open the image" (reused).
+    - Printed labels: "Make the cover (1 credit)", "Make the code (1 credit)".
+    - Bulk page: "Looking for it…"; "Looking in your account for a batch from your last request."; " This page keeps
+      looking until {time} (your time) at the latest."; "Checking whether the batch was created."; "We looked in your
+      account for the batch of your last request: this is it, and it was created once."; "A batch you asked for
+      earlier, with the same feed address, site name, size, style, motif, text layout, colours and logo, had not
+      finished. So no new batch was created, and nothing was charged for this request. Each finished cover of that batch
+      costs 1 credit, taken when it is stored." (for a CSV file, "the same posts" in place of "the same feed address");
+      "We could not tell whether your batch was created."; "If it was, leaving this page does not stop it, and each
+      finished cover costs 1 credit, taken when it is stored. Look under Batches in the AI images tab of your dashboard
+      before you try again."; " The batch shown on this page is from an earlier request."; "Open your batches"; and,
+      reused, "This request was refused." with "Reload the page and try again.", "That did not work." with S1, "Make
+      the covers", "Starting…" and "Signed in as {email}. Each finished cover costs 1 credit, taken when it is stored."
+    - A dashboard thumbnail that does not load in 30 s: its card's kind name ("Cover", "QR code", …), no new words.
+  - **Not approved yet** (shown to the owner with the final report): `/docs/ai-images` says "Sending the request again
+    with an API key makes and charges another cover." and "…another code." ("with an API key" added: since this change a
+    session request sent again while the first runs gets 409, so the old sentence was no longer true of the session
+    routes); and a cover found for a request the page did not send itself (taken over when the page opens, or after a
+    refused tap), whose record has no title, gets the alt text "Your cover" (the result's existing heading), and its
+    meta tags block leaves out the `og:image:alt` line.
+  - **Docs** (this entry's commit): GO-LIVE.md section 20 (state, the server's changes, the steps, the way back to
+    `ce64ab9d-ad4b-4ad5-b705-1c2b9e29e0a2` and what it leaves); section 19's "Known open item" says this release closes
+    it once deployed; "Status, stated plainly"; the status lines of the two proposals and the plan, and the owner's
+    answers in the plan; `/docs/ai-images` (above) and its pin in `tests/node/ai-site.test.ts`, which fails on the old
+    sentences. `openapi.yaml` is unchanged (it documents no session route).
+  - **Tests** (each part's own counts are in its commit message): typecheck clean; `npm test` (without the proxy
+    variable): Workers 119 files, 3313 passed and 1 skipped, Node 54 files, 1508 passed. New:
+    `tests/ai-bulk-start.test.ts` (28), `tests/ai-display-copy.test.ts` (25), `tests/ai-request-ref.test.ts` (23), `tests/ai-running-requests.test.ts` (28)
+    and `tests/node/ai-bulk-start.test.ts` (59), with `tests/ai-run-helpers.ts` and the probe
+    `tests/probes/display-copy.probe.ts` (run only by `npm run probes`). Changed: `tests/node/ai-paid-flow.test.ts`
+    (175), `tests/node/header-session.test.ts` (44, rewritten from 27), `tests/node/ai-unclear-answers.test.ts` (106;
+    RR1-2 now checks the bulk page's record, by design), `tests/node/ai-prelock.test.ts` (35),
+    `tests/node/ai-site.test.ts` (83), `tests/node/dashboard-ai-images.test.ts` (17),
+    `tests/node/dashboard-bulk.test.ts` (23), `tests/node/page-scripts-safari15.test.ts` (12), `tests/node/site.test.ts`,
+    `tests/node/helpers/fake-dom.ts`, and Workers tests that now give each job other posts and each upload other bytes,
+    or send parallel requests through `/v1` (`ai-batches`, `ai-paid-items`, `ai-uploads-retry`, `ai-credit-hold`,
+    `ai-stopped-requests`, `auth-session`, `dashboard-api`, `review-ai`, `verify-page`). Written first where they could
+    be: on the code before each part, all 28 bulk start server cases, 35 of the 67 live hold and request reference
+    cases (with the `credits_held` ones), 19 of the first 23 display copy cases, 44 of the 60 new cover and QR page
+    cases and 43 of the 59 bulk page cases failed; deliberate mutants (10 bulk start, 14 display copy, 22 header, 19
+    cover and QR pages, 22 bulk page) each failed at least one test. `npm run check:golive`: "Go-live check passed: no
+    placeholders remain on the site." A production-mode build (`deploy:production`'s `SITE_*` variables): 57 pages
+    ("ai-index on, webrisk off, ai-free-previews off"), every page starting `<html lang="en" data-session="pending">`
+    with the preload and `session.js`, the two printed labels as above, and `/docs/ai-images` with "with an API key".
+    `npm run smoke`: OK, 115 checks (`NODE_USE_ENV_PROXY=1 WRANGLER_SEND_METRICS=false`, local `wrangler dev` only).
+  - **Known open items:** when a `credits_held` answer may come from a request still running that the page does not
+    look for (a QR code, a bulk batch or an API request holding the credits while the visitor is on the cover page, for
+    example), the page keeps today's words for it, the title "Your credits are held by your other AI image requests."
+    and the server's message (draft for the owner: "Your remaining credits are held by another AI image request that may
+    still be in progress. Nothing was charged."). Not tested on real Safari, iOS or Firefox yet. Left as they are, by the
+    owner's decision: a paid request with no answer is looked up only at the end of its window; without a record, three
+    failed account checks show "Sign in to make …"; no time limit on the preset save.
 
 - **2026-12-05: The `header-topup` release live in production** (Worker `linktocard-production`, version
   `ce64ab9d-ad4b-4ad5-b705-1c2b9e29e0a2`, from a clean checkout of `e32ed0fa65926c3b1ed79816118698bb2bc1189a`; docs

@@ -1330,14 +1330,18 @@ describe('held credits, a client that goes away, a reused QR background and a si
     expect(service).toContain('if (!options.toolPage) return untilSettled(background, paidQr(env, background, user, body, now, {}));');
     expect(service).toContain("return untilSettled(background, onePaidImagePerRef(env, user, 'cover', options.requestRef, now, (work) => paidCover(env, background, user, body, now, work)));");
     expect(service).toContain("return untilSettled(background, onePaidImagePerRef(env, user, 'qr', options.requestRef, now, (work) => paidQr(env, background, user, body, now, work)));");
+    // Since the next change (GO-LIVE.md section 20) the session routes answer a request sent again while the first runs
+    // with 409 request_in_progress (src/ai/runs.ts), and one with the same request_ref with the image it made: "makes and
+    // charges another" holds for an API key only, so the docs say so.
     for (const [name, site] of BUILDS) {
       const docs = page(site, 'docs/ai-images.html');
+      expect(flat(docs), name).not.toMatch(/Sending the request again makes and charges another (cover|code)\./);
       const covers = section(docs, 'covers');
       expect(covers, name).toContain(`An answer can take up to ${requestMax}: a background that fails the check is drawn once more, and each drawing and each check may take up to ${seconds} seconds. Let your HTTP client wait that long.`);
-      expect(covers, name).toContain(`A request does not stop when its client disconnects or times out: it goes on working on our side, and if the cover is made, it is stored and charged ${credits}, although the answer never reached you. You find it in the AI images tab of your dashboard (an API key cannot list AI images). Sending the request again makes and charges another cover.`);
+      expect(covers, name).toContain(`A request does not stop when its client disconnects or times out: it goes on working on our side, and if the cover is made, it is stored and charged ${credits}, although the answer never reached you. You find it in the AI images tab of your dashboard (an API key cannot list AI images). Sending the request again with an API key makes and charges another cover.`);
       expect(covers, name).toContain(`nothing is charged, but its credit stays held until at most ${holdMax} after the request started (credits_held, see Errors).`);
       const qr = section(docs, 'qr-codes');
-      expect(qr, name).toContain(`As for a cover, an answer can take up to ${requestMax}, and a request does not stop when its client disconnects or times out: if the code is made, it is stored and charged ${credits}, and you find it in the AI images tab of your dashboard. Sending the request again makes and charges another code.`);
+      expect(qr, name).toContain(`As for a cover, an answer can take up to ${requestMax}, and a request does not stop when its client disconnects or times out: if the code is made, it is stored and charged ${credits}, and you find it in the AI images tab of your dashboard. Sending the request again with an API key makes and charges another code.`);
       const counts = section(docs, 'what-counts');
       expect(counts, name).toContain(`A request whose client disconnects or times out before the answer is not one of these: it goes on working, and if its image is made, it is charged ${credits} and listed in the AI images tab of your dashboard. A request can take up to ${requestMax}; let your client wait that long rather than send it again.`);
       expect(counts, name).toContain('one that answers 504 because the model took too long');

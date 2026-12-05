@@ -1,8 +1,38 @@
 # Plan for the next change: the owner's production test findings, and the bulk page's sentences
 
-Status: draft for the owner's approval, 2026-12-05. Nothing is built. It goes with the server change approved in
-`2026-12-live-hold.md` ("Owner decisions of 2026-12-05"), whose first item is a one-use request reference plus the live
-hold on the bulk batch start. The owner asked for "sentences and a plan before code".
+Status: approved by the owner on 2026-12-05 ("Plan accepted", with the answers below). Built on branch `next-change`
+(2026-12-05), not deployed: it goes to staging first and to production only with Ahmad's explicit OK (GO-LIVE.md section
+20). It goes with the server change approved in `2026-12-live-hold.md` ("Owner decisions of 2026-12-05"), whose first
+item is a one-use request reference plus the live hold on the bulk batch start. The owner asked for "sentences and a plan
+before code"; the draft below is kept as it was sent, and the answers take precedence over it where they differ.
+
+## Owner's answers of 2026-12-05
+
+Recorded from the owner's message of 2026-12-05 ("Plan accepted. Answers:").
+
+- **Bulk design (Part 2, "Design these sentences assume").** 1: yes, a matching unfinished batch is returned. 2: a feed
+  is matched by the address as sent. 3: yes, the page re-sends at 0, 3, 5, 7, 10 and 15 s. 4: refuse with the second
+  server message (S2): "A reference reused with a different body should not silently pick a winner." 5: the batch id is
+  derived from the account and the reference, with no time limit. 6: the page uses the cover window (5:10 to 6:10,
+  rounded up). 7: no takeover when the bulk page opens. 8: a logo is recognised by its bytes and the existing upload
+  reused, "so a re-picked file can't charge a second batch". 9: sentence 8 is used on takeover too.
+- **Findings plan (Part 1).** 10: the buttons at 8 s and the cancel at 30 s, yes. 11: the image shows while it arrives
+  (top-down). 12: "Load it again". 13: B approved: a JPEG display copy, our pages only, with the screen-scan test for the
+  QR code. 14: after 3 s with no session answer the built links show (no empty slot up to 10 s). 15: keep the early
+  session fetch. 16: do not hide the footer links. 17: print "(1 credit)" on both tool pages.
+- **Sentences.** The bulk sentences are approved as drafted, including "looking" for an unreadable reply to the bulk
+  start; item 10 (the preset save's 15 s limit) is left out. The QR version of sentence 8 is approved. Design line 19
+  ("…until then at the latest.") is approved. Design line 20: choice (b), "Only true claims, even if six sentences get a
+  little longer. Keep them as short as you can." Also in the change: 7.2, WORD-1, P6, credits_held (local time on the
+  page), the live hold (one running request per tool) and the request reference.
+- **The test box (Part 1, "Questions for the owner").** 1: "Loading the image…" was seen for more than 10 s; staying past
+  20 s is not confirmed, so "Open the image never appeared" is unconfirmed. 2: likely yes, the QR tab was still open (not
+  recorded). 3: not measured. 4: the 3.5 s header was on or before the cover step; the 20 s header on the QR page when it
+  first opened. 5: the dashboard listed 2 new images (plus 2 from 2026-12-04); at least two linktocard.com tabs were open.
+  6: the Chromium is driven by automation and its traffic went through another computer's home connection, so a proxy
+  or a frozen HTTP/2 or HTTP/3 connection on that path is the likely cause; the protocol and a net-export were not
+  captured.
+- "Go ahead and write the code to staging. No production deploy until Ahmad approves."
 
 ## Part 1. The owner's paid test on production (ce64ab9d, 2026-12-05)
 
