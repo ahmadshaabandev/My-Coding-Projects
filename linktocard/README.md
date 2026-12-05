@@ -1035,8 +1035,8 @@ rollout and turning them on in production are GO-LIVE.md section 10.
   renders them in with the mark.
 - **Cost tracking.** Every browser call is a row in `browser_usage` (kept
   `PDF.browserUsageRetentionDays` days), with the time Browser Run reported and the measured
-  length of the call (counted when Browser Run reports none: timeouts, 5xx). The hourly cron (since
-  2026-12-01; daily at 03:17 UTC before) emails `SUPPORT_EMAIL`, at most once every 6 hours (`PDF.budgetAlarmEveryHours`), when the last 24 hours
+  length of the call (counted when Browser Run reports none: timeouts, 5xx). The hourly cron (in production since
+  2026-12-04; daily at 03:17 UTC before) emails `SUPPORT_EMAIL`, at most once every 6 hours (`PDF.budgetAlarmEveryHours`), when the last 24 hours
   used more browser time than `PDF_DAILY_BROWSER_MS_BUDGET`, with the 5 accounts that used the most (account id,
   plan, minutes; `src/pdf/alarm.ts`). Automatic limits (`src/pdf/guard.ts`):
   - the failed-render cap: `PDF.maxFailedRendersPerDay` renders per UTC day (20 on every plan since
@@ -1445,6 +1445,42 @@ it if it is wrong.
   facts on the one-app preview pages beyond the sources their code comments cite.
 
 ## Changelog
+
+- **2026-12-05: The runbook says the cron production runs, GO-LIVE.md section 19 for this release, and the two
+  approved proposals in the repository (branch `header-topup`; not deployed; docs only, no code).**
+  - **The cron.** The owner's words: "Update the runbook and rollback notes so they say '17 * * * *', not
+    '17 3 * * *'." Production runs `17 * * * *` since 2026-12-04 (`9a11e570`, from `7c09065`); the daily jobs run on
+    the 03:17 UTC run only (`src/index.ts` `scheduled()`, `DAILY_JOBS_UTC_HOUR`). The `17 3 * * *` passages of
+    GO-LIVE.md (section 17's cost alarm bullet and step 6, and section 18's way back, which points to step 6) describe
+    the rollback to option B (`a1d5479d`, from `1d56d0b`, whose `wrangler.toml` has `17 3 * * *`), so they stay as
+    they are, each with a dated note: production and `9a11e570`, the rollback target of the next release, run
+    `17 * * * *`; a rollback from that release to `9a11e570` needs no trigger change; `17 3 * * *` applies only to a
+    rollback all the way back to option B; and set on the current code it would stop the hourly cost alarm. Two lines
+    of this README that dated the hourly cron "since 2026-12-01" (the PDF cost tracking and the maintenance notes) now
+    say "in production since 2026-12-04". No other `.md` file gives a cron expression.
+  - **GO-LIVE.md section 19**, the runbook of this release, on the model of section 18: its state (not deployed;
+    production runs `9a11e570`; deploy only with Ahmad's explicit OK, from a clean checkout of the commit named in the
+    final report to Ahmad); what changes on the server since `7c09065` (`GET /auth/session`, `created_at` and
+    `purchases` in `GET /api/me`, `request_ref` on the two session paid routes, `RL_AI_LIST` on `GET /api/ai/assets`
+    with the one new binding, namespace `3010` in production; no migration, secret or variable; the cron unchanged;
+    no legal text); the known gap (not tested on real Safari, iOS or Firefox: Ahmad waived the phone checklist, so it
+    is not done, not passed); and the steps, each with its command: the preflight, `npm run deploy:production`, the
+    checks, and the way back to `9a11e570` with what it leaves (images made meanwhile stay; the pending-request record
+    lives only in `history.state`, which `7c09065`'s page scripts never read; a page still open from before sends
+    `request_ref`, which `7c09065` refuses with a 400 before anything is charged).
+  - **The two approved proposals** in `docs/proposals/`: `2026-12-live-hold.md` (option C: one tool-page paid request
+    per account and tool, announced) and `2026-12-request-ref.md` (one image per request reference), as written but
+    for their status lines (approved by the owner on 2026-12-05 as one paid-path change after the `header-topup`
+    deploy, not part of it; not built yet) and dated notes where the code at `8015283` has changed since, or differs
+    from what they say of today (the paid button printed disabled since `37d0722`; `outcomeUnknown`, under which a 409
+    `conflict` is still definite, and `GET /api/me` asked again since `c3e42b4`; two matches give the "several"
+    problem; the lookup counts against `RL_AI_LIST`, not `RL_KEY`). Neither
+    held a private email, a secret, a scratch path or a model identifier. Nothing builds or publishes `docs/`: the
+    site build reads `site/`, and no test reads every Markdown file of the repository (those that read Markdown read
+    named files or `site/content/`).
+  - Tests: `npm run typecheck`; the Node suite (`npx vitest run -c vitest.node.config.ts`: 53 files, 1328 passed); four
+    Workers files about the runbook's commands (`tests/ai-unpaid-cleanup.test.ts` and `tests/verify-deletion.test.ts`,
+    which read GO-LIVE.md, `tests/cleanup.test.ts`, `tests/whop-alert.test.ts`: 4 files, 83 passed).
 
 - **2026-12-05: Final round: the owner's P1 test (a 408 or 502 page that is not ours), and the owner's wording W1, W2
   and W3 (branch `header-topup`; not deployed; no server code, no stylesheet; three texts as the owner wrote them).**
@@ -4529,7 +4565,7 @@ This project's own licence is not set. Until Ahmad adds one, all rights are rese
 - All dependency versions are exact. Upgrade one at a time.
 - Prices and quotas change in `src/billing/plans.ts` only, and then in the Paddle catalog and the
   three Whop plans.
-- The daily cron (`src/lib/cleanup.ts`; the 03:17 UTC run of the hourly cron since 2026-12-01) removes expired sessions, sign-in tokens and
+- The daily cron (`src/lib/cleanup.ts`; the 03:17 UTC run of the hourly cron, in production since 2026-12-04) removes expired sessions, sign-in tokens and
   stored images, and purges accounts marked for deletion. Since build v3 it also fails batch rows
   stranded for `BATCH.staleAfterDays`, deletes finished batches whose last PDF has expired, deletes
   revoked certificate records after `BATCH.revokedRetentionDays`, and deletes a deleted account's

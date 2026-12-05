@@ -1734,7 +1734,12 @@ What it changes:
   sends only at 03:17 UTC, so deploy production at 08:20 UTC or later (after that day's 08:17 run): the new code's first
   run is then 09:17 or later, 6 hours or more after 03:17. A rollback works the other way: the old alarm does not see
   the new row and may email once within 6 hours of the new code's last email, at 03:17 once the cron reads
-  `17 3 * * *` again, or at any hour while it still reads `17 * * * *` (step 6).
+  `17 3 * * *` again, or at any hour while it still reads `17 * * * *` (step 6). **Note (2026-12-05):** that rollback
+  is the one to option B. Production runs `17 * * * *` since 2026-12-04 (version `9a11e570`, from `7c09065`), and
+  `9a11e570` is also the rollback target of the next release (section 19), which keeps `17 * * * *`: a rollback from
+  that release to `9a11e570` needs no trigger change. `17 3 * * *` applies only to a rollback all the way back to
+  option B (`a1d5479d`, from `1d56d0b`, whose `wrangler.toml` has it). Set on the current code, it would stop the
+  hourly cost alarm: `scheduled()` would then run once a day, at 03:17 UTC.
 - **Wording.** The approved Terms sentence, character for character, in the `feature:pdf` paragraph "What a PDF counts
   as", right after "a failed render is not counted.": "To keep the service available to everyone, the time our renderer
   spends on your PDFs is limited per day, as the PDF documentation describes; renders that fail use that time too, but
@@ -1806,6 +1811,12 @@ Steps (engineer, with your OK for step 3):
    expire, and the alarm's `pdf-budget-alarm` row, likewise (the old code writes its own `pdf-budget-alarm:<day>` rows). Then put the branch back to `1d56d0b`'s state for
    the next deploy.
 
+   **Note (2026-12-05):** this step is the way back to option B only. Production (`9a11e570`, from `7c09065`) runs
+   `17 * * * *`, and so does the next release (section 19), whose rollback target is `9a11e570`: a rollback from that
+   release to `9a11e570` needs no trigger change. Set `17 3 * * *` only after a rollback all the way back to option B
+   (`a1d5479d`, from `1d56d0b`; `git show 1d56d0b:linktocard/wrangler.toml` shows `crons = ["17 3 * * *"]`). Set on
+   the current code, it would stop the hourly cost alarm: `scheduled()` would then run once a day, at 03:17 UTC.
+
 ## 18. One release for sections 14 to 17
 
 **State: live in production since 2026-12-04 10:33 UTC: Worker version `9a11e570-5523-4449-95c7-7d22e4c23c80`, deployed
@@ -1862,3 +1873,105 @@ npx wrangler rollback a1d5479d-152a-4ebb-a910-f9864a3e1cad --env production -m "
 It brings back option B's version, site and Worker, without all four sections, with option B's top-up sentence
 (without the "Preview row 1" exception) and the old alarm (at most once a UTC day). It does not bring deleted images back: what the clean-up of section 15 deleted stays deleted. Check the cron triggers afterwards as
 section 17 step 6 says. Then put the branch back to option B's state (`1d56d0b`) for the next deploy.
+
+**Note (2026-12-05):** this is the way back from `9a11e570` to option B. Production runs `9a11e570` with
+`17 * * * *`, and the next release (section 19) keeps `17 * * * *`: its way back, to `9a11e570`, needs no trigger
+change. The `17 3 * * *` of section 17 step 6 is for a rollback all the way back to option B only; set on the current
+code, it would stop the hourly cost alarm.
+
+## 19. The `header-topup` release: the signed-in header, the top-up rows and the cover and QR tools
+
+**State: not deployed. Production runs `9a11e570` (`7c09065`). Deploy only with Ahmad's explicit OK, from a clean
+checkout of the exact commit named in the final report to Ahmad.** Branch `header-topup`, from `7c09065` (README.md
+changelog, from 2026-12-04 "Signed-in header and the top-up on the plan card" to 2026-12-05 "Final round"). It goes
+out as ONE production deploy of that one commit; do not deploy part of it. It holds:
+
+- the signed-in header on every static page (`site.js` asks the new `GET /auth/session`), and on the dashboard's plan
+  card one row per usable top-up and the "Top-up purchases" list;
+- the cover and QR tools: the charge wording beside the paid button, the lock that keeps every paid control disabled
+  while a paid request runs or is looked up, and the lookup by `request_ref` of a paid request whose answer was lost or
+  whose page was reloaded (the page's record of that request is kept only in its history entry, `history.state`);
+- a per-account limit on `GET /api/ai/assets`: `RL_AI_LIST`, 30 requests a minute;
+- the Safari 15 fixes (the dashboard's confirmations where `showModal` is missing, the QR Link field) and this round's
+  fixes (an error answer that is not ours goes to the lookup, `GET /api/me` and `GET /api/config` are asked again when
+  they get no answer, `autocomplete="off"` on the lock's buttons for Firefox, the owner's wording W1 to W3).
+
+**What changes on the server** since `7c09065` (`git diff --stat 7c09065 <commit> -- src wrangler.toml`; on
+2026-12-05 it lists 10 files, 159 lines added and 23 removed, each one below):
+
+- `GET /auth/session`, new (`src/routes/auth.ts`): `{ "signed_in": true }` or `{ "signed_in": false }`; without the
+  session cookie it answers false and reads nothing from D1.
+- `GET /api/me` (`src/routes/dashboard.ts`; the payment note's parser is shared from `src/billing/whop.ts`,
+  `parsePaymentNote`, with the same rule): `created_at` on each of `topups`, and a new `purchases` list (every top-up
+  bought, newest first, at most 100). Reads only.
+- `POST /api/ai/covers` and `POST /api/ai/qr` (`src/routes/ai.ts`, `src/ai/service.ts`): an optional `request_ref` (32
+  lowercase hexadecimal characters, else 400 `invalid_request`), kept in the image's meta; `GET /api/ai/assets` lists
+  it as `request_ref`. `/v1/ai/covers` and `/v1/ai/qr` do not take it.
+- `GET /api/ai/assets`: `RL_AI_LIST` per account (`src/config.ts` `RATE_LIMITS`), 429 `rate_limited` past it.
+- `wrangler.toml`: one new binding, `RL_AI_LIST`, `simple = { limit = 30, period = 60 }`, namespace `3010` in
+  production (`[[env.production.ratelimits]]`; `2010` on staging, `1010` for local development). Nothing else.
+- `src/index.ts`, `src/pdf/alarm.ts` and `src/batch/verify-page.ts`: comments only.
+
+No migration (nothing under `src/db/migrations` changes). No secret and no variable: `wrangler.toml` gains only the
+three `RL_AI_LIST` blocks, and the code reads no new secret. The cron stays `17 * * * *` in every environment. No legal
+text changes (`site/content/` is the same as in `7c09065`), so no "Last updated" date moves. The cost alarm's code is
+unchanged (`src/pdf/alarm.ts` changes a comment only), so section 18's 08:20 UTC rule does not apply.
+
+**Not tested on real devices.** Ahmad waived the phone checklist (Gate C) on 2026-12-05: the release was not tested on
+real Safari, iOS or Firefox, which counts as not done, not as passed. The Safari 15 and Firefox fixes were checked in
+the Node tests and in Chromium only (README.md changelog, 2026-12-04 and 2026-12-05).
+
+Steps (engineer, with Ahmad's OK for step 2):
+
+1. **Preflight**, in a clean checkout of the named commit (a fresh clone, or `git worktree add <dir> <commit>`), in
+   `linktocard/`:
+
+   ```sh
+   git rev-parse HEAD
+   git status --porcelain
+   npm ci
+   npx wrangler deployments list --env production
+   ```
+
+   `git rev-parse HEAD` prints the commit named in the final report, in full; `git status --porcelain` prints nothing;
+   the deployments list shows `9a11e570-5523-4449-95c7-7d22e4c23c80` at 100%. Stop if any of them differs.
+2. **Deploy**, with Ahmad's OK: `npm run deploy:production`. It runs `npm run check:golive` (and stops if that fails),
+   builds the site with the production flags (`SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off`)
+   and runs `wrangler deploy --env production`. Write down the `Current Version ID` it prints, for README.md ("Status,
+   stated plainly", the changelog) and this section.
+3. **Checks** (read only, signed out, nothing charged):
+   - `npx wrangler deployments list --env production`: the new version at 100%.
+   - The production Worker's cron reads `17 * * * *` (dashboard: Workers, `linktocard-production`, Settings, Trigger
+     events, as in section 17 step 2).
+   - `NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open`; it must end with
+     `check:deploy OK (https://linktocard.com)`.
+   - `curl -s https://linktocard.com/api/config`: `ai.free_previews` is `false`.
+   - `curl -s https://linktocard.com/auth/session` (no cookie): `{"signed_in":false}`.
+   - Signed out, the paid button of `/tools/og-image-generator` reads "Sign in to make the cover" and that of
+     `/tools/ai-qr-code-art` "Sign in to make the code" (`submitLabel` in `ai-cover.js` and `ai-qr.js`).
+   - The footer links to `/pricing` on every page (the build prints one footer on every page,
+     `tests/node/header-session.test.ts`). At 320 px wide, the home page, `/pricing`, `/docs` and the two tool pages
+     show that link and do not scroll sideways.
+   - The next run at minute 17 logs `pdf budget:` (`npx wrangler tail --env production` around minute 17, or the
+     Worker's logs in the dashboard); the 03:17 UTC run also logs `cleanup:` (`src/index.ts` `scheduled()`).
+4. **The way back:**
+
+   ```sh
+   npx wrangler rollback 9a11e570-5523-4449-95c7-7d22e4c23c80 --env production -m "<why>"
+   ```
+
+   It brings back `7c09065`'s site and Worker together. No migration, so the rollback is clean. Both versions have
+   `17 * * * *` in `wrangler.toml`, so the cron triggers need no change (unlike section 17 step 6). What it leaves:
+   - Images made meanwhile stay, served and listed as before. Their meta keeps `request_ref`, which `7c09065`'s
+     `GET /api/ai/assets` does not list.
+   - The record of a pending paid request lives only in visitors' `history.state` (no cookie, no web storage:
+     `pendingPaid` in `ai-tools.js`). `7c09065`'s page scripts never read `history` on the AI tool pages, so they
+     ignore it.
+   - A tool page opened before the rollback and still open sends `request_ref` with its paid request. `7c09065`
+     refuses it with 400 `invalid_request` (`Unknown field "request_ref"`: `assertKnownFields`, the first check of
+     `paidCover` and `paidQr`), before any credit hold or model call: nothing is made or charged. Opened again, the
+     page runs `7c09065`'s script (`/assets/js/*` is revalidated on every load, `site/public/_headers`).
+
+   Then the checks of step 3 again, with `9a11e570` at 100%, except the two that belong to this release:
+   `GET /auth/session` does not exist in `7c09065`, and its signed-out buttons read "Sign in to make the full cover"
+   and "Sign in to make the QR code".
