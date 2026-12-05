@@ -43,7 +43,9 @@ Recorded from the owner's message of 2026-12-05; their words are quoted where th
    - credits_held, on the server message and on the page, with the page's title dropped: "Your remaining credits are
      held by an AI image request that stopped before it finished. Nothing was charged." then "Held until … (your time)
      at the latest."; when more than one request holds credits, "by AI image requests that stopped before they
-     finished".
+     finished". Settled in the owner's next message the same day: the page shows only the local time ("Held until …
+     (your time) at the latest."); the server message keeps its UTC time for API users. For the "still being made" case
+     the page shows its own "still being made" sentences (section 7, sentences 3 to 6) and no credits_held text.
    - The page's sentence for a 2xx answer it cannot read: "The server sent a reply this page could not read. Reload the
      page and try again." in place of "The request failed (HTTP 200). Reload the page and try again."
    - P6: the dashboard's "Download the PDFs made so far (.zip)" button, which scrolls a running batch's page 45 px
