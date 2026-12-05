@@ -1461,6 +1461,27 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-05: The `header-topup` release live in production** (Worker `linktocard-production`, version
+  `ce64ab9d-ad4b-4ad5-b705-1c2b9e29e0a2`, from a clean checkout of `e32ed0fa65926c3b1ed79816118698bb2bc1189a`; docs
+  only in this entry).
+  - **Ahmad's OK**, in the owner's message of 2026-12-05: "Ahmad approves deploying
+    e32ed0fa65926c3b1ed79816118698bb2bc1189a to production, following GO-LIVE section 19. Use a clean checkout of that
+    exact commit, keep the cron at "17 * * * *", and roll back to 9a11e570 if any check fails."
+  - **Deployed** 2026-12-05 09:44 UTC with `npm run deploy:production` (check:golive passed; 57 pages; 70 of 3855
+    assets uploaded; `schedule: 17 * * * *`). The way back is `9a11e570-5523-4449-95c7-7d22e4c23c80` (GO-LIVE.md
+    section 19, step 4); it was not needed.
+  - **Checks** (GO-LIVE.md section 19, "Done on 2026-12-05"): the new version at 100%; the cron `17 * * * *` (Cloudflare
+    API); `check:deploy --checkout open` OK (36 ok, 0 failed); `GET /api/config` with `ai.free_previews` false;
+    `GET /auth/session` `{"signed_in":false}`; signed out, "Sign in to make the cover" and "Sign in to make the code";
+    the footer's `/pricing` link on all 57 pages and no sideways scroll at 320 px on the five pages the runbook names;
+    every page, page script and stylesheet byte-identical to the deployed build; the first minute-17 run at 10:17:44 UTC,
+    outcome `ok`, logging `pdf budget:`. An independent read-only check in Chromium found the same.
+  - **Known gaps, as reported to the owner:** not tested on real Safari, iOS or Firefox (Gate C waived: not done, not
+    passed); the bulk page's lost start (GO-LIVE.md section 19, "Known open item"), accepted by the owner and first in
+    the next server change.
+  - **The next server change**, decided by the owner the same day: `docs/proposals/2026-12-live-hold.md`, "Owner
+    decisions of 2026-12-05".
+
 - **2026-12-05: The review of 869adf6: the bulk page's lost start named in the release's runbook, with draft sentences
   for the owner (branch `header-topup`; not deployed; tests and docs only, no page or server code, no stylesheet and no
   new or changed sentence).**

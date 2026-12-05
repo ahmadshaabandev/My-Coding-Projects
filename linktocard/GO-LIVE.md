@@ -2004,3 +2004,37 @@ Steps (engineer, with Ahmad's OK for step 2):
    Then the checks of step 3 again, with `9a11e570` at 100%, except the two that belong to this release:
    `GET /auth/session` does not exist in `7c09065`, and its signed-out buttons read "Sign in to make the full cover"
    and "Sign in to make the QR code".
+
+**Done on 2026-12-05** (with Ahmad's OK, in the owner's message of 2026-12-05; nothing paid, signed out):
+
+- Step 1, in a clean checkout of `e32ed0f` (`git worktree add`): `git rev-parse HEAD` printed
+  `e32ed0fa65926c3b1ed79816118698bb2bc1189a` and `git status --porcelain` nothing (both before `npm ci`; seen in the
+  session, not saved to a file); `npm ci` added 177 packages; `wrangler deployments list --env production` showed
+  `9a11e570-5523-4449-95c7-7d22e4c23c80` at 100% (deployed 2026-12-04 10:33 UTC).
+- Step 2, 09:43:50 to 09:44:06 UTC: `npm run deploy:production` printed "Go-live check passed: no placeholders remain on
+  the site.", built 57 pages with the production flags ("ai-index on, webrisk off, ai-free-previews off"), uploaded 70
+  of 3855 assets (the 57 pages and the 13 changed files under `site/public/assets`; 3785 already uploaded), listed
+  `env.RL_AI_LIST (30 requests/60s)` among the bindings, deployed the triggers with `schedule: 17 * * * *` and printed
+  `Current Version ID: ce64ab9d-ad4b-4ad5-b705-1c2b9e29e0a2`.
+- Step 3, all as expected:
+  - `wrangler deployments list --env production`: `ce64ab9d-ad4b-4ad5-b705-1c2b9e29e0a2` at 100% (deployment created
+    2026-12-05T09:44:03Z), `9a11e570` the one before.
+  - The cron: read from the Cloudflare API (`GET .../workers/scripts/linktocard-production/schedules`, what the
+    dashboard's Trigger events shows), one schedule, `17 * * * *`, unchanged since 2026-12-04 10:33 UTC.
+  - `check:deploy -- https://linktocard.com --checkout open`: 36 ok, 0 failed (the API key and signed URL checks
+    skipped, no key set), ending `check:deploy OK (https://linktocard.com)`.
+  - `GET /api/config`: `ai.free_previews` false, `ai.enabled` true, `billing` `{"provider":"whop","checkout_open":true}`.
+  - `GET /auth/session` without a cookie: `{"signed_in":false}`, `cache-control: no-store`, no cookie set.
+  - Signed out, in Chromium: "Sign in to make the cover" on `/tools/og-image-generator` and "Sign in to make the code" on
+    `/tools/ai-qr-code-art`; the header shows "Sign in" and "Start free".
+  - Footer: all 57 pages have two visible links to `/pricing`. At 320 px and 390 px the home page, `/pricing`, `/docs`
+    and the two tool pages do not scroll sideways, with no page error.
+  - Live text: every page of the build (57, the 404 page with status 404), the 45 page scripts and stylesheets and the
+    footer partial (served at `/assets/partials/footer`; its `.html` path redirects there) are byte-identical to the
+    deployed `site/dist`, fetched without a browser user agent. To a browser, Cloudflare Web Analytics adds its one
+    beacon `<script>` to each page, as `site/public/_headers` expects.
+  - The first minute-17 run on the new version, 10:17:44 UTC, outcome `ok`, no exception: `pdf budget:
+    {"browserMs":0,"budgetMs":1200000,"attempts":0,"pdfs":0,"unreported":0,"topAccounts":[],"over":false,"sent":false,"alreadySent":false,"retried":false}`.
+    The 03:17 UTC run's `cleanup:` line is the next to check (2026-12-06).
+- No rollback was needed. The owner's own paid test (one cover and one QR code, on Ahmad's account) comes after this
+  report; no paid image was made here.
