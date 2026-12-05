@@ -233,6 +233,15 @@ describe('the batch screen', () => {
     expect(source).not.toMatch(/\bmemory\b|localStorage/);
   });
 
+  it('P6: on a narrow screen a ZIP button\'s words may wrap, so "Download the PDFs made so far (.zip)" does not push a running batch\'s page sideways at 320 px', () => {
+    const css = read('site/public/assets/css/dashboard-bulk.css');
+    // Measured in Chromium at 320 px: the page scrolled 45 px sideways with the words on one line (.btn is nowrap).
+    const small = css.slice(css.indexOf('5 Small screens'));
+    expect(small).toContain('.bulk-zip .btn { width: 100%; justify-content: center; white-space: normal; }');
+    // The words stay.
+    expect(code('site/public/assets/js/dashboard/bulk-helpers.js')).toContain("'Download the PDFs made so far (.zip)'");
+  });
+
   it('styles every class the batch screen adds', () => {
     const css = read('site/public/assets/css/dashboard-bulk.css');
     for (const name of ['bulk-zips', 'bulk-zip-list', 'bulk-zip', 'bulk-zip-detail', 'bulk-doc', 'bulk-filename', 'bulk-history', 'bulk-history-main', 'bulk-history-status']) {

@@ -2,7 +2,8 @@
 
 Status: approved by the owner on 2026-12-05 as one paid-path change after the header-topup deploy, not part of it:
 the one-use request reference of this proposal together with option C of the live-hold proposal
-(2026-12-live-hold.md). Not built yet. On 2026-12-05, in their review of the final report, the owner approved the
+(2026-12-live-hold.md). Built on branch `next-change` (2026-12-05), not deployed: it goes to staging first and to
+production only with Ahmad's explicit OK (GO-LIVE.md section 20). On 2026-12-05, in their review of the final report, the owner approved the
 sentences (section 7 of 2026-12-live-hold.md, and the request_ref_used message here, section 2.2) and decided this
 file's open choices: no migration, a 24-hour window, and a request reference on the bulk batch start too, as the
 change's first item. They are recorded in 2026-12-live-hold.md, "Owner decisions of 2026-12-05", which take precedence

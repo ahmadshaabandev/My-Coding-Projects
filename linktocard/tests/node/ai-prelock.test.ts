@@ -394,6 +394,38 @@ describe('the cover and QR scripts enable the form\'s button only once they have
         expect(opened.page.fetchCalls.filter((call) => call.url === ASSETS).length).toBeGreaterThan(1);
         expect(opened.$('ai-error').textContent).toContain('We could not tell whether your');
       });
+
+      it(`${tool}, ${mode}: with a running request of its tool named by GET /api/me (ai_running) and no record, it stays locked from the static page to the end of the lookup, never enabled in between`, async () => {
+        const opened = load(tool, { freePreviews });
+        const submit = opened.$('ai-submit');
+        expect(submit.disabled).toBe(true);
+        const writes = disabledWrites(submit);
+        const ref = 'b'.repeat(32);
+        opened.page.answers.set('/api/config', { status: 200, body: { ai: aiConfig(freePreviews) } });
+        opened.page.answers.set('/api/me', { status: 200, body: { ...ME, ai_running: [{ tool, request_ref: ref, started_at: NOW.toISOString(), ends_at: NOW.toISOString(), running_ms: 30_000 }] } });
+        await scripts[tool].start(opened.main);
+        await settle();
+        expect(held(submit)).toBe(true);
+        expect(submit.textContent).toBe(scripts[tool].LOOKING.label);
+        expect(writes).not.toContain(false);
+        // Taken over as this entry's own record, so a reload goes on with the lookup.
+        expect((opened.page.history.state as { ltcPaidRequest?: unknown }).ltcPaidRequest).toMatchObject({ tool, ref });
+        vi.advanceTimersByTime(60_000);
+        await settle();
+        await settle();
+        expect(held(submit)).toBe(true);
+        expect(writes).not.toContain(false);
+        for (let step = 0; step < 100 && held(submit); step += 1) {
+          vi.advanceTimersToNextTimer();
+          await settle();
+          await settle();
+          await settle();
+        }
+        expect(held(submit)).toBe(false);
+        expect(writes.indexOf(false)).toBe(writes.length - 1);
+        expect(opened.page.fetchCalls.filter((call) => call.url === ASSETS).length).toBeGreaterThan(1);
+        expect(opened.page.fetchCalls.filter((call) => call.init?.method === 'POST')).toHaveLength(0);
+      });
     }
 
     it(`${tool}: stays disabled when the AI tools are switched off`, async () => {

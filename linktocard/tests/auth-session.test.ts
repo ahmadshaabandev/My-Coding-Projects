@@ -1,5 +1,5 @@
 // GET /auth/session through the real Worker: what the static pages' header asks to show "Dashboard" and
-// "Sign out" (site/public/assets/js/site.js). Never cached, no D1 read without the session cookie, and
+// "Sign out" (site/public/assets/js/session.js). Never cached, no D1 read without the session cookie, and
 // the session checked like every signed-in route when there is one.
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';

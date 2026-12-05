@@ -46,6 +46,7 @@ import { OPEN_RESERVED_PARAMS, buildOpenFieldsUrl, templateFields } from '../lib
 import { getPdfUsage, getUsage, listRecentRenders } from '../lib/quota';
 import { clientIp, enforceRateLimit } from '../lib/rate-limit';
 import { SIG_PARAM, SIZE_PARAM, buildSignedUrl, canonicalString, deriveSiteSecret, type OgExtension } from '../lib/signed-url';
+import { runningAiRequests } from '../ai/runs';
 import { aiConfig } from '../ai/service';
 import { aiAssetUrl, hasAiImages } from '../ai/storage';
 import { pdfEnabled } from '../pdf/render';
@@ -238,10 +239,26 @@ dashboardRouter.get('/me', requireSessionAllowSuspended, async (c) => {
       sites: LIMITS.maxSitesPerUser,
       api_keys: LIMITS.maxApiKeysPerUser,
     },
-    // Only while AI_ENABLED is off: true when the account has AI images, which the AI images tab then shows read-only.
-    ...(featureEnabled(c.env, 'ai') ? {} : { ai_read_only: await hasAiImages(c.env.DB, user.id, now) }),
+    // While AI_ENABLED is on: the account's running tool-page requests (aiRunning). Only while it is off: true when the
+    // account has AI images, which the AI images tab then shows read-only.
+    ...(featureEnabled(c.env, 'ai') ? await aiRunning(c.env.DB, user.id, now) : { ai_read_only: await hasAiImages(c.env.DB, user.id, now) }),
   });
 });
+
+/**
+ * GET /api/me's ai_running: the account's running paid requests from the cover and QR tool pages (src/ai/runs.ts),
+ * newest first, at most one per tool, [] with none. A tool page that opens while one of its tool runs takes it over
+ * and looks for its image. A failed read leaves the field out (the page then behaves as without it; the 409 of the
+ * paid routes still refuses a second request).
+ */
+async function aiRunning(db: D1Database, userId: string, now: number): Promise<{ ai_running?: unknown[] }> {
+  try {
+    return { ai_running: await runningAiRequests(db, userId, now) };
+  } catch (error) {
+    console.error('GET /api/me: the running AI requests could not be read; ai_running is left out:', error);
+    return {};
+  }
+}
 
 dashboardRouter.get('/renders', requireSession, async (c) => {
   const user = c.var.user;

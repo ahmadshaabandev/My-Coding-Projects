@@ -16,10 +16,10 @@ import jsQR from 'jsqr';
 import { AI } from '../config';
 import { ApiError } from '../lib/errors';
 import { qrPathData } from '../lib/qr';
-import { rasterize } from '../render/engine';
+import { rasterize, sampleRaster } from '../render/engine';
 import { encodePng } from '../render/png-writer';
 import { stampWatermark, watermarkMarkup } from '../render/watermark';
-import { dataUri, type PixelImage } from './compose';
+import { dataUri, displayCopyOf, type DisplayCopy, type PixelImage } from './compose';
 import { CANVAS, PAD_MODULES, QR_LADDER, checkGrid, placement, plateModules, qrMatrix, type QrMatrix, type QrStep, type QrStepName } from './qr-layout';
 
 // The code, the ladder and the placement live in ./qr-layout (no renderer there, so the site build reads them too).
@@ -143,16 +143,40 @@ export interface VerifiedQr {
   composition: QrComposition;
   /** 1-based position on the ladder of the step that verified. */
   attempt: number;
+  /** With options.displaySide: the JPEG display copy at that side, or null when it could not be made. */
+  display?: DisplayCopy | null;
+}
+
+/**
+ * The display copy of a verified QR code (a paid one: AI.displayCopy.qrSide): the full-size pixels the PNG was made of,
+ * sampled down by a whole factor (side / displaySide; src/render/engine.ts sampleRaster keeps the modules sharp) and
+ * encoded as JPEG, kept only when those pixels still decode to exactly `text`, as the PNG's did. Null, logged, when it
+ * cannot be made: the PNG is delivered and charged all the same, and the pages show it instead.
+ */
+async function qrDisplayCopy(full: Raster, displaySide: number, text: string): Promise<DisplayCopy | null> {
+  let small: Raster;
+  try {
+    small = sampleRaster(full, full.width / displaySide);
+  } catch (error) {
+    console.error('[ai] the QR display copy could not be drawn; the image is stored without one:', error);
+    return null;
+  }
+  if (decodeQr(small) !== text) {
+    console.error(`[ai] the QR display copy at ${displaySide} px does not decode; the image is stored without one`);
+    return null;
+  }
+  return displayCopyOf(small);
 }
 
 /**
  * Draws the ladder's steps until one decodes to exactly `text` at `side` pixels and at one third
- * of that; returns its PNG. Throws 422 url_refused (too_long_to_scan) when none does.
+ * of that; returns its PNG, and with `displaySide` its display copy from the same pixels. Throws 422 url_refused
+ * (too_long_to_scan) when none does.
  */
 export async function composeVerifiedQr(
   text: string,
   background: PixelImage,
-  options: { side: number; palette: readonly string[]; mark: 'none' | 'free' | 'preview'; ladder?: readonly QrStep[] },
+  options: { side: number; palette: readonly string[]; mark: 'none' | 'free' | 'preview'; ladder?: readonly QrStep[]; displaySide?: number },
 ): Promise<VerifiedQr> {
   const matrix = qrMatrix(text);
   const ladder = options.ladder ?? QR_LADDER;
@@ -164,7 +188,9 @@ export async function composeVerifiedQr(
     if (decodeQr(small) !== text) continue;
     const full = await rasterize(composition.svg, options.side);
     if (decodeQr(full) !== text) continue;
-    return { png: await encodePng({ data: full.pixels, width: full.width, height: full.height }), side: options.side, composition, attempt: index + 1 };
+    const png = await encodePng({ data: full.pixels, width: full.width, height: full.height });
+    if (options.displaySide === undefined) return { png, side: options.side, composition, attempt: index + 1 };
+    return { png, side: options.side, composition, attempt: index + 1, display: await qrDisplayCopy(full, options.displaySide, text) };
   }
   throw new ApiError('url_refused', 'A QR code for this URL could not be verified to scan at small sizes. Use a shorter URL.', { details: { reason: 'too_long_to_scan' } });
 }

@@ -81,9 +81,14 @@ async function zipOf(account: Tool2Account, jobId: string, bindings: Env = accou
   return response.status === 200 ? zipNames(await bytesOf(response)) : response.status;
 }
 
+/** Jobs started per account so far: each later job gets posts of its own (the bulk page's start answers a repeat of the same covers with the unfinished job, src/ai/batches.ts startPageBatch). */
+const jobsStarted = new Map<string, number>();
+
 async function job(account: Tool2Account, count: number): Promise<{ jobId: string; bodies: AiBatchQueueMessage[] }> {
   const preset = await makePreset(account);
-  const created = await dash(account, 'POST', '/api/ai/batches', { preset_id: preset.id, source: { items: items(count) } });
+  const started = jobsStarted.get(account.user.id) ?? 0;
+  jobsStarted.set(account.user.id, started + 1);
+  const created = await dash(account, 'POST', '/api/ai/batches', { preset_id: preset.id, source: { items: items(count, started === 0 ? 'Post' : `Post ${started + 1}`) } });
   expect(created.status).toBe(202);
   return { jobId: ((await created.json()) as Json).id as string, bodies: account.queue.sent.splice(0).map((sent) => sent.body) };
 }

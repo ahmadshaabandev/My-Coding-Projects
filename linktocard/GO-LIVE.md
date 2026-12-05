@@ -1948,7 +1948,14 @@ changelog, 2026-12-05 "The review of 869adf6") or the server's idempotency on `P
 known gap of this release, as it is of production. The owner accepted it as such on 2026-12-05 (option A of the final
 report) and made it the first item of the next server change: a one-use request reference on the bulk batch start, plus
 the live hold, so that a repeated start returns the running batch and charges nothing
-(`docs/proposals/2026-12-live-hold.md`, "Owner decisions of 2026-12-05").
+(`docs/proposals/2026-12-live-hold.md`, "Owner decisions of 2026-12-05"). **The next release closes it once it is
+deployed (section 20; built on branch `next-change`, not deployed yet):** each tap of "Make the covers" sends a request
+reference, and the job's id is derived from the account and that reference, so a repeated start with it answers that
+job and creates and charges nothing; a start of the same covers while a batch the bulk page started after that deploy is
+unfinished answers that batch; one start per account runs at a time; and the page keeps the record of the start in
+`history.state`, sends a lost or unclear answer's request again with the same reference (each send waited for at most
+15 s), then looks for the batch by its reference until the end of the window, also after a reload. Until that deploy it
+stays a known gap of production.
 
 Steps (engineer, with Ahmad's OK for step 2):
 
@@ -2038,3 +2045,190 @@ Steps (engineer, with Ahmad's OK for step 2):
     The 03:17 UTC run's `cleanup:` line is the next to check (2026-12-06).
 - No rollback was needed. The owner's own paid test (one cover and one QR code, on Ahmad's account) comes after this
   report; no paid image was made here.
+
+## 20. The next change: one request per tool, the request reference, the bulk start, the image frame and the header
+
+**State: not deployed.** Built on branch `next-change`, from `e32ed0f` (production's code, section 19; README.md
+changelog, 2026-12-05 "The next change built"). It goes to staging first, is reported to the owner, and goes to
+production only with Ahmad's explicit OK ("No production deploy until Ahmad approves", the owner's message of
+2026-12-05), from a clean checkout of the exact commit named in the final report to Ahmad, as ONE production deploy of
+that one commit; do not deploy part of it. What it builds was approved by the owner on 2026-12-05:
+`docs/proposals/2026-12-live-hold.md` ("Owner decisions of 2026-12-05", option C), `docs/proposals/2026-12-request-ref.md`
+and `docs/proposals/2026-12-next-change-plan.md` (Parts 1 and 2, and "Owner's answers of 2026-12-05"). The six "may
+still be in progress" sentences (the owner's choice 5.2 (b)) are shown to the owner word for word before production. It
+holds:
+
+- the cover and QR tool pages (`POST /api/ai/covers` and `POST /api/ai/qr`, the session routes): one running paid
+  request per account and tool (the live hold), so a second one gets 409 `conflict` `request_in_progress` with nothing
+  checked, held or charged; a request reference pays for one image at most, so a repeat gets that image back
+  (`"replayed": true`, nothing charged) and a reference that paid for another image gets 409 `request_ref_used`, for 24
+  hours (`AI.requestRefKeepMs`); a page that opens while a request of its tool runs (`ai_running` in `GET /api/me`) takes
+  it over and looks for its image; the lookup stops early once a request seen running has ended without an image
+  (`running` in `GET /api/ai/assets`); the paid POST is aborted at the end of its window; `credits_held` held only by
+  requests that stopped is worded with no title and the time in the visitor's own time;
+- the bulk page's batch start (`POST /api/ai/batches` with the session; `/v1/ai/batches` is unchanged): a request
+  reference per tap, from which the job's id is derived (no time limit); the same reference with another body gets 409
+  `request_ref_used`; one start per account at a time (409 `request_in_progress`); an unfinished batch the bulk page
+  started with the same covers (the feed address as sent or the CSV's posts, the site name, size, style, motif, text
+  layout, colours and logo) is answered instead of a new one; a logo picked again is recognised by its bytes; while
+  the answers are lost or unclear the page sends the same body and reference up to six times (the waits 0, 3, 5, 7, 10
+  and 15 s, each send waited for at most 15 s), then looks by the reference until the end of the window
+  (`GET /api/ai/batches?request_ref=`), also after a reload. This closes
+  section 19's "Known open item" once deployed. No takeover of a running start when the bulk page opens, and no new
+  time limit on the preset save;
+- the image frame of the two tool pages: the image shows while it arrives; at 8 s "The image is slow to load." with
+  "Load it again" and "Open the image"; at 30 s the download is cancelled; both use a fresh query, so neither joins a
+  stuck download; a JPEG display copy beside each paid PNG, shown by the frame and the dashboard (`preview_url`, our
+  pages only) while downloads, "Open the image" and "Copy link" keep the PNG; a dashboard thumbnail not loaded 30 s
+  after it came into view shows its card's kind name;
+- the header: `session.js` in `<head>` with a preload of `GET /auth/session` (`site.js` no longer asks); the header's
+  "Sign in" and "Start free" stay invisible for at most 3 s while the answer is pending, then show as built; the request
+  is aborted at 10 s; without JavaScript the links show at once (`noscript.css`); the footer is never hidden;
+- the printed labels "Make the cover (1 credit)" and "Make the code (1 credit)" (production's build, from
+  `AI.creditsPerImage`), the daily limit's title said once, the sentence for a 2xx reply a page cannot read, and P6 (the
+  dashboard's ZIP button may wrap at 320 px).
+
+The approved sentences, word for word, are in README.md's changelog entry for this release.
+
+**What changes on the server** since `e32ed0f` (`git diff --stat e32ed0f <commit> -- src wrangler.toml`; on
+2026-12-05 it lists 13 files, 1213 lines added and 113 removed, each one below):
+
+- `src/ai/runs.ts`, new: the run row `ai-run:{account}:{tool}:{ref}` in `tool_usage` (tools `cover`, `qr` and `bulk`),
+  claimed in one D1 batch with the read of what is running, lasting `AI.modelCreditHoldMs` (5 minutes) and released by
+  its holder in a `finally`; the 409 `conflict` `request_in_progress` with `Retry-After` 10 and the running request in
+  `details` (`tool`, `request_ref`, `started_at`, `ends_at`, `running_ms`), and its three messages.
+- `src/ai/service.ts`: `onePaidImagePerRef` around the unchanged paid work of the two session routes (look, claim, look
+  again, make, release); a session request without a reference gets one made by the server; the `credits_held` message
+  for requests that stopped is the owner's wording (UTC kept) and its `details` add `holds`, `stopped_requests` and
+  `running`; `POST /api/ai/uploads` answers the account's unexpired upload of the same bytes (SHA-256 in the upload's
+  meta), kept at least `AI.uploadTtlMs` from then, with nothing checked or counted.
+- `src/ai/batches.ts`: `startPageBatch` in the approved order (the reference, the run row, the reference again, the
+  preset and body checks, the same covers, the 402 and the cap and the feed fetch, the insert guarded by the run row), run
+  in `waitUntil`; C10 (a reference answered with the same covers is tied to that batch for 24 hours,
+  `ai-bulk-tie:` rows), C11 (a batch never claimed 2 minutes after it was stored has its queued items' messages sent
+  again when a repeat finds it, `AI.bulkUnclaimedResendMs`, `ai-bulk-resend:` rows); `lookPageBatch`; the item message
+  `ENQUEUE_FAILED` ends "once this one has finished".
+- `src/ai/storage.ts`, `src/ai/compose.ts`, `src/ai/qr.ts`, `src/render/engine.ts`: the display copy, a baseline JPEG
+  stored at `{PNG key without .png}-display.jpg` and recorded in the image's meta (`meta.display`), made for every paid
+  cover and QR code (also through `/v1`, bulk items and signed covers); a cover's copy is encoded from the same render
+  as its PNG (the PNG is byte for byte what it was), a QR code's is sampled to 1024 px and kept only when it still
+  decodes to exactly its URL; quality 85, once more at 70 above 300 KB (`AI.displayCopy`). Served at
+  `GET /i/ai/{id}-display.jpg` under the PNG's checks, with its own ETag; deleted wherever its PNG is. `preview_url`
+  names it only in `POST /api/ai/covers`, `POST /api/ai/qr` and `GET /api/ai/assets`; the `/v1` answers and
+  `openapi.yaml` do not change.
+- `src/routes/ai.ts`: the session routes pass the reference and the tool page; `GET /api/ai/assets` adds `running`; the
+  session `POST /api/ai/batches` takes `request_ref` and answers 202, or 200 with `replayed_by` (`request_ref` or
+  `same_covers`); `GET /api/ai/batches?request_ref=` answers `{ batches, running, matched }`, on the session route only.
+- `src/routes/dashboard.ts`: `GET /api/me` adds `ai_running` while AI is on (left out when its read fails).
+- `src/routes/images.ts`: the display copy's file name and ETag.
+- `src/config.ts`: `AI.displayCopy`, `AI.requestRefKeepMs` (24 hours) and `AI.bulkUnclaimedResendMs` (2 minutes), code
+  constants. Every price, quota and limit is unchanged.
+- `src/routes/auth.ts` and `src/batch/verify-page.ts`: comments only (the `/v/` pages are unchanged: no script).
+
+No migration (nothing under `src/db/migrations` changes; the new records are `tool_usage` rows and JSON meta fields). No
+secret and no variable: `wrangler.toml` does not change, and the code reads no new secret or variable. No new binding.
+The cron stays `17 * * * *` in every environment. No legal text changes (the terms and the privacy policy are as in
+`e32ed0f`), so no "Last updated" date moves. `/docs/ai-images` changes two sentences, which now say "with an API key"
+(README.md changelog). The cost alarm's code is unchanged (`src/pdf/alarm.ts`), so section 18's 08:20 UTC rule does not
+apply.
+
+**Not tested on real devices yet** (Safari, iOS, Firefox). Safari 15 is checked by
+`tests/node/page-scripts-safari15.test.ts`, and the pages in Chromium only.
+
+**Known open items** (README.md changelog for this release): when a `credits_held` answer may come from a request still
+running that the page does not look for (a QR code, a bulk batch or an API request holding the credits while the visitor
+is on the cover page, for example), the page keeps today's words for it.
+
+Steps (engineer; staging first, Ahmad's OK for step 3):
+
+1. **Preflight**, in a clean checkout of the named commit (a fresh clone, or `git worktree add <dir> <commit>`), in
+   `linktocard/`:
+
+   ```sh
+   git rev-parse HEAD
+   git status --porcelain
+   npm ci
+   npm run typecheck
+   npm test
+   npx wrangler deployments list --env production
+   ```
+
+   `git rev-parse HEAD` prints the commit named in the final report, in full; `git status --porcelain` prints nothing;
+   typecheck and `npm test` pass; the deployments list shows `ce64ab9d-ad4b-4ad5-b705-1c2b9e29e0a2` at 100%. Stop if
+   any of them differs.
+2. **Staging first**, from the same checkout: `npm run deploy:staging` (free previews on there, so its tool pages print
+   "Make a free preview"). Write down the version. Then:
+   - `npm run check:deploy -- https://linktocard-staging.names-on-base.workers.dev --checkout <closed|open>`, with the
+     checkout state that staging's `GET /api/config` shows (`billing.checkout_open`); it must end with `check:deploy OK`.
+   - The header checks of step 4 on staging.
+   - Signed in on the test account (credits used: 1 + 1 + 2): one cover and one QR code. The frame shows the display
+     copy (`preview_url`, a `-display.jpg` address) and its "Open the image" opens the PNG; the QR code's display copy
+     scans from the screen with a phone; the AI images tab shows both thumbnails. A bulk batch of two posts from a CSV,
+     then the same start from a second tab: the second answers with the first batch (item 5's line, "A batch you asked
+     for earlier, …"), and the AI images tab lists one batch. A cover tap in a second tab, opened before the first tap,
+     while the first cover runs: the note "A cover you asked for earlier may still be in progress, so nothing was made
+     or charged just now. …", and one credit used for both taps.
+3. **Deploy**, with Ahmad's OK: `npm run deploy:production`. It runs `npm run check:golive` (and stops if that fails),
+   builds the site with the production flags (`SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off`)
+   and runs `wrangler deploy --env production`. Write down the `Current Version ID` it prints, for README.md ("Status,
+   stated plainly", the changelog) and this section.
+4. **Checks** (read only, signed out, nothing charged):
+   - `npx wrangler deployments list --env production`: the new version at 100%.
+   - The production Worker's cron reads `17 * * * *` (dashboard: Workers, `linktocard-production`, Settings, Trigger
+     events, or the Cloudflare API's schedules, as in section 19).
+   - `NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open`; it must end with
+     `check:deploy OK (https://linktocard.com)`.
+   - `curl -s https://linktocard.com/api/config`: `ai.free_previews` is `false`.
+   - `curl -s https://linktocard.com/auth/session` (no cookie): `{"signed_in":false}`.
+   - The printed labels: the HTML of `/tools/og-image-generator` has the button "Make the cover (1 credit)" and that of
+     `/tools/ai-qr-code-art` "Make the code (1 credit)" (`curl -s`). Signed out, in a browser, they read "Sign in to
+     make the cover" and "Sign in to make the code" (`submitLabel` in `ai-cover.js` and `ai-qr.js`).
+   - The header's pending state: every page's HTML starts `<html lang="en" data-session="pending">`, with
+     `<link rel="preload" href="/auth/session" as="fetch" crossorigin>` and the `session.js` script in `<head>`, and
+     `noscript.css` in a `<noscript>`; `/assets/js/session.js` and `/assets/css/noscript.css` answer 200. Signed out, in
+     a browser, `data-session` becomes `out` and the header shows "Sign in" and "Start free"; the footer links to
+     `/pricing` on every page. At 320 px wide, the home page, `/pricing`, `/docs` and the three AI tool pages do not
+     scroll sideways.
+   - `GET /i/ai/{64 zeros}-display.jpg`: 404 `not_found` (the route is there, and it serves nothing it should not).
+   - The live text: every page of the build (with the 404 page's status 404), the page scripts and stylesheets and the
+     footer partial (`/assets/partials/footer`) are byte-identical to the deployed `site/dist`, fetched without a browser
+     user agent.
+   - The next run at minute 17 logs `pdf budget:` (`npx wrangler tail --env production` around minute 17, or the
+     Worker's logs in the dashboard); the 03:17 UTC run also logs `cleanup:` (`src/index.ts` `scheduled()`).
+5. **The way back:**
+
+   ```sh
+   npx wrangler rollback ce64ab9d-ad4b-4ad5-b705-1c2b9e29e0a2 --env production -m "<why>"
+   ```
+
+   It brings back `e32ed0f`'s site and Worker together. No migration, so the rollback is clean. Both versions have
+   `17 * * * *` in `wrangler.toml`, so the cron triggers need no change. What it leaves:
+   - **Display copies stay in R2**, beside their PNGs, recorded in the images' meta. `e32ed0f` never serves them (its
+     `/i/ai/` route reads only `{id}.png`, `.jpg` and `.svg`: 404) and never deletes them: its deletions (Delete in the
+     dashboard, the unpaid and expired clean-ups) remove the PNG and the SVG only, so the copy of an image deleted while
+     `e32ed0f` runs stays in R2 until its account is deleted (which removes `ai/u/{account}/`), at most about 300 KB
+     each. A page that got a `preview_url` from the new version and loads it after the rollback gets that 404: the frame
+     says "The image did not load.", and its "Open the image" opens the PNG, which `e32ed0f` serves.
+   - **Old pages and new records.** The `tool_usage` rows of this release (`ai-run:`, 5 minutes; `ai-bulk-tie:`, 24
+     hours; `ai-bulk-resend:`, 2 minutes) lie outside every range `e32ed0f` reads, and the daily clean-up deletes them
+     once expired. Batches started by the bulk page have derived ids (`aib_` and 48 hexadecimal characters), which
+     `e32ed0f`'s id check accepts (`aib_[0-9a-z]{1,64}`), and new JSON fields in their preset copy, which it does not
+     read. Uploads keep a `sha256` in their meta, which it ignores (a logo picked again is a new upload there). A session
+     image made without a page's reference carries a server-made `request_ref`, listed like any other. The bulk page's
+     record in visitors' `history.state` (`{ tool: "bulk", ref, at }`) is never read by `e32ed0f`'s bulk page; the cover
+     and QR pages' records have the shape `e32ed0f`'s pages read and look up by `request_ref`, as before.
+   - **New pages against `e32ed0f`** (a tab opened before the rollback): the bulk page sends `request_ref` with its
+     start, which `e32ed0f` refuses with 400 `invalid_request` (`Unknown field "request_ref"`: `assertKnownFields`, the
+     first check of `createAiBatch`) before anything is created or charged; on the tap's first send the page shows "This
+     request was refused." and "Reload the page and try again." (Part 2 item 8), on a re-send "We could not tell whether
+     your batch was created." (item 6), and its looks, answered without `running`, do not count. The cover and QR pages
+     get no 409, no `ai_running`, no `running` and no `preview_url`, so they behave as `e32ed0f`'s pages do (their
+     `request_ref` is accepted there). Opened again, a page runs `e32ed0f`'s scripts (`/assets/js/*` is revalidated on
+     every load, `site/public/_headers`).
+   - What the rollback brings back: the bulk page's lost start (section 19, "Known open item"), CHARGING-1 (a second
+     paid request from another tab while the first runs), the image frame's silent wait and the header's check after
+     the page has loaded.
+
+   Then the checks of step 4 again, with `ce64ab9d` at 100%, except those of this release: `e32ed0f`'s pages have no
+   `data-session`, no preload and no `session.js`, and print "Make the cover" and "Make the QR code" (signed out, its
+   buttons also read "Sign in to make the cover" and "Sign in to make the code").

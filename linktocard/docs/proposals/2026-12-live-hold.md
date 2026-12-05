@@ -4,9 +4,11 @@ Status: approved by the owner on 2026-12-05 as one paid-path change after the he
 option C of this proposal together with the one-use request reference (2026-12-request-ref.md). The header-topup release
 is live since 2026-12-05 09:44 UTC (GO-LIVE.md section 19). The same day, in their review of the final report, the owner
 approved the sentences, decided the open choices and widened the change to the bulk page's batch start: see "Owner
-decisions of 2026-12-05" below, which take precedence over the rest of this file where they differ. Not built yet. The
-bulk page's sentences go to the owner when drafted, before that code is written, and the change is reported to the owner
-before it is deployed.
+decisions of 2026-12-05" below, which take precedence over the rest of this file where they differ. Built on branch
+`next-change` (2026-12-05), with the bulk page's sentences as the owner approved them the same day
+(2026-12-next-change-plan.md, Part 2 and "Owner's answers of 2026-12-05"); not deployed. It goes to staging first, is
+reported to the owner before it is deployed, and goes to production only with Ahmad's explicit OK (GO-LIVE.md section
+20).
 
 Scope: `POST /api/ai/covers` and `POST /api/ai/qr` (the session routes the cover and QR tool pages use), `GET /api/me`,
 and the cover and QR page scripts. The `/v1` API, bulk covers, signed cover URLs and `src/lib/quota.ts` do not change.

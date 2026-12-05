@@ -87,5 +87,6 @@
   /* A narrower label column, so a certificate ID (24 characters) fits on one line beside it. */
   .dash .bulk .table-wrap td { grid-template-columns: 7.5rem minmax(0, 1fr); }
   .bulk-zip-list { display: grid; }
-  .bulk-zip .btn { width: 100%; justify-content: center; }
+  /* A label may wrap here: "Download the PDFs made so far (.zip)" on one line pushed the page 45 px sideways at 320 px. */
+  .bulk-zip .btn { width: 100%; justify-content: center; white-space: normal; }
 }

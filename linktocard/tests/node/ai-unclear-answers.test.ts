@@ -195,6 +195,19 @@ describe('P1: a paid POST answered by a 4xx that is not our API\'s does not say 
     expect(tools.outcomeUnknown({ ok: true, status: 200, body: { url: 'u' } }, made)).toBe(false);
   });
 
+  it('a 409 that is not our error JSON (no error code of ours) is not taken for a refusal by a running request: it says nothing of what the Worker did, so the page looks for its own request', () => {
+    const tools2 = tools as unknown as { refusedForRunning(answer: { status: number; body: unknown }, tool: string): unknown };
+    const details = { reason: 'request_in_progress', tool: 'cover', request_ref: 'c'.repeat(32), running_ms: 1000 };
+    for (const body of [null, { details }, { error: { details } }, { error: { code: 'request_in_progress', details } }, { error: { code: 409, details } }]) {
+      expect(tools2.refusedForRunning({ status: 409, body }, 'cover'), JSON.stringify(body)).toBeNull();
+      expect(tools.outcomeUnknown({ ok: false, status: 409, body }, () => false), JSON.stringify(body)).toBe(true);
+    }
+    // Ours, with its own code: a refusal by a running request (taken over), and a definite answer for outcomeUnknown.
+    const ours = { error: { code: 'conflict', message: 'Server text.', details } };
+    expect(tools2.refusedForRunning({ status: 409, body: ours }, 'cover')).toMatchObject({ tool: 'cover', ref: 'c'.repeat(32) });
+    expect(tools.outcomeUnknown({ ok: false, status: 409, body: ours }, () => false)).toBe(false);
+  });
+
   it('the pages know every error code of our API, and only those (src/lib/errors.ts ERROR_STATUS)', () => {
     expect([...tools.API_ERROR_CODES].sort()).toEqual(Object.keys(ERROR_STATUS).sort());
   });
@@ -601,7 +614,10 @@ describe('P1, the owner\'s test: a 408 or 502 page that is not ours sends the pa
           await settle();
           expect(opened.calls(ASSETS), code).toHaveLength(0);
           expect(record(opened), code).toBeNull();
-          expect(visible($(freePreviews ? 'ai-result-error' : 'ai-error')), code).toBe(`${title} ${message}`);
+          // The daily limit says its title once (the owner's decision of 2026-12-05): the server's message starts with it,
+          // so the page puts its own message under it ("Try again after 00:00 UTC. Nothing was charged.").
+          const shown = code === 'ai_busy' ? 'AI images have reached their limit for today. Try again after 00:00 UTC. Nothing was charged.' : `${title} ${message}`;
+          expect(visible($(freePreviews ? 'ai-result-error' : 'ai-error')), code).toBe(shown);
           expect($(paid.id).textContent, code).toBe(paid.label);
           expect(held($(paid.id)), code).toBe(false);
           await settle();
@@ -694,6 +710,10 @@ describe('P2: GET /api/me with no answer that says when the page opens', () => {
           expect(texts.map((write) => write.text), what).not.toContain(scripts[tool].submitLabel(1, false, false));
           if (!freePreviews) expect(submit.textContent, what).toBe(scripts[tool].submitLabel(1, true, true));
           vi.clearAllTimers();
+          // Clearing the timers puts the fake clock back to the real time the fake timers were installed at, which is
+          // after NOW + the window once that time has passed (from 2026-12-05 12:06 UTC): the next failure's record, tapped
+          // at NOW, would then be past its window. Each failure starts at NOW, as the first does.
+          vi.setSystemTime(NOW);
         }
       });
     }
@@ -1088,6 +1108,8 @@ describe('LK-1: a link within the page followed while the page opens carries the
 
     for (const [what, config, words] of [
       ['GET /api/config failing every try', new TypeError('Load failed'), 'The server could not be reached. Check your connection and try again.'],
+      // WORD-1: a 200 whose body is not JSON (a page of the network in front) is a reply the page could not read.
+      ['GET /api/config answering 200 with a body that is not JSON, every try', { status: 200, text: '<!doctype html><title>Sign in to the Wi-Fi</title>' }, 'The server sent a reply this page could not read. Reload the page and try again.'],
       ['the tools switched off', configAnswer(false, false), ''],
     ] as const) {
       it(`${tool}: ${what}, then the skip link, and that entry reloaded once the page can be used: the record is there, and the page looks`, async () => {
@@ -1196,24 +1218,22 @@ describe('CHG-1 (a): the bulk page starts one batch per tap', () => {
   });
 });
 
-describe('RR1-2 (open, pre-existing as in production): a lost start on the bulk page is named in the release\'s runbook', () => {
-  // Not fixed in this release: closing it needs the owner's sentences for a batch whose start the page cannot tell, or
-  // the server's idempotency on POST /api/ai/batches (README.md changelog, 2026-12-05 "The review of 869adf6"). Until
-  // then GO-LIVE.md section 19, the runbook of this release, says so. Once the page keeps a record of a batch start or
-  // looks one up, the first check fails: that paragraph and this test then change with the fix (RR2-1).
-  it('GO-LIVE.md section 19 names it while ai-bulk.js keeps no record of a batch start and looks none up', () => {
-    expect(read('site/public/assets/js/ai-bulk.js')).not.toMatch(/pendingPaid|history\.|findMadeImage|paidRequest/);
-    const golive = read('GO-LIVE.md');
-    const from = golive.indexOf('\n## 19. ');
-    expect(from).toBeGreaterThan(-1);
-    const to = golive.indexOf('\n## ', from + 1);
-    const section = golive.slice(from, to === -1 ? undefined : to).replace(/\s+/g, ' ');
-    expect(section).toContain('**Known open item, pre-existing as in production: a lost start on the bulk page.**');
-    expect(section).toContain('a lost or unclear answer to `POST /api/ai/batches`');
-    expect(section).toContain('offers "Make the covers" again at once');
-    expect(section).toContain('a reload while that POST runs offers it too');
-    expect(section).toContain('a second tap starts a second batch of the same posts, and each of its covers is made and charged');
-    expect(section).toContain('`7c09065` has the same handler');
+describe('RR1-2, closed by the next change: the bulk page keeps a record of a batch start and looks it up', () => {
+  // Until the next change, GO-LIVE.md section 19 named a lost start on the bulk page as a known open item, and this test
+  // held that paragraph to a page that kept no record of a batch start (RR2-1). The next change closes it
+  // (docs/proposals/2026-12-next-change-plan.md, Part 2): each tap sends a request reference, the record { tool: 'bulk',
+  // ref, at } is kept in the history entry's state, a lost or unclear answer is sent again with the same reference and
+  // then looked up by it (tests/node/ai-bulk-start.test.ts runs every state). By design this test no longer reads that
+  // GO-LIVE.md paragraph, which the docs of the next change rewrite; it checks the page's side only.
+  it('ai-bulk.js sends a request reference with each start, keeps its record in history.state and looks it up by reference', async () => {
+    const source = read('site/public/assets/js/ai-bulk.js');
+    expect(source).toContain('pendingPaid.set(record);');
+    expect(source).toContain("request_ref: ref");
+    expect(source).toContain('${API.batches}?request_ref=${encodeURIComponent(ref)}');
+    // The page's record lives in history.state only: no web storage, no cookie (the owner's rule for the tool pages).
+    expect(source).not.toMatch(/localStorage|document\.cookie|tabMemory/);
+    const bulk = (await import(join(JS, 'ai-bulk.js'))) as { BULK_TOOL: string };
+    expect(bulk.BULK_TOOL).toBe('bulk');
   });
 });
 

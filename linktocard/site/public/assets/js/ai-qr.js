@@ -27,11 +27,20 @@
 // record of the request in the history entry it was sent from until it has an answer (pendingPaid), so
 // a reload of that entry, or Back or Forward to it, while the request runs leads to the same lookup
 // before the paid button is offered again (resumeLookup). Another entry of the page (opened from a
-// link, or an earlier one) or another tab does not know of the request: see pendingPaid in ai-tools.js.
-// Once a lookup ends, found or not, the account is read again, and until it answers no sentence
+// link, or an earlier one), another tab or another device learns of a running QR code request from the
+// server, which runs one per account at a time (docs/proposals/2026-12-live-hold.md): when it opens
+// (GET /api/me ai_running), it takes that request over as its own record and looks for its code
+// (EARLIER.open); when its tap is refused for it (409 request_in_progress: nothing made or charged), the
+// same (EARLIER.refused). A code found so is said to be the one "you asked for earlier"
+// (earlierFoundNote). A 409 that names this page's own reference (its request delivered twice) is the
+// lookup of its own request; a repeat that the server answers with the code the reference already paid
+// for ("replayed") is shown as found. A lookup stops early once a look shows the request ended without
+// a code (findMadeImage). Once a lookup ends, found or not, the account is read again, and until it answers no sentence
 // states the balance (balanceKnown, refreshAccount); nor does any from the moment a paid request is sent, while its
 // answer is on its way and while the page looks, since the request may be charged then.
-// The image frame shows a line while the image loads, and a link to the file if it does not (imageFrame).
+// The image frame shows the image as it arrives, under a line, and "Load it again" with a link to the file when it is
+// slow or does not load; a stuck download is cancelled at 30 s (imageFrame). It shows the code's smaller display copy
+// when the server names one (preview_url); the downloads and the frame's "Open the image" keep the PNG.
 // Both forms' submit buttons are printed disabled, so that nothing sends a form natively (a GET to this page, a new
 // history entry without the record) before this script handles it: "Send the report" is enabled once its handler is
 // in place (startReport), the paid form's button only once the record has been looked for (the end of start). The
@@ -51,6 +60,7 @@ import {
   formValues,
   freePreviewsOn,
   imageFrame,
+  isProblem,
   linkParts,
   LOOK_TIMEOUT_MS,
   loadAccount,
@@ -68,6 +78,7 @@ import {
   qrPreviewRequest,
   qrRequest,
   readAccount,
+  refusedForRunning,
   reportRequest,
   request,
   showFreePreviewsOff,
@@ -117,9 +128,25 @@ export function readyStatus(count) {
 /** What the tapped control and the note beside it say while the account is looked up for the code of a request. */
 export const LOOKING = { label: 'Looking for it…', note: 'Looking in your account for a QR code from your last request.' };
 
-/** The note while the account is looked up, with the time until which the request can still be running (stillRunningUntil). */
-export function lookingNote(until) {
-  return until ? `${LOOKING.note} It can still be made until ${until} (your time), and this page keeps looking until then.` : LOOKING.note;
+/**
+ * The note while the page looks for a QR code request this entry did not send, which the server named running (the
+ * owner's sentences of 2026-12-05, choice 5.2 (b): "may still be", as a run row left behind by a stopped Worker counts
+ * as running for up to 5 minutes). open: the page opened while it runs (GET /api/me ai_running); refused: the server
+ * refused this page's tap because it runs (409 request_in_progress), so nothing was made or charged for the tap.
+ */
+export const EARLIER = {
+  open: 'A QR code you asked for earlier may still be in progress. Looking in your account for it.',
+  refused: 'A QR code you asked for earlier may still be in progress, so nothing was made or charged just now. Looking in your account for that QR code.',
+};
+
+/**
+ * The note while the account is looked up (EARLIER[why] for a request taken over, else LOOKING.note), with the time
+ * until which the request can still be running (stillRunningUntil). "At the latest": the page stops earlier once a look
+ * shows the request ended without a code (findMadeImage).
+ */
+export function lookingNote(until, why) {
+  const note = why === 'open' || why === 'refused' ? EARLIER[why] : LOOKING.note;
+  return until ? `${note} It can still be made until ${until} (your time), and this page keeps looking until then at the latest.` : note;
 }
 
 /**
@@ -128,6 +155,11 @@ export function lookingNote(until) {
  */
 export function foundNote(count) {
   return `We looked in your account for the QR code of your last request: it was made and charged once (${credits(count)}, for the PNG and SVG together).`;
+}
+
+/** The line over a code found for a request taken over (EARLIER): the one the visitor asked for earlier (sentence 8). */
+export function earlierFoundNote(count) {
+  return `We looked in your account for the QR code you asked for earlier: it was made and charged once (${credits(count)}, for the PNG and SVG together).`;
 }
 
 /**
@@ -240,7 +272,7 @@ export async function start(main) {
   const finalNote = $('ai-final-note');
   const credits$ = $('ai-credits');
   const again = $('ai-again');
-  const frame = imageFrame(image, $('ai-image-status'), { announce: (text) => (status.textContent = text) });
+  const frame = imageFrame(image, $('ai-image-status'), { status });
   // "Another picture" too: it hides the result card, with the busy button and the lookup's words in it (free previews).
   const lock = pageLock([submit, buy, again]);
   const urlInput = form.elements.url;
@@ -447,19 +479,22 @@ export async function start(main) {
 
   /**
    * The paid code, from the answer of POST /api/ai/qr, or found in the account (`found`: the line saying so; the
-   * answer's encoded_url is then not known, so the line says what is).
+   * answer's encoded_url is then not known, so the line says what is). The frame shows its display copy when it has
+   * one (preview_url), and "Open the image" there the PNG. `keepPreview`: the code is of a request taken over (EARLIER),
+   * so the preview kept for after the sign-in stays, as the code is not the one it was for.
    */
-  function showCode(code, found) {
+  function showCode(code, found, { keepPreview = false } = {}) {
     made = true;
-    tabMemory.remove(STATE_KEY);
+    if (!keepPreview) tabMemory.remove(STATE_KEY);
     resultTitle.textContent = 'Your QR code';
     const size = `${code.width} × ${code.height} PNG, kept until you delete it in the dashboard.${account?.user?.plan === 'free' ? ' On the Free plan it carries the corner mark.' : ''}`;
     foundSize = found ? size : null;
+    const shown = typeof code.preview_url === 'string' && code.preview_url !== '' ? code.preview_url : code.png_url;
     if (found) {
-      frame.show(code.png_url, 'Your QR code', code.width, code.width);
+      frame.show(shown, 'Your QR code', code.width, code.width, { open: code.png_url });
       $('ai-verified').textContent = `${found} ${size}`;
     } else {
-      frame.show(code.png_url, `QR code for ${code.encoded_url}`, code.width, code.width);
+      frame.show(shown, `QR code for ${code.encoded_url}`, code.width, code.width, { open: code.png_url });
       verifiedLine($('ai-verified'), code.encoded_url, size);
     }
     $('ai-png').href = code.png_url;
@@ -552,8 +587,14 @@ export async function start(main) {
    * last look saw two or more). Found: the code is shown first, then the record goes. Either way the account is read
    * again without waiting for it (refreshAccount), so nothing keeps the code off the page or the lock held. From the
    * start no sentence states the balance: the request may make and charge a code while the page looks.
+   *
+   * `why`: a request of this account that this entry did not send, taken over because the server named it running
+   * (EARLIER: 'open' when the page opened, 'refused' after a tap the server refused). Its note says so, a code found is
+   * the one "you asked for earlier" (earlierFoundNote), and the preview kept for after the sign-in stays. `seenRunning`:
+   * the server has named this request running (a 409 naming the page's own reference), so a look that shows it ended
+   * without a code ends the lookup (findMadeImage); a request taken over has been named running too.
    */
-  async function lookUp(pending, control) {
+  async function lookUp(pending, control, { why = null, seenRunning = false } = {}) {
     const box = control === buy ? credits$ : note;
     // The control is described by the words beside it while it looks: the form's button with free previews has no note
     // of its own (D1-PAGE-4); labelSubmit sets it back once the lock is released.
@@ -565,13 +606,13 @@ export async function start(main) {
     if (box !== credits$ && !result.hidden && !$('ai-next').hidden) showCredits();
     lock.say(LOOKING.label);
     const say = () => {
-      const words = lookingNote(stillRunningUntil(pending.at));
+      const words = lookingNote(stillRunningUntil(pending.at), why);
       if (box.textContent !== words) box.textContent = words;
     };
     say();
     box.hidden = false;
     status.textContent = 'Checking whether the QR code was made.';
-    const found = await findMadeImage('qr', pending.ref, { at: pending.at, beforeLook: say });
+    const found = await findMadeImage('qr', pending.ref, { at: pending.at, beforeLook: say, seenRunning: seenRunning || why !== null });
     if (!found?.image) {
       pendingPaid.clear();
       const earlier = !result.hidden && !$('ai-final').hidden;
@@ -583,9 +624,11 @@ export async function start(main) {
       throw found?.several ? severalProblem(found.several, earlier) : lostProblem(cost, earlier);
     }
     const svg = found.assets.find((asset) => asset?.kind === 'qr_svg' && asset.parent_id === found.image.id);
+    const used = Number(found.image.credits_used);
     showCode(
-      { png_url: found.image.url, svg_url: typeof svg?.url === 'string' ? svg.url : null, width: found.image.width, height: found.image.height, credits_used: found.image.credits_used },
-      foundNote(Number(found.image.credits_used)),
+      { png_url: found.image.url, svg_url: typeof svg?.url === 'string' ? svg.url : null, preview_url: found.image.preview_url, width: found.image.width, height: found.image.height, credits_used: found.image.credits_used },
+      why ? earlierFoundNote(used) : foundNote(used),
+      { keepPreview: why !== null },
     );
     pendingPaid.clear();
     refreshAccount();
@@ -617,6 +660,22 @@ export async function start(main) {
       if (!result.hidden && !$('ai-next').hidden) showCredits();
       if (bought) tabMemory.remove(STATE_KEY);
       const answer = await paidRequest(API.qr, { ...body, request_ref: pending.ref }, pending.at);
+      // Refused because a QR code request of this account runs (409 request_in_progress): nothing was made or charged
+      // for this tap, and the running request may still make and charge a code, so no paid button is offered meanwhile.
+      const running = refusedForRunning(answer, 'qr');
+      if (running?.ref === pending.ref) {
+        // This very request, delivered twice by the network: the lookup of its own code, which the server named running.
+        await lookUp(pending, control, { seenRunning: true });
+        return;
+      }
+      if (running) {
+        // Another one (another tab, entry or device): this entry takes it over as its record and looks for its code.
+        if (bought) tabMemory.set(STATE_KEY, { preview: bought });
+        pendingPaid.clear();
+        pendingPaid.set(running);
+        await lookUp(running, control, { why: 'refused' });
+        return;
+      }
       if (outcomeUnknown(answer, (code) => typeof code?.png_url === 'string')) {
         // The code may have been made and charged: never offer the same paid request again blindly.
         await lookUp(pending, control);
@@ -634,6 +693,8 @@ export async function start(main) {
         refocus = control.hidden ? (signin.hidden ? submit : signin) : control;
         return;
       }
+      // A 409 request_ref_used (the reference already paid for another image: nothing was charged) is shown with the
+      // server's own words, as any other definite refusal.
       if (!answer.ok) {
         const problem = problemOf(answer);
         showProblem(problemBox(), problem);
@@ -652,9 +713,12 @@ export async function start(main) {
       // Signed in not known (P2): no account to put the usage in, and a read asked before this answer could give the
       // balance from before its charge: dropped, so that the account is read again once the lock is released.
       else if (accountUnknown) accountRead = null;
-      showCode(code);
+      // A repeat the server answered with the code an earlier delivery of this same request made and charged
+      // (request_ref): nothing more was charged; shown as a code found in the account (its address is not in the answer).
+      if (code.replayed === true) showCode(code, foundNote(Number(code.credits_used) || cost));
+      else showCode(code);
     } catch (problem) {
-      showProblem(problemBox(), problem?.title ? problem : { title: 'That did not work.', message: 'Try again.' });
+      showProblem(problemBox(), isProblem(problem) ? problem : { title: 'That did not work.', message: 'Try again.' });
       status.textContent = '';
       // The tapped control was disabled while it ran: focus goes back to it.
       refocus = control;
@@ -665,14 +729,17 @@ export async function start(main) {
     }
   }
 
-  /** A paid request of this page that had no clear answer when the page was reloaded or left: looked up first. */
-  async function resumeLookup(pending) {
+  /**
+   * A paid request of this page that had no clear answer when the page was reloaded or left, or (`why` 'open') a running
+   * QR code request of the account that the page took over as it opened: looked up first.
+   */
+  async function resumeLookup(pending, why = null) {
     lock.take(submit, LOOKING.label);
     let refocus = null;
     try {
-      await lookUp(pending, submit);
+      await lookUp(pending, submit, { why });
     } catch (problem) {
-      showProblem(errorBox, problem?.title ? problem : { title: 'That did not work.', message: 'Try again.' });
+      showProblem(errorBox, isProblem(problem) ? problem : { title: 'That did not work.', message: 'Try again.' });
       status.textContent = '';
       refocus = submit;
     } finally {
@@ -696,11 +763,15 @@ export async function start(main) {
   // Signed in (or not known, accountUnknown: P2), a paid request this page sent before it was reloaded or left is looked
   // up before anything is offered.
   const pending = signedIn() ? pendingPaid.get('qr') : null;
+  // Without one, signed in: a QR code request of the account that runs now (GET /api/me ai_running: sent from another
+  // entry of this page, another tab or another device) is taken over as this entry's record and looked up first too.
+  const running = account && !pending ? pendingPaid.adopt(account, 'qr') : null;
   // The form's button is printed disabled (ai-qr-code-art.html): before this script handles the form, a tap or Enter
   // would send it natively, a GET to this page that opens a new history entry without the record, which then offers the
   // paid button while the request may still run. It is enabled only here, once the record has been looked for: by the
-  // lock's release when the lookup of a pending request ends, or at once without one.
+  // lock's release when the lookup of a pending or running request ends, or at once without one.
   if (pending) void resumeLookup(pending);
+  else if (running) void resumeLookup(running, 'open');
   else submit.disabled = false;
 }
 

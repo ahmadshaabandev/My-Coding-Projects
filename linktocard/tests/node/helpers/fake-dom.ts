@@ -14,9 +14,10 @@
  * name), writable dataset and textContent, and the few changes the scripts make (append, replaceChildren, remove,
  * createElement, an inline style as plain properties). focus() sets document.activeElement, but not on an element that
  * is hidden or inside a hidden one, and a control that becomes disabled, or hidden (itself or an element around it),
- * loses the focus to the body, as in a browser; click() does not focus (as Safari's taps do not). An img keeps src, onload and onerror as plain properties: the
- * test fires them. The page's history models same-document navigation too: a link to a fragment adds an entry whose
- * state is null (goToFragment), Back and Forward move between this document's entries (go), and the window gets
+ * loses the focus to the body, as in a browser; click() does not focus (as Safari's taps do not). An img keeps onload
+ * and onerror as plain properties (the test fires them), and its src as the attribute (removeAttribute('src') takes it
+ * away). The page's history models same-document navigation too: a link to a fragment adds an entry whose state is
+ * null (goToFragment), Back and Forward move between this document's entries (go), and the window gets
  * popstate and hashchange, as in a browser. A page opened as a new document on one of another page's entries can keep
  * that page's other entries of the same document (`from.siblings`), as a browser does when it loads such an entry again
  * (Back from another site to an entry whose document is gone): going Back or Forward to them is then same-document.
@@ -220,6 +221,17 @@ export class FakeElement {
   }
   set href(value: string) {
     this.node.attribs.href = String(value);
+  }
+  /**
+   * An img's src is its attribute, as in a browser: setting it sets the attribute, and removeAttribute('src') takes it
+   * away (reads ''), which is how a page cancels a download (ai-tools.js imageFrame).
+   */
+  get src(): string {
+    const value = this.node.attribs.src;
+    return value === undefined ? '' : new URL(value, this.page.location.href).href;
+  }
+  set src(value: string) {
+    this.node.attribs.src = String(value);
   }
   get name(): string {
     return this.node.attribs.name ?? '';
@@ -478,6 +490,15 @@ export class FakePage {
     };
     // document.activeElement: the element this page's activeElement holds (null stands for the body).
     Object.defineProperty(this.document, 'activeElement', { get: () => this.activeElement, enumerable: true });
+    // document.documentElement: the page's <html> element.
+    Object.defineProperty(this.document, 'documentElement', {
+      get: () => {
+        const html = descendants(this.root).find((node) => node.name.toLowerCase() === 'html');
+        if (!html) throw new Error('fake-dom: the page has no <html> element');
+        return this.wrap(html);
+      },
+      enumerable: true,
+    });
     const assigned: string[] = [];
     const parsedUrl = new URL(url);
     this.location = { href: parsedUrl.href, pathname: parsedUrl.pathname, search: parsedUrl.search, hash: parsedUrl.hash, assign: (to: string) => void assigned.push(to), assigned };
@@ -524,6 +545,13 @@ export class FakePage {
   readonly document = {
     /** 'hidden' while a test puts the page in the background; a script reads it on visibilitychange. */
     visibilityState: 'visible' as 'visible' | 'hidden',
+    /**
+     * 'complete' unless a test sets it: 'loading' while it keeps the parser running (session.js, in <head>, can run
+     * before <body> is parsed); the test then dispatches the document's readystatechange itself.
+     */
+    readyState: 'complete' as 'loading' | 'interactive' | 'complete',
+    /** The page's <html> element: a getter put in place by the constructor (this stands in for its type). */
+    documentElement: null as unknown as FakeElement,
     querySelectorAll: (selector: string): FakeElement[] => descendants(this.root).filter((node) => matches(node, selector)).map((node) => this.wrap(node)),
     querySelector: (selector: string): FakeElement | null => this.document.querySelectorAll(selector)[0] ?? null,
     addEventListener: (type: string, listener: Listener) => this.listen(this.documentListeners, type, listener),
