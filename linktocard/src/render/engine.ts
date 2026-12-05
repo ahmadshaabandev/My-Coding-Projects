@@ -181,7 +181,7 @@ export async function warmUp(): Promise<void> {
   await Promise.all([ensureSatori(), ensureResvg(), ensureJpeg(), ensureWebp()])
 }
 
-interface Raster {
+export interface Raster {
   width: number
   height: number
   /** RGBA, 8 bit per channel, premultiplied alpha (see rasterize()). */
@@ -234,6 +234,45 @@ export async function svgToPng(svg: string, width: number, background = BACKGROU
 }
 
 /**
+ * svgToPng and rasterize from ONE resvg render: the PNG (byte for byte what svgToPng makes) and its pixels, for a
+ * caller that also encodes the same picture as JPEG (the display copy of an AI cover, src/ai/compose.ts).
+ */
+export async function svgToPngAndRaster(svg: string, width: number, background = BACKGROUND): Promise<{ png: Uint8Array; raster: Raster }> {
+  await ensureResvg()
+  return withResvg(svg, width, background, (image) => ({
+    png: image.asPng().slice(),
+    raster: { width: image.width, height: image.height, pixels: image.pixels.slice() },
+  }))
+}
+
+/**
+ * The raster shrunk by a whole `factor`, keeping every factor-th pixel of every factor-th row (nearest neighbour, no
+ * averaging): the display copy of a QR code from the pixels its PNG was made of (src/ai/qr.ts). Averaging would blend
+ * the edges of modules that do not fall on whole pixels at the smaller size, which jsQR then misreads on the densest
+ * codes; sampling keeps every module sharp, and the background, drawn up from a smaller image, loses no detail.
+ * Width and height must be multiples of `factor`.
+ */
+export function sampleRaster(raster: Raster, factor: number): Raster {
+  if (!Number.isInteger(factor) || factor < 1 || raster.width % factor !== 0 || raster.height % factor !== 0) {
+    throw new RangeError(`cannot shrink ${raster.width} x ${raster.height} by ${factor}`)
+  }
+  if (factor === 1) return raster
+  const width = raster.width / factor
+  const height = raster.height / factor
+  // One RGBA pixel per 32-bit word (a copy first if the view does not start on a word).
+  const bytes = raster.pixels.byteOffset % 4 === 0 ? raster.pixels : raster.pixels.slice()
+  const source = new Uint32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4)
+  const pixels = new Uint8Array(width * height * 4)
+  const target = new Uint32Array(pixels.buffer)
+  for (let y = 0; y < height; y++) {
+    const from = y * factor * raster.width
+    const to = y * width
+    for (let x = 0; x < width; x++) target[to + x] = source[from + x * factor]!
+  }
+  return { width, height, pixels }
+}
+
+/**
  * jSquash types its input as DOM `ImageData`, which workerd does not have. It only reads
  * .data/.width/.height, so a plain object is enough.
  */
@@ -245,9 +284,10 @@ function toImageData<T>(raster: Raster): T {
   } as T
 }
 
-export async function encodeRasterJpeg(raster: Raster): Promise<Uint8Array> {
+/** Pixels -> baseline JPEG, at JPEG_OPTIONS' quality unless `quality` (1-100) is given. */
+export async function encodeRasterJpeg(raster: Raster, quality: number = JPEG_OPTIONS.quality): Promise<Uint8Array> {
   await ensureJpeg()
-  return new Uint8Array(await encodeJpeg(toImageData<Parameters<typeof encodeJpeg>[0]>(raster), JPEG_OPTIONS))
+  return new Uint8Array(await encodeJpeg(toImageData<Parameters<typeof encodeJpeg>[0]>(raster), { ...JPEG_OPTIONS, quality }))
 }
 
 export async function encodeRasterWebp(raster: Raster): Promise<Uint8Array> {

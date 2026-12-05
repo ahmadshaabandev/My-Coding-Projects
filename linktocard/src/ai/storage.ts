@@ -14,6 +14,14 @@
  * A paid cover or QR code made by a tool page carries that request's reference (meta.request_ref), which pays for one
  * image at most (paidImagesOfRef, read by src/ai/service.ts onePaidImagePerRef). An upload carries the SHA-256 of its
  * bytes (meta.sha256): the same file sent again answers that upload (uploadOfBytes).
+ *
+ * Display copies (docs/proposals/2026-12-next-change-plan.md Part 1 B, approved on 2026-12-05): a cover or QR code made
+ * for an account (to be paid for) is stored with a JPEG display copy (AI.displayCopy) beside its PNG, at displayR2Key of
+ * the PNG's key, and recorded in its meta (display: { width, height, bytes }). GET /i/ai/{id}-display.jpg serves it under exactly
+ * its image's checks (findServedAsset), and preview_url names it (previewUrlOf) in the tool pages' answers and GET
+ * /api/ai/assets, never in /v1. Every deletion of a cover's or QR code's object deletes the copy's key with it
+ * (objectKeysOf); account deletion removes the prefix. An image stored before display copies, or whose copy could
+ * not be made or written, has none: no meta.display, no preview_url, and its -display.jpg is 404.
  */
 import { AI, DAY_MS, HTTP_CACHE } from '../config';
 import { all, first, isMissingTableError, run } from '../db/client';
@@ -23,6 +31,7 @@ import { featureNotConfigured } from '../lib/features';
 import { etagFor, imageHeaders, imageMaxAge } from '../lib/http';
 import { chargeRecordBucket, chargeRecordBucketSql } from '../lib/quota';
 import type { Env } from '../types';
+import type { DisplayCopy } from './compose';
 
 export type AiAssetKind = 'logo' | 'reference' | 'background' | 'preview' | 'cover' | 'qr' | 'qr_svg';
 export type AiAssetMime = 'image/png' | 'image/jpeg' | 'image/svg+xml';
@@ -96,7 +105,12 @@ export async function isServedAsset(db: D1Database, id: string, now: number): Pr
 
 const EXTENSIONS: Record<AiAssetMime, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/svg+xml': 'svg' };
 const ASSET_ID = /^[0-9a-f]{64}$/;
-const FILE = /^([0-9a-f]{64})\.(png|jpg|svg)$/;
+/** "{id}.{ext}" of an asset, or "{id}-display.jpg" of a cover's or QR code's display copy. */
+const FILE = /^([0-9a-f]{64})(?:\.(png|jpg|svg)|(-display)\.jpg)$/;
+/** The name of a display copy, after its image's id: in its /i/ai/ path and, after the PNG's key without ".png", in R2. */
+const DISPLAY_SUFFIX = '-display.jpg';
+/** The kinds stored with a display copy (when it could be made): an account's paid images. */
+const DISPLAY_KINDS: readonly AiAssetKind[] = ['cover', 'qr'];
 
 /** 256 random bits as 64 hex characters: an asset id, also the ledger's cache key for a charged one. */
 export function newAssetId(): string {
@@ -120,10 +134,61 @@ export function aiAssetUrl(env: Pick<Env, 'APP_URL'>, id: string, mime: AiAssetM
   return `${env.APP_URL.replace(/\/+$/, '')}/i/ai/${id}.${EXTENSIONS[mime]}`;
 }
 
-/** "{id}.{ext}" of an /i/ai/ path, or null. */
-export function parseAiFile(file: string): { id: string; ext: string } | null {
+/** The URL of the display copy of the cover or QR code `id` (served by findServedAsset). */
+export function aiDisplayUrl(env: Pick<Env, 'APP_URL'>, id: string): string {
+  return `${env.APP_URL.replace(/\/+$/, '')}/i/ai/${id}${DISPLAY_SUFFIX}`;
+}
+
+/** The R2 key of the display copy of the image stored at `r2Key`: beside it, its extension replaced by "-display.jpg". */
+export function displayR2Key(r2Key: string): string {
+  return `${r2Key.replace(/\.[a-z]+$/, '')}${DISPLAY_SUFFIX}`;
+}
+
+/**
+ * Every R2 key a row's deletion must delete: its object, and for a cover or QR code the key of its display copy,
+ * whether or not one was written (deleting a missing key does nothing).
+ */
+export function objectKeysOf(row: Pick<AiAssetRow, 'kind' | 'r2_key'>): string[] {
+  return DISPLAY_KINDS.includes(row.kind) ? [row.r2_key, displayR2Key(row.r2_key)] : [row.r2_key];
+}
+
+/** What the meta of an image stored with a display copy records about it. */
+export interface DisplayMeta {
+  width: number;
+  height: number;
+  bytes: number;
+}
+
+/** The display copy recorded in the meta of a cover or QR code, or null (none was stored, another kind, unreadable meta). */
+export function displayOf(row: Pick<AiAssetRow, 'kind' | 'meta'>): DisplayMeta | null {
+  if (!DISPLAY_KINDS.includes(row.kind)) return null;
+  try {
+    const display = (JSON.parse(row.meta) as { display?: unknown }).display as Partial<DisplayMeta> | undefined;
+    if (typeof display !== 'object' || display === null) return null;
+    const { width, height, bytes } = display;
+    return Number.isInteger(width) && Number.isInteger(height) && Number.isInteger(bytes) ? { width: width!, height: height!, bytes: bytes! } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** preview_url of an image: its display copy's URL when it has one, else null. For our pages' answers only, never /v1. */
+export function previewUrlOf(env: Pick<Env, 'APP_URL'>, row: Pick<AiAssetRow, 'id' | 'kind' | 'meta'>): string | null {
+  return displayOf(row) ? aiDisplayUrl(env, row.id) : null;
+}
+
+/** "{id}.{ext}" of an /i/ai/ path, or "{id}-display.jpg" (display true, ext "jpg"); null for any other name. */
+export function parseAiFile(file: string): { id: string; ext: string; display: boolean } | null {
   const match = FILE.exec(file);
-  return match ? { id: match[1]!, ext: match[2]! } : null;
+  if (!match) return null;
+  return match[3] ? { id: match[1]!, ext: 'jpg', display: true } : { id: match[1]!, ext: match[2]!, display: false };
+}
+
+/** The ETag of an /i/ai/ file name, or null for a name parseAiFile refuses. A display copy's is not its PNG's. */
+export function aiFileEtag(file: string): string | null {
+  const parsed = parseAiFile(file);
+  if (!parsed) return null;
+  return etagFor(parsed.display ? `${parsed.id}-display` : parsed.id);
 }
 
 export interface NewAsset {
@@ -144,31 +209,50 @@ export interface NewAsset {
   creditsUsed?: number;
   chargedTo?: 'plan' | 'topup' | null;
   expiresAt: number | null;
+  /** A cover's or QR code's JPEG display copy (src/ai/compose.ts), written beside the object at displayR2Key. */
+  display?: DisplayCopy | null;
 }
 
-/** Writes the bytes to R2, then the row. A row is never left without its object; a failed row write removes the object. */
+/**
+ * Writes the bytes to R2 (and the display copy beside them, at the same time), then the row. A row is never left
+ * without its object; a failed row write removes the object and the copy. A copy that R2 refuses is left out: the row
+ * then records none (the image is stored and charged all the same, and shown from its PNG).
+ */
 export async function storeAsset(env: Pick<Env, 'DB' | 'BUCKET'>, asset: NewAsset, bytes: Uint8Array, now: number): Promise<AiAssetRow> {
   const id = asset.id ?? newAssetId();
+  const r2Key = asset.r2Key ?? aiR2Key(asset.ownerId, id, asset.mime);
+  const copy = asset.display && DISPLAY_KINDS.includes(asset.kind) ? asset.display : null;
+  const customMetadata = (kind: string): Record<string, string> => ({
+    createdAt: String(now),
+    kind,
+    ...(asset.expiresAt !== null ? { expiresAt: String(asset.expiresAt) } : {}),
+  });
+  const [image, written] = await Promise.allSettled([
+    env.BUCKET.put(r2Key, bytes, { httpMetadata: { contentType: asset.mime }, customMetadata: customMetadata(asset.kind) }),
+    copy ? env.BUCKET.put(displayR2Key(r2Key), copy.bytes, { httpMetadata: { contentType: 'image/jpeg' }, customMetadata: customMetadata(`${asset.kind}_display`) }) : Promise.resolve(null),
+  ]);
+  if (image.status === 'rejected') {
+    if (copy) await env.BUCKET.delete(displayR2Key(r2Key)).catch(() => undefined);
+    throw image.reason;
+  }
+  if (copy && written.status === 'rejected') console.error('[ai] the display copy was not written; the image is stored without one:', written.reason);
+  const display: DisplayMeta | null = copy && written.status === 'fulfilled' ? { width: copy.width, height: copy.height, bytes: copy.bytes.byteLength } : null;
   const row: AiAssetRow = {
     id,
     owner_id: asset.ownerId,
     kind: asset.kind,
-    r2_key: asset.r2Key ?? aiR2Key(asset.ownerId, id, asset.mime),
+    r2_key: r2Key,
     mime: asset.mime,
     width: asset.width,
     height: asset.height,
     bytes: bytes.byteLength,
     parent_id: asset.parentId ?? null,
-    meta: JSON.stringify(asset.meta ?? {}),
+    meta: JSON.stringify({ ...(asset.meta ?? {}), ...(display ? { display } : {}) }),
     credits_used: asset.creditsUsed ?? 0,
     charged_to: asset.chargedTo ?? null,
     created_at: now,
     expires_at: asset.expiresAt,
   };
-  await env.BUCKET.put(row.r2_key, bytes, {
-    httpMetadata: { contentType: row.mime },
-    customMetadata: { createdAt: String(now), kind: row.kind, ...(row.expires_at !== null ? { expiresAt: String(row.expires_at) } : {}) },
-  });
   try {
     await run(
       env.DB,
@@ -190,7 +274,7 @@ export async function storeAsset(env: Pick<Env, 'DB' | 'BUCKET'>, asset: NewAsse
       row.expires_at,
     );
   } catch (error) {
-    await env.BUCKET.delete(row.r2_key).catch(() => undefined);
+    await env.BUCKET.delete(copy ? objectKeysOf(row) : [row.r2_key]).catch(() => undefined);
     throw error;
   }
   return row;
@@ -248,14 +332,14 @@ function signedChargeKey(row: Pick<AiAssetRow, 'kind' | 'meta'>): string | null 
 }
 
 /**
- * Deletes one asset: its object, its row, and the ledger row of a charged one (the charge itself stays
- * counted). A signed cover's charge record goes too: a view that makes it again draws a new image, so
- * that one is charged like the first.
+ * Deletes one asset: its object (and a cover's or QR code's display copy, objectKeysOf), the SVG of a QR code, its
+ * row, and the ledger row of a charged one (the charge itself stays counted). A signed cover's charge record goes too:
+ * a view that makes it again draws a new image, so that one is charged like the first.
  */
 export async function deleteAsset(env: Pick<Env, 'DB' | 'BUCKET'>, row: AiAssetRow): Promise<void> {
   const children = await all<Pick<AiAssetRow, 'id' | 'r2_key'>>(env.DB, "SELECT id, r2_key FROM ai_assets WHERE parent_id = ?1 AND kind = 'qr_svg'", row.id);
   const chargeKey = row.owner_id !== null ? signedChargeKey(row) : null;
-  await env.BUCKET.delete([row.r2_key, ...children.map((child) => child.r2_key)]);
+  await env.BUCKET.delete([...objectKeysOf(row), ...children.map((child) => child.r2_key)]);
   await env.DB.batch([
     ...children.map((child) => env.DB.prepare('DELETE FROM ai_assets WHERE id = ?1').bind(child.id)),
     env.DB.prepare('DELETE FROM ai_assets WHERE id = ?1').bind(row.id),
@@ -302,8 +386,9 @@ async function deleteObjectsOfDeletedRows(bucket: R2Bucket, keys: string[]): Pro
 /**
  * The daily cleanup of unpaid AI images (the owner's decision of 2026-12-01, AI.unpaidImageKeepDays): covers and QR
  * codes whose charge never completed and that are still not paid for AI.unpaidImageKeepDays after they were stored,
- * with their SVG files, their R2 objects and their stale 'pending' ledger rows; and QR SVG files left without their
- * PNG. At most `limit` per run, oldest first; the next run continues; a second run deletes nothing more.
+ * with their SVG files, their R2 objects (display copies included) and their stale 'pending' ledger rows; and QR SVG
+ * files left without their PNG. At most `limit` per run, oldest first; the next run continues; a second run deletes
+ * nothing more.
  *
  * Rows first, objects after, on purpose (deleteExpiredAiAssets does the opposite): each DELETE checks "still unpaid"
  * again in its own statement, and a charge marks its image paid in the batch that takes its credit (src/lib/quota.ts
@@ -339,38 +424,39 @@ export async function deleteUnpaidAiImages(env: Pick<Env, 'DB' | 'BUCKET'>, now:
     const ids = candidates.slice(start, start + 90).map((row) => row.id);
     const list = ids.map((_, index) => `?${index + 4}`).join(', ');
     const values = [now, cutoff, now - AI.creditHoldMs, ...ids];
-    const [children, rows] = await env.DB.batch<Pick<AiAssetRow, 'r2_key'>>([
+    const [children, rows] = await env.DB.batch<Pick<AiAssetRow, 'r2_key' | 'kind'>>([
       env.DB.prepare(
-        `DELETE FROM ai_assets WHERE kind = 'qr_svg' AND parent_id IN (SELECT a.id FROM ai_assets a WHERE a.id IN (${list}) AND a.kind = 'qr' AND ${unpaidImageSql('a', '?1', '?2')}) RETURNING r2_key`,
+        `DELETE FROM ai_assets WHERE kind = 'qr_svg' AND parent_id IN (SELECT a.id FROM ai_assets a WHERE a.id IN (${list}) AND a.kind = 'qr' AND ${unpaidImageSql('a', '?1', '?2')}) RETURNING r2_key, kind`,
       ).bind(...values),
-      env.DB.prepare(`DELETE FROM ai_assets AS a WHERE a.id IN (${list}) AND ${unpaidImageSql('a', '?1', '?2')} RETURNING r2_key`).bind(...values),
+      env.DB.prepare(`DELETE FROM ai_assets AS a WHERE a.id IN (${list}) AND ${unpaidImageSql('a', '?1', '?2')} RETURNING r2_key, kind`).bind(...values),
       env.DB.prepare(
         `DELETE FROM renders WHERE cache_key IN (${list}) AND r2_key LIKE 'ai/%' AND charged_to = 'pending' AND created_at <= ?3
            AND NOT EXISTS (SELECT 1 FROM ai_assets x WHERE x.id = renders.cache_key)`,
       ).bind(...values),
     ]);
     const deletedRows = rows?.results ?? [];
-    await deleteObjectsOfDeletedRows(env.BUCKET, [...(children?.results ?? []), ...deletedRows].map((row) => row.r2_key));
+    await deleteObjectsOfDeletedRows(env.BUCKET, [...(children?.results ?? []), ...deletedRows].flatMap(objectKeysOf));
     deleted += deletedRows.length;
   }
   return deleted;
 }
 
 /**
- * The daily cleanup: expired uploads, backgrounds and free previews, objects first and rows after,
- * so no object is left without its row. At most `limit` per run; the next run continues.
+ * The daily cleanup: expired uploads, backgrounds and free previews (and any other row given an expiry, with a cover's
+ * or QR code's display copy: objectKeysOf), objects first and rows after, so no object is left without its row. At
+ * most `limit` per run; the next run continues.
  */
 export async function deleteExpiredAiAssets(env: Pick<Env, 'DB' | 'BUCKET'>, now: number, limit: number): Promise<number> {
-  const expired = await all<Pick<AiAssetRow, 'id' | 'r2_key'>>(
+  const expired = await all<Pick<AiAssetRow, 'id' | 'r2_key' | 'kind'>>(
     env.DB,
-    'SELECT id, r2_key FROM ai_assets WHERE expires_at IS NOT NULL AND expires_at <= ?1 ORDER BY expires_at LIMIT ?2',
+    'SELECT id, r2_key, kind FROM ai_assets WHERE expires_at IS NOT NULL AND expires_at <= ?1 ORDER BY expires_at LIMIT ?2',
     now,
     limit,
   );
   let deleted = 0;
   for (let start = 0; start < expired.length; start += 90) {
     const chunk = expired.slice(start, start + 90);
-    await env.BUCKET.delete(chunk.map((row) => row.r2_key));
+    await env.BUCKET.delete(chunk.flatMap(objectKeysOf));
     const placeholders = chunk.map((_, index) => `?${index + 2}`).join(', ');
     deleted += await run(env.DB, `DELETE FROM ai_assets WHERE expires_at <= ?1 AND id IN (${placeholders})`, now, ...chunk.map((row) => row.id));
   }
@@ -387,10 +473,14 @@ export interface ServedAsset {
   headers: Headers;
 }
 
-/** The headers of a served AI image: cacheable a day at most, never past its expiry; SVG is sandboxed. */
-export function assetHeaders(row: AiAssetRow, now: number): Headers {
+/**
+ * The headers of a served AI image: cacheable a day at most, never past its expiry; SVG is sandboxed. `display`: the
+ * headers of its display copy, a JPEG with an ETag of its own (aiFileEtag) and the same caching.
+ */
+export function assetHeaders(row: AiAssetRow, now: number, display = false): Headers {
   const maxAge = row.expires_at === null ? HTTP_CACHE.imageMaxAgeSeconds : imageMaxAge(row.expires_at, now);
   const cacheControl = `public, max-age=${maxAge}`;
+  if (display) return imageHeaders({ format: 'jpeg', etag: etagFor(`${row.id}-display`), cacheControl, cache: 'hit' });
   if (row.mime === 'image/svg+xml') {
     return new Headers({
       'content-type': 'image/svg+xml',
@@ -408,7 +498,8 @@ export function assetHeaders(row: AiAssetRow, now: number): Headers {
  * A served AI image for GET /i/ai/{file}: null when unknown, expired, private (uploads and
  * backgrounds), a cover or QR code (or its SVG) that is not paid (servedSql), the wrong extension,
  * or its account is gone. 403 account_suspended for a suspended owner, as for every stored image.
- * The same whatever AI_ENABLED says.
+ * The same whatever AI_ENABLED says. "{id}-display.jpg" is the display copy of the cover or QR code `id`, read
+ * through the same row and the same checks, and only when its meta records one (displayOf); never a charge.
  */
 export async function findServedAsset(env: Pick<Env, 'DB' | 'BUCKET' | 'SUPPORT_EMAIL'>, file: string, now: number, withBody: boolean): Promise<ServedAsset | null> {
   const parsed = parseAiFile(file);
@@ -425,11 +516,13 @@ export async function findServedAsset(env: Pick<Env, 'DB' | 'BUCKET' | 'SUPPORT_
     if (isMissingTableError(error)) return null;
     throw error;
   });
-  if (!row || row.owner_exists === null || !SERVED_KINDS.includes(row.kind) || EXTENSIONS[row.mime] !== parsed.ext) return null;
+  if (!row || row.owner_exists === null || !SERVED_KINDS.includes(row.kind)) return null;
+  if (parsed.display ? row.mime !== 'image/png' || displayOf(row) === null : EXTENSIONS[row.mime] !== parsed.ext) return null;
   if (row.suspended_at !== null) throw new ApiError('account_suspended', `This account is suspended. Contact ${env.SUPPORT_EMAIL}.`);
-  const object = withBody ? await env.BUCKET.get(row.r2_key) : await env.BUCKET.head(row.r2_key);
+  const key = parsed.display ? displayR2Key(row.r2_key) : row.r2_key;
+  const object = withBody ? await env.BUCKET.get(key) : await env.BUCKET.head(key);
   if (!object) return null;
-  const headers = assetHeaders(row, now);
+  const headers = assetHeaders(row, now, parsed.display);
   headers.set('content-length', String(object.size));
   return { row, body: 'body' in object ? (object as R2ObjectBody).body : null, headers };
 }

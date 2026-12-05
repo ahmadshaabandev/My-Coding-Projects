@@ -741,6 +741,15 @@ export const AI = {
   qrBackground: { width: 1024, height: 1024 },
   qrPreviewSide: 600,
   qrPaidSide: 2048,
+  /**
+   * The display copy of a paid cover or QR code (docs/proposals/2026-12-next-change-plan.md Part 1 B, approved on
+   * 2026-12-05): a baseline JPEG stored beside the PNG, which the tool pages and the dashboard show (preview_url);
+   * downloads, "Open the image" and "Copy link" keep the PNG. A cover's copy is at the cover's own size, a QR code's at
+   * qrSide (qrPaidSide halved, sampled from the pixels the PNG was made of, and kept only if it still decodes to its
+   * URL). Encoded at `quality`; a copy larger than targetBytes is encoded once more at fallbackQuality and kept at
+   * whatever size that gives. tests/ai-display-copy.test.ts holds every fixture's copy under targetBytes at `quality`.
+   */
+  displayCopy: { qrSide: 1024, targetBytes: 300 * 1024, quality: 85, fallbackQuality: 70 },
 
   /* Credits: 1 per final cover, regenerated cover or paid QR code. */
   creditsPerImage: 1,

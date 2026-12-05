@@ -15,7 +15,7 @@ import { AI, LIMITS, type AiCoverSize, type AiLayout } from '../config';
 import { base64Encode } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
 import { assetLoader, startBudget } from '../render';
-import { encodeSvg, renderSvg, type VNode } from '../render/engine';
+import { encodeRasterJpeg, encodeSvg, renderSvg, svgToPngAndRaster, type VNode } from '../render/engine';
 import { fontStack } from '../render/fonts';
 import { assertSvgWithinLimits } from '../render/svg-check';
 import { stampWatermark, watermarkMarkup } from '../render/watermark';
@@ -45,12 +45,42 @@ export interface CoverInput {
   mark: CoverMark;
   /** Rasterised at this width (the free preview); the canvas width by default. */
   outputWidth?: number;
+  /**
+   * Also a JPEG display copy at the canvas size (a paid cover: AI.displayCopy), from the pixels of the same render as
+   * the PNG, which stays byte for byte what it is without it. Not with outputWidth.
+   */
+  displayCopy?: boolean;
+}
+
+/** The JPEG display copy of a paid cover or QR code (src/ai/storage.ts stores it beside the PNG). */
+export interface DisplayCopy {
+  bytes: Uint8Array;
+  width: number;
+  height: number;
 }
 
 export interface ComposedImage {
   bytes: Uint8Array;
   width: number;
   height: number;
+  /** With CoverInput.displayCopy: the display copy, or null when its encoding failed (the cover is delivered without one). */
+  display?: DisplayCopy | null;
+}
+
+/**
+ * The display copy of pixels already drawn, at their size (AI.displayCopy: its quality, then once at the fallback
+ * quality when the first is over the size target): null, logged, when the encoder fails. A display copy is a
+ * convenience for our pages, so its failure never fails or uncharges the paid image.
+ */
+export async function displayCopyOf(raster: { width: number; height: number; pixels: Uint8Array }): Promise<DisplayCopy | null> {
+  try {
+    let bytes = await encodeRasterJpeg(raster, AI.displayCopy.quality);
+    if (bytes.byteLength > AI.displayCopy.targetBytes) bytes = await encodeRasterJpeg(raster, AI.displayCopy.fallbackQuality);
+    return { bytes, width: raster.width, height: raster.height };
+  } catch (error) {
+    console.error('[ai] the display copy could not be encoded; the image is stored without one:', error);
+    return null;
+  }
 }
 
 export function dataUri(image: Pick<PixelImage, 'bytes' | 'mime'>): string {
@@ -166,6 +196,13 @@ export async function composeCover(input: CoverInput, deps: Pick<RenderDeps, 'lo
     assertSvgWithinLimits(svg, { ...LIMITS, maxSvgBytes: LIMITS.maxSvgBytes + 4 * 1024 * 1024 });
     if (input.mark !== 'none') svg = stampWatermark(svg, await budget.race(watermarkMarkup(width, height, input.mark)));
     budget.check();
+    if (input.displayCopy && outputWidth === width) {
+      // One render for both: the PNG as encodeSvg makes it, and its pixels for the JPEG, encoded after the budget's
+      // last check so that the copy can never turn a drawn cover into a render_timeout.
+      const { png, raster } = await svgToPngAndRaster(svg, width);
+      budget.check();
+      return { bytes: png, width, height, display: await displayCopyOf(raster) };
+    }
     const image = await encodeSvg(svg, outputWidth, 'png');
     budget.check();
     return { bytes: image.bytes, width: outputWidth, height: Math.round((height * outputWidth) / width) };

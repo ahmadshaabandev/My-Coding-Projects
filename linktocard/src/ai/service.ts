@@ -40,6 +40,11 @@
  * with nothing charged; a request that meets a running one gets 409 request_in_progress before anything is checked,
  * held or sent to the model. The /v1 routes, bulk items and signed cover URLs are not affected.
  *
+ * Every paid cover and QR code (both surfaces, bulk items, signed covers) is stored with a JPEG display copy beside its
+ * PNG, from the same pixels (src/ai/storage.ts; docs/proposals/2026-12-next-change-plan.md Part 1 B, approved on
+ * 2026-12-05). Only the tool pages' answers name it, as preview_url (previewField), and only when it was stored; the /v1
+ * answers are as they were. A copy that could not be made or written leaves the image without one, never unpaid.
+ *
  * No text of a request reaches the model: the prompt is buildPrompt of enums and colours
  * (src/ai/prompt.ts). Title, description and site name are drawn by Satori (src/ai/compose.ts).
  */
@@ -65,7 +70,7 @@ import { reserveFreePreview, assertTurnstile, freePreviewsReady } from './limits
 import { isBilled } from './provider';
 import { composeVerifiedQr, qrLayerSvg, qrMatrix } from './qr';
 import { claimRun, newRequestRef, releaseRun, requestInProgressError, runningFromRows, runningStatement, type RunTool } from './runs';
-import { aiAssetUrl, aiAttemptR2Key, assertAiTables, assetBytes, deleteAsset, keepUploadUntil, liveAsset, markCharged, paidImagesOfRef, qrSvgOf, storeAsset, uploadOfBytes, type AiAssetRow } from './storage';
+import { aiAssetUrl, aiAttemptR2Key, assertAiTables, assetBytes, deleteAsset, keepUploadUntil, liveAsset, markCharged, paidImagesOfRef, previewUrlOf, qrSvgOf, storeAsset, uploadOfBytes, type AiAssetRow } from './storage';
 import { checkQrTarget, logAbuse } from './url-safety';
 
 const COVER_PREVIEW_FIELDS = ['check_id', 'url', 'title', 'description', 'site_name', 'style', 'palette', 'motif', 'layout', 'turnstile_token'] as const;
@@ -692,10 +697,20 @@ export interface PaidRequestOptions {
   toolPage?: true;
 }
 
-/** What paidCover and paidQr are given: the reference for the image's meta, and the caller's run row (holdAiCredit's ownRun). */
+/**
+ * What paidCover and paidQr are given: the reference for the image's meta, the caller's run row (holdAiCredit's
+ * ownRun), and whether the answer is a tool page's (toolPage: it names the display copy, previewField).
+ */
 interface PaidWork {
   requestRef?: string;
   ownRun?: string;
+  toolPage?: true;
+}
+
+/** preview_url for a tool page's answer: the stored image's display copy, left out when it has none. */
+function previewField(env: Env, row: AiAssetRow): { preview_url?: string } {
+  const url = previewUrlOf(env, row);
+  return url ? { preview_url: url } : {};
 }
 
 /** POST /api/ai/covers and /v1/ai/covers: runs to its end in waitUntil (untilSettled), also when the client goes away. */
@@ -739,6 +754,7 @@ async function replayedCover(env: Env, user: UserRow, row: AiAssetRow, now: numb
     created_at: iso(row.created_at),
     usage: usageJson(await getUsage(env.DB, user, now)),
     replayed: true,
+    ...previewField(env, row),
   };
 }
 
@@ -759,6 +775,7 @@ async function replayedQr(env: Env, user: UserRow, row: AiAssetRow, now: number)
     created_at: iso(row.created_at),
     usage: usageJson(await getUsage(env.DB, user, now)),
     replayed: true,
+    ...previewField(env, row),
   };
 }
 
@@ -810,13 +827,13 @@ async function onePaidImagePerRef(
       const replay = await answerUsedRef(env, user, tool, ref, now);
       if (replay) return replay;
     }
-    return await make({ requestRef: ref, ownRun: claim.bucket });
+    return await make({ requestRef: ref, ownRun: claim.bucket, toolPage: true });
   } finally {
     await releaseRun(env.DB, claim);
   }
 }
 
-async function paidCover(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, { requestRef, ownRun }: PaidWork): Promise<Record<string, unknown>> {
+async function paidCover(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, { requestRef, ownRun, toolPage }: PaidWork): Promise<Record<string, unknown>> {
   assertKnownFields(body, COVER_FIELDS);
   const preset = body.preset_id !== undefined ? await loadPreset(env.DB, user.id, body.preset_id) : null;
   const text = coverText(body, {});
@@ -841,10 +858,20 @@ async function paidCover(env: Env, background: Background, user: UserRow, body: 
           now,
         );
 
-    const composed = await composeCover({ size, layout, text, background: bg.image, logo, mark: planMark(user) }, { loadEmoji: createEmojiLoader(env.ASSETS) });
+    const composed = await composeCover({ size, layout, text, background: bg.image, logo, mark: planMark(user), displayCopy: true }, { loadEmoji: createEmojiLoader(env.ASSETS) });
     const cover = await storeAsset(
       env,
-      { ownerId: user.id, kind: 'cover', mime: 'image/png', width: composed.width, height: composed.height, parentId: bg.row.id, meta: { tool: 'cover', size, layout, reused_background: reuse, ...(requestRef ? { request_ref: requestRef } : {}) }, expiresAt: null },
+      {
+        ownerId: user.id,
+        kind: 'cover',
+        mime: 'image/png',
+        width: composed.width,
+        height: composed.height,
+        parentId: bg.row.id,
+        meta: { tool: 'cover', size, layout, reused_background: reuse, ...(requestRef ? { request_ref: requestRef } : {}) },
+        expiresAt: null,
+        display: composed.display ?? null,
+      },
       composed.bytes,
       now,
     );
@@ -861,6 +888,7 @@ async function paidCover(env: Env, background: Background, user: UserRow, body: 
       meta_tags: coverMetaTags(url, cover.width, cover.height, text.title.slice(0, AI.maxChars.alt)),
       created_at: iso(now),
       usage: usageJson(usage),
+      ...(toolPage ? previewField(env, cover) : {}),
     };
   } finally {
     await hold.release();
@@ -1209,7 +1237,7 @@ async function newPresetCover(env: Env, background: Background, job: PresetCover
     { tool: 'cover', scope: 'account', user, style: settings.style, motif: resolveMotif(settings.motif, text.title), layout: settings.layout, palette: settings.palette, ...AI.coverSizes[settings.size].generate, ttlMs: AI.backgroundTtlMs },
     now,
   );
-  const composed = await composeCover({ size: settings.size, layout: settings.layout, text, background: bg.image, logo, mark: planMark(user) }, { loadEmoji: createEmojiLoader(env.ASSETS) });
+  const composed = await composeCover({ size: settings.size, layout: settings.layout, text, background: bg.image, logo, mark: planMark(user), displayCopy: true }, { loadEmoji: createEmojiLoader(env.ASSETS) });
   let cover: AiAssetRow;
   try {
     cover = await storeAsset(
@@ -1226,6 +1254,8 @@ async function newPresetCover(env: Env, background: Background, job: PresetCover
         // credit_hold: should this request stop after storing the cover, the request that charges it deletes this hold too.
         meta: { tool: 'cover', size: settings.size, layout: settings.layout, ...job.meta, ...(job.paidBefore ? { paid_before: true } : {}), ...(hold ? { credit_hold: hold.bucket } : {}) },
         expiresAt: null,
+        // Beside this attempt's own key, so an attempt that loses the race for the row deletes only its own copy too.
+        display: composed.display ?? null,
       },
       composed.bytes,
       now,
@@ -1313,7 +1343,7 @@ export function createQr(env: Env, background: Background, user: UserRow, body: 
   return untilSettled(background, onePaidImagePerRef(env, user, 'qr', options.requestRef, now, (work) => paidQr(env, background, user, body, now, work)));
 }
 
-async function paidQr(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, { requestRef, ownRun }: PaidWork): Promise<Record<string, unknown>> {
+async function paidQr(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, { requestRef, ownRun, toolPage }: PaidWork): Promise<Record<string, unknown>> {
   assertKnownFields(body, QR_FIELDS);
   const reuse = body.background_id !== undefined;
   const style = reuse && body.style === undefined ? null : parseStyle(body.style);
@@ -1331,7 +1361,7 @@ async function paidQr(env: Env, background: Background, user: UserRow, body: Jso
     // A reused background keeps the palette it was made with unless the request names one.
     const palette = body.palette !== undefined ? parsePalette(body.palette) : reuse ? parsePalette(metaOf(bg.row).palette ?? []) : parsePalette(undefined);
 
-    const verified = await composeVerifiedQr(text, bg.image, { side: AI.qrPaidSide, palette, mark: planMark(user) });
+    const verified = await composeVerifiedQr(text, bg.image, { side: AI.qrPaidSide, palette, mark: planMark(user), displaySide: AI.displayCopy.qrSide });
     const png = await storeAsset(
       env,
       {
@@ -1343,6 +1373,7 @@ async function paidQr(env: Env, background: Background, user: UserRow, body: Jso
         parentId: bg.row.id,
         meta: { tool: 'qr', attempt: verified.attempt, step: verified.composition.step.name, module_fraction: Math.round(verified.composition.moduleFraction * 1000) / 1000, ...(requestRef ? { request_ref: requestRef } : {}) },
         expiresAt: null,
+        display: verified.display ?? null,
       },
       verified.png,
       now,
@@ -1368,6 +1399,7 @@ async function paidQr(env: Env, background: Background, user: UserRow, body: Jso
       credits_used: AI.creditsPerImage,
       created_at: iso(now),
       usage: usageJson(usage),
+      ...(toolPage ? previewField(env, png) : {}),
     };
   } finally {
     await hold.release();

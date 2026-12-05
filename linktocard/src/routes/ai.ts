@@ -60,7 +60,9 @@
  * { batches: [the reference's job, if any, without items], running: [the account's running bulk start, if any],
  * matched: true when that job was a same_covers answer }. /v1/ai/batches is as it was: no request_ref, always a new job.
  *
- * The images themselves are served by GET /i/ai/{id}.{png|jpg|svg} (src/routes/images.ts).
+ * The images themselves are served by GET /i/ai/{id}.{png|jpg|svg} (src/routes/images.ts), and the JPEG display copy
+ * of a paid cover or QR code by GET /i/ai/{id}-display.jpg, which POST /api/ai/covers, POST /api/ai/qr and GET
+ * /api/ai/assets name as preview_url when the image has one (src/ai/storage.ts; never in the /v1 answers).
  * Limits: the free tools use RL_PLAYGROUND per client against bursts (their own counter) and
  * the D1 daily counts of src/ai/limits.ts; the account routes RL_KEY per account or key, the
  * /v1 routes RL_IP as well; GET /api/ai/assets RL_AI_LIST per account. Spend: src/ai/budget.ts.
@@ -93,7 +95,7 @@ import {
 import { createPreset, deletePreset, getPreset, listPresets, presetJson, presetNotFound, updatePreset } from '../ai/presets';
 import { REQUEST_REF, runningFromRows, runningStatement } from '../ai/runs';
 import { serveSignedCover } from '../ai/signed-cover';
-import { accountAssetsStatement, deleteAsset, isAssetId, aiAssetUrl, SERVED_KINDS, type AiAssetRow } from '../ai/storage';
+import { accountAssetsStatement, deleteAsset, isAssetId, aiAssetUrl, previewUrlOf, SERVED_KINDS, type AiAssetRow } from '../ai/storage';
 import { first, isMissingTableError } from '../db/client';
 
 export const aiToolRouter = new Hono<AppEnv>();
@@ -264,10 +266,13 @@ function assetJson(c: Context<AppEnv>, row: AiAssetRow): Record<string, unknown>
   } catch {
     // An unreadable meta column shows as {}.
   }
+  // The display copy the dashboard's cards show (src/ai/storage.ts previewUrlOf): only on a cover or QR code stored with one.
+  const previewUrl = previewUrlOf(c.env, row);
   return {
     id: row.id,
     kind: row.kind,
     url: SERVED_KINDS.includes(row.kind) ? aiAssetUrl(c.env, row.id, row.mime) : null,
+    ...(previewUrl ? { preview_url: previewUrl } : {}),
     mime: row.mime,
     width: row.width,
     height: row.height,
