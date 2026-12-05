@@ -1608,11 +1608,12 @@ it if it is wrong.
     ("ai-index on, webrisk off, ai-free-previews off"), every page starting `<html lang="en" data-session="pending">`
     with the preload and `session.js`, the two printed labels as above, and `/docs/ai-images` with "with an API key".
     `npm run smoke`: OK, 115 checks (`NODE_USE_ENV_PROXY=1 WRANGLER_SEND_METRICS=false`, local `wrangler dev` only).
-  - **Known open items:** when a `credits_held` answer may come from a request still running that the page does not
-    look for (a QR code, a bulk batch or an API request holding the credits while the visitor is on the cover page, for
-    example), the page keeps today's words for it, the title "Your credits are held by your other AI image requests."
-    and the server's message (draft for the owner: "Your remaining credits are held by another AI image request that may
-    still be in progress. Nothing was charged."). Not tested on real Safari, iOS or Firefox yet. Left as they are, by the
+  - **Approved by the owner on 2026-12-05, word for word:** the six "may still be in progress" sentences, the
+    re-send times and the send limit, the two `/docs/ai-images` lines, and the sentence for a `credits_held` answer that
+    may come from a request still running that the page does not look for (a QR code, a bulk batch or an API request
+    holding the credits while the visitor is on the cover page, for example), now used with no title: "Your remaining
+    credits are held by another AI image request that may still be in progress. Nothing was charged." then "Held until …
+    (your time) at the latest." Known open item: not tested on real Safari, iOS or Firefox yet. Left as they are, by the
     owner's decision: a paid request with no answer is looked up only at the end of its window; without a record, three
     failed account checks show "Sign in to make …"; no time limit on the preset save.
 

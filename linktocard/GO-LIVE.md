@@ -2055,7 +2055,7 @@ production only with Ahmad's explicit OK ("No production deploy until Ahmad appr
 that one commit; do not deploy part of it. What it builds was approved by the owner on 2026-12-05:
 `docs/proposals/2026-12-live-hold.md` ("Owner decisions of 2026-12-05", option C), `docs/proposals/2026-12-request-ref.md`
 and `docs/proposals/2026-12-next-change-plan.md` (Parts 1 and 2, and "Owner's answers of 2026-12-05"). The six "may
-still be in progress" sentences (the owner's choice 5.2 (b)) are shown to the owner word for word before production. It
+still be in progress" sentences (the owner's choice 5.2 (b)) were approved by the owner word for word on 2026-12-05. It
 holds:
 
 - the cover and QR tool pages (`POST /api/ai/covers` and `POST /api/ai/qr`, the session routes): one running paid

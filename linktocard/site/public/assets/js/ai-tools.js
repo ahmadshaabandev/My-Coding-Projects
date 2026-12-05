@@ -283,6 +283,13 @@ export function stoppedHolds(details) {
  * The page's words for credits held only by requests that stopped before they finished (the owner's wording of
  * 2026-12-05): no title, and the time in the visitor's own time only (heldUntilText); the server's message keeps UTC.
  */
+/**
+ * The owner's sentence (approved 2026-12-05) for a credits_held answer of today's server (its details carry the hold
+ * counts) whose holds are not all of requests that stopped: one of them may still be running, and it is not a request
+ * this page looks for (a request of this page's own tool is taken over instead: paidOutcome). No title.
+ */
+export const RUNNING_HOLD_TEXT = 'Your remaining credits are held by another AI image request that may still be in progress. Nothing was charged.';
+
 export function stoppedHoldsText(count) {
   return count === 1
     ? 'Your remaining credits are held by an AI image request that stopped before it finished. Nothing was charged.'
@@ -347,6 +354,10 @@ export function describeAiError(status, body, { retryAfter = null } = {}) {
     if (stopped > 0) {
       problem.title = '';
       problem.message = stoppedHoldsText(stopped);
+    } else if (details.reason === 'credits_held' && Number.isInteger(details.holds) && details.holds > 0) {
+      // Today's server, and a hold that may still be running: the owner's sentence, with no title.
+      problem.title = '';
+      problem.message = RUNNING_HOLD_TEXT;
     }
     const held = details.reason === 'credits_held' ? heldUntilText(details.held_until) : '';
     if (held) {
