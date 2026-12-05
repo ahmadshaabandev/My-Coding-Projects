@@ -37,6 +37,9 @@
 // lookup ends, found or not, the account is read again, and until it answers no sentence states the
 // balance (balanceKnown, refreshAccount); nor does any while the page looks, since the request may be charged then.
 // The image frame shows a line while the image loads, and a link to the file if it does not (imageFrame).
+// The form's button is printed disabled, so that nothing sends the form natively (a GET to this page, a new history
+// entry without the record) before this script handles it; it is enabled only once the record has been looked for
+// (the end of start).
 import {
   API,
   aiCreditsLeft,
@@ -664,7 +667,12 @@ export async function start(main) {
 
   // Signed in, a paid request this page sent before it was reloaded or left is looked up before anything is offered.
   const pending = account ? pendingPaid.get('cover') : null;
+  // The form's button is printed disabled (og-image-generator.html): before this script handles the form, a tap or Enter
+  // would send it natively, a GET to this page that opens a new history entry without the record, which then offers the
+  // paid button while the request may still run. It is enabled only here, once the record has been looked for: by the
+  // lock's release when the lookup of a pending request ends, or at once without one.
   if (pending) void resumeLookup(pending);
+  else submit.disabled = false;
 }
 
 const aiMain = typeof document === 'undefined' ? null : document.querySelector('main[data-ai-tool="cover"]');

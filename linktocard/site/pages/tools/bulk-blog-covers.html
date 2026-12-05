@@ -13,6 +13,10 @@ noindex: no-ai-index
   site/public/assets/js/ai-bulk.js drives it; the dashboard's AI images tab shows the same presets and
   batches. Numbers: AI in src/config.ts through the ai
   tokens (scripts/ai-site-tokens.ts). noindex until SITE_AI_INDEX=on.
+  "Make the covers", the form's only submit button, is printed disabled (autocomplete="off", so that Firefox does
+  not bring back the state the script left it in on a reload): until ai-bulk.js handles the form, a tap or Enter in a
+  field would send it natively, a GET to this page with the form's fields in the address (found on staging,
+  2026-12-05). The script enables it once its submit handler is in place (tests/node/ai-prelock.test.ts).
 -->
 <main class="tool ai-tool" data-ai-tool="bulk">
 
@@ -87,7 +91,7 @@ noindex: no-ai-index
 <!-- feature:no-ai-free-previews -->
 <button class="btn btn-secondary" id="ai-try" type="button" hidden>Preview the first title</button>
 <!-- /feature:no-ai-free-previews -->
-<button class="btn btn-primary" id="ai-submit" type="submit">Make the covers</button>
+<button class="btn btn-primary" id="ai-submit" type="submit" disabled autocomplete="off">Make the covers</button>
 </div>
 <p class="hint" id="ai-account">Making the covers needs an account. <a href="/login" id="ai-signin">Sign in</a></p>
 <p class="alert alert-danger" id="ai-error" role="alert" hidden></p>

@@ -108,7 +108,7 @@ function setBusy(control, busy, label) {
   control.disabled = busy;
 }
 
-async function start(main) {
+export async function start(main) {
   const $ = (id) => document.getElementById(id);
   const form = $('ai-form');
   const submit = $('ai-submit');
@@ -359,6 +359,10 @@ async function start(main) {
       setBusy(submit, false);
     }
   });
+  // "Make the covers" is printed disabled (bulk-blog-covers.html): before this script handles the form, a tap or Enter
+  // would send it natively, a GET to this page with the form's fields in its address. Enabled now that the handler
+  // above sends it.
+  submit.disabled = false;
 }
 
 const aiMain = typeof document === 'undefined' ? null : document.querySelector('main[data-ai-tool="bulk"]');

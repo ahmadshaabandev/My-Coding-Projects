@@ -1446,6 +1446,43 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-05: Gate B, before the page script runs: every submit button of the AI tool pages is printed disabled
+  (branch `header-topup`; not deployed; no server code, no stylesheet and no new sentence).**
+  - **The failure (staging, production mode).** After a reload during a pending paid request, the static "Make the
+    cover" was enabled until the page module had run. A tap, or Enter in a field, sent the form natively as a GET to
+    `/tools/og-image-generator?title=&…`: a new history entry with no record of the request, whose page then offered
+    "Make the cover (1 credit)" while the first request could still be running. The QR page (its paid form and its
+    report form) and the bulk page did the same. The CSP has no `'unsafe-inline'`, so no inline guard can run first.
+  - **The fix.** On the cover, QR and bulk pages every submit button is printed `disabled`, in both modes and every
+    build: "Make the cover" / "Make a free preview", "Make the QR code" / "Make a free preview", "Send the report" and
+    "Make the covers". A disabled default button also stops implicit submission, so Enter in a field sends nothing.
+    Each also carries `autocomplete="off"`: Firefox otherwise brings back, on a reload, the enabled state a script left
+    a button in (it persists a button's dynamic disabled state), which would undo the printed `disabled` exactly on a
+    reload. The scripts enable the buttons: the cover and QR form's button at the end of `start`, once the record has
+    been looked for (at once without one; with one, by the lock's release when the lookup ends, so it goes straight
+    from printed-disabled to "Looking for it…"); "Send the report" once its handler is in place; "Make the covers"
+    once the bulk page's submit handler is (after the saved presets load). Switched off (`#ai-off`), they stay
+    disabled, as before. While the script waits for `GET /api/config` and `GET /api/me`, the button now shows
+    disabled instead of enabled and doing nothing.
+  - **If the page module never runs** (a browser that cannot run it, a failed download, a blocked script, with
+    JavaScript on): the buttons stay disabled and faded, and nothing says why (the `<noscript>` note shows only with
+    JavaScript off). Before, a tap sent the form as a GET to the same page, with the typed title, link, feed address or
+    report email in the address bar, the history and the server's request logs, and the page came back with the form
+    empty. Neither makes an image or a paid request.
+  - Tests: `tests/node/ai-prelock.test.ts` (new, 20): every submit-capable control of every form on the AI tool pages
+    (wherever it stands, by form owner; hidden or not; an untyped button too) is disabled with `autocomplete="off"`
+    in the builds of `deploy:production` and `deploy:staging` and with every feature on, free previews on and off;
+    no form is left that Enter in its only field would send; the cover and QR buttons stay disabled while the config
+    and account load, are enabled with no record, and with a pending record are never enabled until the lookup ends,
+    in both modes; "Send the report" is enabled only once its handler is in place; "Make the covers" only once the
+    presets have loaded and its handler is in place; all stay disabled when switched off. `tests/node/ai-site.test.ts`
+    (2 assertions: the new markup). Each part reverted or broken alone in a scratch copy fails a test (21 mutants).
+    Chromium (iPhone 13 profile, fresh production-mode and free-preview builds served locally with their CSP, the API
+    mocked, the page module held back): load and reload with `waitUntil: 'commit'`, then taps on the button and Enter
+    in the text fields (and on "Send the report" and in its fields): no navigation, no new history entry, the URL
+    unchanged; once the module runs, the normal button with no record and the lookup lock with one. The same run on
+    builds of 4c7fc4f navigates to `?title=&…` and offers "Make the cover (1 credit)" without the record.
+
 - **2026-12-04: The review of c5ed42e (delta round 2): no balance while the page looks, the Free plan's rule with the
   balance, focus after a 401, the dashboard's 100 rows, Safari 15 for the link preview pages (branch `header-topup`;
   not deployed; no server code, no stylesheet and no new sentence).**

@@ -16,6 +16,11 @@ noindex: no-ai-index
   POST /api/tools/ai/qr-preview (public, Turnstile) and, signed in, POST /api/ai/qr; the report form
   sends POST /api/tools/ai/report. site/public/assets/js/ai-qr.js drives both. Numbers: AI in
   src/config.ts through the ai tokens (scripts/ai-site-tokens.ts). noindex until SITE_AI_INDEX=on.
+  Both forms' submit buttons are printed disabled (autocomplete="off", so that Firefox does not bring back the state
+  the script left them in on a reload): until ai-qr.js handles a form, a tap or Enter in a field would send it
+  natively, a GET to this page that opens a new history entry without the record of a paid request still running
+  (found on staging, 2026-12-05). The script enables "Send the report" once it handles that form, and the paid
+  form's button once it has looked for the record (tests/node/ai-prelock.test.ts).
 -->
 <main class="tool ai-tool" data-ai-tool="qr">
 
@@ -64,10 +69,10 @@ noindex: no-ai-index
 <!-- /feature:no-ai-free-previews -->
 <div class="cluster ai-actions">
 <!-- feature:ai-free-previews -->
-<button class="btn btn-primary" id="ai-submit" type="submit">Make a free preview</button>
+<button class="btn btn-primary" id="ai-submit" type="submit" disabled autocomplete="off">Make a free preview</button>
 <!-- /feature:ai-free-previews -->
 <!-- feature:no-ai-free-previews -->
-<button class="btn btn-primary" id="ai-submit" type="submit" data-preview-label="Make a preview">Make the QR code</button>
+<button class="btn btn-primary" id="ai-submit" type="submit" data-preview-label="Make a preview" disabled autocomplete="off">Make the QR code</button>
 <!-- /feature:no-ai-free-previews -->
 </div>
 <p class="hint" id="ai-charge-note" hidden></p>
@@ -229,7 +234,7 @@ noindex: no-ai-index
 <label class="field field-wide"><span class="label">Link or image address *</span><input class="input" name="url_or_id" required maxlength="[[ai.raw.maxReportTargetChars]]" autocomplete="off" spellcheck="false"></label>
 <label class="field field-wide"><span class="label">What is wrong *</span><textarea class="textarea textarea-short" name="reason" rows="3" required maxlength="[[ai.raw.maxReportChars]]"></textarea></label>
 <label class="field"><span class="label">Your email</span><input class="input" name="email" type="email" autocomplete="email" aria-describedby="ai-report-hint"><span class="hint" id="ai-report-hint">Optional, if you want an answer.</span></label>
-<div class="cluster ai-actions"><button class="btn btn-secondary" type="submit">Send the report</button></div>
+<div class="cluster ai-actions"><button class="btn btn-secondary" type="submit" disabled autocomplete="off">Send the report</button></div>
 <p class="alert" id="ai-report-status" role="status" hidden></p>
 </form>
 </div>

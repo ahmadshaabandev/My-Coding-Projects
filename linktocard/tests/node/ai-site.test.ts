@@ -1188,8 +1188,9 @@ describe('free previews without Turnstile (deploy 3 goes out before the Turnstil
       expect(on, outPath).not.toContain('id="ai-verify" hidden');
       const label = labels[outPath];
       if (label) {
-        expect(off, outPath).toContain(`<button class="btn btn-primary" id="ai-submit" type="submit" data-preview-label="Make a preview">${label}</button>`);
-        expect(on, outPath).toContain('<button class="btn btn-primary" id="ai-submit" type="submit">Make a free preview</button>');
+        // Printed disabled in both (tests/node/ai-prelock.test.ts): the script enables it once it handles the form.
+        expect(off, outPath).toContain(`<button class="btn btn-primary" id="ai-submit" type="submit" data-preview-label="Make a preview" disabled autocomplete="off">${label}</button>`);
+        expect(on, outPath).toContain('<button class="btn btn-primary" id="ai-submit" type="submit" disabled autocomplete="off">Make a free preview</button>');
       }
     }
     expect(page(production, 'tools/bulk-blog-covers.html')).toContain('<button class="btn btn-secondary" id="ai-try" type="button" hidden>Preview the first title</button>');

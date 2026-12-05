@@ -17,6 +17,11 @@ noindex: no-ai-index
   and POST /api/ai/covers; site/public/assets/js/ai-cover.js drives it. A link preview checker sends
   ?check_id=chk_... when the page's og:image is missing, broken or too small. Every number comes from AI in
   src/config.ts through the ai tokens (scripts/ai-site-tokens.ts). noindex until SITE_AI_INDEX=on.
+  The form's only submit button is printed disabled (autocomplete="off", so that Firefox does not bring back the
+  state the script left it in on a reload): until ai-cover.js handles the form, a tap or Enter in a field would send it
+  natively, a GET to this page that opens a new history entry without the record of a paid request still running
+  (found on staging, 2026-12-05). The script enables it once it has looked for that record
+  (tests/node/ai-prelock.test.ts).
 -->
 <main class="tool ai-tool" data-ai-tool="cover">
 
@@ -81,10 +86,10 @@ noindex: no-ai-index
 <!-- /feature:no-ai-free-previews -->
 <div class="cluster ai-actions">
 <!-- feature:ai-free-previews -->
-<button class="btn btn-primary" id="ai-submit" type="submit">Make a free preview</button>
+<button class="btn btn-primary" id="ai-submit" type="submit" disabled autocomplete="off">Make a free preview</button>
 <!-- /feature:ai-free-previews -->
 <!-- feature:no-ai-free-previews -->
-<button class="btn btn-primary" id="ai-submit" type="submit" data-preview-label="Make a preview">Make the cover</button>
+<button class="btn btn-primary" id="ai-submit" type="submit" data-preview-label="Make a preview" disabled autocomplete="off">Make the cover</button>
 <!-- /feature:no-ai-free-previews -->
 </div>
 <p class="hint" id="ai-charge-note" hidden></p>

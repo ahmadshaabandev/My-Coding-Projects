@@ -32,6 +32,9 @@
 // states the balance (balanceKnown, refreshAccount); nor does any while the page looks, since the request may be
 // charged then.
 // The image frame shows a line while the image loads, and a link to the file if it does not (imageFrame).
+// Both forms' submit buttons are printed disabled, so that nothing sends a form natively (a GET to this page, a new
+// history entry without the record) before this script handles it: "Send the report" is enabled once its handler is
+// in place (startReport), the paid form's button only once the record has been looked for (the end of start).
 import {
   API,
   URL_REASONS,
@@ -206,6 +209,9 @@ function startReport() {
     }
     box.hidden = false;
   });
+  // Printed disabled (ai-qr-code-art.html), so that the report form is never sent natively, a GET to this page that
+  // opens a new history entry without the record of a paid request: enabled now that this handler sends it.
+  send.disabled = false;
 }
 
 export async function start(main) {
@@ -629,7 +635,12 @@ export async function start(main) {
 
   // Signed in, a paid request this page sent before it was reloaded or left is looked up before anything is offered.
   const pending = account ? pendingPaid.get('qr') : null;
+  // The form's button is printed disabled (ai-qr-code-art.html): before this script handles the form, a tap or Enter
+  // would send it natively, a GET to this page that opens a new history entry without the record, which then offers the
+  // paid button while the request may still run. It is enabled only here, once the record has been looked for: by the
+  // lock's release when the lookup of a pending request ends, or at once without one.
   if (pending) void resumeLookup(pending);
+  else submit.disabled = false;
 }
 
 const aiMain = typeof document === 'undefined' ? null : document.querySelector('main[data-ai-tool="qr"]');
