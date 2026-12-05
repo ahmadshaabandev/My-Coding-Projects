@@ -172,9 +172,10 @@ export function toast(message, kind = 'ok') {
  * changes). There the browser's own confirm asks the same title and body
  * (true for OK), and the element is not put in the page, where it would
  * show as plain text with its buttons. Its buttons are the browser's, OK
- * and Cancel, and cannot be relabelled, so a last line names what OK does
- * with the confirm button's own label (R2-FIX-1): "Cancel the rest of this
- * batch?" alone left the browser's Cancel looking like the yes.
+ * and Cancel, and cannot be relabelled: each question is put so that OK is
+ * its yes (the batch's: "Stop the documents still waiting in this batch?"),
+ * and the text is the title and the body only, as the owner decided (W2).
+ * The confirm button's label is the <dialog>'s alone.
  */
 export function confirmDialog({ title, body, confirmLabel, danger = true }) {
   return new Promise((resolve) => {
@@ -195,7 +196,7 @@ export function confirmDialog({ title, body, confirmLabel, danger = true }) {
       ),
     );
     if (typeof dialog.showModal !== 'function') {
-      resolve(window.confirm(`${title}\n\n${body}\n\nOK: ${confirmLabel}.`));
+      resolve(window.confirm(`${title}\n\n${body}`));
       return;
     }
     dialog.addEventListener('close', () => {

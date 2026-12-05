@@ -392,8 +392,12 @@ export interface FetchCall {
   init: Record<string, unknown> | undefined;
 }
 
-/** What the stubbed fetch answers: a status and a JSON body, or an Error to reject with (a network failure). */
-export type FetchAnswer = { status: number; body?: unknown; badJson?: boolean; headers?: Record<string, string> } | Error;
+/**
+ * What the stubbed fetch answers: a status and a JSON body, or an Error to reject with (a network failure). `text`
+ * gives the body as the bytes on the wire instead (an HTML page, a line of plain text): json() parses it as a browser
+ * does, so a body that is not JSON rejects with a SyntaxError.
+ */
+export type FetchAnswer = { status: number; body?: unknown; text?: string; badJson?: boolean; headers?: Record<string, string> } | Error;
 /** An answer decided per call, or one that comes later (a promise the test settles): a request still running. */
 export type FetchResponder = (call: FetchCall) => FetchAnswer | Promise<FetchAnswer>;
 
@@ -556,7 +560,12 @@ export class FakePage {
         ok: answer.status >= 200 && answer.status < 300,
         status: answer.status,
         headers: new Headers(answer.headers ?? {}),
-        json: () => (answer.badJson ? Promise.reject(new SyntaxError('Unexpected token < in JSON')) : Promise.resolve(answer.body)),
+        json: () => {
+          if (answer.badJson) return Promise.reject(new SyntaxError('Unexpected token < in JSON'));
+          const text = answer.text;
+          return text === undefined ? Promise.resolve(answer.body) : new Promise((resolve) => resolve(JSON.parse(text)));
+        },
+        text: () => Promise.resolve(answer.text ?? JSON.stringify(answer.body ?? null)),
       };
     });
   };

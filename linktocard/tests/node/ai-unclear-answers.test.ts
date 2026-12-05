@@ -4,6 +4,9 @@
 //     ours: a proxy's 408, a page of Cloudflare's edge): the Worker may have made and charged the image, so the page looks
 //     for it (rule 3), as after no answer at all, instead of clearing the record and offering the paid button again.
 //     Every error our API answers carries one of its own codes (src/lib/errors.ts), so its refusals still unlock at once.
+//     The owner's test of it: a proxy's 408 page, a 502 page of Cloudflare's edge and a plain "error code: 502", on both
+//     pages and in both modes, sampled every second of the request's window: one POST, looked up, every paid control
+//     locked and the paid button never offered until the image is found (shown as after a 200) or the window is over.
 //   - P2, GET /api/me with no answer that says when the page opens (no connection, a time limit, a 5xx; not a 401): with
 //     a record of a paid request in the history entry, the record is looked up all the same, the paid controls locked,
 //     and "Sign in to make the cover" (or "the code") is never offered meanwhile; without one, GET /api/me is asked again
@@ -16,6 +19,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderSite } from '../../scripts/build-site';
+import { AI } from '../../src/config';
 import { ERROR_STATUS } from '../../src/lib/errors';
 import { type FakeElement, type FakeHistory, type FakeStorage, type FetchAnswer, type FetchCall, FakePage, settle } from './helpers/fake-dom';
 import { PRODUCTION_BUILD_ENV } from './helpers/production-switches';
@@ -31,6 +35,8 @@ interface Tools {
   OPEN_RETRY_WAITS_MS: number[];
   LOOK_TIMEOUT_MS: number;
   LOOKUP_LIMIT: number;
+  paidRequestEnd(at: number): number;
+  lookupWaits(at: number, now: number): number[];
   outcomeUnknown(answer: { ok: boolean; status: number; body: unknown }, made: (body: unknown) => boolean): boolean;
 }
 interface PageScript {
@@ -125,9 +131,9 @@ const held = (control: FakeElement): boolean => control.disabled || control.getA
 const record = (opened: Opened): unknown => (opened.page.history.state as Record<string, unknown> | null)?.ltcPaidRequest ?? null;
 const visible = (node: FakeElement): string => (node.hidden ? '' : node.textContent);
 
-/** Every text a script gives `control`, with whether the control was locked (disabled or aria-disabled) just after. */
-function textWrites(control: FakeElement): Array<{ text: string; locked: boolean }> {
-  const writes: Array<{ text: string; locked: boolean }> = [];
+/** Every text a script gives `control`, with whether the control was locked (disabled or aria-disabled) just after, and when. */
+function textWrites(control: FakeElement): Array<{ text: string; locked: boolean; at: number }> {
+  const writes: Array<{ text: string; locked: boolean; at: number }> = [];
   const proto = Object.getPrototypeOf(control) as object;
   const own = Object.getOwnPropertyDescriptor(proto, 'textContent')!;
   Object.defineProperty(control, 'textContent', {
@@ -137,7 +143,7 @@ function textWrites(control: FakeElement): Array<{ text: string; locked: boolean
     },
     set(this: FakeElement, value: string) {
       own.set!.call(this, value);
-      writes.push({ text: String(value), locked: held(this) });
+      writes.push({ text: String(value), locked: held(this), at: Date.now() });
     },
   });
   return writes;
@@ -283,6 +289,349 @@ describe('P1: a paid POST answered by a 4xx that is not our API\'s does not say 
         vi.clearAllTimers();
       }
     });
+  }
+});
+
+/* ------------------------------------------------------------------ P1, the owner's test */
+
+// The owner asked for "a test where a 408 or 502 page that isn't ours sends the page to the lookup and never re-offers
+// the paid button". What the Worker itself answers with a 5xx on POST /api/ai/covers and POST /api/ai/qr is always our
+// error JSON, written by errorResponse from an ApiError (src/lib/errors.ts, src/index.ts onError): 500 render_failed or
+// internal_error, 502 ai_unavailable, 503 ai_busy or not_configured, 504 ai_timeout. outcomeUnknown takes each as a
+// definite answer but internal_error (a database error out of the charge batch, which may have committed), which is
+// looked up. The answers below are none of those: pages of something in front of the Worker (a proxy, Cloudflare's
+// edge), which say nothing of what the Worker did with the request.
+const PROXY_408 = [
+  '<!DOCTYPE html>',
+  '<html><head><title>408 Request Timeout</title></head>',
+  '<body><h1>Request Timeout</h1><p>The server timed out waiting for the request.</p><hr><address>a proxy</address></body></html>',
+  '',
+].join('\n');
+const EDGE_502 = [
+  '<!DOCTYPE html>',
+  '<html class="no-js" lang="en-US"><head><title>linktocard.com | 502: Bad gateway</title><meta charset="UTF-8"></head>',
+  '<body><div id="cf-wrapper"><div id="cf-error-details"><h1><span class="inline-block">Bad gateway</span>',
+  '<span class="code-label">Error code 502</span></h1><p>Visit <a href="https://www.cloudflare.com/5xx-error-landing">cloudflare.com</a>',
+  'for more information.</p><p>Cloudflare Ray ID: <strong>0000000000000000</strong></p></div></div></body></html>',
+  '',
+].join('\n');
+const FOREIGN: Array<[string, FetchAnswer]> = [
+  ["a proxy's 408 page (HTML)", { status: 408, text: PROXY_408, headers: { 'content-type': 'text/html' } }],
+  ["a 502 page of Cloudflare's edge (HTML)", { status: 502, text: EDGE_502, headers: { 'content-type': 'text/html; charset=UTF-8', server: 'cloudflare' } }],
+  ['a 502 in plain text, "error code: 502"', { status: 502, text: 'error code: 502', headers: { 'content-type': 'text/plain; charset=UTF-8', server: 'cloudflare' } }],
+];
+
+type Mode = 'production' | 'previews';
+const modeOf = (freePreviews: boolean): Mode => (freePreviews ? 'previews' : 'production');
+const MODE_NAME: Record<Mode, string> = { production: 'production mode', previews: 'free previews' };
+const PREVIEW: Record<PaidTool, string> = { cover: '/api/tools/ai/cover-preview', qr: '/api/tools/ai/qr-preview' };
+const IN_A_DAY = new Date(NOW.getTime() + 86_400_000).toISOString();
+
+function previewAnswer(tool: PaidTool): FetchAnswer {
+  const id = (tool === 'cover' ? '1' : '2').repeat(64);
+  const common = { preview_id: id, image_url: `${APP}/i/ai/${id}.png`, expires_at: IN_A_DAY, background_id: '9'.repeat(64) };
+  return { status: 200, body: tool === 'cover' ? { ...common, width: 600, height: 315 } : { ...common, width: 600, height: 600, verified: true, attempt: 1, encoded_url: 'https://example.com/menu' } };
+}
+
+/** A 200 to the paid POST: the image made (the same id and URL as listing's), its credit taken. */
+function madeAnswer(tool: PaidTool): FetchAnswer {
+  const id = 'c'.repeat(64);
+  const usage = { remaining: 100, topup_remaining: 4 };
+  return tool === 'cover'
+    ? { status: 200, body: { id, url: `${APP}/i/ai/${id}.png`, width: 1200, height: 630, size: 'cover', background_id: '9'.repeat(64), credits_used: 1, meta_tags: `<meta property="og:image" content="${APP}/i/ai/${id}.png">`, created_at: NOW.toISOString(), usage } }
+    : { status: 200, body: { id, png_url: `${APP}/i/ai/${id}.png`, svg_url: `${APP}/i/ai/${'e'.repeat(64)}.svg`, width: 2048, height: 2048, verified: true, attempt: 1, encoded_url: 'https://example.com/menu', credits_used: 1, usage } };
+}
+
+/**
+ * When a paid request tapped at `tapped` can no longer be running (rule 3): the tap, AI.modelCreditHoldMs and 10 s for
+ * the way to the server, rounded up to the whole minute. Worked out here from the rule, not taken from the page.
+ */
+const windowEnd = (tapped: number): number => Math.ceil((tapped + AI.modelCreditHoldMs + 10_000) / 60_000) * 60_000;
+/** The controls of each page's lock: the form's button, "Get the …", "New cover" and "Another preview" / "Another picture". */
+const LOCKED: Record<PaidTool, string[]> = { cover: ['ai-submit', 'ai-buy', 'ai-regenerate', 'ai-again'], qr: ['ai-submit', 'ai-buy', 'ai-again'] };
+/** The paid button tapped in each mode, and what it says before the request. */
+const PAID: Record<PaidTool, Record<Mode, { id: string; label: string }>> = {
+  cover: { production: { id: 'ai-submit', label: 'Make the cover (1 credit)' }, previews: { id: 'ai-buy', label: 'Get the cover (1 credit)' } },
+  qr: { production: { id: 'ai-submit', label: 'Make the code (1 credit)' }, previews: { id: 'ai-buy', label: 'Get the code (1 credit)' } },
+};
+/** The words of a paid button before a request (the printed "Get the cover" and "Get the code" too). */
+const BEFORE_WORDS = /^(?:Make the cover|Make the code|Get the cover|Get the code)\b/;
+/** The words of any paid button of the two pages. */
+const PAID_WORDS = /^(?:Make the cover|Make the code|Get the cover|Get the code|Make another|New cover|Make it now)\b/;
+/**
+ * The paid buttons each page offers once an image is made, as after a 200: production's "Make another"; with free
+ * previews the cover's "New cover", and on the QR page none (a new code starts from a new preview, which is free).
+ */
+const AFTER_MADE: Record<PaidTool, Record<Mode, string[]>> = {
+  cover: { production: ['Make another (1 credit)'], previews: ['New cover (1 credit)'] },
+  qr: { production: ['Make another (1 credit)'], previews: [] },
+};
+/** How far the fake clock moves between two samples. */
+const STEP_MS = 1000;
+/** The account lists the image of the request from this long after the tap (case a): past the first 40 s of looks. */
+const FOUND_AFTER_MS = 150_000;
+
+/** Whether a node is on screen: neither it nor any element around it is hidden. */
+function shown(node: FakeElement): boolean {
+  for (let at: FakeElement | null = node; at; at = at.parentElement) if (at.hidden) return false;
+  return true;
+}
+/** The paid buttons on offer: on screen, enabled, with the words of a paid button. */
+const offered = (opened: Opened): string[] => opened.main.querySelectorAll('button').filter((button) => shown(button) && !held(button) && PAID_WORDS.test(button.textContent)).map((button) => button.textContent);
+/** The lock's controls as a visitor finds them: on screen, enabled, and their words. */
+const controlsOf = (opened: Opened, tool: PaidTool): Array<{ id: string; shown: boolean; enabled: boolean; text: string }> =>
+  LOCKED[tool].map((id) => ({ id, shown: shown(opened.$(id)), enabled: !held(opened.$(id)), text: opened.$(id).textContent }));
+const refOf = (opened: Opened, tool: PaidTool): string => (JSON.parse(String(opened.calls(POST[tool])[0]!.init?.body)) as { request_ref: string }).request_ref;
+
+/** The page signed in, its form filled in, and with free previews a preview made: the paid button is on offer. */
+async function readyToPay(tool: PaidTool, freePreviews: boolean): Promise<Opened> {
+  const opened = load(tool, { freePreviews });
+  const { page, $ } = opened;
+  page.answers.set('/api/config', configAnswer(freePreviews));
+  page.answers.set('/api/me', signedIn);
+  await scripts[tool].start(opened.main);
+  if (tool === 'cover') $('ai-form').elements.title.value = 'A post';
+  else $('ai-form').elements.url.value = 'https://example.com/menu';
+  if (freePreviews) {
+    page.answers.set(PREVIEW[tool], previewAnswer(tool));
+    void $('ai-submit').click();
+    await settle();
+    await settle();
+    expect($('ai-result-title').textContent).toBe('Preview');
+  }
+  const paid = PAID[tool][modeOf(freePreviews)];
+  expect($(paid.id).textContent).toBe(paid.label);
+  expect(shown($(paid.id)) && !held($(paid.id))).toBe(true);
+  return opened;
+}
+
+interface Run {
+  opened: Opened;
+  tapped: number;
+  end: number;
+  /** What broke the lock while the window was open and the image was not on screen, at a step or at a look. */
+  breaches: string[];
+  /** When each look (GET /api/ai/assets) was made. */
+  looks: number[];
+  /** When the lock was released (the image found, or the window over); null if it never was. */
+  released: number | null;
+  /** The lock's controls and the paid buttons on offer right after the release. */
+  atRelease: { controls: ReturnType<typeof controlsOf>; offered: string[] } | null;
+  writes: Record<string, Array<{ text: string; locked: boolean; at: number }>>;
+}
+
+/**
+ * The paid button tapped and `answer` to its POST, then the fake clock moved on by STEP_MS at a time to a minute past
+ * the window, with a tap of the busy button and an Enter in the form now and then. At every step, and at every look the
+ * page makes, while the window is open and the image is not on screen: every control of the lock disabled, the tapped
+ * one saying "Looking for it…", no paid button on offer and no words of a paid button before a request on screen, the
+ * record in the history entry, one paid POST, no problem shown. A breach is written down, not thrown (a throw in a
+ * stubbed fetch would only fail that look). `foundAfter`: from this long after the tap the account lists the image of
+ * the request (by its request_ref); null: never.
+ */
+async function unclearAnswer(tool: PaidTool, freePreviews: boolean, answer: FetchAnswer, foundAfter: number | null): Promise<Run> {
+  const opened = await readyToPay(tool, freePreviews);
+  const { page, $ } = opened;
+  const paid = $(PAID[tool][modeOf(freePreviews)].id);
+  const locked = LOCKED[tool].map((id) => [id, $(id)] as const);
+  const boxes = [$('ai-error'), $('ai-result-error')];
+  const foundLine = $(tool === 'cover' ? 'ai-expires' : 'ai-verified');
+  // The image of the request on screen with the found line: from then on the page is no longer locked.
+  const found = (): boolean => shown(foundLine) && foundLine.textContent.startsWith(scripts[tool].foundNote(1));
+  const tapped = Date.now();
+  const run: Run = { opened, tapped, end: windowEnd(tapped), breaches: [], looks: [], released: null, atRelease: null, writes: Object.fromEntries(locked.map(([id, control]) => [id, textWrites(control)])) };
+  const sample = (when: string): void => {
+    const now = Date.now();
+    if (now >= run.end || found()) return;
+    const at = `${when}, ${(now - tapped) / 1000} s after the tap`;
+    for (const [id, control] of locked) if (!held(control)) run.breaches.push(`${at}: #${id} is enabled`);
+    if (paid.textContent !== scripts[tool].LOOKING.label) run.breaches.push(`${at}: the tapped button says "${paid.textContent}"`);
+    for (const button of opened.main.querySelectorAll('button')) {
+      if (shown(button) && !held(button) && PAID_WORDS.test(button.textContent)) run.breaches.push(`${at}: "${button.textContent}" is offered`);
+      if (shown(button) && BEFORE_WORDS.test(button.textContent)) run.breaches.push(`${at}: "${button.textContent}" is on screen`);
+    }
+    const kept = record(opened) as { tool?: unknown; ref?: unknown } | null;
+    if (kept?.tool !== tool || kept.ref !== refOf(opened, tool)) run.breaches.push(`${at}: the record is ${JSON.stringify(kept)}`);
+    if (opened.calls(POST[tool]).length !== 1) run.breaches.push(`${at}: ${opened.calls(POST[tool]).length} paid POSTs`);
+    for (const box of boxes) if (visible(box) !== '') run.breaches.push(`${at}: "${box.textContent}" is shown`);
+  };
+  page.answers.set(ASSETS, () => {
+    run.looks.push(Date.now());
+    sample('a look');
+    return foundAfter !== null && Date.now() >= tapped + foundAfter ? listing(tool, refOf(opened, tool)) : { status: 200, body: { assets: [] } };
+  });
+  page.answers.set(POST[tool], answer);
+  void paid.click();
+  await settle();
+  await settle();
+  sample('the answer');
+  // At once: one POST, the lookup under way with the tapped button saying so, and the record kept for a reload.
+  expect(opened.calls(POST[tool])).toHaveLength(1);
+  expect(opened.calls(ASSETS).length).toBeGreaterThanOrEqual(1);
+  expect(opened.calls(ASSETS)[0]!.init?.method).toBe('GET');
+  expect(held(paid)).toBe(true);
+  expect(paid.textContent).toBe(scripts[tool].LOOKING.label);
+  expect(record(opened)).toMatchObject({ tool, ref: refOf(opened, tool) });
+  for (let index = 0; Date.now() < run.end + 60_000; index += 1) {
+    sample(`step ${index}`);
+    if (index % 30 === 15 && run.released === null) {
+      // A tap of the busy button and an Enter in the form while it looks: nothing is sent. Not awaited: a request they
+      // started would wait on the fake clock, which only this loop moves.
+      void paid.click();
+      void $('ai-form').fire('submit');
+      await settle();
+      await settle();
+      sample(`a tap and an Enter at step ${index}`);
+    }
+    vi.advanceTimersByTime(STEP_MS);
+    await settle();
+    await settle();
+    await settle();
+    if (run.released === null && !held(paid)) {
+      run.released = Date.now();
+      run.atRelease = { controls: controlsOf(opened, tool), offered: offered(opened) };
+    }
+  }
+  return run;
+}
+
+describe('P1, the owner\'s test: a 408 or 502 page that is not ours sends the page to the lookup, and the paid button is not offered again while the request may run', () => {
+  it('the three answers are pages of something in front of the Worker: not JSON, so no error code of our API, and outcomeUnknown leaves each open', () => {
+    for (const [what, answer] of FOREIGN) {
+      const { status, text } = answer as { status: number; text: string };
+      expect(() => JSON.parse(text), what).toThrow(SyntaxError);
+      // request() reads such a body as null (response.json() fails); the answer is open.
+      expect(tools.outcomeUnknown({ ok: false, status, body: null }, () => false), what).toBe(true);
+    }
+    // The Worker's own 5xx codes, each in our JSON: a definite answer, but internal_error.
+    const ours = Object.entries(ERROR_STATUS).filter(([, status]) => status >= 500);
+    expect(ours.map(([code]) => code).sort()).toEqual(['ai_busy', 'ai_timeout', 'ai_unavailable', 'internal_error', 'not_configured', 'render_failed', 'render_timeout']);
+    for (const [code, status] of ours) expect(tools.outcomeUnknown({ ok: false, status, body: { error: { code, message: 'Server text.' } } }, () => false), code).toBe(code === 'internal_error');
+    // The page's window is the rule's.
+    expect(tools.paidRequestEnd(NOW.getTime())).toBe(windowEnd(NOW.getTime()));
+    expect(windowEnd(NOW.getTime()) - NOW.getTime()).toBe(6 * 60_000);
+  });
+
+  for (const tool of ['cover', 'qr'] as const) {
+    for (const freePreviews of [false, true]) {
+      const mode = modeOf(freePreviews);
+      const paid = PAID[tool][mode];
+      for (const [what, answer] of FOREIGN) {
+        it(`${tool}, ${MODE_NAME[mode]}: ${what} to the paid POST, the image listed by its request_ref later: locked and looking until it is found, then shown as after a 200; one POST`, async () => {
+          // What the page offers after a normal 200, to hold the found image's page to.
+          const normal = await readyToPay(tool, freePreviews);
+          normal.page.answers.set(POST[tool], madeAnswer(tool));
+          void normal.$(paid.id).click();
+          await settle();
+          await settle();
+          await settle();
+          const afterMade = controlsOf(normal, tool);
+          expect(offered(normal)).toEqual(AFTER_MADE[tool][mode]);
+          await settle();
+          vi.clearAllTimers();
+
+          const run = await unclearAnswer(tool, freePreviews, answer, FOUND_AFTER_MS);
+          const { opened } = run;
+          const { $ } = opened;
+          expect(run.breaches).toEqual([]);
+          // Found on the first look once it is listed, well inside the window: the lock is released then, not before.
+          expect(run.released).not.toBeNull();
+          expect(run.released!).toBeGreaterThanOrEqual(run.tapped + FOUND_AFTER_MS);
+          expect(run.released!).toBeLessThan(run.end);
+          expect(run.looks.filter((at) => at >= run.tapped + FOUND_AFTER_MS)).toHaveLength(1);
+          // The image and the existing found line.
+          expect($('ai-result-title').textContent).toBe(tool === 'cover' ? 'Your cover' : 'Your QR code');
+          expect($(tool === 'cover' ? 'ai-expires' : 'ai-verified').textContent.startsWith(scripts[tool].foundNote(1))).toBe(true);
+          expect($(tool === 'cover' ? 'ai-open' : 'ai-png').getAttribute('href')).toBe(`${APP}/i/ai/${'c'.repeat(64)}.png`);
+          // The paid buttons are those after a 200, from the release to a minute past the window: no other is offered.
+          expect(run.atRelease).toEqual({ controls: afterMade, offered: AFTER_MADE[tool][mode] });
+          expect(controlsOf(opened, tool)).toEqual(afterMade);
+          expect(offered(opened)).toEqual(AFTER_MADE[tool][mode]);
+          expect(visible($('ai-error'))).toBe('');
+          expect(visible($('ai-result-error'))).toBe('');
+          // Exactly one paid POST in the whole scenario; the record gone from the history entry; never in storage.
+          expect(opened.calls(POST[tool])).toHaveLength(1);
+          expect(record(opened)).toBeNull();
+          expect([...opened.page.sessionStorage.items.values()].some((value) => value.includes(refOf(opened, tool)))).toBe(false);
+        });
+
+        it(`${tool}, ${MODE_NAME[mode]}: ${what} to the paid POST, nothing listed: locked and looking to the end of the window, then the "could not tell" problem and "${paid.label}" again; one POST`, async () => {
+          const run = await unclearAnswer(tool, freePreviews, answer, null);
+          const { opened } = run;
+          const { $ } = opened;
+          expect(run.breaches).toEqual([]);
+          // Released once the request can no longer be running, on the last look, and not a step before.
+          expect(run.released).not.toBeNull();
+          expect(run.released!).toBeGreaterThanOrEqual(run.end);
+          expect(run.released!).toBeLessThanOrEqual(run.end + STEP_MS);
+          expect(run.looks.length).toBe(tools.lookupWaits(run.tapped, run.tapped).length);
+          expect(run.looks.at(-1)!).toBeGreaterThanOrEqual(run.end);
+          // No script gave any control of the lock the words of a paid button before a request while the window was open.
+          for (const [id, writes] of Object.entries(run.writes)) expect(writes.filter((write) => write.at < run.end && BEFORE_WORDS.test(write.text)), id).toEqual([]);
+          // Then the existing problem, where the tapped button's problems go, and the paid button back.
+          const problem = scripts[tool].lostProblem(1) as { title: string; message: string; action: { text: string } };
+          const box = $(freePreviews ? 'ai-result-error' : 'ai-error');
+          expect(visible(box)).toBe(`${problem.title} ${problem.message} ${problem.action.text}`);
+          expect($(paid.id).textContent).toBe(paid.label);
+          expect(held($(paid.id))).toBe(false);
+          expect(offered(opened)).toContain(paid.label);
+          expect(opened.calls(POST[tool])).toHaveLength(1);
+          expect(record(opened)).toBeNull();
+          expect([...opened.page.sessionStorage.items.values()].some((value) => value.includes(refOf(opened, tool)))).toBe(false);
+        });
+      }
+
+      it(`${tool}, ${MODE_NAME[mode]}: our own 5xx JSON is taken as the code intends: 502 ai_unavailable and 503 ai_busy unlock at once with their sentences; 500 internal_error is looked up`, async () => {
+        const definite: Array<[string, number, string, string]> = [
+          // src/ai/provider.ts and src/ai/budget.ts: the server's messages, under the page's titles (describeAiError).
+          ['ai_unavailable', 502, 'The image model is not available right now. Nothing was charged; try again in a minute.', 'The image service did not answer.'],
+          ['ai_busy', 503, 'AI images have reached their limit for today. Try again after 00:00 UTC. Nothing was charged.', 'AI images have reached their limit for today.'],
+        ];
+        expect(read('src/ai/provider.ts')).toContain(`'${definite[0]![2]}'`);
+        expect(read('src/ai/budget.ts')).toContain(`'${definite[1]![2]}'`);
+        for (const [code, status, message, title] of definite) {
+          expect(ERROR_STATUS[code as keyof typeof ERROR_STATUS], code).toBe(status);
+          const opened = await readyToPay(tool, freePreviews);
+          const { page, $ } = opened;
+          page.answers.set(POST[tool], { status, text: JSON.stringify({ error: { code, message, docs: `${APP}/docs/api#errors` } }), headers: { 'content-type': 'application/json; charset=utf-8' } });
+          void $(paid.id).click();
+          await settle();
+          await settle();
+          expect(opened.calls(ASSETS), code).toHaveLength(0);
+          expect(record(opened), code).toBeNull();
+          expect(visible($(freePreviews ? 'ai-result-error' : 'ai-error')), code).toBe(`${title} ${message}`);
+          expect($(paid.id).textContent, code).toBe(paid.label);
+          expect(held($(paid.id)), code).toBe(false);
+          await settle();
+          vi.clearAllTimers();
+        }
+        const opened = await readyToPay(tool, freePreviews);
+        const { page, $ } = opened;
+        page.answers.set(POST[tool], { status: 500, text: JSON.stringify({ error: { code: 'internal_error', message: 'The image could not be charged. Nothing was charged; try again.', docs: `${APP}/docs/api#errors` } }), headers: { 'content-type': 'application/json; charset=utf-8' } });
+        void $(paid.id).click();
+        await settle();
+        await settle();
+        expect(opened.calls(ASSETS).length).toBeGreaterThanOrEqual(1);
+        expect(record(opened)).toMatchObject({ tool, ref: refOf(opened, tool) });
+        expect(held($(paid.id))).toBe(true);
+        expect($(paid.id).textContent).toBe(scripts[tool].LOOKING.label);
+      });
+
+      it(`${tool}, ${MODE_NAME[mode]}: our 402 quota_exceeded unlocks at once, with its sentence and no lookup`, async () => {
+        const opened = await readyToPay(tool, freePreviews);
+        const { page, $ } = opened;
+        page.answers.set(POST[tool], { status: 402, text: JSON.stringify({ error: { code: 'quota_exceeded', message: 'Server text.', docs: `${APP}/docs/api#errors` } }), headers: { 'content-type': 'application/json; charset=utf-8' } });
+        void $(paid.id).click();
+        await settle();
+        await settle();
+        expect(opened.calls(POST[tool])).toHaveLength(1);
+        expect(opened.calls(ASSETS)).toHaveLength(0);
+        expect(record(opened)).toBeNull();
+        expect(visible($(freePreviews ? 'ai-result-error' : 'ai-error'))).toBe('No images are left on your account. Buy a top-up or change your plan to make more. See top-ups and plans');
+        expect($(paid.id).textContent).toBe(paid.label);
+        expect(held($(paid.id))).toBe(false);
+      });
+    }
   }
 });
 

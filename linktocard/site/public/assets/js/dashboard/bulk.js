@@ -733,7 +733,7 @@ async function batchView(ctx, id) {
 
   async function cancelBatch(control) {
     const confirmed = await confirmDialog({
-      title: 'Cancel the rest of this batch?',
+      title: 'Stop the documents still waiting in this batch?',
       body: 'The documents still waiting are not made and not counted. The ones already made stay, and stay counted.',
       confirmLabel: 'Cancel the rest',
     });

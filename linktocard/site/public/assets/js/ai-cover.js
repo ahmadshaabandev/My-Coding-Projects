@@ -659,7 +659,9 @@ export async function start(main) {
       if (answer.status === 401) {
         setAccount(null);
         showCredits();
-        throw { title: 'You are signed out.', message: 'Sign in again to get the full cover.', action: { text: 'Sign in', href: resumeHref() } };
+        // "The full cover" only where a preview of it is made first (free previews); production makes no preview (W3).
+        const message = freePreviews ? 'Sign in again to get the full cover.' : 'Sign in again to get the cover.';
+        throw { title: 'You are signed out.', message, action: { text: 'Sign in', href: resumeHref() } };
       }
       if (!answer.ok) throw problemOf(answer);
       if (account && answer.body.usage) setAccount({ ...account, usage: answer.body.usage });

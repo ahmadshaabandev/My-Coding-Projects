@@ -107,6 +107,69 @@ function laterCalls(source: string): string[] {
   return LATER_METHODS.filter(([pattern, , guarded]) => pattern.test(code) && (!guarded || unguardedCalls(code, guarded).length > 0)).map(([, what]) => what);
 }
 
+/** The index just past the string or template literal that starts at `index` (a template's `${…}` skipped whole). */
+function pastLiteral(code: string, index: number): number {
+  const quote = code[index];
+  for (let at = index + 1; at < code.length; at += 1) {
+    if (code[at] === '\\') at += 1;
+    else if (quote === '`' && code[at] === '$' && code[at + 1] === '{') at = pastBracket(code, at + 1) - 1;
+    else if (code[at] === quote) return at + 1;
+  }
+  throw new Error(`an unclosed ${quote} at ${index}`);
+}
+
+/** The index just past the bracket that closes the one at `index`, strings and template literals skipped. */
+function pastBracket(code: string, index: number): number {
+  let depth = 0;
+  for (let at = index; at < code.length; ) {
+    const char = code[at]!;
+    if (char === '"' || char === "'" || char === '`') {
+      at = pastLiteral(code, at);
+      continue;
+    }
+    if ('([{'.includes(char)) depth += 1;
+    else if (')]}'.includes(char) && (depth -= 1) === 0) return at + 1;
+    at += 1;
+  }
+  throw new Error(`an unclosed bracket at ${index}`);
+}
+
+/** The top-level properties of the object literal whose `{` is at `index`, as their source text. */
+function properties(code: string, index: number): string[] {
+  const end = pastBracket(code, index) - 1;
+  const parts: string[] = [];
+  let from = index + 1;
+  for (let at = index + 1; at < end; ) {
+    const char = code[at]!;
+    if (char === '"' || char === "'" || char === '`') at = pastLiteral(code, at);
+    else if ('([{'.includes(char)) at = pastBracket(code, at);
+    else {
+      if (char === ',') {
+        parts.push(code.slice(from, at).trim());
+        from = at + 1;
+      }
+      at += 1;
+    }
+  }
+  parts.push(code.slice(from, end).trim());
+  return parts.filter(Boolean);
+}
+
+/**
+ * Each `confirmDialog({ … })` call of a script (comments left out, esbuild's print): where it is, and the words of its
+ * own top-level confirmLabel, a string or template literal, without the template's `${…}` parts; '' when the call has
+ * none, an empty one, or one that is not a literal. The <dialog>'s confirm button shows that label (dashboard/dom.js).
+ */
+function confirmations(source: string): Array<{ at: number; label: string }> {
+  const code = transformSync(source, PRINT).code;
+  return [...code.matchAll(/\bconfirmDialog\(\{/g)].map((found) => {
+    const value = properties(code, found.index + 'confirmDialog('.length).find((part) => /^confirmLabel\s*:/.test(part))?.replace(/^confirmLabel\s*:\s*/, '') ?? '';
+    if (/^"(?:[^"\\]|\\.)*"$/.test(value)) return { at: found.index, label: JSON.parse(value) as string };
+    if (/^`[\s\S]*`$/.test(value)) return { at: found.index, label: value.slice(1, -1).replace(/\$\{[^}]*\}/g, '') };
+    return { at: found.index, label: '' };
+  });
+}
+
 describe('page scripts parse and run on Safari 15 and iOS 15 (D1-PAID-2, D2-PAGE-4, R1-PAGE-2)', () => {
   const scripts = pageScripts(JS);
 
@@ -202,60 +265,105 @@ describe('the dashboard\'s confirmation on Safari before 15.4, which has no HTML
   }
   afterEach(() => vi.unstubAllGlobals());
 
-  it('asks with the browser\'s own confirm, the same title and body and what OK does, and puts no element in the page; OK goes ahead, Cancel does not', async () => {
+  it('asks with the browser\'s own confirm, the title and the body and nothing else (W2), and puts no element in the page; OK goes ahead, Cancel does not', async () => {
     const { confirmDialog } = await dom();
     for (const answer of [true, false]) {
       const { body, confirm } = page(answer);
       await expect(confirmDialog(ASK)).resolves.toBe(answer);
-      expect(confirm.mock.calls).toEqual([[`${ASK.title}\n\n${ASK.body}\n\nOK: Delete.`]]);
+      expect(confirm.mock.calls).toEqual([[`${ASK.title}\n\n${ASK.body}`]]);
       expect(body.querySelectorAll('dialog')).toEqual([]);
     }
+    // The text is the title and the body only: the confirm button's label is not in it (the owner's decision, W2).
+    const { confirm } = page(true);
+    await confirmDialog({ ...ASK, confirmLabel: 'Delete preset' });
+    expect(confirm.mock.calls[0]![0]).not.toContain('Delete preset');
+    expect(confirm.mock.calls[0]![0].split('\n\n')).toEqual([ASK.title, ASK.body]);
   });
 
-  it('says which of the browser\'s two buttons cancels the rest of a batch: OK, not the one called Cancel (R2-FIX-1)', async () => {
+  it('the batch question, the same in every browser: "Stop the documents still waiting in this batch?" (W1), and under the browser\'s confirm its title and body only (W2); OK stops them, Cancel lets the batch go on', async () => {
     // The arguments bulk.js's cancelBatch passes, read from the script, so the test follows the question it asks.
     const bulk = readFileSync(join(JS, 'dashboard/bulk.js'), 'utf8');
     const asked = /async function cancelBatch\([\s\S]*?confirmDialog\(\{\s*title: '([^']+)',\s*body: '([^']+)',\s*confirmLabel: '([^']+)',?\s*\}\)/.exec(bulk);
     expect(asked, 'cancelBatch asks with three literal strings').not.toBeNull();
     const [, title, body, confirmLabel] = asked!;
-    expect([title, confirmLabel]).toEqual(['Cancel the rest of this batch?', 'Cancel the rest']);
+    expect(title).toBe('Stop the documents still waiting in this batch?');
+    expect(body).toBe('The documents still waiting are not made and not counted. The ones already made stay, and stay counted.');
+    expect(confirmLabel).toBe('Cancel the rest');
+    // Its toast is unchanged.
+    expect(bulk).toContain("toast('The rest of the batch is cancelled.');");
     const { confirmDialog } = await dom();
     for (const answer of [true, false]) {
       const { confirm } = page(answer);
       // OK resolves true, so cancelBatch posts the cancel; the browser's Cancel resolves false and the batch goes on.
       await expect(confirmDialog({ title, body, confirmLabel })).resolves.toBe(answer);
-      expect(confirm.mock.calls).toEqual([[`${title}\n\n${body}\n\nOK: Cancel the rest.`]]);
+      expect(confirm.mock.calls).toEqual([[`${title}\n\n${body}`]]);
+      expect(confirm.mock.calls[0]![0]).toBe('Stop the documents still waiting in this batch?\n\nThe documents still waiting are not made and not counted. The ones already made stay, and stay counted.');
     }
   });
 
-  it('every confirmation in the page scripts names its confirm button, which that last line repeats (R2-FIX-1)', () => {
+  it('every confirmation in the page scripts passes its own non-empty confirm label, which the <dialog>\'s confirm button shows', () => {
     const scripts = pageScripts(JS).filter((file) => file !== 'dashboard/dom.js');
-    const calls = scripts.map((file) => {
-      const code = readFileSync(join(JS, file), 'utf8');
-      return [file, code.split('confirmDialog({').length - 1, code.split('confirmLabel: ').length - 1] as const;
-    }).filter(([, asks]) => asks > 0);
-    expect(calls.reduce((sum, [, asks]) => sum + asks, 0)).toBeGreaterThanOrEqual(13);
-    for (const [file, asks, labels] of calls) expect(labels, file).toBe(asks);
+    const asks = scripts.flatMap((file) => confirmations(readFileSync(join(JS, file), 'utf8')).map((ask) => ({ file, ...ask })));
+    expect(asks.length).toBeGreaterThanOrEqual(13);
+    for (const { file, at, label } of asks) expect(label, `${file}, the confirmation at character ${at}`).toMatch(/\S/);
+    // The check reads each call's own top-level confirmLabel: one missing, empty, or only inside another object is seen.
+    const seen: Record<string, string> = {
+      'with its label': "await confirmDialog({ title: 'Delete it?', body: 'Gone for good.', confirmLabel: 'Delete' });",
+      'with a template label': 'await confirmDialog({ title: `Switch to ${plan.name}?`, body: x, confirmLabel: `Switch to ${plan.name}` });',
+      'with no label': "await confirmDialog({ title: 'Delete it?', body: 'Gone for good.' });",
+      'with an empty label': "await confirmDialog({ title: 'Delete it?', body: 'Gone for good.', confirmLabel: '' });",
+      'with a label only inside another object': "await confirmDialog({ title: 'Delete it?', body: words({ confirmLabel: 'Delete' }) });",
+      'with a label that is not a literal': "await confirmDialog({ title: 'Delete it?', body: 'Gone for good.', confirmLabel: label });",
+    };
+    expect(Object.fromEntries(Object.entries(seen).map(([what, source]) => [what, confirmations(source)[0]?.label ?? null]))).toEqual({
+      'with its label': 'Delete',
+      'with a template label': 'Switch to ',
+      'with no label': '',
+      'with an empty label': '',
+      'with a label only inside another object': '',
+      'with a label that is not a literal': '',
+    });
+    // Two calls in one script, the first with no label and a label elsewhere in the file: the first is still seen.
+    expect(confirmations("await confirmDialog({ title: 'A?', body: 'a' });\nconst x = { confirmLabel: 'B' };\nawait confirmDialog({ title: 'C?', body: 'c', confirmLabel: 'C' });").map((ask) => ask.label)).toEqual(['', 'C']);
   });
 
-  it('a browser with showModal gets the dialog, as before, and no window.confirm', async () => {
+  it('a browser with showModal gets the dialog, as before: its title, body, Cancel and the confirm button\'s label, and no window.confirm', async () => {
     const { confirmDialog } = await dom();
-    const { fake, body, confirm } = page(true);
-    const shown: unknown[] = [];
-    const create = fake.document.createElement;
-    fake.document.createElement = (tag: string) => {
-      const made = create(tag);
-      if (tag === 'dialog') Object.assign(made, { showModal: () => shown.push(made), returnValue: '' });
-      return made;
-    };
-    const asked = confirmDialog(ASK);
-    const dialog = body.querySelector('dialog')!;
-    expect(shown).toEqual([dialog]);
-    expect(dialog.textContent).toContain(ASK.body);
-    Object.assign(dialog, { returnValue: 'confirm' });
-    await dialog.fire('close');
-    await expect(asked).resolves.toBe(true);
-    expect(body.querySelectorAll('dialog')).toEqual([]);
-    expect(confirm).not.toHaveBeenCalled();
+    for (const [ask, answer, confirmed] of [
+      [ASK, 'confirm', true],
+      [ASK, 'cancel', false],
+      [{ title: 'Stop the documents still waiting in this batch?', body: 'The documents still waiting are not made and not counted. The ones already made stay, and stay counted.', confirmLabel: 'Cancel the rest' }, 'confirm', true],
+      [{ ...ASK, danger: false, confirmLabel: 'Continue to checkout' }, '', false],
+    ] as const) {
+      const { fake, body, confirm } = page(true);
+      const shown: unknown[] = [];
+      const create = fake.document.createElement;
+      fake.document.createElement = (tag: string) => {
+        const made = create(tag);
+        if (tag === 'dialog') Object.assign(made, { showModal: () => shown.push(made), returnValue: '' });
+        return made;
+      };
+      const asked = confirmDialog(ask);
+      const dialog = body.querySelector('dialog')!;
+      expect(shown).toEqual([dialog]);
+      expect(dialog.className).toBe('modal');
+      expect(dialog.getAttribute('aria-labelledby')).toBe('confirm-title');
+      expect(dialog.querySelector('form')!.getAttribute('method')).toBe('dialog');
+      expect(dialog.querySelector('.modal-header h2#confirm-title')!.textContent).toBe(ask.title);
+      expect(dialog.querySelector('.modal-body p')!.textContent).toBe(ask.body);
+      const buttons = dialog.querySelectorAll('.modal-footer button');
+      expect(buttons.map((each) => [each.textContent, each.className, each.getAttribute('type'), each.value, each.hasAttribute('autofocus')])).toEqual([
+        ['Cancel', 'btn btn-secondary', 'submit', 'cancel', true],
+        [ask.confirmLabel, 'danger' in ask && ask.danger === false ? 'btn btn-primary' : 'btn btn-danger', 'submit', 'confirm', false],
+      ]);
+      // Nothing else is in it: the title, the body and the two buttons.
+      expect(dialog.textContent).toBe(`${ask.title}${ask.body}Cancel${ask.confirmLabel}`);
+      Object.assign(dialog, { returnValue: answer });
+      await dialog.fire('close');
+      await expect(asked).resolves.toBe(confirmed);
+      expect(body.querySelectorAll('dialog')).toEqual([]);
+      expect(confirm).not.toHaveBeenCalled();
+      vi.unstubAllGlobals();
+    }
   });
 });

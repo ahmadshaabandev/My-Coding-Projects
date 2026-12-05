@@ -3095,6 +3095,52 @@ describe('a 401 on the result\'s paid button pressed from the keyboard (delta ro
       expect(paid.page.activeElement, tool).toBe(paid.$('ai-submit'));
     }
   });
+
+  it('the cover page\'s 401 problem: "Sign in again to get the cover." in production, which makes no preview; "… the full cover." with free previews (W3, P4)', async () => {
+    const unauthorized: FetchAnswer = { status: 401, body: { error: { code: 'unauthorized', message: 'Sign in.' } } };
+    // The title in bold, then the message, then the link to sign in that comes back to the page (showProblem).
+    const said = (box: FakeElement): [string, string, string | null] => [box.querySelector('strong')?.textContent ?? '', box.textContent, box.querySelector('a')?.getAttribute('href') ?? null];
+    // Production: the form's button, before and after a first cover ("Make the cover", "Make another").
+    for (const first of [false, true]) {
+      const opened = await open('cover');
+      const { $, page } = opened;
+      if (first) {
+        page.answers.set(POST.cover, coverAnswer());
+        await tapSubmit(opened);
+        expect($('ai-submit').textContent).toBe('Make another (1 credit)');
+      }
+      page.answers.set(POST.cover, unauthorized);
+      await tapSubmit(opened);
+      expect(said($('ai-error')), `production, first cover ${first}`).toEqual(['You are signed out. ', 'You are signed out. Sign in again to get the cover. Sign in', '/login?next=%2Ftools%2Fog-image-generator%3Fresume%3D1']);
+    }
+    // Free previews: "Get the cover" on a preview, and "New cover" after a full cover.
+    for (const control of ['ai-buy', 'ai-regenerate'] as const) {
+      const opened = await open('cover', { freePreviews: true });
+      const { $, page } = opened;
+      page.answers.set(PREVIEW.cover, coverPreview());
+      await tapSubmit(opened);
+      if (control === 'ai-regenerate') {
+        page.answers.set(POST.cover, coverAnswer());
+        await tap($('ai-buy'));
+        expect($('ai-regenerate').hidden).toBe(false);
+      }
+      page.answers.set(POST.cover, unauthorized);
+      await tap($(control));
+      expect(said($('ai-result-error')), control).toEqual(['You are signed out. ', 'You are signed out. Sign in again to get the full cover. Sign in', '/login?next=%2Ftools%2Fog-image-generator%3Fresume%3D1']);
+    }
+    // The QR page's 401 problem is the same in both modes.
+    for (const freePreviews of [false, true]) {
+      const opened = await open('qr', { freePreviews });
+      const { $, page } = opened;
+      if (freePreviews) {
+        page.answers.set(PREVIEW.qr, qrPreview());
+        await tapSubmit(opened);
+      }
+      page.answers.set(POST.qr, unauthorized);
+      await tap($(freePreviews ? 'ai-buy' : 'ai-submit'));
+      expect($(freePreviews ? 'ai-result-error' : 'ai-error').textContent, String(freePreviews)).toBe('You are signed out. Sign in again to get the PNG and SVG. Sign in');
+    }
+  });
 });
 
 describe('no balance while the paid request itself runs (review of 4c7fc4f and 37d0722: R1-PAID-1)', () => {

@@ -1446,6 +1446,55 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-05: Final round: the owner's P1 test (a 408 or 502 page that is not ours), and the owner's wording W1, W2
+  and W3 (branch `header-topup`; not deployed; no server code, no stylesheet; three texts as the owner wrote them).**
+  - **The owner's P1 test.** `tests/node/ai-unclear-answers.test.ts` gets the test the owner asked for: "a 408 or 502
+    page that isn't ours sends the page to the lookup and never re-offers the paid button". Three answers to the paid
+    POST that the Worker never writes (every error it answers on `POST /api/ai/covers` and `POST /api/ai/qr`, 5xx
+    included, is our error JSON with one of its codes: 500 `render_failed` or `internal_error`, 502 `ai_unavailable`,
+    503 `ai_busy` or `not_configured`, 504 `ai_timeout`): a proxy's 408 page in HTML, a 502 page of Cloudflare's edge in
+    HTML, and a 502 with the plain text "error code: 502". Each on the cover page and the QR page, in production mode
+    ("Make the cover (1 credit)", "Make the code (1 credit)") and with free previews ("Get the cover (1 credit)", "Get
+    the code (1 credit)"), and each twice: the image listed by its `request_ref` 150 s after the tap, or never. The fake
+    clock moves a second at a time across the whole window (the tap, `AI.modelCreditHoldMs` and 10 s, to the whole
+    minute, worked out in the test from the rule), with a tap and an Enter now and then, and at every second and every
+    look: one paid POST, the record in `history.state`, the tapped button saying "Looking for it…", every control of the
+    lock disabled, no paid button on offer and no paid button's words from before a request on screen. Found: the image
+    and the existing found line, and the page's buttons exactly as after a 200 ("Make another (1 credit)" in production,
+    "New cover (1 credit)" for the cover with free previews, none on the QR page there), to a minute past the window.
+    Not found: locked until the window is over, then the existing "We could not tell whether your … was made." problem
+    and the paid button back. Guards: our own 502 `ai_unavailable` and 503 `ai_busy` unlock at once with their
+    sentences, our 500 `internal_error` is looked up (it may follow a taken credit), our 402 `quota_exceeded` unlocks at
+    once. The fake page's fetch can now answer a body as text (`helpers/fake-dom.ts`), parsed as a browser would, so
+    the HTML and plain-text bodies go through `request()`'s own `response.json()`.
+  - **W1: the batch question.** The dashboard's batch cancel confirmation (`dashboard/bulk.js` `cancelBatch`) asks
+    "Stop the documents still waiting in this batch?" in every browser (it was "Cancel the rest of this batch?"). Its
+    body, its confirm button "Cancel the rest" and its toast are unchanged.
+  - **W2: the browser's confirm without the OK line.** Where `showModal` is missing (iOS and Safari 15.0 to 15.3),
+    `confirmDialog` (`dashboard/dom.js`) asks `window.confirm` with the title and the body only, for every
+    confirmation: fix-r2's last line ("OK: <the confirm button's label>.") is dropped. The `<dialog>` of every browser
+    with `showModal` is unchanged.
+  - **W3: the cover page's 401 problem (P4).** When the paid request finds the visitor signed out, production mode says
+    "Sign in again to get the cover." (it makes no preview); with free previews it keeps "Sign in again to get the full
+    cover.". The title "You are signed out." and the "Sign in" link are unchanged; the QR page's 401 problem too.
+  - Kept as approved (W4): the QR Link field printed disabled until the page script runs; the browser's confirm boxes
+    on Safari 15.0 to 15.3.
+  - Tests: `tests/node/ai-unclear-answers.test.ts` (76; 33 new: the three answers are not ours and the window is the
+    rule's, 24 scenarios, 8 guards); `tests/node/page-scripts-safari15.test.ts` (11; 4 changed: the fallback's text is
+    the title and the body for a delete and for the batch question, the batch question's title, body, label and toast,
+    a per-call check that each of the 13 confirmations passes its own non-empty confirm label, which the `<dialog>`'s
+    button shows, with the cases it must see, and the `<dialog>` as before, element by element, for four
+    confirmations); `tests/node/ai-paid-flow.test.ts` (114; 1 new: W3 in both modes, on "Make the cover", "Make
+    another", "Get the cover" and "New cover", the QR page's unchanged). Mutants, each killed: c3e42b4's
+    `outcomeUnknown` put back (the 408 tests fail; the old code already looked up a 5xx without our JSON), any HTTP
+    answer taken as definite, the window without its 10 s or not rounded up, a lookup that ends after 40 s or after its
+    first look, a paid button enabled from 2 minutes in, the lock released 200 s in, the record dropped 100 s in, a found
+    cover that offers the first cover's button, W1, W2 and W3 reverted, a confirmation with an empty or no label, and
+    two changes to the `<dialog>`. Chromium (fresh builds of `deploy:production` and with free previews, served with
+    their CSP, API mocked, 320 px): the batch question and an AI image's Delete as `<dialog>` (title, body, Cancel
+    focused, the confirm button) and with `showModal` removed (the browser's confirm says the title and the body, nothing
+    else; dismissed, nothing sent), and the cover's 401 problem in both builds.
+
 - **2026-12-05: Pre-existing items P1, P2, P3 and P5 seen in the review of 2e45073: answers that do not say, and the
   lock's buttons on Firefox (branch `header-topup`; not deployed; no server code, no stylesheet and no new sentence).**
   - **A paid POST answered by a 4xx that is not ours (P1).** `outcomeUnknown` (`ai-tools.js`) took any 4xx without our
@@ -1478,7 +1527,8 @@ it if it is wrong.
     the disabled state the lock left them in on a reload, where no lock releases it ("Get the cover" stuck disabled on
     a page opened again with `?resume=1` and its kept preview).
   - Not changed: P4 (the cover page's 401 problem says "Sign in again to get the full cover." in production too; a
-    draft for production's variant is with the owner) and P6 (the bulk ZIP button at 320 px, on the owner's list).
+    draft for production's variant is with the owner; applied on the owner's wording in the next entry, W3) and P6 (the
+    bulk ZIP button at 320 px, on the owner's list).
   - Tests: `tests/node/ai-unclear-answers.test.ts` (43, new: `outcomeUnknown` against every code and status of
     `ERROR_STATUS` and foreign bodies, the list of codes, what the Worker writes on the paid routes; a 408, 403 or 429
     not ours to the paid POST on both pages is looked up and the image found shown; every refusal of ours unlocks at
@@ -1508,7 +1558,9 @@ it if it is wrong.
     confirm button's own label: "OK: Cancel the rest." (and "OK: Delete.", "OK: Switch to Pro.", "OK: Discard
     changes." and so on for the other confirmations). The title, the body, the dialog of Safari 15.4 and later and the
     answer (true for OK only) are unchanged. The line is new wording, listed for the owner's approval with the other
-    options (a line for Cancel too, or a batch question that OK answers).
+    options (a line for Cancel too, or a batch question that OK answers). The owner chose the last: since the entry of
+    the final round (W1, W2) the batch asks "Stop the documents still waiting in this batch?" in every browser, and the
+    browser's confirm shows the title and the body only, with no line naming what OK does.
   - **One guard per call in the Safari 15 test (R2-FIX-2).** fix-r1's check let one `typeof X.showModal !== "function"`
     anywhere in a script allow every `.showModal(` in it, so a second dialog with no test of its own passed in
     `dashboard/dom.js`, where `confirmDialog` holds one. `tests/node/page-scripts-safari15.test.ts` now checks each
@@ -1527,7 +1579,8 @@ it if it is wrong.
     test file of 480de3f. Chromium (fresh `deploy:production` build served with its CSP, API mocked, 320 px): the
     batch's "Cancel the rest" and an AI image's Delete with `showModal` removed and with `<dialog>` as an unknown
     element (the browser's confirm ends "OK: Cancel the rest." / "OK: Delete."; OK sends the cancel or the DELETE,
-    Cancel sends nothing; no element left), and the dialog as before with `showModal`.
+    Cancel sends nothing; no element left), and the dialog as before with `showModal`. (That last line is gone again
+    since the final round, W2.)
   - Seen, not changed: on a running batch at 320 px, "Download the PDFs made so far (.zip)" is wider than the screen
     (45 px of sideways scrolling; `.btn` does not wrap), there since cce33b0 and in production. A fix needs a stylesheet
     change or shorter words, neither of which this round may make.
@@ -1552,9 +1605,10 @@ it if it is wrong.
     `HTMLDialogElement` only from 15.4, so every confirmation threw there and nothing went ahead: Delete on an AI image
     or a preset, "Switch to …", Whop's "Upgrade to Pro?", the template, font, key, site and batch actions, and "Leave
     without saving?". Where `showModal` is missing, the browser's own confirm now asks the same title and body (OK goes
-    ahead, Cancel does not; since fix-r2 a last line also says what OK does, R2-FIX-1), and the `<dialog>` is not put in
-    the page. The Safari 15 test lists `showModal` (allowed only after a `typeof … !== 'function'` test in the same
-    script; since fix-r2, only a test that keeps that call from running, R2-FIX-2), `crypto.randomUUID`,
+    ahead, Cancel does not; fix-r2 added a last line saying what OK does, R2-FIX-1, which the final round drops again
+    on the owner's decision, W2), and the `<dialog>` is not put in the page. The Safari 15 test lists `showModal`
+    (allowed only after a `typeof … !== 'function'` test in the same script; since fix-r2, only a test that keeps that
+    call from running, R2-FIX-2), `crypto.randomUUID`,
     `BroadcastChannel`, `requestSubmit`, `AbortSignal.timeout` and `.any`, `Array.prototype.with`, `CompressionStream`
     and `URL.canParse`; it checks the built-ins it lists, not every one. The round-2 entry's "no known exception" is
     narrowed to match.
