@@ -12,8 +12,9 @@
  * tests/node/ai-paid-flow.test.ts) the elements also take listeners of their own, click() (nothing while disabled;
  * a submit button then sends its form's submit event), form controls (elements, value, checked, disabled, type,
  * name), writable dataset and textContent, and the few changes the scripts make (append, replaceChildren, remove,
- * createElement, an inline style as plain properties). focus() sets document.activeElement, and a control that becomes
- * disabled loses the focus to the body, as in a browser; click() does not focus (as Safari's taps do not). An img keeps src, onload and onerror as plain properties: the
+ * createElement, an inline style as plain properties). focus() sets document.activeElement, but not on an element that
+ * is hidden or inside a hidden one, and a control that becomes disabled, or hidden (itself or an element around it),
+ * loses the focus to the body, as in a browser; click() does not focus (as Safari's taps do not). An img keeps src, onload and onerror as plain properties: the
  * test fires them. The page's history models same-document navigation too: a link to a fragment adds an entry whose
  * state is null (goToFragment), Back and Forward move between this document's entries (go), and the window gets
  * popstate and hashchange, as in a browser. A page opened as a new document on one of another page's entries can keep
@@ -299,7 +300,9 @@ export class FakeElement {
   remove(): void {
     removeElement(this.node);
   }
+  /** focus() does nothing on an element that is hidden or inside a hidden one: it is not rendered, as in a browser. */
   focus(): void {
+    for (let node: Element | null = this.node; node; node = parentElementOf(node)) if ('hidden' in node.attribs) return;
     this.page.activeElement = this;
   }
   /** In the page's document (false for an element made by a script and not put in, or one taken out). */
@@ -337,6 +340,13 @@ export class FakeElement {
   set hidden(value: boolean) {
     if (value) this.node.attribs.hidden = '';
     else delete this.node.attribs.hidden;
+    // The focus in an element that becomes hidden goes to the page itself, as in a browser (D2-PAGE-3).
+    const focused = this.page.activeElement;
+    if (value && focused) {
+      for (let node: Element | null = focused.node; node; node = parentElementOf(node)) {
+        if (node === this.node) this.page.activeElement = null;
+      }
+    }
   }
   get href(): string {
     return new URL(this.node.attribs.href ?? '', this.page.location.href).href;

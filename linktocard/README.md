@@ -1446,6 +1446,54 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-04: The review of c5ed42e (delta round 2): no balance while the page looks, the Free plan's rule with the
+  balance, focus after a 401, the dashboard's 100 rows, Safari 15 for the link preview pages (branch `header-topup`;
+  not deployed; no server code, no stylesheet and no new sentence).**
+  - **No balance while the page looks (D2-PAID-1, D2-PAGE-1).** With free previews and a preview on screen, "Make it
+    now" whose answer was lost looked for the cover for up to about 6 minutes while the line beside the disabled "Get
+    the cover (1 credit)" kept saying "You have 5 credits for AI images.", read before the request, which the server may
+    meanwhile have charged (4 left). A page opened again with `?resume=1` and its kept preview did the same. Now every
+    lookup, on both pages, starts by treating the balance as not known (`balanceKnown`), and the preview's line on
+    screen keeps "1 credit is used once the full cover is made. Opening or downloading it is free." without the
+    balance. The account is not read while a request holds the lock (a read then could answer from before the charge);
+    the read once the lookup ends (`refreshAccount`) brings the balance back, as before. Production mode has no preview
+    line and is unchanged.
+  - **The Free plan's rule goes with the balance (D2-PAGE-2).** While the balance was left out, "On the Free plan,
+    top-up images pay for them; the monthly images do not." still followed "Opening or downloading it is free.", where
+    "them" pointed to nothing. It is now left out with the balance, as production's note already did.
+  - **Focus after a 401 (D2-PAGE-3, there since before this branch).** "Get the cover" or "Get the code" pressed from
+    the keyboard and answered 401 is hidden, and "Sign in to get the cover" / "Sign in to get the code" takes its place;
+    focus went back to the hidden button, which left it on the page itself. It now goes to the sign-in. Production's
+    form button stays where it is and keeps the focus.
+  - **Recent AI images reads 100 rows (D2-PAID-2).** The pages' looks read the 100 newest rows, and their problems
+    ("They are listed under Recent AI images in your dashboard.", "… it is listed under Recent AI images in your
+    dashboard.") send the visitor there, but the dashboard asked for no number and the server gave 50. It now asks
+    `GET /api/ai/assets?limit=100` (`LOOKUP_LIMIT`, the most the server gives), in both modes. Still not covered: an
+    image beyond the 100 newest rows, or pushed out of them by images made after the page's last look.
+  - **Safari 15 for the link preview pages (D2-PAGE-4, there since before this branch).** `og-checker.js` had a
+    lookbehind (`LONE_SURROGATE`), so it and `og-platform.js`, which imports it, failed on Safari before 16.4: the link
+    preview checker and the Discord, LinkedIn, Slack, WhatsApp and X preview pages, not only the checker's own page as
+    round 1 said. It now matches a pair first and a lone half after (`SURROGATES`, with the same output as the old
+    expression on every string of up to 4 code units of highs, lows, a letter and a space). `ai-bulk.js` called
+    `Array.prototype.at`, which Safari has only from 15.4; it now takes the last item by index. The Safari 15 test has
+    no known exception any more, and also fails on a call of a built-in method Safari added after 15.0 (`.at(`,
+    `structuredClone`, `Object.hasOwn`, `findLast`, `toSorted` and the like), which esbuild does not see.
+  - **Tests for parts of round 1 that no test held (D2-PAGE-5).** Production: a failed account read asked again after
+    a definite refusal, so the note states "You have 0 credits …" (M5, M6); the QR form's button described by the
+    lookup's words on a page opened again with free previews (M7); a paid answer's balance stated at once while a read
+    is still on its way (M9, M10); no "See top-ups and plans" while the balance is not known (M20, M21); a read that a
+    later lookup's read superseded is dropped (M3, M4).
+  - Not changed: the mixed time styles of the `credits_held` alert (D2-PAGE-6, D1-PAGE-5) wait for the owner's choice
+    of words.
+  - Tests: `tests/node/ai-paid-flow.test.ts` (110; 7 new, 1 helper changed), `tests/node/page-scripts-safari15.test.ts`
+    (5; rewritten), `tests/node/dashboard-ai-images.test.ts` (13; 1 new), `tests/node/og-checker.test.ts` (1 new).
+    `fake-dom.ts`: `focus()` does nothing on an element that is hidden or inside a hidden one, and an element with the
+    focus that becomes hidden loses it, as in a browser. Each fix, and each part of round 1 the review named, reverted
+    on its own in a scratch copy, fails at least one test (23 mutants). Chromium at 320 px (fresh builds, mocked API,
+    Playwright's clock): "Make it now" lost, found and not found; the reload with the kept preview; the line while the
+    balance is not known; the 401 focus on both pages; the dashboard's 61 covers; the six link preview pages; the
+    production cover lookup.
+
 - **2026-12-04: The review of a725d25 (delta round 1): the balance after a lookup, Safari 15, "Make it now", focus,
   the batches table at 320 px (branch `header-topup`; not deployed; no server code, no stylesheet and no new
   sentence).**

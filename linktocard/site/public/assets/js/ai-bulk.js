@@ -280,7 +280,9 @@ async function start(main) {
       zip.hidden = true;
     }
     // The newest finished cover, so the visitor sees what the batch makes.
-    const latest = Array.isArray(batch.items) ? batch.items.filter((item) => item?.cover?.url).at(-1) : null;
+    // Not .at(-1): Safari has it only from 15.4 (D2-PAGE-4).
+    const finished = Array.isArray(batch.items) ? batch.items.filter((item) => item?.cover?.url) : [];
+    const latest = finished.length > 0 ? finished[finished.length - 1] : null;
     if (latest) {
       const image = $('ai-image');
       if (image.getAttribute('src') !== latest.cover.url) {

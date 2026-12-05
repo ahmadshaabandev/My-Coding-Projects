@@ -29,6 +29,7 @@ interface Checker {
   PREVIEW_LIMITS: Record<Platform, { title: number; description: number }>;
   CTA_TEXT: string;
   API_PATH: string;
+  cleanText(text: unknown): string;
   truncate(text: unknown, max: number): string;
   previewText(platform: string, preview: unknown): { title: string; description: string; domain: string; siteName: string };
   ctaHref(title: unknown): string;
@@ -95,6 +96,22 @@ describe('preview text per platform', () => {
     expect(checker.truncate('abc', 0)).toBe('');
     expect(checker.previewText('x', null)).toEqual({ title: '', description: '', domain: '', siteName: '' });
     expect(() => checker.previewText('myspace', {})).toThrow();
+  });
+
+  it('replaces lone surrogate halves exactly as the lookbehind it replaced did, which Safari before 16.4 cannot parse (D2-PAGE-4)', () => {
+    // The regular expression og-checker.js had (Node parses a lookbehind): a high half with no low one after it, or a
+    // low half with no high one before it.
+    const before = (text: string): string => text.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '\uFFFD').replace(/\s+/g, ' ').trim();
+    const cases = ['abc\uD800def', '\uDC00', '\uD800', '\uD83D\uDE00', '\uD800\uD800\uDC00', '\uD800\uDC00\uDC00', '\uDC00\uD800', 'a\uDBFF\uDFFFb', ' x \uD800  y '];
+    for (const text of cases) expect(checker.cleanText(text), JSON.stringify(text)).toBe(before(text));
+    expect(checker.cleanText('\uD800\uD800\uDC00')).toBe('\uFFFD\uD800\uDC00');
+    // Every string of up to 4 code units drawn from the cases that matter: highs, lows, a letter and a space.
+    const units = ['\uD800', '\uDBFF', '\uDC00', '\uDFFF', 'a', ' '];
+    let level = [''];
+    for (let length = 1; length <= 4; length += 1) {
+      level = level.flatMap((text) => units.map((unit) => text + unit));
+      for (const text of level) expect(checker.cleanText(text), JSON.stringify(text)).toBe(before(text));
+    }
   });
 });
 

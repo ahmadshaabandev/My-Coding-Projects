@@ -12,11 +12,11 @@
 //
 //   GET/POST /api/ai/presets, PATCH/DELETE /api/ai/presets/{id}
 //   GET /api/ai/batches, GET /api/ai/batches/{id}, GET /api/ai/batches/{id}/zip
-//   GET /api/ai/assets, DELETE /api/ai/assets/{id}
+//   GET /api/ai/assets?limit=100, DELETE /api/ai/assets/{id}
 //   POST /api/ai/uploads (a preset's logo)
 //
 // Everything from the server is set as text or as an attribute (dom.js h()).
-import { API, aiCreditsLeft, fitImage, linkParts, paletteControl, presetRequest, problemOf, request, uploadImage } from '../ai-tools.js';
+import { API, aiCreditsLeft, fitImage, linkParts, LOOKUP_LIMIT, paletteControl, presetRequest, problemOf, request, uploadImage } from '../ai-tools.js';
 import { BATCH_ENDED, batchCounts, batchOf, batchPaused, batchStatusText } from '../ai-bulk.js';
 import { alertBox, button, confirmDialog, copyButton, dataTable, errorSlot, field, h, toast } from './dom.js';
 import { formatDateTime } from './helpers.js';
@@ -129,9 +129,13 @@ function imageCard(asset, svg, { readOnly = false, onDeleted }) {
   );
 }
 
-/** The recent AI images into `box`; uploads only outside read-only mode. */
+/**
+ * The recent AI images into `box`; uploads only outside read-only mode. As many rows as a look of the cover and QR pages
+ * reads (LOOKUP_LIMIT, the most the server gives; asked for no number it gives 50), so an image within the rows those
+ * pages looked at, which their problems say is listed here, is listed here too (D2-PAID-2).
+ */
 async function loadImagesInto(box, { readOnly = false, alive }) {
-  const { list, problem } = await load(API.assets, 'assets');
+  const { list, problem } = await load(`${API.assets}?limit=${LOOKUP_LIMIT}`, 'assets');
   if (!alive()) return;
   if (problem) return box.replaceChildren(problemBox(problem));
   const svgs = new Map(list.filter((asset) => asset.kind === 'qr_svg').map((asset) => [asset.parent_id, asset]));

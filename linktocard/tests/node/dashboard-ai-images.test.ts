@@ -13,6 +13,8 @@
 //     (RL_AI_LIST) shown in the tab's own problem box; a feed's host in the batches table breaks at its dots and hyphens
 //   - the review of a725d25 (D1-PAGE-3): a finished batch's "Download the ZIP" is in an action cell, so at 320 px it has
 //     the row's whole width instead of sticking out of the value column (checked at 320 px in Chromium too)
+//   - the review of c5ed42e (D2-PAID-2): Recent AI images reads as many rows as a look of the cover and QR pages
+//     (GET /api/ai/assets?limit=100), not the server's default of 50, as those pages' problems send the visitor here
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,6 +40,8 @@ const tab = (await import(join(JS, 'dashboard/ai.js'))) as AiTab & { when(iso: s
 const helpers = (await import(join(JS, 'dashboard/helpers.js'))) as { formatDateTime(iso: string, timeZone?: string): string };
 
 const APP = 'https://linktocard.com';
+/** What Recent AI images reads: the rows a look of the cover and QR pages reads (ai-tools.js LOOKUP_LIMIT). */
+const ASSETS = '/api/ai/assets?limit=100';
 /** Made-up ids (64 hex, as the server's): no real image. */
 const hexId = (char: string): string => char.repeat(64);
 const COVER_ID = hexId('c');
@@ -91,7 +95,7 @@ afterEach(() => {
 
 async function mountTab(assets: Asset[] | FetchAnswer, { aiOn = true, batches = [] as Asset[] } = {}): Promise<{ page: FakePage; tab: Mounted }> {
   const page = new FakePage('<!doctype html><html><body><main id="dash"></main></body></html>', `${APP}/dashboard#ai`);
-  page.answers.set('/api/ai/assets', Array.isArray(assets) ? { status: 200, body: { assets } } : assets);
+  page.answers.set(ASSETS, Array.isArray(assets) ? { status: 200, body: { assets } } : assets);
   page.answers.set('/api/ai/presets', { status: 200, body: { presets: [] } });
   page.answers.set('/api/ai/batches', { status: 200, body: { batches } });
   for (const key of ['document', 'location', 'fetch', 'window']) if (!saved.has(key)) saved.set(key, (globalThis as Record<string, unknown>)[key]);
@@ -291,5 +295,24 @@ describe('the batches table fits a 320 px phone (delta round 1: D1-PAGE-3)', () 
     expect(narrow).toContain('.dash .table-wrap td { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr);');
     expect(narrow).toContain('.dash .table-wrap td.cell-action { display: block;');
     expect(narrow).toContain('.dash .table-wrap td.cell-action::before { content: none; }');
+  });
+});
+
+describe('Recent AI images reads the rows the cover and QR pages look at (delta round 2: D2-PAID-2)', () => {
+  it('GET /api/ai/assets?limit=100, the LOOKUP_LIMIT of a look, in both modes: not the 50 the server gives when asked for no number', async () => {
+    const tools = (await import(join(JS, 'ai-tools.js'))) as { LOOKUP_LIMIT: number; API: { assets: string } };
+    expect(ASSETS).toBe(`${tools.API.assets}?limit=${tools.LOOKUP_LIMIT}`);
+    // The server's default and its most (src/routes/ai.ts GET /assets, src/ai/storage.ts listAccountAssets).
+    expect(readFileSync(join(ROOT, 'src/routes/ai.ts'), 'utf8')).toContain("const limit = Number(c.req.query('limit') ?? '50');");
+    expect(readFileSync(join(ROOT, 'src/ai/storage.ts'), 'utf8')).toContain('Math.min(Math.max(1, Math.trunc(limit) || 1), 100)');
+    // The 60 newest images of an account with a bulk job of 60 covers: the cover of a paid request that a page found at
+    // row 61 or said is listed (severalProblem, lostProblem) is listed here too.
+    const rows = Array.from({ length: 61 }, (_, n) => asset(n.toString(16).padStart(64, '0'), 'cover', { credits_used: 1, charged_to: 'topup', created_at: `2026-12-04T12:${String(n % 60).padStart(2, '0')}:00.000Z` }));
+    for (const aiOn of [true, false]) {
+      const { page, tab: mounted } = await mountTab(rows, { aiOn });
+      expect(page.fetchCalls.filter((call) => call.url.startsWith('/api/ai/assets')).map((call) => call.url), String(aiOn)).toEqual([ASSETS]);
+      expect(cards(mounted.node), String(aiOn)).toHaveLength(61);
+      mounted.destroy();
+    }
   });
 });

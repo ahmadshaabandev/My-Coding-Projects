@@ -41,12 +41,17 @@ export const PLATFORMS = [
 const MAX_PREFILL_ENCODED = 400;
 const PROXY_PATH = /^\/api\/tools\/og-check\/chk_[0-9a-z]{1,64}\/(?:image|favicon)$/;
 const HEX_COLOUR = /^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+/**
+ * A surrogate pair, or a half of one on its own (a lone half). No lookbehind: Safari before 16.4 (all of iOS 15) cannot
+ * parse one, and this module and og-platform.js, which imports it, would then fail on every page that loads them
+ * (D2-PAGE-4). Read from the left, a pair is taken whole first, so only lone halves are matched on their own.
+ */
+const SURROGATES = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[\uD800-\uDFFF]/g;
 
 /** Collapses whitespace and replaces broken surrogate halves, so the text is safe to count and to encode. */
 export function cleanText(text) {
   if (typeof text !== 'string') return '';
-  return text.replace(LONE_SURROGATE, '�').replace(/\s+/g, ' ').trim();
+  return text.replace(SURROGATES, (found) => (found.length === 2 ? found : '�')).replace(/\s+/g, ' ').trim();
 }
 
 /** Cuts text to at most `max` characters (code points), ending with an ellipsis when it was cut. */

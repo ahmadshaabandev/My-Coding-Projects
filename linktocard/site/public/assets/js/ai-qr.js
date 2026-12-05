@@ -29,7 +29,8 @@
 // before the paid button is offered again (resumeLookup). Another entry of the page (opened from a
 // link, or an earlier one) or another tab does not know of the request: see pendingPaid in ai-tools.js.
 // Once a lookup ends, found or not, the account is read again, and until it answers no sentence
-// states the balance (balanceKnown, refreshAccount).
+// states the balance (balanceKnown, refreshAccount); nor does any while the page looks, since the request may be
+// charged then.
 // The image frame shows a line while the image loads, and a link to the file if it does not (imageFrame).
 import {
   API,
@@ -250,9 +251,10 @@ export async function start(main) {
   let made = false; // a paid code was made on this page: the form's button makes another one
   let foundSize = null; // the line over a code shown as found in the account, without the found words (showCode, newRequest)
   /**
-   * Whether `account` holds the balance as the server has it now. Not from the end of a lookup until GET /api/me answers
-   * again (refreshAccount): a code found in the account was charged after the account was read, and one not found may
-   * have been. Meanwhile no sentence states the balance.
+   * Whether `account` holds the balance as the server has it now. Not from the start of a lookup until GET /api/me
+   * answers again after it (refreshAccount): the request looked for may be charged while the page looks, a code found in
+   * the account was charged after the account was read, and one not found may have been. Meanwhile no sentence states
+   * the balance.
    */
   let balanceKnown = true;
   let accountTurn = 0; // the account set from a paid answer (setAccount), so an account read asked before it is dropped
@@ -303,10 +305,13 @@ export async function start(main) {
       return;
     }
     const left = aiCreditsLeft(account, ai);
-    if (!balanceKnown && !accountRead) refreshAccount();
-    // While the account is read again, the balance is left out, not said as it was before.
+    // Not while a request holds the lock: a lookup reads the account once it ends (refreshAccount), and a read meanwhile
+    // could answer from before the charge of the request looked for.
+    if (!balanceKnown && !accountRead && !lock.held) refreshAccount();
+    // While the balance is not known, it is left out, not said as it was before, and the Free plan's rule with it: that
+    // rule's "them" is the AI images of the balance's sentence (D2-PAGE-2).
     line.append(balanceKnown ? `${chargeNote(cost, false)} You have ${credits(left)} for AI images.` : chargeNote(cost, false));
-    if (account.user.plan === 'free' && ai.free_plan_allowance !== true) line.append(' On the Free plan, top-up images pay for them; the monthly images do not.');
+    if (balanceKnown && account.user.plan === 'free' && ai.free_plan_allowance !== true) line.append(' On the Free plan, top-up images pay for them; the monthly images do not.');
     if (balanceKnown && left < cost) line.append(' ', Object.assign(document.createElement('a'), { href: '/pricing', textContent: 'See top-ups and plans' }));
     signin.hidden = true;
     buy.hidden = false;
@@ -489,13 +494,19 @@ export async function start(main) {
    * no note says a code "is made" meanwhile; the note names the time until which the request can still be made only
    * while that time is ahead. Not found by then: the record goes and lostProblem is thrown (severalProblem when the
    * last look saw two or more). Found: the code is shown first, then the record goes. Either way the account is read
-   * again without waiting for it (refreshAccount), so nothing keeps the code off the page or the lock held.
+   * again without waiting for it (refreshAccount), so nothing keeps the code off the page or the lock held. From the
+   * start no sentence states the balance: the request may make and charge a code while the page looks.
    */
   async function lookUp(pending, control) {
     const box = control === buy ? credits$ : note;
     // The control is described by the words beside it while it looks: the form's button with free previews has no note
     // of its own (D1-PAGE-4); labelSubmit sets it back once the lock is released.
     control.setAttribute('aria-describedby', box.id);
+    // The balance read before the request is not the balance while it may be charged (D2-PAID-1, as on the cover page):
+    // a preview's line beside "Get the code", were one on screen while the form's button looks, says when the credit is
+    // used without it. The account is read once the lookup ends (refreshAccount), not before.
+    balanceKnown = false;
+    if (box !== credits$ && !result.hidden && !$('ai-next').hidden) showCredits();
     lock.say(LOOKING.label);
     const say = () => {
       const words = lookingNote(stillRunningUntil(pending.at));
@@ -556,7 +567,8 @@ export async function start(main) {
         showCredits();
         showProblem(problemBox(), { title: 'You are signed out.', message: 'Sign in again to get the PNG and SVG.', action: { text: 'Sign in', href: resumeHref() } });
         status.textContent = '';
-        refocus = control;
+        // "Sign in to get the code" takes the place of "Get the code", which is hidden now: focus goes there (D2-PAGE-3).
+        refocus = control.hidden ? (signin.hidden ? submit : signin) : control;
         return;
       }
       if (!answer.ok) {

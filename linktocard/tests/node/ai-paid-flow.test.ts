@@ -30,6 +30,11 @@
 //   - the review of a725d25 (delta round 1): every lookup ends with a read of the account, and no sentence states the
 //     balance until it answers (a free preview does not drop that read; a failed one is asked again); linkParts with no
 //     lookbehind, at the same points; "Make it now"'s outcome replaces its alert; the tapped control keeps the focus
+//   - the review of c5ed42e (delta round 2): no sentence states the balance while the page looks either ("Make it now"
+//     with a preview on screen, a page opened again with its kept preview), and the account is read only once the
+//     lookup ends; the Free plan's rule goes with the balance; a 401 sends the focus to the sign-in that takes the paid
+//     button's place; parts of round 1's fixes that no test held (a failed read asked again in production, the QR
+//     form button's description while it looks, a paid answer's balance, the pricing link, a superseded read)
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -2564,10 +2569,13 @@ describe('what the record of a paid request covers, said as it is (review of 821
 /** The account as GET /api/me answers it, with `left` top-up credits (the Free plan: its monthly images do not pay). */
 const meWith = (left: number): FetchAnswer => ({ status: 200, body: { user: { plan: 'free' }, usage: { remaining: 100, topup_remaining: left } } });
 const FREE_PLAN_RULE = 'On the Free plan, top-up images pay for them; the monthly images do not.';
-/** The line beside "Get the cover" or "Get the code": with the balance, or (null) without it while the account is read again. */
+/**
+ * The line beside "Get the cover" or "Get the code": with the balance, or (null) without it while the balance is not
+ * known, and then without the Free plan's rule either, whose "them" is the AI images of the balance's sentence (D2-PAGE-2).
+ */
 const previewLine = (tool: Tool, left: number | null): string => {
   const charge = tool === 'cover' ? coverScript.chargeNote(1, false, true) : qrScript.chargeNote(1, false);
-  if (left === null) return `${charge} ${FREE_PLAN_RULE}`;
+  if (left === null) return charge;
   return `${charge} You have ${left} ${left === 1 ? 'credit' : 'credits'} for AI images. ${FREE_PLAN_RULE}${left < 1 ? ' See top-ups and plans' : ''}`;
 };
 
@@ -2836,6 +2844,250 @@ describe('the tapped control keeps the focus while the lock holds it (delta roun
       expect(opened.posts(), tool).toHaveLength(1);
       expect($('ai-buy').hasAttribute('aria-disabled'), tool).toBe(false);
       expect(page.activeElement, tool).toBe($('ai-buy'));
+    }
+  });
+});
+
+describe('no balance while the page looks, and the balance after (delta round 2: D2-PAID-1, D2-PAGE-1, D2-PAGE-2, D2-PAGE-5)', () => {
+  const meReads = (opened: Opened): number => opened.page.fetchCalls.filter((call) => call.url === '/api/me').length;
+  const limited: FetchAnswer = { status: 429, body: { error: { code: 'rate_limited', message: 'Limit.' } } };
+
+  it('cover, "Make it now" with a preview on screen and its answer lost: the line beside "Get the cover" states no balance while the page looks, and the account is read only once the lookup ends (D2-PAID-1)', async () => {
+    for (const outcome of ['found', 'not found'] as const) {
+      const opened = await open('cover', { freePreviews: true });
+      const { $, page } = opened;
+      page.answers.set(PREVIEW.cover, coverPreview());
+      await tapSubmit(opened);
+      // The next preview is refused: the day's free previews are used up. The preview stays, with its line.
+      page.answers.set(PREVIEW.cover, limited);
+      await tapSubmit(opened);
+      expect($('ai-result-title').textContent, outcome).toBe('Preview');
+      expect(visibleText($('ai-credits')), outcome).toBe(previewLine('cover', 5));
+      const direct = $('ai-error').querySelector('button')!;
+      expect(direct.textContent, outcome).toBe('Make it now (1 credit)');
+      // The server makes and charges the cover by the first look (4 credits left); it is listed from the third look on.
+      let look = 0;
+      let charged = false;
+      page.answers.set(ASSETS, () => {
+        look += 1;
+        charged = true;
+        return { status: 200, body: { assets: outcome === 'found' && look >= 3 ? [asset(hexId('b'), 'cover', at(9_000), { request_ref: opened.refOf() })] : [] } };
+      });
+      page.answers.set('/api/me', () => meWith(charged ? 4 : 5));
+      page.answers.set(POST.cover, new TypeError('Load failed'));
+      const reads = meReads(opened);
+      await tap(direct);
+      expect(direct.textContent, outcome).toBe(coverScript.LOOKING.label);
+      expect(visibleText($('ai-charge-note')), outcome).toBe(lookingNoteOf(opened, coverScript));
+      expect($('ai-buy').textContent, outcome).toBe('Get the cover (1 credit)');
+      expect(held($('ai-buy')), outcome).toBe(true);
+      // When the credit is used, and no balance: the 5 read before the request is not the balance while it may be charged.
+      expect(visibleText($('ai-credits')), outcome).toBe(previewLine('cover', null));
+      vi.advanceTimersByTime(tools.LOOKUP_WAITS_MS[1]!);
+      await settle();
+      await settle();
+      expect(opened.lookups(), outcome).toHaveLength(2);
+      expect(visibleText($('ai-credits')), outcome).toBe(previewLine('cover', null));
+      expect(meReads(opened), outcome).toBe(reads);
+      await passLookups(opened);
+      expect(meReads(opened), outcome).toBe(reads + 1);
+      if (outcome === 'found') {
+        expect($('ai-result-title').textContent).toBe('Your cover');
+        expect($('ai-expires').textContent.startsWith(coverScript.foundNote(1))).toBe(true);
+      } else {
+        expect($('ai-error').textContent.startsWith(coverScript.lostProblem(1).title)).toBe(true);
+        // The read once the lookup ended has answered: the balance the account has now.
+        expect(visibleText($('ai-credits'))).toBe(previewLine('cover', 4));
+        expect(held($('ai-buy'))).toBe(false);
+      }
+    }
+  });
+
+  it('a page opened again (?resume=1) on the entry of a paid request, with the kept preview: its line states no balance while the page looks, and the form\'s button is described by the lookup\'s words (D2-PAID-1, D2-PAGE-5: M7)', async () => {
+    const savedQr = () => ({
+      preview: { preview_id: hexId('2'), image_url: `${APP}/i/ai/${hexId('2')}.png`, width: 600, height: 600, verified: true, attempt: 1, encoded_url: 'https://example.com/menu', expires_at: new Date(Date.now() + 86_400_000).toISOString(), background_id: hexId('7'), values: { url: 'https://example.com/menu', style: 'editorial', palette: [] } },
+    });
+    for (const tool of ['cover', 'qr'] as const) {
+      const ref = 'e'.repeat(32);
+      // The cover page gets here through "Make it now" (a new background, so the preview kept across the sign-in stays in
+      // the tab) and a reload while it runs. The QR page's paid button takes its kept preview out, so it does not get here
+      // today; the same guard covers it.
+      const from = {
+        history: { state: { ltcPaidRequest: { tool, ref, at: Date.now(), title: TITLE } } } as unknown as FakeHistory,
+        sessionStorage: { items: new Map([[STATE_KEY[tool], JSON.stringify(tool === 'cover' ? savedCoverPreview() : savedQr())]]) } as unknown as FakeStorage,
+      };
+      let look = 0;
+      let charged = false;
+      const answers: OpenOptions['answers'] = [
+        // The account as it was when the page loaded, then charged by the request (4 left) from the first look on.
+        ['/api/me', () => meWith(charged ? 4 : 5)],
+        [ASSETS, () => {
+          look += 1;
+          charged = true;
+          return { status: 200, body: { assets: look >= 3 ? [asset(hexId('b'), tool, at(9_000), { request_ref: ref })] : [] } };
+        }],
+      ];
+      const opened = await open(tool, { freePreviews: true, blank: true, search: '?resume=1', from, answers });
+      const { $ } = opened;
+      expect($('ai-result-title').textContent, tool).toBe('Preview');
+      expect($('ai-submit').textContent, tool).toBe(scriptOf(tool).LOOKING.label);
+      expect($('ai-submit').getAttribute('aria-describedby'), tool).toBe('ai-charge-note');
+      expect(visibleText($('ai-charge-note')), tool).toBe(lookingNoteOf(opened, scriptOf(tool)));
+      expect(visibleText($('ai-credits')), tool).toBe(previewLine(tool, null));
+      const reads = meReads(opened);
+      expect(reads, tool).toBe(1);
+      vi.advanceTimersByTime(tools.LOOKUP_WAITS_MS[1]!);
+      await settle();
+      await settle();
+      expect(visibleText($('ai-credits')), tool).toBe(previewLine(tool, null));
+      expect(meReads(opened), tool).toBe(reads);
+      await passLookups(opened);
+      expect($('ai-result-title').textContent, tool).toBe(resultTitleOf(tool));
+      expect(opened.posts(), tool).toHaveLength(0);
+      expect(meReads(opened), tool).toBe(reads + 1);
+      // With free previews the form's button has no note of its own once the lock is released.
+      expect($('ai-submit').hasAttribute('aria-describedby'), tool).toBe(false);
+    }
+  });
+
+  it('production: found, the account read after it fails, then "Make another" refused 402: the note reads the account again and states its balance (D2-PAGE-5: M5, M6)', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const script = scriptOf(tool);
+      const opened = await open(tool);
+      const { $, page } = opened;
+      page.answers.set(ASSETS, () => ({ status: 200, body: { assets: [asset(hexId('b'), tool, at(2_000), { request_ref: opened.refOf() })] } }));
+      page.answers.set(POST[tool], new TypeError('Load failed'));
+      page.answers.set('/api/me', new TypeError('Load failed'));
+      await tapSubmit(opened);
+      await settle();
+      expect($('ai-result-title').textContent, tool).toBe(resultTitleOf(tool));
+      expect(visibleText($('ai-charge-note')), tool).toBe(script.chargeNote(1, true));
+      const reads = meReads(opened);
+      // The found image used the last credit, so "Make another" is refused; the network is back.
+      page.answers.set('/api/me', meWith(0));
+      page.answers.set(POST[tool], { status: 402, body: { error: { code: 'ai_credits_required', message: 'No credits.' } } });
+      await tapSubmit(opened);
+      await settle();
+      expect(opened.posts(), tool).toHaveLength(2);
+      expect(meReads(opened), tool).toBe(reads + 1);
+      expect(visibleText($('ai-charge-note')), tool).toBe(`${script.chargeNote(1, true)} You have 0 credits for AI images. ${FREE_PLAN_RULE} See top-ups and plans`);
+    }
+  });
+
+  it('with free previews, a paid answer while the account read after a lookup is still on its way: the balance that answer gives is stated at once (D2-PAGE-5: M9, M10)', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const opened = await open(tool, { freePreviews: true });
+      const { $, page } = opened;
+      page.answers.set(PREVIEW[tool], previewAnswer(tool));
+      await tapSubmit(opened);
+      page.answers.set(ASSETS, () => ({ status: 200, body: { assets: [asset(hexId('b'), tool, at(2_000), { request_ref: opened.refOf() })] } }));
+      page.answers.set(POST[tool], new TypeError('Load failed'));
+      // The read after the find does not answer (it is given up after 15 s, which this test does not reach).
+      page.answers.set('/api/me', () => new Promise<FetchAnswer>(() => undefined));
+      await tap($('ai-buy'));
+      await settle();
+      expect($('ai-result-title').textContent, tool).toBe(resultTitleOf(tool));
+      page.answers.set(PREVIEW[tool], previewAnswer(tool, hexId('8')));
+      await tapSubmit(opened);
+      expect(visibleText($('ai-credits')), tool).toBe(previewLine(tool, null));
+      // "Get the cover" or "Get the code" answered: its usage is the account now (USAGE_AFTER, 4 left).
+      page.answers.set(POST[tool], tool === 'cover' ? coverAnswer(hexId('a')) : qrAnswer());
+      await tap($('ai-buy'));
+      expect($('ai-result-title').textContent, tool).toBe(resultTitleOf(tool));
+      const reads = meReads(opened);
+      page.answers.set(PREVIEW[tool], previewAnswer(tool, hexId('7')));
+      await tapSubmit(opened);
+      expect(visibleText($('ai-credits')), tool).toBe(previewLine(tool, 4));
+      expect(meReads(opened), tool).toBe(reads);
+    }
+  });
+
+  it('with free previews, the page read 0 credits and the balance is not known: no "See top-ups and plans" beside a balance it does not state (D2-PAGE-5: M20, M21)', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const opened = await open(tool, { freePreviews: true, me: (meWith(0) as { body: unknown }).body });
+      const { $, page } = opened;
+      page.answers.set(PREVIEW[tool], previewAnswer(tool));
+      await tapSubmit(opened);
+      expect(visibleText($('ai-credits')), tool).toBe(previewLine(tool, 0));
+      // Credits bought in another tab: the paid request is made and charged, and its answer lost.
+      page.answers.set(ASSETS, () => ({ status: 200, body: { assets: [asset(hexId('b'), tool, at(2_000), { request_ref: opened.refOf() })] } }));
+      page.answers.set(POST[tool], new TypeError('Load failed'));
+      const me = later<FetchAnswer>();
+      page.answers.set('/api/me', () => me.promise);
+      await tap($('ai-buy'));
+      await settle();
+      page.answers.set(PREVIEW[tool], previewAnswer(tool, hexId('8')));
+      await tapSubmit(opened);
+      expect(visibleText($('ai-credits')), tool).toBe(previewLine(tool, null));
+      expect($('ai-credits').querySelector('a'), tool).toBeNull();
+      me.resolve(meWith(2));
+      await settle();
+      await settle();
+      expect(visibleText($('ai-credits')), tool).toBe(previewLine(tool, 2));
+    }
+  });
+
+  it('with free previews, the account read after one lookup answers after the read of the next lookup was asked: its older balance is dropped (D2-PAGE-5: M3, M4)', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const opened = await open(tool, { freePreviews: true });
+      const { $, page } = opened;
+      page.answers.set(PREVIEW[tool], previewAnswer(tool));
+      await tapSubmit(opened);
+      // Each paid request makes its image, charged, and every answer is lost; each lookup finds its image at once.
+      page.answers.set(ASSETS, () => ({ status: 200, body: { assets: opened.posts().map((_, n) => asset(hexId(n === 0 ? 'b' : 'a'), tool, at(2_000 + n), { request_ref: opened.refOf(n) })) } }));
+      page.answers.set(POST[tool], new TypeError('Load failed'));
+      const first = later<FetchAnswer>();
+      page.answers.set('/api/me', () => first.promise);
+      await tap($('ai-buy'));
+      await settle();
+      expect($('ai-result-title').textContent, tool).toBe(resultTitleOf(tool));
+      page.answers.set(PREVIEW[tool], previewAnswer(tool, hexId('8')));
+      await tapSubmit(opened);
+      const second = later<FetchAnswer>();
+      page.answers.set('/api/me', () => second.promise);
+      await tap($('ai-buy'));
+      await settle();
+      expect(opened.posts(), tool).toHaveLength(2);
+      expect($('ai-result-title').textContent, tool).toBe(resultTitleOf(tool));
+      // The first read answers now, with the balance from before the second image was charged.
+      first.resolve(meWith(4));
+      await settle();
+      await settle();
+      page.answers.set(PREVIEW[tool], previewAnswer(tool, hexId('7')));
+      await tapSubmit(opened);
+      expect(visibleText($('ai-credits')), tool).toBe(previewLine(tool, null));
+      second.resolve(meWith(3));
+      await settle();
+      await settle();
+      expect(visibleText($('ai-credits')), tool).toBe(previewLine(tool, 3));
+    }
+  });
+});
+
+describe('a 401 on the result\'s paid button pressed from the keyboard (delta round 2: D2-PAGE-3)', () => {
+  it('focus goes to "Sign in to get the cover" or "Sign in to get the code", which takes the hidden paid button\'s place; in production it stays on the form\'s button', async () => {
+    const unauthorized: FetchAnswer = { status: 401, body: { error: { code: 'unauthorized', message: 'Sign in.' } } };
+    for (const tool of ['cover', 'qr'] as const) {
+      const opened = await open(tool, { freePreviews: true });
+      const { $, page } = opened;
+      page.answers.set(PREVIEW[tool], previewAnswer(tool));
+      await tapSubmit(opened);
+      page.answers.set(POST[tool], unauthorized);
+      $('ai-buy').focus();
+      await tap($('ai-buy'));
+      expect($('ai-result-error').textContent.startsWith('You are signed out.'), tool).toBe(true);
+      expect($('ai-buy').hidden, tool).toBe(true);
+      expect($('ai-signin').hidden, tool).toBe(false);
+      expect($('ai-signin').textContent, tool).toBe(tool === 'cover' ? 'Sign in to get the cover' : 'Sign in to get the code');
+      expect(page.activeElement, tool).toBe($('ai-signin'));
+
+      const paid = await open(tool);
+      paid.page.answers.set(POST[tool], unauthorized);
+      paid.$('ai-submit').focus();
+      await tapSubmit(paid);
+      expect(paid.$('ai-error').textContent.startsWith('You are signed out.'), tool).toBe(true);
+      expect(paid.$('ai-submit').textContent, tool).toBe(tool === 'cover' ? 'Sign in to make the cover' : 'Sign in to make the code');
+      expect(paid.page.activeElement, tool).toBe(paid.$('ai-submit'));
     }
   });
 });
