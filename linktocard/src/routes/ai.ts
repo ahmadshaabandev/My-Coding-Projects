@@ -23,8 +23,10 @@
  *   DELETE /api/ai/assets/{id}         deletes one of them (session, same-origin)
  *   GET    /api/ai/presets             brand presets (Tool 2, src/ai/presets.ts); POST one (same-origin)
  *   GET    /api/ai/presets/{id}        one preset; PATCH and DELETE it (same-origin)
- *   POST   /api/ai/batches             a bulk cover job (Tool 2, src/ai/batches.ts; same-origin) -> 202
- *   GET    /api/ai/batches             the account's jobs, newest first (?limit=)
+ *   POST   /api/ai/batches             a bulk cover job (Tool 2, src/ai/batches.ts; same-origin) -> 202, or 200 with
+ *                                      replayed_by for a repeated start (startPageBatch, below)
+ *   GET    /api/ai/batches             the account's jobs, newest first (?limit=); ?request_ref= the look of the
+ *                                      bulk page: { batches, running, matched } (lookPageBatch)
  *   GET    /api/ai/batches/{id}        one job with every item: the progress
  *   GET    /api/ai/batches/{id}/zip    the finished covers as one ZIP
  *   POST   /api/ai/batches/{id}/resume a job paused for credits runs again (same-origin) -> 202
@@ -36,7 +38,31 @@
  *   GET, HEAD /v1/ai/cover/{siteId}.png?preset=&title=&description=&sig=
  *                                      signed cover URL (public; src/ai/signed-cover.ts)
  *
- * The images themselves are served by GET /i/ai/{id}.{png|jpg|svg} (src/routes/images.ts).
+ * The session routes POST /api/ai/covers and /api/ai/qr are the tool pages' (docs/proposals/2026-12-request-ref.md and
+ * 2026-12-live-hold.md, approved on 2026-12-05; src/ai/service.ts onePaidImagePerRef): a request_ref pays for one
+ * image at most, so a repeat of a request that made its image gets that image back with "replayed": true and nothing
+ * charged, and a reference that paid for another image answers 409 conflict request_ref_used; and an account runs one
+ * such request per tool at a time, so a request that meets a running one answers 409 conflict request_in_progress
+ * (Retry-After, and the running request named in details: tool, request_ref, started_at, ends_at, running_ms) before
+ * anything is checked, held or sent to the model. GET /api/ai/assets lists the account's running tool-page requests as
+ * `running`, read in one batch with the listing (src/ai/runs.ts), so "not running and not listed" means that request
+ * ended without a paid image among the listed ones. The /v1 routes are not affected.
+ *
+ * POST /api/ai/batches with the session is the bulk page's start (docs/proposals/2026-12-next-change-plan.md, Part 2,
+ * with the owner's choices of 2026-12-05; src/ai/batches.ts startPageBatch). It takes request_ref like the tool pages
+ * (takeRequestRef; one is made for a start without it), and the job's id is derived from the account and the reference.
+ * The same reference and body again answers 200 with that job and "replayed_by": "request_ref"; the same reference with
+ * another body, 409 conflict request_ref_used. An unfinished job the bulk page started with the same covers (the feed
+ * address as sent or the CSV's posts, the site name, and the preset's size, style, motif, text layout, colours and
+ * logo) answers 200 with that job and "replayed_by": "same_covers", and ties the reference to it for 24 hours. One bulk
+ * start per account runs at a time: another answers 409 conflict request_in_progress (Retry-After, the running start
+ * named in details). Nothing is created or charged for any of these answers. GET /api/ai/batches?request_ref= answers
+ * { batches: [the reference's job, if any, without items], running: [the account's running bulk start, if any],
+ * matched: true when that job was a same_covers answer }. /v1/ai/batches is as it was: no request_ref, always a new job.
+ *
+ * The images themselves are served by GET /i/ai/{id}.{png|jpg|svg} (src/routes/images.ts), and the JPEG display copy
+ * of a paid cover or QR code by GET /i/ai/{id}-display.jpg, which POST /api/ai/covers, POST /api/ai/qr and GET
+ * /api/ai/assets name as preview_url when the image has one (src/ai/storage.ts; never in the /v1 answers).
  * Limits: the free tools use RL_PLAYGROUND per client against bursts (their own counter) and
  * the D1 daily counts of src/ai/limits.ts; the account routes RL_KEY per account or key, the
  * /v1 routes RL_IP as well; GET /api/ai/assets RL_AI_LIST per account. Spend: src/ai/budget.ts.
@@ -60,13 +86,16 @@ import {
   getAiBatch,
   listAiBatchItems,
   listAiBatches,
+  lookPageBatch,
   resumeAiBatch,
   settleBeforeDelete,
+  startPageBatch,
   type AiBatchRow,
 } from '../ai/batches';
 import { createPreset, deletePreset, getPreset, listPresets, presetJson, presetNotFound, updatePreset } from '../ai/presets';
+import { REQUEST_REF, runningFromRows, runningStatement } from '../ai/runs';
 import { serveSignedCover } from '../ai/signed-cover';
-import { deleteAsset, isAssetId, listAccountAssets, aiAssetUrl, SERVED_KINDS, type AiAssetRow } from '../ai/storage';
+import { accountAssetsStatement, deleteAsset, isAssetId, aiAssetUrl, previewUrlOf, SERVED_KINDS, type AiAssetRow } from '../ai/storage';
 import { first, isMissingTableError } from '../db/client';
 
 export const aiToolRouter = new Hono<AppEnv>();
@@ -168,20 +197,23 @@ async function accountBurst(c: Context<AppEnv>): Promise<void> {
   await enforceRateLimit(c.env, 'RL_KEY', `ai:${c.var.apiKey?.id ?? c.var.user.id}`);
 }
 
-const REQUEST_REF = /^[0-9a-f]{32}$/;
+/** A request_ref that is not a tool page's reference: 32 lowercase hexadecimal characters. */
+function badRequestRef(): ApiError {
+  return new ApiError('invalid_request', '"request_ref" must be 32 lowercase hexadecimal characters.', { details: { field: 'request_ref' } });
+}
 
 /**
  * The tool page's own reference of a paid request (site/public/assets/js/ai-tools.js newRequestRef): taken out of the
  * body before the body is checked, kept in the image's meta and listed by GET /api/ai/assets as request_ref
- * (src/ai/service.ts PaidRequestOptions). Only these session routes take it; /v1/ai/covers and /v1/ai/qr do not.
+ * (src/ai/service.ts PaidRequestOptions). It pays for one image at most (onePaidImagePerRef). A request without one
+ * gets one made by the server, written into its run row and its image's meta (src/ai/runs.ts newRequestRef). Only
+ * these session routes and the bulk page's start take it; /v1/ai/covers, /v1/ai/qr and /v1/ai/batches do not.
  */
 function takeRequestRef(body: JsonObject): string | undefined {
   const ref = body.request_ref;
   delete body.request_ref;
   if (ref === undefined) return undefined;
-  if (typeof ref !== 'string' || !REQUEST_REF.test(ref)) {
-    throw new ApiError('invalid_request', '"request_ref" must be 32 lowercase hexadecimal characters.', { details: { field: 'request_ref' } });
-  }
+  if (typeof ref !== 'string' || !REQUEST_REF.test(ref)) throw badRequestRef();
   return ref;
 }
 
@@ -189,14 +221,14 @@ aiDashboardRouter.post('/covers', requireSameOrigin, requireSession, async (c) =
   await accountBurst(c);
   const body = await readBody(c);
   const requestRef = takeRequestRef(body);
-  return c.json(await createCover(c.env, backgroundFor(c), c.var.user, body, Date.now(), { requestRef }));
+  return c.json(await createCover(c.env, backgroundFor(c), c.var.user, body, Date.now(), { ...(requestRef ? { requestRef } : {}), toolPage: true }));
 });
 
 aiDashboardRouter.post('/qr', requireSameOrigin, requireSession, async (c) => {
   await accountBurst(c);
   const body = await readBody(c);
   const requestRef = takeRequestRef(body);
-  return c.json(await createQr(c.env, backgroundFor(c), c.var.user, body, Date.now(), { requestRef }));
+  return c.json(await createQr(c.env, backgroundFor(c), c.var.user, body, Date.now(), { ...(requestRef ? { requestRef } : {}), toolPage: true }));
 });
 
 /**
@@ -234,10 +266,13 @@ function assetJson(c: Context<AppEnv>, row: AiAssetRow): Record<string, unknown>
   } catch {
     // An unreadable meta column shows as {}.
   }
+  // The display copy the dashboard's cards show (src/ai/storage.ts previewUrlOf): only on a cover or QR code stored with one.
+  const previewUrl = previewUrlOf(c.env, row);
   return {
     id: row.id,
     kind: row.kind,
     url: SERVED_KINDS.includes(row.kind) ? aiAssetUrl(c.env, row.id, row.mime) : null,
+    ...(previewUrl ? { preview_url: previewUrl } : {}),
     mime: row.mime,
     width: row.width,
     height: row.height,
@@ -257,12 +292,23 @@ function assetJson(c: Context<AppEnv>, row: AiAssetRow): Record<string, unknown>
  * The account's images, newest first. Signed in only (requireSession), and only the caller's own rows (owner_id in
  * listAccountAssets). RL_AI_LIST per account: the dashboard's Recent AI images and the tool pages' lookups for the image
  * of a paid request (findMadeImage, which takes a 429 like any failed look and looks again on its schedule).
+ * `running`: the account's running tool-page requests (src/ai/runs.ts, as GET /api/me ai_running), read in the same
+ * batch as the images, so one state: a run row is released only after its charge batch committed, so a reference that
+ * is neither running nor listed belongs to a request that ended without a paid image among these.
  */
 aiDashboardRouter.get('/assets', requireSession, async (c) => {
   await enforceRateLimit(c.env, 'RL_AI_LIST', c.var.user.id);
   const limit = Number(c.req.query('limit') ?? '50');
-  const rows = await listAccountAssets(c.env.DB, c.var.user.id, Date.now(), Number.isFinite(limit) ? limit : 50);
-  return c.json({ assets: rows.map((row) => assetJson(c, row)) });
+  const now = Date.now();
+  const userId = c.var.user.id;
+  const [running, listed] = await c.env.DB.batch<Record<string, unknown>>([
+    runningStatement(c.env.DB, userId, now),
+    accountAssetsStatement(c.env.DB, userId, now, Number.isFinite(limit) ? limit : 50),
+  ]);
+  return c.json({
+    assets: ((listed?.results ?? []) as unknown as AiAssetRow[]).map((row) => assetJson(c, row)),
+    running: runningFromRows(userId, (running?.results ?? []) as unknown as { bucket: string; expires_at: number }[], now),
+  });
 });
 
 aiDashboardRouter.delete('/assets/:id', requireSameOrigin, requireSession, async (c) => {
@@ -308,8 +354,12 @@ const both =
     });
   };
 
-/** Registers the preset and bulk routes on one surface: `read` guards every route, `write` the changing ones. */
-function registerTool2(router: Hono<AppEnv>, prefix: string, read: Guard, write: Guard): void {
+/**
+ * Registers the preset and bulk routes on one surface: `read` guards every route, `write` the changing ones. `surface`:
+ * 'page', the session routes, where the batch start is the bulk page's (startPageBatch) and GET /batches takes
+ * ?request_ref=; 'api', the /v1 routes, as they were.
+ */
+function registerTool2(router: Hono<AppEnv>, prefix: string, read: Guard, write: Guard, surface: 'page' | 'api'): void {
   router.get('/presets', read, async (c) => c.json({ presets: (await listPresets(c.env.DB, c.var.user.id)).map(presetJson) }));
 
   router.post('/presets', write, async (c) => {
@@ -344,11 +394,26 @@ function registerTool2(router: Hono<AppEnv>, prefix: string, read: Guard, write:
   router.post('/batches', write, async (c) => {
     await accountBurst(c);
     const body = await readJsonObject(c.req.raw, AI.maxBatchRequestBytes);
-    const batch = await createAiBatch(c.env, backgroundFor(c), c.var.user, body, Date.now());
-    return c.json(await batchBody(c, batch, true), 202);
+    if (surface === 'api') {
+      const batch = await createAiBatch(c.env, backgroundFor(c), c.var.user, body, Date.now());
+      return c.json(await batchBody(c, batch, true), 202);
+    }
+    const requestRef = takeRequestRef(body);
+    const started = await startPageBatch(c.env, backgroundFor(c), c.var.user, body, Date.now(), requestRef);
+    const json = await batchBody(c, started.batch, true);
+    // A repeated start: the job it found, with nothing created or charged for this request.
+    if (started.replayedBy !== null) return c.json({ ...json, replayed_by: started.replayedBy }, 200);
+    return c.json(json, 202);
   });
 
   router.get('/batches', read, async (c) => {
+    const ref = surface === 'page' ? c.req.query('request_ref') : undefined;
+    if (ref !== undefined) {
+      if (!REQUEST_REF.test(ref)) throw badRequestRef();
+      const look = await lookPageBatch(c.env, c.var.user.id, ref, Date.now());
+      const batches = look.batch ? [aiBatchJson(c.env, prefix, look.batch, await batchCountsOf(c.env.DB, look.batch.id), null)] : [];
+      return c.json({ batches, running: look.running, matched: look.matched });
+    }
     const raw = c.req.query('limit');
     const limit = raw === undefined ? AI.batchListDefaultLimit : Number(raw);
     if (!Number.isInteger(limit) || limit < 1 || limit > AI.batchListMaxLimit) {
@@ -373,8 +438,8 @@ function registerTool2(router: Hono<AppEnv>, prefix: string, read: Guard, write:
   });
 }
 
-registerTool2(aiDashboardRouter, '/api/ai/batches', requireSession, both(requireSameOrigin, requireSession));
-registerTool2(aiApiRouter, '/v1/ai/batches', requireApiKey, requireApiKey);
+registerTool2(aiDashboardRouter, '/api/ai/batches', requireSession, both(requireSameOrigin, requireSession), 'page');
+registerTool2(aiApiRouter, '/v1/ai/batches', requireApiKey, requireApiKey, 'api');
 
 /** Signed cover URLs: public, the signature is the authentication (src/ai/signed-cover.ts; while AI is off, stored and paid covers only). */
 aiApiRouter.get('/cover/*', async (c) => serveSignedCover(c.env, backgroundFor(c), c.req.raw, Date.now()));

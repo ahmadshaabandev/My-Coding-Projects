@@ -257,6 +257,8 @@ describe('GET /api/config and /api/me', () => {
         sites: LIMITS.maxSitesPerUser,
         api_keys: LIMITS.maxApiKeysPerUser,
       },
+      // AI is on in the suite: the account's running tool-page requests (src/ai/runs.ts), none here.
+      ai_running: [],
     });
 
     const free = await signedIn();

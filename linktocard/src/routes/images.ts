@@ -9,6 +9,8 @@
  *
  * GET /i/ai/{id}.{png|jpg|svg} - an AI image (a cover, a QR code and its SVG, a free preview),
  * read from R2 through its ai_assets row (src/ai/storage.ts). The 256-bit id is the capability.
+ * GET /i/ai/{id}-display.jpg - the JPEG display copy of a paid cover or QR code, under exactly its checks, with an
+ * ETag of its own; the tool pages and the dashboard show it (preview_url).
  * It is served whatever AI_ENABLED says: a cover that pages use in their meta tags must not go
  * offline with the switch (there are none in production while the switch has always been off).
  */
@@ -17,7 +19,7 @@ import { getUserById } from '../db/client';
 import { ApiError } from '../lib/errors';
 import { etagFor, matchesEtag, notModified } from '../lib/http';
 import { parseImageFile, readStoredImage, storedImageHeaders } from '../lib/images';
-import { findServedAsset } from '../ai/storage';
+import { aiFileEtag, findServedAsset } from '../ai/storage';
 import { assertPdfEnabled } from '../pdf/render';
 import { parsePdfFile, readStoredPdf, storedPdfHeaders } from '../pdf/service';
 import type { AppEnv } from '../types';
@@ -29,7 +31,8 @@ export const imagesRouter = new Hono<AppEnv>();
 imagesRouter.get('/ai/:file', async (c) => {
   const request = c.req.raw;
   const head = request.method === 'HEAD';
-  const conditional = /^[0-9a-f]{64}\./.test(c.req.param('file')) && matchesEtag(request, etagFor(c.req.param('file').slice(0, 64)));
+  const etag = aiFileEtag(c.req.param('file'));
+  const conditional = etag !== null && matchesEtag(request, etag);
   const served = await findServedAsset(c.env, c.req.param('file'), Date.now(), !head && !conditional);
   if (!served) throw new ApiError('not_found', 'Image not found. It was deleted, or it has expired.');
   if (conditional) return notModified(served.headers);

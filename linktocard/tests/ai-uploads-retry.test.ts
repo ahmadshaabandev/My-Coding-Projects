@@ -20,7 +20,7 @@ import { first, run } from '../src/db/client';
 import { encodePng } from '../src/render/png-writer';
 import type { UserRow } from '../src/types';
 import { COVER_PREVIEW, PREVIEW_BODY, addTopup, mockOutbound, postAccount, postTool, resetAi } from './ai-helpers';
-import { ORIGIN, call, createUser, errorOf, sessionCookieFor, setUsed, usageOf } from './app-helpers';
+import { ORIGIN, apiKeyFor, call, createUser, errorOf, sessionCookieFor, setUsed, usageOf } from './app-helpers';
 
 beforeEach(() => {
   resetAi();
@@ -37,8 +37,12 @@ async function account(plan: 'free' | 'starter' | 'pro'): Promise<{ user: UserRo
   return { user, cookie: await sessionCookieFor(user.id) };
 }
 
+/** Uploads made so far: each upload is of other bytes (the same bytes again answer the earlier upload, tests/ai-bulk-start.test.ts). */
+let uploads = 0;
+
 async function upload(cookie: string): Promise<Response> {
-  const png = await encodePng({ data: new Uint8Array(120 * 40 * 4).fill(255), width: 120, height: 40 });
+  const shade = 255 - (uploads++ % 200);
+  const png = await encodePng({ data: new Uint8Array(120 * 40 * 4).fill(shade), width: 120, height: 40 });
   const form = new FormData();
   form.append('file', new Blob([png], { type: 'image/png' }), 'logo.png');
   form.append('purpose', 'logo');
@@ -223,7 +227,9 @@ describe('verification of 2026-11-28: parallel requests', () => {
     const bucket = (event: CheckEvent): string => checkLogBucket(Date.now(), 'cover', event);
     const before = await Promise.all((['generated', 'first_refused', 'retry_passed'] as const).map((event) => count(bucket(event))));
     mockAi.nextCheckAnswers.push({ person_or_body: true });
-    const responses = await Promise.all(Array.from({ length: 4 }, (_, i) => postAccount({ cookie: pro.cookie }, 'covers', { title: `At once ${i}`, style: 'geometric' })));
+    // Through /v1 with an API key: the tool pages' session route runs one cover per account at a time (src/ai/runs.ts).
+    const key = (await apiKeyFor(pro.user.id)).secret;
+    const responses = await Promise.all(Array.from({ length: 4 }, (_, i) => postAccount({ key }, 'covers', { title: `At once ${i}`, style: 'geometric' })));
     expect(responses.map((response) => response.status)).toEqual([200, 200, 200, 200]);
     expect(mockAi.generateCalls).toBe(5);
     const after = await Promise.all((['generated', 'first_refused', 'retry_passed'] as const).map((event) => count(bucket(event))));

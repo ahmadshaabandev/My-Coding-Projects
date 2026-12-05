@@ -256,10 +256,10 @@ describe('a bulk job end to end', () => {
     expect(await refused({ preset_id: 'aip_unknown', source: { items: items(1) } }, 404)).toBe('not_found');
     expect(await refused({ preset_id: preset.id, source: { items: items(1) }, style: 'x' }, 400)).toBe('invalid_request');
 
-    // The cap of unfinished jobs.
-    await startJob(account, { preset_id: preset.id, source: { items: items(1) } });
-    await startJob(account, { preset_id: preset.id, source: { items: items(1) } });
-    expect(await refused({ preset_id: preset.id, source: { items: items(1) } }, 409)).toBe('conflict');
+    // The cap of unfinished jobs (each of other posts: the same covers would answer the unfinished job, tests/ai-bulk-start.test.ts).
+    await startJob(account, { preset_id: preset.id, source: { items: items(1, 'First') } });
+    await startJob(account, { preset_id: preset.id, source: { items: items(1, 'Second') } });
+    expect(await refused({ preset_id: preset.id, source: { items: items(1, 'Third') } }, 409)).toBe('conflict');
     expect(await first(env.DB, 'SELECT COUNT(*) AS n FROM ai_batches WHERE user_id = ?1', account.user.id)).toEqual({ n: AI.maxActiveBatchesPerAccount });
 
     // A Starter account with its images used up, a Free account with no top-up.
