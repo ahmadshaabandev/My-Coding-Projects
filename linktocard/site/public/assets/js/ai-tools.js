@@ -414,9 +414,23 @@ export function outcomeUnknown(answer, made) {
  * the record this page keeps of the request in its history entry (pendingPaid) leads to the same lookup when the page
  * opens again from that same entry (a reload, or Back or Forward to that entry). Another entry of the page does not
  * have it (see pendingPaid).
+ *
+ * `at`: the time of the tap (this browser's clock). An answer that has still not come once the request cannot be running
+ * any more (paidRequestEnd: a connection held open that never answers, a body that never ends) is taken as no answer,
+ * status 0, so that the page looks for the image then instead of waiting for good (CHG-2, LK-2). The request is not
+ * stopped (the server's work is not cut), and an answer that comes after that is not read.
  */
-export function paidRequest(path, json) {
-  return request(path, { method: 'POST', json }).catch(() => ({ ok: false, status: 0, body: null, headers: new Headers() }));
+export function paidRequest(path, json, at = Date.now()) {
+  const lost = () => ({ ok: false, status: 0, body: null, headers: new Headers() });
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => resolve(lost()), Math.max(0, paidRequestEnd(at) - Date.now()));
+  });
+  const sent = request(path, { method: 'POST', json }).catch(lost);
+  return Promise.race([sent, deadline]).then((answer) => {
+    clearTimeout(timer);
+    return answer;
+  });
 }
 
 /**
@@ -664,7 +678,10 @@ function stateWithCleared(state, cleared) {
  * record cleared before leaves the entry it is found in. The cleared references are kept in the state of each entry
  * that drops a record too, so that a document opened later on one of those entries knows them: Back or Forward from it
  * to an entry that still holds such a record (one the clearing document never went back to) drops that record, and a
- * reload there does not look up a request that has had its answer. Installed by the page's first get(), set() or clear().
+ * reload there does not look up a request that has had its answer. Installed by the page's first get(), set() or clear():
+ * the tool pages call get() first thing when they start, before they wait for anything (GET /api/config, GET /api/me),
+ * so that a link followed while the page opens, or on a page that cannot be used (notReached, switchedOff), carries the
+ * record too (LK-1). A link followed before the page's module script has run at all makes an entry without it.
  */
 const pendingWindows = new WeakMap();
 
@@ -716,7 +733,12 @@ function pendingHere() {
  * "Make a cover"), and another tab start with no record, so they offer the paid button while the first request may
  * still be running; with credits for two images, both are made and charged. No entry can read another's state, and the
  * record may live nowhere else (no cookie or web storage): closing this needs the server to tell the page of the
- * account's running paid requests (a separate proposal).
+ * account's running paid requests (a separate proposal). Nor a link within the page followed before its module script
+ * has run (see pendingHere).
+ *
+ * A record whose tap time is ahead of this browser's clock (the clock set back since the tap) is taken as tapped now,
+ * and kept so: the request was sent no later than now, so it cannot be running past paidRequestEnd(now), and the page
+ * neither keeps its paid controls locked nor names a time further ahead than that (LK-4).
  */
 export const pendingPaid = {
   get(tool) {
@@ -730,9 +752,19 @@ export const pendingPaid = {
         if (next !== undefined) history.replaceState(next, '');
         return null;
       }
+      // A tap ahead of this clock: taken as now (LK-4), in the entry too, so that a reload does not move it on again.
+      const now = Date.now();
+      const kept = record.at > now ? { ...record, at: now } : record;
+      if (kept !== record) {
+        try {
+          history.replaceState({ ...history.state, [PENDING_KEY]: kept }, '');
+        } catch {
+          // Not written: this document still takes it as now.
+        }
+      }
       // The page that found it keeps it from now on, as if it had set it.
-      mine.live = record;
-      return record;
+      mine.live = kept;
+      return kept;
     } catch {
       return null;
     }
@@ -824,7 +856,9 @@ export async function readAccount() {
 
 /**
  * readAccount, asked again while it fails (OPEN_RETRY_WAITS_MS); `first`: a read already made. Still failing after the
- * tries: { me: null, failed: true }, which the pages take as signed out (P2: a few tries, then signed out).
+ * tries: { me: null, failed: true }. Without a record of a paid request the pages then take the visitor as signed out
+ * (P2: a few tries, then signed out); while signed in is not known because of such a record (accountUnknown in
+ * ai-cover.js and ai-qr.js), it stays not known: only a 401 is signed out there (PAGE-1, rule 4).
  */
 export function loadAccount(first) {
   return readAgain(readAccount, first);

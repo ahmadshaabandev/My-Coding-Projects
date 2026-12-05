@@ -36,6 +36,7 @@ interface Tools {
   LOOK_TIMEOUT_MS: number;
   LOOKUP_LIMIT: number;
   paidRequestEnd(at: number): number;
+  stillRunningUntil(at: number, now?: number): string;
   lookupWaits(at: number, now: number): number[];
   outcomeUnknown(answer: { ok: boolean; status: number; body: unknown }, made: (body: unknown) => boolean): boolean;
 }
@@ -43,6 +44,7 @@ interface PageScript {
   start(main: FakeElement): Promise<void>;
   submitLabel(count: number, signedIn: boolean, made: boolean): string;
   LOOKING: { label: string };
+  lookingNote(until: string): string;
   foundNote(count: number): string;
   lostProblem(count: number): { title: string };
 }
@@ -635,6 +637,23 @@ describe('P1, the owner\'s test: a 408 or 502 page that is not ours sends the pa
   }
 });
 
+/**
+ * The fake clock moved on timer by timer until #ai-submit is released (a page opened with a record, looking for its
+ * image), and checked at every step: while the request tapped at `tapped` could still be running (windowEnd), the
+ * button locked and saying "Looking for it…" (LK-3). Returns the time of the release.
+ */
+async function lockedToTheEnd(opened: Opened, tool: PaidTool, tapped: number, max = 400): Promise<number> {
+  const submit = opened.$('ai-submit');
+  await settle();
+  await settle();
+  for (let index = 0; index < max && held(submit); index += 1) {
+    if (Date.now() < windowEnd(tapped)) expect(submit.textContent, `${(Date.now() - tapped) / 1000} s after the tap`).toBe(scripts[tool].LOOKING.label);
+    await step();
+  }
+  expect(held(submit), 'released').toBe(false);
+  return Date.now();
+}
+
 /* ------------------------------------------------------------------ P2 */
 
 describe('P2: GET /api/me with no answer that says when the page opens', () => {
@@ -697,7 +716,7 @@ describe('P2: GET /api/me with no answer that says when the page opens', () => {
       expect($('ai-submit').textContent).toBe(scripts[tool].LOOKING.label);
     });
 
-    it(`${tool}, production: with a pending record, GET /api/me failing throughout and nothing found: locked to the end, then the dashboard problem; signed out only after the tries`, async () => {
+    it(`${tool}, production: with a pending record, GET /api/me failing throughout and nothing found: locked to the end of the window, then the dashboard problem, and still offered as to a signed-in visitor (PAGE-1, LK-3)`, async () => {
       const opened = load(tool, { from: entryWithRecord(tool, NOW.getTime()) });
       const { page, $ } = opened;
       const submit = $('ai-submit');
@@ -705,19 +724,86 @@ describe('P2: GET /api/me with no answer that says when the page opens', () => {
       page.answers.set('/api/config', configAnswer(false));
       page.answers.set('/api/me', new TypeError('Load failed'));
       await scripts[tool].start(opened.main);
-      await until(() => !held(submit));
+      // Locked and looking at every step while the request could still run; released at the end of the window, not before.
+      const released = await lockedToTheEnd(opened, tool, NOW.getTime());
+      expect(released).toBeGreaterThanOrEqual(windowEnd(NOW.getTime()));
       expect(visible($('ai-error')).startsWith(scripts[tool].lostProblem(1).title)).toBe(true);
-      // While the request could still run, the lock held, and "Sign in to make the …" was never the button's.
+      // No try of GET /api/me answered: that is not "signed out" (rule 4). The paid button as to a signed-in visitor, with
+      // no balance; a paid request is the server's to refuse (401). "Sign in to make the …" is never the button's.
+      for (let index = 0; index < 20; index += 1) await step();
       const signIn = scripts[tool].submitLabel(1, false, false);
-      expect(texts.filter((write) => write.locked).map((write) => write.text)).not.toContain(signIn);
-      await until(() => submit.textContent === signIn, 20);
+      expect(texts.map((write) => write.text)).not.toContain(signIn);
+      expect(submit.textContent).toBe(scripts[tool].submitLabel(1, true, false));
+      expect(held(submit)).toBe(false);
+      expect(visible($('ai-charge-note'))).not.toContain('You have');
       // The reads of GET /api/me are bounded: each try of the page's own (when it opened, early, and once the lookup ended).
       const tries = 1 + tools.OPEN_RETRY_WAITS_MS.length;
       expect(opened.calls('/api/me').length).toBeLessThanOrEqual(1 + 2 * tries);
-      expect(submit.textContent).toBe(signIn);
-      expect(held(submit)).toBe(false);
       expect(record(opened)).toBeNull();
     });
+
+    it(`${tool}, production: with a pending record, GET /api/me failing when the page opens and answering 401 while it looks: locked to the end of the window all the same, then signed out (LK-3)`, async () => {
+      const opened = load(tool, { from: entryWithRecord(tool, NOW.getTime()) });
+      const { page, $ } = opened;
+      const submit = $('ai-submit');
+      page.answers.set('/api/config', configAnswer(false));
+      let reads = 0;
+      page.answers.set('/api/me', () => (reads++ === 0 ? new TypeError('Load failed') : signedOut()));
+      await scripts[tool].start(opened.main);
+      const released = await lockedToTheEnd(opened, tool, NOW.getTime());
+      expect(released).toBeGreaterThanOrEqual(windowEnd(NOW.getTime()));
+      expect(visible($('ai-error')).startsWith(scripts[tool].lostProblem(1).title)).toBe(true);
+      expect(submit.textContent).toBe(scripts[tool].submitLabel(1, false, false));
+      expect(opened.calls(POST[tool])).toHaveLength(0);
+      expect(record(opened)).toBeNull();
+    });
+
+    for (const freePreviews of [false, true]) {
+      it(`${tool}, ${freePreviews ? 'free previews' : 'production mode'}: with a pending record, the image found at the first look and GET /api/me failing for longer than its tries: still signed in, never "Sign in to …" (PAGE-1, rule 4)`, async () => {
+        const opened = load(tool, { freePreviews, from: entryWithRecord(tool, NOW.getTime()) });
+        const { page, $ } = opened;
+        const submit = $('ai-submit');
+        const texts = textWrites(submit);
+        page.answers.set('/api/config', configAnswer(freePreviews));
+        // A 503 page of the network in front for 6 s from the open (longer than the page's tries), then the account.
+        page.answers.set('/api/me', () => (Date.now() < NOW.getTime() + 6000 ? { status: 503, badJson: true } : signedIn()));
+        page.answers.set(ASSETS, listing(tool, REF));
+        await scripts[tool].start(opened.main);
+        await until(() => !held(submit));
+        const foundLine = $(tool === 'cover' ? 'ai-expires' : 'ai-verified');
+        expect(foundLine.textContent.startsWith(scripts[tool].foundNote(1))).toBe(true);
+        // Every try of the reads asked meanwhile fails, and nothing else asks: then a minute passes.
+        for (let index = 0; index < 20; index += 1) await step();
+        vi.advanceTimersByTime(60_000);
+        await settle();
+        await settle();
+        expect(Date.now()).toBeGreaterThan(NOW.getTime() + 60_000);
+        const signIn = scripts[tool].submitLabel(1, false, false);
+        expect(texts.map((write) => write.text)).not.toContain(signIn);
+        expect(foundLine.textContent.startsWith(scripts[tool].foundNote(1))).toBe(true);
+        if (!freePreviews) {
+          expect(submit.textContent).toBe(scripts[tool].submitLabel(1, true, true));
+          expect(held(submit)).toBe(false);
+          return;
+        }
+        // With free previews, the next preview's line is the signed-in one (not "… needs an account …"), and the account
+        // read it asks for, now answered, gives its balance.
+        void $('ai-again').click();
+        await settle();
+        if (tool === 'cover') $('ai-form').elements.title.value = 'A post';
+        else $('ai-form').elements.url.value = 'https://example.com/menu';
+        page.answers.set(PREVIEW[tool], previewAnswer(tool));
+        void submit.click();
+        await settle();
+        await settle();
+        await settle();
+        expect($('ai-result-title').textContent).toBe('Preview');
+        expect($('ai-signin').hidden).toBe(true);
+        expect($('ai-buy').hidden).toBe(false);
+        expect(visible($('ai-credits'))).not.toContain('needs an account');
+        expect(visible($('ai-credits'))).toContain('You have 105 credits for AI images.');
+      });
+    }
 
     it(`${tool}, production: no record, GET /api/me fails once then answers: signed in, not "Sign in to make the …"`, async () => {
       for (const [what, failure] of failures) {
@@ -917,6 +1003,32 @@ describe('P3: GET /api/config with no answer that says is not "switched off"', (
       }
     });
 
+    it(`${tool}: GET /api/config that never answers is given up after its time limit at each try: then its problem, controls disabled, never "switched off" (TEST-1)`, async () => {
+      const opened = load(tool);
+      opened.page.answers.set('/api/config', () => new Promise<FetchAnswer>(() => undefined));
+      opened.page.answers.set('/api/me', signedIn);
+      void scripts[tool].start(opened.main);
+      await settle();
+      const flush = async (ms: number): Promise<void> => {
+        vi.advanceTimersByTime(ms);
+        for (let index = 0; index < 4; index += 1) await settle();
+      };
+      expect(opened.calls('/api/config')).toHaveLength(1);
+      for (const wait of tools.OPEN_RETRY_WAITS_MS) {
+        // Nothing said while a try may still answer.
+        await flush(tools.LOOK_TIMEOUT_MS - 1);
+        expect(visible(opened.$('ai-error'))).toBe('');
+        await flush(1);
+        await flush(wait);
+      }
+      await flush(tools.LOOK_TIMEOUT_MS);
+      expect(opened.calls('/api/config')).toHaveLength(1 + tools.OPEN_RETRY_WAITS_MS.length);
+      expect(opened.$('ai-off').hidden).toBe(true);
+      expect(visible(opened.$('ai-error'))).toBe('The server could not be reached. Check your connection and try again.');
+      for (const control of opened.$('ai-form').elements) expect(control.disabled, control.name || control.id).toBe(true);
+      expect(opened.main.dataset.aiReady).toBeUndefined();
+    });
+
     it(`${tool}: switched off (ai.enabled false) is said at once, from one answer`, async () => {
       const opened = load(tool);
       opened.page.answers.set('/api/config', configAnswer(false, false));
@@ -939,4 +1051,205 @@ describe('P3: GET /api/config with no answer that says is not "switched off"', (
     expect(opened.$('ai-submit').disabled).toBe(true);
     expect(record(opened)).toMatchObject({ tool: 'cover', ref: REF });
   });
+});
+
+/* ------------------------------------------------------------------ the review of 05ae6a4 (final round) */
+
+describe('LK-1: a link within the page followed while the page opens carries the record into the new entry', () => {
+  for (const tool of ['cover', 'qr'] as const) {
+    it(`${tool}: the skip link (#content) followed while GET /api/config is on its way: the new entry holds the record, and the page looks before it offers anything paid`, async () => {
+      const opened = load(tool, { from: entryWithRecord(tool, NOW.getTime() - 5000) });
+      const { page, $ } = opened;
+      let answer!: (value: FetchAnswer) => void;
+      page.answers.set('/api/config', () => new Promise<FetchAnswer>((resolve) => (answer = resolve)));
+      page.answers.set('/api/me', signedIn);
+      const started = scripts[tool].start(opened.main);
+      await settle();
+      expect(page.document.querySelector('a[href="#content"]')).not.toBeNull();
+      await page.goToFragment('#content');
+      expect(page.location.hash).toBe('#content');
+      expect(record(opened)).toMatchObject({ tool, ref: REF });
+      answer(configAnswer(false));
+      await started;
+      await settle();
+      const submit = $('ai-submit');
+      expect(submit.textContent).toBe(scripts[tool].LOOKING.label);
+      expect(held(submit)).toBe(true);
+      expect(opened.calls(ASSETS).length).toBeGreaterThanOrEqual(1);
+      // A tap or an Enter meanwhile sends nothing.
+      void submit.click();
+      void $('ai-form').fire('submit');
+      await settle();
+      expect(opened.calls(POST[tool])).toHaveLength(0);
+      // Back to the entry the request was sent from: its record is still that request's.
+      await page.go(-1);
+      expect(record(opened)).toMatchObject({ tool, ref: REF });
+    });
+
+    for (const [what, config, words] of [
+      ['GET /api/config failing every try', new TypeError('Load failed'), 'The server could not be reached. Check your connection and try again.'],
+      ['the tools switched off', configAnswer(false, false), ''],
+    ] as const) {
+      it(`${tool}: ${what}, then the skip link, and that entry reloaded once the page can be used: the record is there, and the page looks`, async () => {
+        const opened = load(tool, { from: entryWithRecord(tool, NOW.getTime() - 5000) });
+        const { page, $ } = opened;
+        page.answers.set('/api/config', config);
+        page.answers.set('/api/me', signedIn);
+        const started = scripts[tool].start(opened.main);
+        await until(() => opened.calls('/api/config').length >= (words ? 1 + tools.OPEN_RETRY_WAITS_MS.length : 1), 10);
+        await started;
+        expect(visible($('ai-error'))).toBe(words);
+        expect($('ai-off').hidden).toBe(words !== '');
+        await page.goToFragment('#content');
+        expect(record(opened)).toMatchObject({ tool, ref: REF });
+        const reloaded = load(tool, { from: { history: page.history, sessionStorage: page.sessionStorage } });
+        reloaded.page.answers.set('/api/config', configAnswer(false));
+        reloaded.page.answers.set('/api/me', signedIn);
+        await scripts[tool].start(reloaded.main);
+        await settle();
+        expect(reloaded.$('ai-submit').textContent).toBe(scripts[tool].LOOKING.label);
+        expect(held(reloaded.$('ai-submit'))).toBe(true);
+        expect(reloaded.calls(ASSETS).length).toBeGreaterThanOrEqual(1);
+        expect(record(reloaded)).toMatchObject({ tool, ref: REF });
+      });
+    }
+  }
+});
+
+describe('LK-4 (a): a record whose tap time is ahead of this browser\'s clock', () => {
+  for (const tool of ['cover', 'qr'] as const) {
+    it(`${tool}: the clock set back a day since the tap: the tap is taken as now, so the lock and the time the note names end with the window from now`, async () => {
+      const opened = load(tool, { from: entryWithRecord(tool, NOW.getTime() + 86_400_000) });
+      const { page, $ } = opened;
+      page.answers.set('/api/config', configAnswer(false));
+      page.answers.set('/api/me', signedIn);
+      await scripts[tool].start(opened.main);
+      await settle();
+      expect(record(opened)).toMatchObject({ tool, ref: REF, at: NOW.getTime() });
+      expect(visible($('ai-charge-note'))).toBe(scripts[tool].lookingNote(tools.stillRunningUntil(NOW.getTime(), NOW.getTime())));
+      const released = await lockedToTheEnd(opened, tool, NOW.getTime());
+      expect(released).toBeGreaterThanOrEqual(windowEnd(NOW.getTime()));
+      expect(released).toBeLessThanOrEqual(windowEnd(NOW.getTime()) + tools.LOOK_TIMEOUT_MS);
+      expect(visible($('ai-error')).startsWith(scripts[tool].lostProblem(1).title)).toBe(true);
+    });
+  }
+});
+
+describe('CHG-1 (a): the bulk page starts one batch per tap', () => {
+  it('bulk: a second submit while a start runs (form.requestSubmit, a script) saves no second preset and sends no second POST /api/ai/batches', async () => {
+    const opened = load('bulk');
+    const { page, $ } = opened;
+    page.answers.set('/api/config', configAnswer(false));
+    page.answers.set('/api/me', signedIn);
+    let saved!: (value: FetchAnswer) => void;
+    page.answers.set('/api/ai/presets', (call) => (call.init?.method === 'POST' ? new Promise<FetchAnswer>((resolve) => (saved = resolve)) : { status: 200, body: { presets: [] } }));
+    let started!: (value: FetchAnswer) => void;
+    page.answers.set('/api/ai/batches', () => new Promise<FetchAnswer>((resolve) => (started = resolve)));
+    await scripts.bulk.start(opened.main);
+    const form = $('ai-form');
+    const submit = $('ai-submit');
+    form.elements.name.value = 'My blog';
+    form.elements.rss_url.value = 'https://example.com/feed.xml';
+    const presetPosts = (): FetchCall[] => opened.calls('/api/ai/presets').filter((call) => call.init?.method === 'POST');
+    void submit.click();
+    await settle();
+    await settle();
+    expect(submit.textContent).toBe('Starting…');
+    expect(presetPosts()).toHaveLength(1);
+    // While the preset is saved: the form sent again by a script (its button is disabled, which requestSubmit ignores).
+    void form.fire('submit');
+    await settle();
+    await settle();
+    expect(presetPosts()).toHaveLength(1);
+    saved({ status: 201, body: { preset: { id: 'aip_1', name: 'My blog' } } });
+    await settle();
+    await settle();
+    expect(opened.calls('/api/ai/batches')).toHaveLength(1);
+    // While the batch's POST is unanswered: again.
+    void form.fire('submit');
+    await settle();
+    await settle();
+    expect(opened.calls('/api/ai/batches')).toHaveLength(1);
+    expect(presetPosts()).toHaveLength(1);
+    started({ status: 201, body: { batch: { id: 'aib_1', status: 'queued', total: 12, counts: { done: 0, failed: 0 }, items: [] } } });
+    await settle();
+    await settle();
+    expect($('ai-result-title').textContent).toBe('Progress');
+    expect(submit.disabled).toBe(false);
+    expect(submit.textContent).toBe('Make the covers');
+    // Once that start has ended, a new tap starts a new batch: the guard holds only while a start runs.
+    page.answers.set('/api/ai/presets/aip_1', { status: 200, body: { preset: { id: 'aip_1', name: 'My blog' } } });
+    page.answers.set('/api/ai/batches', { status: 201, body: { batch: { id: 'aib_2', status: 'queued', total: 12, counts: { done: 0, failed: 0 }, items: [] } } });
+    void submit.click();
+    await settle();
+    await settle();
+    await settle();
+    expect(opened.calls('/api/ai/batches')).toHaveLength(2);
+  });
+});
+
+describe('CHG-2 / LK-2: a paid POST that never answers', () => {
+  for (const tool of ['cover', 'qr'] as const) {
+    for (const freePreviews of [false, true]) {
+      const mode = modeOf(freePreviews);
+      for (const foundAfter of [20_000, null] as const) {
+        it(`${tool}, ${MODE_NAME[mode]}: no answer at all, the image ${foundAfter === null ? 'never listed' : 'listed 20 s after the tap'}: locked to the end of the window, then looked up once and ${foundAfter === null ? 'the "could not tell" problem, the paid button back' : 'shown as after a 200'}; one POST`, async () => {
+          const opened = await readyToPay(tool, freePreviews);
+          const { page, $ } = opened;
+          const paid = PAID[tool][mode];
+          const tapped = Date.now();
+          const end = windowEnd(tapped);
+          const making = tool === 'cover' ? 'Making the cover…' : 'Making the code…';
+          const looks: number[] = [];
+          page.answers.set(ASSETS, () => {
+            looks.push(Date.now());
+            return foundAfter !== null && Date.now() >= tapped + foundAfter ? listing(tool, refOf(opened, tool)) : { status: 200, body: { assets: [] } };
+          });
+          // The connection stays open and never answers (a middlebox that holds it): the promise never settles.
+          page.answers.set(POST[tool], () => new Promise<FetchAnswer>(() => undefined));
+          void $(paid.id).click();
+          await settle();
+          await settle();
+          let released: number | null = null;
+          for (let index = 0; Date.now() < end + 60_000; index += 1) {
+            if (Date.now() < end) {
+              const at = `${(Date.now() - tapped) / 1000} s after the tap`;
+              expect($(paid.id).textContent, at).toBe(making);
+              for (const id of LOCKED[tool]) expect(held($(id)), `${at}: #${id}`).toBe(true);
+              expect(offered(opened), at).toEqual([]);
+              expect(looks, at).toEqual([]);
+              expect(record(opened), at).toMatchObject({ tool, ref: refOf(opened, tool) });
+            }
+            if (index % 60 === 30 && released === null) {
+              void $(paid.id).click();
+              void $('ai-form').fire('submit');
+              await settle();
+            }
+            vi.advanceTimersByTime(STEP_MS);
+            await settle();
+            await settle();
+            await settle();
+            if (released === null && !held($(paid.id))) released = Date.now();
+          }
+          expect(released).not.toBeNull();
+          expect(released!).toBeGreaterThanOrEqual(end);
+          expect(released!).toBeLessThanOrEqual(end + STEP_MS);
+          expect(looks).toHaveLength(1);
+          expect(looks[0]!).toBeGreaterThanOrEqual(end);
+          expect(opened.calls(POST[tool])).toHaveLength(1);
+          expect(record(opened)).toBeNull();
+          if (foundAfter !== null) {
+            expect($('ai-result-title').textContent).toBe(tool === 'cover' ? 'Your cover' : 'Your QR code');
+            expect($(tool === 'cover' ? 'ai-expires' : 'ai-verified').textContent.startsWith(scripts[tool].foundNote(1))).toBe(true);
+            expect(offered(opened)).toEqual(AFTER_MADE[tool][mode]);
+          } else {
+            const problem = scripts[tool].lostProblem(1) as { title: string; message: string; action: { text: string } };
+            expect(visible($(freePreviews ? 'ai-result-error' : 'ai-error'))).toBe(`${problem.title} ${problem.message} ${problem.action.text}`);
+            expect($(paid.id).textContent).toBe(paid.label);
+            expect(held($(paid.id))).toBe(false);
+          }
+        });
+      }
+    }
+  }
 });

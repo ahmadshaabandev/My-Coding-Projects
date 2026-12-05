@@ -252,6 +252,11 @@ export async function start(main) {
   // Safari 15 even with its button disabled. Nothing sends it natively now that its submit is stopped.
   urlInput.disabled = false;
   startReport();
+  // The record of a paid request in this history entry, if any, is carried from now on into an entry made by a link
+  // within the page (the skip link to #content, "Report a QR code"), also while the page waits for its config and
+  // account, and when it cannot be used (notReached, switchedOff): a reload there still looks for that request's image
+  // (LK-1).
+  pendingPaid.get('qr');
 
   const [config, first] = await Promise.all([loadAiConfig(), readAccount()]);
   // GET /api/config did not say, after its tries: its problem, not "switched off" (P3).
@@ -271,7 +276,9 @@ export async function start(main) {
    * is looked up all the same, with every paid control locked (resumeLookup: a look that gets a 401 or no answer is a
    * failed look); meanwhile the page offers what it offers a signed-in visitor whose balance it does not know (signedIn),
    * never "Sign in to make the code", and a paid request it sends is the server's to refuse (401). The account is asked
-   * again (refreshAccount, a few tries), and then known: signed in, or signed out after a 401 or no answer to the tries.
+   * again (refreshAccount, a few tries), and then known: signed in, or signed out after a 401. A read whose tries all
+   * fail leaves it not known (PAGE-1, rule 4: a failure of GET /api/me is not "signed out"); it is asked again where the
+   * page next needs a balance (labelSubmit, showCredits), and a paid request's 401 says signed out.
    * Without a record, GET /api/me is asked again a few times here before the visitor is taken to be signed out.
    */
   let accountUnknown = Boolean(first.failed) && pendingPaid.get('qr') !== null;
@@ -407,15 +414,17 @@ export async function start(main) {
   function refreshAccount() {
     balanceKnown = false;
     const turn = accountTurn;
-    // Signed in not known (accountUnknown): asked again a few times, as when the page opens (P2).
-    const read = accountUnknown ? loadAccount().then((result) => result.me) : loadMe({ within: LOOK_TIMEOUT_MS });
+    // Signed in not known (accountUnknown): asked again a few times, as when the page opens (P2). Signed in: a read with
+    // no account is one that failed.
+    const read = accountUnknown ? loadAccount() : loadMe({ within: LOOK_TIMEOUT_MS }).then((me) => (me ? { me } : { me: null, failed: true }));
     accountRead = read;
-    void read.then((me) => {
+    void read.then(({ me, failed }) => {
       if (accountRead !== read) return;
       accountRead = null;
-      // No account: a read that failed (asked again where a balance is to be shown); but while signed in was not known, a
-      // 401 or no answer to the tries, which is signed out (P2).
-      if (turn !== accountTurn || (!me && !accountUnknown)) return;
+      // A read that failed changes nothing: asked again where a balance is to be shown. While signed in is not known, that
+      // is every try without an answer that says, which is not "signed out" (PAGE-1, rule 4); only a 401 (no account, not
+      // failed) is.
+      if (turn !== accountTurn || failed) return;
       accountUnknown = false;
       account = me;
       balanceKnown = true;
@@ -607,7 +616,7 @@ export async function start(main) {
       balanceKnown = false;
       if (!result.hidden && !$('ai-next').hidden) showCredits();
       if (bought) tabMemory.remove(STATE_KEY);
-      const answer = await paidRequest(API.qr, { ...body, request_ref: pending.ref });
+      const answer = await paidRequest(API.qr, { ...body, request_ref: pending.ref }, pending.at);
       if (outcomeUnknown(answer, (code) => typeof code?.png_url === 'string')) {
         // The code may have been made and charged: never offer the same paid request again blindly.
         await lookUp(pending, control);

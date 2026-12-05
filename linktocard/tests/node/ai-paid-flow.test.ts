@@ -683,11 +683,14 @@ describe('one lock for every make, preview and paid control (finding 2)', () => 
     }
   });
 
-  it('bulk covers: one paid start control, disabled at once by its own tap (no other control starts a batch), so ai-bulk.js is unchanged', () => {
+  it('bulk covers: one paid start control, disabled at once by its own tap (no other control starts a batch), and the form sent again while a start runs does nothing (CHG-1)', () => {
     const bulk = read('site/public/assets/js/ai-bulk.js');
     expect(bulk.match(/request\(API\.batches, \{ method: 'POST'/g)).toHaveLength(1);
     const handler = bulk.slice(bulk.indexOf("form.addEventListener('submit', async () => {"), bulk.indexOf('setBusy(submit, true'));
     expect(handler).not.toContain('await');
+    expect(handler).toContain('if (starting) return;');
+    expect(handler.indexOf('if (starting) return;')).toBeLessThan(handler.indexOf('errorBox.hidden = true;'));
+    expect(handler).toContain('starting = true;');
   });
 });
 

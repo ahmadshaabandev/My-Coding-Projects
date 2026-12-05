@@ -1883,8 +1883,8 @@ code, it would stop the hourly cost alarm.
 
 **State: not deployed. Production runs `9a11e570` (`7c09065`). Deploy only with Ahmad's explicit OK, from a clean
 checkout of the exact commit named in the final report to Ahmad.** Branch `header-topup`, from `7c09065` (README.md
-changelog, from 2026-12-04 "Signed-in header and the top-up on the plan card" to 2026-12-05 "Final round"). It goes
-out as ONE production deploy of that one commit; do not deploy part of it. It holds:
+changelog, from 2026-12-04 "Signed-in header and the top-up on the plan card" to 2026-12-05 "The review of the final
+head"). It goes out as ONE production deploy of that one commit; do not deploy part of it. It holds:
 
 - the signed-in header on every static page (`site.js` asks the new `GET /auth/session`), and on the dashboard's plan
   card one row per usable top-up and the "Top-up purchases" list;
@@ -1894,7 +1894,10 @@ out as ONE production deploy of that one commit; do not deploy part of it. It ho
 - a per-account limit on `GET /api/ai/assets`: `RL_AI_LIST`, 30 requests a minute;
 - the Safari 15 fixes (the dashboard's confirmations where `showModal` is missing, the QR Link field) and this round's
   fixes (an error answer that is not ours goes to the lookup, `GET /api/me` and `GET /api/config` are asked again when
-  they get no answer, `autocomplete="off"` on the lock's buttons for Firefox, the owner's wording W1 to W3).
+  they get no answer, `autocomplete="off"` on the lock's buttons for Firefox, the owner's wording W1 to W3), and those
+  of the review of `05ae6a4` (one batch per tap on the bulk page; a paid POST with no answer by the end of its window
+  is looked up then; the record carried into an entry made by a link within the page while the page opens; with a
+  record pending, a failing `GET /api/me` no longer taken as signed out; a tap time ahead of the clock taken as now).
 
 **What changes on the server** since `7c09065` (`git diff --stat 7c09065 <commit> -- src wrangler.toml`; on
 2026-12-05 it lists 10 files, 159 lines added and 23 removed, each one below):

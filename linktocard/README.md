@@ -25,8 +25,9 @@ on 2026-11-30 (step 1 (a)).
   code, `1d56d0b`; no migration). Worker `linktocard-production`, version `9a11e570-5523-4449-95c7-7d22e4c23c80` at
   100%, deployed 2026-12-04 at 10:33 UTC with `npm run deploy:production` from commit `7c09065` on
   `claude/link-to-card-mvp-a5yy3s`, which staging ran first (staging Worker version
-  `1b827ff0-9c01-4f69-8d96-efcff84225f5`); later commits change only tests, comments and docs (changelog, 2026-12-04
-  "live in production"). The way back is `a1d5479d-152a-4ebb-a910-f9864a3e1cad` (GO-LIVE.md section 18). It holds: PDF renders at once, at most 3 per Free account (top-up holders
+  `1b827ff0-9c01-4f69-8d96-efcff84225f5`); the one commit after it there, `daf042b`, changes only tests, comments and
+  docs (changelog, 2026-12-04 "live in production"); the commits after `daf042b` (branch `header-topup`, next bullet)
+  change server code too, and are not deployed. The way back is `a1d5479d-152a-4ebb-a910-f9864a3e1cad` (GO-LIVE.md section 18). It holds: PDF renders at once, at most 3 per Free account (top-up holders
   included) and 10 on Starter and Pro (GO-LIVE.md section 14); unpaid AI images deleted after 7 days, with the charge
   guard and drafts 20 and 21 (section 15); the approved wording of 2026-12-01 (evening): the Bulk preview clause in the
   Terms Top-up line, the privacy "Records of PDF renders" row and the print-size wording (section 16); and the PDF
@@ -40,6 +41,12 @@ on 2026-11-30 (step 1 (a)).
   out alone. Ahmad's OK of 2026-12-04 came after they had seen the staging results. The new legal text is dated the
   ship day, 2026-12-04 (section 18, "The legal dates"), and the live `/terms` and `/privacy` say "Last updated: 4
   December 2026".
+- **Not deployed: the `header-topup` release** (the signed-in header, the dashboard's top-up rows, and the cover and QR
+  tools' lookup of a paid request whose answer was lost, with the fixes of each review since; changelog from 2026-12-04
+  "Signed-in header and the top-up on the plan card"). Since `7c09065` it changes the server too: `GET /auth/session`,
+  `created_at` and `purchases` in `GET /api/me`, `request_ref` on the two session paid routes, and `RL_AI_LIST` on
+  `GET /api/ai/assets` with its one new binding; no migration, secret or variable. Its runbook is GO-LIVE.md section
+  19: it goes to production only with Ahmad's explicit OK, from the commit named in the final report to Ahmad.
 - **Deploy 3 of the tool rollout is live in production since 2026-12-01** (Ahmad's words of 2026-11-30: "Deploy 3:
   numbers approved (Workers AI, 1 credit per image, Free plan images don't pay, 3 previews per IP per day, $2.20 daily
   global cap, 100 per account per day). Lower the staging AI cap. Drafts 8 and 9 approved. AI pages may be indexed. I
@@ -1446,6 +1453,66 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-05: The review of the final head (05ae6a4): one batch per tap on the bulk page, a paid POST that never
+  answers, the record carried while the page opens, a failing `GET /api/me` not taken as signed out, a tap time ahead
+  of the clock (branch `header-topup`; not deployed; no server code, no stylesheet and no new or changed sentence).**
+  - **The bulk page's start (CHG-1, part a).** "Make the covers" is disabled by its own tap, but a form sent by a
+    script (`form.requestSubmit()`, which ignores a disabled button) while a start ran saved the preset again and sent a
+    second `POST /api/ai/batches`, which the server starts and charges as a second batch of the same posts. Now a
+    submit while a start runs (the preset saved, then the batch's POST) does nothing (`ai-bulk.js`). Not changed, and
+    pre-existing as in production: a lost or unclear answer to that POST, or a reload while it runs, still offers "Make
+    the covers" again, and a second tap starts a second batch. Closing it needs a new sentence for a batch whose start
+    the page cannot tell, or the server's idempotency on that route; a draft is with the owner.
+  - **A paid POST that never answers (CHG-2, LK-2).** `paidRequest` had no time limit: a connection held open without
+    an answer kept "Making the cover…" / "Making the code…" and every paid control locked for good, with no lookup, so
+    the image the server made and charged was never shown. Now an answer that has not come once the request cannot be
+    running any more (`paidRequestEnd`: the tap, `AI.modelCreditHoldMs` and 10 s, to the minute) is taken as no answer:
+    the page makes its one look then and shows the image found, as after a 200, or the existing "could not tell"
+    problem with the paid button back. Until then nothing changes (the lock, the button's words, no look). The request
+    is not stopped, and an answer after that is not read; no legitimate answer comes that late, since the request can
+    no longer be running.
+  - **The record carried while the page opens (LK-1).** The carry of the record into an entry made by a link within the
+    page (`popstate` and `hashchange`) was installed by the first `pendingPaid.get`, which came only after
+    `GET /api/config` and `GET /api/me` had answered, and never when the page could not be used. The skip link
+    (`#content`) followed meanwhile made an entry with no record, which then offered the paid button while the first
+    request could still run. `start()` on both pages now calls `pendingPaid.get` first thing, so the record is carried
+    while the page opens and on a page that cannot be used (`notReached`, `switchedOff`). A link followed before the
+    module script has run at all is still not covered (named in `pendingPaid`'s comment).
+  - **`GET /api/me` failing while a request is looked up (PAGE-1).** With a record pending, signed in is not known
+    (`accountUnknown`); when every try of the account read failed (no 401), the page took the visitor as signed out and
+    production's button said "Sign in to make the cover" / "Sign in to make the code" under the line saying the image
+    was found and charged once (with free previews, the next preview's line would have said the full cover needs an
+    account). Now only a 401 is signed out there; reads that fail leave it not known, so the page keeps what it offers a
+    signed-in visitor, with no balance, asks again where it next needs a balance, and a paid request's 401 decides.
+    Without a record nothing changes: signed out after three failed tries (the review leaves that trade-off to the
+    owner).
+  - **A tap time ahead of the clock (LK-4, part a).** A record whose tap time is ahead of this browser's clock (the
+    clock set back since the tap) is taken as tapped now, and written back so: the lock and the time the note names
+    end with the window from now, not as far ahead as the clock was wrong (a day fast gave a day's lock and a time a
+    day ahead).
+  - **Docs (DOC-1, DOC-2).** "Status, stated plainly": the production bullet's "later commits change only tests,
+    comments and docs" now says `daf042b` (the one commit after `7c09065` on that branch), and a new bullet says the
+    `header-topup` release is not deployed, what it changes on the server and that GO-LIVE.md section 19 is its
+    runbook; section 19 lists this round's fixes. The runbook entry below names `docs/proposals/2026-12-request-ref.md`
+    as the one other `.md` file with a cron expression.
+  - Not changed, with the reasons in the final report: CHG-1 parts b and c (above); CHG-3 and LK-4 part b, a clock set
+    forward by minutes during a lookup ends the window early (a guard on the monotonic clock would hold the lock past
+    the time the note names after a sleep, in which that clock pauses on most systems; a known limit); WORD-1, the
+    existing sentences `notReached` can show when the page opens are listed for the owner, with the choice for a 2xx
+    answer that is not JSON.
+  - Tests: `tests/node/ai-unclear-answers.test.ts` (102; 26 new, 2 changed): the P2 test with `GET /api/me` failing
+    throughout (on each page) now checks the lock at every step to the end of the window and that the button stays
+    the signed-in one (LK-3, PAGE-1); `GET /api/me` failing at the open and 401 while the page looks, locked to the end
+    all the same
+    (LK-3); the image found at the first look with `GET /api/me` failing for 6 s, in both modes (PAGE-1); a
+    `GET /api/config` that never answers, given up at 15 s each try, on the cover, QR and bulk pages (TEST-1); the
+    skip link followed while the config is on its way, after `notReached` and after `switchedOff`, then a reload of
+    that entry (LK-1); a record a day ahead (LK-4); a second submit while the bulk page starts a batch (CHG-1); a paid
+    POST that never answers, on both pages, in both modes, the image listed or not, the fake clock moved a second at a
+    time past the window (CHG-2). `tests/node/ai-paid-flow.test.ts` (114; 1 changed: the bulk handler's guard). 24 of
+    the new or changed tests fail on 05ae6a4's page files; the other 5 cover test gaps (LK-3, TEST-1) and each kills
+    the mutant the review named. 13 mutants, each killed.
+
 - **2026-12-05: The runbook says the cron production runs, GO-LIVE.md section 19 for this release, and the two
   approved proposals in the repository (branch `header-topup`; not deployed; docs only, no code).**
   - **The cron.** The owner's words: "Update the runbook and rollback notes so they say '17 * * * *', not
@@ -1457,7 +1524,9 @@ it if it is wrong.
     `17 * * * *`; a rollback from that release to `9a11e570` needs no trigger change; `17 3 * * *` applies only to a
     rollback all the way back to option B; and set on the current code it would stop the hourly cost alarm. Two lines
     of this README that dated the hourly cron "since 2026-12-01" (the PDF cost tracking and the maintenance notes) now
-    say "in production since 2026-12-04". No other `.md` file gives a cron expression.
+    say "in production since 2026-12-04". No other `.md` file gives a cron expression but
+    `docs/proposals/2026-12-request-ref.md` (section 6, its rollback plan), whose `17 * * * *` is the cron production
+    runs (DOC-2, the review of this entry).
   - **GO-LIVE.md section 19**, the runbook of this release, on the model of section 18: its state (not deployed;
     production runs `9a11e570`; deploy only with Ahmad's explicit OK, from a clean checkout of the commit named in the
     final report to Ahmad); what changes on the server since `7c09065` (`GET /auth/session`, `created_at` and
@@ -1547,7 +1616,8 @@ it if it is wrong.
     (`accountUnknown` in `ai-cover.js` and `ai-qr.js`): the record is looked up all the same with every paid control
     locked, the page offers meanwhile what it offers a signed-in visitor whose balance it does not know (never the
     sign-in label; a paid request is the server's to refuse, 401), and the account is asked again a few times once the
-    lookup ends, then known: signed in, or signed out after a 401 or no answer to the tries. Without a record, the page
+    lookup ends, then known: signed in, or signed out after a 401 or no answer to the tries (since the review of
+    05ae6a4, PAGE-1, only a 401: every try failing leaves it not known). Without a record, the page
     asks again twice (after 1 s and 3 s, `OPEN_RETRY_WAITS_MS`) before it takes the visitor to be signed out; the bulk
     page too. A 401 is signed out at once, as before. The first read now gives up after 15 s (`LOOK_TIMEOUT_MS`) instead
     of waiting for good. A paid answer that comes while signed in is not known drops an account read asked before it,

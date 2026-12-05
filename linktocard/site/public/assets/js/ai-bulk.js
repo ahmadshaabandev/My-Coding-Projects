@@ -327,7 +327,13 @@ export async function start(main) {
     follow({ ...followed, ...batchOf(answer.body) });
   });
 
+  /** A batch is being started (the preset saved, then its POST): until that ends, sending the form again does nothing. */
+  let starting = false;
+
   form.addEventListener('submit', async () => {
+    // While a start runs: "Make the covers" is disabled, but a script (form.requestSubmit) still sends the form, and a
+    // second POST /api/ai/batches would start and charge a second batch of the same posts (CHG-1).
+    if (starting) return;
     errorBox.hidden = true;
     if (!me) {
       showProblem(errorBox, signInProblem(freePreviews, signInHref(PAGE)));
@@ -340,6 +346,7 @@ export async function start(main) {
       form.elements.rss_url.focus();
       return;
     }
+    starting = true;
     setBusy(submit, true, 'Starting…');
     status.textContent = 'Saving the preset and starting the batch.';
     try {
@@ -363,6 +370,7 @@ export async function start(main) {
       if (field?.focus) field.focus();
     } finally {
       setBusy(submit, false);
+      starting = false;
     }
   });
   // "Make the covers" is printed disabled (bulk-blog-covers.html): before this script handles the form, a tap or Enter
