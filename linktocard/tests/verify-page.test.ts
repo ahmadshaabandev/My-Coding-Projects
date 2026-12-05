@@ -155,7 +155,7 @@ const effective = (policy: Policy, directive: string): string[] | undefined => p
 const footerOfPage = (page: string): string => page.slice(page.indexOf('<footer'), page.indexOf('</footer>'));
 const FEATURE_BLOCK = /<!--[ \t]*feature:([a-z][a-z0-9-]*)[ \t]*-->[\s\S]*?<!--[ \t]*\/feature:\1[ \t]*-->\n?/g;
 /**
- * The header's signed-in controls ("Dashboard", "Sign out"): they ship hidden and only site.js shows them,
+ * The header's signed-in controls ("Dashboard", "Sign out"): they ship hidden and only session.js shows them,
  * so this page, which loads no script, prints the header without them.
  */
 const SIGNED_IN_CONTROLS = /<(a|button) [^>]*\bdata-signed-in\b[^>]*>[^<]*<\/\1>\n?/g;
@@ -425,7 +425,7 @@ describe('Content-Security-Policy', () => {
 describe("the site's header, footer and layout", () => {
   const partials = { logo: logoPartial, header: headerPartial, footer: footerPartial };
 
-  it('header: site/partials/header.html as the site build renders it, without the signed-in controls only site.js shows', () => {
+  it('header: site/partials/header.html as the site build renders it, without the signed-in controls only session.js shows', () => {
     expect([...headerPartial.matchAll(SIGNED_IN_CONTROLS)].map((match) => match[0].trim())).toEqual([
       '<a href="/dashboard" data-signed-in hidden>Dashboard</a>',
       '<button class="btn btn-secondary btn-sm" type="button" data-signed-in data-sign-out hidden>Sign out</button>',
@@ -454,12 +454,23 @@ describe("the site's header, footer and layout", () => {
     expect(isSiteFooter(whop)).toBe(true);
   });
 
-  it('document: site/layouts/base.html with the page in place of {{body}} and no site.js', () => {
+  it('document: site/layouts/base.html with the page in place of {{body}} and no script: no session.js (its preload, its wait and noscript.css with it) and no site.js', () => {
     const html = verifyPageHtml(record(), SITE_CTX);
     const main = html.slice(html.indexOf('<main'), html.indexOf('</main>') + '</main>'.length);
     const title = 'Certificate record - Link To Card';
+    // The header's wait for the session (data-session="pending", site.css) needs session.js to end it early, so this
+    // page, which loads no script, has none of it: its "Sign in" and "Start free" show at once.
+    const sessionLines = [
+      '<link rel="preload" href="/auth/session" as="fetch" crossorigin>\n',
+      '<script src="/assets/js/session.js" async fetchpriority="high"></script>\n',
+      '<noscript><link rel="stylesheet" href="/assets/css/noscript.css"></noscript>\n',
+    ];
+    for (const line of sessionLines) expect(baseLayout).toContain(line);
+    expect(baseLayout).toContain('<html lang="en" data-session="pending">\n');
     const expected = expandTokens(
-      baseLayout
+      sessionLines
+        .reduce((layout, line) => layout.replace(line, ''), baseLayout)
+        .replace('<html lang="en" data-session="pending">\n', '<html lang="en">\n')
         .replace('<script type="module" src="/assets/js/site.js"></script>\n', '')
         .replace('{{scripts}}\n', '')
         .replace(/\{\{title\}\}/g, title)
@@ -472,6 +483,7 @@ describe("the site's header, footer and layout", () => {
       { ...partials, header: pageHeaderSource(headerPartial), footer: standInFooterSource(footerPartial) },
     );
     expect(expected).not.toMatch(/\{\{/);
+    expect(expected).not.toMatch(/<script|data-session|noscript/);
     expect(html).toBe(expected);
   });
 });

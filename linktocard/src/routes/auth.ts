@@ -106,7 +106,7 @@ authRouter.post('/verify', async (c) => {
 });
 
 /**
- * Whether this browser is signed in, for the header of the static pages (site/public/assets/js/site.js):
+ * Whether this browser is signed in, for the header of the static pages (site/public/assets/js/session.js):
  * the pages are the same cached HTML for everyone, so the header asks here. Without our cookie the
  * answer is false and D1 is not read; with one, the session is checked as for any signed-in route
  * (getSessionUser: an expired session is deleted). A suspended account is signed in: it can open the

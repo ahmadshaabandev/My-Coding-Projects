@@ -24,7 +24,7 @@
  *   7  Marketing    .hero .playground .chat .msg .unfurl .composer .more .snippet
  *                   .steps .gallery .sample .plans .plan .topup .rules .rule-tag .faq .cta
  *   8  Small pages  .auth .auth-card .lost .contact-grid
- *   9  Motion       keyframes; everything is switched off under prefers-reduced-motion
+ *   9  Motion       keyframes; everything is switched off under prefers-reduced-motion (but the header's wait)
  *   10 Tools        the Open Graph checker and its previews
  *   11 PDF tools    the free PDF tool pages
  *   12 In-browser PDF tools   Merge PDF and Image to PDF
@@ -371,6 +371,16 @@ mark.placeholder {
    narrowest phones: there "Pricing" waits in the footer. Nothing else changes. */
 @media (max-width: 21.24rem) {
   .site-nav:has(> a[data-signed-in]:not([hidden])) > a[href="/pricing"] { display: none; }
+}
+/* While session.js waits for GET /auth/session (<html data-session="pending">, site/layouts/base.html), the header's
+   "Sign in" and "Start free" are invisible, their space kept so that nothing moves, for at most 3 seconds; then they
+   show as built, answer or not (a slow, failed or blocked request or script). Nothing else waits: not the footer's
+   links. The 3 seconds are a timer, not motion, so they hold under prefers-reduced-motion too: the !important and a
+   selector more specific than that rule's * (section 9) keep the animation. Without JavaScript, noscript.css shows
+   the links at once. */
+html[data-session="pending"] .site-header a[href="/login"] {
+  visibility: hidden;
+  animation: session-wait 1ms 3s forwards !important;
 }
 
 .site-footer { margin-top: auto; padding-block: var(--space-8) var(--space-6); border-top: 2px solid var(--line); }
@@ -1343,7 +1353,13 @@ mark.placeholder {
   from { opacity: 0; transform: scale(0.9, 0.2); }
   60% { opacity: 1; }
 }
+/* The header's wait for the session (section 4): visible once the 3-second delay is over. */
+@keyframes session-wait {
+  from, to { visibility: visible; }
+}
 
+/* Every animation and transition stops here, except the header's 3-second wait for the session (section 4): a timer,
+   not motion, whose rule outweighs this one. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation: none !important;
