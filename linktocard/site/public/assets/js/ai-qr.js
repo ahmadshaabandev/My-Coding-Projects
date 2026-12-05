@@ -38,6 +38,10 @@
 // paid form's Link field is printed disabled too, and enabled as soon as the form's submit is stopped: it is the form's
 // only text field, and Safari 15 (WebKit before 16.0) skips a disabled submit button and sends a form with one text
 // field when Enter or Go is pressed in it (R1-PAGE-1).
+// GET /api/config and GET /api/me are asked again a few times when they get no answer that says (OPEN_RETRY_WAITS_MS):
+// a config that still does not come shows its problem, not "switched off" (notReached, P3); an account that does not
+// come (not a 401) with a record of a paid request in the history entry leaves signed in not known (accountUnknown),
+// and the record is looked up all the same, with the paid controls locked (P2).
 import {
   API,
   URL_REASONS,
@@ -49,10 +53,12 @@ import {
   imageFrame,
   linkParts,
   LOOK_TIMEOUT_MS,
+  loadAccount,
   loadAiConfig,
   loadMe,
   localTime,
   newRequestRef,
+  notReached,
   outcomeUnknown,
   pageLock,
   paidRequest,
@@ -61,6 +67,7 @@ import {
   problemOf,
   qrPreviewRequest,
   qrRequest,
+  readAccount,
   reportRequest,
   request,
   showFreePreviewsOff,
@@ -246,13 +253,31 @@ export async function start(main) {
   urlInput.disabled = false;
   startReport();
 
-  const [ai, me] = await Promise.all([loadAiConfig(), loadMe()]);
+  const [config, first] = await Promise.all([loadAiConfig(), readAccount()]);
+  // GET /api/config did not say, after its tries: its problem, not "switched off" (P3).
+  if (config.problem) {
+    notReached(form, errorBox, config.problem);
+    return;
+  }
+  const ai = config.ai;
   if (!ai) {
     switchedOff(form);
     return;
   }
   main.dataset.aiReady = 'true';
-  let account = me;
+  /**
+   * Whether signed in is not known (P2): GET /api/me got no answer that says (not a 401), and this page's history entry
+   * holds a record of a paid request of this page (pendingPaid), whose visitor was signed in when it was sent. The record
+   * is looked up all the same, with every paid control locked (resumeLookup: a look that gets a 401 or no answer is a
+   * failed look); meanwhile the page offers what it offers a signed-in visitor whose balance it does not know (signedIn),
+   * never "Sign in to make the code", and a paid request it sends is the server's to refuse (401). The account is asked
+   * again (refreshAccount, a few tries), and then known: signed in, or signed out after a 401 or no answer to the tries.
+   * Without a record, GET /api/me is asked again a few times here before the visitor is taken to be signed out.
+   */
+  let accountUnknown = Boolean(first.failed) && pendingPaid.get('qr') !== null;
+  let account = first.failed && !accountUnknown ? (await loadAccount(first)).me : first.me;
+  /** Signed in, or not known to be signed out (accountUnknown): what the page offers a signed-in visitor. */
+  const signedIn = () => Boolean(account) || accountUnknown;
   const freePreviews = freePreviewsOn(ai);
   const cost = ai.credits_per_image;
   // Shown first, so that the widget can hide its box again when there is no site key (a local server).
@@ -268,9 +293,10 @@ export async function start(main) {
    * may charge the request before its answer arrives, the request looked for may be charged while the page looks, a
    * code found in the account was charged after the account was read, and one not found may have been. Meanwhile no
    * sentence states the balance, but for production's note beside the button that is busy with the request: it states
-   * one only when the account cannot pay, and then the server charges nothing.
+   * one only when the account cannot pay, and then the server charges nothing. Never while signed in is not known
+   * (accountUnknown, with no account to read a balance from): only the read that makes it known sets this again.
    */
-  let balanceKnown = true;
+  let balanceKnown = !accountUnknown;
   let accountTurn = 0; // the account set from a paid answer (setAccount), so an account read asked before it is dropped
   let accountRead = null; // the account read under way (refreshAccount)
 
@@ -293,10 +319,10 @@ export async function start(main) {
    * showCode).
    */
   function labelSubmit() {
-    const paid = !freePreviews && account;
+    const paid = !freePreviews && signedIn();
     // The last read of the account failed: read it again, for the balance beside the button.
     if (paid && !balanceKnown && !accountRead) refreshAccount();
-    if (!freePreviews) submit.textContent = submitLabel(cost, Boolean(account), made);
+    if (!freePreviews) submit.textContent = submitLabel(cost, signedIn(), made);
     note.replaceChildren();
     if (paid) {
       note.append(chargeNote(cost, made));
@@ -311,7 +337,7 @@ export async function start(main) {
   function showCredits() {
     const line = credits$;
     line.replaceChildren();
-    if (!account) {
+    if (!signedIn()) {
       line.textContent = `The ${ai.qr.paid_side} × ${ai.qr.paid_side} PNG and the SVG need an account and cost ${credits(cost)}.`;
       signin.href = resumeHref();
       signin.hidden = false;
@@ -359,6 +385,7 @@ export async function start(main) {
   /** The account from the answer of a paid request (its usage, or signed out): newer than any account read on its way. */
   function setAccount(next) {
     account = next;
+    accountUnknown = false;
     accountTurn += 1;
     balanceKnown = true;
   }
@@ -380,12 +407,16 @@ export async function start(main) {
   function refreshAccount() {
     balanceKnown = false;
     const turn = accountTurn;
-    const read = loadMe({ within: LOOK_TIMEOUT_MS });
+    // Signed in not known (accountUnknown): asked again a few times, as when the page opens (P2).
+    const read = accountUnknown ? loadAccount().then((result) => result.me) : loadMe({ within: LOOK_TIMEOUT_MS });
     accountRead = read;
     void read.then((me) => {
       if (accountRead !== read) return;
       accountRead = null;
-      if (!me || turn !== accountTurn) return;
+      // No account: a read that failed (asked again where a balance is to be shown); but while signed in was not known, a
+      // 401 or no answer to the tries, which is signed out (P2).
+      if (turn !== accountTurn || (!me && !accountUnknown)) return;
+      accountUnknown = false;
       account = me;
       balanceKnown = true;
       if (!lock.held) accountShown();
@@ -463,7 +494,7 @@ export async function start(main) {
     }
     if (!freePreviews) {
       // No free preview can be made here: the PNG and SVG with credits, or the sign-in first.
-      if (account) await makeCode(submit);
+      if (signedIn()) await makeCode(submit);
       else location.assign(resumeHref());
       return;
     }
@@ -608,7 +639,10 @@ export async function start(main) {
         return;
       }
       const code = answer.body;
-      if (code.usage) setAccount({ ...account, usage: code.usage });
+      if (account && code.usage) setAccount({ ...account, usage: code.usage });
+      // Signed in not known (P2): no account to put the usage in, and a read asked before this answer could give the
+      // balance from before its charge: dropped, so that the account is read again once the lock is released.
+      else if (accountUnknown) accountRead = null;
       showCode(code);
     } catch (problem) {
       showProblem(problemBox(), problem?.title ? problem : { title: 'That did not work.', message: 'Try again.' });
@@ -650,8 +684,9 @@ export async function start(main) {
     submit.focus();
   });
 
-  // Signed in, a paid request this page sent before it was reloaded or left is looked up before anything is offered.
-  const pending = account ? pendingPaid.get('qr') : null;
+  // Signed in (or not known, accountUnknown: P2), a paid request this page sent before it was reloaded or left is looked
+  // up before anything is offered.
+  const pending = signedIn() ? pendingPaid.get('qr') : null;
   // The form's button is printed disabled (ai-qr-code-art.html): before this script handles the form, a tap or Enter
   // would send it natively, a GET to this page that opens a new history entry without the record, which then offers the
   // paid button while the request may still run. It is enabled only here, once the record has been looked for: by the

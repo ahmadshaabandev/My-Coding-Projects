@@ -21,6 +21,10 @@
 //     the bulk page's submit handler is.
 //   - the bulk page's progress card shows the newest finished cover of the batch (R1-PAGE-3: no test ran follow() with
 //     more than one finished cover, so taking the oldest went unseen).
+//   - P5 (review of 2e45073): the type=button controls of the cover and QR pages that the script's lock disables ("Get
+//     the cover", "New cover", "Another preview"; "Get the code", "Another picture") are printed autocomplete="off" too,
+//     in every build, so that Firefox does not bring back their disabled state on a reload, where no lock releases it;
+//     the list is pinned to what the lock disables on the page (fake-dom).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -195,6 +199,30 @@ describe('the built AI tool pages print every submit-capable control disabled (g
     const before = paidOnlyQr().replace(/(<input class="input" name="url"[^>]*?) disabled>/, '$1>');
     expect(forms(before).find((report) => report.form === 'ai-form')!.safari15Enter).toBe(true);
     expect(forms(paidOnlyQr()).find((report) => report.form === 'ai-form')!.safari15Enter).toBe(false);
+  });
+});
+
+/** The type=button controls the cover and QR scripts' lock (pageLock) disables, with the form's submit button (P5). */
+const LOCKED_BUTTONS: Record<string, string[]> = {
+  'tools/og-image-generator.html': ['ai-again', 'ai-buy', 'ai-regenerate'],
+  'tools/ai-qr-code-art.html': ['ai-again', 'ai-buy'],
+};
+
+describe('the buttons the lock disables are printed autocomplete="off" too (P5)', () => {
+  it('"Get the cover", "New cover", "Another preview", "Get the code" and "Another picture" carry autocomplete="off" in every build', () => {
+    for (const [name, site] of Object.entries(sites)) {
+      for (const [outPath, ids] of Object.entries(LOCKED_BUTTONS)) {
+        const html = site.pages.find((entry) => entry.outPath === outPath)?.html;
+        if (!html) throw new Error(`${name}: ${outPath} is not built`);
+        const buttons = elements(parseDocument(html)).filter((node) => tag(node) === 'button' && ids.includes(node.attribs.id ?? ''));
+        expect(buttons.map((node) => node.attribs.id).sort(), `${name} ${outPath}`).toEqual(ids);
+        for (const button of buttons) {
+          const where = `${name} ${outPath} #${button.attribs.id}`;
+          expect(button.attribs.type, where).toBe('button');
+          expect((button.attribs.autocomplete ?? '').trim().toLowerCase(), where).toBe('off');
+        }
+      }
+    }
   });
 });
 
@@ -415,6 +443,26 @@ describe('the cover and QR scripts enable the form\'s button only once they have
     await started;
     expect(send.disabled).toBe(false);
   });
+});
+
+describe('the printed buttons the cover and QR scripts\' lock disables are the pinned ones, each autocomplete="off" (P5)', () => {
+  for (const tool of ['cover', 'qr'] as const) {
+    for (const freePreviews of [false, true]) {
+      const mode = freePreviews ? 'free previews' : 'production mode';
+      it(`${tool}, ${mode}: while a pending record is looked up`, async () => {
+        const opened = load(tool, { freePreviews, from: entryWithRecord(tool, NOW.getTime()) });
+        // Every button the built page prints (the script adds its own later: the palette's, "Make it now").
+        const printed = opened.page.document.querySelectorAll('button');
+        opened.page.answers.set('/api/config', { status: 200, body: { ai: aiConfig(freePreviews) } });
+        opened.page.answers.set('/api/me', signedIn);
+        await scripts[tool].start(opened.main);
+        await settle();
+        const locked = printed.filter((button) => held(button));
+        expect(locked.map((button) => button.id || button.textContent).sort()).toEqual([...LOCKED_BUTTONS[OUT[tool]]!, 'ai-submit'].sort());
+        for (const button of locked) expect(button.getAttribute('autocomplete'), button.id).toBe('off');
+      });
+    }
+  }
 });
 
 describe('the QR form\'s Link field, its only text field, is printed disabled and enabled once the form\'s submit is stopped (R1-PAGE-1)', () => {

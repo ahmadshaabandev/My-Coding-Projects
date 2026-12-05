@@ -347,19 +347,63 @@ export function problemOf(answer) {
 /* ------------------------------------------------------------------ paid requests whose answer was lost */
 
 /**
+ * The error codes of our API (src/lib/errors.ts ERROR_STATUS; tests/node/ai-unclear-answers.test.ts holds this list to
+ * it). Every error the Worker answers is our error JSON with one of them, { error: { code, message, docs } }
+ * (src/lib/errors.ts errorResponse): from the routes, the session and same-origin checks, and the app's notFound and
+ * onError (src/index.ts). An error answer without one is not ours: a proxy's 408, a page of Cloudflare's edge, a
+ * captive portal's sign-in page.
+ */
+export const API_ERROR_CODES = [
+  'invalid_request',
+  'unsupported_size',
+  'unsupported_format',
+  'unauthorized',
+  'invalid_api_key',
+  'quota_exceeded',
+  'ai_credits_required',
+  'invalid_signature',
+  'account_suspended',
+  'plan_required',
+  'forbidden',
+  'verification_required',
+  'turnstile_failed',
+  'not_found',
+  'conflict',
+  'gone',
+  'payload_too_large',
+  'unsupported_media_type',
+  'template_error',
+  'image_fetch_failed',
+  'page_fetch_failed',
+  'content_flagged',
+  'unclean_output',
+  'upload_refused',
+  'url_refused',
+  'rate_limited',
+  'render_failed',
+  'internal_error',
+  'ai_unavailable',
+  'not_configured',
+  'ai_busy',
+  'render_timeout',
+  'ai_timeout',
+];
+
+/**
  * A paid request (POST /api/ai/covers, POST /api/ai/qr) takes its credit only after the image is made and stored, in
  * the one database batch that also marks the image paid (src/ai/service.ts chargeAiImage, src/lib/quota.ts
- * chargeRender); nothing after that batch can fail the request. So every answer with an error code of ours says
- * that nothing was taken, except internal_error: a database error out of that batch, which may have committed. The
- * work also runs to its end when the page stops waiting (src/ai/service.ts untilSettled). Whether the image was made
- * is open after no answer at all (status 0), an answer that is not ours (no error code: a 502, 503 or 504 of the
- * network in front), internal_error, or a 2xx whose body could not be read (`made` says whether the body is one).
+ * chargeRender); nothing after that batch can fail the request. So every answer with an error code of ours
+ * (API_ERROR_CODES) says that nothing was taken, except internal_error: a database error out of that batch, which may
+ * have committed. The work also runs to its end when the page stops waiting (src/ai/service.ts untilSettled). Whether
+ * the image was made is open after no answer at all (status 0), an error answer that is not ours (no error code of our
+ * API: a 502, 503 or 504 of the network in front, and as much a 4xx, such as a proxy's 408 or a page of Cloudflare's
+ * edge, which says nothing of what the Worker did with the request: P1), internal_error, or a 2xx whose body could not
+ * be read (`made` says whether the body is one).
  */
 export function outcomeUnknown(answer, made) {
   if (answer.ok) return !made(answer.body);
-  if (answer.status === 0) return true;
   const code = answer.body?.error?.code;
-  if (typeof code !== 'string') return answer.status >= 500;
+  if (!API_ERROR_CODES.includes(code)) return true;
   return code === 'internal_error';
 }
 
@@ -717,11 +761,45 @@ export const pendingPaid = {
   },
 };
 
-/** GET /api/config's ai block, or null when the switch is off or the server cannot be reached. */
+/**
+ * The waits before GET /api/config or GET /api/me is asked again when a tool page opens and gets no answer that says (no
+ * connection, no answer within LOOK_TIMEOUT_MS, a 5xx or another error that is not a 401, a body that is not JSON): two
+ * more tries within about 4 s, so that a moment without a connection is not taken for the AI tools switched off (P3) or
+ * for a visitor signed out (P2).
+ */
+export const OPEN_RETRY_WAITS_MS = [1000, 3000];
+
+/** `read()` (or `first`, a read already made), then again after each of OPEN_RETRY_WAITS_MS while its result has `failed`. */
+async function readAgain(read, first = read()) {
+  let result = await first;
+  for (const wait of OPEN_RETRY_WAITS_MS) {
+    if (!result.failed) break;
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    result = await read();
+  }
+  return result;
+}
+
+/**
+ * One GET /api/config: { ai } with its ai block (null while the switch is off, or when the server sends none), or
+ * { failed } with the answer when it does not say: no answer, an error, or a body that is not JSON.
+ */
+async function readAiConfig() {
+  const answer = await requestWithin(API.config, LOOK_TIMEOUT_MS);
+  if (!answer.ok || !answer.body || typeof answer.body !== 'object') return { failed: answer };
+  const ai = answer.body.ai;
+  return { ai: ai && ai.enabled === true ? { ...ai, support_email: answer.body.support_email ?? null } : null };
+}
+
+/**
+ * GET /api/config's ai block, asked again while the answer does not say (OPEN_RETRY_WAITS_MS): { ai }, null when the switch
+ * is off; or { ai: null, problem } when no try got an answer that says, with the problem of the last one (problemOf: "The
+ * server could not be reached.", "The server had a problem (HTTP 503).", ...), which the page shows instead of saying
+ * that the tools are switched off (notReached; P3).
+ */
 export async function loadAiConfig() {
-  const answer = await request(API.config);
-  const ai = answer.ok ? answer.body?.ai : null;
-  return ai && ai.enabled === true ? { ...ai, support_email: answer.body?.support_email ?? null } : null;
+  const result = await readAgain(readAiConfig);
+  return result.failed ? { ai: null, problem: problemOf(result.failed) } : { ai: result.ai };
 }
 
 /**
@@ -731,6 +809,25 @@ export async function loadAiConfig() {
 export async function loadMe({ within } = {}) {
   const answer = within ? await requestWithin(API.me, within) : await request(API.me);
   return answer.ok && answer.body?.user ? answer.body : null;
+}
+
+/**
+ * One GET /api/me, given up after LOOK_TIMEOUT_MS: { me } signed in; { me: null } on a 401, signed out; and
+ * { me: null, failed: true } on any other answer (no answer, the time limit, a 5xx, a page of the network in front),
+ * which does not say whether the visitor is signed in (P2).
+ */
+export async function readAccount() {
+  const answer = await requestWithin(API.me, LOOK_TIMEOUT_MS);
+  if (answer.ok && answer.body?.user) return { me: answer.body };
+  return answer.status === 401 ? { me: null } : { me: null, failed: true };
+}
+
+/**
+ * readAccount, asked again while it fails (OPEN_RETRY_WAITS_MS); `first`: a read already made. Still failing after the
+ * tries: { me: null, failed: true }, which the pages take as signed out (P2: a few tries, then signed out).
+ */
+export function loadAccount(first) {
+  return readAgain(readAccount, first);
 }
 
 /** Images this account can spend on AI images now: the monthly ones only where they pay (AI.freePlanAllowance). */
@@ -1187,4 +1284,15 @@ export function switchedOff(form) {
   const off = document.getElementById('ai-off');
   if (off) off.hidden = false;
   if (form) for (const control of form.elements) control.disabled = true;
+}
+
+/**
+ * The page when GET /api/config got no answer that says, after its tries (loadAiConfig): every control is disabled, as
+ * when switched off, and the alert `box` (#ai-error) shows the problem of the last answer, not the #ai-off notice, which
+ * would say the tools are switched off (P3). A pending paid request's record stays in the history entry, for the
+ * lookup of the page opened again.
+ */
+export function notReached(form, box, problem) {
+  if (form) for (const control of form.elements) control.disabled = true;
+  if (box) showProblem(box, problem);
 }

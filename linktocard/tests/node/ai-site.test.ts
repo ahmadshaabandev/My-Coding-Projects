@@ -1161,8 +1161,9 @@ describe('free previews without Turnstile (deploy 3 goes out before the Turnstil
       expect(source, file).toMatch(/const widget = freePreviews\s*\? turnstileWidget\(/);
       expect(source, file).toContain('showFreePreviewsOff(main);');
     }
-    expect(read('site/public/assets/js/ai-cover.js')).toContain('if (account) await makeCover(submit, { fresh: true });');
-    expect(read('site/public/assets/js/ai-qr.js')).toContain('if (account) await makeCode(submit);');
+    // signedIn(): the account, or one not known yet with a record of a paid request in the history entry (P2).
+    expect(read('site/public/assets/js/ai-cover.js')).toContain('if (signedIn()) await makeCover(submit, { fresh: true });');
+    expect(read('site/public/assets/js/ai-qr.js')).toContain('if (signedIn()) await makeCode(submit);');
     expect(read('site/public/assets/js/ai-bulk.js')).toContain('tryButton.hidden = true;');
     // /docs/ai-images says it too, with the reason, in a build with free previews (production's has no free preview to explain).
     expect(text(mainOf(page(staging, 'docs/ai-images.html'))).replace(/ ([.,)])/g, '$1')).toContain('it makes no free preview: the pages say so, and a free preview answers 503 not_configured with details.reason turnstile_not_configured. Full-size images made with credits, on the pages, in the dashboard or through the API, never need the check.');

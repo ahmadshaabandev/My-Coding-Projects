@@ -21,7 +21,10 @@ noindex: no-ai-index
   state the script left it in on a reload): until ai-cover.js handles the form, a tap or Enter in a field would send it
   natively, a GET to this page that opens a new history entry without the record of a paid request still running
   (found on staging, 2026-12-05). The script enables it once it has looked for that record
-  (tests/node/ai-prelock.test.ts).
+  (tests/node/ai-prelock.test.ts). "Get the cover", "New cover" and "Another preview", which the script's lock disables
+  while a request runs or is looked up, are printed with autocomplete="off" too (P5): Firefox would otherwise bring back
+  that disabled state on a reload, where no lock releases it ("Get the cover" stuck disabled on a page opened again with
+  ?resume=1 and its kept preview).
 -->
 <main class="tool ai-tool" data-ai-tool="cover">
 
@@ -104,14 +107,14 @@ noindex: no-ai-index
 <p id="ai-credits"></p>
 <div class="cluster ai-actions">
 <a class="btn btn-primary" id="ai-signin" href="/login">Sign in to get the cover</a>
-<button class="btn btn-primary" id="ai-buy" type="button" aria-describedby="ai-credits" hidden>Get the cover</button>
-<button class="btn btn-secondary" id="ai-again" type="button">Another preview</button>
+<button class="btn btn-primary" id="ai-buy" type="button" aria-describedby="ai-credits" hidden autocomplete="off">Get the cover</button>
+<button class="btn btn-secondary" id="ai-again" type="button" autocomplete="off">Another preview</button>
 </div>
 </div>
 <div class="ai-final" id="ai-final" hidden>
 <div class="cluster ai-actions">
 <a class="btn btn-secondary" id="ai-open" href="/">Open the PNG</a>
-<button class="btn btn-secondary" id="ai-regenerate" type="button" aria-describedby="ai-final-note">New cover</button>
+<button class="btn btn-secondary" id="ai-regenerate" type="button" aria-describedby="ai-final-note" autocomplete="off">New cover</button>
 </div>
 <p class="hint" id="ai-final-note" hidden></p>
 <p class="label" id="ai-meta-title">Meta tags for the page&rsquo;s <code>&lt;head&gt;</code></p>

@@ -443,10 +443,10 @@ describe('the words beside the paid button (finding 2)', () => {
     for (const build of [paidOnly, withPreviews]) {
       const html = (tool: Tool): string => build.pages.find((entry) => entry.outPath === OUT[tool])?.html ?? '';
       expect(html('cover')).toContain('<a class="btn btn-primary" id="ai-signin" href="/login">Sign in to get the cover</a>');
-      expect(html('cover')).toContain('<button class="btn btn-primary" id="ai-buy" type="button" aria-describedby="ai-credits" hidden>Get the cover</button>');
-      expect(html('cover')).toContain('<button class="btn btn-secondary" id="ai-regenerate" type="button" aria-describedby="ai-final-note">New cover</button>');
+      expect(html('cover')).toContain('<button class="btn btn-primary" id="ai-buy" type="button" aria-describedby="ai-credits" hidden autocomplete="off">Get the cover</button>');
+      expect(html('cover')).toContain('<button class="btn btn-secondary" id="ai-regenerate" type="button" aria-describedby="ai-final-note" autocomplete="off">New cover</button>');
       expect(html('qr')).toContain('<a class="btn btn-primary" id="ai-signin" href="/login">Sign in to get the code</a>');
-      expect(html('qr')).toContain('<button class="btn btn-primary" id="ai-buy" type="button" aria-describedby="ai-credits" hidden>Get the code</button>');
+      expect(html('qr')).toContain('<button class="btn btn-primary" id="ai-buy" type="button" aria-describedby="ai-credits" hidden autocomplete="off">Get the code</button>');
     }
     for (const file of ['ai-cover.js', 'ai-qr.js']) {
       const source = read(`site/public/assets/js/${file}`);
@@ -707,8 +707,10 @@ describe('a paid request whose outcome is open (finding 2: never a second charge
     for (const code of ['ai_timeout', 'ai_unavailable', 'ai_busy', 'content_flagged', 'unclean_output', 'render_failed', 'ai_credits_required', 'quota_exceeded', 'rate_limited', 'invalid_request', 'not_found', 'not_configured']) {
       expect(tools.outcomeUnknown({ ok: false, status: 503, body: { error: { code } } }, made), code).toBe(false);
     }
-    // A 4xx that is not ours (a firewall page) came before the Worker: nothing was made.
-    expect(tools.outcomeUnknown({ ok: false, status: 403, body: null }, made)).toBe(false);
+    // A 4xx that is not ours (a proxy's 408, a page of Cloudflare's edge) says nothing of what the Worker did: open too
+    // (P1, review of 2e45073; tests/node/ai-unclear-answers.test.ts).
+    expect(tools.outcomeUnknown({ ok: false, status: 403, body: null }, made)).toBe(true);
+    expect(tools.outcomeUnknown({ ok: false, status: 408, body: null }, made)).toBe(true);
   });
 
   it('the server side of it: only a database error out of the charge batch can follow a taken credit, and it answers internal_error', () => {

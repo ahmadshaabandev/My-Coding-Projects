@@ -18,9 +18,10 @@ import {
   firstCsvTitle,
   formValues,
   freePreviewsOn,
+  loadAccount,
   loadAiConfig,
-  loadMe,
   localTime,
+  notReached,
   paletteControl,
   presetRequest,
   problemOf,
@@ -123,8 +124,13 @@ export async function start(main) {
   const palette = paletteControl($('ai-palette'), max);
   form.addEventListener('submit', (event) => event.preventDefault());
 
-  const [ai, me] = await Promise.all([loadAiConfig(), loadMe()]);
+  // Each asked again a few times while its answer does not say (ai-tools.js OPEN_RETRY_WAITS_MS): a config that still does
+  // not come shows its problem, not "switched off" (P3); an account that does not come (not a 401) is signed out (P2).
+  const [config, account] = await Promise.all([loadAiConfig(), loadAccount()]);
+  if (config.problem) return notReached(form, errorBox, config.problem);
+  const ai = config.ai;
   if (!ai) return switchedOff(form);
+  const me = account.me;
   main.dataset.aiReady = 'true';
   const freePreviews = freePreviewsOn(ai);
   const widget = freePreviews ? turnstileWidget($('ai-widget'), ai.turnstile_site_key, { onerror: (problem) => showProblem(errorBox, problem) }) : null;

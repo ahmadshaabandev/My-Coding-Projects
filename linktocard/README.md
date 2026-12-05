@@ -1446,6 +1446,58 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-05: Pre-existing items P1, P2, P3 and P5 seen in the review of 2e45073: answers that do not say, and the
+  lock's buttons on Firefox (branch `header-topup`; not deployed; no server code, no stylesheet and no new sentence).**
+  - **A paid POST answered by a 4xx that is not ours (P1).** `outcomeUnknown` (`ai-tools.js`) took any 4xx without our
+    error JSON as a definite answer: a proxy's 408 or a page of Cloudflare's edge cleared the record and offered the
+    paid button again, although the Worker may have made and charged the image. Now only an answer that carries one of
+    our API's error codes says what happened (`API_ERROR_CODES`, the codes of `src/lib/errors.ts`, held to them by a
+    test); any other non-2xx answer goes to the lookup, as no answer at all does (rule 3). Every error the Worker
+    answers on `POST /api/ai/covers` and `POST /api/ai/qr` is an `ApiError` written by `errorResponse` (the routes, the
+    session and same-origin checks, the app's `notFound` and `onError`), so its refusals (400, 401, 402, 403, 404, 413,
+    422, 429, and its 5xx codes but `internal_error`) still unlock at once.
+  - **`GET /api/me` with no answer when the page opens (P2).** A network failure, a time limit or a 5xx (not a 401)
+    was taken as signed out: a reload with a pending record skipped the lookup, and production offered "Sign in to make
+    the cover" ("the code") to a signed-in visitor. Now, with a record in the history entry, signed in is "not known"
+    (`accountUnknown` in `ai-cover.js` and `ai-qr.js`): the record is looked up all the same with every paid control
+    locked, the page offers meanwhile what it offers a signed-in visitor whose balance it does not know (never the
+    sign-in label; a paid request is the server's to refuse, 401), and the account is asked again a few times once the
+    lookup ends, then known: signed in, or signed out after a 401 or no answer to the tries. Without a record, the page
+    asks again twice (after 1 s and 3 s, `OPEN_RETRY_WAITS_MS`) before it takes the visitor to be signed out; the bulk
+    page too. A 401 is signed out at once, as before. The first read now gives up after 15 s (`LOOK_TIMEOUT_MS`) instead
+    of waiting for good. A paid answer that comes while signed in is not known drops an account read asked before it,
+    which could give the balance from before its charge.
+  - **`GET /api/config` with no answer (P3).** The page showed "The AI image tools are not switched on here yet." It now
+    asks twice more (same waits, 15 s each), and if no try gets an answer, keeps every control disabled and shows the
+    last answer's problem in `#ai-error`, in words the pages already use for any request ("The server could not be
+    reached. Check your connection and try again.", "The server had a problem (HTTP 503). Wait a minute, then try
+    again."), not the switched-off notice (`notReached`); the cover, QR and bulk pages. An answer with `ai.enabled`
+    false is switched off at once, as before.
+  - **"Get the cover", "New cover", "Another preview", "Get the code" and "Another picture" on Firefox (P5).** Printed
+    `autocomplete="off"` (attribute only, both builds), as the submit buttons are, so that Firefox does not bring back
+    the disabled state the lock left them in on a reload, where no lock releases it ("Get the cover" stuck disabled on
+    a page opened again with `?resume=1` and its kept preview).
+  - Not changed: P4 (the cover page's 401 problem says "Sign in again to get the full cover." in production too; a
+    draft for production's variant is with the owner) and P6 (the bulk ZIP button at 320 px, on the owner's list).
+  - Tests: `tests/node/ai-unclear-answers.test.ts` (43, new: `outcomeUnknown` against every code and status of
+    `ERROR_STATUS` and foreign bodies, the list of codes, what the Worker writes on the paid routes; a 408, 403 or 429
+    not ours to the paid POST on both pages is looked up and the image found shown; every refusal of ours unlocks at
+    once; `GET /api/me` failing with a record (looked up, locked, never the sign-in label, found; a first read that never
+    answers; failing throughout; a paid answer while not known, 200 and 401; the read after the lookup asked again),
+    without a record (once, every try, a 401) and on the bulk page; `GET /api/config` failing once, every try, switched
+    off, with a record), `tests/node/ai-prelock.test.ts` (31; 5 new: the five buttons carry `autocomplete="off"` in
+    every build, and they are exactly the printed buttons the lock disables, in both modes),
+    `tests/node/ai-paid-flow.test.ts` (113; 2 changed: a 4xx not ours is open now, and the buttons' markup) and
+    `tests/node/ai-site.test.ts` (1 changed: the production button's handler reads `signedIn()`). The 40 new tests fail
+    on 2e45073's page files; 33 mutants, each killed (3 survived a first run and got tests of their own). Chromium (fresh
+    builds of `deploy:production` and with free previews, served locally with their `_headers`, API mocked, 320 px):
+    a 408, 403 and 429 not ours to the paid POST on both pages and with "Get the cover" / "Get the code" (locked,
+    looking, record kept, the image found shown, one POST, nothing in storage); a 402 of ours unlocks at once; a reload
+    with a record while `GET /api/me` fails (looked up, never the sign-in label, found), an old record with it failing
+    once or every read (the dashboard problem, then signed in, or signed out after the tries); no record (signed in
+    after one 503, signed out after three); `GET /api/config` failing once and every try on the cover, QR and bulk
+    pages; the five buttons' attribute. No sideways scrolling.
+
 - **2026-12-05: The review of 480de3f (fix-r2): what OK does in the dashboard's confirmations on Safari before 15.4,
   and a Safari 15 check that ties each `showModal()` to its own guard (branch `header-topup`; not deployed; no server
   code, no stylesheet; one new line, built from each confirmation's own button label).**
