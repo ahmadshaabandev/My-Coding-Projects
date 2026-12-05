@@ -5,7 +5,10 @@
  *
  *   create    the job (ai_batches, with a copy of the preset) and its items (ai_batch_items), all
  *             or nothing, refused at AI.maxActiveBatchesPerAccount unfinished jobs; then one message
- *             per item on the bulk-documents queue (BATCH_QUEUE, kind 'ai-cover')
+ *             per item on the bulk-documents queue (BATCH_QUEUE, kind 'ai-cover'). The bulk page's start
+ *             (the session route, startPageBatch) adds one job per request reference, one running start
+ *             per account, and the same covers answered with the unfinished job that makes them; the
+ *             /v1 route (createAiBatch) is as it was
  *   consume   src/batch/consumer.ts hands each 'ai-cover' message to handleAiBatchMessage: the item
  *             is claimed in D1 (at-least-once delivery: a finished item is never made again, one
  *             being made is left to its holder), its cover made by makePresetCover (src/ai/service.ts)
@@ -67,7 +70,7 @@ import { AI, AI_COVER_SIZES, BATCH, DAY_MS } from '../config';
 import { all, first, getUserById, run } from '../db/client';
 import { isLastDelivery, retryDecision } from '../batch/consumer';
 import type { BatchQueueSettings } from '../batch/types';
-import { hmacSha256Hex, randomId } from '../lib/crypto';
+import { hmacSha256Hex, randomId, sha256Hex } from '../lib/crypto';
 import { aiBatchFinishedEmail, sendEmail } from '../lib/email';
 import { ApiError, isApiError, type ErrorCode } from '../lib/errors';
 import { featureEnabled } from '../lib/features';
@@ -76,7 +79,8 @@ import { dedupeZipNames, zipArchiveSize, zipStream, type ZipEntry } from '../lib
 import type { AiBatchQueueMessage, Env, UserRow } from '../types';
 import { fetchFeed } from './feed';
 import { coverSettings, getPreset, presetNotFound, type PresetRow } from './presets';
-import { assertCanPay, makePresetCover, paidPresetCover, textField, type CoverSettings } from './service';
+import { BULK_RUN, claimRun, newRequestRef, releaseRun, requestInProgressError, runningBulkFromRows, runningBulkStatement, type RunningRequest } from './runs';
+import { assertCanPay, makePresetCover, paidPresetCover, textField, untilSettled, type CoverSettings } from './service';
 import { aiAssetUrl, servedSql, type AiAssetRow } from './storage';
 
 export const AI_BATCH_STATUSES = ['queued', 'running', 'paused_no_credits', 'done', 'partial', 'failed', 'cancelled'] as const;
@@ -145,6 +149,10 @@ export interface BatchPreset {
   logo_id: string | null;
   /** Drawn on every cover; the feed's own title for a feed unless the request names one. */
   site_name: string | null;
+  /** Only in a job the bulk page started (startPageBatch): the SHA-256 of its covers (matchKeyOf). */
+  match_key?: string;
+  /** Only in a job the bulk page started: the SHA-256 of the start's body (bodyHashOf), which its reference was sent with. */
+  body_hash?: string;
 }
 
 export function batchPreset(batch: Pick<AiBatchRow, 'preset'>): BatchPreset {
@@ -359,7 +367,11 @@ function itemInserts(db: D1Database, batchId: string, items: readonly BatchItemI
   return statements;
 }
 
-const ENQUEUE_FAILED: ItemError = { code: 'internal_error', message: 'This cover could not be queued. Nothing was charged for it; send it again in a new job.' };
+/**
+ * "once this one has finished": while the job is unfinished, the bulk page's same start is answered with this job
+ * (startPageBatch, the same covers), so a new job of these covers can only start after it.
+ */
+const ENQUEUE_FAILED: ItemError = { code: 'internal_error', message: 'This cover could not be queued. Nothing was charged for it; send it again in a new job once this one has finished.' };
 
 /** One message per item, sent 100 at a time; a send that fails fails the items it and the later chunks carried. */
 async function enqueueItems(env: Env, batchId: string, indexes: readonly number[], now: number): Promise<void> {
@@ -433,6 +445,300 @@ export async function createAiBatch(env: Env, background: Background, user: User
 function presetCopy(row: PresetRow): Omit<BatchPreset, 'site_name'> {
   const settings = coverSettings(row);
   return { preset_id: row.id, name: row.name, style: settings.style, palette: settings.palette, motif: settings.motif, layout: settings.layout, size: settings.size, logo_id: settings.logoId };
+}
+
+/* ------------------------------------------------------------------ */
+/* The bulk page's start                                               */
+/* ------------------------------------------------------------------ */
+
+/*
+ * POST /api/ai/batches with the session (docs/proposals/2026-12-next-change-plan.md, Part 2, and the owner's choices of
+ * 2026-12-05: 1 the same covers answer the unfinished job, 2 a feed is matched by its address as sent, 4 the same
+ * reference with another body is refused, 5 the job id is derived from the account and the reference, with no time
+ * limit, 8 a logo is recognised by its bytes, src/ai/service.ts createUpload). So a repeated start (the page sending
+ * again after an unclear answer, another tab, a reload, a tap after the page stopped looking) gets the job that is
+ * running back, and nothing is created or charged for it. /v1/ai/batches keeps createAiBatch, unchanged.
+ */
+
+/**
+ * How a start was answered with a job it did not store (200, replayed_by): `request_ref`, the job its own reference
+ * started; `same_covers`, an unfinished job of the same covers, or the job its reference was tied to by that answer
+ * (C10).
+ */
+export type PageStartReplay = 'request_ref' | 'same_covers';
+
+export interface PageStart {
+  batch: AiBatchRow;
+  /** null for the job this start stored (202). */
+  replayedBy: PageStartReplay | null;
+}
+
+/** The version of refBatchId's derivation. */
+const REF_BATCH_TAG = 'ltc-ai-batch-ref-v1';
+
+/**
+ * The id of the job a bulk page's request reference starts: derived from the account and the reference, so the job is
+ * the record of its reference for as long as it is stored, with no time limit. 48 hex characters after "aib_", never
+ * the 16 of a random job id (randomId); another account's reference never derives it.
+ */
+export async function refBatchId(userId: string, ref: string): Promise<string> {
+  return `aib_${(await sha256Hex(JSON.stringify([REF_BATCH_TAG, userId, ref]))).slice(0, 48)}`;
+}
+
+/** JSON with every object's keys in order, so the same body has one text whatever order its fields came in. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (isJsonObject(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+  return JSON.stringify(value) ?? 'null';
+}
+
+/** The SHA-256 of a start's body (without request_ref, which the route takes out): what a reference was sent with. */
+const bodyHashOf = (body: JsonObject): Promise<string> => sha256Hex(canonicalJson(body));
+
+/**
+ * The same covers: the posts (a feed by its address as sent, a CSV's or a list's rows as read), the site name as asked
+ * for (for a feed, none asked for means the feed's own title), and the size, style, motif, text layout, colours and
+ * logo the preset gives, not its id or name. Their SHA-256, kept in the job's preset copy as match_key.
+ */
+function matchKeyOf(source: SourceInput, siteName: string | null | undefined, settings: Omit<BatchPreset, 'site_name'>): Promise<string> {
+  return sha256Hex(
+    canonicalJson({
+      v: 1,
+      posts: source.kind === 'rss' ? { feed: source.url } : { rows: source.items },
+      site_name: siteName === undefined && source.kind === 'rss' ? { feed_title: true } : (siteName ?? null),
+      size: settings.size,
+      style: settings.style,
+      motif: settings.motif,
+      layout: settings.layout,
+      palette: settings.palette,
+      logo_id: settings.logo_id,
+    }),
+  );
+}
+
+/**
+ * C10: a reference answered same_covers is tied to that job for AI.requestRefKeepMs (24 hours), with that start's own
+ * body hash, so its later sends answer same_covers again (also once that job has finished, when the same covers would
+ * no longer find it) and another body with it is refused (S2). A tool_usage row, no migration:
+ * ai-bulk-tie:{account}:{reference}:{job id}:{body hash}; its count is not used, and it sorts outside every range the
+ * code sums. Expired rows go with the daily cleanup's.
+ */
+function tieRange(userId: string, ref: string): { from: string; to: string } {
+  return { from: `ai-bulk-tie:${userId}:${ref}:`, to: `ai-bulk-tie:${userId}:${ref};` };
+}
+const TIE_SQL = 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, 1, ?2) ON CONFLICT (bucket) DO UPDATE SET expires_at = excluded.expires_at';
+
+const OWN_BATCH_SQL = 'SELECT * FROM ai_batches WHERE id = ?1 AND user_id = ?2';
+/** The job a live tie of the reference names (?2..?3, its range), and the tie's bucket, which ends with the body hash. */
+const TIED_BATCH_SQL = `SELECT b.*, t.bucket AS tie_bucket FROM tool_usage t
+  JOIN ai_batches b ON b.id = substr(t.bucket, length(?2) + 1, instr(substr(t.bucket, length(?2) + 1), ':') - 1)
+  WHERE t.bucket > ?2 AND t.bucket < ?3 AND t.expires_at > ?4 AND b.user_id = ?1
+  ORDER BY t.expires_at DESC LIMIT 1`;
+
+/** The reference's record: the job it started (refBatchId), else the job of its live tie. Two reads, for one batch(). */
+function refLookStatements(db: D1Database, userId: string, ref: string, ownId: string, now: number): D1PreparedStatement[] {
+  const { from, to } = tieRange(userId, ref);
+  return [db.prepare(OWN_BATCH_SQL).bind(ownId, userId), db.prepare(TIED_BATCH_SQL).bind(userId, from, to, now)];
+}
+
+interface RefRecord {
+  batch: AiBatchRow;
+  /** True for the job of a tie (C10), answered as same_covers; false for the job the reference started. */
+  matched: boolean;
+  /** The body the reference was sent with. */
+  bodyHash: string | null;
+}
+
+function refRecordOf(own: D1Result | undefined, tied: D1Result | undefined): RefRecord | null {
+  const ownRow = own?.results?.[0] as AiBatchRow | undefined;
+  if (ownRow) return { batch: ownRow, matched: false, bodyHash: batchPreset(ownRow).body_hash ?? null };
+  const tiedRow = tied?.results?.[0] as (AiBatchRow & { tie_bucket: string }) | undefined;
+  if (!tiedRow) return null;
+  const { tie_bucket: bucket, ...batch } = tiedRow;
+  return { batch, matched: true, bodyHash: bucket.slice(bucket.lastIndexOf(':') + 1) };
+}
+
+/**
+ * 409 conflict (details.reason request_ref_used), server message S2: the reference already started a job, or was
+ * tied to one (C10), with another body. Nothing was created or charged.
+ */
+function batchRefUsedError(): ApiError {
+  return new ApiError(
+    'conflict',
+    'This request reference was already used for another batch. Nothing was created or charged for this request. See Batches in the AI images tab of your dashboard.',
+    { details: { reason: 'request_ref_used' } },
+  );
+}
+
+/** Steps 1 and 3 of startPageBatch: the job of the reference, the refusal S2, or null when the reference has none. */
+async function answerRef(env: Env, userId: string, ref: string, ownId: string, bodyHash: string, now: number): Promise<PageStart | null> {
+  const [own, tied] = await env.DB.batch(refLookStatements(env.DB, userId, ref, ownId, now));
+  const record = refRecordOf(own, tied);
+  if (!record) return null;
+  if (record.bodyHash !== bodyHash) throw batchRefUsedError();
+  await sendAgainIfNeverClaimed(env, record.batch, now);
+  return { batch: record.batch, replayedBy: record.matched ? 'same_covers' : 'request_ref' };
+}
+
+/** An unfinished job (queued, running or paused; not cancelled) the bulk page started with these covers, newest first. */
+const SAME_COVERS_SQL = `SELECT * FROM ai_batches
+  WHERE user_id = ?1 AND finished_at IS NULL AND status IN ('queued', 'running', 'paused_no_credits')
+    AND CASE WHEN json_valid(preset) THEN json_extract(preset, '$.match_key') END = ?2
+  ORDER BY created_at DESC, id DESC LIMIT 1`;
+
+/** C11's claim: once per AI.bulkUnclaimedResendMs per job (?1 its bucket, ?2 the claim's end, ?3 now). */
+const RESEND_CLAIM_SQL = `INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, 1, ?2)
+  ON CONFLICT (bucket) DO UPDATE SET count = tool_usage.count + 1, expires_at = excluded.expires_at WHERE tool_usage.expires_at <= ?3`;
+
+/**
+ * C11: a job a repeated start finds (its reference's, or the same covers') that no delivery has claimed (started_at
+ * still empty) more than AI.bulkUnclaimedResendMs after it was stored has its queued items' messages sent again, at most
+ * once per that time per job, with their updated_at set to now (failStaleAiItems goes by it, as after a resume). Each
+ * item's claim still makes its cover once (claimItem, batchCoverId). A send that fails is logged: the first messages may
+ * still come, so no item is failed for it.
+ */
+async function sendAgainIfNeverClaimed(env: Env, batch: AiBatchRow, now: number): Promise<void> {
+  if (batch.status !== 'queued' || batch.started_at !== null || batch.finished_at !== null || now - batch.created_at <= AI.bulkUnclaimedResendMs) return;
+  if ((await run(env.DB, RESEND_CLAIM_SQL, `ai-bulk-resend:${batch.id}`, now + AI.bulkUnclaimedResendMs, now)) !== 1) return;
+  const queued = (await all<{ idx: number }>(env.DB, "UPDATE ai_batch_items SET updated_at = ?2 WHERE batch_id = ?1 AND status = 'queued' RETURNING idx", batch.id, now))
+    .map((row) => row.idx)
+    .sort((a, b) => a - b);
+  const queue = queueOf(env);
+  for (let start = 0; start < queued.length; start += BATCH.sendBatchChunk) {
+    const chunk = queued.slice(start, start + BATCH.sendBatchChunk);
+    try {
+      await queue.sendBatch(chunk.map((item) => ({ body: { kind: 'ai-cover', batchId: batch.id, item } })));
+    } catch (error) {
+      console.error(`AI batch ${batch.id}: sending its never-claimed items again failed after ${start} of ${queued.length}; their first messages may still come`, error);
+      return;
+    }
+  }
+}
+
+/** The job's insert, guarded by the cap (?9) and by the start's run row (?10 bucket, ?11 token), still live at ?12. */
+const INSERT_PAGE_BATCH_SQL = `INSERT INTO ai_batches (id, user_id, preset_id, preset, source, source_url, status, total, created_at)
+  SELECT ?1, ?2, ?3, ?4, ?5, ?6, 'queued', ?7, ?8
+  WHERE (SELECT COUNT(*) FROM ai_batches WHERE user_id = ?2 AND finished_at IS NULL) < ?9
+    AND EXISTS (SELECT 1 FROM tool_usage WHERE bucket = ?10 AND count = ?11 AND expires_at > ?12)`;
+const RUN_HELD_SQL = 'SELECT EXISTS (SELECT 1 FROM tool_usage WHERE bucket = ?1 AND count = ?2 AND expires_at > ?3) AS held';
+
+/**
+ * POST /api/ai/batches with the session: the bulk page's start, in this order (design line 8 of the plan):
+ *   1. the reference: the job it started (refBatchId) answers 200 replayed_by request_ref, and the job of its live tie
+ *      (C10) 200 replayed_by same_covers, when the body is the same (its hash); with another body, 409 conflict
+ *      request_ref_used (S2). A job found never claimed has its messages sent again (C11). Nothing is charged.
+ *   2. the run row (src/ai/runs.ts, tool bulk): while another bulk start of the account runs, or its row was left
+ *      behind, 409 conflict request_in_progress (S1), naming it, with Retry-After
+ *   3. the reference again, under the run row: a start with it that ended between 1 and 2
+ *   4. the preset and the body: "Preset not found." and the 400s
+ *   5. the same covers: an unfinished job the bulk page started with the same covers (matchKeyOf) answers 200
+ *      replayed_by same_covers, and the reference is tied to it (C10); C11 as in 1
+ *   6. the 402, the cap's 409 and the feed fetch
+ *   7. the insert under the derived id, refused unless the run row is still this start's and live by the clock then
+ *      (design line 10), then the queue messages and the "finished" email, as createAiBatch
+ * The run row is released in a finally, once the job is stored and its messages sent or the start ended without one,
+ * and all of it runs in waitUntil (untilSettled), so a client that goes away cuts nothing short. A start without a
+ * reference (a page from before this change, a hand-made call) gets one made here: it skips the reference steps and is
+ * tied to nothing, as nobody can send that reference again.
+ */
+export function startPageBatch(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, sentRef: string | undefined): Promise<PageStart> {
+  queueOf(env);
+  return untilSettled(background, pageStart(env, background, user, body, now, sentRef));
+}
+
+async function pageStart(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, sentRef: string | undefined): Promise<PageStart> {
+  const ref = sentRef ?? newRequestRef();
+  const [id, bodyHash] = await Promise.all([refBatchId(user.id, ref), bodyHashOf(body)]);
+  if (sentRef !== undefined) {
+    const answer = await answerRef(env, user.id, ref, id, bodyHash, now);
+    if (answer) return answer;
+  }
+  const claim = await claimRun(env.DB, user.id, BULK_RUN, ref, now);
+  if (!claim.held) throw requestInProgressError(claim.running);
+  try {
+    if (sentRef !== undefined) {
+      const answer = await answerRef(env, user.id, ref, id, bodyHash, now);
+      if (answer) return answer;
+    }
+
+    assertKnownFields(body, BATCH_FIELDS);
+    if (body.preset_id === undefined) throw invalid('"preset_id" is required: the brand preset every cover is made from.', { field: 'preset_id' });
+    const preset = await getPreset(env.DB, user.id, body.preset_id);
+    if (!preset) throw presetNotFound();
+    const siteName = body.site_name !== undefined ? textField(body.site_name, 'site_name', AI.maxChars.siteName) : undefined;
+    const source = parseSource(body.source);
+    const settings = presetCopy(preset);
+    const matchKey = await matchKeyOf(source, siteName, settings);
+
+    const same = await first<AiBatchRow>(env.DB, SAME_COVERS_SQL, user.id, matchKey);
+    if (same) {
+      if (sentRef !== undefined) await run(env.DB, TIE_SQL, `${tieRange(user.id, ref).from}${same.id}:${bodyHash}`, now + AI.requestRefKeepMs);
+      await sendAgainIfNeverClaimed(env, same, now);
+      return { batch: same, replayedBy: 'same_covers' };
+    }
+
+    await assertCanPay(env, user, now);
+    const unfinished = await first<{ n: number }>(env.DB, 'SELECT COUNT(*) AS n FROM ai_batches WHERE user_id = ?1 AND finished_at IS NULL', user.id);
+    if ((unfinished?.n ?? 0) >= AI.maxActiveBatchesPerAccount) throw activeCapError();
+    let items: BatchItemInput[];
+    let sourceUrl: string | null = null;
+    let feedTitle: string | null = null;
+    if (source.kind === 'rss') {
+      const feed = await fetchFeed(env, source.url);
+      items = feed.items;
+      sourceUrl = feed.url;
+      feedTitle = feed.title;
+    } else {
+      items = source.items;
+    }
+
+    const copy: BatchPreset = { ...settings, site_name: siteName === undefined ? feedTitle : siteName, match_key: matchKey, body_hash: bodyHash };
+    const clock = Date.now();
+    const results = await env.DB.batch([
+      env.DB
+        .prepare(INSERT_PAGE_BATCH_SQL)
+        .bind(id, user.id, preset.id, JSON.stringify(copy), source.kind, sourceUrl, items.length, now, AI.maxActiveBatchesPerAccount, claim.bucket, claim.token, clock),
+      ...itemInserts(env.DB, id, items, now),
+      env.DB.prepare(RUN_HELD_SQL).bind(claim.bucket, claim.token, clock),
+    ]);
+    if ((results[0]?.meta.changes ?? 0) !== 1) {
+      const held = (results[results.length - 1]?.results?.[0] as { held?: number } | undefined)?.held === 1;
+      // The run row lasts AI.modelCreditHoldMs, far longer than a start takes: a start that outlived it creates nothing.
+      if (!held) throw new Error(`bulk start ${claim.bucket}: its run row was no longer held at the insert, so no job was stored`);
+      throw activeCapError();
+    }
+    await enqueueItems(env, id, items.map((_, index) => index), now);
+    await notifyIfFinished(env, background, id, now);
+    return { batch: (await getAiBatch(env.DB, user.id, id))!, replayedBy: null };
+  } finally {
+    await releaseRun(env.DB, claim);
+  }
+}
+
+/** What GET /api/ai/batches?request_ref= answers about a reference (lookPageBatch). */
+export interface PageBatchLook {
+  /** The job the reference started, else the job of its live tie (C10); null for neither. */
+  batch: AiBatchRow | null;
+  /** True when that job is the tie's (the start was answered same_covers). */
+  matched: boolean;
+  /** The account's running bulk starts (at most one), read in the same batch, before the job. */
+  running: RunningRequest[];
+}
+
+/**
+ * GET /api/ai/batches?request_ref= with the session: the bulk page's look after a lost or unclear answer, or a reload
+ * (Part 2, design line 12). One D1 batch, so one state: a start's run row is released only after its job was stored,
+ * so a reference that is not running and has no job belongs to a start that ended without one (or has not arrived).
+ */
+export async function lookPageBatch(env: Pick<Env, 'DB'>, userId: string, ref: string, now: number): Promise<PageBatchLook> {
+  const ownId = await refBatchId(userId, ref);
+  const [running, own, tied] = await env.DB.batch([runningBulkStatement(env.DB, userId, now), ...refLookStatements(env.DB, userId, ref, ownId, now)]);
+  const record = refRecordOf(own, tied);
+  return {
+    batch: record?.batch ?? null,
+    matched: record?.matched ?? false,
+    running: runningBulkFromRows(userId, (running?.results ?? []) as { bucket: string; expires_at: number }[], now),
+  };
 }
 
 /* ------------------------------------------------------------------ */

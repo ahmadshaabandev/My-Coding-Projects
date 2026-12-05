@@ -12,7 +12,8 @@
  * an expiry are deleted with their objects by the daily cleanup (deleteExpiredAiAssets), and so are covers and QR
  * codes still not paid for AI.unpaidImageKeepDays after they were stored (deleteUnpaidAiImages): rows first there.
  * A paid cover or QR code made by a tool page carries that request's reference (meta.request_ref), which pays for one
- * image at most (paidImagesOfRef, read by src/ai/service.ts onePaidImagePerRef).
+ * image at most (paidImagesOfRef, read by src/ai/service.ts onePaidImagePerRef). An upload carries the SHA-256 of its
+ * bytes (meta.sha256): the same file sent again answers that upload (uploadOfBytes).
  */
 import { AI, DAY_MS, HTTP_CACHE } from '../config';
 import { all, first, isMissingTableError, run } from '../db/client';
@@ -474,6 +475,34 @@ export function paidImagesOfRef(db: D1Database, userId: string, ref: string, now
     now - AI.requestRefKeepMs,
     ref,
   );
+}
+
+/**
+ * The account's unexpired upload of `purpose` whose bytes have this SHA-256 (meta.sha256, written by
+ * src/ai/service.ts createUpload since 2026-12-05; older uploads carry none and are never matched), newest first; or
+ * null. The owner index limits the read to the account's own rows.
+ */
+export function uploadOfBytes(db: D1Database, ownerId: string, purpose: 'logo' | 'reference', sha256: string, now: number): Promise<AiAssetRow | null> {
+  return first<AiAssetRow>(
+    db,
+    `SELECT a.* FROM ai_assets a
+      WHERE a.owner_id = ?1 AND a.kind = ?2 AND (a.expires_at IS NULL OR a.expires_at > ?3) AND ${metaField('a', '$.sha256')} = ?4
+      ORDER BY a.created_at DESC, a.id LIMIT 1`,
+    ownerId,
+    purpose,
+    now,
+    sha256,
+  );
+}
+
+/**
+ * An upload answered again (uploadOfBytes) is kept until `until` at least: its expiry moves later, never earlier, and
+ * one kept by a preset (no expiry) is not touched. Answers its expiry now.
+ */
+export async function keepUploadUntil(db: D1Database, row: Pick<AiAssetRow, 'id' | 'expires_at'>, until: number): Promise<number | null> {
+  if (row.expires_at === null || row.expires_at >= until) return row.expires_at;
+  await run(db, 'UPDATE ai_assets SET expires_at = ?2 WHERE id = ?1 AND expires_at IS NOT NULL AND expires_at < ?2', row.id, until);
+  return until;
 }
 
 /** The SVG of a paid QR code (its qr_svg child row), or null. */

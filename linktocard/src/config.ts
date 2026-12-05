@@ -775,7 +775,9 @@ export const AI = {
    * or still at work 30 s after the client went away), that model call goes unpaid whatever the hold
    * length, and a longer hold would only keep the account's credit behind a "still being made" answer.
    * What such calls can cost is capped by the daily neuron budget and maxImagesPerAccountPerDay.
-   * A tool page's run row (src/ai/runs.ts claimRun: one running paid request per account and tool) lasts the same.
+   * A tool page's run row (src/ai/runs.ts claimRun: one running paid request per account and tool) lasts the same, and
+   * so does the bulk page's (one running batch start per account, src/ai/batches.ts startPageBatch), whose 409 names
+   * these minutes.
    */
   modelCreditHoldMs: AI_MODEL_CREDIT_HOLD_MS,
   /**
@@ -1038,6 +1040,13 @@ export const AI = {
    * requests keep taking do not keep the job waiting for ever. 10 minutes with AI as it is.
    */
   bulkHeldCreditsWaitMs: 2 * AI_MODEL_CREDIT_HOLD_MS,
+  /**
+   * A job the bulk page started that no queue delivery has claimed yet (started_at still empty) this long after it was
+   * stored has its queued items' messages sent again when a repeat of its start finds it (src/ai/batches.ts
+   * startPageBatch, C11 of docs/proposals/2026-12-next-change-plan.md), at most once per this time per job. Each item's
+   * claim still makes its cover once. About 2 minutes: queue deliveries normally start within seconds.
+   */
+  bulkUnclaimedResendMs: 2 * 60_000,
   /** Largest JSON body of POST /api/ai/batches and /v1/ai/batches (a CSV of AI.maxBulkItems rows fits). */
   maxBatchRequestBytes: 2 * 1024 * 1024,
   /** A link of a bulk item (not fetched; shown with its cover), in characters. */

@@ -18,6 +18,12 @@
  * names the running request (tool, request_ref, started_at, ends_at, running_ms on the server's clock), with
  * Retry-After AI.busyRetryAfterSeconds. GET /api/me (ai_running), GET /api/ai/assets (running) and the 503
  * credits_held (details.running) list the account's running tool-page requests (runningAiRequests).
+ *
+ * The bulk page's batch start (POST /api/ai/batches with the session, src/ai/batches.ts startPageBatch;
+ * docs/proposals/2026-12-next-change-plan.md, Part 2, design line 9) takes a run row of its own, tool "bulk": one bulk
+ * start per account at a time, lasting AI.modelCreditHoldMs and released in a finally, and a second one gets the 409
+ * with the bulk message (S1). A bulk start holds no credits and makes no image, so its row is listed only by
+ * GET /api/ai/batches?request_ref= (runningBulkStatement), never with the cover and QR requests above.
  */
 import { AI } from '../config';
 import { all } from '../db/client';
@@ -25,9 +31,14 @@ import { toHex } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
 import { iso } from '../lib/http';
 
-/** The tools whose page requests take a run row. */
+/** The tools whose page requests take a run row and are listed as the account's running tool-page requests. */
 export const RUN_TOOLS = ['cover', 'qr'] as const;
 export type RunTool = (typeof RUN_TOOLS)[number];
+/** The bulk page's batch start: a run row of its own, one per account, listed apart (runningBulkStatement). */
+export const BULK_RUN = 'bulk';
+/** Every tool that takes a run row. */
+export type RunName = RunTool | typeof BULK_RUN;
+const BULK_ONLY: readonly RunName[] = [BULK_RUN];
 
 /** A tool page's request reference (src/routes/ai.ts takeRequestRef): 32 lowercase hexadecimal characters. */
 export const REQUEST_REF = /^[0-9a-f]{32}$/;
@@ -41,12 +52,12 @@ export function newRequestRef(): string {
  * Every run row of one account (or of one of its tools) lies strictly between these two (";" follows ":"; account
  * ids and tool names hold neither).
  */
-export function aiRunRange(userId: string, tool?: RunTool): { from: string; to: string } {
+export function aiRunRange(userId: string, tool?: RunName): { from: string; to: string } {
   const base = tool === undefined ? `ai-run:${userId}` : `ai-run:${userId}:${tool}`;
   return { from: `${base}:`, to: `${base};` };
 }
 
-export function runBucket(userId: string, tool: RunTool, ref: string): string {
+export function runBucket(userId: string, tool: RunName, ref: string): string {
   return `ai-run:${userId}:${tool}:${ref}`;
 }
 
@@ -56,9 +67,12 @@ export function runBucket(userId: string, tool: RunTool, ref: string): string {
  */
 const SHARES_REFS: Record<RunTool, RunTool> = { cover: 'qr', qr: 'cover' };
 
-/** One running tool-page request, as GET /api/me, GET /api/ai/assets, the 409 and the 503 credits_held name it. */
+/**
+ * One running tool-page request, as GET /api/me, GET /api/ai/assets, the 409 and the 503 credits_held name it (tool
+ * cover or qr), or one running bulk start, as GET /api/ai/batches?request_ref= and its 409 name it (tool bulk).
+ */
 export interface RunningRequest {
-  tool: RunTool;
+  tool: RunName;
   request_ref: string;
   /** When the request started, on the server's clock (its run row's expiry minus AI.modelCreditHoldMs). */
   started_at: string;
@@ -73,14 +87,14 @@ interface RunRow {
   expires_at: number;
 }
 
-/** The running request of a live run row of this account, or null for a bucket of another shape. */
-function runningOf(userId: string, row: RunRow, now: number): RunningRequest | null {
+/** The running request of a live run row of this account and one of `tools`, or null for a bucket of another shape or tool. */
+function runningOf(userId: string, row: RunRow, now: number, tools: readonly RunName[] = RUN_TOOLS): RunningRequest | null {
   const { from } = aiRunRange(userId);
   if (!row.bucket.startsWith(from)) return null;
   const [tool, ref, ...rest] = row.bucket.slice(from.length).split(':');
-  if (rest.length > 0 || !(RUN_TOOLS as readonly string[]).includes(tool ?? '') || !REQUEST_REF.test(ref ?? '')) return null;
+  if (rest.length > 0 || !(tools as readonly string[]).includes(tool ?? '') || !REQUEST_REF.test(ref ?? '')) return null;
   const startedAt = row.expires_at - AI.modelCreditHoldMs;
-  return { tool: tool as RunTool, request_ref: ref!, started_at: iso(startedAt), ends_at: iso(row.expires_at), running_ms: Math.max(0, now - startedAt) };
+  return { tool: tool as RunName, request_ref: ref!, started_at: iso(startedAt), ends_at: iso(row.expires_at), running_ms: Math.max(0, now - startedAt) };
 }
 
 // ?1 the account's run range from, ?2 to, ?3 now. Newest first; a few more than the tools, for rows of other shapes.
@@ -97,7 +111,8 @@ export function runningStatement(db: D1Database, userId: string, now: number): D
  * without rows of another shape, and without `except` (the bucket of the caller's own run row).
  */
 export function runningFromRows(userId: string, rows: readonly RunRow[], now: number, except?: string): RunningRequest[] {
-  const seen = new Set<RunTool>();
+  // A bulk start's row is left out (runningOf reads RUN_TOOLS only): it holds no credits and makes no image.
+  const seen = new Set<RunName>();
   const running: RunningRequest[] = [];
   for (const row of rows) {
     if (row.bucket === except) continue;
@@ -109,6 +124,21 @@ export function runningFromRows(userId: string, rows: readonly RunRow[], now: nu
   return running;
 }
 
+/**
+ * The read of the account's running bulk starts (its live run rows of tool bulk; at most one), for GET
+ * /api/ai/batches?request_ref=, which runs it in one batch with the look of the reference (src/ai/batches.ts
+ * lookPageBatch): a bulk start's row is released only after its job was stored and its messages sent.
+ */
+export function runningBulkStatement(db: D1Database, userId: string, now: number): D1PreparedStatement {
+  const { from, to } = aiRunRange(userId, BULK_RUN);
+  return db.prepare(LIVE_RUNS_SQL).bind(from, to, now);
+}
+
+/** The account's running bulk starts from the rows runningBulkStatement read. */
+export function runningBulkFromRows(userId: string, rows: readonly RunRow[], now: number): RunningRequest[] {
+  return rows.flatMap((row) => runningOf(userId, row, now, BULK_ONLY) ?? []).slice(0, 1);
+}
+
 /** The account's running tool-page requests (its live run rows): one primary-key range read. */
 export async function runningAiRequests(db: D1Database, userId: string, now: number, except?: string): Promise<RunningRequest[]> {
   const { from, to } = aiRunRange(userId);
@@ -118,7 +148,8 @@ export async function runningAiRequests(db: D1Database, userId: string, now: num
 /*
  * The claim, one statement: inserts the run row, or takes over an expired row of the same bucket, unless a live row
  * exists for this account and tool (?4..?5, which holds the same bucket too) or for this reference under the tool it
- * shares references with (?7). The INSERT … SELECT … WHERE … ON CONFLICT shape is the one CLAIM_PDF_LEDGER_SQL
+ * shares references with (?7; for a bulk start, which shares its references with no tool, its own bucket, which ?4..?5
+ * already covers). The INSERT … SELECT … WHERE … ON CONFLICT shape is the one CLAIM_PDF_LEDGER_SQL
  * (src/lib/quota.ts) uses on D1.
  *   ?1 bucket, ?2 token, ?3 expiry, ?4 the tool's range from, ?5 to, ?6 now, ?7 the same reference's bucket of the other tool
  */
@@ -140,18 +171,18 @@ export type RunClaim = { held: true; bucket: string; token: number } | { held: f
  * Takes the run row of a tool-page request of `tool` with reference `ref`, started at `now`: `held` with the token
  * that releases it, or the running request that refused it. One D1 batch, so the claim and the answer read one state.
  */
-export async function claimRun(db: D1Database, userId: string, tool: RunTool, ref: string, now: number): Promise<RunClaim> {
+export async function claimRun(db: D1Database, userId: string, tool: RunName, ref: string, now: number): Promise<RunClaim> {
   const bucket = runBucket(userId, tool, ref);
   const token = (crypto.getRandomValues(new Uint32Array(1))[0]! & 0x7fffffff) + 1;
   const { from, to } = aiRunRange(userId, tool);
-  const sameRef = runBucket(userId, SHARES_REFS[tool], ref);
+  const sameRef = tool === BULK_RUN ? bucket : runBucket(userId, SHARES_REFS[tool], ref);
   const [claimed, current] = await db.batch<RunRow>([
     db.prepare(CLAIM_RUN_SQL).bind(bucket, token, now + AI.modelCreditHoldMs, from, to, now, sameRef),
     db.prepare(RUNNING_NOW_SQL).bind(from, to, sameRef, now),
   ]);
   if ((claimed?.meta.changes ?? 0) === 1) return { held: true, bucket, token };
   const row = current?.results?.[0];
-  const running = row ? runningOf(userId, row, now) : null;
+  const running = row ? runningOf(userId, row, now, tool === BULK_RUN ? BULK_ONLY : RUN_TOOLS) : null;
   // Within one transaction a refused claim always reads the live row that refused it.
   if (!running) throw new Error(`the run row ${bucket} was refused, but no live run row was read`);
   return { held: false, running };
@@ -166,16 +197,22 @@ export async function releaseRun(db: D1Database, claim: { bucket: string; token:
     .catch((error: unknown) => console.error('A tool page\'s run row was not released; it stops counting when it expires:', error));
 }
 
-/** The 409's message, by the running request's tool (approved by the owner on 2026-12-05, choice 5.2 (b)). */
-const IN_PROGRESS_MESSAGES: Record<RunTool, string> = {
+/**
+ * The 409's message, by the running request's tool (approved by the owner on 2026-12-05: cover and QR, choice 5.2 (b);
+ * bulk, server message S1 of docs/proposals/2026-12-next-change-plan.md, item 11, with its minutes from the run row's
+ * length, AI.modelCreditHoldMs).
+ */
+const IN_PROGRESS_MESSAGES: Record<RunName, string> = {
   cover: 'Your earlier cover request may still be in progress. Nothing was charged for this one. If the cover is made, it is listed under Recent AI images in your dashboard.',
   qr: 'Your earlier QR code request may still be in progress. Nothing was charged for this one. If the QR code is made, it is listed under Recent AI images in your dashboard.',
+  bulk: `Your earlier request to start a batch still counts as running, for at most ${AI.modelCreditHoldMs / 60_000} minutes after it arrived. Nothing was created or charged for this one. See Batches in the AI images tab of your dashboard.`,
 };
 
 /**
  * 409 conflict (details.reason request_in_progress): a tool-page request of this account and tool, or with this
- * reference, is running (or its row was left behind, for at most AI.modelCreditHoldMs after it started). Nothing was
- * made, checked or charged for this request. Not 503 ai_busy: a page reads that as "nothing happened, try again".
+ * reference, is running (or its row was left behind, for at most AI.modelCreditHoldMs after it started); or, for the
+ * bulk page, another bulk start of the account. Nothing was made, created, checked or charged for this request. Not
+ * 503 ai_busy: a page reads that as "nothing happened, try again".
  */
 export function requestInProgressError(running: RunningRequest): ApiError {
   const retryAfter = AI.busyRetryAfterSeconds;

@@ -37,8 +37,12 @@ async function account(plan: 'free' | 'starter' | 'pro'): Promise<{ user: UserRo
   return { user, cookie: await sessionCookieFor(user.id) };
 }
 
+/** Uploads made so far: each upload is of other bytes (the same bytes again answer the earlier upload, tests/ai-bulk-start.test.ts). */
+let uploads = 0;
+
 async function upload(cookie: string): Promise<Response> {
-  const png = await encodePng({ data: new Uint8Array(120 * 40 * 4).fill(255), width: 120, height: 40 });
+  const shade = 255 - (uploads++ % 200);
+  const png = await encodePng({ data: new Uint8Array(120 * 40 * 4).fill(shade), width: 120, height: 40 });
   const form = new FormData();
   form.append('file', new Blob([png], { type: 'image/png' }), 'logo.png');
   form.append('purpose', 'logo');

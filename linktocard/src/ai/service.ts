@@ -9,7 +9,8 @@
  *   createQr             paid QR code (session or API key): 2048 x 2048 PNG plus the QR layer as SVG, 1 credit
  *   createUpload         a logo or reference image (session): needs a Starter or Pro plan or credits
  *                        for an AI image (402 ai_credits_required), costs no credit, and at most
- *                        AI.maxUploadsPerAccountPerDay per UTC day reach the image check
+ *                        AI.maxUploadsPerAccountPerDay per UTC day reach the image check; the same file
+ *                        again answers the account's upload of those bytes (uploadOfBytes)
  *   reportAbuse          the public "Report this QR code" form
  *
  * Credits: an image is charged only once it exists and is stored, through the ledger of every image
@@ -47,7 +48,7 @@ import { quotaRemedy } from '../billing/offers';
 import { AI, AI_COVER_SIZES, DAY_MS, type AiCoverSize, type AiLayout, type AiMotif, type AiStyle } from '../config';
 import { all, first, normalizeEmail, run } from '../db/client';
 import { checkForPreview } from '../cards/playground-from-check';
-import { toHex } from '../lib/crypto';
+import { sha256Hex, toHex } from '../lib/crypto';
 import { ApiError, isApiError } from '../lib/errors';
 import { sendEmail } from '../lib/email';
 import { assertKnownFields, codePointLength, iso, usageJson, type Background, type JsonObject } from '../lib/http';
@@ -64,7 +65,7 @@ import { reserveFreePreview, assertTurnstile, freePreviewsReady } from './limits
 import { isBilled } from './provider';
 import { composeVerifiedQr, qrLayerSvg, qrMatrix } from './qr';
 import { claimRun, newRequestRef, releaseRun, requestInProgressError, runningFromRows, runningStatement, type RunTool } from './runs';
-import { aiAssetUrl, aiAttemptR2Key, assertAiTables, assetBytes, deleteAsset, liveAsset, markCharged, paidImagesOfRef, qrSvgOf, storeAsset, type AiAssetRow } from './storage';
+import { aiAssetUrl, aiAttemptR2Key, assertAiTables, assetBytes, deleteAsset, keepUploadUntil, liveAsset, markCharged, paidImagesOfRef, qrSvgOf, storeAsset, uploadOfBytes, type AiAssetRow } from './storage';
 import { checkQrTarget, logAbuse } from './url-safety';
 
 const COVER_PREVIEW_FIELDS = ['check_id', 'url', 'title', 'description', 'site_name', 'style', 'palette', 'motif', 'layout', 'turnstile_token'] as const;
@@ -364,7 +365,7 @@ export async function holdAiCredit(env: Env, user: UserRow, now: number, options
  * answered is still stored and charged, and its hold and claim released, instead of left to lapse
  * with the model call unpaid. Its result and error still go to the caller.
  */
-function untilSettled<T>(background: Background, work: Promise<T>): Promise<T> {
+export function untilSettled<T>(background: Background, work: Promise<T>): Promise<T> {
   background(
     work.then(
       () => undefined,
@@ -1393,6 +1394,16 @@ export async function createUpload(env: Env, background: Background, user: UserR
   await assertMayUpload(env, user, now);
   const bytes = new Uint8Array(await file.arrayBuffer());
   const header = assertUploadShape(bytes, purpose as UploadPurpose);
+  // The same file again (the bulk page's logo chosen again, owner's choice 8 of 2026-12-05): the account's own upload of
+  // these bytes is answered, kept for at least AI.uploadTtlMs from now, with nothing checked or counted. Its id is the
+  // logo_id that a preset keeps and that the bulk page's same-covers match compares (src/ai/batches.ts startPageBatch),
+  // so a file picked again cannot start, and charge, a second batch. The hash is kept in the upload's meta (no migration).
+  const sha256 = await sha256Hex(bytes);
+  const known = await uploadOfBytes(env.DB, user.id, purpose as UploadPurpose, sha256, now);
+  if (known) {
+    const expiresAt = known.expires_at === null ? null : await keepUploadUntil(env.DB, known, now + AI.uploadTtlMs);
+    return { id: known.id, purpose, width: known.width, height: known.height, bytes: known.bytes, expires_at: expiresAt === null ? null : iso(expiresAt) };
+  }
   // Counted before the check; a refused upload stays counted, an unanswered check is given back.
   await reserveAccountUpload(env.DB, user.id, now);
   try {
@@ -1404,7 +1415,7 @@ export async function createUpload(env: Env, background: Background, user: UserR
   // The file name is never stored: it is user text and has no use here.
   const row = await storeAsset(
     env,
-    { ownerId: user.id, kind: purpose, mime: header.mime, width: header.width, height: header.height, meta: { purpose }, expiresAt: now + AI.uploadTtlMs },
+    { ownerId: user.id, kind: purpose, mime: header.mime, width: header.width, height: header.height, meta: { purpose, sha256 }, expiresAt: now + AI.uploadTtlMs },
     bytes,
     now,
   );
