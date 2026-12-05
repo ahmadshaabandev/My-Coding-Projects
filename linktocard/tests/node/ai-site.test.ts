@@ -1290,15 +1290,18 @@ describe('held credits, a client that goes away, a reused QR background and a si
     // The server's own words use the same numbers and names.
     expect(batches).toContain('held credits are free again at the latest ${AI.modelCreditHoldMs / 60_000} minutes after the request that holds them started.');
     expect(batches).toContain("const HELD_CREDITS = 'credits_held';");
-    expect(service).toContain('stopped before ${holds.length === 1 ? \'it\' : \'they\'} finished.');
+    expect(service).toContain("'an AI image request that stopped before it finished' : 'AI image requests that stopped before they finished'}. Nothing was charged.`");
     expect(service).toContain('held_until: iso(heldUntil)');
     expect(service).toContain('retry_after_seconds: retryAfter');
   });
 
   it('/docs/ai-images: an answer can take up to AI.modelRequestMs, and a request whose client disconnects or times out is still made and charged', () => {
-    // The code that makes it so: the paid work of both POST endpoints runs in waitUntil.
-    expect(service).toContain('return untilSettled(background, paidCover(env, background, user, body, now, options));');
-    expect(service).toContain('return untilSettled(background, paidQr(env, background, user, body, now, options));');
+    // The code that makes it so: the paid work of both POST endpoints runs in waitUntil, on /v1 and on the tool pages'
+    // session routes (where it runs under the one-use reference and the run row, src/ai/service.ts onePaidImagePerRef).
+    expect(service).toContain('if (!options.toolPage) return untilSettled(background, paidCover(env, background, user, body, now, {}));');
+    expect(service).toContain('if (!options.toolPage) return untilSettled(background, paidQr(env, background, user, body, now, {}));');
+    expect(service).toContain("return untilSettled(background, onePaidImagePerRef(env, user, 'cover', options.requestRef, now, (work) => paidCover(env, background, user, body, now, work)));");
+    expect(service).toContain("return untilSettled(background, onePaidImagePerRef(env, user, 'qr', options.requestRef, now, (work) => paidQr(env, background, user, body, now, work)));");
     for (const [name, site] of BUILDS) {
       const docs = page(site, 'docs/ai-images.html');
       const covers = section(docs, 'covers');

@@ -27,7 +27,7 @@ import { encodeRasterJpeg } from '../src/render/engine';
 import type { AiBinding, Env, SiteRow } from '../src/types';
 import { COVER_PREVIEW, PREVIEW_BODY, REPORT, limited, mockOutbound, postAccount, postTool, resetAi } from './ai-helpers';
 import { dash, makePreset, tool2Account, type Json, type Tool2Account } from './ai-bulk-helpers';
-import { call, createSite, createUser, errorOf, sessionCookieFor, setUsed, siteSecret, usageOf } from './app-helpers';
+import { apiKeyFor, call, createSite, createUser, errorOf, sessionCookieFor, setUsed, siteSecret, usageOf } from './app-helpers';
 import { toBase64 } from './helpers';
 
 beforeEach(() => {
@@ -154,10 +154,11 @@ describe('R-AI-3: the daily neuron budgets hold under parallel requests', () => 
 
   it("one account's covers sent at once: its daily cap of generated images is not passed", async () => {
     const user = await createUser('pro');
-    const cookie = await sessionCookieFor(user.id);
+    // Through /v1 with an API key: the tool pages' session route runs one cover per account at a time (src/ai/runs.ts).
+    const key = (await apiKeyFor(user.id)).secret;
     const day = Math.floor(Date.now() / 86_400_000);
     await run(env.DB, 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3)', `ai-images:${user.id}:${day}`, AI.maxImagesPerAccountPerDay - 1, (day + 2) * 86_400_000);
-    const responses = await Promise.all(Array.from({ length: 4 }, (_, i) => postAccount({ cookie }, 'covers', { title: `At once ${i}`, style: 'geometric' })));
+    const responses = await Promise.all(Array.from({ length: 4 }, (_, i) => postAccount({ key }, 'covers', { title: `At once ${i}`, style: 'geometric' })));
     expect(mockAi.generateCalls).toBe(1);
     expect(responses.map((response) => response.status).sort()).toEqual([200, 429, 429, 429]);
     expect((await first<{ count: number }>(env.DB, 'SELECT count FROM tool_usage WHERE bucket = ?1', `ai-images:${user.id}:${day}`))!.count).toBe(AI.maxImagesPerAccountPerDay);

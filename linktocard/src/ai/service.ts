@@ -32,6 +32,13 @@
  * Before any of this, and before a free preview is checked or counted, the AI tables must exist
  * (src/ai/storage.ts assertAiTables).
  *
+ * Tool pages (the session routes POST /api/ai/covers and /api/ai/qr; docs/proposals/2026-12-request-ref.md and
+ * 2026-12-live-hold.md, approved on 2026-12-05): a request reference pays for one image at most, cover or QR code,
+ * within AI.requestRefKeepMs of that image being made, and an account runs one tool-page request per tool at a time
+ * (onePaidImagePerRef, src/ai/runs.ts). A repeat of a request that made its image gets that image back (replayed),
+ * with nothing charged; a request that meets a running one gets 409 request_in_progress before anything is checked,
+ * held or sent to the model. The /v1 routes, bulk items and signed cover URLs are not affected.
+ *
  * No text of a request reaches the model: the prompt is buildPrompt of enums and colours
  * (src/ai/prompt.ts). Title, description and site name are drawn by Satori (src/ai/compose.ts).
  */
@@ -56,7 +63,8 @@ import { parseLayout, parseMotif, parsePalette, parseStyle, resolveMotif } from 
 import { reserveFreePreview, assertTurnstile, freePreviewsReady } from './limits';
 import { isBilled } from './provider';
 import { composeVerifiedQr, qrLayerSvg, qrMatrix } from './qr';
-import { aiAssetUrl, aiAttemptR2Key, assertAiTables, assetBytes, deleteAsset, liveAsset, markCharged, storeAsset, type AiAssetRow } from './storage';
+import { claimRun, newRequestRef, releaseRun, requestInProgressError, runningFromRows, runningStatement, type RunTool } from './runs';
+import { aiAssetUrl, aiAttemptR2Key, assertAiTables, assetBytes, deleteAsset, liveAsset, markCharged, paidImagesOfRef, qrSvgOf, storeAsset, type AiAssetRow } from './storage';
 import { checkQrTarget, logAbuse } from './url-safety';
 
 const COVER_PREVIEW_FIELDS = ['check_id', 'url', 'title', 'description', 'site_name', 'style', 'palette', 'motif', 'layout', 'turnstile_token'] as const;
@@ -265,21 +273,40 @@ function utcMinute(at: number): string {
  *   - every one is older: the requests that took them stopped before they finished (a Worker killed,
  *     or still at work 30 s after its client left), and nothing ends their holds before they expire.
  *     The answer says until when (UTC), and Retry-After is the seconds until the first one expires
- *     (at least 10)
+ *     (at least 10). Its wording is the owner's of 2026-12-05 (UTC kept here for API users; the tool
+ *     pages word it in the visitor's own time from the details below)
+ *
+ * What a page needs to word it truthfully, in details: `holds`, how many live holds the account has;
+ * `stopped_requests`, how many of them are older than AI.modelRequestMs (each belongs to one request that
+ * stopped before it finished); and `running`, the account's running tool-page requests (src/ai/runs.ts),
+ * without the caller's own (`ownRun`, its run row's bucket). The holds and the run rows are read in one batch.
  */
-async function creditsHeldError(db: D1Database, userId: string, usage: UsageSummary, now: number): Promise<ApiError> {
+async function creditsHeldError(db: D1Database, userId: string, usage: UsageSummary, now: number, ownRun?: string): Promise<ApiError> {
   const { from, to } = aiHoldRange(userId);
-  const holds = await all<{ bucket: string; expires_at: number }>(db, 'SELECT bucket, expires_at FROM tool_usage WHERE bucket > ?1 AND bucket < ?2 AND expires_at > ?3', from, to, now);
+  const [holdRows, runRows] = await db.batch<{ bucket: string; expires_at: number }>([
+    db.prepare('SELECT bucket, expires_at FROM tool_usage WHERE bucket > ?1 AND bucket < ?2 AND expires_at > ?3').bind(from, to, now),
+    runningStatement(db, userId, now),
+  ]);
+  const holds = holdRows?.results ?? [];
   const heldUntil = holds.length > 0 ? Math.min(...holds.map((hold) => hold.expires_at)) : null;
-  const running = heldUntil === null || holds.some((hold) => now - holdStart(userId, hold) < AI.modelRequestMs);
+  const stopped = holds.filter((hold) => now - holdStart(userId, hold) >= AI.modelRequestMs).length;
+  const running = heldUntil === null || stopped < holds.length;
   const retryAfter = running || heldUntil === null ? CREDITS_HELD_RETRY_SECONDS : Math.max(CREDITS_HELD_RETRY_SECONDS, Math.ceil((heldUntil - now) / 1000));
   const message =
     running || heldUntil === null
       ? 'Your remaining credits are held by AI images that are still being made. Nothing was charged; try again when they are finished.'
-      : `Your remaining credits are held until ${utcMinute(heldUntil)} UTC by ${holds.length === 1 ? 'an AI image request that' : 'AI image requests that'} stopped before ${holds.length === 1 ? 'it' : 'they'} finished. Nothing was charged; try again then.`;
+      : `Your remaining credits are held until ${utcMinute(heldUntil)} UTC by ${holds.length === 1 ? 'an AI image request that stopped before it finished' : 'AI image requests that stopped before they finished'}. Nothing was charged.`;
   return new ApiError('ai_busy', message, {
     headers: { 'retry-after': String(retryAfter) },
-    details: { reason: 'credits_held', retry_after_seconds: retryAfter, ...(heldUntil !== null ? { held_until: iso(heldUntil) } : {}), usage: usageJson(usage) },
+    details: {
+      reason: 'credits_held',
+      retry_after_seconds: retryAfter,
+      ...(heldUntil !== null ? { held_until: iso(heldUntil) } : {}),
+      holds: holds.length,
+      stopped_requests: stopped,
+      running: runningFromRows(userId, runRows?.results ?? [], now, ownRun),
+      usage: usageJson(usage),
+    },
   });
 }
 
@@ -298,12 +325,13 @@ async function creditsHeldError(db: D1Database, userId: string, usage: UsageSumm
  * would give, as assertCanPay does (quota_exceeded, or ai_credits_required when only top-ups may
  * pay). When it can, the credits are held by its other AI images: 503 ai_busy (credits_held,
  * creditsHeldError) with Retry-After, which the bulk consumer waits out without failing the item.
+ * `ownRun`: the bucket of the caller's run row (a tool-page request), left out of that answer's running list.
  *
  * Left out: a charge that is not an AI image (a card, chart or PDF) does not look at holds, so one
  * that takes the last credit while an AI image is being made makes that image's charge fail (402,
  * the image deleted). That costs one generation per credit spent elsewhere at that moment.
  */
-export async function holdAiCredit(env: Env, user: UserRow, now: number, options: { callsModel: boolean }): Promise<AiCreditHold> {
+export async function holdAiCredit(env: Env, user: UserRow, now: number, options: { callsModel: boolean; ownRun?: string }): Promise<AiCreditHold> {
   await assertAiTables(env.DB);
   const fromAllowance = allowancePaysAi(user, now);
   const { from } = aiHoldRange(user.id);
@@ -313,7 +341,7 @@ export async function holdAiCredit(env: Env, user: UserRow, now: number, options
   const { held, usage } = await holdCredits(env.DB, user, { bucket, range: aiHoldRange(user.id), units: AI.creditsPerImage, expiresAt, fromAllowance }, now);
   if (!held) {
     // usage is read in the same batch, without the holds: what the account could pay if no image of it were being made.
-    if ((fromAllowance ? usage.remaining : 0) + usage.topup_remaining >= AI.creditsPerImage) throw await creditsHeldError(env.DB, user.id, usage, now);
+    if ((fromAllowance ? usage.remaining : 0) + usage.topup_remaining >= AI.creditsPerImage) throw await creditsHeldError(env.DB, user.id, usage, now, options.ownRun);
     throw fromAllowance ? quotaExceededError(env, usage) : aiCreditsRequiredError(env, usage);
   }
   let kept = false;
@@ -648,21 +676,146 @@ async function accountLogo(env: Env, user: UserRow, id: unknown, now: number): P
 }
 
 /**
- * What a tool page sends along with its paid request (src/routes/ai.ts takeRequestRef), not part of the API: its own
- * reference of that request, kept in the image's meta as request_ref and listed by GET /api/ai/assets, so that a page
- * whose request ended without a clear answer, or that was reloaded while it ran, finds the image of that request and
- * no other (site/public/assets/js/ai-tools.js findMadeImage).
+ * What the session routes pass for a tool page's paid request (src/routes/ai.ts), not part of the API.
+ *   requestRef  the page's own reference of that request (takeRequestRef), kept in the image's meta as request_ref and
+ *               listed by GET /api/ai/assets, so that a page whose request ended without a clear answer, or that was
+ *               reloaded while it ran, finds the image of that request and no other (site/public/assets/js/ai-tools.js
+ *               findMadeImage). It pays for one image at most (onePaidImagePerRef). Read only with toolPage.
+ *   toolPage    the request comes from a tool page (the session routes): it takes the run row of src/ai/runs.ts and is
+ *               answered by its reference (onePaidImagePerRef). Without a requestRef the server makes one, written
+ *               into the run row and the image's meta. Without toolPage (the /v1 routes, which take no reference)
+ *               the request runs as before.
  */
 export interface PaidRequestOptions {
   requestRef?: string;
+  toolPage?: true;
+}
+
+/** What paidCover and paidQr are given: the reference for the image's meta, and the caller's run row (holdAiCredit's ownRun). */
+interface PaidWork {
+  requestRef?: string;
+  ownRun?: string;
 }
 
 /** POST /api/ai/covers and /v1/ai/covers: runs to its end in waitUntil (untilSettled), also when the client goes away. */
 export function createCover(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, options: PaidRequestOptions = {}): Promise<Record<string, unknown>> {
-  return untilSettled(background, paidCover(env, background, user, body, now, options));
+  if (!options.toolPage) return untilSettled(background, paidCover(env, background, user, body, now, {}));
+  return untilSettled(background, onePaidImagePerRef(env, user, 'cover', options.requestRef, now, (work) => paidCover(env, background, user, body, now, work)));
 }
 
-async function paidCover(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, { requestRef }: PaidRequestOptions): Promise<Record<string, unknown>> {
+/* ------------------------------------------------------------------ */
+/* Tool pages: one image per request reference, one request per tool   */
+/* ------------------------------------------------------------------ */
+
+/**
+ * 409 conflict (details.reason request_ref_used): the reference already paid for an image of the other tool, or for
+ * more than one image (images made before this rule). Nothing was made, checked or charged. Approved on 2026-12-05.
+ */
+function requestRefUsedError(): ApiError {
+  return new ApiError('conflict', 'This request reference was already used for another image. Nothing was charged. See Recent AI images in your dashboard.', {
+    details: { reason: 'request_ref_used' },
+  });
+}
+
+/** The credits a paid image cost: its mark, or, for one paid by its ledger row before the mark was written, one image's credits. */
+const creditsOf = (row: AiAssetRow): number => (row.charged_to !== null ? row.credits_used : AI.creditsPerImage);
+
+/**
+ * The answer to a repeat of the request that made this paid cover: what is stored, with "replayed": true and the
+ * account's usage now. Left out, since nothing of the request's own text is stored: meta_tags (the page builds them
+ * from its own title, as for an image its lookup found).
+ */
+async function replayedCover(env: Env, user: UserRow, row: AiAssetRow, now: number): Promise<Record<string, unknown>> {
+  const meta = metaOf(row);
+  return {
+    id: row.id,
+    url: aiAssetUrl(env, row.id, 'image/png'),
+    width: row.width,
+    height: row.height,
+    size: meta.size === 'header' ? 'header' : 'cover',
+    background_id: row.parent_id,
+    credits_used: creditsOf(row),
+    created_at: iso(row.created_at),
+    usage: usageJson(await getUsage(env.DB, user, now)),
+    replayed: true,
+  };
+}
+
+/** replayedCover for a QR code: its PNG and the SVG of its QR layer. Left out: encoded_url (the address is not stored). */
+async function replayedQr(env: Env, user: UserRow, row: AiAssetRow, now: number): Promise<Record<string, unknown>> {
+  const svg = await qrSvgOf(env.DB, row);
+  const attempt = metaOf(row).attempt;
+  return {
+    id: row.id,
+    png_url: aiAssetUrl(env, row.id, 'image/png'),
+    svg_url: svg ? aiAssetUrl(env, svg.id, 'image/svg+xml') : null,
+    width: row.width,
+    height: row.height,
+    verified: true,
+    ...(typeof attempt === 'number' ? { attempt } : {}),
+    background_id: row.parent_id,
+    credits_used: creditsOf(row),
+    created_at: iso(row.created_at),
+    usage: usageJson(await getUsage(env.DB, user, now)),
+    replayed: true,
+  };
+}
+
+/**
+ * The look of onePaidImagePerRef: the replay of the paid image of this tool that `ref` made (in the last
+ * AI.requestRefKeepMs), 409 request_ref_used when it paid for an image of the other tool or for more than one, or null
+ * when it paid for none (it was never used, or every request with it ended without a paid image).
+ */
+async function answerUsedRef(env: Env, user: UserRow, tool: Tool, ref: string, now: number): Promise<Record<string, unknown> | null> {
+  const paid = await paidImagesOfRef(env.DB, user.id, ref, now);
+  if (paid.length === 0) return null;
+  const [image] = paid;
+  if (paid.length > 1 || image!.kind !== tool) throw requestRefUsedError();
+  return tool === 'cover' ? replayedCover(env, user, image!, now) : replayedQr(env, user, image!, now);
+}
+
+/**
+ * A tool page's paid request (createCover and createQr with toolPage), in this order:
+ *   1. the look: a reference that already paid for this tool's image gets that image back (replayed), with nothing
+ *      charged, made or checked; one that paid for another image, 409 request_ref_used (answerUsedRef)
+ *   2. the run row (src/ai/runs.ts claimRun), before the body checks, the URL checks, the credit hold and the model:
+ *      while another request of this account and tool, or with this reference, runs, 409 request_in_progress, which
+ *      names it
+ *   3. the look again, under the run row: a request with this reference that ended between 1 and 2
+ *   4. `make`, today's paidCover or paidQr: body checks, URL checks, hold, model, store, charge
+ *   5. the run row released in a finally, after the charge batch committed or the work ended without one
+ * A request without a reference (an older page, a hand-made call) gets one made here (newRequestRef), written into
+ * the run row and the image's meta; it skips the looks, as no image can carry a reference just made. Every step runs
+ * in the caller's untilSettled, so a client that goes away still releases the row.
+ */
+async function onePaidImagePerRef(
+  env: Env,
+  user: UserRow,
+  tool: Tool & RunTool,
+  sentRef: string | undefined,
+  now: number,
+  make: (work: PaidWork) => Promise<Record<string, unknown>>,
+): Promise<Record<string, unknown>> {
+  await assertAiTables(env.DB);
+  const ref = sentRef ?? newRequestRef();
+  if (sentRef !== undefined) {
+    const replay = await answerUsedRef(env, user, tool, ref, now);
+    if (replay) return replay;
+  }
+  const claim = await claimRun(env.DB, user.id, tool, ref, now);
+  if (!claim.held) throw requestInProgressError(claim.running);
+  try {
+    if (sentRef !== undefined) {
+      const replay = await answerUsedRef(env, user, tool, ref, now);
+      if (replay) return replay;
+    }
+    return await make({ requestRef: ref, ownRun: claim.bucket });
+  } finally {
+    await releaseRun(env.DB, claim);
+  }
+}
+
+async function paidCover(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, { requestRef, ownRun }: PaidWork): Promise<Record<string, unknown>> {
   assertKnownFields(body, COVER_FIELDS);
   const preset = body.preset_id !== undefined ? await loadPreset(env.DB, user.id, body.preset_id) : null;
   const text = coverText(body, {});
@@ -676,7 +829,7 @@ async function paidCover(env: Env, background: Background, user: UserRow, body: 
   const motif = parseMotif(body.motif ?? preset?.motif);
 
   // Held before the model call, and also when a background is reused, so every paid cover is decided the same way.
-  const hold = await holdAiCredit(env, user, now, { callsModel: !reuse });
+  const hold = await holdAiCredit(env, user, now, { callsModel: !reuse, ...(ownRun ? { ownRun } : {}) });
   try {
     const bg = reuse
       ? await reusableBackground(env, user, body.background_id, 'cover', now)
@@ -1155,10 +1308,11 @@ export async function createQrPreview(env: Env, background: Background, body: Js
 
 /** POST /api/ai/qr and /v1/ai/qr: runs to its end in waitUntil (untilSettled), also when the client goes away. */
 export function createQr(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, options: PaidRequestOptions = {}): Promise<Record<string, unknown>> {
-  return untilSettled(background, paidQr(env, background, user, body, now, options));
+  if (!options.toolPage) return untilSettled(background, paidQr(env, background, user, body, now, {}));
+  return untilSettled(background, onePaidImagePerRef(env, user, 'qr', options.requestRef, now, (work) => paidQr(env, background, user, body, now, work)));
 }
 
-async function paidQr(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, { requestRef }: PaidRequestOptions): Promise<Record<string, unknown>> {
+async function paidQr(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, { requestRef, ownRun }: PaidWork): Promise<Record<string, unknown>> {
   assertKnownFields(body, QR_FIELDS);
   const reuse = body.background_id !== undefined;
   const style = reuse && body.style === undefined ? null : parseStyle(body.style);
@@ -1168,7 +1322,7 @@ async function paidQr(env: Env, background: Background, user: UserRow, body: Jso
   const matrix = qrMatrix(text);
 
   // Held before the model call, and also when a background is reused, as for covers.
-  const hold = await holdAiCredit(env, user, now, { callsModel: !reuse });
+  const hold = await holdAiCredit(env, user, now, { callsModel: !reuse, ...(ownRun ? { ownRun } : {}) });
   try {
     const bg = reuse
       ? await reusableBackground(env, user, body.background_id, 'qr', now)

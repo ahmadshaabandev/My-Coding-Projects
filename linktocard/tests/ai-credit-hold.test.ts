@@ -8,6 +8,10 @@
 // it. The paid work runs in waitUntil, so a
 // client that goes away after the model call still gets its cover stored and charged. The mock
 // provider counts the model calls.
+// Parallel requests of one account go through /v1 with an API key here: the session routes of the
+// tool pages run one request per account and tool at a time since 2026-12-05 (src/ai/runs.ts), so
+// parallel session requests of one tool are refused with 409 before any hold (tests/ai-running-requests.test.ts).
+// The hold itself is the same for both.
 import { SELF } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -113,11 +117,11 @@ function gatedDb(db: D1Database, matches: (sql: string) => boolean): { db: D1Dat
 const isHoldBatch = (sql: string): boolean => sql.includes('SELECT SUM(count) FROM tool_usage');
 
 describe('parallel paid requests with credits for one image', () => {
-  it('POST /api/ai/covers x10 on a Free account with 1 top-up image: 1 model call, one 200, nine 402 ai_credits_required or 503 credits_held', async () => {
+  it('POST /v1/ai/covers x10 on a Free account with 1 top-up image: 1 model call, one 200, nine 402 ai_credits_required or 503 credits_held', async () => {
     const user = await createUser('free');
     await addTopup(user.id, 1);
-    const cookie = await sessionCookieFor(user.id);
-    const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => postAccount({ cookie }, 'covers', { title: `Race ${i}`, style: 'soft-gradient' })));
+    const key = (await apiKeyFor(user.id)).secret;
+    const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => postAccount({ key }, 'covers', { title: `Race ${i}`, style: 'soft-gradient' })));
     expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
     await expectRefusedOrHeld(responses.filter((r) => r.status !== 200), 'ai_credits_required');
     expect(mockAi.generateCalls).toBe(1);
@@ -128,11 +132,11 @@ describe('parallel paid requests with credits for one image', () => {
     expect(await holdRows(user.id)).toEqual([]);
   });
 
-  it('POST /api/ai/qr x10 on Starter with 1 image left in the allowance: 1 model call, one 200, nine 402 quota_exceeded or 503 credits_held', async () => {
+  it('POST /v1/ai/qr x10 on Starter with 1 image left in the allowance: 1 model call, one 200, nine 402 quota_exceeded or 503 credits_held', async () => {
     const user = await createUser('starter');
     await setUsed(user, (await usageOf(user.id)).limit - 1);
-    const cookie = await sessionCookieFor(user.id);
-    const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => postAccount({ cookie }, 'qr', { url: `https://example.com/r${i}`, style: 'geometric' })));
+    const key = (await apiKeyFor(user.id)).secret;
+    const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => postAccount({ key }, 'qr', { url: `https://example.com/r${i}`, style: 'geometric' })));
     expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
     await expectRefusedOrHeld(responses.filter((r) => r.status !== 200), 'quota_exceeded');
     expect(mockAi.generateCalls).toBe(1);
@@ -155,12 +159,12 @@ describe('parallel paid requests with credits for one image', () => {
   it('a reused background is held too: with 1 credit, 5 parallel covers on one background make one cover and no model call', async () => {
     const user = await createUser('free');
     await addTopup(user.id, 2);
-    const cookie = await sessionCookieFor(user.id);
-    const first = await postAccount({ cookie }, 'covers', { title: 'Background', style: 'geometric' });
+    const key = (await apiKeyFor(user.id)).secret;
+    const first = await postAccount({ key }, 'covers', { title: 'Background', style: 'geometric' });
     expect(first.status).toBe(200);
     const backgroundId = ((await first.json()) as Json).background_id as string;
     const calls = mockAi.generateCalls;
-    const responses = await Promise.all(Array.from({ length: 5 }, (_, i) => postAccount({ cookie }, 'covers', { title: `Reuse ${i}`, background_id: backgroundId })));
+    const responses = await Promise.all(Array.from({ length: 5 }, (_, i) => postAccount({ key }, 'covers', { title: `Reuse ${i}`, background_id: backgroundId })));
     expect(responses.filter((r) => r.status === 200)).toHaveLength(1);
     await expectRefusedOrHeld(responses.filter((r) => r.status !== 200), 'ai_credits_required');
     expect(mockAi.generateCalls).toBe(calls);
@@ -171,10 +175,10 @@ describe('parallel paid requests with credits for one image', () => {
 describe('parallel paid requests with credits for all of them', () => {
   it('10 covers and 10 QR codes at once all succeed: no request is refused because of the others\' holds', async () => {
     const user = await createUser('pro');
-    const cookie = await sessionCookieFor(user.id);
+    const key = (await apiKeyFor(user.id)).secret;
     const responses = await Promise.all([
-      ...Array.from({ length: 10 }, (_, i) => postAccount({ cookie }, 'covers', { title: `Plenty ${i}`, style: 'soft-gradient' })),
-      ...Array.from({ length: 10 }, (_, i) => postAccount({ cookie }, 'qr', { url: `https://example.com/p${i}`, style: 'geometric' })),
+      ...Array.from({ length: 10 }, (_, i) => postAccount({ key }, 'covers', { title: `Plenty ${i}`, style: 'soft-gradient' })),
+      ...Array.from({ length: 10 }, (_, i) => postAccount({ key }, 'qr', { url: `https://example.com/p${i}`, style: 'geometric' })),
     ]);
     expect(statuses(responses)).toEqual(ok(20));
     expect(mockAi.generateCalls).toBe(20);
@@ -185,8 +189,8 @@ describe('parallel paid requests with credits for all of them', () => {
   it('exactly as many as there are credits pass: 4 credits, 10 requests, 4 images', async () => {
     const user = await createUser('free');
     await addTopup(user.id, 4);
-    const cookie = await sessionCookieFor(user.id);
-    const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => postAccount({ cookie }, 'covers', { title: `Four ${i}`, style: 'geometric' })));
+    const key = (await apiKeyFor(user.id)).secret;
+    const responses = await Promise.all(Array.from({ length: 10 }, (_, i) => postAccount({ key }, 'covers', { title: `Four ${i}`, style: 'geometric' })));
     expect(responses.filter((r) => r.status === 200)).toHaveLength(4);
     await expectRefusedOrHeld(responses.filter((r) => r.status !== 200), 'ai_credits_required');
     expect(mockAi.generateCalls).toBe(4);
@@ -316,9 +320,9 @@ describe('credits held by the account\'s other AI images are not missing credits
       resetAi();
       const user = await createUser('free');
       await addTopup(user.id, 1);
-      const cookie = await sessionCookieFor(user.id);
+      const key = (await apiKeyFor(user.id)).secret;
       mockAi.failNextGenerate.push('flagged');
-      const responses = await Promise.all([0, 1].map((i) => postAccount({ cookie }, 'covers', { title: `Click ${round} ${i}`, style: 'geometric' })));
+      const responses = await Promise.all([0, 1].map((i) => postAccount({ key }, 'covers', { title: `Click ${round} ${i}`, style: 'geometric' })));
       const codes = (await Promise.all(responses.map(async (r) => (r.status === 200 ? '200' : `${r.status} ${(await errorOf(r)).details?.reason ?? ''}`)))).sort();
       // The flagged one answers 422; the other made the image (200), or met the flagged one's hold (503 credits_held).
       expect(codes.filter((code) => code.startsWith('422'))).toHaveLength(1);
@@ -326,7 +330,7 @@ describe('credits held by the account\'s other AI images are not missing credits
       if (!codes.includes('200')) {
         expect(codes).toContain('503 credits_held');
         // Its retry after Retry-After makes the image.
-        expect((await postAccount({ cookie }, 'covers', { title: `Retry ${round}`, style: 'geometric' })).status).toBe(200);
+        expect((await postAccount({ key }, 'covers', { title: `Retry ${round}`, style: 'geometric' })).status).toBe(200);
       }
       expect((await usageOf(user.id)).topup_remaining).toBe(0);
       expect(await holdRows(user.id)).toEqual([]);
@@ -626,8 +630,8 @@ describe('the hold and the charge are one decision', () => {
     const user = await createUser('starter');
     const limit = (await usageOf(user.id)).limit;
     await setUsed(user, limit - 2);
-    const cookie = await sessionCookieFor(user.id);
-    const responses = await Promise.all(Array.from({ length: 6 }, (_, i) => postAccount({ cookie }, 'covers', { title: `Two ${i}`, style: 'geometric' })));
+    const key = (await apiKeyFor(user.id)).secret;
+    const responses = await Promise.all(Array.from({ length: 6 }, (_, i) => postAccount({ key }, 'covers', { title: `Two ${i}`, style: 'geometric' })));
     expect(responses.filter((r) => r.status === 200)).toHaveLength(2);
     await expectRefusedOrHeld(responses.filter((r) => r.status !== 200), 'quota_exceeded');
     expect(mockAi.generateCalls).toBe(2);

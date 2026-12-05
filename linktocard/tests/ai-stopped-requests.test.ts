@@ -18,9 +18,9 @@ import { AI, BATCH, DAY_MS } from '../src/config';
 import { all, first, run } from '../src/db/client';
 import { chargeRender, type RenderCharge } from '../src/lib/quota';
 import type { AiBatchQueueMessage } from '../src/types';
-import { addTopup, failingDb, mockOutbound, postAccount, resetAi } from './ai-helpers';
+import { addTopup, failingDb, gatedDb, mockOutbound, postAccount, resetAi } from './ai-helpers';
 import { consume, dash, items, makePreset, tool2Account, type Json, type Tool2Account } from './ai-bulk-helpers';
-import { call, createSite, createUser, errorOf, sessionCookieFor, setUsed, siteSecret, usageOf } from './app-helpers';
+import { apiKeyFor, call, createSite, createUser, errorOf, sessionCookieFor, setUsed, siteSecret, usageOf } from './app-helpers';
 
 beforeEach(() => {
   resetAi();
@@ -88,8 +88,9 @@ describe('503 credits_held tells a request that may still be running from one th
     expect(retryAfter).toBeLessThanOrEqual(Math.ceil((expiresAt - before) / 1000));
     const error = await errorOf(held);
     expect(error.code).toBe('ai_busy');
-    expect(error.details).toMatchObject({ reason: 'credits_held', retry_after_seconds: retryAfter, held_until: new Date(expiresAt).toISOString() });
-    expect(error.message).toBe(`Your remaining credits are held until ${minuteAfter(expiresAt)} UTC by an AI image request that stopped before it finished. Nothing was charged; try again then.`);
+    expect(error.details).toMatchObject({ reason: 'credits_held', retry_after_seconds: retryAfter, held_until: new Date(expiresAt).toISOString(), holds: 1, stopped_requests: 1, running: [] });
+    // The owner's wording of 2026-12-05 (UTC kept for API users; the pages use details and the visitor's own time).
+    expect(error.message).toBe(`Your remaining credits are held until ${minuteAfter(expiresAt)} UTC by an AI image request that stopped before it finished. Nothing was charged.`);
     expect((error.details?.usage as { topup_remaining: number }).topup_remaining).toBe(1);
     expect(mockAi.generateCalls).toBe(0);
   });
@@ -104,6 +105,49 @@ describe('503 credits_held tells a request that may still be running from one th
     expect((await errorOf(held)).message).toContain('stopped before it finished');
   });
 
+  it('several stopped holds: "by AI image requests that stopped before they finished", and details count them', async () => {
+    const user = await createUser('free');
+    await addTopup(user.id, 2);
+    const firstAt = Date.now() - AI.modelRequestMs - 90_000;
+    await holdAiCredit(env, user, firstAt, { callsModel: true });
+    await holdAiCredit(env, user, Date.now() - AI.modelRequestMs - 30_000, { callsModel: true });
+    const held = await postAccount({ cookie: await sessionCookieFor(user.id) }, 'covers', { title: 'Two stopped', style: 'geometric' });
+    expect(held.status).toBe(503);
+    const error = await errorOf(held);
+    const firstExpiry = firstAt + AI.modelCreditHoldMs;
+    expect(error.message).toBe(`Your remaining credits are held until ${minuteAfter(firstExpiry)} UTC by AI image requests that stopped before they finished. Nothing was charged.`);
+    expect(error.details).toMatchObject({ reason: 'credits_held', held_until: new Date(firstExpiry).toISOString(), holds: 2, stopped_requests: 2, running: [] });
+  });
+
+  it('details.running names the account\'s running tool-page requests, never the refused request\'s own; a hold that may still run is counted apart', async () => {
+    const user = await createUser('free');
+    await addTopup(user.id, 1);
+    const cookie = await sessionCookieFor(user.id);
+    // A QR code from the QR page holds the only credit and is past its model call.
+    const qrRef = '0123456789abcdef0123456789abcdef';
+    const gated = gatedDb(env.DB, (sql) => sql.includes('SET remaining = remaining - 1'));
+    const qrPost = postAccount({ cookie }, 'qr', { url: 'https://example.com/held', style: 'geometric', request_ref: qrRef }, { ...env, DB: gated.db });
+    await gated.reached;
+    try {
+      const coverRef = 'fedcba9876543210fedcba9876543210';
+      const held = await postAccount({ cookie }, 'covers', { title: 'While the QR code is made', style: 'geometric', request_ref: coverRef });
+      expect(held.status).toBe(503);
+      const error = await errorOf(held);
+      expect(error.message).toBe('Your remaining credits are held by AI images that are still being made. Nothing was charged; try again when they are finished.');
+      expect(error.details).toMatchObject({ reason: 'credits_held', holds: 1, stopped_requests: 0 });
+      const running = error.details?.running as { tool: string; request_ref: string; running_ms: number }[];
+      expect(running.map((request) => [request.tool, request.request_ref])).toEqual([['qr', qrRef]]);
+      expect(running[0]!.running_ms).toBeGreaterThanOrEqual(0);
+      // An API request (no run row of its own) sees the same running list.
+      const apiHeld = await postAccount({ key: (await apiKeyFor(user.id)).secret }, 'covers', { title: 'API', style: 'geometric' });
+      expect(apiHeld.status).toBe(503);
+      expect(((await errorOf(apiHeld)).details?.running as { request_ref: string }[]).map((request) => request.request_ref)).toEqual([qrRef]);
+    } finally {
+      gated.release();
+    }
+    expect((await qrPost).status).toBe(200);
+  });
+
   it('one stopped and one running hold: the running one decides (Retry-After 10, "still being made"); held_until is the first expiry', async () => {
     const user = await createUser('free');
     await addTopup(user.id, 2);
@@ -116,6 +160,7 @@ describe('503 credits_held tells a request that may still be running from one th
     const error = await errorOf(held);
     expect(error.message).toContain('still being made');
     expect(error.details?.held_until).toBe(new Date(stoppedAt + AI.modelCreditHoldMs).toISOString());
+    expect(error.details).toMatchObject({ holds: 2, stopped_requests: 1, running: [] });
     await running.release();
   });
 });

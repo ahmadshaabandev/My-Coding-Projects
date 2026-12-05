@@ -36,6 +36,16 @@
  *   GET, HEAD /v1/ai/cover/{siteId}.png?preset=&title=&description=&sig=
  *                                      signed cover URL (public; src/ai/signed-cover.ts)
  *
+ * The session routes POST /api/ai/covers and /api/ai/qr are the tool pages' (docs/proposals/2026-12-request-ref.md and
+ * 2026-12-live-hold.md, approved on 2026-12-05; src/ai/service.ts onePaidImagePerRef): a request_ref pays for one
+ * image at most, so a repeat of a request that made its image gets that image back with "replayed": true and nothing
+ * charged, and a reference that paid for another image answers 409 conflict request_ref_used; and an account runs one
+ * such request per tool at a time, so a request that meets a running one answers 409 conflict request_in_progress
+ * (Retry-After, and the running request named in details: tool, request_ref, started_at, ends_at, running_ms) before
+ * anything is checked, held or sent to the model. GET /api/ai/assets lists the account's running tool-page requests as
+ * `running`, read in one batch with the listing (src/ai/runs.ts), so "not running and not listed" means that request
+ * ended without a paid image among the listed ones. The /v1 routes are not affected.
+ *
  * The images themselves are served by GET /i/ai/{id}.{png|jpg|svg} (src/routes/images.ts).
  * Limits: the free tools use RL_PLAYGROUND per client against bursts (their own counter) and
  * the D1 daily counts of src/ai/limits.ts; the account routes RL_KEY per account or key, the
@@ -65,8 +75,9 @@ import {
   type AiBatchRow,
 } from '../ai/batches';
 import { createPreset, deletePreset, getPreset, listPresets, presetJson, presetNotFound, updatePreset } from '../ai/presets';
+import { REQUEST_REF, runningFromRows, runningStatement } from '../ai/runs';
 import { serveSignedCover } from '../ai/signed-cover';
-import { deleteAsset, isAssetId, listAccountAssets, aiAssetUrl, SERVED_KINDS, type AiAssetRow } from '../ai/storage';
+import { accountAssetsStatement, deleteAsset, isAssetId, aiAssetUrl, SERVED_KINDS, type AiAssetRow } from '../ai/storage';
 import { first, isMissingTableError } from '../db/client';
 
 export const aiToolRouter = new Hono<AppEnv>();
@@ -168,12 +179,12 @@ async function accountBurst(c: Context<AppEnv>): Promise<void> {
   await enforceRateLimit(c.env, 'RL_KEY', `ai:${c.var.apiKey?.id ?? c.var.user.id}`);
 }
 
-const REQUEST_REF = /^[0-9a-f]{32}$/;
-
 /**
  * The tool page's own reference of a paid request (site/public/assets/js/ai-tools.js newRequestRef): taken out of the
  * body before the body is checked, kept in the image's meta and listed by GET /api/ai/assets as request_ref
- * (src/ai/service.ts PaidRequestOptions). Only these session routes take it; /v1/ai/covers and /v1/ai/qr do not.
+ * (src/ai/service.ts PaidRequestOptions). It pays for one image at most (onePaidImagePerRef). A request without one
+ * gets one made by the server, written into its run row and its image's meta (src/ai/runs.ts newRequestRef). Only
+ * these session routes take it; /v1/ai/covers and /v1/ai/qr do not.
  */
 function takeRequestRef(body: JsonObject): string | undefined {
   const ref = body.request_ref;
@@ -189,14 +200,14 @@ aiDashboardRouter.post('/covers', requireSameOrigin, requireSession, async (c) =
   await accountBurst(c);
   const body = await readBody(c);
   const requestRef = takeRequestRef(body);
-  return c.json(await createCover(c.env, backgroundFor(c), c.var.user, body, Date.now(), { requestRef }));
+  return c.json(await createCover(c.env, backgroundFor(c), c.var.user, body, Date.now(), { ...(requestRef ? { requestRef } : {}), toolPage: true }));
 });
 
 aiDashboardRouter.post('/qr', requireSameOrigin, requireSession, async (c) => {
   await accountBurst(c);
   const body = await readBody(c);
   const requestRef = takeRequestRef(body);
-  return c.json(await createQr(c.env, backgroundFor(c), c.var.user, body, Date.now(), { requestRef }));
+  return c.json(await createQr(c.env, backgroundFor(c), c.var.user, body, Date.now(), { ...(requestRef ? { requestRef } : {}), toolPage: true }));
 });
 
 /**
@@ -257,12 +268,23 @@ function assetJson(c: Context<AppEnv>, row: AiAssetRow): Record<string, unknown>
  * The account's images, newest first. Signed in only (requireSession), and only the caller's own rows (owner_id in
  * listAccountAssets). RL_AI_LIST per account: the dashboard's Recent AI images and the tool pages' lookups for the image
  * of a paid request (findMadeImage, which takes a 429 like any failed look and looks again on its schedule).
+ * `running`: the account's running tool-page requests (src/ai/runs.ts, as GET /api/me ai_running), read in the same
+ * batch as the images, so one state: a run row is released only after its charge batch committed, so a reference that
+ * is neither running nor listed belongs to a request that ended without a paid image among these.
  */
 aiDashboardRouter.get('/assets', requireSession, async (c) => {
   await enforceRateLimit(c.env, 'RL_AI_LIST', c.var.user.id);
   const limit = Number(c.req.query('limit') ?? '50');
-  const rows = await listAccountAssets(c.env.DB, c.var.user.id, Date.now(), Number.isFinite(limit) ? limit : 50);
-  return c.json({ assets: rows.map((row) => assetJson(c, row)) });
+  const now = Date.now();
+  const userId = c.var.user.id;
+  const [running, listed] = await c.env.DB.batch<Record<string, unknown>>([
+    runningStatement(c.env.DB, userId, now),
+    accountAssetsStatement(c.env.DB, userId, now, Number.isFinite(limit) ? limit : 50),
+  ]);
+  return c.json({
+    assets: ((listed?.results ?? []) as unknown as AiAssetRow[]).map((row) => assetJson(c, row)),
+    running: runningFromRows(userId, (running?.results ?? []) as unknown as { bucket: string; expires_at: number }[], now),
+  });
 });
 
 aiDashboardRouter.delete('/assets/:id', requireSameOrigin, requireSession, async (c) => {

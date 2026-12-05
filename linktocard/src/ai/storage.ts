@@ -11,6 +11,8 @@
  * code is served, and listed as the account's own, only once it is paid (servedSql below). Rows with
  * an expiry are deleted with their objects by the daily cleanup (deleteExpiredAiAssets), and so are covers and QR
  * codes still not paid for AI.unpaidImageKeepDays after they were stored (deleteUnpaidAiImages): rows first there.
+ * A paid cover or QR code made by a tool page carries that request's reference (meta.request_ref), which pays for one
+ * image at most (paidImagesOfRef, read by src/ai/service.ts onePaidImagePerRef).
  */
 import { AI, DAY_MS, HTTP_CACHE } from '../config';
 import { all, first, isMissingTableError, run } from '../db/client';
@@ -436,16 +438,47 @@ export async function findServedAsset(env: Pick<Env, 'DB' | 'BUCKET' | 'SUPPORT_
  * nothing), and its covers and QR codes (with their SVGs) that are paid (servedSql). One whose charge
  * never completed is not listed, as it is not served; it is listed once a later attempt charges it.
  */
-export function listAccountAssets(db: D1Database, userId: string, now: number, limit: number): Promise<AiAssetRow[]> {
-  return all<AiAssetRow>(
-    db,
-    `SELECT a.* FROM ai_assets a WHERE a.owner_id = ?1 AND (a.expires_at IS NULL OR a.expires_at > ?2)
+export async function listAccountAssets(db: D1Database, userId: string, now: number, limit: number): Promise<AiAssetRow[]> {
+  return (await accountAssetsStatement(db, userId, now, limit).all<AiAssetRow>()).results ?? [];
+}
+
+/** The read of listAccountAssets, for a caller that runs it in a batch with other reads (GET /api/ai/assets). */
+export function accountAssetsStatement(db: D1Database, userId: string, now: number, limit: number): D1PreparedStatement {
+  return db
+    .prepare(
+      `SELECT a.* FROM ai_assets a WHERE a.owner_id = ?1 AND (a.expires_at IS NULL OR a.expires_at > ?2)
        AND (a.kind IN ('logo', 'reference') OR (a.kind IN ('cover', 'qr', 'qr_svg') AND ${servedSql('a', '?2')}))
      ORDER BY a.created_at DESC, a.id LIMIT ?3`,
+    )
+    .bind(userId, now, Math.min(Math.max(1, Math.trunc(limit) || 1), 100));
+}
+
+/**
+ * The account's paid covers and QR codes made by a tool-page request with reference `ref` in the last
+ * AI.requestRefKeepMs, oldest first, at most 2 (src/ai/service.ts onePaidImagePerRef: one is answered as a replay, two
+ * or one of the other kind refuse the reference). Paid by the rule that serves and lists images (servedSql), so an
+ * image whose charge never completed does not count and leaves the reference free. The index on (owner_id,
+ * created_at) bounds the read to the account's images of that time.
+ */
+export function paidImagesOfRef(db: D1Database, userId: string, ref: string, now: number): Promise<AiAssetRow[]> {
+  return all<AiAssetRow>(
+    db,
+    `SELECT a.* FROM ai_assets a
+      WHERE a.owner_id = ?1 AND a.created_at >= ?3 AND a.kind IN ('cover', 'qr')
+        AND (a.expires_at IS NULL OR a.expires_at > ?2)
+        AND ${metaField('a', '$.request_ref')} = ?4
+        AND ${servedSql('a', '?2')}
+      ORDER BY a.created_at, a.id LIMIT 2`,
     userId,
     now,
-    Math.min(Math.max(1, Math.trunc(limit) || 1), 100),
+    now - AI.requestRefKeepMs,
+    ref,
   );
+}
+
+/** The SVG of a paid QR code (its qr_svg child row), or null. */
+export function qrSvgOf(db: D1Database, png: Pick<AiAssetRow, 'id' | 'owner_id'>): Promise<AiAssetRow | null> {
+  return first<AiAssetRow>(db, "SELECT * FROM ai_assets WHERE parent_id = ?1 AND kind = 'qr_svg' AND owner_id = ?2 ORDER BY created_at, id LIMIT 1", png.id, png.owner_id);
 }
 
 /**

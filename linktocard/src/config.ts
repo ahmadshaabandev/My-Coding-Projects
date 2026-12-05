@@ -775,8 +775,16 @@ export const AI = {
    * or still at work 30 s after the client went away), that model call goes unpaid whatever the hold
    * length, and a longer hold would only keep the account's credit behind a "still being made" answer.
    * What such calls can cost is capped by the daily neuron budget and maxImagesPerAccountPerDay.
+   * A tool page's run row (src/ai/runs.ts claimRun: one running paid request per account and tool) lasts the same.
    */
   modelCreditHoldMs: AI_MODEL_CREDIT_HOLD_MS,
+  /**
+   * How long a paid cover or QR code answers repeats of the request reference of the tool-page request that made it
+   * (src/ai/service.ts onePaidImagePerRef): a repeat within this time of the image being made gets that image back with
+   * nothing charged, and the reference cannot pay for a second image. Older images are not looked at, so a reference
+   * sent again after this is treated as new. The owner's decision of 2026-12-05: 24 hours.
+   */
+  requestRefKeepMs: DAY_MS,
   /**
    * How long Cloudflare lets a request's waitUntil work go on after its client went away (src/ai/service.ts
    * untilSettled): the paid work of an AI image runs there, so a cover or QR code whose model call answered is
