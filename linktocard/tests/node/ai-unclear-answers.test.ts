@@ -601,7 +601,10 @@ describe('P1, the owner\'s test: a 408 or 502 page that is not ours sends the pa
           await settle();
           expect(opened.calls(ASSETS), code).toHaveLength(0);
           expect(record(opened), code).toBeNull();
-          expect(visible($(freePreviews ? 'ai-result-error' : 'ai-error')), code).toBe(`${title} ${message}`);
+          // The daily limit says its title once (the owner's decision of 2026-12-05): the server's message starts with it,
+          // so the page puts its own message under it ("Try again after 00:00 UTC. Nothing was charged.").
+          const shown = code === 'ai_busy' ? 'AI images have reached their limit for today. Try again after 00:00 UTC. Nothing was charged.' : `${title} ${message}`;
+          expect(visible($(freePreviews ? 'ai-result-error' : 'ai-error')), code).toBe(shown);
           expect($(paid.id).textContent, code).toBe(paid.label);
           expect(held($(paid.id)), code).toBe(false);
           await settle();
@@ -694,6 +697,10 @@ describe('P2: GET /api/me with no answer that says when the page opens', () => {
           expect(texts.map((write) => write.text), what).not.toContain(scripts[tool].submitLabel(1, false, false));
           if (!freePreviews) expect(submit.textContent, what).toBe(scripts[tool].submitLabel(1, true, true));
           vi.clearAllTimers();
+          // Clearing the timers puts the fake clock back to the real time the fake timers were installed at, which is
+          // after NOW + the window once that time has passed (from 2026-12-05 12:06 UTC): the next failure's record, tapped
+          // at NOW, would then be past its window. Each failure starts at NOW, as the first does.
+          vi.setSystemTime(NOW);
         }
       });
     }
@@ -1088,6 +1095,8 @@ describe('LK-1: a link within the page followed while the page opens carries the
 
     for (const [what, config, words] of [
       ['GET /api/config failing every try', new TypeError('Load failed'), 'The server could not be reached. Check your connection and try again.'],
+      // WORD-1: a 200 whose body is not JSON (a page of the network in front) is a reply the page could not read.
+      ['GET /api/config answering 200 with a body that is not JSON, every try', { status: 200, text: '<!doctype html><title>Sign in to the Wi-Fi</title>' }, 'The server sent a reply this page could not read. Reload the page and try again.'],
       ['the tools switched off', configAnswer(false, false), ''],
     ] as const) {
       it(`${tool}: ${what}, then the skip link, and that entry reloaded once the page can be used: the record is there, and the page looks`, async () => {

@@ -257,6 +257,9 @@ export const FREE_PREVIEWS_OFF_REASON = 'turnstile_not_configured';
 const FREE_PREVIEWS_OFF_TITLE = 'Free previews are not available here yet.';
 const FREE_PREVIEWS_OFF_MESSAGE = 'Each free preview needs the check that you are a person, which is not set up here yet. Signed in, you can still make full-size AI images with credits.';
 
+/** A 2xx answer this page could not read: [title, message] (describeAiError; the owner's wording of 2026-12-05). */
+const UNREADABLE = ['The server sent a reply this page could not read.', 'Reload the page and try again.'];
+
 /** Codes whose own words here say it all: the server's message would repeat the title (and name its own URLs). */
 const OWN_WORDS = new Set(['turnstile_failed', 'ai_credits_required', 'quota_exceeded']);
 
@@ -278,6 +281,9 @@ export function describeAiError(status, body, { retryAfter = null } = {}) {
   const details = error?.details && typeof error.details === 'object' ? error.details : {};
   const known = code ? ERRORS[code] : null;
   if (!known) {
+    // A 2xx whose body is not what the page asked for (GET /api/config answering a page that is not JSON): the server
+    // answered, so neither "could not be reached" nor "the request failed" is true (WORD-1).
+    if (status >= 200 && status < 300) return { code, title: UNREADABLE[0], message: UNREADABLE[1] };
     if (server) return { code, title: 'That did not work.', message: server };
     if (status === 429) return { code, title: 'Too many requests in a short time.', message: 'Wait a minute, then try again.' };
     if (status >= 500) return { code, title: `The server had a problem (HTTP ${status}).`, message: 'Wait a minute, then try again.' };
@@ -290,6 +296,9 @@ export function describeAiError(status, body, { retryAfter = null } = {}) {
     problem.message = (reason && URL_REASONS[reason]) || server || known[1];
   }
   if (code === 'upload_refused' && typeof details.reason === 'string') problem.reason = details.reason;
+  // The daily limit (src/ai/budget.ts busyError, no details.reason): the server's message starts with the title, so the
+  // page's own message goes under it and the title is said once (the owner's decision of 2026-12-05).
+  if (code === 'ai_busy' && typeof details.reason !== 'string') problem.message = known[1];
   // Not the daily limit: credits held by other AI image requests, or a cover another request is making.
   if (code === 'ai_busy' && typeof details.reason === 'string' && BUSY_REASONS[details.reason]) {
     problem.reason = details.reason;
@@ -1054,66 +1063,127 @@ export function pageLock(controls) {
   };
 }
 
-/** How long an image that failed to load waits before its one more try, and how long it may take before its link shows. */
+/** How long an image that failed to load waits before its one more try (imageFrame). */
 export const IMAGE_RETRY_MS = 1500;
-export const IMAGE_STALL_MS = 20_000;
+/** How long an image may take before the frame's line says it is slow, with "Load it again" and "Open the image". */
+export const IMAGE_SLOW_MS = 8000;
+/** How long an image may take before its download is cancelled and the line says it did not load. */
+export const IMAGE_GIVE_UP_MS = 30_000;
 
 /**
- * The image of a result frame (.ai-frame: the img and a line of text), so that the frame is never a blank box: from
- * show() on, the line says the image is loading; on load the image shows and the line goes. On an error it tries once
- * more after IMAGE_RETRY_MS, with a query that GET /i/ai/ ignores (src/routes/images.ts reads the path only), so no
- * failure the browser kept for the address answers it; a second error puts a direct link to the file in the line.
- * When neither comes within IMAGE_STALL_MS the line links the file too, and the image still shows if it loads
- * later. A later show() replaces an earlier one, whose events are then ignored. The line is not a live region (one that
- * goes from hidden to shown is not read out reliably), so `announce` gets the words of a failure or a stall too, for
- * the page's own role=status line.
+ * The image of a result frame (.ai-frame: the img and a line of text), so that the frame is never a blank box and never
+ * waits on a stuck download (the owner's production test of 2026-12-05). The times run from each show() and from each
+ * "Load it again":
+ *   - at once, the image is shown while it arrives (a PNG is drawn from the top down), with "Loading the image…" in the
+ *     line, which ai-tools.css lays over it; on load the line goes and no timer is left;
+ *   - a first error: one more try after IMAGE_RETRY_MS; a second error, at once: "The image did not load.";
+ *   - at IMAGE_SLOW_MS without the image: "The image is slow to load." The download goes on (a 1.6 MB QR code takes
+ *     12 s at 1 Mbit/s);
+ *   - at IMAGE_GIVE_UP_MS without the image: the download is cancelled (removeAttribute('src'), which frees the
+ *     connection unless another tab shows the same address), and the line says "The image did not load.".
+ * Each of the last three puts a "Load it again" button and an "Open the image" link in the line. Both use an address
+ * with a query never used before on this page (?retry=N, ?open=N; GET /i/ai/ reads the path only, src/routes/images.ts),
+ * so that neither joins a download that is stuck, in this tab or another (a browser shares one download of an address
+ * between its tabs), nor answers with a failure the browser kept for it. "Load it again" cancels the download still
+ * running first. A later show() replaces an earlier one, whose events and timers are then ignored, and so are those of
+ * a download the frame has cancelled.
+ *
+ * The line is not a live region (one that goes from hidden to shown is not read out reliably), so the page's own
+ * role=status line (`status`) gets the words of each failure and of "slow" too, and "Loading the image…" when the
+ * visitor asks again. Once the image has loaded, those words are no longer true: the frame empties the status line if
+ * it still says what the frame put there (the page may have said something else since).
  */
-export function imageFrame(image, line, { announce } = {}) {
+export function imageFrame(image, line, { status } = {}) {
   let turn = 0;
-  let stall = null;
-  let retry = null;
-  const say = (text, href) => {
+  let timers = [];
+  let said = null;
+  const used = { retry: 0, open: 0 };
+  const fresh = (src, name) => `${src}${src.includes('?') ? '&' : '?'}${name}=${(used[name] += 1)}`;
+  const stop = () => {
+    for (const timer of timers) clearTimeout(timer);
+    timers = [];
+  };
+  const announce = (text) => {
+    if (!status) return;
+    status.textContent = text;
+    said = text;
+  };
+  const unsay = () => {
+    if (status && said !== null && status.textContent === said) status.textContent = '';
+    said = null;
+  };
+  /** The line's words; with `src`, the "Load it again" button and the "Open the image" link after them, said out loud too. */
+  const say = (text, src, again) => {
     line.replaceChildren(text);
-    if (href) {
-      line.append(' ', el('a', { href }, 'Open the image'));
-      announce?.(text);
+    if (src) {
+      const open = el('a', { href: fresh(src, 'open') }, 'Open the image');
+      // Followed again (Back, then the link once more): a new address again.
+      open.addEventListener('click', () => open.setAttribute('href', fresh(src, 'open')));
+      line.append(' ', el('button', { class: 'btn btn-secondary btn-sm', type: 'button', onclick: again }, 'Load it again'), ' ', open);
+      announce(text);
     }
     line.hidden = false;
   };
+  /** Loads `address` (the image `src`, or `src` with a fresh query) into the frame, with the times from now. */
+  const load = (src, address) => {
+    const mine = ++turn;
+    stop();
+    const later = (action, ms) => {
+      timers.push(
+        setTimeout(() => {
+          if (mine === turn) action();
+        }, ms),
+      );
+    };
+    const again = () => {
+      load(src, fresh(src, 'retry'));
+      announce('Loading the image…');
+    };
+    const failed = () => {
+      stop();
+      // Nothing more of this download counts: a late event of it changes nothing.
+      turn += 1;
+      image.hidden = true;
+      say('The image did not load.', src, again);
+    };
+    let retried = false;
+    // A download still running (this image's, or the image shown before) is cancelled before the next one starts.
+    image.removeAttribute('src');
+    image.hidden = false;
+    image.onload = () => {
+      if (mine !== turn) return;
+      stop();
+      image.hidden = false;
+      line.hidden = true;
+      line.replaceChildren();
+      unsay();
+    };
+    image.onerror = () => {
+      if (mine !== turn) return;
+      // A broken image is not shown while the next try waits, nor after.
+      image.hidden = true;
+      if (retried) return failed();
+      retried = true;
+      later(() => {
+        image.hidden = false;
+        image.src = fresh(src, 'retry');
+      }, IMAGE_RETRY_MS);
+    };
+    say('Loading the image…');
+    later(() => say('The image is slow to load.', src, again), IMAGE_SLOW_MS);
+    later(() => {
+      image.removeAttribute('src');
+      failed();
+    }, IMAGE_GIVE_UP_MS);
+    image.src = address;
+  };
   return {
     show(src, alt, width, height) {
-      const mine = ++turn;
-      clearTimeout(stall);
-      clearTimeout(retry);
-      let retried = false;
-      image.hidden = true;
-      image.onload = () => {
-        if (mine !== turn) return;
-        clearTimeout(stall);
-        image.hidden = false;
-        line.hidden = true;
-        line.replaceChildren();
-      };
-      image.onerror = () => {
-        if (mine !== turn) return;
-        if (!retried) {
-          retried = true;
-          retry = setTimeout(() => {
-            if (mine === turn) image.src = `${src}${src.includes('?') ? '&' : '?'}retry=1`;
-          }, IMAGE_RETRY_MS);
-          return;
-        }
-        clearTimeout(stall);
-        say('The image did not load.', src);
-      };
+      said = null;
       image.width = width;
       image.height = height;
       image.alt = alt;
-      say('Loading the image…');
-      stall = setTimeout(() => {
-        if (mine === turn && image.hidden) say('The image is slow to load.', src);
-      }, IMAGE_STALL_MS);
-      image.src = src;
+      load(src, src);
     },
   };
 }

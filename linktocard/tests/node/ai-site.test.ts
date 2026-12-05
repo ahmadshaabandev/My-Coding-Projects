@@ -831,6 +831,32 @@ describe('the page scripts', () => {
     expect(script.describeAiError(502, '<html>').title).toContain('HTTP 502');
   });
 
+  it('a 2xx answer whose body this page cannot read (WORD-1): the approved sentence, never "The request failed (HTTP 200)."', () => {
+    // GET /api/config answering 200 with a page that is not JSON (request() gives body null), or JSON that is not ours.
+    for (const [status, body] of [
+      [200, null],
+      [200, '<html>'],
+      [204, null],
+      [299, 42],
+    ] as const) {
+      const problem = script.describeAiError(status, body);
+      expect(problem, `${status} ${String(body)}`).toMatchObject({ code: null, title: 'The server sent a reply this page could not read.', message: 'Reload the page and try again.' });
+    }
+    // Error answers keep their words.
+    expect(script.describeAiError(404, null)).toMatchObject({ title: 'The request failed (HTTP 404).', message: 'Reload the page and try again.' });
+    expect(script.describeAiError(503, null).title).toBe('The server had a problem (HTTP 503).');
+  });
+
+  it('the daily limit (503 ai_busy with no reason) says its title once: the page\'s own message under it, not the server\'s, which starts with the same sentence', () => {
+    const server = 'AI images have reached their limit for today. Try again after 00:00 UTC. Nothing was charged.';
+    expect(read('src/ai/budget.ts')).toContain(`'${server}'`);
+    const problem = script.describeAiError(503, { error: { code: 'ai_busy', message: server } });
+    expect(problem).toMatchObject({ code: 'ai_busy', title: 'AI images have reached their limit for today.', message: 'Try again after 00:00 UTC. Nothing was charged.' });
+    expect(`${problem.title} ${problem.message}`).toBe(server);
+    // Without the server's message too.
+    expect(script.describeAiError(503, { error: { code: 'ai_busy' } })).toMatchObject({ title: 'AI images have reached their limit for today.', message: 'Try again after 00:00 UTC. Nothing was charged.' });
+  });
+
   it('say why a QR link was refused, for every reason the Worker gives', () => {
     const union = /export type UrlRefusalReason = ([^;]+);/.exec(read('src/ai/url-safety.ts'))?.[1] ?? '';
     const reasons = [...union.matchAll(/'([a-z_]+)'/g)].map((match) => match[1]!);
@@ -1175,9 +1201,11 @@ describe('free previews without Turnstile (deploy 3 goes out before the Turnstil
   });
 
   it('a page built without free previews prints no preview control or check: hidden, and the submit button in the paid words (SITE-R6)', () => {
+    // The paid button's words with its price, from the one number in src/config.ts (production test of 2026-12-05, E).
+    const price = `${formatCount(AI.creditsPerImage)} credit${AI.creditsPerImage === 1 ? '' : 's'}`;
     const labels: Record<ToolPage, string | null> = {
-      'tools/og-image-generator.html': 'Make the cover',
-      'tools/ai-qr-code-art.html': 'Make the QR code',
+      'tools/og-image-generator.html': `Make the cover (${price})`,
+      'tools/ai-qr-code-art.html': `Make the code (${price})`,
       'tools/bulk-blog-covers.html': null,
     };
     for (const outPath of TOOL_PATHS) {
