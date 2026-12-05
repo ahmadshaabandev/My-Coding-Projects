@@ -15,6 +15,10 @@
 // HTMLDialogElement's showModal, also from 15.4, stopped every confirmation of the dashboard there (dashboard/dom.js
 // confirmDialog, R1-PAGE-2: deletes, plan changes, leaving unsaved changes), which this list did not name at first. A
 // built-in that is not listed is not checked: the list names what the page scripts could reach for, not every one.
+//
+// A guard covers a call only when it keeps that call from running where the built-in is missing (R2-FIX-2): at first
+// one `typeof X.showModal !== "function"` anywhere in a script allowed every `.showModal(` in it, so a second dialog
+// with no test of its own passed in dashboard/dom.js. Each call is now checked with esbuild itself (unguardedCalls).
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,12 +41,13 @@ function pageScripts(dir: string): string[] {
 /**
  * Built-in methods and functions Safari added after 15.0, each with the Safari version that has it: a call to one is a
  * TypeError (or a ReferenceError) on the browsers this file is for, which no syntax check sees. The third item, when
- * there is one, is the guard that makes a call allowed: a test for the built-in in the same script (rule 8: nothing newer
- * than Safari 15.0 without a guard), as esbuild prints it (double quotes).
+ * there is one, names the method a guard may test (rule 8: nothing newer than Safari 15.0 without a guard): a call
+ * `X.name(` is allowed only where `typeof X.name !== "function"` (or `=== "function"`), for the same X, keeps it from
+ * running when the method is missing (unguardedCalls).
  */
-const LATER_METHODS: Array<[RegExp, string, RegExp?]> = [
+const LATER_METHODS: Array<[RegExp, string, string?]> = [
   [/\.at\(/, 'Array.prototype.at, String.prototype.at (15.4)'],
-  [/\.showModal\(/, 'HTMLDialogElement showModal (15.4)', /typeof [\w.$]+\.showModal !== "function"/],
+  [/\.showModal\(/, 'HTMLDialogElement showModal (15.4)', 'showModal'],
   [/\bcrypto\.randomUUID\(/, 'crypto.randomUUID (15.4)'],
   [/\bBroadcastChannel\b/, 'BroadcastChannel (15.4)'],
   [/\.requestSubmit\(/, 'HTMLFormElement requestSubmit (16.0)'],
@@ -64,10 +69,42 @@ const LATER_METHODS: Array<[RegExp, string, RegExp?]> = [
 const lowered = (source: string, target: string): boolean =>
   transformSync(source, { loader: 'js', format: 'esm', target: 'esnext', logLevel: 'silent' }).code !== transformSync(source, { loader: 'js', format: 'esm', target, logLevel: 'silent' }).code;
 
-/** The calls of LATER_METHODS in a script that has no guard for them; comments are left out (the file read as it is). */
+const PRINT = { loader: 'js', format: 'esm', target: 'esnext', logLevel: 'silent', legalComments: 'none' } as const;
+const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * The calls `X.name(` in `code` (esbuild's output) that can run when the method is missing, as `X.name(`; a call on an
+ * expression no guard can name (`h('dialog').showModal()`, `items[0].showModal()`) is always one (R2-FIX-2).
+ *
+ * For each object X that is called, every test `typeof X.name !== "function"` is replaced with what it gives when the
+ * method is missing (true; `=== "function"` gives false), each call on X is renamed to a mark, and esbuild's syntax
+ * minifier drops the code that can then no longer run: what follows a return, a throw or a continue in the same block,
+ * and the branch of an if or a ?: that is not taken. A mark that is still there is a call that no test of its own keeps
+ * back: one before the test, in another function, past a test whose branch goes on, inside a branch the test does not
+ * cover, or behind a test of another object. The mark is on the method, so it stays when esbuild puts a variable used
+ * once in its place.
+ */
+function unguardedCalls(code: string, name: string): string[] {
+  const call = new RegExp(`\\??\\.${name}\\(`, 'g');
+  const receivers = [...code.matchAll(call)].map((found) => /(?<![\w$.#\])?])[\w$]+(?:\.[\w$]+)*$/.exec(code.slice(0, found.index))?.[0] ?? '');
+  const mark = `${name}__unguarded(`;
+  return [...new Set(receivers)].filter((receiver) => {
+    if (!receiver) return true;
+    const object = literal(receiver);
+    const tested = code
+      .replace(new RegExp(`typeof ${object}\\.${name} (!==?|===?) "function"`, 'g'), (_test, operator: string) => (operator.startsWith('!') ? 'true' : 'false'))
+      .replace(new RegExp(`(?<![\\w$.#])${object}(\\??\\.)${name}\\(`, 'g'), (_call, dot: string) => `${receiver}${dot}${mark}`);
+    return transformSync(tested, { ...PRINT, minifySyntax: true, treeShaking: false }).code.includes(`.${mark}`);
+  }).map((receiver) => `${receiver || '…'}.${name}(`);
+}
+
+/** The `.showModal(` calls of a script that no guard keeps back, by the object they are called on. */
+const unguardedDialogs = (source: string): string[] => unguardedCalls(transformSync(source, PRINT).code, 'showModal');
+
+/** The calls of LATER_METHODS in a script that no guard keeps back; comments are left out (the file read as it is). */
 function laterCalls(source: string): string[] {
-  const code = transformSync(source, { loader: 'js', format: 'esm', target: 'esnext', logLevel: 'silent', legalComments: 'none' }).code;
-  return LATER_METHODS.filter(([pattern, , guard]) => pattern.test(code) && !(guard && guard.test(code))).map(([, what]) => what);
+  const code = transformSync(source, PRINT).code;
+  return LATER_METHODS.filter(([pattern, , guarded]) => pattern.test(code) && (!guarded || unguardedCalls(code, guarded).length > 0)).map(([, what]) => what);
 }
 
 describe('page scripts parse and run on Safari 15 and iOS 15 (D1-PAID-2, D2-PAGE-4, R1-PAGE-2)', () => {
@@ -109,6 +146,42 @@ describe('page scripts parse and run on Safari 15 and iOS 15 (D1-PAID-2, D2-PAGE
     expect(laterCalls('export const swap = (items) => items.with(0, 1);')).toEqual(['Array.prototype.with (16.0)']);
     expect(laterCalls("export const starts = (text) => text.startsWith('a') || text.endsWith('b');")).toEqual([]);
   });
+
+  it('a guard covers only the calls it keeps from running: a second dialog with no test of its own is seen (R2-FIX-2)', () => {
+    const domSource = readFileSync(join(JS, 'dashboard/dom.js'), 'utf8');
+    // The review's mutant: a later dialog in dashboard/dom.js with no test of its own, beside confirmDialog's guarded call.
+    const notice = "\nexport function noticeDialog(text) {\n  const dialog = h('dialog', { class: 'modal' }, h('p', {}, text));\n  document.body.append(dialog);\n  dialog.showModal();\n}\n";
+    expect(laterCalls(domSource)).toEqual([]);
+    expect(laterCalls(domSource + notice)).toEqual(['HTMLDialogElement showModal (15.4)']);
+    expect(unguardedDialogs(domSource + notice)).toEqual(['dialog.showModal(']);
+    const seen: Record<string, [string, string[]]> = {
+      'before its test': ["export const ask = (dialog) => { dialog.showModal(); if (typeof dialog.showModal !== 'function') return false; return true; };", ['dialog.showModal(']],
+      'in another function than its test': ["export const has = (dialog) => { if (typeof dialog.showModal !== 'function') return false; return true; };\nexport const ask = (dialog) => { dialog.showModal(); };", ['dialog.showModal(']],
+      'past a test whose branch goes on': ["export const ask = (dialog) => { if (typeof dialog.showModal !== 'function') { console.warn('no dialog'); } dialog.showModal(); };", ['dialog.showModal(']],
+      'outside the branch that holds its test': ["export const ask = (dialog, ready) => { if (ready) { if (typeof dialog.showModal !== 'function') return; } dialog.showModal(); };", ['dialog.showModal(']],
+      'behind a test of another object': ["export const ask = (dialog, other) => { if (typeof other.showModal !== 'function') return; dialog.showModal(); };", ['dialog.showModal(']],
+      'of a variable used once, which esbuild puts in its place': ["export const ask = (dialog) => { if (typeof dialog.showModal !== 'function') return; dialog.showModal(); };\nexport const notice = (text) => { const dialog = make(text); dialog.showModal(); };", ['dialog.showModal(']],
+      'on an expression no test can name': ["export const ask = (dialog) => { if (typeof dialog.showModal !== 'function') return; make().showModal(); };", ['….showModal(']],
+    };
+    for (const [where, [source, calls]] of Object.entries(seen)) {
+      expect(unguardedDialogs(source), where).toEqual(calls);
+      expect(laterCalls(source), where).toEqual(['HTMLDialogElement showModal (15.4)']);
+    }
+    const allowed: Record<string, string> = {
+      'after a test that returns': "export const ask = (dialog) => { if (typeof dialog.showModal !== 'function') return false; dialog.showModal(); return true; };",
+      'after a test that throws': "export const ask = (box) => { if (typeof box.showModal !== 'function') throw new Error('no dialog'); box.showModal(); };",
+      'in the else branch of its test': "export const ask = (dialog) => { if (typeof dialog.showModal !== 'function') { console.warn('no dialog'); } else { dialog.showModal(); } };",
+      'inside a test that it is a function': "export const ask = (dialog) => { if (typeof dialog.showModal === 'function') dialog.showModal(); };",
+      'after a test that goes on with the next item': "export const ask = (dialogs) => { for (const dialog of dialogs) { if (typeof dialog.showModal !== 'function') continue; dialog.showModal(); } };",
+      'in the other arm of a ?:': "export const ask = (dialog) => (typeof dialog.showModal !== 'function' ? false : (dialog.showModal(), true));",
+      'on a property path, with ?.': "export const ask = (els) => { if (typeof els.dialog.showModal !== 'function') return; els.dialog?.showModal(); };",
+      'two dialogs, each behind its own test': "export const a = (dialog) => { if (typeof dialog.showModal !== 'function') return; dialog.showModal(); };\nexport const b = (dialog) => { if (typeof dialog.showModal !== 'function') return; document.body.append(dialog); dialog.showModal(); };",
+    };
+    for (const [where, source] of Object.entries(allowed)) {
+      expect(unguardedDialogs(source), where).toEqual([]);
+      expect(laterCalls(source), where).toEqual([]);
+    }
+  });
 });
 
 describe('the dashboard\'s confirmation on Safari before 15.4, which has no HTMLDialogElement (R1-PAGE-2)', () => {
@@ -129,14 +202,40 @@ describe('the dashboard\'s confirmation on Safari before 15.4, which has no HTML
   }
   afterEach(() => vi.unstubAllGlobals());
 
-  it('asks with the browser\'s own confirm, the same title and body, and puts no element in the page; OK goes ahead, Cancel does not', async () => {
+  it('asks with the browser\'s own confirm, the same title and body and what OK does, and puts no element in the page; OK goes ahead, Cancel does not', async () => {
     const { confirmDialog } = await dom();
     for (const answer of [true, false]) {
       const { body, confirm } = page(answer);
       await expect(confirmDialog(ASK)).resolves.toBe(answer);
-      expect(confirm.mock.calls).toEqual([[`${ASK.title}\n\n${ASK.body}`]]);
+      expect(confirm.mock.calls).toEqual([[`${ASK.title}\n\n${ASK.body}\n\nOK: Delete.`]]);
       expect(body.querySelectorAll('dialog')).toEqual([]);
     }
+  });
+
+  it('says which of the browser\'s two buttons cancels the rest of a batch: OK, not the one called Cancel (R2-FIX-1)', async () => {
+    // The arguments bulk.js's cancelBatch passes, read from the script, so the test follows the question it asks.
+    const bulk = readFileSync(join(JS, 'dashboard/bulk.js'), 'utf8');
+    const asked = /async function cancelBatch\([\s\S]*?confirmDialog\(\{\s*title: '([^']+)',\s*body: '([^']+)',\s*confirmLabel: '([^']+)',?\s*\}\)/.exec(bulk);
+    expect(asked, 'cancelBatch asks with three literal strings').not.toBeNull();
+    const [, title, body, confirmLabel] = asked!;
+    expect([title, confirmLabel]).toEqual(['Cancel the rest of this batch?', 'Cancel the rest']);
+    const { confirmDialog } = await dom();
+    for (const answer of [true, false]) {
+      const { confirm } = page(answer);
+      // OK resolves true, so cancelBatch posts the cancel; the browser's Cancel resolves false and the batch goes on.
+      await expect(confirmDialog({ title, body, confirmLabel })).resolves.toBe(answer);
+      expect(confirm.mock.calls).toEqual([[`${title}\n\n${body}\n\nOK: Cancel the rest.`]]);
+    }
+  });
+
+  it('every confirmation in the page scripts names its confirm button, which that last line repeats (R2-FIX-1)', () => {
+    const scripts = pageScripts(JS).filter((file) => file !== 'dashboard/dom.js');
+    const calls = scripts.map((file) => {
+      const code = readFileSync(join(JS, file), 'utf8');
+      return [file, code.split('confirmDialog({').length - 1, code.split('confirmLabel: ').length - 1] as const;
+    }).filter(([, asks]) => asks > 0);
+    expect(calls.reduce((sum, [, asks]) => sum + asks, 0)).toBeGreaterThanOrEqual(13);
+    for (const [file, asks, labels] of calls) expect(labels, file).toBe(asks);
   });
 
   it('a browser with showModal gets the dialog, as before, and no window.confirm', async () => {

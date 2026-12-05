@@ -1446,6 +1446,40 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-05: The review of 480de3f (fix-r2): what OK does in the dashboard's confirmations on Safari before 15.4,
+  and a Safari 15 check that ties each `showModal()` to its own guard (branch `header-topup`; not deployed; no server
+  code, no stylesheet; one new line, built from each confirmation's own button label).**
+  - **"Cancel the rest of this batch?" under the browser's confirm (R2-FIX-1).** Where `showModal` is missing (iOS and
+    Safari 15.0 to 15.3), fix-r1's fallback asked `window.confirm` with the title and body only. Its buttons are the
+    browser's, OK and Cancel, and cannot be relabelled, so for the batch question the one called Cancel kept the batch
+    going and nothing said which button stopped it. The text now ends with a line that names what OK does, with the
+    confirm button's own label: "OK: Cancel the rest." (and "OK: Delete.", "OK: Switch to Pro.", "OK: Discard
+    changes." and so on for the other confirmations). The title, the body, the dialog of Safari 15.4 and later and the
+    answer (true for OK only) are unchanged. The line is new wording, listed for the owner's approval with the other
+    options (a line for Cancel too, or a batch question that OK answers).
+  - **One guard per call in the Safari 15 test (R2-FIX-2).** fix-r1's check let one `typeof X.showModal !== "function"`
+    anywhere in a script allow every `.showModal(` in it, so a second dialog with no test of its own passed in
+    `dashboard/dom.js`, where `confirmDialog` holds one. `tests/node/page-scripts-safari15.test.ts` now checks each
+    call with esbuild itself (`unguardedCalls`): for each object called, its tests are replaced with what they give when
+    the method is missing, each of its calls gets a mark, and esbuild's syntax minifier drops the code that can then no
+    longer run; a mark that is left is a call no guard of its own keeps back (before the test, in another function, past
+    a test whose branch goes on, outside the branch that holds the test, behind a test of another object, or on an
+    expression no test can name). A return, throw or continue after the test, its else branch, `=== "function"` around
+    the call and the other arm of a `?:` all count. No page script changed for this; `confirmDialog` still passes.
+  - Tests: `tests/node/page-scripts-safari15.test.ts` (11; 3 new, 1 changed: the review's mutant on the real
+    `dashboard/dom.js` and seven more places a call is seen, eight it is allowed; the batch question read from
+    `bulk.js`'s `cancelBatch` under the browser's confirm, OK and Cancel; every confirmation names a confirm label; the
+    Delete fallback text). 8 mutants, each killed (the fallback reverted or without the label, fix-r1's check put back,
+    a test of any object taken as the guard, calls looked for by their object after esbuild, an unnamed receiver let
+    through, the review's mutant in `dom.js`, a confirmation without a label); the review's mutant still passes the
+    test file of 480de3f. Chromium (fresh `deploy:production` build served with its CSP, API mocked, 320 px): the
+    batch's "Cancel the rest" and an AI image's Delete with `showModal` removed and with `<dialog>` as an unknown
+    element (the browser's confirm ends "OK: Cancel the rest." / "OK: Delete."; OK sends the cancel or the DELETE,
+    Cancel sends nothing; no element left), and the dialog as before with `showModal`.
+  - Seen, not changed: on a running batch at 320 px, "Download the PDFs made so far (.zip)" is wider than the screen
+    (45 px of sideways scrolling; `.btn` does not wrap), there since cce33b0 and in production. A fix needs a stylesheet
+    change or shorter words, neither of which this round may make.
+
 - **2026-12-05: The review of 4c7fc4f and 37d0722 (fix-r1): no balance while the paid request runs, the dashboard's
   confirmations on Safari before 15.4, Enter in the QR Link field on Safari 15 (branch `header-topup`; not deployed; no
   server code, no stylesheet and no new sentence).**
@@ -1466,10 +1500,12 @@ it if it is wrong.
     `HTMLDialogElement` only from 15.4, so every confirmation threw there and nothing went ahead: Delete on an AI image
     or a preset, "Switch to …", Whop's "Upgrade to Pro?", the template, font, key, site and batch actions, and "Leave
     without saving?". Where `showModal` is missing, the browser's own confirm now asks the same title and body (OK goes
-    ahead, Cancel does not), and the `<dialog>` is not put in the page. The Safari 15 test lists `showModal` (allowed
-    only after a `typeof … !== 'function'` test in the same script), `crypto.randomUUID`, `BroadcastChannel`,
-    `requestSubmit`, `AbortSignal.timeout` and `.any`, `Array.prototype.with`, `CompressionStream` and `URL.canParse`;
-    it checks the built-ins it lists, not every one. The round-2 entry's "no known exception" is narrowed to match.
+    ahead, Cancel does not; since fix-r2 a last line also says what OK does, R2-FIX-1), and the `<dialog>` is not put in
+    the page. The Safari 15 test lists `showModal` (allowed only after a `typeof … !== 'function'` test in the same
+    script; since fix-r2, only a test that keeps that call from running, R2-FIX-2), `crypto.randomUUID`,
+    `BroadcastChannel`, `requestSubmit`, `AbortSignal.timeout` and `.any`, `Array.prototype.with`, `CompressionStream`
+    and `URL.canParse`; it checks the built-ins it lists, not every one. The round-2 entry's "no known exception" is
+    narrowed to match.
   - **Enter or Go in the QR Link field on Safari 15 (R1-PAGE-1).** WebKit before 16.0 (Safari 15, all of iOS 15) skips
     a disabled submit button and sends a form that has exactly one text field when Enter or Go is pressed in it. The
     QR paid form has one (the Link), so the prelock of 37d0722 did not hold there: before the module ran, Go sent the
