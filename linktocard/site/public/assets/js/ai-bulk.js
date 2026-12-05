@@ -16,8 +16,9 @@
 // reference (newRequestRef), sent as request_ref, and the server makes at most one batch per reference
 // (src/ai/batches.ts startPageBatch): the same body and reference again is answered with that batch, and nothing more
 // is created or charged. So a send whose answer is lost or unclear (startAnswer) is sent again, the same body with the
-// same reference, after 3, 5, 7, 10 and 15 s (START_SEND_WAITS_MS), each send waited for 15 s and aborted then
-// (START_SEND_LIMIT_MS: no request left open); then the page looks for the batch of the reference
+// same reference, at 3, 5, 7, 10 and 15 s after the tap (START_SEND_WAITS_MS; a send still waiting then goes as soon as
+// the one before it ends), each send waited for 15 s plus 1 s per 32 KB of its body, so that an upload still sending is
+// not cut off, and aborted then (startSendLimit: no request left open); then the page looks for the batch of the reference
 // (GET /api/ai/batches?request_ref=, lookUntil) until the start cannot be running any more (paidRequestEnd of the last
 // send: the cover and QR pages' window). From the first send until the tap is settled the page keeps a record of it,
 // { tool: "bulk", ref, at } (at: the time of the last send), in the state of the history entry it was sent from
@@ -67,13 +68,23 @@ const POLL_MS = 3000;
 /** The tool of the bulk page's record in history.state (pendingPaid): { tool: 'bulk', ref, at }. */
 export const BULK_TOOL = 'bulk';
 /**
- * The waits before each send of one tap's batch start (the owner's choice 3 of 2026-12-05): the first at once, then a
- * re-send of the same body and reference 3, 5, 7, 10 and 15 s after the answer (or the limit) of the send before it,
- * while no send has settled the tap.
+ * When each send of one tap's batch start goes, counted from the tap (the owner's choice 3 of 2026-12-05, fixed times
+ * from the tap): the first at once, then a re-send of the same body and reference at 3, 5, 7, 10 and 15 s, while no
+ * send has settled the tap. Sends never overlap: one due while the send before it still waits goes when that one ends.
  */
 export const START_SEND_WAITS_MS = [0, 3000, 5000, 7000, 10_000, 15_000];
-/** How long each send is waited for: no answer by then is "no answer within 15 s", and the send is aborted. */
+/** The base of how long each send is waited for: no answer by then is "no answer", and the send is aborted. */
 export const START_SEND_LIMIT_MS = 15_000;
+/**
+ * The upload speed a send's limit allows for on top of START_SEND_LIMIT_MS: 1 s per 32 KB of body (about 256 kbit/s),
+ * so that a CSV still being uploaded on a slow line is not cut off. The largest body the server takes,
+ * AI.maxBatchRequestBytes (2 MiB), gets 15 + 64 = 79 s.
+ */
+export const START_SEND_BYTES_PER_SECOND = 32 * 1024;
+/** How long one send of a body of `bytes` bytes is waited for (startSendLimit(0) = START_SEND_LIMIT_MS). */
+export function startSendLimit(bytes) {
+  return START_SEND_LIMIT_MS + Math.ceil(Math.max(0, bytes) / START_SEND_BYTES_PER_SECOND) * 1000;
+}
 
 const credits = (count) => `${count.toLocaleString('en-US')} ${count === 1 ? 'credit' : 'credits'}`;
 
@@ -161,7 +172,7 @@ export function startAnswer(answer, ref, first) {
 
 /**
  * One send of a batch start: POST /api/ai/batches with the tap's body (its request_ref in it), waited for
- * START_SEND_LIMIT_MS. With no answer by then it is aborted, so that no request is left open (plan item D), and answers
+ * startSendLimit(the body's size in bytes). With no answer by then it is aborted, so that no request is left open (plan item D), and answers
  * status 0 with `cut`: the page stopped waiting, and the request may still be on its way to the server.
  */
 export async function sendStart(body) {
@@ -170,7 +181,7 @@ export async function sendStart(body) {
   const timer = setTimeout(() => {
     cut = true;
     controller.abort();
-  }, START_SEND_LIMIT_MS);
+  }, startSendLimit(new TextEncoder().encode(JSON.stringify(body)).length));
   try {
     const answer = await request(API.batches, { method: 'POST', json: body, signal: controller.signal });
     return cut ? { ok: false, status: 0, body: null, headers: new Headers(), cut } : answer;
@@ -637,9 +648,11 @@ export async function start(main) {
     let named = false;
     let other = null;
     let record = null;
+    const tapAt = Date.now();
     for (let index = 0; index < START_SEND_WAITS_MS.length; index += 1) {
       if (index > 0) {
-        await new Promise((resolve) => setTimeout(resolve, START_SEND_WAITS_MS[index]));
+        // Fixed times from the tap; a send whose time has passed while the one before it waited goes at once.
+        await new Promise((resolve) => setTimeout(resolve, Math.max(0, tapAt + START_SEND_WAITS_MS[index] - Date.now())));
         // Item 2: the preset is not saved again, so the status line no longer says it is.
         if (index === 1 && !unclear) status.textContent = '';
       }

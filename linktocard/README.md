@@ -1523,7 +1523,7 @@ it if it is wrong.
       of its window, `credits_held` held only by stopped requests worded with no title and in the visitor's time.
     - The bulk page (Part 2, items 1 to 9 and 11 to 13; item 10 left out): a request reference per tap, the record
       `{ tool: "bulk", ref, at }` in `history.state`, up to six sends of the same body and reference while the answers
-      are lost or unclear (the waits 0, 3, 5, 7, 10 and 15 s, each send waited for 15 s), then the look by reference
+      are lost or unclear (at 0, 3, 5, 7, 10 and 15 s after the tap, each send waited for 15 s plus 1 s per 32 KB of its body), then the look by reference
       until `paidRequestEnd` (5:10 to 6:10, rounded up), also after a reload; no takeover when the page opens.
     - Printed labels "Make the cover (1 credit)" and "Make the code (1 credit)" (production's build, from
       `AI.creditsPerImage` through `ai.creditsPerImageText`); the daily limit's title said once; the unreadable-reply
