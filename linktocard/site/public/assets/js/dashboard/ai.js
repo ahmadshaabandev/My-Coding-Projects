@@ -93,6 +93,68 @@ export function creditLine(asset) {
   return asset.kind === 'qr' ? `${used} for the PNG and the SVG, from ${from}.` : `${used}, from ${from}.`;
 }
 
+/** How long a card's thumbnail may take to load once it is in view: then its download is cancelled (thumbnail). */
+export const THUMB_GIVE_UP_MS = 30_000;
+
+/**
+ * `start` once `img` comes into view: a lazy image is asked for no later than that, so its THUMB_GIVE_UP_MS run from
+ * then, and one never scrolled to is never given up. Returns a function that stops watching. A browser without
+ * IntersectionObserver starts at once.
+ */
+function whenInView(img, start) {
+  if (typeof IntersectionObserver !== 'function') {
+    start();
+    return () => undefined;
+  }
+  const observer = new IntersectionObserver((entries) => {
+    if (!entries.some((entry) => entry.isIntersecting)) return;
+    observer.disconnect();
+    start();
+  });
+  observer.observe(img);
+  return () => observer.disconnect();
+}
+
+/**
+ * A card's thumbnail, linking to the full image. It is the listing's display copy when there is one (preview_url, a
+ * later server change; absent today) or the image itself, decoded off the main thread and loaded only near the view.
+ * A thumbnail that has not loaded THUMB_GIVE_UP_MS after it came into view, or that fails, has its download cancelled
+ * (removeAttribute('src'): a stuck download holds a connection that the tool pages, and every other page of the site,
+ * may be waiting for) and shows the card's kind name instead, still linking to the full image. No timer is left after
+ * a load, and a download cancelled after the tab was left is cancelled all the same.
+ */
+function thumbnail(asset, kind) {
+  const img = h('img', {
+    src: asset.preview_url ?? asset.url,
+    alt: `${kind}, ${asset.width} × ${asset.height}`,
+    width: String(asset.width),
+    height: String(asset.height),
+    loading: 'lazy',
+    decoding: 'async',
+  });
+  const link = h('a', { href: asset.url, class: 'ai-dash-thumb' }, img);
+  let timer = null;
+  let settled = false;
+  let unwatch = () => undefined;
+  const done = () => {
+    settled = true;
+    clearTimeout(timer);
+    unwatch();
+  };
+  const giveUp = () => {
+    if (settled) return;
+    done();
+    img.removeAttribute('src');
+    link.replaceChildren(h('span', { class: 'ai-dash-nothumb' }, kind));
+  };
+  img.addEventListener('load', done);
+  img.addEventListener('error', giveUp);
+  unwatch = whenInView(img, () => {
+    if (!settled) timer = setTimeout(giveUp, THUMB_GIVE_UP_MS);
+  });
+  return link;
+}
+
 /** One AI image: its thumbnail, Copy link, the SVG of a QR code (not in read-only mode) and Delete; `onDeleted` reloads the list. */
 function imageCard(asset, svg, { readOnly = false, onDeleted }) {
   const kind = KIND_LABELS[asset.kind] ?? label(asset.kind);
@@ -100,7 +162,7 @@ function imageCard(asset, svg, { readOnly = false, onDeleted }) {
   return h(
     'li',
     { class: 'ai-dash-image' },
-    asset.url ? h('a', { href: asset.url, class: 'ai-dash-thumb' }, h('img', { src: asset.url, alt: `${kind}, ${asset.width} × ${asset.height}`, width: String(asset.width), height: String(asset.height), loading: 'lazy' })) : h('div', { class: 'ai-dash-thumb ai-dash-nothumb' }, kind),
+    asset.url ? thumbnail(asset, kind) : h('div', { class: 'ai-dash-thumb ai-dash-nothumb' }, kind),
     h('p', {}, h('strong', {}, kind), ` ${asset.width} × ${asset.height}`),
     h('p', { class: 'muted' }, when(asset.created_at), asset.expires_at ? `. Kept until ${when(asset.expires_at)}` : ''),
     credit ? h('p', { class: 'muted' }, credit) : null,

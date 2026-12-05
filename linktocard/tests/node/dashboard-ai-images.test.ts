@@ -18,7 +18,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderSite } from '../../scripts/build-site';
 import { type FakeElement, type FetchAnswer, FakePage, settle } from './helpers/fake-dom';
 import { PRODUCTION_BUILD_ENV } from './helpers/production-switches';
@@ -34,6 +34,7 @@ interface Mounted {
 interface AiTab {
   mount(ctx: unknown): Promise<Mounted>;
   creditLine(asset: Asset | null | undefined): string | null;
+  THUMB_GIVE_UP_MS: number;
 }
 // Imported before a test puts a document in place, so ai-bulk.js (imported by the tab) does not start on its own.
 const tab = (await import(join(JS, 'dashboard/ai.js'))) as AiTab & { when(iso: string): string; batchPosts(batch: Record<string, unknown>): Array<FakeElement | string> };
@@ -98,7 +99,7 @@ async function mountTab(assets: Asset[] | FetchAnswer, { aiOn = true, batches = 
   page.answers.set(ASSETS, Array.isArray(assets) ? { status: 200, body: { assets } } : assets);
   page.answers.set('/api/ai/presets', { status: 200, body: { presets: [] } });
   page.answers.set('/api/ai/batches', { status: 200, body: { batches } });
-  for (const key of ['document', 'location', 'fetch', 'window']) if (!saved.has(key)) saved.set(key, (globalThis as Record<string, unknown>)[key]);
+  for (const key of ['document', 'location', 'fetch', 'window', 'IntersectionObserver']) if (!saved.has(key)) saved.set(key, (globalThis as Record<string, unknown>)[key]);
   Object.assign(globalThis, { document: page.document, location: page.location, fetch: page.fetch, window: page.window });
   const mounted = await tab.mount({ config: { ai: aiOn ? AI_ON : { enabled: false } }, me: ME });
   await settle();
@@ -314,5 +315,119 @@ describe('Recent AI images reads the rows the cover and QR pages look at (delta 
       expect(cards(mounted.node), String(aiOn)).toHaveLength(61);
       mounted.destroy();
     }
+  });
+});
+
+describe('a thumbnail never waits on a stuck download (production test of 2026-12-05)', () => {
+  // A stand-in for the browser's IntersectionObserver: the test says when a thumbnail comes into view.
+  class FakeObserver {
+    static all: FakeObserver[] = [];
+    readonly watched = new Set<unknown>();
+    disconnected = false;
+    constructor(readonly callback: (entries: Array<{ isIntersecting: boolean; target: unknown }>) => void) {
+      FakeObserver.all.push(this);
+    }
+    observe(target: unknown): void {
+      this.watched.add(target);
+    }
+    unobserve(target: unknown): void {
+      this.watched.delete(target);
+    }
+    disconnect(): void {
+      this.disconnected = true;
+      this.watched.clear();
+    }
+  }
+  /** Brings every watched thumbnail into view. */
+  const inView = (): void => {
+    for (const observer of [...FakeObserver.all]) {
+      const targets = [...observer.watched];
+      if (targets.length > 0) observer.callback(targets.map((target) => ({ isIntersecting: true, target })));
+    }
+  };
+  const thumbOf = (card: FakeElement): FakeElement => card.querySelector('a.ai-dash-thumb') as FakeElement;
+  afterEach(() => {
+    vi.useRealTimers();
+    FakeObserver.all = [];
+  });
+
+  it('each thumbnail decodes off the main thread and loads lazily; its link and Copy link are the full image; src is preview_url where the listing gives one', async () => {
+    const withPreview = asset(hexId('b'), 'cover', { credits_used: 1, charged_to: 'topup', preview_url: `${APP}/i/ai/${hexId('b')}.jpg` });
+    const { tab: mounted } = await mountTab([...OWNER_ROWS, withPreview]);
+    const [qr, cover, previewed] = cards(mounted.node) as [FakeElement, FakeElement, FakeElement];
+    for (const card of [qr, cover]) {
+      const img = thumbOf(card).querySelector('img') as FakeElement;
+      expect(img.getAttribute('decoding')).toBe('async');
+      expect(img.getAttribute('loading')).toBe('lazy');
+      expect(img.getAttribute('src')).toBe(thumbOf(card).getAttribute('href'));
+    }
+    // A display copy (a later server change, GET /api/ai/assets preview_url) is the thumbnail; the link stays the PNG.
+    expect(thumbOf(previewed).querySelector('img')?.getAttribute('src')).toBe(`${APP}/i/ai/${hexId('b')}.jpg`);
+    expect(thumbOf(previewed).getAttribute('href')).toBe(`${APP}/i/ai/${hexId('b')}.png`);
+    mounted.destroy();
+  });
+
+  it('in view and not loaded in 30 s: the download is cancelled and the card shows its kind name, still linking to the full image', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    Object.assign(globalThis, { IntersectionObserver: FakeObserver });
+    expect(tab.THUMB_GIVE_UP_MS).toBe(30_000);
+    const { tab: mounted } = await mountTab(OWNER_ROWS);
+    const [qr, cover] = cards(mounted.node) as [FakeElement, FakeElement];
+    // Out of view (a lazy image is not asked for yet): no time runs.
+    vi.advanceTimersByTime(tab.THUMB_GIVE_UP_MS * 2);
+    expect(thumbOf(qr).querySelector('img')).not.toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    inView();
+    // One timer per thumbnail, however often it comes into view again (scrolled away and back).
+    expect(vi.getTimerCount()).toBe(2);
+    inView();
+    expect(vi.getTimerCount()).toBe(2);
+    const img = thumbOf(qr).querySelector('img') as FakeElement;
+    // The cover loads in time: its timer goes.
+    void (thumbOf(cover).querySelector('img') as FakeElement).fire('load');
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(tab.THUMB_GIVE_UP_MS - 1);
+    expect(thumbOf(qr).querySelector('img')).toBe(img);
+    expect(img.getAttribute('src')).toBe(`${APP}/i/ai/${QR_ID}.png`);
+    vi.advanceTimersByTime(1);
+    expect(img.getAttribute('src')).toBeNull();
+    expect(thumbOf(qr).querySelector('img')).toBeNull();
+    expect(thumbOf(qr).textContent).toBe('QR code');
+    expect(thumbOf(qr).querySelector('.ai-dash-nothumb')?.textContent).toBe('QR code');
+    expect(thumbOf(qr).getAttribute('href')).toBe(`${APP}/i/ai/${QR_ID}.png`);
+    expect(vi.getTimerCount()).toBe(0);
+    // The cover that loaded keeps its thumbnail; the card's own words are unchanged.
+    expect(thumbOf(cover).querySelector('img')).not.toBeNull();
+    expect(lines(qr)[0]).toBe('QR code 2048 × 2048');
+    for (const observer of FakeObserver.all) expect(observer.watched.size).toBe(0);
+    mounted.destroy();
+  });
+
+  it('a thumbnail that fails to load shows its kind name at once, with no timer left; one cancelled after the tab was left is cancelled all the same', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    Object.assign(globalThis, { IntersectionObserver: FakeObserver });
+    const { tab: mounted } = await mountTab(OWNER_ROWS);
+    const [qr, cover] = cards(mounted.node) as [FakeElement, FakeElement];
+    inView();
+    void (thumbOf(cover).querySelector('img') as FakeElement).fire('error');
+    expect(thumbOf(cover).textContent).toBe('Cover');
+    expect(thumbOf(cover).getAttribute('href')).toBe(`${APP}/i/ai/${COVER_ID}.png`);
+    expect(vi.getTimerCount()).toBe(1);
+    const img = thumbOf(qr).querySelector('img') as FakeElement;
+    mounted.node.remove();
+    mounted.destroy();
+    vi.advanceTimersByTime(tab.THUMB_GIVE_UP_MS);
+    expect(img.getAttribute('src')).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('a browser without IntersectionObserver: the 30 s run from the card being drawn', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    Object.assign(globalThis, { IntersectionObserver: undefined });
+    const { tab: mounted } = await mountTab(OWNER_ROWS);
+    expect(vi.getTimerCount()).toBe(2);
+    vi.advanceTimersByTime(tab.THUMB_GIVE_UP_MS);
+    expect(cards(mounted.node).map((card) => thumbOf(card).textContent)).toEqual(['QR code', 'Cover']);
+    mounted.destroy();
   });
 });

@@ -67,7 +67,7 @@ interface Lock {
   release(): void;
 }
 interface ToolsModule {
-  imageFrame(image: FakeElement, line: FakeElement, options?: { announce?: (text: string) => void }): Frame;
+  imageFrame(image: FakeElement, line: FakeElement, options?: { status?: FakeElement }): Frame;
   outcomeUnknown(answer: { ok: boolean; status: number; body: unknown }, made: (body: unknown) => boolean): boolean;
   newRequestRef(): string;
   pageLock(controls: FakeElement[]): Lock;
@@ -77,7 +77,8 @@ interface ToolsModule {
   localTime(iso: string, timeZone?: string): string;
   linkParts(address: string): Array<FakeElement | string>;
   IMAGE_RETRY_MS: number;
-  IMAGE_STALL_MS: number;
+  IMAGE_SLOW_MS: number;
+  IMAGE_GIVE_UP_MS: number;
   LOOKUP_WAITS_MS: number[];
   LOOKUP_EVERY_MS: number;
   LOOKUP_LIMIT: number;
@@ -1202,73 +1203,150 @@ describe('a reload of the entry, or Back or Forward to it, while a paid request 
   });
 });
 
-describe('the image frame is never blank (finding 3)', () => {
-  function frameOf(tool: Tool, build = paidOnly, announce?: (text: string) => void): { image: FakeElement & { src?: string; onload?: () => void; onerror?: () => void }; line: FakeElement; frame: Frame } {
+describe('the image frame is never blank (finding 3), and never waits on a stuck download (production test of 2026-12-05)', () => {
+  type FrameImage = FakeElement & { onload?: () => void; onerror?: () => void };
+  function frameOf(tool: Tool, build = paidOnly): { image: FrameImage; line: FakeElement; status: FakeElement; frame: Frame } {
     const html = build.pages.find((entry) => entry.outPath === OUT[tool])?.html ?? '';
     const page = new FakePage(html, PAGE_URL[tool]);
     Object.assign(globalThis, { document: page.document });
-    const image = page.document.getElementById('ai-image') as FakeElement & { src?: string; onload?: () => void; onerror?: () => void };
+    const image = page.document.getElementById('ai-image') as FrameImage;
     const line = page.document.getElementById('ai-image-status') as FakeElement;
-    return { image, line, frame: tools.imageFrame(image, line, { announce }) };
+    const status = page.document.getElementById('ai-status') as FakeElement;
+    // What the page's role=status line says when the frame shows its image (the page sets it: readyStatus).
+    status.textContent = 'The cover is ready. 1 credit was used.';
+    return { image, line, status, frame: tools.imageFrame(image, line, { status }) };
   }
   const SRC = `${APP}/i/ai/${hexId('c')}.png`;
+  const SLOW = 'The image is slow to load. Load it again Open the image';
+  const FAILED = 'The image did not load. Load it again Open the image';
+  const button = (line: FakeElement): FakeElement | null => line.querySelector('button');
+  const link = (line: FakeElement): FakeElement | null => line.querySelector('a');
+  // The frame's own timers only: every test starts with none (an earlier test's frame is gone with its page).
+  beforeEach(() => vi.clearAllTimers());
 
-  it('the line is in the frame of both tools, in both builds, hidden until a script shows it', () => {
+  it('the line is in the frame of both tools, in both builds, hidden until a script shows it; the only style change lays it over the image', () => {
     for (const build of [paidOnly, withPreviews]) {
       for (const tool of ['cover', 'qr'] as const) {
         const html = build.pages.find((entry) => entry.outPath === OUT[tool])?.html ?? '';
         expect(html, tool).toMatch(/<div class="ai-frame ai-frame-(cover|square)"><img id="ai-image" alt="" hidden><p class="hint" id="ai-image-status" hidden><\/p><\/div>/);
       }
     }
-    // No style change: the frame's rules are as they were.
     const css = read('site/public/assets/css/ai-tools.css');
+    // The frame's rules are as they were.
     expect(css).toContain('.ai-frame { display: grid; place-items: center; overflow: hidden; border: 2px solid var(--ink); border-radius: 0.75rem; background: var(--paper-2); }');
+    expect(css).toContain('.ai-frame img { display: block; width: 100%; height: auto; }');
+    expect(css).toContain('.ai-frame-cover { aspect-ratio: 1200 / 630; }');
+    expect(css).toContain('.ai-frame-square { aspect-ratio: 1; max-width: 32rem; }');
+    // The overlay: the image and the line share the frame's one cell, and the line over a shown image gets a surface to
+    // be read on. A frame with no image shown (the line alone) looks as it did.
+    expect(css).toContain('.ai-frame > img, .ai-frame > .hint { grid-area: 1 / 1; }');
+    expect(css).toContain('.ai-frame > img:not([hidden]) + .hint { margin: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: 0.5rem; background: var(--surface); }');
     expect(css).not.toContain('ai-image-status');
   });
 
-  it('loading, then loaded: the line from the first moment, the image and no line on load', () => {
-    const { image, line, frame } = frameOf('cover');
+  it('the times are those of the plan: one more try 1.5 s after an error, "slow" at 8 s, the download cancelled at 30 s', () => {
+    expect(tools.IMAGE_RETRY_MS).toBe(1500);
+    expect(tools.IMAGE_SLOW_MS).toBe(8000);
+    expect(tools.IMAGE_GIVE_UP_MS).toBe(30_000);
+  });
+
+  it('loading: the image shows as it arrives, with "Loading the image…" laid over it; on load the line goes and no timer is left', () => {
+    const { image, line, status, frame } = frameOf('cover');
     frame.show(SRC, 'Your cover', 1200, 630);
-    expect(image.hidden).toBe(true);
+    expect(image.hidden).toBe(false);
+    expect(image.src).toBe(SRC);
     expect(line.hidden).toBe(false);
     expect(line.textContent).toBe('Loading the image…');
-    expect(image.src).toBe(SRC);
+    expect(button(line)).toBeNull();
+    // The page's own words stay in the role=status line: the frame says nothing while it simply loads.
+    expect(status.textContent).toBe('The cover is ready. 1 credit was used.');
+    expect(vi.getTimerCount()).toBe(2);
     image.onload?.();
     expect(image.hidden).toBe(false);
     expect(line.hidden).toBe(true);
-    // The stall timer is gone with the load.
-    vi.advanceTimersByTime(tools.IMAGE_STALL_MS * 2);
-    expect(line.hidden).toBe(true);
+    expect(line.textContent).toBe('');
+    expect(status.textContent).toBe('The cover is ready. 1 credit was used.');
+    expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('an error: one more try after a short pause with a query /i/ai/ ignores, then a direct link to the file, said out loud too', () => {
-    const said: string[] = [];
-    const { image, line, frame } = frameOf('qr', paidOnly, (text) => said.push(text));
+  it('no controls at 7,999 ms; at 8,000 ms "slow", with "Load it again" and "Open the image", said out loud; the download goes on, and a late load clears both', () => {
+    const { image, line, status, frame } = frameOf('qr');
+    frame.show(SRC, 'Your QR code', 2048, 2048);
+    vi.advanceTimersByTime(tools.IMAGE_SLOW_MS - 1);
+    expect(line.textContent).toBe('Loading the image…');
+    expect(button(line)).toBeNull();
+    expect(link(line)).toBeNull();
+    expect(status.textContent).toBe('The cover is ready. 1 credit was used.');
+    vi.advanceTimersByTime(1);
+    expect(line.textContent).toBe(SLOW);
+    expect(button(line)?.getAttribute('type')).toBe('button');
+    expect(button(line)?.textContent).toBe('Load it again');
+    // A fresh query, so that the link never joins the download that is slow (the route reads the path only).
+    expect(link(line)?.getAttribute('href')).toBe(`${SRC}?open=1`);
+    expect(status.textContent).toBe('The image is slow to load.');
+    // Not cancelled: a 1.6 MB QR code takes 12 s at 1 Mbit/s.
+    expect(image.src).toBe(SRC);
+    expect(image.hidden).toBe(false);
+    image.onload?.();
+    expect(line.hidden).toBe(true);
+    expect(image.hidden).toBe(false);
+    // "slow" is no longer true once the image is there: the status line the frame wrote is emptied.
+    expect(status.textContent).toBe('');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('at 30,000 ms the download is cancelled (the src attribute removed), and the line says it did not load, with both controls; a stray event of it changes nothing', () => {
+    const { image, line, status, frame } = frameOf('cover');
+    frame.show(SRC, 'Your cover', 1200, 630);
+    vi.advanceTimersByTime(tools.IMAGE_GIVE_UP_MS - 1);
+    expect(line.textContent).toBe(SLOW);
+    expect(image.getAttribute('src')).toBe(SRC);
+    vi.advanceTimersByTime(1);
+    expect(image.getAttribute('src')).toBeNull();
+    expect(image.src).toBe('');
+    expect(image.hidden).toBe(true);
+    expect(line.textContent).toBe(FAILED);
+    expect(link(line)?.getAttribute('href')).toBe(`${SRC}?open=2`);
+    expect(status.textContent).toBe('The image did not load.');
+    expect(vi.getTimerCount()).toBe(0);
+    image.onerror?.();
+    image.onload?.();
+    expect(image.hidden).toBe(true);
+    expect(line.textContent).toBe(FAILED);
+    expect(status.textContent).toBe('The image did not load.');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('an error: one more try 1.5 s later with ?retry=1; a second error at once says it did not load, with both controls, out loud, and leaves no timer', () => {
+    const { image, line, status, frame } = frameOf('qr');
     frame.show(SRC, 'Your QR code', 2048, 2048);
     image.onerror?.();
+    // The broken image is not shown while the next try waits.
+    expect(image.hidden).toBe(true);
     expect(line.textContent).toBe('Loading the image…');
     vi.advanceTimersByTime(tools.IMAGE_RETRY_MS - 1);
     expect(image.src).toBe(SRC);
     vi.advanceTimersByTime(1);
     expect(image.src).toBe(`${SRC}?retry=1`);
-    expect(said).toEqual([]);
+    expect(image.hidden).toBe(false);
+    expect(status.textContent).toBe('The cover is ready. 1 credit was used.');
     image.onerror?.();
     expect(line.hidden).toBe(false);
-    expect(line.textContent).toBe('The image did not load. Open the image');
-    expect(line.querySelector('a')?.getAttribute('href')).toBe(SRC);
+    expect(line.textContent).toBe(FAILED);
+    expect(link(line)?.getAttribute('href')).toBe(`${SRC}?open=1`);
     expect(image.hidden).toBe(true);
-    expect(said).toEqual(['The image did not load.']);
-    // A failure is final: the stall timer of that image is gone, so 20 s later the line does not turn into "slow to
-    // load" and nothing more is said (I1).
-    vi.advanceTimersByTime(tools.IMAGE_STALL_MS);
-    expect(line.textContent).toBe('The image did not load. Open the image');
-    expect(said).toEqual(['The image did not load.']);
-    // The route reads the file name from the path only, so the query changes nothing on the server.
+    expect(status.textContent).toBe('The image did not load.');
+    expect(vi.getTimerCount()).toBe(0);
+    // A failure is final until the visitor asks again: 30 s later nothing has changed (I1).
+    vi.advanceTimersByTime(tools.IMAGE_GIVE_UP_MS);
+    expect(line.textContent).toBe(FAILED);
+    expect(status.textContent).toBe('The image did not load.');
+    // The route reads the file name from the path only, so the queries change nothing on the server.
     const route = read('src/routes/images.ts');
     expect(route).toContain("const served = await findServedAsset(c.env, c.req.param('file'), Date.now(), !head && !conditional);");
   });
 
-  it('an error, then the second try loads: the image shows', () => {
+  it('an error, then the second try loads: the image shows, the line goes, no timer is left', () => {
     const { image, line, frame } = frameOf('cover');
     frame.show(SRC, 'Your cover', 1200, 630);
     image.onerror?.();
@@ -1276,60 +1354,134 @@ describe('the image frame is never blank (finding 3)', () => {
     image.onload?.();
     expect(image.hidden).toBe(false);
     expect(line.hidden).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('a stall: neither load nor error within 20 s puts the direct link in the line, said out loud; a late load still shows the image', () => {
-    const said: string[] = [];
-    const { image, line, frame } = frameOf('cover', paidOnly, (text) => said.push(text));
-    expect(tools.IMAGE_STALL_MS).toBe(20_000);
+  it('"Load it again" starts over: the download is cancelled, a fresh ?retry=N is loaded, and the times run from the tap, with one more automatic try', () => {
+    const { image, line, status, frame } = frameOf('cover');
     frame.show(SRC, 'Your cover', 1200, 630);
-    vi.advanceTimersByTime(tools.IMAGE_STALL_MS - 1);
+    vi.advanceTimersByTime(tools.IMAGE_SLOW_MS);
+    expect(line.textContent).toBe(SLOW);
+    const removed: string[] = [];
+    const original = image.removeAttribute.bind(image);
+    image.removeAttribute = (name: string) => {
+      removed.push(`${name}:${image.getAttribute(name)}`);
+      original(name);
+    };
+    void button(line)?.click();
+    // The slow download is cancelled before the new one starts.
+    expect(removed).toEqual([`src:${SRC}`]);
+    expect(image.src).toBe(`${SRC}?retry=1`);
+    expect(image.hidden).toBe(false);
+    expect(line.textContent).toBe('Loading the image…');
+    expect(button(line)).toBeNull();
+    // What the status line said ("slow") is no longer so: it says what the line says.
+    expect(status.textContent).toBe('Loading the image…');
+    // The times from the tap: no controls at 7,999 ms, "slow" at 8,000 ms, the cancel at 30,000 ms.
+    vi.advanceTimersByTime(tools.IMAGE_SLOW_MS - 1);
     expect(line.textContent).toBe('Loading the image…');
     vi.advanceTimersByTime(1);
-    expect(line.textContent).toBe('The image is slow to load. Open the image');
-    expect(line.querySelector('a')?.getAttribute('href')).toBe(SRC);
-    expect(said).toEqual(['The image is slow to load.']);
+    expect(line.textContent).toBe(SLOW);
+    expect(link(line)?.getAttribute('href')).toBe(`${SRC}?open=2`);
+    vi.advanceTimersByTime(tools.IMAGE_GIVE_UP_MS - tools.IMAGE_SLOW_MS - 1);
+    expect(image.src).toBe(`${SRC}?retry=1`);
+    vi.advanceTimersByTime(1);
+    expect(image.getAttribute('src')).toBeNull();
+    expect(line.textContent).toBe(FAILED);
+    expect(vi.getTimerCount()).toBe(0);
+    // Again, from the failure: a first error gets its one more try (with a query not used before), a second fails.
+    void button(line)?.click();
+    expect(image.src).toBe(`${SRC}?retry=2`);
+    image.onerror?.();
+    vi.advanceTimersByTime(tools.IMAGE_RETRY_MS);
+    expect(image.src).toBe(`${SRC}?retry=3`);
+    image.onerror?.();
+    expect(line.textContent).toBe(FAILED);
+    expect(vi.getTimerCount()).toBe(0);
+    // And once more, which loads: the line goes, the status line the frame wrote is emptied, no timer is left.
+    void button(line)?.click();
+    expect(image.src).toBe(`${SRC}?retry=4`);
     image.onload?.();
-    expect(image.hidden).toBe(false);
     expect(line.hidden).toBe(true);
+    expect(image.hidden).toBe(false);
+    expect(status.textContent).toBe('');
+    expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('a second image into a frame that shows one: the shown one is hidden at once, the line says it loads, and a stall still links the new file (I10)', () => {
-    const said: string[] = [];
-    const { image, line, frame } = frameOf('cover', paidOnly, (text) => said.push(text));
+  it('"Open the image" never joins an earlier download: a new ?open=N each time it is drawn, and each time it is followed', () => {
+    const { image, line, frame } = frameOf('qr');
+    frame.show(SRC, 'Your QR code', 2048, 2048);
+    vi.advanceTimersByTime(tools.IMAGE_SLOW_MS);
+    expect(link(line)?.getAttribute('href')).toBe(`${SRC}?open=1`);
+    void link(line)?.fire('click');
+    expect(link(line)?.getAttribute('href')).toBe(`${SRC}?open=2`);
+    void link(line)?.fire('click');
+    expect(link(line)?.getAttribute('href')).toBe(`${SRC}?open=3`);
+    vi.advanceTimersByTime(tools.IMAGE_GIVE_UP_MS - tools.IMAGE_SLOW_MS);
+    expect(link(line)?.getAttribute('href')).toBe(`${SRC}?open=4`);
+    // The image being shown keeps its own address.
+    expect(image.getAttribute('src')).toBeNull();
+  });
+
+  it('a page whose status line has said something else since: the frame does not empty it', () => {
+    const { image, line, status, frame } = frameOf('cover');
+    frame.show(SRC, 'Your cover', 1200, 630);
+    vi.advanceTimersByTime(tools.IMAGE_SLOW_MS);
+    expect(status.textContent).toBe('The image is slow to load.');
+    status.textContent = 'Making the cover…';
+    image.onload?.();
+    expect(line.hidden).toBe(true);
+    expect(status.textContent).toBe('Making the cover…');
+  });
+
+  it('a second image into a frame that shows one: the shown one is taken away at once, the line says it loads, and "slow" links the new file (I10)', () => {
+    const { image, line, status, frame } = frameOf('cover');
     frame.show(`${APP}/i/ai/${hexId('1')}.png`, 'Your cover', 1200, 630);
     image.onload?.();
     expect(image.hidden).toBe(false);
     // "Make another", or the full cover after a preview: the frame shows a loaded image when the next one comes.
+    const removed: string[] = [];
+    const original = image.removeAttribute.bind(image);
+    image.removeAttribute = (name: string) => {
+      removed.push(`${name}:${image.getAttribute(name)}`);
+      original(name);
+    };
     frame.show(SRC, 'Your cover', 1200, 630);
-    expect(image.hidden).toBe(true);
+    expect(removed).toEqual([`src:${APP}/i/ai/${hexId('1')}.png`]);
+    expect(image.src).toBe(SRC);
     expect(visibleText(line)).toBe('Loading the image…');
-    vi.advanceTimersByTime(tools.IMAGE_STALL_MS);
-    expect(line.textContent).toBe('The image is slow to load. Open the image');
-    expect(line.querySelector('a')?.getAttribute('href')).toBe(SRC);
-    expect(said).toEqual(['The image is slow to load.']);
+    vi.advanceTimersByTime(tools.IMAGE_SLOW_MS);
+    expect(line.textContent).toBe(SLOW);
+    expect(link(line)?.getAttribute('href')).toBe(`${SRC}?open=1`);
+    expect(status.textContent).toBe('The image is slow to load.');
   });
 
-  it('a new image replaces the one before: the old one\'s events and timers change nothing', () => {
+  it("a new image replaces the one before: the old one's events and timers change nothing", () => {
     const { image, line, frame } = frameOf('cover');
     frame.show(`${APP}/i/ai/${hexId('1')}.png`, 'Preview', 600, 315);
     const oldLoad = image.onload;
     const oldError = image.onerror;
+    vi.advanceTimersByTime(tools.IMAGE_SLOW_MS - 1000);
     frame.show(SRC, 'Your cover', 1200, 630);
     oldLoad?.();
     oldError?.();
-    expect(image.hidden).toBe(true);
     expect(line.textContent).toBe('Loading the image…');
+    expect(line.hidden).toBe(false);
     vi.advanceTimersByTime(tools.IMAGE_RETRY_MS);
     expect(image.src).toBe(SRC);
+    // The old show's "slow" would have come 1 s after the new show: only the new one's, 8 s after it, comes.
+    vi.advanceTimersByTime(tools.IMAGE_SLOW_MS - tools.IMAGE_RETRY_MS - 1);
+    expect(line.textContent).toBe('Loading the image…');
+    expect(vi.getTimerCount()).toBe(2);
   });
 
-  it('on the page: the cover shows "Loading the image…" in its frame until it loads, previews too; a failure reaches the role=status line', async () => {
+  it('on the page: the cover shows as it arrives under "Loading the image…", previews too; a failure reaches the role=status line, and "Load it again" works there', async () => {
     const opened = await open('cover');
     opened.page.answers.set(POST.cover, coverAnswer());
     await tapSubmit(opened);
-    const image = opened.$('ai-image') as FakeElement & { onload?: () => void; onerror?: () => void };
-    expect(image.hidden).toBe(true);
+    const image = opened.$('ai-image') as FrameImage;
+    expect(image.hidden).toBe(false);
+    expect(image.src).toBe(`${APP}/i/ai/${COVER_ID}.png`);
     expect(visibleText(opened.$('ai-image-status'))).toBe('Loading the image…');
     expect(opened.$('ai-status').textContent).toBe('The cover is ready. 1 credit was used.');
     image.onerror?.();
@@ -1337,9 +1489,14 @@ describe('the image frame is never blank (finding 3)', () => {
     image.onerror?.();
     expect(opened.$('ai-status').getAttribute('role')).toBe('status');
     expect(opened.$('ai-status').textContent).toBe('The image did not load.');
+    expect(visibleText(opened.$('ai-image-status'))).toBe(FAILED);
+    void opened.$('ai-image-status').querySelector('button')?.click();
+    expect(image.src).toBe(`${APP}/i/ai/${COVER_ID}.png?retry=2`);
+    expect(opened.$('ai-status').textContent).toBe('Loading the image…');
     image.onload?.();
     expect(image.hidden).toBe(false);
     expect(opened.$('ai-image-status').hidden).toBe(true);
+    expect(opened.$('ai-status').textContent).toBe('');
 
     const previews = await open('qr', { freePreviews: true });
     previews.page.answers.set('/api/tools/ai/qr-preview', {
@@ -1354,7 +1511,7 @@ describe('the image frame is never blank (finding 3)', () => {
     const qr = await open('qr');
     qr.page.answers.set(POST.qr, qrAnswer());
     await tapSubmit(qr);
-    const png = qr.$('ai-image') as FakeElement & { onerror?: () => void };
+    const png = qr.$('ai-image') as FrameImage;
     expect(qr.$('ai-status').textContent).toBe('The QR code is ready. 1 credit was used, for the PNG and SVG together.');
     png.onerror?.();
     vi.advanceTimersByTime(tools.IMAGE_RETRY_MS);
@@ -3253,6 +3410,32 @@ describe('no balance while the paid request itself runs (review of 4c7fc4f and 3
       await settle();
       expect($('ai-submit').textContent, tool).toBe(script.submitLabel(1, true, false));
       expect(visibleText($('ai-charge-note')), tool).toBe(short);
+    }
+  });
+});
+
+describe('the printed labels (production test of 2026-12-05, plan item E)', () => {
+  const PRINTED = /<button class="btn btn-primary" id="ai-submit" type="submit" data-preview-label="Make a preview" disabled autocomplete="off">([^<]*)<\/button>/;
+
+  it('production prints the paid button with its price: the words the script gives a signed-in visitor, so they do not change; signed out they change once, to the sign-in', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const html = paidOnly.pages.find((entry) => entry.outPath === OUT[tool])?.html ?? '';
+      const printed = PRINTED.exec(html)?.[1];
+      // From the one number in src/config.ts (the site token ai.creditsPerImageText), as the script's from GET /api/config.
+      expect(printed, tool).toBe(scriptOf(tool).submitLabel(AI.creditsPerImage, true, false));
+      expect(printed, tool).toBe(`${tool === 'cover' ? 'Make the cover' : 'Make the code'} (${AI.creditsPerImage} credit${AI.creditsPerImage === 1 ? '' : 's'})`);
+      const signedIn = await open(tool, { credits: AI.creditsPerImage });
+      expect(signedIn.$('ai-submit').textContent, tool).toBe(printed);
+      const signedOut = await open(tool, { signedIn: false });
+      expect(signedOut.$('ai-submit').textContent, tool).toBe(tool === 'cover' ? 'Sign in to make the cover' : 'Sign in to make the code');
+    }
+  });
+
+  it('the build with free previews is unchanged: its button prints "Make a free preview"', () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const html = withPreviews.pages.find((entry) => entry.outPath === OUT[tool])?.html ?? '';
+      expect(html, tool).toContain('<button class="btn btn-primary" id="ai-submit" type="submit" disabled autocomplete="off">Make a free preview</button>');
+      expect(PRINTED.test(html), tool).toBe(false);
     }
   });
 });

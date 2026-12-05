@@ -37,7 +37,8 @@
 // lookup ends, found or not, the account is read again, and until it answers no sentence states the
 // balance (balanceKnown, refreshAccount); nor does any from the moment a paid request is sent, while its answer is on
 // its way and while the page looks, since the request may be charged then.
-// The image frame shows a line while the image loads, and a link to the file if it does not (imageFrame).
+// The image frame shows the image as it arrives, under a line, and "Load it again" with a link to the file when it is
+// slow or does not load; a stuck download is cancelled at 30 s (imageFrame).
 // The form's button is printed disabled, so that nothing sends the form natively (a GET to this page, a new history
 // entry without the record) before this script handles it; it is enabled only once the record has been looked for
 // (the end of start).
@@ -228,7 +229,7 @@ export async function start(main) {
   const finalNote = $('ai-final-note');
   const credits$ = $('ai-credits');
   const again = $('ai-again');
-  const frame = imageFrame(image, $('ai-image-status'), { announce: (text) => (status.textContent = text) });
+  const frame = imageFrame(image, $('ai-image-status'), { status });
   // "Another preview" too: it hides the result card, with the busy button and the lookup's words in it (free previews).
   const lock = pageLock([submit, buy, regenerate, again]);
   const max = Number(form.dataset.maxPalette) || 3;
