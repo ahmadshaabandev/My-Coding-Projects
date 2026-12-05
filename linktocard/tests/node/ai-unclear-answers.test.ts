@@ -195,6 +195,19 @@ describe('P1: a paid POST answered by a 4xx that is not our API\'s does not say 
     expect(tools.outcomeUnknown({ ok: true, status: 200, body: { url: 'u' } }, made)).toBe(false);
   });
 
+  it('a 409 that is not our error JSON (no error code of ours) is not taken for a refusal by a running request: it says nothing of what the Worker did, so the page looks for its own request', () => {
+    const tools2 = tools as unknown as { refusedForRunning(answer: { status: number; body: unknown }, tool: string): unknown };
+    const details = { reason: 'request_in_progress', tool: 'cover', request_ref: 'c'.repeat(32), running_ms: 1000 };
+    for (const body of [null, { details }, { error: { details } }, { error: { code: 'request_in_progress', details } }, { error: { code: 409, details } }]) {
+      expect(tools2.refusedForRunning({ status: 409, body }, 'cover'), JSON.stringify(body)).toBeNull();
+      expect(tools.outcomeUnknown({ ok: false, status: 409, body }, () => false), JSON.stringify(body)).toBe(true);
+    }
+    // Ours, with its own code: a refusal by a running request (taken over), and a definite answer for outcomeUnknown.
+    const ours = { error: { code: 'conflict', message: 'Server text.', details } };
+    expect(tools2.refusedForRunning({ status: 409, body: ours }, 'cover')).toMatchObject({ tool: 'cover', ref: 'c'.repeat(32) });
+    expect(tools.outcomeUnknown({ ok: false, status: 409, body: ours }, () => false)).toBe(false);
+  });
+
   it('the pages know every error code of our API, and only those (src/lib/errors.ts ERROR_STATUS)', () => {
     expect([...tools.API_ERROR_CODES].sort()).toEqual(Object.keys(ERROR_STATUS).sort());
   });

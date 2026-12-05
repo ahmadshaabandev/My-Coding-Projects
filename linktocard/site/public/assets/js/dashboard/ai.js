@@ -116,8 +116,9 @@ function whenInView(img, start) {
 }
 
 /**
- * A card's thumbnail, linking to the full image. It is the listing's display copy when there is one (preview_url, a
- * later server change; absent today) or the image itself, decoded off the main thread and loaded only near the view.
+ * A card's thumbnail, linking to the full image. It is the listing's display copy when there is one (preview_url: the
+ * JPEG the server stores beside a paid cover or QR code, src/ai/storage.ts) or the image itself, decoded off the main
+ * thread and loaded only near the view.
  * A thumbnail that has not loaded THUMB_GIVE_UP_MS after it came into view, or that fails, has its download cancelled
  * (removeAttribute('src'): a stuck download holds a connection that the tool pages, and every other page of the site,
  * may be waiting for) and shows the card's kind name instead, still linking to the full image. No timer is left after

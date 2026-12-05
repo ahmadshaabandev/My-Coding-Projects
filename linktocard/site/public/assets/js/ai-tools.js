@@ -8,13 +8,21 @@
 //                                               palette?, motif?, layout?, turnstile_token }
 //                                     -> { preview_id, image_url, width, height, expires_at, background_id, style, motif, layout }
 //   POST /api/ai/covers               session { background_id?, title, ..., preset_id?, logo_id?, size?, request_ref? }
-//                                     -> { id, url, width, height, size, background_id, credits_used, meta_tags, created_at, usage }
+//                                     -> { id, url, preview_url?, width, height, size, background_id, credits_used, meta_tags, created_at, usage }
 //   POST /api/tools/ai/qr-preview     public  { url, style, palette?, motif?, turnstile_token }
 //                                     -> { preview_id, image_url, width, height, verified, attempt, encoded_url, expires_at, background_id }
 //   POST /api/ai/qr                   session { url, style, palette?, motif?, background_id?, request_ref? }
-//                                     -> { id, png_url, svg_url, width, height, verified, attempt, encoded_url, credits_used, usage }
+//                                     -> { id, png_url, svg_url, preview_url?, width, height, verified, attempt, encoded_url, credits_used, usage }
+//                                     Both paid routes (src/ai/service.ts onePaidImagePerRef, src/ai/runs.ts): a request_ref
+//                                     pays for one image, so a repeat of a request that made its image gets that image back
+//                                     with "replayed": true (no meta_tags, no encoded_url) and nothing charged, and one that
+//                                     paid for another image is 409 conflict request_ref_used; and an account runs one such
+//                                     request per tool at a time, so another is 409 conflict request_in_progress, which names
+//                                     the running one (details: tool, request_ref, started_at, ends_at, running_ms). preview_url
+//                                     is the image's JPEG display copy, when it has one: the frame shows it, the links the PNG.
 //   POST /api/ai/uploads              session multipart: file, purpose ('logo'), rights_confirmed=true -> { id, width, height, expires_at }
-//   GET /api/ai/assets, DELETE /api/ai/assets/{id}                session (each image: ..., request_ref, credits_used, charged_to)
+//   GET /api/ai/assets, DELETE /api/ai/assets/{id}                session (each image: ..., request_ref, credits_used, charged_to,
+//                                     preview_url?; and `running`, the account's running cover and QR requests, read with them)
 //   GET/POST /api/ai/presets, PATCH/DELETE /api/ai/presets/{id}   session
 //   POST /api/ai/batches              session { preset_id, source: { rss_url } | { csv } | { items } }
 //   GET /api/ai/batches, GET /api/ai/batches/{id}, GET /api/ai/batches/{id}/zip
@@ -22,7 +30,8 @@
 //   GET /api/config                   { ai: { enabled, turnstile_site_key, free_previews, styles, motifs, ... } }
 //                                     free_previews false: no Turnstile here yet, so every free preview answers
 //                                     503 not_configured (details.reason turnstile_not_configured); credits still work
-//   GET /api/me                       the signed-in account and its usage (401 when signed out)
+//   GET /api/me                       the signed-in account and its usage (401 when signed out); while AI is on, ai_running:
+//                                     the account's running cover and QR requests ({ tool, request_ref, running_ms, ... })
 //
 // What the visitor types, and everything the server sends back, is only ever set as a form value,
 // an attribute or textContent, never parsed as HTML.
@@ -231,7 +240,8 @@ const ERRORS = {
  * details.reason of a 503 ai_busy that is not the daily limit (src/ai/service.ts): [title, fallback message].
  * credits_held: the account can pay, but its credits are held by its other AI image requests: usually images
  *   being made right now, or a request that stopped before it finished, whose hold lasts until a time the answer
- *   gives (details.held_until, shown in the visitor's own time by heldUntilText).
+ *   gives (details.held_until, shown in the visitor's own time by heldUntilText). When every hold is one of a request
+ *   that stopped (stoppedHolds), the page says so in its own words, with no title (stoppedHoldsText).
  * cover_in_progress: another request is making the same cover (a signed cover URL or a batch item).
  */
 export const BUSY_REASONS = {
@@ -250,6 +260,27 @@ export function heldUntilText(heldUntil) {
   if (!Number.isFinite(at)) return '';
   const when = localTime(new Date(Math.ceil(at / 60_000) * 60_000).toISOString());
   return when ? `Held until ${when} (your time) at the latest.` : '';
+}
+
+/**
+ * How many requests that stopped before they finished hold the account's credits, from a credits_held answer's details
+ * (src/ai/service.ts creditsHeldError: `holds`, its live holds; `stopped_requests`, how many of them are older than any
+ * request can run, each the hold of one request that stopped): that count when every hold is such a one, else 0 (one may
+ * belong to a request still running, or an older server sent no counts).
+ */
+export function stoppedHolds(details) {
+  const holds = details?.holds;
+  return Number.isInteger(holds) && holds > 0 && details.stopped_requests === holds ? holds : 0;
+}
+
+/**
+ * The page's words for credits held only by requests that stopped before they finished (the owner's wording of
+ * 2026-12-05): no title, and the time in the visitor's own time only (heldUntilText); the server's message keeps UTC.
+ */
+export function stoppedHoldsText(count) {
+  return count === 1
+    ? 'Your remaining credits are held by an AI image request that stopped before it finished. Nothing was charged.'
+    : 'Your remaining credits are held by AI image requests that stopped before they finished. Nothing was charged.';
 }
 
 /** details.reason of the 503 not_configured a free preview answers while the deployment has no Turnstile (src/ai/limits.ts). */
@@ -271,7 +302,8 @@ const ACTIONS = {
 
 /**
  * What to show for a failed answer: { code, title, message, reason?, action?, siteKey?, retryAfter? }.
- * `status` 0 means the server could not be reached.
+ * `status` 0 means the server could not be reached. `title` is '' for a problem whose message says it all (credits held
+ * only by requests that stopped: the owner's decision of 2026-12-05); showProblem then shows the message alone.
  */
 export function describeAiError(status, body, { retryAfter = null } = {}) {
   if (status === 0) return { code: null, title: 'The server could not be reached.', message: 'Check your connection and try again.' };
@@ -304,6 +336,12 @@ export function describeAiError(status, body, { retryAfter = null } = {}) {
     problem.reason = details.reason;
     problem.title = BUSY_REASONS[details.reason][0];
     problem.message = server ?? BUSY_REASONS[details.reason][1];
+    // Held only by requests that stopped before they finished: the owner's sentence, with no title (showProblem).
+    const stopped = details.reason === 'credits_held' ? stoppedHolds(details) : 0;
+    if (stopped > 0) {
+      problem.title = '';
+      problem.message = stoppedHoldsText(stopped);
+    }
     const held = details.reason === 'credits_held' ? heldUntilText(details.held_until) : '';
     if (held) {
       problem.heldUntil = details.held_until;
@@ -421,25 +459,77 @@ export function outcomeUnknown(answer, made) {
  * made the image anyway. While the page stays (an app switch, a network drop, a page restored from the back-forward
  * cache), that answer leads to the lookup below. When the page is reloaded or left, no script is left to act on it:
  * the record this page keeps of the request in its history entry (pendingPaid) leads to the same lookup when the page
- * opens again from that same entry (a reload, or Back or Forward to that entry). Another entry of the page does not
- * have it (see pendingPaid).
+ * opens again from that same entry (a reload, or Back or Forward to that entry). Any other entry learns of the request
+ * from the server (GET /api/me ai_running, or the 409 of its own tap; see pendingPaid).
  *
  * `at`: the time of the tap (this browser's clock). An answer that has still not come once the request cannot be running
  * any more (paidRequestEnd: a connection held open that never answers, a body that never ends) is taken as no answer,
- * status 0, so that the page looks for the image then instead of waiting for good (CHG-2, LK-2). The request is not
- * stopped (the server's work is not cut), and an answer that comes after that is not read.
+ * status 0, so that the page looks for the image then instead of waiting for good (CHG-2, LK-2). The request is aborted
+ * then (no request left open: a connection that never answers would otherwise stay held, plan item D of the owner's
+ * production test of 2026-12-05); the server's work is not cut by it (src/ai/service.ts untilSettled), and by then it
+ * cannot be running any more anyway. An answer that comes after that is not read.
  */
 export function paidRequest(path, json, at = Date.now()) {
   const lost = () => ({ ok: false, status: 0, body: null, headers: new Headers() });
+  const controller = new AbortController();
   let timer;
   const deadline = new Promise((resolve) => {
-    timer = setTimeout(() => resolve(lost()), Math.max(0, paidRequestEnd(at) - Date.now()));
+    timer = setTimeout(() => {
+      resolve(lost());
+      controller.abort();
+    }, Math.max(0, paidRequestEnd(at) - Date.now()));
   });
-  const sent = request(path, { method: 'POST', json }).catch(lost);
+  const sent = request(path, { method: 'POST', json, signal: controller.signal }).catch(lost);
   return Promise.race([sent, deadline]).then((answer) => {
     clearTimeout(timer);
     return answer;
   });
+}
+
+/** details.reason of the 409 conflict a paid request gets while another of its tool runs (src/ai/runs.ts requestInProgressError). */
+export const REQUEST_IN_PROGRESS = 'request_in_progress';
+/** details.reason of the 409 conflict a paid request gets when its reference already paid for another image (src/ai/service.ts). */
+export const REQUEST_REF_USED = 'request_ref_used';
+const REQUEST_REF = /^[0-9a-f]{32}$/;
+
+/**
+ * A running paid request the server named (an entry of GET /api/me ai_running, of GET /api/ai/assets running, or the
+ * details of a 409 request_in_progress), as this page's record of it: { tool, ref, at }, with `at` set back from `now` by
+ * how long it has been running on the server's clock (running_ms), so no clock agreement is needed (the time the answer
+ * took only makes the page's window end a little later, the safe side). Null for an entry of another tool, or one that
+ * is not a running request: a ref that is not 32 hex characters, a running_ms that is not a number from 0 to
+ * PAID_REQUEST_MAX_MS (no request runs longer than its run row).
+ */
+export function runningRecord(entry, tool, now = Date.now()) {
+  if (!entry || typeof entry !== 'object' || entry.tool !== tool) return null;
+  const { request_ref: ref, running_ms: running } = entry;
+  if (typeof ref !== 'string' || !REQUEST_REF.test(ref)) return null;
+  if (typeof running !== 'number' || !Number.isFinite(running) || running < 0 || running > PAID_REQUEST_MAX_MS) return null;
+  return { tool, ref, at: now - running };
+}
+
+/**
+ * The running request of `tool` that refused this page's paid request, as a record (runningRecord), or null:
+ *   - 409 conflict, details.reason request_in_progress: a request of this account and tool runs (src/ai/runs.ts: one
+ *     per tool at a time); nothing was made, checked or charged for this one;
+ *   - 503 ai_busy credits_held whose credits may be held by a request still running (not every hold is one of a request
+ *     that stopped, stoppedHolds), when details.running names a request of `tool`: that request may still be in
+ *     progress, and nothing was made or charged for this one. (The server takes a tool's run row before its credit
+ *     hold, so a tap of `tool` that reaches the hold has no request of its own tool running: this does not come today.)
+ * A 409 that names the other tool, or a conflict for another reason, is not one: the page shows it as a problem.
+ */
+export function refusedForRunning(answer, tool, now = Date.now()) {
+  const error = answer?.body?.error;
+  const details = error && typeof error === 'object' && error.details && typeof error.details === 'object' ? error.details : null;
+  if (!details) return null;
+  if (answer.status === 409 && error.code === 'conflict' && details.reason === REQUEST_IN_PROGRESS) return runningRecord(details, tool, now);
+  if (answer.status === 503 && error.code === 'ai_busy' && details.reason === 'credits_held' && stoppedHolds(details) === 0 && Array.isArray(details.running)) {
+    for (const entry of details.running) {
+      const record = runningRecord(entry, tool, now);
+      if (record) return record;
+    }
+  }
+  return null;
 }
 
 /**
@@ -591,12 +681,20 @@ function pause(ms) {
  * an answer that is not a listing (a 429 of RL_AI_LIST, a page of the network in front). `beforeLook` runs before each
  * look (the page's note drops its time once that has passed).
  *
- * Two or more matches are not shown as the request's image: the server does not refuse a reference it has stored, so
- * the same body delivered twice (a resend by the network) makes and charges two images, and the page cannot say
- * "charged once" of either; the page keeps looking to the end, as another may still be on its way, and then says what
- * the last look saw.
+ * The early stop (2026-12-live-hold.md section 12, part 1, which the owner chose on 2026-12-05): each listing also says
+ * which of the account's cover and QR requests are running (`running`, read in one batch with the images; a request's
+ * run row is released only after its charge committed). Once the request has been seen running (`seenRunning`: the
+ * server named it, in GET /api/me or a 409; or an earlier look listed it), a look that lists it neither running nor with
+ * its image ends the lookup with null: it ended without a paid image among the rows read. A request not yet seen
+ * running (it may not have reached the server) is never cut short this way, nor by a listing without `running` (an
+ * older server).
+ *
+ * Two or more matches are not shown as the request's image: the page cannot say "charged once" of either. The server
+ * now refuses a second image for a reference (src/ai/service.ts onePaidImagePerRef), so only images made before that
+ * rule can match twice (the same body delivered twice by the network); the page keeps looking to the end, and then says
+ * what the last look saw.
  */
-export async function findMadeImage(kind, ref, { at, beforeLook } = {}) {
+export async function findMadeImage(kind, ref, { at, beforeLook, seenRunning = false } = {}) {
   const end = paidRequestEnd(at);
   // This browser's clock, less any time it was set back during the lookup: a clock set back does not make the page
   // wait longer (it moves on only with the time that passes, as a sleeping page's clock does).
@@ -614,6 +712,7 @@ export async function findMadeImage(kind, ref, { at, beforeLook } = {}) {
   let next = 0;
   let lastLook = Number.NEGATIVE_INFINITY;
   let several = null;
+  let named = seenRunning === true;
   for (;;) {
     const due = times[next];
     if (clock() < due) {
@@ -638,6 +737,12 @@ export async function findMadeImage(kind, ref, { at, beforeLook } = {}) {
       );
       if (made.length === 1) return { image: made[0], assets };
       several = made.length > 1 ? { several: made, assets } : null;
+      const running = answer.body.running;
+      if (Array.isArray(running)) {
+        if (running.some((entry) => typeof ref === 'string' && entry?.request_ref === ref)) named = true;
+        // Seen running before, and now neither running nor listed: it ended without a paid image (the early stop).
+        else if (named && made.length === 0) return null;
+      }
     }
     if (last) break;
     // The next look of the schedule that is still ahead; the last one, at the end, once every other has passed.
@@ -737,13 +842,16 @@ function pendingHere() {
  * request cannot be running any more. A page that opens with a record looks for that request's image before it offers
  * its paid button again.
  *
- * What it does not cover: any other entry of the tool page. An earlier entry of it reached by Back or Forward from
- * another page, a new entry opened from a link (the site's logo and then the tool on the home page, the dashboard's
- * "Make a cover"), and another tab start with no record, so they offer the paid button while the first request may
- * still be running; with credits for two images, both are made and charged. No entry can read another's state, and the
- * record may live nowhere else (no cookie or web storage): closing this needs the server to tell the page of the
- * account's running paid requests (a separate proposal). Nor a link within the page followed before its module script
- * has run (see pendingHere).
+ * Any other entry of the tool page (an earlier one reached by Back or Forward from another page, a new one opened from
+ * a link such as the dashboard's "Make a cover", another tab, another device) has no record: no entry can read
+ * another's state, and the record may live nowhere else (no cookie or web storage). The server covers them
+ * (docs/proposals/2026-12-live-hold.md, option C): it runs one paid request per account and tool from these pages at a
+ * time, answers another one 409 request_in_progress with nothing made or charged, naming the running one
+ * (refusedForRunning), and lists the running ones in GET /api/me (ai_running). Such an entry takes the running request
+ * over, as this entry's own record without a title, when it opens (adopt) or when its tap is refused (set), and looks
+ * for its image before it offers the paid button again. What is still not covered: a link within the page followed
+ * before its module script has run (see pendingHere); and an entry restored from the back-forward cache runs no script,
+ * so it learns of the running request only from the 409 of its tap.
  *
  * A record whose tap time is ahead of this browser's clock (the clock set back since the tap) is taken as tapped now,
  * and kept so: the request was sent no later than now, so it cannot be running past paidRequestEnd(now), and the page
@@ -780,12 +888,45 @@ export const pendingPaid = {
   },
   set(record) {
     try {
-      pendingHere().live = record;
+      const mine = pendingHere();
+      mine.live = record;
+      // A request the server names running now is live, though this tab cleared its reference before (a resend of it
+      // by the network that runs again): a reload of this entry must not drop it.
+      mine.cleared.delete(record.ref);
       const state = history.state && typeof history.state === 'object' ? history.state : {};
-      history.replaceState({ ...state, [PENDING_KEY]: record }, '');
+      const next = { ...state, [PENDING_KEY]: record };
+      const listed = clearedIn(state);
+      if (listed.includes(record.ref)) {
+        const rest = listed.filter((ref) => ref !== record.ref);
+        if (rest.length > 0) next[CLEARED_KEY] = rest;
+        else delete next[CLEARED_KEY];
+      }
+      history.replaceState(next, '');
     } catch {
       // No history state here: a reload then forgets the request, as before.
     }
+  },
+  /**
+   * When the page opens with no record of its own: the first request of `tool` that GET /api/me (`me`) lists as running
+   * (ai_running, runningRecord) and this tab has not cleared, set as this entry's record and returned; else null. The
+   * page then looks for its image before it offers the paid button (2026-12-live-hold.md section 4.6). A reference this
+   * tab cleared (its answer came, or its lookup ended) is not taken over again: its row may outlive it for a moment, or
+   * be left behind by a stopped Worker.
+   */
+  adopt(me, tool) {
+    try {
+      const mine = pendingHere();
+      const list = Array.isArray(me?.ai_running) ? me.ai_running : [];
+      for (const entry of list) {
+        const record = runningRecord(entry, tool, Date.now());
+        if (!record || mine.cleared.has(record.ref)) continue;
+        pendingPaid.set(record);
+        return record;
+      }
+    } catch {
+      // No history state here: nothing taken over.
+    }
+    return null;
   },
   clear() {
     try {
@@ -989,9 +1130,18 @@ export function linkParts(address) {
   return out;
 }
 
-/** Shows a problem in an alert element: the title in bold, the message, and a link when there is a next step. */
+/**
+ * Whether a thrown value is a problem to show ({ title, message, ... }: describeAiError's, or one a page builds), not an
+ * Error from the code. Its title may be '' (describeAiError).
+ */
+export function isProblem(value) {
+  return Boolean(value) && typeof value === 'object' && !(value instanceof Error) && typeof value.title === 'string' && (value.title !== '' || typeof value.message === 'string');
+}
+
+/** Shows a problem in an alert element: the title in bold (none when it is ''), the message, and a link when there is a next step. */
 export function showProblem(box, problem) {
-  box.replaceChildren(el('strong', {}, `${problem.title} `), problem.message ?? '');
+  if (problem.title) box.replaceChildren(el('strong', {}, `${problem.title} `), problem.message ?? '');
+  else box.replaceChildren(problem.message ?? '');
   if (problem.action) box.append(' ', el('a', { href: problem.action.href }, problem.action.text));
   box.hidden = false;
 }
@@ -1088,6 +1238,10 @@ export const IMAGE_GIVE_UP_MS = 30_000;
  * running first. A later show() replaces an earlier one, whose events and timers are then ignored, and so are those of
  * a download the frame has cancelled.
  *
+ * show(src, alt, width, height, { open }): `open` is the full image "Open the image" leads to when the frame shows a
+ * smaller copy of it (preview_url, the JPEG display copy of a paid cover or QR code: src/ai/storage.ts); "Load it again"
+ * loads `src` again. Without it, both use `src`.
+ *
  * The line is not a live region (one that goes from hidden to shown is not read out reliably), so the page's own
  * role=status line (`status`) gets the words of each failure and of "slow" too, and "Loading the image…" when the
  * visitor asks again. Once the image has loaded, those words are no longer true: the frame empties the status line if
@@ -1112,20 +1266,20 @@ export function imageFrame(image, line, { status } = {}) {
     if (status && said !== null && status.textContent === said) status.textContent = '';
     said = null;
   };
-  /** The line's words; with `src`, the "Load it again" button and the "Open the image" link after them, said out loud too. */
-  const say = (text, src, again) => {
+  /** The line's words; with `full`, the "Load it again" button and the "Open the image" link (to `full`) after them, said out loud too. */
+  const say = (text, full, again) => {
     line.replaceChildren(text);
-    if (src) {
-      const open = el('a', { href: fresh(src, 'open') }, 'Open the image');
+    if (full) {
+      const open = el('a', { href: fresh(full, 'open') }, 'Open the image');
       // Followed again (Back, then the link once more): a new address again.
-      open.addEventListener('click', () => open.setAttribute('href', fresh(src, 'open')));
+      open.addEventListener('click', () => open.setAttribute('href', fresh(full, 'open')));
       line.append(' ', el('button', { class: 'btn btn-secondary btn-sm', type: 'button', onclick: again }, 'Load it again'), ' ', open);
       announce(text);
     }
     line.hidden = false;
   };
-  /** Loads `address` (the image `src`, or `src` with a fresh query) into the frame, with the times from now. */
-  const load = (src, address) => {
+  /** Loads `address` (the image `src`, or `src` with a fresh query) into the frame, with the times from now; `full`: the image "Open the image" opens. */
+  const load = (src, address, full) => {
     const mine = ++turn;
     stop();
     const later = (action, ms) => {
@@ -1136,7 +1290,7 @@ export function imageFrame(image, line, { status } = {}) {
       );
     };
     const again = () => {
-      load(src, fresh(src, 'retry'));
+      load(src, fresh(src, 'retry'), full);
       announce('Loading the image…');
     };
     const failed = () => {
@@ -1144,7 +1298,7 @@ export function imageFrame(image, line, { status } = {}) {
       // Nothing more of this download counts: a late event of it changes nothing.
       turn += 1;
       image.hidden = true;
-      say('The image did not load.', src, again);
+      say('The image did not load.', full, again);
     };
     let retried = false;
     // A download still running (this image's, or the image shown before) is cancelled before the next one starts.
@@ -1170,7 +1324,7 @@ export function imageFrame(image, line, { status } = {}) {
       }, IMAGE_RETRY_MS);
     };
     say('Loading the image…');
-    later(() => say('The image is slow to load.', src, again), IMAGE_SLOW_MS);
+    later(() => say('The image is slow to load.', full, again), IMAGE_SLOW_MS);
     later(() => {
       image.removeAttribute('src');
       failed();
@@ -1178,12 +1332,12 @@ export function imageFrame(image, line, { status } = {}) {
     image.src = address;
   };
   return {
-    show(src, alt, width, height) {
+    show(src, alt, width, height, { open } = {}) {
       said = null;
       image.width = width;
       image.height = height;
       image.alt = alt;
-      load(src, src);
+      load(src, src, typeof open === 'string' && open !== '' ? open : src);
     },
   };
 }

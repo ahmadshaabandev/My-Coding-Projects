@@ -1747,6 +1747,25 @@ describe('unpaid images, a stopped cover maker, reused backgrounds, held-until t
     expect(inZone('America/New_York')).toContain(' AM (your time)');
   });
 
+  it('credits held only by requests that stopped: the owner\'s sentence with no title and the time in the visitor\'s own time only, never UTC (decision of 2026-12-05)', async () => {
+    // The server keeps its UTC time for API users, and gives the counts the page words it from (src/ai/service.ts).
+    expect(service).toContain("`Your remaining credits are held until ${utcMinute(heldUntil)} UTC by ${holds.length === 1 ? 'an AI image request that stopped before it finished' : 'AI image requests that stopped before they finished'}. Nothing was charged.`");
+    expect(service).toContain('stopped_requests: stopped,');
+    const { execFileSync } = await import('node:child_process');
+    const { pathToFileURL } = await import('node:url');
+    const server = 'Your remaining credits are held until 16:23 UTC by an AI image request that stopped before it finished. Nothing was charged.';
+    const body = { error: { code: 'ai_busy', message: server, details: { reason: 'credits_held', retry_after_seconds: 50, held_until: '2026-11-30T16:22:40.000Z', holds: 1, stopped_requests: 1, running: [] } } };
+    const program = `const m = await import(${JSON.stringify(pathToFileURL(join(JS, 'ai-tools.js')).href)}); const p = m.describeAiError(503, ${JSON.stringify(body)}); process.stdout.write(JSON.stringify([p.title, p.message]));`;
+    const inZone = (tz: string): [string, string] => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', program], { env: { ...process.env, TZ: tz }, encoding: 'utf8' })) as [string, string];
+    const words = 'Your remaining credits are held by an AI image request that stopped before it finished. Nothing was charged.';
+    for (const [tz, time] of [['UTC', '4:23 PM'], ['Asia/Kolkata', '9:53 PM'], ['America/New_York', '11:23 AM']] as const) {
+      const [title, message] = inZone(tz);
+      expect(title, tz).toBe('');
+      expect(message, tz).toMatch(new RegExp(`^${words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} Held until Nov 30, 2026, ${time.replace(' ', '\\s')} \\(your time\\) at the latest\\.$`));
+      expect(message, tz).not.toContain('UTC');
+    }
+  });
+
   it('say that a batch waits for a cover still in progress, then pauses with cover_in_progress, and that a cover a try stored but could not charge is charged by the next try', () => {
     // The code: on a message's last delivery, cover_in_progress is sent again like credits_held, and the job pauses with its own reason.
     expect(batches).toContain("const COVER_IN_PROGRESS = 'cover_in_progress';");

@@ -33,12 +33,20 @@
 // request in the history entry it was sent from until it has an answer (pendingPaid), so a reload of
 // that entry, or Back or Forward to it, while the request runs leads to the same lookup before the
 // paid button is offered again (resumeLookup). Another entry of the page (opened from a link, or an
-// earlier one) or another tab does not know of the request: see pendingPaid in ai-tools.js. Once a
+// earlier one), another tab or another device learns of a running cover request from the server, which
+// runs one per account at a time (docs/proposals/2026-12-live-hold.md): when it opens (GET /api/me
+// ai_running), it takes that request over as its own record and looks for its cover (EARLIER.open); when
+// its tap is refused for it (409 request_in_progress: nothing made or charged), the same (EARLIER.refused).
+// A cover found so is said to be the one "you asked for earlier" (earlierFoundNote). A 409 that names
+// this page's own reference (its request delivered twice) is the lookup of its own request; a repeat that
+// the server answers with the cover the reference already paid for ("replayed") is shown as found. A
+// lookup stops early once a look shows the request ended without a cover (findMadeImage). Once a
 // lookup ends, found or not, the account is read again, and until it answers no sentence states the
 // balance (balanceKnown, refreshAccount); nor does any from the moment a paid request is sent, while its answer is on
 // its way and while the page looks, since the request may be charged then.
 // The image frame shows the image as it arrives, under a line, and "Load it again" with a link to the file when it is
-// slow or does not load; a stuck download is cancelled at 30 s (imageFrame).
+// slow or does not load; a stuck download is cancelled at 30 s (imageFrame). It shows the cover's smaller display copy
+// when the server names one (preview_url); "Open the PNG", the meta tags and the frame's "Open the image" keep the PNG.
 // The form's button is printed disabled, so that nothing sends the form natively (a GET to this page, a new history
 // entry without the record) before this script handles it; it is enabled only once the record has been looked for
 // (the end of start).
@@ -58,6 +66,7 @@ import {
   formValues,
   freePreviewsOn,
   imageFrame,
+  isProblem,
   LOOK_TIMEOUT_MS,
   loadAccount,
   loadAiConfig,
@@ -72,6 +81,7 @@ import {
   pendingPaid,
   problemOf,
   readAccount,
+  refusedForRunning,
   request,
   showFreePreviewsOff,
   showFreePreviewsOn,
@@ -125,9 +135,25 @@ export function submitLabel(count, signedIn, made) {
 /** What the tapped control and the note beside it say while the account is looked up for the cover of a request. */
 export const LOOKING = { label: 'Looking for it…', note: 'Looking in your account for a cover from your last request.' };
 
-/** The note while the account is looked up, with the time until which the request can still be running (stillRunningUntil). */
-export function lookingNote(until) {
-  return until ? `${LOOKING.note} It can still be made until ${until} (your time), and this page keeps looking until then.` : LOOKING.note;
+/**
+ * The note while the page looks for a cover request this entry did not send, which the server named running (the
+ * owner's sentences of 2026-12-05, choice 5.2 (b): "may still be", as a run row left behind by a stopped Worker counts
+ * as running for up to 5 minutes). open: the page opened while it runs (GET /api/me ai_running); refused: the server
+ * refused this page's tap because it runs (409 request_in_progress), so nothing was made or charged for the tap.
+ */
+export const EARLIER = {
+  open: 'A cover you asked for earlier may still be in progress. Looking in your account for it.',
+  refused: 'A cover you asked for earlier may still be in progress, so nothing was made or charged just now. Looking in your account for that cover.',
+};
+
+/**
+ * The note while the account is looked up (EARLIER[why] for a request taken over, else LOOKING.note), with the time
+ * until which the request can still be running (stillRunningUntil). "At the latest": the page stops earlier once a look
+ * shows the request ended without a cover (findMadeImage).
+ */
+export function lookingNote(until, why) {
+  const note = why === 'open' || why === 'refused' ? EARLIER[why] : LOOKING.note;
+  return until ? `${note} It can still be made until ${until} (your time), and this page keeps looking until then at the latest.` : note;
 }
 
 /**
@@ -136,6 +162,11 @@ export function lookingNote(until) {
  */
 export function foundNote(count) {
   return `We looked in your account for the cover of your last request: it was made and charged once (${credits(count)}).`;
+}
+
+/** The line over a cover found for a request taken over (EARLIER): the one the visitor asked for earlier (sentence 8). */
+export function earlierFoundNote(count) {
+  return `We looked in your account for the cover you asked for earlier: it was made and charged once (${credits(count)}).`;
 }
 
 /**
@@ -166,14 +197,17 @@ export function severalProblem(images, earlier = false) {
   };
 }
 
-/** The meta tags of a cover, as the server writes them (src/ai/service.ts coverMetaTags), for a cover found in the account. */
+/**
+ * The meta tags of a cover, as the server writes them (src/ai/service.ts coverMetaTags), for a cover found in the account.
+ * Without an alt (a request taken over: its title is not known), the og:image:alt line is left out: empty, it says nothing.
+ */
 export function coverMetaTags(url, width, height, alt) {
   const attr = (text) => String(text).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   return [
     `<meta property="og:image" content="${attr(url)}">`,
     `<meta property="og:image:width" content="${width}">`,
     `<meta property="og:image:height" content="${height}">`,
-    `<meta property="og:image:alt" content="${attr(alt)}">`,
+    ...(alt ? [`<meta property="og:image:alt" content="${attr(alt)}">`] : []),
     '<meta name="twitter:card" content="summary_large_image">',
     `<meta name="twitter:image" content="${attr(url)}">`,
   ].join('\n');
@@ -460,11 +494,14 @@ export async function start(main) {
     });
   }
 
-  /** The full cover, from the answer of POST /api/ai/covers or found in the account (`found`: the line saying so). */
-  function showFinal(cover, title, found) {
+  /**
+   * The full cover, from the answer of POST /api/ai/covers or found in the account (`found`: the line saying so); `alt`,
+   * its title. The frame shows its display copy when it has one (preview_url), and "Open the image" there the PNG.
+   */
+  function showFinal(cover, alt, found) {
     made = true;
     resultTitle.textContent = 'Your cover';
-    frame.show(cover.url, title, cover.width, cover.height);
+    frame.show(typeof cover.preview_url === 'string' && cover.preview_url !== '' ? cover.preview_url : cover.url, alt, cover.width, cover.height, { open: cover.url });
     $('ai-expires').textContent = finalLine(cover, found);
     foundCover = found ? cover : null;
     $('ai-open').href = cover.url;
@@ -580,8 +617,15 @@ export async function start(main) {
    * Found: the cover is shown first, then the record goes. Either way the account is read again without waiting for it
    * (refreshAccount), so nothing keeps the cover off the page or the lock held. From the start no sentence states the
    * balance: the request may make and charge a cover while the page looks.
+   *
+   * `why`: a request of this account that this entry did not send, taken over because the server named it running
+   * (EARLIER: 'open' when the page opened, 'refused' after a tap the server refused). Its note says so, a cover found is
+   * the one "you asked for earlier" (earlierFoundNote) with the alt "Your cover" when the record has no title, and the
+   * preview kept for after the sign-in stays, since the cover found is not the one it was for. `seenRunning`: the server
+   * has named this request running (a 409 naming the page's own reference), so a look that shows it ended without a
+   * cover ends the lookup (findMadeImage); a request taken over has been named running too.
    */
-  async function lookUp(pending, control) {
+  async function lookUp(pending, control, { why = null, seenRunning = false } = {}) {
     const box = control === buy ? credits$ : control === regenerate ? finalNote : note;
     // The control is described by the words beside it while it looks: "Make it now", and the form's button with free
     // previews, have no note of their own (D1-PAGE-4); labelSubmit sets the form's button back once the lock is released.
@@ -595,13 +639,13 @@ export async function start(main) {
     // A note of a cover made before would sit beside a paid button while this request's outcome is open.
     if (freePreviews && box !== finalNote) finalNote.textContent = chargeNote(cost, false, true);
     const say = () => {
-      const words = lookingNote(stillRunningUntil(pending.at));
+      const words = lookingNote(stillRunningUntil(pending.at), why);
       if (box.textContent !== words) box.textContent = words;
     };
     say();
     box.hidden = false;
     status.textContent = 'Checking whether the cover was made.';
-    const found = await findMadeImage('cover', pending.ref, { at: pending.at, beforeLook: say });
+    const found = await findMadeImage('cover', pending.ref, { at: pending.at, beforeLook: say, seenRunning: seenRunning || why !== null });
     if (!found?.image) {
       pendingPaid.clear();
       const earlier = !result.hidden && !$('ai-final').hidden;
@@ -614,12 +658,14 @@ export async function start(main) {
       throw found?.several ? severalProblem(found.several, earlier) : lostProblem(cost, earlier);
     }
     const title = typeof pending.title === 'string' ? pending.title : '';
-    const cover = { url: found.image.url, width: found.image.width, height: found.image.height };
+    const cover = { url: found.image.url, preview_url: found.image.preview_url, width: found.image.width, height: found.image.height };
     cover.meta_tags = coverMetaTags(cover.url, cover.width, cover.height, cutText(title, 300));
-    status.textContent = readyStatus(Number(found.image.credits_used));
-    showFinal(cover, title, foundNote(Number(found.image.credits_used)));
+    const used = Number(found.image.credits_used);
+    status.textContent = readyStatus(used);
+    // A request taken over has no title in its record: the alt is the result's heading, "Your cover".
+    showFinal(cover, title || 'Your cover', why ? earlierFoundNote(used) : foundNote(used));
     pendingPaid.clear();
-    tabMemory.remove(STATE_KEY);
+    if (!why) tabMemory.remove(STATE_KEY);
     refreshAccount();
   }
 
@@ -657,6 +703,22 @@ export async function start(main) {
       if (!result.hidden && !$('ai-next').hidden) showCredits();
       if (bought) tabMemory.remove(STATE_KEY);
       const answer = await paidRequest(API.covers, { ...body, request_ref: pending.ref }, pending.at);
+      // Refused because a cover request of this account runs (409 request_in_progress): nothing was made or charged for
+      // this tap, and the running request may still make and charge a cover, so no paid button is offered meanwhile.
+      const running = refusedForRunning(answer, 'cover');
+      if (running?.ref === pending.ref) {
+        // This very request, delivered twice by the network: the lookup of its own cover, which the server named running.
+        await lookUp(pending, control, { seenRunning: true });
+        return;
+      }
+      if (running) {
+        // Another one (another tab, entry or device): this entry takes it over as its record and looks for its cover.
+        if (bought) tabMemory.set(STATE_KEY, { preview: bought });
+        pendingPaid.clear();
+        pendingPaid.set(running);
+        await lookUp(running, control, { why: 'refused' });
+        return;
+      }
       if (outcomeUnknown(answer, (cover) => typeof cover?.url === 'string')) {
         // The cover may have been made and charged: never offer the same paid request again blindly.
         await lookUp(pending, control);
@@ -672,16 +734,25 @@ export async function start(main) {
         const message = freePreviews ? 'Sign in again to get the full cover.' : 'Sign in again to get the cover.';
         throw { title: 'You are signed out.', message, action: { text: 'Sign in', href: resumeHref() } };
       }
+      // A 409 request_ref_used (the reference already paid for another image: nothing was charged) is shown with the
+      // server's own words, as any other definite refusal.
       if (!answer.ok) throw problemOf(answer);
       if (account && answer.body.usage) setAccount({ ...account, usage: answer.body.usage });
       // Signed in not known (P2): no account to put the usage in, and a read asked before this answer could give the
       // balance from before its charge: dropped, so that the account is read again once the lock is released.
       else if (accountUnknown) accountRead = null;
       tabMemory.remove(STATE_KEY);
-      status.textContent = readyStatus(Number(answer.body.credits_used) || cost);
-      showFinal(answer.body, body.title);
+      const used = Number(answer.body.credits_used) || cost;
+      status.textContent = readyStatus(used);
+      if (answer.body.replayed === true) {
+        // The server answered with the cover an earlier delivery of this same request made and charged (request_ref):
+        // nothing more was charged. Shown as a cover found in the account, with meta tags from this request's title.
+        showFinal({ ...answer.body, meta_tags: coverMetaTags(answer.body.url, answer.body.width, answer.body.height, cutText(body.title, 300)) }, body.title, foundNote(used));
+      } else {
+        showFinal(answer.body, body.title);
+      }
     } catch (problem) {
-      showProblem(problemBox(), problem?.title ? problem : { title: 'That did not work.', message: 'Try again.' });
+      showProblem(problemBox(), isProblem(problem) ? problem : { title: 'That did not work.', message: 'Try again.' });
       // The role=alert box says it: the status line does not say it a second time.
       status.textContent = '';
       // The tapped control was disabled while it ran: focus goes back to it, or to the form's button if it is gone, or to
@@ -695,14 +766,17 @@ export async function start(main) {
     }
   }
 
-  /** A paid request of this page that had no clear answer when the page was reloaded or left: looked up first. */
-  async function resumeLookup(pending) {
+  /**
+   * A paid request of this page that had no clear answer when the page was reloaded or left, or (`why` 'open') a running
+   * cover request of the account that the page took over as it opened: looked up first.
+   */
+  async function resumeLookup(pending, why = null) {
     lock.take(submit, LOOKING.label);
     let refocus = null;
     try {
-      await lookUp(pending, submit);
+      await lookUp(pending, submit, { why });
     } catch (problem) {
-      showProblem(errorBox, problem?.title ? problem : { title: 'That did not work.', message: 'Try again.' });
+      showProblem(errorBox, isProblem(problem) ? problem : { title: 'That did not work.', message: 'Try again.' });
       status.textContent = '';
       refocus = submit;
     } finally {
@@ -727,11 +801,15 @@ export async function start(main) {
   // Signed in (or not known, accountUnknown: P2), a paid request this page sent before it was reloaded or left is looked
   // up before anything is offered.
   const pending = signedIn() ? pendingPaid.get('cover') : null;
+  // Without one, signed in: a cover request of the account that runs now (GET /api/me ai_running: sent from another
+  // entry of this page, another tab or another device) is taken over as this entry's record and looked up first too.
+  const running = account && !pending ? pendingPaid.adopt(account, 'cover') : null;
   // The form's button is printed disabled (og-image-generator.html): before this script handles the form, a tap or Enter
   // would send it natively, a GET to this page that opens a new history entry without the record, which then offers the
   // paid button while the request may still run. It is enabled only here, once the record has been looked for: by the
-  // lock's release when the lookup of a pending request ends, or at once without one.
+  // lock's release when the lookup of a pending or running request ends, or at once without one.
   if (pending) void resumeLookup(pending);
+  else if (running) void resumeLookup(running, 'open');
   else submit.disabled = false;
 }
 

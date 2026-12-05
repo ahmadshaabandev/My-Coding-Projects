@@ -57,7 +57,7 @@ interface Problem {
   action?: { text: string; href: string };
 }
 interface Frame {
-  show(src: string, alt: string, width: number, height: number): void;
+  show(src: string, alt: string, width: number, height: number, options?: { open?: string }): void;
 }
 interface Lock {
   readonly held: boolean;
@@ -68,6 +68,11 @@ interface Lock {
 }
 interface ToolsModule {
   imageFrame(image: FakeElement, line: FakeElement, options?: { status?: FakeElement }): Frame;
+  refusedForRunning(answer: { status: number; body: unknown }, tool: string, now?: number): { tool: string; ref: string; at: number } | null;
+  runningRecord(entry: unknown, tool: string, now?: number): { tool: string; ref: string; at: number } | null;
+  describeAiError(status: number, body: unknown): { code: string | null; title: string; message: string; heldUntil?: string };
+  heldUntilText(heldUntil: unknown): string;
+  paidRequest(path: string, json: unknown, at?: number): Promise<{ ok: boolean; status: number; body: unknown }>;
   outcomeUnknown(answer: { ok: boolean; status: number; body: unknown }, made: (body: unknown) => boolean): boolean;
   newRequestRef(): string;
   pageLock(controls: FakeElement[]): Lock;
@@ -93,9 +98,11 @@ interface ToolScript {
   foundNote(count: number): string;
   lostProblem(count: number, earlier?: boolean): Problem;
   severalProblem(images: Array<{ credits_used: number }>, earlier?: boolean): Problem;
-  lookingNote(until: string): string;
+  lookingNote(until: string, why?: 'open' | 'refused' | null): string;
   readyStatus(count: number): string;
   LOOKING: { label: string; note: string };
+  EARLIER: { open: string; refused: string };
+  earlierFoundNote(count: number): string;
 }
 // Imported before any test puts a document in place, so neither script starts on its own (typeof document).
 const tools = (await import(join(JS, 'ai-tools.js'))) as ToolsModule;
@@ -358,8 +365,9 @@ describe('the words beside the paid button (finding 2)', () => {
     expect(coverScript.LOOKING).toEqual({ label: 'Looking for it…', note: 'Looking in your account for a cover from your last request.' });
     expect(qrScript.LOOKING).toEqual({ label: 'Looking for it…', note: 'Looking in your account for a QR code from your last request.' });
     // The time in the dashboard's style (localTime, formatDateTime).
-    expect(coverScript.lookingNote('Dec 4, 2026, 12:05 PM')).toBe('Looking in your account for a cover from your last request. It can still be made until Dec 4, 2026, 12:05 PM (your time), and this page keeps looking until then.');
-    expect(qrScript.lookingNote('Dec 4, 2026, 12:05 PM')).toBe('Looking in your account for a QR code from your last request. It can still be made until Dec 4, 2026, 12:05 PM (your time), and this page keeps looking until then.');
+    // "At the latest" (the owner's choice of 2026-12-05, design line 19): the page may stop earlier (the early stop).
+    expect(coverScript.lookingNote('Dec 4, 2026, 12:05 PM')).toBe('Looking in your account for a cover from your last request. It can still be made until Dec 4, 2026, 12:05 PM (your time), and this page keeps looking until then at the latest.');
+    expect(qrScript.lookingNote('Dec 4, 2026, 12:05 PM')).toBe('Looking in your account for a QR code from your last request. It can still be made until Dec 4, 2026, 12:05 PM (your time), and this page keeps looking until then at the latest.');
     // A request that cannot be running any more: no time.
     expect(coverScript.lookingNote('')).toBe(coverScript.LOOKING.note);
     expect(qrScript.lookingNote('')).toBe(qrScript.LOOKING.note);
@@ -2722,8 +2730,11 @@ describe('what the record of a paid request covers, said as it is (review of 821
       const source = read(`site/public/assets/js/${file}`);
       expect(source, file).not.toMatch(/Back to the page|Back or Forward to the page|or Back or Forward to it\)/);
     }
+    // Since the live hold (docs/proposals/2026-12-live-hold.md): the other entries learn of the request from the server,
+    // and what is still not covered is named.
     const toolsSource = read('site/public/assets/js/ai-tools.js');
-    expect(toolsSource).toContain('What it does not cover: any other entry of the tool page.');
+    expect(toolsSource).toContain('Any other entry of the tool page (an earlier one reached by Back or Forward from another page, a new one opened from');
+    expect(toolsSource).toContain('What is still not covered: a link within the page followed');
     expect(read('site/public/assets/js/ai-cover.js')).toContain('Another entry of the page (opened from a link, or an');
     expect(read('site/public/assets/js/ai-qr.js')).toContain('Another entry of the page (opened from a');
     const readme = read('README.md');
@@ -3436,6 +3447,645 @@ describe('the printed labels (production test of 2026-12-05, plan item E)', () =
       const html = withPreviews.pages.find((entry) => entry.outPath === OUT[tool])?.html ?? '';
       expect(html, tool).toContain('<button class="btn btn-primary" id="ai-submit" type="submit" disabled autocomplete="off">Make a free preview</button>');
       expect(PRINTED.test(html), tool).toBe(false);
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ the live hold and the request reference */
+
+// The cover and QR pages' side of docs/proposals/2026-12-live-hold.md (option C: one running paid request per account and
+// tool, announced) and 2026-12-request-ref.md (one image per request reference), as the owner approved them on
+// 2026-12-05 (the sentences of choice 5.2 (b), sentence 8 on a refused tap and on a takeover, the early stop, "at the
+// latest"), with the display copy (preview_url) and the paid POST aborted at its deadline (plan of 2026-12-05, item D).
+const SERVER_409: Record<Tool, string> = {
+  cover: 'Your earlier cover request may still be in progress. Nothing was charged for this one. If the cover is made, it is listed under Recent AI images in your dashboard.',
+  qr: 'Your earlier QR code request may still be in progress. Nothing was charged for this one. If the QR code is made, it is listed under Recent AI images in your dashboard.',
+};
+const REF_USED = 'This request reference was already used for another image. Nothing was charged. See Recent AI images in your dashboard.';
+const OTHER_REF = '7'.repeat(32);
+const FOUND_ID = hexId('b');
+const PNG_OF = (id: string): string => `${APP}/i/ai/${id}.png`;
+const JPG_OF = (id: string): string => `${APP}/i/ai/${id}-display.jpg`;
+
+/** A running request as the server names it (src/ai/runs.ts RunningRequest), `runningMs` into its run. */
+const runningEntry = (tool: Tool, ref: string, runningMs: number): Record<string, unknown> => ({
+  tool,
+  request_ref: ref,
+  started_at: new Date(Date.now() - runningMs).toISOString(),
+  ends_at: new Date(Date.now() - runningMs + AI.modelCreditHoldMs).toISOString(),
+  running_ms: runningMs,
+});
+/** The 409 a paid POST gets while a request of its tool runs (src/ai/runs.ts requestInProgressError). */
+const inProgress = (tool: Tool, ref: string, runningMs = 12_000, of: Tool = tool): FetchAnswer => ({
+  status: 409,
+  headers: { 'retry-after': '10' },
+  body: { error: { code: 'conflict', message: SERVER_409[of], details: { reason: 'request_in_progress', ...runningEntry(of, ref, runningMs), retry_after_seconds: 10 } } },
+});
+/** A paid image of `tool` with reference `ref`, as GET /api/ai/assets lists it, with its display copy. */
+const foundAsset = (tool: Tool, ref: string, extra: Record<string, unknown> = {}): Record<string, unknown> =>
+  asset(FOUND_ID, tool, at(1_000), { request_ref: ref, preview_url: JPG_OF(FOUND_ID), ...extra });
+const svgOf = (parent: string): Record<string, unknown> => asset(hexId('e'), 'qr_svg', at(1_000), { parent_id: parent });
+/** A listing: the images, and the running requests read with them (src/routes/ai.ts GET /api/ai/assets). */
+const listing = (assets: unknown[], running?: unknown[]): FetchAnswer => ({ status: 200, body: running === undefined ? { assets } : { assets, running } });
+const imageOf = (opened: Opened): { src: string; alt: string } => opened.$('ai-image') as unknown as { src: string; alt: string };
+const sizeLine = (tool: Tool): string => (tool === 'cover' ? '1200 × 630 PNG. It is kept until you delete it in the dashboard. On the Free plan it carries the corner mark.' : '2048 × 2048 PNG, kept until you delete it in the dashboard. On the Free plan it carries the corner mark.');
+const STATUS_LOOKING: Record<Tool, string> = { cover: 'Checking whether the cover was made.', qr: 'Checking whether the QR code was made.' };
+
+describe('the live hold and the request reference: the words (owner\'s approval of 2026-12-05)', () => {
+  it('the notes of a request taken over, sentence 8, and "at the latest", exactly as approved', () => {
+    expect(coverScript.EARLIER).toEqual({
+      open: 'A cover you asked for earlier may still be in progress. Looking in your account for it.',
+      refused: 'A cover you asked for earlier may still be in progress, so nothing was made or charged just now. Looking in your account for that cover.',
+    });
+    expect(qrScript.EARLIER).toEqual({
+      open: 'A QR code you asked for earlier may still be in progress. Looking in your account for it.',
+      refused: 'A QR code you asked for earlier may still be in progress, so nothing was made or charged just now. Looking in your account for that QR code.',
+    });
+    const time = 'Dec 5, 2026, 12:06 PM';
+    const tail = ` It can still be made until ${time} (your time), and this page keeps looking until then at the latest.`;
+    for (const script of [coverScript, qrScript]) {
+      expect(script.lookingNote(time, 'open')).toBe(`${script.EARLIER.open}${tail}`);
+      expect(script.lookingNote(time, 'refused')).toBe(`${script.EARLIER.refused}${tail}`);
+      expect(script.lookingNote(time)).toBe(`${script.LOOKING.note}${tail}`);
+      expect(script.lookingNote(time, null)).toBe(`${script.LOOKING.note}${tail}`);
+      // Past the time: the note alone.
+      expect(script.lookingNote('', 'open')).toBe(script.EARLIER.open);
+      expect(script.lookingNote('', 'refused')).toBe(script.EARLIER.refused);
+    }
+    expect(coverScript.earlierFoundNote(1)).toBe('We looked in your account for the cover you asked for earlier: it was made and charged once (1 credit).');
+    expect(qrScript.earlierFoundNote(1)).toBe('We looked in your account for the QR code you asked for earlier: it was made and charged once (1 credit, for the PNG and SVG together).');
+    // "1 credit" is the count the page is given (GET /api/config credits_per_image, AI.creditsPerImage): never hard-coded.
+    expect(coverScript.earlierFoundNote(2)).toBe('We looked in your account for the cover you asked for earlier: it was made and charged once (2 credits).');
+    expect(qrScript.earlierFoundNote(2)).toBe('We looked in your account for the QR code you asked for earlier: it was made and charged once (2 credits, for the PNG and SVG together).');
+    // The server's own sentences, which the pages show only when they meet an answer they do not take over.
+    const runs = read('src/ai/runs.ts');
+    expect(runs).toContain(`cover: '${SERVER_409.cover}',`);
+    expect(runs).toContain(`qr: '${SERVER_409.qr}',`);
+    expect(read('src/ai/service.ts')).toContain(`'${REF_USED}'`);
+  });
+
+  it('refusedForRunning and runningRecord: only a 409 request_in_progress (or a credits_held that may be a running request) of this tool, with a ref and a running time', () => {
+    const now = Date.parse('2026-12-05T12:00:00Z');
+    const body = (details: Record<string, unknown>, code = 'conflict'): unknown => ({ error: { code, message: 'x', details } });
+    const good = { reason: 'request_in_progress', tool: 'cover', request_ref: OTHER_REF, running_ms: 12_000 };
+    expect(tools.refusedForRunning({ status: 409, body: body(good) }, 'cover', now)).toEqual({ tool: 'cover', ref: OTHER_REF, at: now - 12_000 });
+    // Another tool, another reason, another code or status, or no details: not a refusal by a running request of this tool.
+    expect(tools.refusedForRunning({ status: 409, body: body(good) }, 'qr', now)).toBeNull();
+    expect(tools.refusedForRunning({ status: 409, body: body({ ...good, reason: 'request_ref_used' }) }, 'cover', now)).toBeNull();
+    expect(tools.refusedForRunning({ status: 409, body: body({ reason: 'request_ref_used' }) }, 'cover', now)).toBeNull();
+    expect(tools.refusedForRunning({ status: 409, body: body(good, 'ai_busy') }, 'cover', now)).toBeNull();
+    expect(tools.refusedForRunning({ status: 503, body: body(good) }, 'cover', now)).toBeNull();
+    expect(tools.refusedForRunning({ status: 409, body: { error: { code: 'conflict', message: 'x' } } }, 'cover', now)).toBeNull();
+    expect(tools.refusedForRunning({ status: 409, body: null }, 'cover', now)).toBeNull();
+    // A malformed running request: not one.
+    for (const bad of [{ request_ref: 'A'.repeat(32) }, { request_ref: 'a'.repeat(31) }, { request_ref: 42 }, { running_ms: -1 }, { running_ms: '12' }, { running_ms: Number.NaN }, { running_ms: undefined }, { running_ms: AI.modelCreditHoldMs + 1 }]) {
+      expect(tools.refusedForRunning({ status: 409, body: body({ ...good, ...bad }) }, 'cover', now), JSON.stringify(bad)).toBeNull();
+    }
+    expect(tools.runningRecord({ tool: 'qr', request_ref: OTHER_REF, running_ms: 0 }, 'qr', now)).toEqual({ tool: 'qr', ref: OTHER_REF, at: now });
+    expect(tools.runningRecord({ tool: 'qr', request_ref: OTHER_REF, running_ms: AI.modelCreditHoldMs }, 'qr', now)).toEqual({ tool: 'qr', ref: OTHER_REF, at: now - AI.modelCreditHoldMs });
+    expect(tools.runningRecord(null, 'qr', now)).toBeNull();
+    // credits_held: held by a request that may still be running, which the server names (details.running): only one of
+    // this tool, and never when every hold is one of a request that stopped.
+    const held = (extra: Record<string, unknown>): unknown => body({ reason: 'credits_held', holds: 1, stopped_requests: 0, running: [{ tool: 'cover', request_ref: OTHER_REF, running_ms: 5000 }], ...extra }, 'ai_busy');
+    expect(tools.refusedForRunning({ status: 503, body: held({}) }, 'cover', now)).toEqual({ tool: 'cover', ref: OTHER_REF, at: now - 5000 });
+    expect(tools.refusedForRunning({ status: 503, body: held({}) }, 'qr', now)).toBeNull();
+    expect(tools.refusedForRunning({ status: 503, body: held({ stopped_requests: 1 }) }, 'cover', now)).toBeNull();
+    expect(tools.refusedForRunning({ status: 503, body: held({ running: [] }) }, 'cover', now)).toBeNull();
+  });
+});
+
+describe('the page opens while a paid request of its tool runs (GET /api/me ai_running: another entry, tab or device)', () => {
+  for (const tool of ['cover', 'qr'] as const) {
+    it(`${tool}: it takes the request over (its own entry's record, no title), locked, with the "opens" note; the image found is shown with sentence 8, its display copy in the frame`, async () => {
+      const me = { ...ME, ai_running: [runningEntry(tool, OTHER_REF, 20_000)] };
+      let look = 0;
+      const opened = await open(tool, {
+        me,
+        answers: [[ASSETS, () => (look++ < 1 ? listing([], [runningEntry(tool, OTHER_REF, 21_000)]) : listing(tool === 'qr' ? [svgOf(FOUND_ID), foundAsset(tool, OTHER_REF)] : [foundAsset(tool, OTHER_REF)], []))]],
+      });
+      const { $ } = opened;
+      const takenAt = Date.now() - 20_000;
+      // Locked from the start, with the lookup's words: no paid button while that request may still make and charge.
+      expect(held($('ai-submit')), tool).toBe(true);
+      expect($('ai-submit').textContent, tool).toBe(scriptOf(tool).LOOKING.label);
+      expect(record(opened), tool).toEqual({ tool, ref: OTHER_REF, at: takenAt });
+      expect(visibleText($('ai-charge-note')), tool).toBe(scriptOf(tool).lookingNote(tools.stillRunningUntil(takenAt), 'open'));
+      expect($('ai-status').textContent, tool).toBe(STATUS_LOOKING[tool]);
+      await passLookups(opened);
+      expect(opened.posts(), tool).toHaveLength(0);
+      expect(opened.lookups(), tool).toHaveLength(2);
+      expect($('ai-result-title').textContent, tool).toBe(resultTitleOf(tool));
+      expect(imageLine(opened).textContent, tool).toBe(`${scriptOf(tool).earlierFoundNote(1)} ${sizeLine(tool)}`);
+      // The frame shows the display copy; the links keep the PNG; the alt is the heading's words (no title is known).
+      expect(imageOf(opened).src, tool).toBe(JPG_OF(FOUND_ID));
+      expect(imageOf(opened).alt, tool).toBe(resultTitleOf(tool));
+      if (tool === 'cover') {
+        expect($('ai-open').getAttribute('href')).toBe(PNG_OF(FOUND_ID));
+        expect($('ai-meta-code').textContent).toBe(coverScript.coverMetaTags(PNG_OF(FOUND_ID), 1200, 630, ''));
+        expect($('ai-meta-code').textContent).not.toContain('og:image:alt');
+        expect($('ai-meta-code').textContent).toContain(`<meta property="og:image" content="${PNG_OF(FOUND_ID)}">`);
+      } else {
+        expect($('ai-png').getAttribute('href')).toBe(PNG_OF(FOUND_ID));
+        expect($('ai-svg').getAttribute('href')).toBe(`${APP}/i/ai/${hexId('e')}.svg`);
+        expect($('ai-svg').hidden).toBe(false);
+      }
+      expect($('ai-status').textContent, tool).toBe(scriptOf(tool).readyStatus(1));
+      expect(record(opened), tool).toBeNull();
+      expect($('ai-submit').disabled, tool).toBe(false);
+      expect($('ai-submit').textContent, tool).toBe('Make another (1 credit)');
+      expect($('ai-error').hidden, tool).toBe(true);
+    });
+
+    it(`${tool}: nothing running of this tool (the other tool's, none, a server without the field, or a malformed entry): the paid button is offered, nothing looked up`, async () => {
+      const other: Tool = tool === 'cover' ? 'qr' : 'cover';
+      const cases: Array<[string, unknown]> = [
+        ['the other tool', [runningEntry(other, OTHER_REF, 5000)]],
+        ['none', []],
+        ['an older server', undefined],
+        ['not a list', { tool }],
+        ['a bad ref', [{ ...runningEntry(tool, OTHER_REF, 5000), request_ref: 'nope' }]],
+        ['a negative time', [{ ...runningEntry(tool, OTHER_REF, 5000), running_ms: -5 }]],
+        ['no time', [{ tool, request_ref: OTHER_REF }]],
+        ['longer than any request runs', [runningEntry(tool, OTHER_REF, AI.modelCreditHoldMs + 1000)]],
+      ];
+      for (const [label, list] of cases) {
+        const me = list === undefined ? ME : { ...ME, ai_running: list };
+        const opened = await open(tool, { me });
+        await settle();
+        expect(opened.$('ai-submit').disabled, `${tool}, ${label}`).toBe(false);
+        expect(opened.$('ai-submit').textContent, `${tool}, ${label}`).toBe(scriptOf(tool).submitLabel(1, true, false));
+        expect(opened.lookups(), `${tool}, ${label}`).toHaveLength(0);
+        expect(record(opened), `${tool}, ${label}`).toBeNull();
+      }
+    });
+
+    it(`${tool}: an entry with a record of its own looks up its own request, whatever ai_running names (today's path)`, async () => {
+      const first = await open(tool);
+      first.page.answers.set(POST[tool], () => new Promise<FetchAnswer>(() => undefined));
+      await tapSubmit(first);
+      const own = first.refOf();
+      const again = await reopen(first, { me: { ...ME, ai_running: [runningEntry(tool, OTHER_REF, 3000)] } });
+      expect(record(again), tool).toMatchObject({ tool, ref: own });
+      expect(visibleText(again.$('ai-charge-note')), tool).toBe(lookingNoteOf(again, scriptOf(tool)));
+      expect(visibleText(again.$('ai-charge-note')), tool).toContain(scriptOf(tool).LOOKING.note);
+    });
+
+    it(`${tool}: a reference this tab has cleared is not taken over again (its row may outlive its answer for a moment)`, async () => {
+      const first = await open(tool);
+      first.page.answers.set(POST[tool], tool === 'cover' ? coverAnswer() : qrAnswer());
+      await tapSubmit(first);
+      const ref = first.refOf();
+      expect(record(first), tool).toBeNull();
+      const again = await reopen(first, { me: { ...ME, ai_running: [runningEntry(tool, ref, 4000)] } });
+      await settle();
+      expect(again.$('ai-submit').disabled, tool).toBe(false);
+      expect(again.lookups(), tool).toHaveLength(0);
+      expect(record(again), tool).toBeNull();
+    });
+
+    it(`${tool}: not found by the end of its window: the "could not tell" problem, and only then the paid button`, async () => {
+      const opened = await open(tool, { me: { ...ME, ai_running: [runningEntry(tool, OTHER_REF, 60_000)] } });
+      const takenAt = Date.now() - 60_000;
+      await passFirstLooks();
+      expect(held(opened.$('ai-submit')), tool).toBe(true);
+      await passLookups(opened);
+      expect(opened.lookups(), tool).toHaveLength(tools.lookupWaits(takenAt, takenAt + 60_000).length);
+      const problem = scriptOf(tool).lostProblem(1);
+      expect(opened.$('ai-error').textContent, tool).toBe(`${problem.title} ${problem.message} ${problem.action?.text}`);
+      expect(opened.$('ai-submit').disabled, tool).toBe(false);
+      expect(record(opened), tool).toBeNull();
+    });
+
+    it(`${tool}: a reload of the entry that took a request over goes on with the lookup`, async () => {
+      const opened = await open(tool, { me: { ...ME, ai_running: [runningEntry(tool, OTHER_REF, 20_000)] } });
+      const taken = record(opened);
+      const again = await reopen(opened, { me: { ...ME, ai_running: [] } });
+      expect(record(again), tool).toEqual(taken);
+      expect(held(again.$('ai-submit')), tool).toBe(true);
+      expect(again.lookups().length, tool).toBeGreaterThan(0);
+      again.page.answers.set(ASSETS, listing(tool === 'qr' ? [svgOf(FOUND_ID), foundAsset(tool, OTHER_REF)] : [foundAsset(tool, OTHER_REF)]));
+      await passLookups(again);
+      expect(again.$('ai-result-title').textContent, tool).toBe(resultTitleOf(tool));
+      expect(record(again), tool).toBeNull();
+    });
+  }
+
+  it('with free previews: a preview kept for after the sign-in stays when the image found is of a request taken over; the page\'s own request\'s still clears it', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const kept = tool === 'cover' ? savedCoverPreview() : { preview: { ...savedCoverPreview().preview, image_url: `${APP}/i/ai/${hexId('2')}.png`, width: 600, height: 600, encoded_url: 'https://example.com/menu', values: { url: 'https://example.com/menu', style: 'editorial', palette: [] } } };
+      const opened = await open(tool, {
+        freePreviews: true,
+        search: '?resume=1',
+        storage: { [STATE_KEY[tool]]: kept },
+        me: { ...ME, ai_running: [runningEntry(tool, OTHER_REF, 10_000)] },
+        answers: [[ASSETS, listing(tool === 'qr' ? [svgOf(FOUND_ID), foundAsset(tool, OTHER_REF)] : [foundAsset(tool, OTHER_REF)])]],
+      });
+      await passLookups(opened);
+      expect(imageLine(opened).textContent.startsWith(scriptOf(tool).earlierFoundNote(1)), tool).toBe(true);
+      expect(opened.page.sessionStorage.getItem(STATE_KEY[tool]), tool).not.toBeNull();
+    }
+  });
+});
+
+describe('a tap the server refuses because a request of its tool runs (409 request_in_progress)', () => {
+  for (const tool of ['cover', 'qr'] as const) {
+    it(`${tool}: another request named: one POST, the record replaced by it (no title), still locked, the "refused" note; found: sentence 8`, async () => {
+      const opened = await open(tool);
+      const { $, page } = opened;
+      let look = 0;
+      page.answers.set(ASSETS, () => (look++ < 2 ? listing([], [runningEntry(tool, OTHER_REF, 15_000)]) : listing(tool === 'qr' ? [svgOf(FOUND_ID), foundAsset(tool, OTHER_REF)] : [foundAsset(tool, OTHER_REF)], [])));
+      page.answers.set(POST[tool], inProgress(tool, OTHER_REF, 12_000));
+      await tapSubmit(opened);
+      const refusedAt = Date.now() - 12_000;
+      expect(opened.posts(), tool).toHaveLength(1);
+      expect(opened.refOf(), tool).not.toBe(OTHER_REF);
+      expect(record(opened), tool).toEqual({ tool, ref: OTHER_REF, at: refusedAt });
+      expect(held($('ai-submit')), tool).toBe(true);
+      expect($('ai-submit').textContent, tool).toBe(scriptOf(tool).LOOKING.label);
+      expect(visibleText($('ai-charge-note')), tool).toBe(scriptOf(tool).lookingNote(tools.stillRunningUntil(refusedAt), 'refused'));
+      expect($('ai-status').textContent, tool).toBe(STATUS_LOOKING[tool]);
+      expect($('ai-error').hidden, tool).toBe(true);
+      // The page's own reference got its answer (refused): another entry holding it drops it.
+      expect((page.history.state as { ltcPaidCleared?: string[] }).ltcPaidCleared, tool).toContain(opened.refOf());
+      await passLookups(opened);
+      expect(opened.posts(), tool).toHaveLength(1);
+      expect(imageLine(opened).textContent, tool).toBe(`${scriptOf(tool).earlierFoundNote(1)} ${sizeLine(tool)}`);
+      expect(imageOf(opened).alt, tool).toBe(resultTitleOf(tool));
+      expect(imageOf(opened).src, tool).toBe(JPG_OF(FOUND_ID));
+      if (tool === 'cover') expect($('ai-meta-code').textContent).not.toContain('og:image:alt');
+      expect(record(opened), tool).toBeNull();
+      expect($('ai-submit').disabled, tool).toBe(false);
+    });
+
+    it(`${tool}: another request named and not found by the end: the "could not tell" problem, then the paid button`, async () => {
+      const opened = await open(tool);
+      opened.page.answers.set(POST[tool], inProgress(tool, OTHER_REF, 90_000));
+      await tapSubmit(opened);
+      const refusedAt = Date.now() - 90_000;
+      await passLookups(opened);
+      expect(opened.lookups(), tool).toHaveLength(tools.lookupWaits(refusedAt, refusedAt + 90_000).length);
+      const problem = scriptOf(tool).lostProblem(1);
+      expect(opened.$('ai-error').textContent, tool).toBe(`${problem.title} ${problem.message} ${problem.action?.text}`);
+      expect(opened.$('ai-submit').disabled, tool).toBe(false);
+      expect(opened.$('ai-submit').textContent, tool).toBe(scriptOf(tool).submitLabel(1, true, false));
+      expect(record(opened), tool).toBeNull();
+    });
+
+    it(`${tool}: the early stop: once a look shows the request it was refused for neither running nor made, the lookup ends`, async () => {
+      const opened = await open(tool);
+      let look = 0;
+      opened.page.answers.set(ASSETS, () => (look++ < 1 ? listing([], [runningEntry(tool, OTHER_REF, 15_000)]) : listing([asset(hexId('a'), tool, at(-3_600_000))], [])));
+      opened.page.answers.set(POST[tool], inProgress(tool, OTHER_REF));
+      await tapSubmit(opened);
+      await passLookups(opened);
+      expect(opened.lookups(), tool).toHaveLength(2);
+      const problem = scriptOf(tool).lostProblem(1);
+      expect(opened.$('ai-error').textContent, tool).toBe(`${problem.title} ${problem.message} ${problem.action?.text}`);
+      expect(opened.$('ai-submit').disabled, tool).toBe(false);
+      expect(record(opened), tool).toBeNull();
+    });
+
+    it(`${tool}: the 409 names this page's own reference (its request delivered twice): the lookup of its own request, its own note and found line`, async () => {
+      const opened = await open(tool);
+      let ref = '';
+      let look = 0;
+      opened.page.answers.set(POST[tool], (call) => {
+        ref = (JSON.parse(String(call.init?.body)) as { request_ref: string }).request_ref;
+        return inProgress(tool, ref, 2000);
+      });
+      opened.page.answers.set(ASSETS, () => (look++ < 1 ? listing([], [runningEntry(tool, ref, 3000)]) : listing(tool === 'qr' ? [svgOf(FOUND_ID), foundAsset(tool, ref)] : [foundAsset(tool, ref)], [])));
+      await tapSubmit(opened);
+      expect(record(opened), tool).toMatchObject({ tool, ref });
+      expect(visibleText(opened.$('ai-charge-note')), tool).toBe(lookingNoteOf(opened, scriptOf(tool)));
+      await passLookups(opened);
+      expect(imageLine(opened).textContent, tool).toBe(`${scriptOf(tool).foundNote(1)} ${sizeLine(tool)}`);
+      expect(record(opened), tool).toBeNull();
+    });
+
+    it(`${tool}: the 409 names this page's own reference, and the first look shows it neither running nor made: stopped at once (it was named running)`, async () => {
+      const opened = await open(tool);
+      opened.page.answers.set(POST[tool], (call) => inProgress(tool, (JSON.parse(String(call.init?.body)) as { request_ref: string }).request_ref, 2000));
+      opened.page.answers.set(ASSETS, listing([], []));
+      await tapSubmit(opened);
+      await passLookups(opened);
+      expect(opened.lookups(), tool).toHaveLength(1);
+      expect(opened.$('ai-error').textContent.startsWith(scriptOf(tool).lostProblem(1).title), tool).toBe(true);
+    });
+
+    it(`${tool}: a 409 that names the other tool, or a conflict for another reason: the server's words under "That did not work.", the record cleared, unlocked, nothing looked up`, async () => {
+      const other: Tool = tool === 'cover' ? 'qr' : 'cover';
+      for (const [label, answer, message] of [
+        ['the other tool', inProgress(tool, OTHER_REF, 5000, other), SERVER_409[other]],
+        ['another reason', { status: 409, body: { error: { code: 'conflict', message: 'Another conflict.', details: { reason: 'something_else' } } } }, 'Another conflict.'],
+        ['request_ref_used', { status: 409, body: { error: { code: 'conflict', message: REF_USED, details: { reason: 'request_ref_used' } } } }, REF_USED],
+      ] as Array<[string, FetchAnswer, string]>) {
+        const opened = await open(tool);
+        opened.page.answers.set(POST[tool], answer);
+        await tapSubmit(opened);
+        expect(opened.posts(), `${tool}, ${label}`).toHaveLength(1);
+        expect(opened.lookups(), `${tool}, ${label}`).toHaveLength(0);
+        expect(opened.$('ai-error').textContent, `${tool}, ${label}`).toBe(`That did not work. ${message}`);
+        expect(record(opened), `${tool}, ${label}`).toBeNull();
+        expect(opened.$('ai-submit').disabled, `${tool}, ${label}`).toBe(false);
+        expect(opened.$('ai-submit').textContent, `${tool}, ${label}`).toBe(scriptOf(tool).submitLabel(1, true, false));
+      }
+    });
+
+    it(`${tool}: a reload while it looks for the request it was refused for goes on with that lookup`, async () => {
+      const opened = await open(tool);
+      opened.page.answers.set(POST[tool], inProgress(tool, OTHER_REF, 12_000));
+      await tapSubmit(opened);
+      const taken = record(opened);
+      const again = await reopen(opened);
+      expect(record(again), tool).toEqual(taken);
+      expect(held(again.$('ai-submit')), tool).toBe(true);
+      expect(again.posts(), tool).toHaveLength(0);
+    });
+  }
+
+  it('the owner\'s clock-jump case (CHG-3): a clock set forward ends the window early and the paid button comes back; the tap is refused for the first request, which the page then looks for again, also after a reload', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const opened = await open(tool);
+      opened.page.answers.set(POST[tool], new TypeError('Load failed'));
+      await tapSubmit(opened);
+      const first = opened.refOf();
+      // The device's clock jumps 6 minutes ahead while the page looks: its window ends at the next look.
+      vi.setSystemTime(Date.now() + 6 * 60_000);
+      await passLookups(opened);
+      expect(opened.$('ai-submit').disabled, tool).toBe(false);
+      expect(record(opened), tool).toBeNull();
+      // The first request is still running on the server (10 s in): the second tap is refused for it, nothing charged.
+      opened.page.answers.set(POST[tool], inProgress(tool, first, 10_000));
+      await tapSubmit(opened);
+      expect(opened.posts(), tool).toHaveLength(2);
+      expect(record(opened), tool).toEqual({ tool, ref: first, at: Date.now() - 10_000 });
+      expect(visibleText(opened.$('ai-charge-note')), tool).toBe(scriptOf(tool).lookingNote(tools.stillRunningUntil(Date.now() - 10_000), 'refused'));
+      expect(held(opened.$('ai-submit')), tool).toBe(true);
+      // This tab had cleared that reference when its window ended; named running again, a reload keeps looking for it.
+      const again = await reopen(opened);
+      expect(record(again), tool).toMatchObject({ tool, ref: first });
+      expect(held(again.$('ai-submit')), tool).toBe(true);
+      expect(again.posts(), tool).toHaveLength(0);
+    }
+  });
+
+  it('with free previews: the preview the refused tap would have bought is kept again for after the sign-in, and stays when the cover asked for earlier is found', async () => {
+    const opened = await open('cover', { freePreviews: true });
+    const { $, page } = opened;
+    page.answers.set(PREVIEW.cover, coverPreview());
+    await tapSubmit(opened);
+    expect(page.sessionStorage.getItem(STATE_KEY.cover)).not.toBeNull();
+    page.answers.set(POST.cover, inProgress('cover', OTHER_REF));
+    page.answers.set(ASSETS, listing([foundAsset('cover', OTHER_REF)]));
+    await tap($('ai-buy'));
+    await passLookups(opened);
+    expect(imageLine(opened).textContent.startsWith(coverScript.earlierFoundNote(1))).toBe(true);
+    expect(page.sessionStorage.getItem(STATE_KEY.cover)).not.toBeNull();
+  });
+
+  it('the server\'s order makes the takeover the only path: the run row is taken before the credit hold, so a credits_held never names a request of the tapped tool', () => {
+    const service = read('src/ai/service.ts');
+    const body = service.slice(service.indexOf('async function onePaidImagePerRef('));
+    expect(body.indexOf('await claimRun(')).toBeGreaterThan(0);
+    expect(body.indexOf('await claimRun(')).toBeLessThan(body.indexOf('return await make('));
+    // The caller's own run row is left out of the credits_held answer's running list.
+    expect(service).toContain('running: runningFromRows(userId, runRows?.results ?? [], now, ownRun),');
+  });
+});
+
+describe('the early stop for the page\'s own request (2026-12-live-hold.md section 12, part 1)', () => {
+  for (const tool of ['cover', 'qr'] as const) {
+    it(`${tool}: never before the request was seen running; once seen, a look that lists it neither running nor made ends the lookup`, async () => {
+      const opened = await open(tool);
+      let look = 0;
+      opened.page.answers.set(POST[tool], new TypeError('Load failed'));
+      opened.page.answers.set(ASSETS, () => {
+        look += 1;
+        // Look 1: not running yet (it may not have reached the server): no stop. Look 2: running. Look 3: ended, nothing made.
+        return listing([], look === 2 ? [runningEntry(tool, opened.refOf(), 4000)] : []);
+      });
+      await tapSubmit(opened);
+      await passLookups(opened);
+      expect(opened.lookups(), tool).toHaveLength(3);
+      expect(opened.$('ai-error').textContent.startsWith(scriptOf(tool).lostProblem(1).title), tool).toBe(true);
+      expect(record(opened), tool).toBeNull();
+      expect(opened.$('ai-submit').disabled, tool).toBe(false);
+    });
+
+    it(`${tool}: a listing without "running" (an older server) never stops it early`, async () => {
+      const opened = await open(tool);
+      let look = 0;
+      opened.page.answers.set(POST[tool], new TypeError('Load failed'));
+      opened.page.answers.set(ASSETS, () => (look++ === 0 ? listing([], [runningEntry(tool, opened.refOf(), 1000)]) : listing([])));
+      await tapSubmit(opened);
+      await passLookups(opened);
+      expect(opened.lookups(), tool).toHaveLength(LOOKS);
+    });
+
+    it(`${tool}: running, then made: found as before, with the page's own found line`, async () => {
+      const opened = await open(tool);
+      let look = 0;
+      opened.page.answers.set(POST[tool], new TypeError('Load failed'));
+      opened.page.answers.set(ASSETS, () => (look++ < 2 ? listing([], [runningEntry(tool, opened.refOf(), 1000)]) : listing(tool === 'qr' ? [svgOf(FOUND_ID), foundAsset(tool, opened.refOf())] : [foundAsset(tool, opened.refOf())], [])));
+      await tapSubmit(opened);
+      await passLookups(opened);
+      expect(opened.lookups(), tool).toHaveLength(3);
+      expect(imageLine(opened).textContent, tool).toBe(`${scriptOf(tool).foundNote(1)} ${sizeLine(tool)}`);
+    });
+  }
+});
+
+describe('a repeat the server answers with the image its reference already paid for ("replayed")', () => {
+  it('cover: shown as found (the page\'s own found line), meta tags from this request\'s title, the record cleared, no lookup, the balance from the answer', async () => {
+    const opened = await open('cover');
+    const { $, page } = opened;
+    const body = { id: FOUND_ID, url: PNG_OF(FOUND_ID), preview_url: JPG_OF(FOUND_ID), width: 1200, height: 630, size: 'cover', background_id: hexId('9'), credits_used: 1, created_at: at(-60_000), usage: { remaining: 100, topup_remaining: 0 }, replayed: true };
+    page.answers.set(POST.cover, { status: 200, body });
+    await tapSubmit(opened);
+    expect(opened.lookups()).toHaveLength(0);
+    expect($('ai-expires').textContent).toBe(`${coverScript.foundNote(1)} ${sizeLine('cover')}`);
+    expect($('ai-meta-code').textContent).toBe(coverScript.coverMetaTags(PNG_OF(FOUND_ID), 1200, 630, TITLE));
+    expect(imageOf(opened).src).toBe(JPG_OF(FOUND_ID));
+    expect(imageOf(opened).alt).toBe(TITLE);
+    expect($('ai-open').getAttribute('href')).toBe(PNG_OF(FOUND_ID));
+    expect($('ai-status').textContent).toBe(coverScript.readyStatus(1));
+    expect(record(opened)).toBeNull();
+    // The balance the answer gives: 0 left, so the note beside "Make another" says so.
+    expect(visibleText($('ai-charge-note'))).toContain('You have 0 credits for AI images.');
+  });
+
+  it('QR: shown as found, with its SVG link and the alt of a found code (the address is not in the answer)', async () => {
+    const opened = await open('qr');
+    const { $, page } = opened;
+    const body = { id: FOUND_ID, png_url: PNG_OF(FOUND_ID), svg_url: `${APP}/i/ai/${hexId('e')}.svg`, preview_url: JPG_OF(FOUND_ID), width: 2048, height: 2048, verified: true, attempt: 1, background_id: hexId('9'), credits_used: 1, created_at: at(-60_000), usage: USAGE_AFTER, replayed: true };
+    page.answers.set(POST.qr, { status: 200, body });
+    await tapSubmit(opened);
+    expect(opened.lookups()).toHaveLength(0);
+    expect($('ai-verified').textContent).toBe(`${qrScript.foundNote(1)} ${sizeLine('qr')}`);
+    expect($('ai-verified').textContent).not.toContain('undefined');
+    expect(imageOf(opened).alt).toBe('Your QR code');
+    expect(imageOf(opened).src).toBe(JPG_OF(FOUND_ID));
+    expect($('ai-png').getAttribute('href')).toBe(PNG_OF(FOUND_ID));
+    expect($('ai-svg').getAttribute('href')).toBe(`${APP}/i/ai/${hexId('e')}.svg`);
+    expect(record(opened)).toBeNull();
+  });
+});
+
+describe('the display copy: the frame shows preview_url, the links keep the PNG', () => {
+  it('a fresh answer with preview_url: the frame loads the JPEG; "Open the PNG", the meta tags, the downloads and the frame\'s "Open the image" are the PNG; "Load it again" loads the JPEG again', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const opened = await open(tool);
+      const { $, page } = opened;
+      const answer = tool === 'cover' ? coverAnswer(FOUND_ID) : qrAnswer();
+      const body = { ...(answer as { body: Record<string, unknown> }).body, preview_url: JPG_OF(FOUND_ID) };
+      const png = tool === 'cover' ? PNG_OF(FOUND_ID) : PNG_OF(QR_ID);
+      if (tool === 'qr') body.preview_url = JPG_OF(QR_ID);
+      page.answers.set(POST[tool], { status: 200, body });
+      await tapSubmit(opened);
+      const jpg = tool === 'cover' ? JPG_OF(FOUND_ID) : JPG_OF(QR_ID);
+      expect(imageOf(opened).src, tool).toBe(jpg);
+      if (tool === 'cover') {
+        expect($('ai-open').getAttribute('href')).toBe(png);
+        expect($('ai-meta-code').textContent).not.toContain('.jpg');
+      } else {
+        expect($('ai-png').getAttribute('href')).toBe(png);
+      }
+      vi.advanceTimersByTime(tools.IMAGE_SLOW_MS);
+      const line = $('ai-image-status');
+      expect(line.querySelector('a')?.getAttribute('href'), tool).toBe(`${png}?open=1`);
+      void line.querySelector('button')?.fire('click');
+      expect(imageOf(opened).src, tool).toBe(`${jpg}?retry=1`);
+    }
+  });
+
+  it('without preview_url (an image stored before the change, or a copy that could not be made): the PNG, as before', async () => {
+    const opened = await open('cover');
+    opened.page.answers.set(POST.cover, coverAnswer(FOUND_ID));
+    await tapSubmit(opened);
+    expect(imageOf(opened).src).toBe(PNG_OF(FOUND_ID));
+    vi.advanceTimersByTime(tools.IMAGE_SLOW_MS);
+    expect(opened.$('ai-image-status').querySelector('a')?.getAttribute('href')).toBe(`${PNG_OF(FOUND_ID)}?open=1`);
+  });
+
+  it('imageFrame: show(src, alt, w, h, { open }) links "Open the image" to `open` with a fresh query at "slow" and at the cancel; without it, to src', () => {
+    const html = paidOnly.pages.find((entry) => entry.outPath === OUT.cover)?.html ?? '';
+    const page = new FakePage(html, PAGE_URL.cover);
+    Object.assign(globalThis, { document: page.document });
+    const image = page.document.getElementById('ai-image') as FakeElement;
+    const line = page.document.getElementById('ai-image-status') as FakeElement;
+    vi.clearAllTimers();
+    const frame = tools.imageFrame(image, line);
+    frame.show(JPG_OF(FOUND_ID), 'Your cover', 1200, 630, { open: PNG_OF(FOUND_ID) });
+    expect(image.src).toBe(JPG_OF(FOUND_ID));
+    vi.advanceTimersByTime(tools.IMAGE_SLOW_MS);
+    expect(line.querySelector('a')?.getAttribute('href')).toBe(`${PNG_OF(FOUND_ID)}?open=1`);
+    vi.advanceTimersByTime(tools.IMAGE_GIVE_UP_MS - tools.IMAGE_SLOW_MS);
+    expect(line.textContent).toBe('The image did not load. Load it again Open the image');
+    expect(line.querySelector('a')?.getAttribute('href')).toBe(`${PNG_OF(FOUND_ID)}?open=2`);
+    void line.querySelector('button')?.fire('click');
+    expect(image.src).toBe(`${JPG_OF(FOUND_ID)}?retry=1`);
+    vi.advanceTimersByTime(tools.IMAGE_SLOW_MS);
+    expect(line.querySelector('a')?.getAttribute('href')).toBe(`${PNG_OF(FOUND_ID)}?open=3`);
+    vi.clearAllTimers();
+  });
+});
+
+describe('the paid POST is aborted at its deadline (no request left open: plan of 2026-12-05, item D)', () => {
+  for (const tool of ['cover', 'qr'] as const) {
+    it(`${tool}: a POST that never answers is aborted once the request cannot be running any more, and the page looks then; not a moment before`, async () => {
+      const opened = await open(tool);
+      opened.page.answers.set(POST[tool], () => new Promise<FetchAnswer>(() => undefined));
+      await tapSubmit(opened);
+      const signal = opened.posts()[0]?.init?.signal as AbortSignal | undefined;
+      expect(signal, tool).toBeInstanceOf(AbortSignal);
+      const tapped = (record(opened) as { at: number }).at;
+      vi.advanceTimersByTime(tools.paidRequestEnd(tapped) - Date.now() - 1);
+      await settle();
+      expect(signal?.aborted, tool).toBe(false);
+      expect(opened.lookups(), tool).toHaveLength(0);
+      vi.advanceTimersByTime(1);
+      await settle();
+      await settle();
+      expect(signal?.aborted, tool).toBe(true);
+      // Taken as no answer: one look, the last one (the request cannot be running any more).
+      await passLookups(opened);
+      expect(opened.lookups(), tool).toHaveLength(1);
+      expect(opened.$('ai-error').textContent.startsWith(scriptOf(tool).lostProblem(1).title), tool).toBe(true);
+    });
+
+    it(`${tool}: a POST that answers is not aborted later`, async () => {
+      const opened = await open(tool);
+      opened.page.answers.set(POST[tool], tool === 'cover' ? coverAnswer() : qrAnswer());
+      await tapSubmit(opened);
+      const signal = opened.posts()[0]?.init?.signal as AbortSignal | undefined;
+      expect(signal?.aborted, tool).toBe(false);
+      vi.advanceTimersByTime(AI.modelCreditHoldMs * 2);
+      expect(signal?.aborted, tool).toBe(false);
+    });
+  }
+});
+
+describe('credits held (503 ai_busy credits_held), on the page (the owner\'s decision of 2026-12-05)', () => {
+  const heldAnswer = (details: Record<string, unknown>, message: string): FetchAnswer => ({ status: 503, headers: { 'retry-after': '120' }, body: { error: { code: 'ai_busy', message, details: { reason: 'credits_held', retry_after_seconds: 120, usage: {}, ...details } } } });
+  const HELD_UNTIL = '2026-12-04T12:03:20.000Z';
+  const STOPPED_ONE = 'Your remaining credits are held by an AI image request that stopped before it finished. Nothing was charged.';
+  const STOPPED_MANY = 'Your remaining credits are held by AI image requests that stopped before they finished. Nothing was charged.';
+  const RUNNING_SERVER = 'Your remaining credits are held by AI images that are still being made. Nothing was charged; try again when they are finished.';
+
+  for (const tool of ['cover', 'qr'] as const) {
+    it(`${tool}: held only by requests that stopped: the owner's sentence with no title, then the time in the visitor's own time only; one or several`, async () => {
+      for (const [holds, words] of [[1, STOPPED_ONE], [2, STOPPED_MANY], [3, STOPPED_MANY]] as const) {
+        const opened = await open(tool);
+        const server = `Your remaining credits are held until 12:04 UTC by ${holds === 1 ? 'an AI image request that stopped before it finished' : 'AI image requests that stopped before they finished'}. Nothing was charged.`;
+        opened.page.answers.set(POST[tool], heldAnswer({ held_until: HELD_UNTIL, holds, stopped_requests: holds, running: [] }, server));
+        await tapSubmit(opened);
+        const box = opened.$('ai-error');
+        expect(box.textContent, `${tool} ${holds}`).toBe(`${words} ${tools.heldUntilText(HELD_UNTIL)}`);
+        expect(box.textContent, `${tool} ${holds}`).not.toContain('UTC');
+        expect(box.querySelector('strong'), `${tool} ${holds}`).toBeNull();
+        expect(record(opened), `${tool} ${holds}`).toBeNull();
+        expect(opened.$('ai-submit').disabled, `${tool} ${holds}`).toBe(false);
+      }
+    });
+
+    it(`${tool}: a hold that may belong to a request still running, of another tool or not from a tool page: today's words (no approved sentence is true there)`, async () => {
+      const other: Tool = tool === 'cover' ? 'qr' : 'cover';
+      for (const details of [
+        { held_until: HELD_UNTIL, holds: 1, stopped_requests: 0, running: [runningEntry(other, OTHER_REF, 5000)] },
+        { held_until: HELD_UNTIL, holds: 2, stopped_requests: 1, running: [] },
+        { held_until: HELD_UNTIL, holds: 1, stopped_requests: 0, running: [] },
+      ]) {
+        const opened = await open(tool);
+        opened.page.answers.set(POST[tool], heldAnswer(details, RUNNING_SERVER));
+        await tapSubmit(opened);
+        expect(opened.$('ai-error').textContent, JSON.stringify(details)).toBe(`Your credits are held by your other AI image requests. ${RUNNING_SERVER} ${tools.heldUntilText(HELD_UNTIL)}`);
+        expect(opened.lookups(), JSON.stringify(details)).toHaveLength(0);
+        expect(opened.$('ai-submit').disabled).toBe(false);
+      }
+    });
+
+    it(`${tool}: a hold that may belong to a running request of this page's own tool, which the answer names: that tool's "refused" note, no credits_held words, and the lookup (not sent by today's server, whose run row comes first)`, async () => {
+      const opened = await open(tool);
+      opened.page.answers.set(POST[tool], heldAnswer({ held_until: HELD_UNTIL, holds: 1, stopped_requests: 0, running: [runningEntry(tool, OTHER_REF, 5000)] }, RUNNING_SERVER));
+      opened.page.answers.set(ASSETS, listing(tool === 'qr' ? [svgOf(FOUND_ID), foundAsset(tool, OTHER_REF)] : [foundAsset(tool, OTHER_REF)]));
+      await tapSubmit(opened);
+      await passLookups(opened);
+      expect(imageLine(opened).textContent.startsWith(scriptOf(tool).earlierFoundNote(1)), tool).toBe(true);
+      expect(opened.$('ai-error').hidden, tool).toBe(true);
+    });
+  }
+
+  it('describeAiError: the stopped wording only with the counts of today\'s server; an older server\'s answer keeps its title and words', () => {
+    const stopped = tools.describeAiError(503, { error: { code: 'ai_busy', message: 'Server text.', details: { reason: 'credits_held', held_until: HELD_UNTIL, holds: 1, stopped_requests: 1 } } });
+    expect(stopped.title).toBe('');
+    expect(stopped.message).toBe(`${STOPPED_ONE} ${tools.heldUntilText(HELD_UNTIL)}`);
+    expect(stopped.heldUntil).toBe(HELD_UNTIL);
+    const noTime = tools.describeAiError(503, { error: { code: 'ai_busy', message: 'Server text.', details: { reason: 'credits_held', holds: 2, stopped_requests: 2 } } });
+    expect(noTime).toMatchObject({ title: '', message: STOPPED_MANY });
+    for (const details of [{ held_until: HELD_UNTIL }, { held_until: HELD_UNTIL, holds: 0, stopped_requests: 0 }, { held_until: HELD_UNTIL, holds: 1.5, stopped_requests: 1.5 }, { held_until: HELD_UNTIL, holds: '1', stopped_requests: '1' }]) {
+      const old = tools.describeAiError(503, { error: { code: 'ai_busy', message: 'Server text.', details: { reason: 'credits_held', ...details } } });
+      expect(old.title, JSON.stringify(details)).toBe('Your credits are held by your other AI image requests.');
+      expect(old.message, JSON.stringify(details)).toBe(`Server text. ${tools.heldUntilText(HELD_UNTIL)}`);
     }
   });
 });
