@@ -18,7 +18,7 @@ afterAll(() => rmSync(temp, { recursive: true, force: true }));
 
 const HAND_BUILT = ['index.html', 'pricing.html', 'contact.html', 'login.html', 'login/verify.html', 'dashboard.html', '404.html'];
 const HEADER_LINKS = ['/', '/docs', '/pricing', '/login'];
-/** The header's signed-in controls (site/partials/header.html), hidden until site.js or the dashboard shows them. */
+/** The header's signed-in controls (site/partials/header.html), hidden until session.js or the dashboard shows them. */
 const SIGNED_IN_CONTROLS = [
   '<a href="/dashboard" data-signed-in hidden>Dashboard</a>',
   '<button class="btn btn-secondary btn-sm" type="button" data-signed-in data-sign-out hidden>Sign out</button>',
@@ -122,7 +122,7 @@ describe('built site', () => {
       expect(page.html, where).toMatch(/<meta name="description" content="[^"]+">/);
       const header = page.html.slice(page.html.indexOf('<header class="site-header"'), page.html.indexOf('</header>'));
       // Logo, Docs, Pricing, Sign in and the one primary action: nothing else competes with "Start free". The
-      // signed-in controls ship hidden, and site.js shows them in place of the /login links (tests/node/header-session.test.ts).
+      // signed-in controls ship hidden, and session.js shows them in place of the /login links (tests/node/header-session.test.ts).
       const shown = header.replace(/<(a|button) [^>]*\bhidden>[^<]*<\/\1>/g, '');
       expect([...shown.matchAll(/<a [^>]*href="([^"]+)"/g)].map((match) => match[1]), `${where} header`).toEqual([...HEADER_LINKS, '/login']);
       expect(shown, where).toContain('<a class="btn btn-primary btn-sm" href="/login">Start free</a>');

@@ -1,4 +1,5 @@
-// Loaded on every page: copy buttons, the current nav link, the signed-in header, and the docs menu.
+// Loaded on every page: copy buttons, the current nav link, "Sign out", and the docs menu. The signed-in header itself
+// is session.js's, which loads early in <head> (site/layouts/base.html).
 
 async function copyFrom(button) {
   const source = button.dataset.copyTarget
@@ -30,40 +31,6 @@ document.addEventListener('click', (event) => {
 for (const link of document.querySelectorAll('.site-nav > a[href]:not(.btn)')) {
   const path = new URL(link.href).pathname;
   if (location.pathname === path || location.pathname.startsWith(`${path}/`)) link.setAttribute('aria-current', 'page');
-}
-
-// Signed in, the header offers "Dashboard" and "Sign out" instead of "Sign in" and "Start free", and the
-// footer drops its links to /login. Every page is the same cached HTML for everyone, so the header asks
-// GET /auth/session (never cached; no database read without the session cookie) and the signed-in
-// controls ship hidden (data-signed-in, site/partials/header.html). Without JavaScript, or without a
-// clear answer, the page stays as built: signed out. The dashboard switches the header itself, at once.
-// "Dashboard" stays hidden on the dashboard itself (marked as the current page above): there it would
-// only point to the page, and the header keeps the three items that fit the narrowest phones.
-function showSignedIn(signedIn) {
-  const show = (node, shown) => {
-    if (node.hidden === shown) node.hidden = !shown;
-  };
-  for (const link of document.querySelectorAll('.site-header a[href="/login"], .site-footer a[href="/login"]')) show(link.closest('li') ?? link, !signedIn);
-  for (const control of document.querySelectorAll('.site-header [data-signed-in]')) show(control, signedIn && control.getAttribute('aria-current') !== 'page');
-}
-
-function checkSession() {
-  fetch('/auth/session', { credentials: 'same-origin', cache: 'no-store' })
-    .then((response) => (response.ok ? response.json() : null))
-    .then((answer) => {
-      if (typeof answer?.signed_in === 'boolean') showSignedIn(answer.signed_in);
-    })
-    .catch(() => {
-      // A network error leaves the header as it is.
-    });
-}
-
-if (document.querySelector('.site-header [data-signed-in]')) {
-  checkSession();
-  // A page brought back from the back/forward cache shows what it showed when it was left: ask again.
-  window.addEventListener('pageshow', (event) => {
-    if (event.persisted) checkSession();
-  });
 }
 
 // "Sign out", as the dashboard always did it: end the session, then go to the home page either way.

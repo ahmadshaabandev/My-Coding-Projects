@@ -1576,14 +1576,15 @@ function renderWith(paths: Paths, config: SiteConfig, ctx: TokenContext): Render
 
 /** Renders every page in memory. Throws (naming the file) on an unknown token, partial or layout. */
 /**
- * Adds ?v=<first 10 hex digits of the file's SHA-256> to every stylesheet <link> and module <script> of a page that
- * points at a file of site/public/assets. Pages are revalidated on every load and assets are not (site/public/_headers),
- * so without it a browser that cached /assets/css/site.css before a deploy paired the new page with the old
- * stylesheet for up to an hour (seen on iOS Safari on 2026-11-28: the new tool grid unstyled). Plain <a> links to an
- * asset are left as they are. A file that does not exist (a test fixture site) keeps its plain URL. Applied by
- * buildSite to the files it writes; renderSite returns the pages without it. The hash is of the bytes this build
- * publishes: `publish` turns a file's repository bytes into those (buildSite passes publishedPublicFile, which
- * applies a script's feature blocks); by default they are the repository bytes.
+ * Adds ?v=<first 10 hex digits of the file's SHA-256> to every stylesheet <link> and <script> of a page that points at
+ * a file of site/public/assets (the module scripts, and session.js, the one classic script, in <head>). Pages are
+ * revalidated on every load and assets are not (site/public/_headers), so without it a browser that cached
+ * /assets/css/site.css before a deploy paired the new page with the old stylesheet for up to an hour (seen on iOS
+ * Safari on 2026-11-28: the new tool grid unstyled). Plain <a> links to an asset are left as they are. A file that does
+ * not exist (a test fixture site) keeps its plain URL. Applied by buildSite to the files it writes; renderSite returns
+ * the pages without it. The hash is of the bytes this build publishes: `publish` turns a file's repository bytes into
+ * those (buildSite passes publishedPublicFile, which applies a script's feature blocks); by default they are the
+ * repository bytes.
  */
 export function versionAssetLinks(html: string, publicDir: string, publish: (path: string, data: Buffer) => Buffer = (_path, data) => data): string {
   const version = new Map<string, string | null>();

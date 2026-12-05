@@ -1,8 +1,10 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-session="pending">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preload" href="/auth/session" as="fetch" crossorigin>
+<script src="/assets/js/session.js" async fetchpriority="high"></script>
 <title>{{title}}</title>
 <meta name="description" content="{{description}}">
 {{robots}}<link rel="canonical" href="{{canonical}}">
@@ -20,6 +22,7 @@
 <link rel="preload" href="/assets/fonts/inter-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="/assets/fonts/source-serif-4-latin-900-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/assets/css/site.css">
+<noscript><link rel="stylesheet" href="/assets/css/noscript.css"></noscript>
 </head>
 <body>
 <a class="skip-link" href="#content">Skip to content</a>

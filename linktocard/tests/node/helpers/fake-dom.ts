@@ -478,6 +478,15 @@ export class FakePage {
     };
     // document.activeElement: the element this page's activeElement holds (null stands for the body).
     Object.defineProperty(this.document, 'activeElement', { get: () => this.activeElement, enumerable: true });
+    // document.documentElement: the page's <html> element.
+    Object.defineProperty(this.document, 'documentElement', {
+      get: () => {
+        const html = descendants(this.root).find((node) => node.name.toLowerCase() === 'html');
+        if (!html) throw new Error('fake-dom: the page has no <html> element');
+        return this.wrap(html);
+      },
+      enumerable: true,
+    });
     const assigned: string[] = [];
     const parsedUrl = new URL(url);
     this.location = { href: parsedUrl.href, pathname: parsedUrl.pathname, search: parsedUrl.search, hash: parsedUrl.hash, assign: (to: string) => void assigned.push(to), assigned };
@@ -524,6 +533,13 @@ export class FakePage {
   readonly document = {
     /** 'hidden' while a test puts the page in the background; a script reads it on visibilitychange. */
     visibilityState: 'visible' as 'visible' | 'hidden',
+    /**
+     * 'complete' unless a test sets it: 'loading' while it keeps the parser running (session.js, in <head>, can run
+     * before <body> is parsed); the test then dispatches the document's readystatechange itself.
+     */
+    readyState: 'complete' as 'loading' | 'interactive' | 'complete',
+    /** The page's <html> element: a getter put in place by the constructor (this stands in for its type). */
+    documentElement: null as unknown as FakeElement,
     querySelectorAll: (selector: string): FakeElement[] => descendants(this.root).filter((node) => matches(node, selector)).map((node) => this.wrap(node)),
     querySelector: (selector: string): FakeElement | null => this.document.querySelectorAll(selector)[0] ?? null,
     addEventListener: (type: string, listener: Listener) => this.listen(this.documentListeners, type, listener),

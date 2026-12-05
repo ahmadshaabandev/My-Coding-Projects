@@ -16,15 +16,16 @@
  *     noindex. Titles and link-preview tags carry no recipient name, so a shared link does not
  *     put one into a chat app's preview.
  *   - The header is a copy of site/partials (header.html without its hidden signed-in controls, which only
- *     site.js shows and this page has no script for; logo.html) and the <head> follows
- *     site/layouts/base.html, with site.config.json's values. The footer is the static site's own:
- *     the site build publishes the footer of its pages, with that build's feature links, as
- *     /assets/partials/footer.html (scripts/build-site.ts FOOTER_ASSET), and loadSiteFooter() reads
- *     it through env.ASSETS once per isolate. It is the build's own markup, so it is printed as it
- *     is, after a check that it is one <footer class="site-footer"> with nothing a strict CSP would
- *     block. When the asset is missing or fails the check, siteFooter() stands in: a copy of the
- *     partial with only what every site build has (all feature blocks dropped).
- *     tests/verify-page.test.ts fails when the partials change, so these copies cannot drift silently.
+ *     session.js shows and this page has no script for; logo.html) and the <head> follows
+ *     site/layouts/base.html, with site.config.json's values, without session.js, its preload and its wait
+ *     (data-session, noscript.css): with no script, the header shows as built at once. The footer is the
+ *     static site's own: the site build publishes the footer of its pages, with that build's feature links,
+ *     as /assets/partials/footer.html (scripts/build-site.ts FOOTER_ASSET), and loadSiteFooter() reads it
+ *     through env.ASSETS once per isolate. It is the build's own markup, so it is printed as it is, after a
+ *     check that it is one <footer class="site-footer"> with nothing a strict CSP would block. When the asset
+ *     is missing or fails the check, siteFooter() stands in: a copy of the partial with only what every site
+ *     build has (all feature blocks dropped). tests/verify-page.test.ts fails when the partials change, so
+ *     these copies cannot drift silently.
  *   - The status and the issuing account's domain are the only things Link To Card vouches for;
  *     the fixed disclaimer says so on every record.
  *   - Never cached (Cache-Control: no-store): a revocation shows on the next request.
@@ -124,7 +125,7 @@ const LOGO = [
 
 const BRAND = [`<a class="brand" href="/" aria-label="${escapeHtml(SITE_NAME)} home">`, LOGO, `<span class="brand-name">${escapeHtml(SITE_NAME)}</span>`, '</a>'].join('\n');
 
-/** site/partials/header.html, signed out: its "Dashboard" and "Sign out" (data-signed-in) need site.js, which this page does not load. */
+/** site/partials/header.html, signed out: its "Dashboard" and "Sign out" (data-signed-in) need session.js, which this page does not load. */
 export function siteHeader(): string {
   return [
     '<header class="site-header">',
@@ -292,7 +293,11 @@ interface Shell {
   main: string;
 }
 
-/** site/layouts/base.html: the same <head> (noindex), header and footer; no site.js (nothing on the page needs it). */
+/**
+ * site/layouts/base.html: the same <head> (noindex), header and footer, and no script (nothing on the page needs one):
+ * neither session.js, with its preload of /auth/session, its wait (data-session on <html>, site.css) and noscript.css,
+ * nor site.js.
+ */
 function documentHtml(shell: Shell, ctx: VerifyContext): string {
   const base = origin(ctx.appUrl);
   const title = escapeHtml(`${shell.title} - ${SITE_NAME}`);
