@@ -1453,6 +1453,32 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-05: The review of 869adf6: the bulk page's lost start named in the release's runbook, with draft sentences
+  for the owner (branch `header-topup`; not deployed; tests and docs only, no page or server code, no stylesheet and no
+  new or changed sentence).**
+  - **The bulk page's lost start (RR2-1, RR1-2; pre-existing as in production; not changed).** Reproduced again at
+    `869adf6`: a lost or unclear answer to `POST /api/ai/batches` (no answer, a proxy's 408 page, a 502 page of
+    Cloudflare's edge or a plain "error code: 502", our `internal_error`, a 2xx without a batch) offers "Make the
+    covers" again at once and keeps no record in `history.state`, and a reload while that POST runs offers it too; a
+    second tap starts a second batch of the same posts, each of its covers made and charged. Closing it needs a new
+    sentence or the server's idempotency, so the page is not changed. GO-LIVE.md section 19 listed "one batch per tap on
+    the bulk page" without this limit: it now names it in a paragraph of its own ("Known open item"), with a connection
+    that never answers (the button stays on "Starting…" until a reload), and names this entry as the release's last.
+  - **Draft sentences for the owner (not applied; the "draft in the final report" of the entry below).** The page would
+    keep a record of the start in `history.state` (as the cover and QR pages do) and, after a lost or unclear answer or
+    on a reload of that entry, keep "Make the covers" locked until the request cannot be running any more and look for
+    the batch in `GET /api/ai/batches`. While it looks: the button "Looking for it…" (the cover and QR pages' words,
+    reused) and the note "Looking in your account for a batch from your last request. It can still be started until
+    {time} (your time), and this page keeps looking until then." A batch found is followed, in the page's own words
+    ("Progress", the batch's state line). None found by then: the title "We could not tell whether your batch was
+    started.", the message "If it was, it is listed under Batches in the AI images tab of your dashboard. Look there
+    before you start it again." and the link "Open your batches" (`/dashboard#ai`). The page can match a batch only by
+    its preset and the server's `created_at`, whose clock is not the browser's; the server's idempotency (a
+    `request_ref` on `POST /api/ai/batches`, as the approved later server change does for covers and QR codes) closes it
+    without that guess.
+  - Tests: `tests/node/ai-unclear-answers.test.ts` (103; 1 new): GO-LIVE.md section 19 names the lost start while
+    `ai-bulk.js` keeps no record of a batch start and looks none up. It fails on `869adf6`'s runbook.
+
 - **2026-12-05: The review of 52cccc1: the bulk page's one-start test checks its second phase, and the status bullet
   says what follows `7c09065` on its branch (branch `header-topup`; not deployed; tests and docs only, no page or
   server code, no stylesheet and no new or changed sentence).**

@@ -1884,7 +1884,7 @@ code, it would stop the hourly cost alarm.
 **State: not deployed. Production runs `9a11e570` (`7c09065`). Deploy only with Ahmad's explicit OK, from a clean
 checkout of the exact commit named in the final report to Ahmad.** Branch `header-topup`, from `7c09065` (README.md
 changelog, from 2026-12-04 "Signed-in header and the top-up on the plan card" to 2026-12-05 "The review of
-52cccc1"). It goes out as ONE production deploy of that one commit; do not deploy part of it. It holds:
+869adf6"). It goes out as ONE production deploy of that one commit; do not deploy part of it. It holds:
 
 - the signed-in header on every static page (`site.js` asks the new `GET /auth/session`), and on the dashboard's plan
   card one row per usable top-up and the "Top-up purchases" list;
@@ -1895,9 +1895,10 @@ changelog, from 2026-12-04 "Signed-in header and the top-up on the plan card" to
 - the Safari 15 fixes (the dashboard's confirmations where `showModal` is missing, the QR Link field) and this round's
   fixes (an error answer that is not ours goes to the lookup, `GET /api/me` and `GET /api/config` are asked again when
   they get no answer, `autocomplete="off"` on the lock's buttons for Firefox, the owner's wording W1 to W3), and those
-  of the review of `05ae6a4` (one batch per tap on the bulk page; a paid POST with no answer by the end of its window
-  is looked up then; the record carried into an entry made by a link within the page while the page opens; with a
-  record pending, a failing `GET /api/me` no longer taken as signed out; a tap time ahead of the clock taken as now).
+  of the review of `05ae6a4` (one batch per tap on the bulk page while a start runs, its lost start still open: below; a
+  paid POST with no answer by the end of its window is looked up then; the record carried into an entry made by a link
+  within the page while the page opens; with a record pending, a failing `GET /api/me` no longer taken as signed out; a
+  tap time ahead of the clock taken as now).
 
 **What changes on the server** since `7c09065` (`git diff --stat 7c09065 <commit> -- src wrangler.toml`; on
 2026-12-05 it lists 10 files, 159 lines added and 23 removed, each one below):
@@ -1923,6 +1924,20 @@ unchanged (`src/pdf/alarm.ts` changes a comment only), so section 18's 08:20 UTC
 **Not tested on real devices.** Ahmad waived the phone checklist (Gate C) on 2026-12-05: the release was not tested on
 real Safari, iOS or Firefox, which counts as not done, not as passed. The Safari 15 and Firefox fixes were checked in
 the Node tests and in Chromium only (README.md changelog, 2026-12-04 and 2026-12-05).
+
+**Known open item, pre-existing as in production: a lost start on the bulk page.** On `/tools/bulk-blog-covers`, the
+page takes a lost or unclear answer to `POST /api/ai/batches` (no answer, a page of the network in front such as a
+proxy's 408 or a 502 of Cloudflare's edge, our `internal_error`, a 2xx without a batch) as definite: it offers "Make the
+covers" again at once (after a 502 page, under "The server had a problem (HTTP 502). Wait a minute, then try again.")
+and keeps no record of the start in `history.state`, so a reload while that POST runs offers it too. If the server had
+started the batch, a second tap starts a second batch of the same posts, and each of its covers is made and charged:
+`createAiBatch` (`src/ai/batches.ts`) makes every POST a new batch, and nothing there tells two POSTs of the same posts
+apart (at most 2 unfinished batches per account, of up to 100 posts each). `7c09065` has the same handler (without the
+guard against a second submit while a start runs, CHG-1 part a), so this release does not make it worse. A connection
+that never answers at all keeps "Starting…" and the button disabled until the page is reloaded (the bulk POST has no
+time limit). Closing it needs the owner's sentences for a batch whose start the page cannot tell (drafts in README.md's
+changelog, 2026-12-05 "The review of 869adf6") or the server's idempotency on `POST /api/ai/batches`; until then it is a
+known gap of this release, as it is of production.
 
 Steps (engineer, with Ahmad's OK for step 2):
 
