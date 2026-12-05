@@ -165,6 +165,13 @@ export function toast(message, kind = 'ok') {
  * Asks once, in a sentence, before something that cannot be undone. Resolves
  * true only for the confirm button; Escape and Cancel resolve false. Focus
  * starts on Cancel, the safe answer.
+ *
+ * Safari has HTMLDialogElement only from 15.4 (R1-PAGE-2): on iOS and Safari
+ * 15.0 to 15.3 a <dialog> has no showModal, and calling it threw, so no
+ * confirmation could go ahead (deletes, plan changes, leaving unsaved
+ * changes). There the browser's own confirm asks the same title and body
+ * (true for OK), and the element is not put in the page, where it would
+ * show as plain text with its buttons.
  */
 export function confirmDialog({ title, body, confirmLabel, danger = true }) {
   return new Promise((resolve) => {
@@ -184,6 +191,10 @@ export function confirmDialog({ title, body, confirmLabel, danger = true }) {
         ),
       ),
     );
+    if (typeof dialog.showModal !== 'function') {
+      resolve(window.confirm(`${title}\n\n${body}`));
+      return;
+    }
     dialog.addEventListener('close', () => {
       dialog.remove();
       resolve(dialog.returnValue === 'confirm');

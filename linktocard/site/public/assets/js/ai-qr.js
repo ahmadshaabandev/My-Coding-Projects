@@ -29,12 +29,15 @@
 // before the paid button is offered again (resumeLookup). Another entry of the page (opened from a
 // link, or an earlier one) or another tab does not know of the request: see pendingPaid in ai-tools.js.
 // Once a lookup ends, found or not, the account is read again, and until it answers no sentence
-// states the balance (balanceKnown, refreshAccount); nor does any while the page looks, since the request may be
-// charged then.
+// states the balance (balanceKnown, refreshAccount); nor does any from the moment a paid request is sent, while its
+// answer is on its way and while the page looks, since the request may be charged then.
 // The image frame shows a line while the image loads, and a link to the file if it does not (imageFrame).
 // Both forms' submit buttons are printed disabled, so that nothing sends a form natively (a GET to this page, a new
 // history entry without the record) before this script handles it: "Send the report" is enabled once its handler is
-// in place (startReport), the paid form's button only once the record has been looked for (the end of start).
+// in place (startReport), the paid form's button only once the record has been looked for (the end of start). The
+// paid form's Link field is printed disabled too, and enabled as soon as the form's submit is stopped: it is the form's
+// only text field, and Safari 15 (WebKit before 16.0) skips a disabled submit button and sends a form with one text
+// field when Enter or Go is pressed in it (R1-PAGE-1).
 import {
   API,
   URL_REASONS,
@@ -238,6 +241,9 @@ export async function start(main) {
   const maxChars = urlInput.maxLength > 0 ? urlInput.maxLength : 512;
   const palette = paletteControl($('ai-palette'), max);
   form.addEventListener('submit', (event) => event.preventDefault());
+  // Printed disabled (ai-qr-code-art.html): Enter or Go in it, the form's only text field, sent the form natively on
+  // Safari 15 even with its button disabled. Nothing sends it natively now that its submit is stopped.
+  urlInput.disabled = false;
   startReport();
 
   const [ai, me] = await Promise.all([loadAiConfig(), loadMe()]);
@@ -257,10 +263,12 @@ export async function start(main) {
   let made = false; // a paid code was made on this page: the form's button makes another one
   let foundSize = null; // the line over a code shown as found in the account, without the found words (showCode, newRequest)
   /**
-   * Whether `account` holds the balance as the server has it now. Not from the start of a lookup until GET /api/me
-   * answers again after it (refreshAccount): the request looked for may be charged while the page looks, a code found in
-   * the account was charged after the account was read, and one not found may have been. Meanwhile no sentence states
-   * the balance.
+   * Whether `account` holds the balance as the server has it now. Not from the moment a paid request is sent (makeCode)
+   * until its answer gives the balance (setAccount) or GET /api/me answers again after it (refreshAccount): the server
+   * may charge the request before its answer arrives, the request looked for may be charged while the page looks, a
+   * code found in the account was charged after the account was read, and one not found may have been. Meanwhile no
+   * sentence states the balance, but for production's note beside the button that is busy with the request: it states
+   * one only when the account cannot pay, and then the server charges nothing.
    */
   let balanceKnown = true;
   let accountTurn = 0; // the account set from a paid answer (setAccount), so an account read asked before it is dropped
@@ -321,7 +329,9 @@ export async function start(main) {
     if (balanceKnown && left < cost) line.append(' ', Object.assign(document.createElement('a'), { href: '/pricing', textContent: 'See top-ups and plans' }));
     signin.hidden = true;
     buy.hidden = false;
-    buy.textContent = buyLabel(cost);
+    // Not while a request holds the lock: "Get the code" may be the tapped control, whose label then says what it does
+    // ("Making the code…", "Looking for it…"); the lock gives its own label back when it is released.
+    if (!lock.held) buy.textContent = buyLabel(cost);
   }
 
   /**
@@ -558,6 +568,13 @@ export async function start(main) {
       const body = qrRequest(values, max);
       const pending = { tool: 'qr', ref: newRequestRef(), at: Date.now() };
       pendingPaid.set(pending);
+      // From here the server may charge the request while its answer is still on its way, or stalled (R1-PAID-1, as on
+      // the cover page): the balance read before it is not known any more, and the preview's line on screen beside "Get
+      // the code" says when the credit is used without it. A clear answer gives the balance back (setAccount); a definite
+      // failure, where nothing was charged, by the account read once the lock is released (accountShown); a lost one, by
+      // the read once its lookup ends. No read while the lock holds (showCredits).
+      balanceKnown = false;
+      if (!result.hidden && !$('ai-next').hidden) showCredits();
       if (bought) tabMemory.remove(STATE_KEY);
       const answer = await paidRequest(API.qr, { ...body, request_ref: pending.ref });
       if (outcomeUnknown(answer, (code) => typeof code?.png_url === 'string')) {

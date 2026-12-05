@@ -48,7 +48,7 @@ noindex: no-ai-index
 <!-- /feature:ai-free-previews -->
 <form class="card card-pop ai-form" id="ai-form" novalidate data-max-palette="[[ai.raw.maxPaletteColors]]">
 <div class="ai-fields">
-<label class="field field-wide"><span class="label">Link *</span><input class="input" name="url" type="url" inputmode="url" required maxlength="[[ai.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" placeholder="https://example.com/menu" aria-describedby="ai-url-hint"><span class="hint" id="ai-url-hint">An http or https address of up to [[ai.maxUrlChars]] characters: no user name or password in it, no IP address, no link shortener. The QR code holds the address itself, so it keeps working without us.</span></label>
+<label class="field field-wide"><span class="label">Link *</span><input class="input" name="url" type="url" inputmode="url" required maxlength="[[ai.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" placeholder="https://example.com/menu" aria-describedby="ai-url-hint" disabled><span class="hint" id="ai-url-hint">An http or https address of up to [[ai.maxUrlChars]] characters: no user name or password in it, no IP address, no link shortener. The QR code holds the address itself, so it keeps working without us.</span></label>
 <label class="field"><span class="label">Style</span><select class="select" name="style">[[> ai-style-options]]</select></label>
 <fieldset class="field ai-palette">
 <legend class="label">Colours of the picture (up to [[ai.maxPaletteColors]])</legend>

@@ -6,13 +6,21 @@
 // so no inline guard can run before the module.
 //   - the built pages: on every page whose form can lead to a paid AI request (the cover, QR and bulk tools), every
 //     submit-capable control of every form is printed disabled, in the builds of deploy:production and deploy:staging
-//     (package.json) and with every feature on, both with and without free previews. A disabled default button also
-//     stops implicit submission (Enter in a field). autocomplete="off" keeps Firefox from bringing back, on a reload,
-//     the enabled state the script left the button in (it persists a button's dynamic disabled state otherwise).
+//     (package.json) and with every feature on, both with and without free previews. In Chromium, Firefox and Safari 16
+//     and later, a disabled default button also stops implicit submission (Enter in a field). Safari 15 (WebKit before
+//     16.0, all of iOS 15) does not: it skips a disabled submit button and sends a form that has exactly one text field
+//     when Enter or Go is pressed in it (HTMLFormElement::submitImplicitly, isSuccessfulSubmitButton with
+//     !isDisabledFormControl() in WebKit 612), so no form may have exactly one text field that can take the focus
+//     (R1-PAGE-1: the QR form's Link field, its only one, is printed disabled too). autocomplete="off" keeps Firefox
+//     from bringing back, on a reload, the enabled state the script left the button in (it persists a button's dynamic
+//     disabled state otherwise).
 //   - the page scripts (fake-dom): the form's button stays disabled while the script waits for GET /api/config and
 //     GET /api/me, is enabled once it has looked for the record with none found, and stays locked with a pending record
-//     (never enabled in between) until the lookup ends; "Send the report" is enabled only once its handler is in place;
-//     "Make the covers" only once the bulk page's submit handler is.
+//     (never enabled in between) until the lookup ends; "Send the report" is enabled only once its handler is in place,
+//     whatever the switch; the QR form's Link field only once the form's submit is stopped; "Make the covers" only once
+//     the bulk page's submit handler is.
+//   - the bulk page's progress card shows the newest finished cover of the batch (R1-PAGE-3: no test ran follow() with
+//     more than one finished cover, so taking the oldest went unseen).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -87,12 +95,20 @@ function submitCapable(node: Element): boolean {
 
 /** Inputs whose Enter submits a form that has no submit button, when it is the form's only such field (HTML "implicit submission"). */
 const BLOCKS_IMPLICIT_SUBMISSION = new Set(['text', 'search', 'url', 'tel', 'email', 'password', 'date', 'month', 'week', 'time', 'datetime-local', 'number']);
+/** WebKit's text fields (HTMLInputElement::isTextField: the text input types, number among them), which it counts for implicit submission. */
+const WEBKIT_TEXT_FIELDS = new Set(['text', 'search', 'url', 'tel', 'email', 'password', 'number']);
 
 interface FormReport {
   form: string;
   controls: Array<{ label: string; disabled: boolean; autocompleteOff: boolean }>;
   /** With no submit button: the fields whose Enter would submit it (one is enough). */
   implicitFields: number;
+  /**
+   * Safari 15 (WebKit before 16.0): Enter or Go in a text field sends the form natively when no submit button is enabled
+   * and the form has exactly one text field, disabled ones counted; it takes an enabled one, which can have the focus, to
+   * press Enter in.
+   */
+  safari15Enter: boolean;
 }
 
 /** Each form of a page, with its submit-capable controls (wherever they are, by form owner). */
@@ -109,10 +125,16 @@ function forms(html: string): FormReport[] {
         disabled: node.attribs.disabled !== undefined,
         autocompleteOff: (node.attribs.autocomplete ?? '').trim().toLowerCase() === 'off',
       }));
-      const implicitFields = owned.filter((node) => tag(node) === 'input' && BLOCKS_IMPLICIT_SUBMISSION.has((node.attribs.type ?? 'text').trim().toLowerCase() || 'text')).length;
-      return { form: form.attribs.id ?? '(no id)', controls, implicitFields };
+      const inputType = (node: Element): string => (node.attribs.type ?? 'text').trim().toLowerCase() || 'text';
+      const implicitFields = owned.filter((node) => tag(node) === 'input' && BLOCKS_IMPLICIT_SUBMISSION.has(inputType(node))).length;
+      const textFields = owned.filter((node) => tag(node) === 'input' && WEBKIT_TEXT_FIELDS.has(inputType(node)));
+      const safari15Enter = !controls.some((control) => !control.disabled) && textFields.length === 1 && textFields.some((node) => node.attribs.disabled === undefined);
+      return { form: form.attribs.id ?? '(no id)', controls, implicitFields, safari15Enter };
     });
 }
+
+/** The QR page of deploy:production's build. */
+const paidOnlyQr = (): string => sites['deploy:production']!.pages.find((entry) => entry.outPath === 'tools/ai-qr-code-art.html')!.html;
 
 /** The pages of a build that run an AI tool's script or carry its main element. */
 const aiToolPages = (site: RenderedSite): string[] =>
@@ -143,6 +165,8 @@ describe('the built AI tool pages print every submit-capable control disabled (g
           }
           // A form with no submit button is sent by Enter in its only text field: none may be like that.
           if (report.controls.length === 0) expect(report.implicitFields, `${where} ${report.form}: Enter in its only field would send it`).not.toBe(1);
+          // Nor, on Safari 15, one whose submit buttons are all disabled and that has one text field (R1-PAGE-1).
+          expect(report.safari15Enter, `${where} ${report.form}: Enter or Go in its only text field would send it on Safari 15`).toBe(false);
         }
       }
     }
@@ -155,8 +179,22 @@ describe('the built AI tool pages print every submit-capable control disabled (g
       { label: '"Go"', disabled: true, autocompleteOff: true },
     ]);
     expect(page('<form id="f"></form><input type="image" id="i" form="f">')[0]!.controls).toEqual([{ label: '#i', disabled: false, autocompleteOff: false }]);
-    expect(page('<form id="f"><input name="q"></form>')[0]).toEqual({ form: 'f', controls: [], implicitFields: 1 });
+    expect(page('<form id="f"><input name="q"></form>')[0]).toEqual({ form: 'f', controls: [], implicitFields: 1, safari15Enter: true });
     expect(page('<form id="f"><input name="q"><input type="email" name="e"></form>')[0]!.implicitFields).toBe(2);
+  });
+
+  it('the check finds the form Safari 15 sends by Enter in its only text field despite its disabled button: the QR form as 37d0722 printed it (R1-PAGE-1)', () => {
+    const safari15 = (body: string): boolean => forms(`<!doctype html><html><body>${body}</body></html>`)[0]!.safari15Enter;
+    expect(safari15('<form id="f"><input name="url" type="url"><select name="style"><option>a</option></select><button disabled autocomplete="off">Go</button></form>')).toBe(true);
+    expect(safari15('<form id="f"><input name="url" type="url" disabled><select name="style"><option>a</option></select><button disabled autocomplete="off">Go</button></form>')).toBe(false);
+    expect(safari15('<form id="f"><input name="url" type="url"><input name="email" type="email"><button disabled>Go</button></form>')).toBe(false);
+    expect(safari15('<form id="f"><input name="url" type="url"><textarea name="reason"></textarea><input type="hidden" name="t"><button disabled>Go</button></form>')).toBe(true);
+    // An enabled submit button is the one Enter clicks, which the other check refuses before the script runs.
+    expect(safari15('<form id="f"><input name="url" type="url"><button>Go</button></form>')).toBe(false);
+    // The QR form as 4c7fc4f and 37d0722 printed it: one text field, the Link, enabled.
+    const before = paidOnlyQr().replace(/(<input class="input" name="url"[^>]*?) disabled>/, '$1>');
+    expect(forms(before).find((report) => report.form === 'ai-form')!.safari15Enter).toBe(true);
+    expect(forms(paidOnlyQr()).find((report) => report.form === 'ai-form')!.safari15Enter).toBe(false);
   });
 });
 
@@ -379,6 +417,70 @@ describe('the cover and QR scripts enable the form\'s button only once they have
   });
 });
 
+describe('the QR form\'s Link field, its only text field, is printed disabled and enabled once the form\'s submit is stopped (R1-PAGE-1)', () => {
+  for (const freePreviews of [false, true]) {
+    const mode = freePreviews ? 'free previews' : 'production mode';
+    it(`${mode}: disabled on the static page, enabled before the config answers, with a submit listener already on the form`, async () => {
+      const opened = load('qr', { freePreviews });
+      const form = opened.$('ai-form');
+      const url = form.elements.url;
+      expect(url.disabled).toBe(true);
+      let listenersWhenEnabled = -1;
+      const own = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(url), 'disabled')!;
+      Object.defineProperty(url, 'disabled', {
+        configurable: true,
+        get(this: FakeElement) {
+          return own.get!.call(this) as boolean;
+        },
+        set(this: FakeElement, value: boolean) {
+          if (!value && listenersWhenEnabled < 0) listenersWhenEnabled = form.listeners.get('submit')?.length ?? 0;
+          own.set!.call(this, value);
+        },
+      });
+      const config = later<FetchAnswer>();
+      opened.page.answers.set('/api/config', () => config.promise);
+      opened.page.answers.set('/api/me', signedIn);
+      const started = scripts.qr.start(opened.main);
+      await settle();
+      expect(url.disabled).toBe(false);
+      expect(listenersWhenEnabled).toBe(1);
+      config.resolve({ status: 200, body: { ai: aiConfig(freePreviews) } });
+      await started;
+      expect(url.disabled).toBe(false);
+    });
+  }
+
+  it('with a pending record the Link field can be typed in while the lookup holds the paid button, and Enter in it sends nothing', async () => {
+    const opened = load('qr', { from: entryWithRecord('qr', NOW.getTime()) });
+    opened.page.answers.set('/api/config', { status: 200, body: { ai: aiConfig(false) } });
+    opened.page.answers.set('/api/me', signedIn);
+    await scripts.qr.start(opened.main);
+    await settle();
+    const form = opened.$('ai-form');
+    expect(form.elements.url.disabled).toBe(false);
+    expect(held(opened.$('ai-submit'))).toBe(true);
+    form.elements.url.value = 'https://example.com/other';
+    // What Safari 15 does on Enter or Go in the only text field: the form's submit event, with no submit button.
+    await form.fire('submit');
+    await settle();
+    expect(opened.page.fetchCalls.filter((call) => call.url === '/api/ai/qr')).toEqual([]);
+    expect(opened.page.location.assigned).toEqual([]);
+    expect(opened.$('ai-submit').textContent).toBe(scripts.qr.LOOKING.label);
+  });
+
+  it('switched off: the paid form\'s controls, the Link field with them, stay disabled; "Send the report" is enabled, as its handler sends reports whatever the switch (R1-PAID-3)', async () => {
+    const opened = load('qr');
+    opened.page.answers.set('/api/config', { status: 200, body: { ai: aiConfig(false, false) } });
+    opened.page.answers.set('/api/me', signedIn);
+    await scripts.qr.start(opened.main);
+    expect(opened.$('ai-off').hidden).toBe(false);
+    for (const control of opened.$('ai-form').elements) expect(control.disabled, control.name || control.id).toBe(true);
+    const send = opened.page.document.getElementById('ai-report')!.querySelector('button[type="submit"]')!;
+    expect(send.textContent).toBe('Send the report');
+    expect(send.disabled).toBe(false);
+  });
+});
+
 describe('the bulk script enables "Make the covers" only once its submit handler is in place', () => {
   for (const freePreviews of [false, true]) {
     const mode = freePreviews ? 'free previews' : 'production mode';
@@ -427,5 +529,38 @@ describe('the bulk script enables "Make the covers" only once its submit handler
     opened.page.answers.set('/api/me', signedIn);
     await scripts.bulk.start(opened.main);
     expect(opened.$('ai-submit').disabled).toBe(true);
+  });
+});
+
+describe('the bulk page\'s progress card (review of 4c7fc4f: R1-PAGE-3)', () => {
+  it('the progress card shows the newest finished cover of the batch, not the oldest (R1-PAGE-3: ai-bulk.js takes it by index, not Array.prototype.at)', async () => {
+    const opened = load('bulk');
+    const { page, $ } = opened;
+    const APP = 'https://linktocard.com';
+    const cover = (title: string, char: string): Record<string, unknown> => ({ title, status: 'done', cover: { url: `${APP}/i/ai/${char.repeat(64)}.png`, width: 1200, height: 630 } });
+    page.answers.set('/api/config', { status: 200, body: { ai: aiConfig(false) } });
+    page.answers.set('/api/me', signedIn);
+    page.answers.set('/api/ai/presets', (call) => (call.init?.method === 'POST' ? { status: 201, body: { preset: { id: 'pre_1', name: 'Blog' } } } : { status: 200, body: { presets: [] } }));
+    // One cover finished when the batch starts; two more items by the next poll, of which the newer one finished.
+    page.answers.set('/api/ai/batches', { status: 202, body: { batch: { id: 'bat_1', status: 'running', total: 3, counts: { done: 1, failed: 0 }, items: [cover('First post', 'a'), { title: 'Second post', status: 'queued' }] } } });
+    page.answers.set('/api/ai/batches/bat_1', { status: 200, body: { batch: { id: 'bat_1', status: 'running', total: 3, counts: { done: 2, failed: 1 }, items: [cover('First post', 'a'), { title: 'Second post', status: 'failed' }, cover('Third post', 'b')] } } });
+    await scripts.bulk.start(opened.main);
+    const form = $('ai-form');
+    form.elements.name.value = 'Blog';
+    form.elements.rss_url.value = 'https://example.com/feed.xml';
+    await $('ai-submit').click();
+    await settle();
+    await settle();
+    const image = $('ai-image') as FakeElement & { src?: string; alt?: string };
+    expect($('ai-progress').textContent).toBe('Making the covers: 1 of 3 covers made.');
+    expect(image.src).toBe(`${APP}/i/ai/${'a'.repeat(64)}.png`);
+    expect(image.alt).toBe('Cover for “First post”');
+    vi.advanceTimersByTime(3000);
+    await settle();
+    await settle();
+    expect($('ai-progress').textContent).toBe('Making the covers: 2 of 3 covers made, 1 could not be made.');
+    expect(image.src).toBe(`${APP}/i/ai/${'b'.repeat(64)}.png`);
+    expect(image.alt).toBe('Cover for “Third post”');
+    expect($('ai-frame').hidden).toBe(false);
   });
 });

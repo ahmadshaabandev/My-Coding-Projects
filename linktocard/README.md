@@ -1446,6 +1446,59 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-05: The review of 4c7fc4f and 37d0722 (fix-r1): no balance while the paid request runs, the dashboard's
+  confirmations on Safari before 15.4, Enter in the QR Link field on Safari 15 (branch `header-topup`; not deployed; no
+  server code, no stylesheet and no new sentence).**
+  - **No balance while the paid request itself runs (R1-PAID-1).** Round 2 dropped the balance only once a lookup
+    started. With free previews and a preview on screen, "Get the cover", "Make it now" or "Get the code" whose answer
+    was held up (a stalled mobile connection; the paid request has no time limit) kept "You have 5 credits for AI
+    images." beside the locked paid button while the server had already charged it (4 left). Now `balanceKnown` turns
+    false the moment the request is sent (right after the record is written), and the preview's line on screen keeps
+    "1 credit is used once the full cover is made. Opening or downloading it is free." (on the QR page "1 credit is used
+    once the PNG and SVG are made, for both together. Downloading them is free.") without the balance. No account read
+    while the lock holds; a clear answer gives the balance back from its `usage`, a refusal (nothing charged) by the
+    account read once the lock is released, a lost answer by the read once its lookup ends. Redrawing the line no longer
+    sets "Get the cover" / "Get the code" back to its label while the lock holds it, so the tapped button keeps saying
+    "Making the cover…" / "Making the code…". Production's note is left as it is during the request: it states a balance
+    only when the account cannot pay, and then the server charges nothing.
+  - **The dashboard's confirmations on iOS and Safari 15.0 to 15.3 (R1-PAID-2, R1-PAGE-2, there since before this
+    branch).** `confirmDialog` (`dashboard/dom.js`) called `dialog.showModal()` with no guard; Safari has
+    `HTMLDialogElement` only from 15.4, so every confirmation threw there and nothing went ahead: Delete on an AI image
+    or a preset, "Switch to …", Whop's "Upgrade to Pro?", the template, font, key, site and batch actions, and "Leave
+    without saving?". Where `showModal` is missing, the browser's own confirm now asks the same title and body (OK goes
+    ahead, Cancel does not), and the `<dialog>` is not put in the page. The Safari 15 test lists `showModal` (allowed
+    only after a `typeof … !== 'function'` test in the same script), `crypto.randomUUID`, `BroadcastChannel`,
+    `requestSubmit`, `AbortSignal.timeout` and `.any`, `Array.prototype.with`, `CompressionStream` and `URL.canParse`;
+    it checks the built-ins it lists, not every one. The round-2 entry's "no known exception" is narrowed to match.
+  - **Enter or Go in the QR Link field on Safari 15 (R1-PAGE-1).** WebKit before 16.0 (Safari 15, all of iOS 15) skips
+    a disabled submit button and sends a form that has exactly one text field when Enter or Go is pressed in it. The
+    QR paid form has one (the Link), so the prelock of 37d0722 did not hold there: before the module ran, Go sent the
+    native GET to a new history entry without the record, whose page offered the paid button while the first request
+    could still run. The Link field is now printed `disabled` too (both builds) and enabled in `start` right after the
+    form's submit is stopped; switched off, it is disabled with the rest of the paid form. The cover (3 text fields),
+    report (2) and bulk (4) forms are not affected. The 37d0722 entry's sentence on implicit submission now names
+    Safari 15 as the exception. WebKit's rule is from its source (WebKit 612 `isSuccessfulSubmitButton` and
+    `submitImplicitly`), not run in Safari: check on an iPhone with iOS 15 before the deploy if one is at hand.
+  - **"Send the report" when switched off (R1-PAID-3, docs only).** The 37d0722 entry (and its commit message) said
+    every button stays disabled when the AI tools are switched off; "Send the report" is enabled once its handler is in
+    place, whatever the switch, as before that commit. The entry now says so, and a test holds it.
+  - **The bulk page's newest cover (R1-PAGE-3, test only).** No test ran `follow()` with more than one finished cover,
+    so taking the oldest went unseen. A fake-dom test now follows a batch to two finished covers and expects the newer.
+  - Tests: `tests/node/ai-paid-flow.test.ts` (113; 3 new: the held-up answer with a refusal and with a made image on
+    both pages, "Make it now", production's note), `tests/node/page-scripts-safari15.test.ts` (8; 3 new: the check sees
+    `showModal` and the other new entries and takes the guard; `confirmDialog` without `showModal` asks
+    `window.confirm` and puts nothing in the page; with it, the dialog as before), `tests/node/ai-prelock.test.ts` (26;
+    6 new: no form Safari 15 sends by Enter in its only text field, in every build; the check itself on the QR form as
+    37d0722 printed it; the Link field enabled only once the submit is stopped, in both modes; typing and a submit
+    event during a pending lookup send nothing; switched off; the bulk page's newest cover). Each fix reverted or broken
+    on its own in a scratch copy fails at least one test (17 mutants); the 8 new tests that cover a fix fail on
+    37d0722's page files. Chromium (fresh builds of `deploy:production` and `deploy:staging`, served with their CSP,
+    API mocked, 320 px): the held-up answer on both pages (no balance from the tap on, back after a refusal, the busy
+    label kept); the dashboard's Delete with `showModal` removed and with `<dialog>` as an unknown element (the
+    browser's confirm with the same title and body, DELETE on OK only, no element left) and as before with it; the QR
+    page reloaded during a pending request with the module held back (the Link field cannot be typed in, Enter does
+    nothing), then with the module (the field works; Enter and a submission with no submitter send nothing).
+
 - **2026-12-05: Gate B, before the page script runs: every submit button of the AI tool pages is printed disabled
   (branch `header-topup`; not deployed; no server code, no stylesheet and no new sentence).**
   - **The failure (staging, production mode).** After a reload during a pending paid request, the static "Make the
@@ -1455,14 +1508,18 @@ it if it is wrong.
     report form) and the bulk page did the same. The CSP has no `'unsafe-inline'`, so no inline guard can run first.
   - **The fix.** On the cover, QR and bulk pages every submit button is printed `disabled`, in both modes and every
     build: "Make the cover" / "Make a free preview", "Make the QR code" / "Make a free preview", "Send the report" and
-    "Make the covers". A disabled default button also stops implicit submission, so Enter in a field sends nothing.
+    "Make the covers". In Chromium, Firefox and Safari 16 and later, a disabled default button also stops implicit
+    submission, so Enter in a field sends nothing. Safari 15 (WebKit before 16.0, all of iOS 15) does not: it sends a
+    form with exactly one text field when Enter or Go is pressed in it, which the QR form was until the next entry
+    printed its Link field disabled too (R1-PAGE-1).
     Each also carries `autocomplete="off"`: Firefox otherwise brings back, on a reload, the enabled state a script left
     a button in (it persists a button's dynamic disabled state), which would undo the printed `disabled` exactly on a
     reload. The scripts enable the buttons: the cover and QR form's button at the end of `start`, once the record has
     been looked for (at once without one; with one, by the lock's release when the lookup ends, so it goes straight
     from printed-disabled to "Looking for it…"); "Send the report" once its handler is in place; "Make the covers"
-    once the bulk page's submit handler is (after the saved presets load). Switched off (`#ai-off`), they stay
-    disabled, as before. While the script waits for `GET /api/config` and `GET /api/me`, the button now shows
+    once the bulk page's submit handler is (after the saved presets load). Switched off (`#ai-off`), the paid forms'
+    buttons stay disabled, as before; "Send the report" is enabled once its handler is in place, whatever the switch
+    (R1-PAID-3: this sentence first said all of them stayed disabled). While the script waits for `GET /api/config` and `GET /api/me`, the button now shows
     disabled instead of enabled and doing nothing.
   - **If the page module never runs** (a browser that cannot run it, a failed download, a blocked script, with
     JavaScript on): the buttons stay disabled and faded, and nothing says why (the `<noscript>` note shows only with
@@ -1513,8 +1570,10 @@ it if it is wrong.
     round 1 said. It now matches a pair first and a lone half after (`SURROGATES`, with the same output as the old
     expression on every string of up to 4 code units of highs, lows, a letter and a space). `ai-bulk.js` called
     `Array.prototype.at`, which Safari has only from 15.4; it now takes the last item by index. The Safari 15 test has
-    no known exception any more, and also fails on a call of a built-in method Safari added after 15.0 (`.at(`,
-    `structuredClone`, `Object.hasOwn`, `findLast`, `toSorted` and the like), which esbuild does not see.
+    no known syntax exception any more, and also fails on a call of a built-in method Safari added after 15.0 that it
+    lists (`.at(`, `structuredClone`, `Object.hasOwn`, `findLast`, `toSorted` and the like), which esbuild does not
+    see. The list missed `showModal`, which the dashboard's confirmations called with no guard (R1-PAGE-2, fixed on
+    2026-12-05).
   - **Tests for parts of round 1 that no test held (D2-PAGE-5).** Production: a failed account read asked again after
     a definite refusal, so the note states "You have 0 credits …" (M5, M6); the QR form's button described by the
     lookup's words on a page opened again with free previews (M7); a paid answer's balance stated at once while a read

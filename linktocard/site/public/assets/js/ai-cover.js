@@ -35,7 +35,8 @@
 // paid button is offered again (resumeLookup). Another entry of the page (opened from a link, or an
 // earlier one) or another tab does not know of the request: see pendingPaid in ai-tools.js. Once a
 // lookup ends, found or not, the account is read again, and until it answers no sentence states the
-// balance (balanceKnown, refreshAccount); nor does any while the page looks, since the request may be charged then.
+// balance (balanceKnown, refreshAccount); nor does any from the moment a paid request is sent, while its answer is on
+// its way and while the page looks, since the request may be charged then.
 // The image frame shows a line while the image loads, and a link to the file if it does not (imageFrame).
 // The form's button is printed disabled, so that nothing sends the form natively (a GET to this page, a new history
 // entry without the record) before this script handles it; it is enabled only once the record has been looked for
@@ -261,10 +262,12 @@ export async function start(main) {
   let made = false; // a full cover was made on this page: the form's button makes another one
   let foundCover = null; // the cover on screen, while its line says it was found in the account (showFinal, newRequest)
   /**
-   * Whether `account` holds the balance as the server has it now. Not from the start of a lookup until GET /api/me
-   * answers again after it (refreshAccount): the request looked for may be charged while the page looks, a cover found
-   * in the account was charged after the account was read, and one not found may have been. Meanwhile no sentence
-   * states the balance.
+   * Whether `account` holds the balance as the server has it now. Not from the moment a paid request is sent (makeCover)
+   * until its answer gives the balance (setAccount) or GET /api/me answers again after it (refreshAccount): the server
+   * may charge the request before its answer arrives, the request looked for may be charged while the page looks, a
+   * cover found in the account was charged after the account was read, and one not found may have been. Meanwhile no
+   * sentence states the balance, but for production's note beside the button that is busy with the request: it states
+   * one only when the account cannot pay, and then the server charges nothing.
    */
   let balanceKnown = true;
   let accountTurn = 0; // the account set from a paid answer (setAccount), so an account read asked before it is dropped
@@ -346,7 +349,9 @@ export async function start(main) {
     if (balanceKnown && left < cost) line.append(' ', Object.assign(document.createElement('a'), { href: '/pricing', textContent: 'See top-ups and plans' }));
     signin.hidden = true;
     buy.hidden = false;
-    buy.textContent = resultLabels(cost).buy;
+    // Not while a request holds the lock: "Get the cover" may be the tapped control, whose label then says what it does
+    // ("Making the cover…", "Looking for it…"); the lock gives its own label back when it is released.
+    if (!lock.held) buy.textContent = resultLabels(cost).buy;
   }
 
   function showPreview(focus) {
@@ -601,6 +606,13 @@ export async function start(main) {
       const body = coverRequest({ ...values, background_id: fresh ? undefined : preview?.background_id, logo_id: id ?? undefined }, max);
       const pending = { tool: 'cover', ref: newRequestRef(), at: Date.now(), title: body.title };
       pendingPaid.set(pending);
+      // From here the server may charge the request while its answer is still on its way, or stalled (R1-PAID-1): the
+      // balance read before it is not known any more, and the preview's line on screen beside "Get the cover" ("Get
+      // the cover" itself, or "Make it now") says when the credit is used without it. A clear answer gives the balance
+      // back (setAccount); a definite failure, where nothing was charged, by the account read once the lock is released
+      // (accountShown); a lost one, by the read once its lookup ends. No read while the lock holds (showCredits).
+      balanceKnown = false;
+      if (!result.hidden && !$('ai-next').hidden) showCredits();
       if (bought) tabMemory.remove(STATE_KEY);
       const answer = await paidRequest(API.covers, { ...body, request_ref: pending.ref });
       if (outcomeUnknown(answer, (cover) => typeof cover?.url === 'string')) {

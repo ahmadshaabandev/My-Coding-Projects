@@ -35,6 +35,9 @@
 //     lookup ends; the Free plan's rule goes with the balance; a 401 sends the focus to the sign-in that takes the paid
 //     button's place; parts of round 1's fixes that no test held (a failed read asked again in production, the QR
 //     form button's description while it looks, a paid answer's balance, the pricing link, a superseded read)
+//   - the review of 4c7fc4f and 37d0722 (R1-PAID-1): no sentence states the balance from the moment the paid request is
+//     sent either, while its answer is on its way or stalled (the server may have charged it by then); the busy button
+//     keeps its words, no account is read meanwhile, and a clear answer or a refusal brings the balance back
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -3088,6 +3091,117 @@ describe('a 401 on the result\'s paid button pressed from the keyboard (delta ro
       expect(paid.$('ai-error').textContent.startsWith('You are signed out.'), tool).toBe(true);
       expect(paid.$('ai-submit').textContent, tool).toBe(tool === 'cover' ? 'Sign in to make the cover' : 'Sign in to make the code');
       expect(paid.page.activeElement, tool).toBe(paid.$('ai-submit'));
+    }
+  });
+});
+
+describe('no balance while the paid request itself runs (review of 4c7fc4f and 37d0722: R1-PAID-1)', () => {
+  const meReads = (opened: Opened): number => opened.page.fetchCalls.filter((call) => call.url === '/api/me').length;
+  const making = (tool: Tool): string => (tool === 'cover' ? 'Making the cover…' : 'Making the code…');
+  const buyLabel = (tool: Tool): string => (tool === 'cover' ? coverScript.resultLabels(1).buy : qrScript.buyLabel(1));
+  const unavailable: FetchAnswer = { status: 503, body: { error: { code: 'ai_unavailable', message: 'The image service did not answer. Nothing was charged.' } } };
+
+  it('with free previews, "Get the cover" or "Get the code" whose answer is held up: the line beside it states no balance from the tap on, the button keeps saying what it does, and no account is read meanwhile', async () => {
+    for (const outcome of ['refused', 'made'] as const) {
+      for (const tool of ['cover', 'qr'] as const) {
+        const where = `${tool}, ${outcome}`;
+        const opened = await open(tool, { freePreviews: true });
+        const { $, page } = opened;
+        page.answers.set(PREVIEW[tool], previewAnswer(tool));
+        await tapSubmit(opened);
+        expect(visibleText($('ai-credits')), where).toBe(previewLine(tool, 5));
+        // The server makes the image and takes the credit (4 left), but its answer is held up on the way back.
+        const stalled = later<FetchAnswer>();
+        page.answers.set(POST[tool], () => stalled.promise);
+        page.answers.set('/api/me', () => meWith(outcome === 'made' ? 4 : 5));
+        const reads = meReads(opened);
+        await tap($('ai-buy'));
+        expect(opened.posts(), where).toHaveLength(1);
+        expect($('ai-buy').textContent, where).toBe(making(tool));
+        expect(visibleText($('ai-credits')), where).toBe(previewLine(tool, null));
+        // A stalled answer: still no balance, and no account read, which could answer from before the charge.
+        vi.advanceTimersByTime(20_000);
+        await settle();
+        await settle();
+        expect(visibleText($('ai-credits')), where).toBe(previewLine(tool, null));
+        expect($('ai-buy').textContent, where).toBe(making(tool));
+        expect(meReads(opened), where).toBe(reads);
+        if (outcome === 'refused') {
+          // Nothing was charged: the account is read once the lock is released, and the line states its balance again.
+          stalled.resolve(unavailable);
+          await settle();
+          await settle();
+          await settle();
+          expect($('ai-result-error').textContent.startsWith('The image service did not answer.'), where).toBe(true);
+          expect($('ai-buy').textContent, where).toBe(buyLabel(tool));
+          expect(meReads(opened), where).toBe(reads + 1);
+          expect(visibleText($('ai-credits')), where).toBe(previewLine(tool, 5));
+        } else {
+          // The answer gives the balance (its usage): the next preview's line states it with no account read.
+          stalled.resolve(tool === 'cover' ? coverAnswer() : qrAnswer());
+          await settle();
+          await settle();
+          expect($('ai-result-title').textContent, where).toBe(resultTitleOf(tool));
+          page.answers.set(PREVIEW[tool], previewAnswer(tool, hexId('8')));
+          await tapSubmit(opened);
+          expect($('ai-result-title').textContent, where).toBe('Preview');
+          expect(visibleText($('ai-credits')), where).toBe(previewLine(tool, 4));
+          expect(meReads(opened), where).toBe(reads);
+        }
+      }
+    }
+  });
+
+  it('cover with free previews, "Make it now" whose answer is held up while a preview is on screen: the line beside the locked "Get the cover" states no balance', async () => {
+    const opened = await open('cover', { freePreviews: true });
+    const { $, page } = opened;
+    page.answers.set(PREVIEW.cover, coverPreview());
+    await tapSubmit(opened);
+    page.answers.set(PREVIEW.cover, { status: 429, body: { error: { code: 'rate_limited', message: 'Limit.' } } });
+    await tapSubmit(opened);
+    expect(visibleText($('ai-credits'))).toBe(previewLine('cover', 5));
+    const direct = $('ai-error').querySelector('button')!;
+    expect(direct.textContent).toBe('Make it now (1 credit)');
+    const stalled = later<FetchAnswer>();
+    page.answers.set(POST.cover, () => stalled.promise);
+    page.answers.set('/api/me', () => meWith(4));
+    const reads = meReads(opened);
+    await tap(direct);
+    expect(direct.textContent).toBe('Making the cover…');
+    expect($('ai-buy').textContent).toBe('Get the cover (1 credit)');
+    expect(held($('ai-buy'))).toBe(true);
+    expect(visibleText($('ai-credits'))).toBe(previewLine('cover', null));
+    vi.advanceTimersByTime(20_000);
+    await settle();
+    await settle();
+    expect(visibleText($('ai-credits'))).toBe(previewLine('cover', null));
+    expect(meReads(opened)).toBe(reads);
+    stalled.resolve(coverAnswer());
+    await settle();
+    await settle();
+    expect($('ai-result-title').textContent).toBe('Your cover');
+    expect(opened.posts()).toHaveLength(1);
+  });
+
+  it('production: the note beside the busy button is left as it is while the request runs (it states a balance only when the account cannot pay, and then nothing is charged), and a refusal brings the balance back', async () => {
+    for (const tool of ['cover', 'qr'] as const) {
+      const script = scriptOf(tool);
+      const opened = await open(tool, { me: (meWith(0) as { body: unknown }).body });
+      const { $, page } = opened;
+      const short = `${script.chargeNote(1, false)} You have 0 credits for AI images. ${FREE_PLAN_RULE} See top-ups and plans`;
+      expect(visibleText($('ai-charge-note')), tool).toBe(short);
+      const stalled = later<FetchAnswer>();
+      page.answers.set(POST[tool], () => stalled.promise);
+      page.answers.set('/api/me', () => meWith(0));
+      await tapSubmit(opened);
+      expect($('ai-submit').textContent, tool).toBe(making(tool));
+      expect(visibleText($('ai-charge-note')), tool).toBe(short);
+      stalled.resolve({ status: 402, body: { error: { code: 'ai_credits_required', message: 'No credits.' } } });
+      await settle();
+      await settle();
+      await settle();
+      expect($('ai-submit').textContent, tool).toBe(script.submitLabel(1, true, false));
+      expect(visibleText($('ai-charge-note')), tool).toBe(short);
     }
   });
 });
