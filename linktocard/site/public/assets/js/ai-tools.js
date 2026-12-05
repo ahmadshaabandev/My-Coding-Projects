@@ -24,8 +24,14 @@
 //   GET /api/ai/assets, DELETE /api/ai/assets/{id}                session (each image: ..., request_ref, credits_used, charged_to,
 //                                     preview_url?; and `running`, the account's running cover and QR requests, read with them)
 //   GET/POST /api/ai/presets, PATCH/DELETE /api/ai/presets/{id}   session
-//   POST /api/ai/batches              session { preset_id, source: { rss_url } | { csv } | { items } }
-//   GET /api/ai/batches, GET /api/ai/batches/{id}, GET /api/ai/batches/{id}/zip
+//   POST /api/ai/batches              session { preset_id, source: { rss_url } | { csv } | { items }, site_name?, request_ref? }
+//                                     -> 202 the batch it created; 200 with replayed_by "request_ref" (the batch its reference
+//                                     created) or "same_covers" (an unfinished batch of the same covers, or the one its
+//                                     reference was tied to), nothing created or charged; 409 conflict request_in_progress
+//                                     while another start of the account runs (one at a time), request_ref_used for its
+//                                     reference with another body (src/ai/batches.ts startPageBatch)
+//   GET /api/ai/batches, GET /api/ai/batches/{id}, GET /api/ai/batches/{id}/zip; GET /api/ai/batches?request_ref= the
+//                                     look of a start: { batches: [its batch, if any], running: [the running start], matched }
 //   POST /api/tools/ai/report         public  { url_or_id, reason, email? } -> 202
 //   GET /api/config                   { ai: { enabled, turnstile_site_key, free_previews, styles, motifs, ... } }
 //                                     free_previews false: no Turnstile here yet, so every free preview answers
@@ -674,12 +680,10 @@ function pause(ms) {
  * paid); or null. A match is an image of `kind` in GET /api/ai/assets whose request_ref is `ref`, and paid (charged to
  * the plan's images or a top-up, with credits used: the listing holds an image only once its charge has been taken).
  *
- * The looks follow lookupWaits, as times by the clock, to the end the page names (paidRequestEnd): before each pause the
- * clock is read again, so a page whose timers slept (a locked phone, another app, a laptop asleep) makes no look it
- * missed, looks at once when shown again (pause), and once the end has passed makes its last look and stops, instead of
- * waiting out every pause after the time it named. A look with no answer within LOOK_TIMEOUT_MS is a failed look, as is
- * an answer that is not a listing (a 429 of RL_AI_LIST, a page of the network in front). `beforeLook` runs before each
- * look (the page's note drops its time once that has passed).
+ * The looks follow lookupWaits, as times by the clock, to the end the page names (paidRequestEnd; lookUntil, below). A
+ * look with no answer within LOOK_TIMEOUT_MS is a failed look, as is an answer that is not a listing (a 429 of
+ * RL_AI_LIST, a page of the network in front). `beforeLook` runs before each look (the page's note drops its time once
+ * that has passed).
  *
  * The early stop (2026-12-live-hold.md section 12, part 1, which the owner chose on 2026-12-05): each listing also says
  * which of the account's cover and QR requests are running (`running`, read in one batch with the images; a request's
@@ -695,36 +699,13 @@ function pause(ms) {
  * what the last look saw.
  */
 export async function findMadeImage(kind, ref, { at, beforeLook, seenRunning = false } = {}) {
-  const end = paidRequestEnd(at);
-  // This browser's clock, less any time it was set back during the lookup: a clock set back does not make the page
-  // wait longer (it moves on only with the time that passes, as a sleeping page's clock does).
-  let seen = Date.now();
-  let back = 0;
-  const clock = () => {
-    const now = Date.now();
-    if (now < seen) back += seen - now;
-    seen = now;
-    return now + back;
-  };
-  const times = [];
-  let time = clock();
-  for (const wait of lookupWaits(at, time)) times.push((time += wait));
-  let next = 0;
-  let lastLook = Number.NEGATIVE_INFINITY;
   let several = null;
   let named = seenRunning === true;
-  for (;;) {
-    const due = times[next];
-    if (clock() < due) {
-      await pause(due - clock());
-      // Shown again just after a look: no second look so soon.
-      if (clock() < due && clock() - lastLook < WAKE_GAP_MS) continue;
-    }
-    const last = clock() >= end;
-    beforeLook?.();
-    lastLook = clock();
-    const answer = await requestWithin(`${API.assets}?limit=${LOOKUP_LIMIT}`, LOOK_TIMEOUT_MS);
-    if (answer.ok && Array.isArray(answer.body?.assets)) {
+  const found = await lookUntil(
+    at,
+    async () => {
+      const answer = await requestWithin(`${API.assets}?limit=${LOOKUP_LIMIT}`, LOOK_TIMEOUT_MS);
+      if (!answer.ok || !Array.isArray(answer.body?.assets)) return undefined;
       const assets = answer.body.assets;
       const made = assets.filter(
         (asset) =>
@@ -743,14 +724,59 @@ export async function findMadeImage(kind, ref, { at, beforeLook, seenRunning = f
         // Seen running before, and now neither running nor listed: it ended without a paid image (the early stop).
         else if (named && made.length === 0) return null;
       }
+      return undefined;
+    },
+    { beforeLook },
+  );
+  return found === undefined ? several : found;
+}
+
+/**
+ * The looks of a request tapped (or sent) at `at`, this browser's clock: `look()` at each time of lookupWaits(at), to
+ * the end the page names (paidRequestEnd), until it gives something other than undefined, which is returned; undefined
+ * once the last look (at or after the end) gave nothing. findMadeImage looks with it for a paid image, and the bulk page
+ * (ai-bulk.js) for the batch of its start's reference. Before each pause the clock is read again, so a page whose
+ * timers slept (a locked phone, another app, a laptop asleep) makes no look it missed, looks at once when shown again
+ * (pause), and once the end has passed makes its last look and stops, instead of waiting out every pause after the time
+ * it named. A clock set back during the looks does not make them last longer (the page moves on only with the time that
+ * passes, as a sleeping page's clock does). `beforeLook` runs before each look (the page's note drops its time once
+ * that has passed).
+ */
+export async function lookUntil(at, look, { beforeLook } = {}) {
+  const end = paidRequestEnd(at);
+  // This browser's clock, less any time it was set back during the lookup: a clock set back does not make the page
+  // wait longer (it moves on only with the time that passes, as a sleeping page's clock does).
+  let seen = Date.now();
+  let back = 0;
+  const clock = () => {
+    const now = Date.now();
+    if (now < seen) back += seen - now;
+    seen = now;
+    return now + back;
+  };
+  const times = [];
+  let time = clock();
+  for (const wait of lookupWaits(at, time)) times.push((time += wait));
+  let next = 0;
+  let lastLook = Number.NEGATIVE_INFINITY;
+  for (;;) {
+    const due = times[next];
+    if (clock() < due) {
+      await pause(due - clock());
+      // Shown again just after a look: no second look so soon.
+      if (clock() < due && clock() - lastLook < WAKE_GAP_MS) continue;
     }
-    if (last) break;
+    const last = clock() >= end;
+    beforeLook?.();
+    lastLook = clock();
+    const outcome = await look();
+    if (outcome !== undefined) return outcome;
+    if (last) return undefined;
     // The next look of the schedule that is still ahead; the last one, at the end, once every other has passed.
     const now = clock();
     next = times.findIndex((each) => each > now);
     if (next === -1) next = times.length - 1;
   }
-  return several;
 }
 
 /** Where pendingPaid keeps its record in history.state. */

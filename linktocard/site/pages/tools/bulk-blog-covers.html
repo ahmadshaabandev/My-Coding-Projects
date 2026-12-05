@@ -16,7 +16,9 @@ noindex: no-ai-index
   "Make the covers", the form's only submit button, is printed disabled (autocomplete="off", so that Firefox does
   not bring back the state the script left it in on a reload): until ai-bulk.js handles the form, a tap or Enter in a
   field would send it natively, a GET to this page with the form's fields in the address (found on staging,
-  2026-12-05). The script enables it once its submit handler is in place (tests/node/ai-prelock.test.ts).
+  2026-12-05). The script enables it once its submit handler is in place (tests/node/ai-prelock.test.ts), or, when
+  the history entry holds the record of a batch start, once that start's batch has been looked for
+  (tests/node/ai-bulk-start.test.ts).
 -->
 <main class="tool ai-tool" data-ai-tool="bulk">
 

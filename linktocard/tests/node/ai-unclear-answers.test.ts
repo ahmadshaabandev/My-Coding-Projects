@@ -1218,24 +1218,22 @@ describe('CHG-1 (a): the bulk page starts one batch per tap', () => {
   });
 });
 
-describe('RR1-2 (open, pre-existing as in production): a lost start on the bulk page is named in the release\'s runbook', () => {
-  // Not fixed in this release: closing it needs the owner's sentences for a batch whose start the page cannot tell, or
-  // the server's idempotency on POST /api/ai/batches (README.md changelog, 2026-12-05 "The review of 869adf6"). Until
-  // then GO-LIVE.md section 19, the runbook of this release, says so. Once the page keeps a record of a batch start or
-  // looks one up, the first check fails: that paragraph and this test then change with the fix (RR2-1).
-  it('GO-LIVE.md section 19 names it while ai-bulk.js keeps no record of a batch start and looks none up', () => {
-    expect(read('site/public/assets/js/ai-bulk.js')).not.toMatch(/pendingPaid|history\.|findMadeImage|paidRequest/);
-    const golive = read('GO-LIVE.md');
-    const from = golive.indexOf('\n## 19. ');
-    expect(from).toBeGreaterThan(-1);
-    const to = golive.indexOf('\n## ', from + 1);
-    const section = golive.slice(from, to === -1 ? undefined : to).replace(/\s+/g, ' ');
-    expect(section).toContain('**Known open item, pre-existing as in production: a lost start on the bulk page.**');
-    expect(section).toContain('a lost or unclear answer to `POST /api/ai/batches`');
-    expect(section).toContain('offers "Make the covers" again at once');
-    expect(section).toContain('a reload while that POST runs offers it too');
-    expect(section).toContain('a second tap starts a second batch of the same posts, and each of its covers is made and charged');
-    expect(section).toContain('`7c09065` has the same handler');
+describe('RR1-2, closed by the next change: the bulk page keeps a record of a batch start and looks it up', () => {
+  // Until the next change, GO-LIVE.md section 19 named a lost start on the bulk page as a known open item, and this test
+  // held that paragraph to a page that kept no record of a batch start (RR2-1). The next change closes it
+  // (docs/proposals/2026-12-next-change-plan.md, Part 2): each tap sends a request reference, the record { tool: 'bulk',
+  // ref, at } is kept in the history entry's state, a lost or unclear answer is sent again with the same reference and
+  // then looked up by it (tests/node/ai-bulk-start.test.ts runs every state). By design this test no longer reads that
+  // GO-LIVE.md paragraph, which the docs of the next change rewrite; it checks the page's side only.
+  it('ai-bulk.js sends a request reference with each start, keeps its record in history.state and looks it up by reference', async () => {
+    const source = read('site/public/assets/js/ai-bulk.js');
+    expect(source).toContain('pendingPaid.set(record);');
+    expect(source).toContain("request_ref: ref");
+    expect(source).toContain('${API.batches}?request_ref=${encodeURIComponent(ref)}');
+    // The page's record lives in history.state only: no web storage, no cookie (the owner's rule for the tool pages).
+    expect(source).not.toMatch(/localStorage|document\.cookie|tabMemory/);
+    const bulk = (await import(join(JS, 'ai-bulk.js'))) as { BULK_TOOL: string };
+    expect(bulk.BULK_TOOL).toBe('bulk');
   });
 });
 
