@@ -1883,8 +1883,8 @@ code, it would stop the hourly cost alarm.
 
 **State: not deployed. Production runs `9a11e570` (`7c09065`). Deploy only with Ahmad's explicit OK, from a clean
 checkout of the exact commit named in the final report to Ahmad.** Branch `header-topup`, from `7c09065` (README.md
-changelog, from 2026-12-04 "Signed-in header and the top-up on the plan card" to 2026-12-05 "The review of the final
-head"). It goes out as ONE production deploy of that one commit; do not deploy part of it. It holds:
+changelog, from 2026-12-04 "Signed-in header and the top-up on the plan card" to 2026-12-05 "The review of
+52cccc1"). It goes out as ONE production deploy of that one commit; do not deploy part of it. It holds:
 
 - the signed-in header on every static page (`site.js` asks the new `GET /auth/session`), and on the dashboard's plan
   card one row per usable top-up and the "Top-up purchases" list;

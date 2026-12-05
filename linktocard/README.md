@@ -25,9 +25,9 @@ on 2026-11-30 (step 1 (a)).
   code, `1d56d0b`; no migration). Worker `linktocard-production`, version `9a11e570-5523-4449-95c7-7d22e4c23c80` at
   100%, deployed 2026-12-04 at 10:33 UTC with `npm run deploy:production` from commit `7c09065` on
   `claude/link-to-card-mvp-a5yy3s`, which staging ran first (staging Worker version
-  `1b827ff0-9c01-4f69-8d96-efcff84225f5`); the one commit after it there, `daf042b`, changes only tests, comments and
-  docs (changelog, 2026-12-04 "live in production"); the commits after `daf042b` (branch `header-topup`, next bullet)
-  change server code too, and are not deployed. The way back is `a1d5479d-152a-4ebb-a910-f9864a3e1cad` (GO-LIVE.md section 18). It holds: PDF renders at once, at most 3 per Free account (top-up holders
+  `1b827ff0-9c01-4f69-8d96-efcff84225f5`); the next commit there, `daf042b`, changes only tests, comments and docs
+  (changelog, 2026-12-04 "live in production"); the commits after it (the `header-topup` release, next bullet: on that
+  branch too, up to `2e45073`, and on branch `header-topup` since) change server code too, and are not deployed. The way back is `a1d5479d-152a-4ebb-a910-f9864a3e1cad` (GO-LIVE.md section 18). It holds: PDF renders at once, at most 3 per Free account (top-up holders
   included) and 10 on Starter and Pro (GO-LIVE.md section 14); unpaid AI images deleted after 7 days, with the charge
   guard and drafts 20 and 21 (section 15); the approved wording of 2026-12-01 (evening): the Bulk preview clause in the
   Terms Top-up line, the privacy "Records of PDF renders" row and the print-size wording (section 16); and the PDF
@@ -1453,6 +1453,26 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-05: The review of 52cccc1: the bulk page's one-start test checks its second phase, and the status bullet
+  says what follows `7c09065` on its branch (branch `header-topup`; not deployed; tests and docs only, no page or
+  server code, no stylesheet and no new or changed sentence).**
+  - **The one-start test (RR1-1).** In the CHG-1 test, the second submit while the batch's `POST /api/ai/batches` was
+    unanswered went to the saved preset's `PATCH /api/ai/presets/aip_1`, which had no answer: the fake's 404 stopped
+    that start at its save, before any batch POST, so the test passed with the guard released right after the save (the
+    review's mutant M20). The PATCH is now answered 200 before that phase, and the test counts the preset's saves (the
+    POST, then each PATCH), so that phase checks that no second save and no second batch POST are sent. The test fails
+    on M20 (2 batch POSTs) and passes on the page as it is.
+  - **Docs (RR1-3).** "Status, stated plainly" said `daf042b` was "the one commit after" `7c09065` on
+    `claude/link-to-card-mvp-a5yy3s`; that branch also holds the `header-topup` commits up to `2e45073`. The bullet now
+    says `daf042b` is the next commit there, and that the commits after it (the `header-topup` release: on that branch
+    too, up to `2e45073`, and on branch `header-topup` since) change server code and are not deployed. The same words in
+    the entry below now say "the next commit".
+  - Not changed: CHG-1 parts b and c (RR1-2, pre-existing as in production): a lost or unclear answer to
+    `POST /api/ai/batches`, or a reload while it runs, still offers "Make the covers" again, and a second tap starts a
+    second batch. Closing it needs owner-approved sentences for a batch whose start the page cannot tell (draft in the
+    final report), or the server's idempotency on that route.
+  - Tests: `tests/node/ai-unclear-answers.test.ts` (102; 1 changed).
+
 - **2026-12-05: The review of the final head (05ae6a4): one batch per tap on the bulk page, a paid POST that never
   answers, the record carried while the page opens, a failing `GET /api/me` not taken as signed out, a tap time ahead
   of the clock (branch `header-topup`; not deployed; no server code, no stylesheet and no new or changed sentence).**
@@ -1491,7 +1511,7 @@ it if it is wrong.
     end with the window from now, not as far ahead as the clock was wrong (a day fast gave a day's lock and a time a
     day ahead).
   - **Docs (DOC-1, DOC-2).** "Status, stated plainly": the production bullet's "later commits change only tests,
-    comments and docs" now says `daf042b` (the one commit after `7c09065` on that branch), and a new bullet says the
+    comments and docs" now says `daf042b` (the next commit after `7c09065` on that branch), and a new bullet says the
     `header-topup` release is not deployed, what it changes on the server and that GO-LIVE.md section 19 is its
     runbook; section 19 lists this round's fixes. The runbook entry below names `docs/proposals/2026-12-request-ref.md`
     as the one other `.md` file with a cron expression.

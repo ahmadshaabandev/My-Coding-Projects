@@ -1150,27 +1150,35 @@ describe('CHG-1 (a): the bulk page starts one batch per tap', () => {
     const submit = $('ai-submit');
     form.elements.name.value = 'My blog';
     form.elements.rss_url.value = 'https://example.com/feed.xml';
-    const presetPosts = (): FetchCall[] => opened.calls('/api/ai/presets').filter((call) => call.init?.method === 'POST');
+    // Every save of the preset: the first a POST, then (the saved preset now picked) a PATCH of it.
+    const presetSaves = (): FetchCall[] => [
+      ...opened.calls('/api/ai/presets').filter((call) => call.init?.method === 'POST'),
+      ...opened.calls('/api/ai/presets/aip_1').filter((call) => call.init?.method === 'PATCH'),
+    ];
     void submit.click();
     await settle();
     await settle();
     expect(submit.textContent).toBe('Starting…');
-    expect(presetPosts()).toHaveLength(1);
+    expect(presetSaves()).toHaveLength(1);
     // While the preset is saved: the form sent again by a script (its button is disabled, which requestSubmit ignores).
     void form.fire('submit');
     await settle();
     await settle();
-    expect(presetPosts()).toHaveLength(1);
+    expect(presetSaves()).toHaveLength(1);
     saved({ status: 201, body: { preset: { id: 'aip_1', name: 'My blog' } } });
     await settle();
     await settle();
     expect(opened.calls('/api/ai/batches')).toHaveLength(1);
-    // While the batch's POST is unanswered: again.
+    // While the batch's POST is unanswered: again. The saved preset's PATCH is answered, as the server would: without
+    // that answer a second start would stop at its save (the fake's 404) and never reach a second batch POST, so this
+    // phase would pass with the guard released right after the save (RR1-1).
+    page.answers.set('/api/ai/presets/aip_1', { status: 200, body: { preset: { id: 'aip_1', name: 'My blog' } } });
     void form.fire('submit');
     await settle();
     await settle();
+    await settle();
     expect(opened.calls('/api/ai/batches')).toHaveLength(1);
-    expect(presetPosts()).toHaveLength(1);
+    expect(presetSaves()).toHaveLength(1);
     started({ status: 201, body: { batch: { id: 'aib_1', status: 'queued', total: 12, counts: { done: 0, failed: 0 }, items: [] } } });
     await settle();
     await settle();
@@ -1178,12 +1186,12 @@ describe('CHG-1 (a): the bulk page starts one batch per tap', () => {
     expect(submit.disabled).toBe(false);
     expect(submit.textContent).toBe('Make the covers');
     // Once that start has ended, a new tap starts a new batch: the guard holds only while a start runs.
-    page.answers.set('/api/ai/presets/aip_1', { status: 200, body: { preset: { id: 'aip_1', name: 'My blog' } } });
     page.answers.set('/api/ai/batches', { status: 201, body: { batch: { id: 'aib_2', status: 'queued', total: 12, counts: { done: 0, failed: 0 }, items: [] } } });
     void submit.click();
     await settle();
     await settle();
     await settle();
+    expect(presetSaves()).toHaveLength(2);
     expect(opened.calls('/api/ai/batches')).toHaveLength(2);
   });
 });
