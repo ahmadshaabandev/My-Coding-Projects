@@ -21,13 +21,27 @@ on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
+- **Live in production since 2026-12-05: the `header-topup` release** (the signed-in header, the dashboard's top-up
+  rows, and the cover and QR tools' lookup of a paid request whose answer was lost, with the fixes of each review since;
+  changelog from 2026-12-04 "Signed-in header and the top-up on the plan card" to 2026-12-05 "live in production").
+  Worker `linktocard-production`, version `ce64ab9d-ad4b-4ad5-b705-1c2b9e29e0a2` at 100%, deployed 2026-12-05 at 09:44
+  UTC with `npm run deploy:production` from a clean checkout of commit `e32ed0fa65926c3b1ed79816118698bb2bc1189a` on
+  `claude/link-to-card-mvp-a5yy3s`, which staging ran first (staging Worker version
+  `69d8a499-1291-46a8-bf5a-17a8adc63393`). The way back is `9a11e570-5523-4449-95c7-7d22e4c23c80` (GO-LIVE.md section 19,
+  step 4). Since `7c09065` it changes the server too: `GET /auth/session`, `created_at` and `purchases` in
+  `GET /api/me`, `request_ref` on the two session paid routes, and `RL_AI_LIST` on `GET /api/ai/assets` with its one
+  new binding; no migration, secret or variable, and the cron stays `17 * * * *`. Ahmad's OK, in the owner's message of
+  2026-12-05: "Ahmad approves deploying e32ed0fa65926c3b1ed79816118698bb2bc1189a to production, following GO-LIVE
+  section 19." Not tested on real Safari, iOS or Firefox (Gate C waived: not done, not passed). Known gap, accepted by
+  the owner and first in the next server change: the bulk page's lost start (GO-LIVE.md section 19, "Known open item").
 - **Live in production since 2026-12-04: one release of four changes, integrated on 2026-12-04** (from production's
   code, `1d56d0b`; no migration). Worker `linktocard-production`, version `9a11e570-5523-4449-95c7-7d22e4c23c80` at
   100%, deployed 2026-12-04 at 10:33 UTC with `npm run deploy:production` from commit `7c09065` on
   `claude/link-to-card-mvp-a5yy3s`, which staging ran first (staging Worker version
   `1b827ff0-9c01-4f69-8d96-efcff84225f5`); the next commit there, `daf042b`, changes only tests, comments and docs
-  (changelog, 2026-12-04 "live in production"); the commits after it (the `header-topup` release, next bullet: on that
-  branch too, up to `2e45073`, and on branch `header-topup` since) change server code too, and are not deployed. The way back is `a1d5479d-152a-4ebb-a910-f9864a3e1cad` (GO-LIVE.md section 18). It holds: PDF renders at once, at most 3 per Free account (top-up holders
+  (changelog, 2026-12-04 "live in production"); the commits after it (the `header-topup` release, bullet above) change
+  server code too, and went out on 2026-12-05 from `e32ed0f`, which holds this release too; since then this version is
+  that release's way back. The way back of this release is `a1d5479d-152a-4ebb-a910-f9864a3e1cad` (GO-LIVE.md section 18). It holds: PDF renders at once, at most 3 per Free account (top-up holders
   included) and 10 on Starter and Pro (GO-LIVE.md section 14); unpaid AI images deleted after 7 days, with the charge
   guard and drafts 20 and 21 (section 15); the approved wording of 2026-12-01 (evening): the Bulk preview clause in the
   Terms Top-up line, the privacy "Records of PDF renders" row and the print-size wording (section 16); and the PDF
@@ -41,12 +55,6 @@ on 2026-11-30 (step 1 (a)).
   out alone. Ahmad's OK of 2026-12-04 came after they had seen the staging results. The new legal text is dated the
   ship day, 2026-12-04 (section 18, "The legal dates"), and the live `/terms` and `/privacy` say "Last updated: 4
   December 2026".
-- **Not deployed: the `header-topup` release** (the signed-in header, the dashboard's top-up rows, and the cover and QR
-  tools' lookup of a paid request whose answer was lost, with the fixes of each review since; changelog from 2026-12-04
-  "Signed-in header and the top-up on the plan card"). Since `7c09065` it changes the server too: `GET /auth/session`,
-  `created_at` and `purchases` in `GET /api/me`, `request_ref` on the two session paid routes, and `RL_AI_LIST` on
-  `GET /api/ai/assets` with its one new binding; no migration, secret or variable. Its runbook is GO-LIVE.md section
-  19: it goes to production only with Ahmad's explicit OK, from the commit named in the final report to Ahmad.
 - **Deploy 3 of the tool rollout is live in production since 2026-12-01** (Ahmad's words of 2026-11-30: "Deploy 3:
   numbers approved (Workers AI, 1 credit per image, Free plan images don't pay, 3 previews per IP per day, $2.20 daily
   global cap, 100 per account per day). Lower the staging AI cap. Drafts 8 and 9 approved. AI pages may be indexed. I

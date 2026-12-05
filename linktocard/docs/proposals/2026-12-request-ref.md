@@ -2,9 +2,11 @@
 
 Status: approved by the owner on 2026-12-05 as one paid-path change after the header-topup deploy, not part of it:
 the one-use request reference of this proposal together with option C of the live-hold proposal
-(2026-12-live-hold.md). Not built yet. Before any code is written the owner approves the new sentences (section 7 of
-2026-12-live-hold.md; and the request_ref_used message here, section 2.2, which the combined change keeps). Open
-choices are listed in the last section.
+(2026-12-live-hold.md). Not built yet. On 2026-12-05, in their review of the final report, the owner approved the
+sentences (section 7 of 2026-12-live-hold.md, and the request_ref_used message here, section 2.2) and decided this
+file's open choices: no migration, a 24-hour window, and a request reference on the bulk batch start too, as the
+change's first item. They are recorded in 2026-12-live-hold.md, "Owner decisions of 2026-12-05", which take precedence
+over this file where they differ. Still open: section 9 item 4 (planning the second step).
 
 Scope: `POST /api/ai/covers` and `POST /api/ai/qr`, the session routes that the cover and QR tool pages use. The `/v1`
 API routes, bulk covers and signed cover URLs are not affected.

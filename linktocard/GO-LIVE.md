@@ -1822,7 +1822,9 @@ Steps (engineer, with your OK for step 3):
 **State: live in production since 2026-12-04 10:33 UTC: Worker version `9a11e570-5523-4449-95c7-7d22e4c23c80`, deployed
 from commit `7c09065` (from `1d56d0b`, production's code since option B), which staging ran first (version
 `1b827ff0-9c01-4f69-8d96-efcff84225f5`); steps 1 to 8 done, all checks as expected (README.md changelog, 2026-12-04
-"live in production"). Ahmad's OK: their message of 2026-12-04 with the two approvals below.** Sections 14 (renders at once), 15 (unpaid AI images), 16 (approved wording of 2026-12-01, evening) and 17
+"live in production"). Ahmad's OK: their message of 2026-12-04 with the two approvals below.** **Since 2026-12-05
+09:44 UTC production runs section 19's release (version `ce64ab9d-ad4b-4ad5-b705-1c2b9e29e0a2`, from `e32ed0f`, which
+holds this release too); `9a11e570` is its way back.** Sections 14 (renders at once), 15 (unpaid AI images), 16 (approved wording of 2026-12-01, evening) and 17
 (browser time per day and the hourly alarm) were prepared on four branches and are merged into one commit. With them
 go your two approvals of 2026-12-04: the `/pricing` and `/docs/limits` top-up sentence with the "Preview row 1"
 exception, and the cost alarm email at most once every 6 hours (section 17). They ship in
@@ -1881,8 +1883,14 @@ code, it would stop the hourly cost alarm.
 
 ## 19. The `header-topup` release: the signed-in header, the top-up rows and the cover and QR tools
 
-**State: not deployed. Production runs `9a11e570` (`7c09065`). Deploy only with Ahmad's explicit OK, from a clean
-checkout of the exact commit named in the final report to Ahmad.** Branch `header-topup`, from `7c09065` (README.md
+**State: live in production since 2026-12-05 09:44 UTC: Worker version `ce64ab9d-ad4b-4ad5-b705-1c2b9e29e0a2`,
+deployed with `npm run deploy:production` from a clean checkout of commit `e32ed0fa65926c3b1ed79816118698bb2bc1189a`,
+the commit named in the final report, which staging ran first (version `69d8a499-1291-46a8-bf5a-17a8adc63393`); steps 1
+to 3 done, all checks as expected ("Done on 2026-12-05" after step 4; README.md changelog, 2026-12-05 "live in
+production"). The way back is `9a11e570` (step 4). Ahmad's OK: the owner's message of 2026-12-05, "Ahmad approves
+deploying e32ed0fa65926c3b1ed79816118698bb2bc1189a to production, following GO-LIVE section 19."** Before that: not
+deployed; to be deployed only with Ahmad's explicit OK, from a clean checkout of the exact commit named in the final
+report to Ahmad. Branch `header-topup`, from `7c09065` (README.md
 changelog, from 2026-12-04 "Signed-in header and the top-up on the plan card" to 2026-12-05 "The review of
 869adf6"). It goes out as ONE production deploy of that one commit; do not deploy part of it. It holds:
 
@@ -1937,7 +1945,10 @@ guard against a second submit while a start runs, CHG-1 part a), so this release
 that never answers at all keeps "Starting…" and the button disabled until the page is reloaded (the bulk POST has no
 time limit). Closing it needs the owner's sentences for a batch whose start the page cannot tell (drafts in README.md's
 changelog, 2026-12-05 "The review of 869adf6") or the server's idempotency on `POST /api/ai/batches`; until then it is a
-known gap of this release, as it is of production.
+known gap of this release, as it is of production. The owner accepted it as such on 2026-12-05 (option A of the final
+report) and made it the first item of the next server change: a one-use request reference on the bulk batch start, plus
+the live hold, so that a repeated start returns the running batch and charges nothing
+(`docs/proposals/2026-12-live-hold.md`, "Owner decisions of 2026-12-05").
 
 Steps (engineer, with Ahmad's OK for step 2):
 

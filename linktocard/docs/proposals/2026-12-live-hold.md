@@ -1,12 +1,57 @@
 # Proposal: tell the tool pages about the account's running paid request (CHARGING-1)
 
 Status: approved by the owner on 2026-12-05 as one paid-path change after the header-topup deploy, not part of it:
-option C of this proposal together with the one-use request reference (2026-12-request-ref.md). Not built yet. Before
-any code is written the owner approves the new sentences (section 7 here; and the request_ref_used message of the
-other proposal, which the combined change keeps). Open choices are listed in the last section.
+option C of this proposal together with the one-use request reference (2026-12-request-ref.md). The header-topup release
+is live since 2026-12-05 09:44 UTC (GO-LIVE.md section 19). The same day, in their review of the final report, the owner
+approved the sentences, decided the open choices and widened the change to the bulk page's batch start: see "Owner
+decisions of 2026-12-05" below, which take precedence over the rest of this file where they differ. Not built yet. The
+bulk page's sentences go to the owner when drafted, before that code is written, and the change is reported to the owner
+before it is deployed.
 
 Scope: `POST /api/ai/covers` and `POST /api/ai/qr` (the session routes the cover and QR tool pages use), `GET /api/me`,
 and the cover and QR page scripts. The `/v1` API, bulk covers, signed cover URLs and `src/lib/quota.ts` do not change.
+(Widened on 2026-12-05: the bulk batch start, `POST /api/ai/batches` and the bulk page, is in the change too; below.)
+
+## Owner decisions of 2026-12-05 (review of the final report for `e32ed0f`)
+
+Recorded from the owner's message of 2026-12-05; their words are quoted where the exact words matter.
+
+1. **The bulk batch start comes first.** The bulk page's lost start (GO-LIVE.md section 19, "Known open item") was
+   accepted as a known gap of the header-topup release. The next server change closes it, as its first item: "add a
+   one-use request reference to the bulk batch start, plus live hold, so that a repeated start returns the running batch
+   and charges nothing." The bulk page's sentences are sent to the owner when drafted ("Send me the bulk sentences when
+   you draft them").
+2. **The clock-jump case.** "Note in that change that the clock-jump case you reproduced (the paid button coming back
+   early after a clock jump) must be closed by the server reference too, and add a test for it." That case is the
+   reviewers' CHG-3 / LK-4 part b of 2026-12-05: a device clock set forward by about 2 to 3 minutes or more while a page
+   looks ends its window early and offers the paid button while the first request may still run; a second paid POST was
+   reproduced. With this change the server must refuse that second request, or answer it with the running one, and
+   charge nothing, and a test must show it.
+3. **Sentences approved:** the six of section 7; the request_ref_used message of 2026-12-request-ref.md section 2.2,
+   "This request reference was already used for another image. Nothing was charged. See Recent AI images in your
+   dashboard."; and section 7's seventh sentence for the found line after a refused tap, "We looked in your account for
+   the cover you asked for earlier: it was made and charged once (1 credit)." and the same for the QR code. The QR
+   code's exact words are shown to the owner with the bulk sentences, since its found line today ends "(1 credit, for
+   the PNG and SVG together)".
+4. **Choices made:** one running request **per tool** (section 13 item 2); optional part 1 of section 12 included (stop
+   looking once the request has ended; parts 2 and 3 were not asked for); a 24-hour window for request references
+   (`AI.requestRefKeepMs`, 2026-12-request-ref.md section 9 item 2); no migration (its item 1); and a request reference
+   on the bulk start too. Not decided: whether to plan the second step of 2026-12-request-ref.md (its section 9 item 4).
+5. **Also in the same change**, from the same review:
+   - The daily-limit message shows its title once. Today the cover and QR pages show "AI images have reached their
+     limit for today. AI images have reached their limit for today. Try again after 00:00 UTC. Nothing was charged."
+   - credits_held, on the server message and on the page, with the page's title dropped: "Your remaining credits are
+     held by an AI image request that stopped before it finished. Nothing was charged." then "Held until … (your time)
+     at the latest."; when more than one request holds credits, "by AI image requests that stopped before they
+     finished".
+   - The page's sentence for a 2xx answer it cannot read: "The server sent a reply this page could not read. Reload the
+     page and try again." in place of "The request failed (HTTP 200). Reload the page and try again."
+   - P6: the dashboard's "Download the PDFs made so far (.zip)" button, which scrolls a running batch's page 45 px
+     sideways at 320 px; the fix (shorter words or a stylesheet change) goes to the owner first.
+   - Left as they are, by the owner's decision: a paid request with no answer is looked up only at the end of its
+     window, and without a record three failed account checks show "Sign in to make the cover" / "Sign in to make the
+     code".
+6. "Report before deploying, as before."
 
 ## Summary
 
