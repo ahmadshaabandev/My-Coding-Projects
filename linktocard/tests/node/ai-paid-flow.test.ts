@@ -4031,6 +4031,7 @@ describe('credits held (503 ai_busy credits_held), on the page (the owner\'s dec
   const STOPPED_ONE = 'Your remaining credits are held by an AI image request that stopped before it finished. Nothing was charged.';
   const STOPPED_MANY = 'Your remaining credits are held by AI image requests that stopped before they finished. Nothing was charged.';
   const RUNNING_SERVER = 'Your remaining credits are held by AI images that are still being made. Nothing was charged; try again when they are finished.';
+  const RUNNING_ONE = 'Your remaining credits are held by another AI image request that may still be in progress. Nothing was charged.';
 
   for (const tool of ['cover', 'qr'] as const) {
     it(`${tool}: held only by requests that stopped: the owner's sentence with no title, then the time in the visitor's own time only; one or several`, async () => {
@@ -4048,7 +4049,7 @@ describe('credits held (503 ai_busy credits_held), on the page (the owner\'s dec
       }
     });
 
-    it(`${tool}: a hold that may belong to a request still running, of another tool or not from a tool page: today's words (no approved sentence is true there)`, async () => {
+    it(`${tool}: a hold that may belong to a request still running, of another tool or not from a tool page: the owner's sentence of 2026-12-05, no title, then the time`, async () => {
       const other: Tool = tool === 'cover' ? 'qr' : 'cover';
       for (const details of [
         { held_until: HELD_UNTIL, holds: 1, stopped_requests: 0, running: [runningEntry(other, OTHER_REF, 5000)] },
@@ -4058,7 +4059,8 @@ describe('credits held (503 ai_busy credits_held), on the page (the owner\'s dec
         const opened = await open(tool);
         opened.page.answers.set(POST[tool], heldAnswer(details, RUNNING_SERVER));
         await tapSubmit(opened);
-        expect(opened.$('ai-error').textContent, JSON.stringify(details)).toBe(`Your credits are held by your other AI image requests. ${RUNNING_SERVER} ${tools.heldUntilText(HELD_UNTIL)}`);
+        expect(opened.$('ai-error').textContent, JSON.stringify(details)).toBe(`${RUNNING_ONE} ${tools.heldUntilText(HELD_UNTIL)}`);
+        expect(opened.$('ai-error').querySelector('strong'), JSON.stringify(details)).toBeNull();
         expect(opened.lookups(), JSON.stringify(details)).toHaveLength(0);
         expect(opened.$('ai-submit').disabled).toBe(false);
       }
