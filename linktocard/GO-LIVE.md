@@ -2071,8 +2071,8 @@ holds:
   `request_ref_used`; one start per account at a time (409 `request_in_progress`); an unfinished batch the bulk page
   started with the same covers (the feed address as sent or the CSV's posts, the site name, size, style, motif, text
   layout, colours and logo) is answered instead of a new one; a logo picked again is recognised by its bytes; while
-  the answers are lost or unclear the page sends the same body and reference up to six times (the waits 0, 3, 5, 7, 10
-  and 15 s, each send waited for at most 15 s), then looks by the reference until the end of the window
+  the answers are lost or unclear the page sends the same body and reference up to six times (at 0, 3, 5, 7,
+  10 and 15 s after the tap, each send waited for 15 s plus 1 s per 32 KB of its body, 79 s for the largest), then looks by the reference until the end of the window
   (`GET /api/ai/batches?request_ref=`), also after a reload. This closes
   section 19's "Known open item" once deployed. No takeover of a running start when the bulk page opens, and no new
   time limit on the preset save;

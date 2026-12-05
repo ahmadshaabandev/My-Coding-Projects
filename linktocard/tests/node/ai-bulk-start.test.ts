@@ -45,6 +45,8 @@ interface Bulk {
   OLD_SERVER_PROBLEM: { title: string; message: string };
   START_SEND_WAITS_MS: number[];
   START_SEND_LIMIT_MS: number;
+  START_SEND_BYTES_PER_SECOND: number;
+  startSendLimit(bytes: number): number;
 }
 // Imported before any test puts a document in place, so no script starts on its own (typeof document).
 const tools = (await import(join(JS, 'ai-tools.js'))) as Tools;
@@ -281,6 +283,11 @@ describe('the bulk page\'s words for a batch start (Part 2 of the plan, approved
   it('the re-send schedule and the limit of each send are the owner\'s numbers (choice 3)', () => {
     expect(bulk.START_SEND_WAITS_MS).toEqual([0, 3000, 5000, 7000, 10_000, 15_000]);
     expect(bulk.START_SEND_LIMIT_MS).toBe(15_000);
+    // A send's limit grows with its body, so that an upload still sending is not cut off: 15 s plus 1 s per started 32 KB.
+    expect(bulk.startSendLimit(0)).toBe(15_000);
+    expect(bulk.startSendLimit(1)).toBe(16_000);
+    expect(bulk.startSendLimit(32 * 1024)).toBe(16_000);
+    expect(bulk.startSendLimit(2 * 1024 * 1024)).toBe(79_000);
   });
 });
 
@@ -347,7 +354,7 @@ describe('item 1, then item 3: a lost answer, then the batch of this tap found',
     expectSettled(opened, { freePreviews: true });
   });
 
-  it('no answer at all to any send: each aborted at 15 s, re-sent after 3, 5, 7, 10 and 15 s, then looked for until the end of the last send\'s window; found by a look', async () => {
+  it('no answer at all to any send: each aborted at its limit (15 s plus 1 s per 32 KB of body), the re-sends due at 3, 5, 7, 10 and 15 s after the tap each going as soon as the send before it ends, then looked for until the end of the last send\'s window; found by a look', async () => {
     const opened = await ready();
     const { $ } = opened;
     const times = sends(opened, [never]);
@@ -355,16 +362,26 @@ describe('item 1, then item 3: a lost answer, then the batch of this tap found',
     const ref = refOf(opened);
     let foundFrom = Number.POSITIVE_INFINITY;
     const lookTimes = looks(opened, ref, () => (Date.now() >= foundFrom ? lookAnswer([batchOf('aib_found')]) : lookAnswer([])));
-    // The sends: at 0, then each 15 s limit plus the wait.
+    // The sends: at 0, then each re-send (due at a fixed time from the tap, long passed) as soon as the send before it
+    // is aborted at its limit: 16 s for this small body (15 s plus 1 s per started 32 KB).
     await runUntil(() => times.length === 6 && lookTimes.length > 0, 200_000);
     const offsets = times.map((time) => time - NOW.getTime());
-    expect(offsets).toEqual([0, 18_000, 38_000, 60_000, 85_000, 115_000]);
+    // Each re-send goes when the send before it is aborted (at its limit, seen at the test's step), never earlier.
+    expect(offsets[0]).toBe(0);
+    for (let index = 1; index < 6; index += 1) {
+      const gap = offsets[index]! - offsets[index - 1]!;
+      expect(gap).toBeGreaterThanOrEqual(bulk.startSendLimit(1));
+      expect(gap).toBeLessThanOrEqual(bulk.startSendLimit(1) + STEP_MS);
+    }
+    const limit = bulk.startSendLimit(1);
     // No request left open: every send was aborted at its limit.
     for (const call of opened.posts()) expect(signalOf(call)?.aborted).toBe(true);
     // The look phase: the record's time is the last send's, and the note names the end of its window.
-    const last = NOW.getTime() + 115_000;
+    const last = NOW.getTime() + offsets[5]!;
     expect(record(opened)).toEqual({ tool: 'bulk', ref, at: last });
-    expect(lookTimes[0]! - last).toBe(15_000);
+    // The look starts once the last send is aborted at its limit (seen at the test's step).
+    expect(lookTimes[0]! - last).toBeGreaterThanOrEqual(limit);
+    expect(lookTimes[0]! - last).toBeLessThanOrEqual(limit + STEP_MS);
     expectLooking(opened, tools.stillRunningUntil(last, Date.now()));
     expect(tools.stillRunningUntil(last, Date.now())).not.toBe('');
     foundFrom = Date.now() + 20_000;
@@ -500,7 +517,8 @@ describe('item 2: another start of the account is running', () => {
       await runFor(STEP_MS);
     }
     await flush();
-    expect(times.map((time) => time - NOW.getTime())).toEqual([0, 3000, 8000, 15_000, 25_000, 40_000]);
+    // Fixed times from the tap (the owner's choice of 2026-12-05).
+    expect(times.map((time) => time - NOW.getTime())).toEqual([0, 3000, 5000, 7000, 10_000, 15_000]);
     expect(visible($('ai-error'))).toBe(`${WORDS.didNotWork} ${WORDS.s1}`);
     expect($('ai-status').textContent).toBe(WORDS.didNotWork);
     expectSettled(opened);
@@ -704,16 +722,13 @@ describe('items 7 and 8: definite refusals', () => {
     const times = sends(opened, [never, noCredits]);
     await tap(opened);
     looks(opened, refOf(opened), () => lookAnswer([]));
-    await runFor(15_000);
-    expectLooking(opened, null);
-    await runFor(3000);
-    expect(times).toHaveLength(2);
+    // The first send is aborted at its limit (16 s for this body); the re-sends are due already, so they go at once.
+    await runFor(bulk.startSendLimit(1) + STEP_MS);
+    expect(times.length).toBeGreaterThanOrEqual(2);
     // The 402 came, but the first send may still reach the server: not final.
     expectLooking(opened, null);
     expect($('ai-error').hidden).toBe(true);
     expect(record(opened)).toMatchObject({ tool: 'bulk', ref: refOf(opened) });
-    await runFor(5000);
-    expect(times).toHaveLength(3);
     await runUntil(() => !held($('ai-submit')));
     expect(times).toHaveLength(6);
     expect(visible($('ai-error')).startsWith(WORDS.lostTitle)).toBe(true);
