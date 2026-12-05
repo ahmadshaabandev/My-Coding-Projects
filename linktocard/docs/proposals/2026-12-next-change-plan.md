@@ -1,6 +1,20 @@
 # Plan for the next change: the owner's production test findings, and the bulk page's sentences
 
-Status: draft for the owner's approval, 2026-12-05. Nothing is built. It goes with the server change approved in
+Status: approved by the owner on 2026-12-05 ("Plan accepted"), with their answers below; being built on branch
+`next-change`, not deployed. Production deploy only with Ahmad's approval.
+
+Owner's answers of 2026-12-05: bulk design 1 yes (a matching unfinished batch is returned), 2 the feed address as sent, 3
+yes (re-send at 0, 3, 5, 7, 10, 15 s), 4 refuse with the second server message, 5 batch id from account and reference
+with no time limit, 6 the cover window, 7 no takeover on open, 8 recognise a logo by its bytes, 9 sentence 8 on takeover
+too. Findings plan: 10 buttons at 8 s and cancel at 30 s, 11 show the image while it arrives, 12 "Load it again", 13
+the JPEG display copy for our pages only with the screen-scan test, 14 after 3 s with no session answer show the built
+links, 15 keep the early session fetch, 16 do not hide the footer links, 17 print "(1 credit)" on both tool pages. Bulk
+sentences approved as drafted (an unreadable bulk-start reply goes to "looking"); the preset 15 s limit left out. QR
+sentence 8 approved. 5.1 approved. 5.2: option (b), only true claims, as short as possible. Also in the change: the
+daily-limit title once, the unreadable-reply sentence, P6, credits_held (local time on the page), the live hold (one
+running request per tool) and the request reference. On the test itself: "Open the image never appeared" is
+unconfirmed (staying past 20 s not confirmed); the test browser's own network path is the likely cause of the stalls;
+no protocol or net-export was captured. It goes with the server change approved in
 `2026-12-live-hold.md` ("Owner decisions of 2026-12-05"), whose first item is a one-use request reference plus the live
 hold on the bulk batch start. The owner asked for "sentences and a plan before code".
 
