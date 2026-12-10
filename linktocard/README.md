@@ -1511,6 +1511,13 @@ it if it is wrong.
     template in the AI paragraph. The legal date is not moved: it is set on the ship day once the wording is approved.
   - Tests: `tests/ai-roblox-clothing.test.ts`, `tests/ai-clothing-compose.test.ts` (Workers),
     `tests/node/roblox-clothing-site.test.ts` (Node), and the pins of the pages, the hub and the Terms in the Node suite.
+  - Review of round 2: the maker's intro says, before its button, that on the Free plan a design carries a small
+    linktocard.com mark on the back of the torso (until then only the line after a paid design said so). Whether a
+    Free-plan design keeps that mark at all (Roblox's rules on off-platform links) is the owner's decision. Section 3 of
+    the Terms sets a minimum age of 13 (or older where the law requires it), and section 10 of the privacy policy now
+    matches it instead of saying the service is made for developers and businesses and is not directed at children.
+    The age is the owner's decision too; every one of these sentences is NOT APPROVED yet, and the legal dates are moved
+    on the ship day.
 
 - **2026-12-10: Game images, round 1 (branch `game-thumbs`, from `aad1858`; not deployed: local only, staging next,
   production only with the owner's OK).** Owner-approved scope: a Roblox game icon and thumbnail maker

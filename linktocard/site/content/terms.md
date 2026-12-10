@@ -90,7 +90,7 @@ You sign in with a link sent to your email address; there is no password. You ar
 - keeping your API keys and signing secrets private, and replacing them if they leak,
 - everything done through your account, keys and signed URLs.
 
-You must be old enough to enter into a contract where you live. If you are under 18, you need the permission of a parent or guardian to use the paid features and to buy a plan or credits. If you use the service for a company or another person, you confirm that you are allowed to accept these terms for them.
+You must be at least 13 years old to use the service, or older if the law of your country requires it. You must be old enough to enter into a contract where you live. If you are under 18, you need the permission of a parent or guardian to use the paid features and to buy a plan or credits. If you use the service for a company or another person, you confirm that you are allowed to accept these terms for them.
 
 ## 4. Acceptable use
 

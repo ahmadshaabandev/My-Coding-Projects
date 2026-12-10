@@ -387,13 +387,22 @@ const DRAFT_8_REPLACES = '- **AI batches:** the items of a batch are kept with t
 const DRAFT_9 = 'A background drawn by the model may look like pictures it draws for other people, and we do not promise that it can be protected by copyright.';
 /**
  * Round 2 of 2026-12-10 (the Roblox clothing maker): section 3's rule for the paid features of an account holder under
- * 18, in every build, right after "old enough to enter into a contract". NOT APPROVED yet: the owner approves it word for
- * word before it is deployed.
+ * 18, in every build, right after "old enough to enter into a contract"; and, from the review of round 2, the minimum age
+ * of 13 before it. NOT APPROVED yet: the owner approves them word for word (and the age) before they are deployed.
  */
 const AGE_RULE = {
   sentence: 'If you are under 18, you need the permission of a parent or guardian to use the paid features and to buy a plan or credits.',
   before: 'You must be old enough to enter into a contract where you live. If you use the service for a company or another person, you confirm that you are allowed to accept these terms for them.',
-  now: 'You must be old enough to enter into a contract where you live. If you are under 18, you need the permission of a parent or guardian to use the paid features and to buy a plan or credits. If you use the service for a company or another person, you confirm that you are allowed to accept these terms for them.',
+  now: 'You must be at least 13 years old to use the service, or older if the law of your country requires it. You must be old enough to enter into a contract where you live. If you are under 18, you need the permission of a parent or guardian to use the paid features and to buy a plan or credits. If you use the service for a company or another person, you confirm that you are allowed to accept these terms for them.',
+} as const;
+/**
+ * The review of round 2 of 2026-12-10: section 10 of the privacy policy, in every build, matches the minimum age of the
+ * terms (AGE_RULE) instead of saying that the service is made for developers and businesses and not directed at children.
+ * NOT APPROVED yet.
+ */
+const CHILDREN_PRIVACY = {
+  before: 'The service is made for developers and businesses. It is not directed at children, and we do not knowingly collect personal data from children. If you believe a child has given us personal data, email us and we will delete it.',
+  now: 'The service is not meant for children under 13, and we do not knowingly collect personal data from them. If you believe a child under 13 has given us personal data, email us and we will delete it.',
 } as const;
 // Round 1 of 2026-12-10 (game images): the AI paragraph's first sentence names a game icon, and a second sentence says
 // what a game thumbnail counts (AI_GAME_SIZES in src/config.ts). Both NOT APPROVED yet: the owner approves them word for
@@ -835,7 +844,8 @@ describe('"Last updated"', () => {
     // Deploy 1 (2026-11-30) publishes the three cards-from-links blocks and the chart maker's line; deploy 1's build has
     // no other feature text here.
     expect([siteFeatures(deploy1PaddleEnv()).linkcards, siteFeatures(deploy1PaddleEnv()).charts]).toEqual([true, true]);
-    const privacy = withoutBlocks(source.split('\n'), [...LINKCARDS_PRIVACY, ...CHARTS_PRIVACY], 'privacy').join('\n');
+    // Section 10 as the review of round 2 rewrites it (CHILDREN_PRIVACY, every build) is undone first.
+    const privacy = withoutBlocks(withSwapsUndone(source.split('\n'), [{ now: [CHILDREN_PRIVACY.now], before: [CHILDREN_PRIVACY.before] }], 'privacy'), [...LINKCARDS_PRIVACY, ...CHARTS_PRIVACY], 'privacy').join('\n');
     expect(blobId(privacy)).not.toBe(BLOBS_89270A7.privacy);
     const visible = text(mainOf(html(production, 'privacy.html')));
     expect(visible).toContain('Turnstile, the check that tells people from bots, if a free tool on the website shows it');

@@ -9,8 +9,11 @@
 //   - both say "Not affiliated with Roblox." and carry the short note on Roblox's ID rule with the link to Roblox's own
 //     marketplace policy; the free page links to the maker;
 //   - every number they print comes from src/config.ts (AI_CLOTHING, AI.creditsPerImage) through the ai tokens;
-//   - the Terms carry the rule for paid features under 18 in every build, and the AI paragraph names the clothing
-//     templates in a build with "ai"; /docs/ai-images names them (each such sentence NOT APPROVED yet);
+//   - the maker says, before its button, that a Free-plan design carries the plan's linktocard.com mark on the back of
+//     the torso (the review of round 2; whether it keeps the mark at all is the owner's decision);
+//   - the Terms carry the minimum age of 13 and the rule for paid features under 18 in every build, the privacy policy's
+//     section 10 matches them, and the AI paragraph names the clothing templates in a build with "ai"; /docs/ai-images
+//     names them (each such sentence NOT APPROVED yet);
 //   - the maker's script drives the form on the fake DOM: the labels, the body it sends to POST /api/ai/clothing with a
 //     request_ref, the made design in its frame, the line for the Free plan's mark, and a refused theme;
 //   - the dashboard names a design by its type.
@@ -19,7 +22,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { TEMPLATE_REGIONS, inTemplate } from '../../src/ai/clothing-template';
+import { MARK_REGION, TEMPLATE_REGIONS, inTemplate } from '../../src/ai/clothing-template';
 import { AI, AI_CLOTHING } from '../../src/config';
 import { drawTemplate, TEMPLATE_FILES, TEMPLATE_TYPES } from '../../scripts/draw-roblox-templates';
 import { renderSite, type RenderedSite } from '../../scripts/build-site';
@@ -36,6 +39,19 @@ const TEMPLATE = 'tools/roblox-shirt-template.html';
 const POLICY = 'https://create.roblox.com/docs/marketplace/marketplace-policy';
 const ID_NOTE = 'Since July 2026, Roblox requires ID verification, or a linked parent account that is verified, to upload and sell clothing. Roblox’s marketplace policy has the current rules.';
 const AGE_RULE = 'If you are under 18, you need the permission of a parent or guardian to use the paid features and to buy a plan or credits.';
+/**
+ * Review of round 2 (finding 1): the maker says, before its button, that a Free-plan design carries the plan's mark, and
+ * what it says (the mark is drawn on the back of the torso, src/ai/compose.ts composeClothing). NOT APPROVED yet; whether
+ * a Free-plan design keeps the mark at all is the owner's decision.
+ */
+const FREE_MARK_NOTE = 'On the Free plan a design carries a small linktocard.com mark on the back of the torso.';
+/**
+ * Review of round 2 (finding 2): section 3 of the Terms sets a minimum age, and section 10 of the privacy policy no longer
+ * says the service is made for developers and businesses and not directed at children. Both NOT APPROVED yet; the age is
+ * the owner's decision.
+ */
+const MINIMUM_AGE = 'You must be at least 13 years old to use the service, or older if the law of your country requires it.';
+const CHILDREN = 'The service is not meant for children under 13, and we do not knowingly collect personal data from them. If you believe a child under 13 has given us personal data, email us and we will delete it.';
 
 const production = renderSite({ env: { ...PRODUCTION_BUILD_ENV }, now: NOW });
 const stagingNoIndex = renderSite({ env: { ...PRODUCTION_BUILD_ENV, SITE_AI_INDEX: 'off' }, now: NOW });
@@ -261,6 +277,17 @@ describe('the maker page', () => {
     expect([...main.matchAll(/<img\b[^>]*>/g)].map((tag) => tag[0])).toEqual(['<img id="ai-image" alt="" hidden>']);
   });
 
+  it('tells a Free-plan user, before the button, that a design carries the plan\'s small linktocard.com mark on the back of the torso', () => {
+    const visible = text(main);
+    expect(visible.split(FREE_MARK_NOTE)).toHaveLength(2);
+    expect(text(main.slice(0, main.indexOf('id="ai-submit"')))).toContain(FREE_MARK_NOTE);
+    // What it says is what is drawn: the Free badge's words are the site's host, inside the back of the torso.
+    expect(readFileSync(join(ROOT, 'src/render/watermark.ts'), 'utf8')).toMatch(new RegExp(`^  free: '${new URL(APP).host.replace('.', '\\.')}',$`, 'm'));
+    expect([MARK_REGION.part, MARK_REGION.face]).toEqual(['torso', 'back']);
+    // Only on the maker: the free page makes no design.
+    expect(text(mainOf(htmlOf(production, TEMPLATE)))).not.toMatch(/\bmark\b/);
+  });
+
   it('the theme words it names choose patterns of the table (camo, galaxy, flames)', async () => {
     const { resolveClothingPatterns } = await import('../../src/ai/prompt');
     expect(resolveClothingPatterns('camo galaxy flames')).toEqual(['camo', 'galaxy']);
@@ -283,6 +310,24 @@ describe('the Terms and /docs/ai-images (each new sentence NOT APPROVED yet)', (
       const terms = text(mainOf(htmlOf(site, 'terms.html')));
       expect(terms.split(AGE_RULE), name).toHaveLength(2);
       expect(terms, name).toContain(`You must be old enough to enter into a contract where you live. ${AGE_RULE} If you use the service for a company`);
+    }
+  });
+
+  it('section 3 sets a minimum age of 13 in every build, before the contract and under-18 rules', () => {
+    for (const [name, site] of [['production', production], ['before deploy 3', beforeDeploy3], ['plain', plain]] as const) {
+      const terms = text(mainOf(htmlOf(site, 'terms.html')));
+      expect(terms.split(MINIMUM_AGE), name).toHaveLength(2);
+      expect(terms, name).toContain(`${MINIMUM_AGE} You must be old enough to enter into a contract where you live. ${AGE_RULE}`);
+    }
+  });
+
+  it('section 10 of the privacy policy matches it in every build: not for children under 13, and no longer "made for developers and businesses" or "not directed at children"', () => {
+    for (const [name, site] of [['production', production], ['before deploy 3', beforeDeploy3], ['plain', plain]] as const) {
+      const privacy = text(mainOf(htmlOf(site, 'privacy.html')));
+      expect(privacy.split(CHILDREN), name).toHaveLength(2);
+      expect(privacy, name).toContain(`10. Children # ${CHILDREN} 11. Changes to this policy`);
+      expect(privacy, name).not.toContain('made for developers and businesses');
+      expect(privacy, name).not.toContain('not directed at children');
     }
   });
 
