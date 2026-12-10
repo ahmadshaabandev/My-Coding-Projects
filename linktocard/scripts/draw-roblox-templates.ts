@@ -6,7 +6,7 @@
  *
  *   npm run draw:roblox-templates     writes site/public/assets/img/roblox/{shirt,pants}-template.png
  *
- * The PNGs are committed; tests/node/roblox-template-site.test.ts draws them again and holds the committed files to
+ * The PNGs are committed; tests/node/roblox-clothing-site.test.ts draws them again and holds the committed files to
  * the same pixels, so a change of the layout or of this drawing shows there until they are drawn again.
  *
  * Satori lays out the boxes and turns the labels into paths (Inter 700, the renderer's own font file), and resvg makes

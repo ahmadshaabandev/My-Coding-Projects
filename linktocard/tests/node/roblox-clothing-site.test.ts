@@ -9,20 +9,20 @@
 //   - both say "Not affiliated with Roblox." and carry the short note on Roblox's ID rule with the link to Roblox's own
 //     marketplace policy; the free page links to the maker;
 //   - every number they print comes from src/config.ts (AI_CLOTHING, AI.creditsPerImage) through the ai tokens;
-//   - the maker says, before its button, that a Free-plan design carries the plan's linktocard.com mark on the back of
-//     the torso (the review of round 2; whether it keeps the mark at all is the owner's decision);
-//   - the Terms carry the minimum age of 13 and the rule for paid features under 18 in every build, the privacy policy's
+//   - the maker says nothing of a mark: a design carries none on any plan (the owner's decision 1 of 2026-12-10, "No mark
+//     on clothing"), and the line over a made design is the same on the Free plan;
+//   - the Terms carry the minimum age of 13 and the rule for buying under 18 in every build, the privacy policy's
 //     section 10 matches them, and the AI paragraph names the clothing templates in a build with "ai"; /docs/ai-images
 //     names them (each such sentence NOT APPROVED yet);
 //   - the maker's script drives the form on the fake DOM: the labels, the body it sends to POST /api/ai/clothing with a
-//     request_ref, the made design in its frame, the line for the Free plan's mark, and a refused theme;
+//     request_ref, the made design in its frame, the same line on the Free plan, and a refused theme;
 //   - the dashboard names a design by its type.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MARK_REGION, TEMPLATE_REGIONS, inTemplate } from '../../src/ai/clothing-template';
+import { TEMPLATE_REGIONS, inTemplate } from '../../src/ai/clothing-template';
 import { AI, AI_CLOTHING } from '../../src/config';
 import { drawTemplate, TEMPLATE_FILES, TEMPLATE_TYPES } from '../../scripts/draw-roblox-templates';
 import { renderSite, type RenderedSite } from '../../scripts/build-site';
@@ -37,19 +37,40 @@ const APP = 'https://linktocard.com';
 const MAKER = 'tools/roblox-clothing-maker.html';
 const TEMPLATE = 'tools/roblox-shirt-template.html';
 const POLICY = 'https://create.roblox.com/docs/marketplace/marketplace-policy';
-const ID_NOTE = 'Since July 2026, Roblox requires ID verification, or a linked parent account that is verified, to upload and sell clothing. Roblox’s marketplace policy has the current rules.';
-const AGE_RULE = 'If you are under 18, you need the permission of a parent or guardian to use the paid features and to buy a plan or credits.';
+/** The owner's wording of 2026-12-10 (decision 5: Roblox's own words, no "verified"), with the link on "Roblox’s marketplace policy". */
+const ID_NOTE = 'Since July 2026, Roblox requires ID verification or a linked parent account to upload and sell clothing. Roblox’s marketplace policy has the current rules.';
+/** The owner's wording of 2026-12-10 (decision 4). */
+const AGE_RULE = 'If you are under 18, you need the permission of a parent or guardian to buy a plan or a top-up.';
 /**
- * Review of round 2 (finding 1): the maker says, before its button, that a Free-plan design carries the plan's mark, and
- * what it says (the mark is drawn on the back of the torso, src/ai/compose.ts composeClothing). NOT APPROVED yet; whether
- * a Free-plan design keeps the mark at all is the owner's decision.
+ * The owner's decision 1 of 2026-12-10 ("No mark on clothing. Remove the sentence and the result line."): the maker's
+ * sentence of the review of round 2, and the result line's sentence on the Free plan, are gone.
  */
 const FREE_MARK_NOTE = 'On the Free plan a design carries a small linktocard.com mark on the back of the torso.';
+const FREE_MARK_LINE = 'On the Free plan it carries the plan’s mark on the back of the torso.';
 /**
  * Review of round 2 (finding 2): section 3 of the Terms sets a minimum age, and section 10 of the privacy policy no longer
- * says the service is made for developers and businesses and not directed at children. Both NOT APPROVED yet; the age is
- * the owner's decision.
+ * says the service is made for developers and businesses and not directed at children. Both approved as written by the
+ * owner on 2026-12-10 (decisions 2 and 3), the age of 13 included.
  */
+/**
+ * The Free plan's mark rule where the site states it, with the clothing templates left out (decision 1 of 2026-12-10:
+ * "Update the Terms so the Free-plan mark rule excludes clothing templates"). NOT APPROVED yet: the owner approved the
+ * direction, not these words.
+ */
+const MARK_RULES = {
+  termsFree: 'Free-plan images carry a small mark in one corner, except Roblox shirt and pants templates.',
+  termsAi: 'AI images made on the Free plan carry its small mark, except Roblox shirt and pants templates.',
+  docs: 'On the Free plan, a full-size AI image carries the corner mark, like every image made on that plan, except a clothing template, which carries no mark.',
+} as const;
+/**
+ * Review fix D6: "The model draws only the background." (Terms) and "In each, an AI model draws only the background."
+ * (/docs/ai-images) were not true of a clothing template, whose whole pattern the model draws (src/ai/compose.ts
+ * composeClothing cuts it into the regions and adds nothing). NOT APPROVED yet.
+ */
+const DRAWS = {
+  terms: 'The model draws only the background, or the pattern of a Roblox shirt or pants template.',
+  docs: 'In each, an AI model draws only the background, or the pattern of a clothing template.',
+} as const;
 const MINIMUM_AGE = 'You must be at least 13 years old to use the service, or older if the law of your country requires it.';
 const CHILDREN = 'The service is not meant for children under 13, and we do not knowingly collect personal data from them. If you believe a child under 13 has given us personal data, email us and we will delete it.';
 
@@ -277,21 +298,22 @@ describe('the maker page', () => {
     expect([...main.matchAll(/<img\b[^>]*>/g)].map((tag) => tag[0])).toEqual(['<img id="ai-image" alt="" hidden>']);
   });
 
-  it('tells a Free-plan user, before the button, that a design carries the plan\'s small linktocard.com mark on the back of the torso', () => {
-    const visible = text(main);
-    expect(visible.split(FREE_MARK_NOTE)).toHaveLength(2);
-    expect(text(main.slice(0, main.indexOf('id="ai-submit"')))).toContain(FREE_MARK_NOTE);
-    // What it says is what is drawn: the Free badge's words are the site's host, inside the back of the torso.
-    expect(readFileSync(join(ROOT, 'src/render/watermark.ts'), 'utf8')).toMatch(new RegExp(`^  free: '${new URL(APP).host.replace('.', '\\.')}',$`, 'm'));
-    expect([MARK_REGION.part, MARK_REGION.face]).toEqual(['torso', 'back']);
-    // Only on the maker: the free page makes no design.
-    expect(text(mainOf(htmlOf(production, TEMPLATE)))).not.toMatch(/\bmark\b/);
+  it('says nothing of a mark: a design carries none on any plan (decision 1 of 2026-12-10)', () => {
+    for (const page of [MAKER, TEMPLATE]) {
+      const visible = text(mainOf(htmlOf(production, page)));
+      expect(visible, page).not.toContain(FREE_MARK_NOTE);
+      expect(visible, page).not.toMatch(/\bmarks?\b|watermark/i);
+    }
+    // The intro ends with who pays for AI images, as before the review of round 2 added the sentence.
+    expect(text(main)).toContain('The monthly images of the Free plan do not pay for AI images. Not affiliated with Roblox.');
+    // The script has no line for the Free plan's mark either.
+    expect(readFileSync(join(JS, 'ai-clothing.js'), 'utf8')).not.toContain(FREE_MARK_LINE);
   });
 
   it('the theme words it names choose patterns of the table (camo, galaxy, flames)', async () => {
-    const { resolveClothingPatterns } = await import('../../src/ai/prompt');
-    expect(resolveClothingPatterns('camo galaxy flames')).toEqual(['camo', 'galaxy']);
-    expect(resolveClothingPatterns('flames')).toEqual(['flames']);
+    const { resolveClothingTheme } = await import('../../src/ai/prompt');
+    expect(resolveClothingTheme('camo galaxy flames')).toEqual({ material: null, patterns: ['camo', 'galaxy'] });
+    for (const word of ['camo', 'galaxy', 'flames']) expect(resolveClothingTheme(word).patterns, word).toHaveLength(1);
   });
 
   it('prints its button and its theme disabled (the script enables them), with the type as radios', () => {
@@ -305,7 +327,7 @@ describe('the maker page', () => {
 /* ------------------------------------------------------------------ legal and docs */
 
 describe('the Terms and /docs/ai-images (each new sentence NOT APPROVED yet)', () => {
-  it('section 3 has the rule for paid features under 18 in every build, once, after "old enough to enter into a contract"', () => {
+  it('section 3 has the rule for buying under 18 in every build, once, after "old enough to enter into a contract"', () => {
     for (const [name, site] of [['production', production], ['before deploy 3', beforeDeploy3], ['plain', plain]] as const) {
       const terms = text(mainOf(htmlOf(site, 'terms.html')));
       expect(terms.split(AGE_RULE), name).toHaveLength(2);
@@ -336,15 +358,52 @@ describe('the Terms and /docs/ai-images (each new sentence NOT APPROVED yet)', (
     expect(text(mainOf(htmlOf(plain, 'terms.html')))).not.toContain('Roblox');
   });
 
-  it('/docs/ai-images names the clothing templates, the maker among the ways, what it costs, where its mark is, and what is kept', () => {
+  it('what the model draws: the background, or the whole pattern of a clothing template (review fix D6; NOT APPROVED yet)', () => {
+    const terms = text(mainOf(htmlOf(production, 'terms.html')));
+    expect(terms).toContain(`(section 4b). ${DRAWS.terms} Your text, your logo and the QR code are drawn by the service`);
+    expect(terms).not.toContain('The model draws only the background.');
+    const docs = text(mainOf(htmlOf(production, 'docs/ai-images.html')));
+    expect(docs).toContain(`and Roblox shirt and pants templates. ${DRAWS.docs} Your text, your logo and the QR code are drawn by the same renderer`);
+    expect(docs).not.toContain('In each, an AI model draws only the background.');
+  });
+
+  it('/docs/ai-images names the clothing templates, the maker among the ways, what it costs, that they carry no mark, and what is kept', () => {
     const docs = text(mainOf(htmlOf(production, 'docs/ai-images.html')));
     expect(docs).toContain('game icons and thumbnails, and Roblox shirt and pants templates.');
     expect(docs).toContain('There are six ways to use them:');
     expect(docs).toContain('the Roblox clothing maker, signed in, for shirt and pants templates (only on this page);');
     expect(docs).toContain('for a clothing template, patterns from a fixed list of keywords found in its theme, with no layout');
     expect(docs).toContain(`A Roblox shirt or pants template costs ${credits(AI.creditsPerImage)}.`);
-    expect(docs).toContain('like every image made on that plan; on a clothing template it is on the back of the torso.');
+    expect(docs).toContain(MARK_RULES.docs);
+    expect(docs).not.toContain('torso');
     expect(docs).toContain('Full-size covers, headers, QR codes, game icons, game thumbnails and clothing templates: until you delete them');
+  });
+});
+
+describe('the Free plan\'s mark, wherever the site states it, leaves out the clothing templates (decision 1 of 2026-12-10; each changed sentence NOT APPROVED yet)', () => {
+  it('the Terms: section 6\'s Free line and the AI paragraph name the exception where the AI tools are built, and only there', () => {
+    const terms = text(mainOf(htmlOf(production, 'terms.html')));
+    expect(terms.split(MARK_RULES.termsFree)).toHaveLength(2);
+    expect(terms).toContain(`${MARK_RULES.termsFree} When the monthly allowance`);
+    expect(terms.split(MARK_RULES.termsAi)).toHaveLength(2);
+    for (const site of [beforeDeploy3, plain]) {
+      const without = text(mainOf(htmlOf(site, 'terms.html')));
+      expect(without).toContain('Free-plan images carry a small mark in one corner. When the monthly allowance');
+      expect(without).not.toContain('Roblox');
+    }
+  });
+
+  it('no page says that every Free-plan image carries the mark, in a build with or without the AI tools', () => {
+    const everyImage = /like every (?:image made on (?:that|the \w+) plan|\w+-plan image)(?!, except a clothing template)/;
+    for (const [name, site] of [['production', production], ['before deploy 3', beforeDeploy3], ['plain', plain]] as const) {
+      for (const page of site.pages) expect(text(page.html), `${name} ${page.outPath}`).not.toMatch(everyImage);
+    }
+    const page = (outPath: string): string => text(mainOf(htmlOf(production, outPath)));
+    expect(page('tools/og-image-generator.html')).toContain('On the Free plan the full-size image carries the corner mark. Starter and Pro images have no mark.');
+    expect(page('tools/chart-maker.html')).toContain('The image carries a small linktocard.com mark in one corner.');
+    expect(page('docs/charts.html')).toContain('On the Free plan, charts carry the small linktocard.com mark in one corner. The layout keeps a strip free for it');
+    expect(page('docs/email-images.html')).toContain('On the Free plan, personalized images carry the small linktocard.com mark in one corner, defaults included.');
+    expect(page('guides/personalized-email-images.html')).toContain('The Free plan works; its email images carry a small linktocard.com mark in one corner.');
   });
 });
 
@@ -353,7 +412,7 @@ describe('the Terms and /docs/ai-images (each new sentence NOT APPROVED yet)', (
 interface ClothingScript {
   PAGE: string;
   NOUNS: Record<string, string>;
-  finalLine(image: { width: number; height: number }, found: string | null, freePlan: boolean): string;
+  finalLine(image: { width: number; height: number }, found: string | null): string;
   start(main: FakeElement): Promise<void>;
 }
 const clothingScript = (await import(join(JS, 'ai-clothing.js'))) as ClothingScript;
@@ -433,11 +492,12 @@ describe('the maker on the fake DOM', () => {
     expect($('ai-charge-note').textContent).toBe('Your pants template is made and 1 credit was used. Opening or downloading it is free. Each new pants template uses 1 more credit.');
   });
 
-  it('on the Free plan the line says where the plan\'s mark is', async () => {
+  it('on the Free plan the line is the one of every plan: no mark (decision 1 of 2026-12-10)', async () => {
     const { $ } = await open({ plan: 'free', answer: made('shirt') });
     void $('ai-submit').click();
     for (let step = 0; step < 6; step++) await settle();
-    expect($('ai-expires').textContent).toBe('585 × 559 PNG. It is kept until you delete it in the dashboard. On the Free plan it carries the plan’s mark on the back of the torso.');
+    expect($('ai-expires').textContent).toBe('585 × 559 PNG. It is kept until you delete it in the dashboard.');
+    expect(clothingScript.finalLine({ width: 585, height: 559 }, null)).toBe('585 × 559 PNG. It is kept until you delete it in the dashboard.');
   });
 
   it('signed out, the button leads to the sign-in', async () => {

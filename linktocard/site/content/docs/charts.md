@@ -216,7 +216,7 @@ The endpoint has the rate limits of `POST /v1/images`: [[charts.apiRateLimit]] p
 
 ## The corner mark on the Free plan
 
-On the [[plan.free.name]] plan, charts carry the small `[[site.host]]` mark in one corner, like every [[plan.free.name]]-plan image. The layout keeps a strip free for it, so it never covers the chart. Paid plans have no mark.
+On the [[plan.free.name]] plan, charts carry the small `[[site.host]]` mark in one corner. The layout keeps a strip free for it, so it never covers the chart. Paid plans have no mark.
 
 ## In an email
 
