@@ -1510,6 +1510,18 @@ it if it is wrong.
     credits held) instead of "Your remaining credits are held"; the game pages' paid button says "Make one (2
     credits)", "Sign in to make one" and "Making it…", which fit the form card at 320 px (a Node test measures each
     label with Inter's advance widths); `/docs/ai-images` names game icons and thumbnails and the two game pages.
+  - Owner's change of 2026-12-10 ("Game pages get their own prompt: vivid, saturated, high-contrast game-style scene,
+    dynamic angle, bold lighting, blocky/stylised 3D look. No calm gradients."; "The picture must use the title's
+    keywords"; "Same credits, no new wording"): a game image's prompt is `AI.gamePrompt` (`src/config.ts`), with the
+    scenes of the fixed table `AI_GAME_SCENES` that the title's words name (`src/ai/prompt.ts` `resolveGameScenes`:
+    longest stem, a stem of three letters or fewer only as the whole word, each scene once, at most 4; unknown words are
+    ignored, and a title with none gets `fallbackScene`). Only scene ids go on and only the table's phrases reach the
+    model; the empty area of a titled image stays where the layout puts it, and an untitled one fills the frame. Cover
+    and QR prompts are byte-identical (`tests/ai-prompt.test.ts` pins their SHA-256). The game pages lose their Style and
+    Motif controls (the prompt would ignore them) and the words that named them ("Choose a size and up to 3 colours.",
+    "in the colours you choose"); `POST /api/ai/game-images` no longer takes `style` or `motif` (400), and the game page
+    drops "Try another style or motif." from a refusal's sentence. No new visible wording; the background's meta holds
+    `scenes` instead of `style` and `motif`.
 
 - **2026-12-05: The next change built: one running request per tool and a one-use request reference on the cover and
   QR pages, the bulk page's batch start, the image frame and its display copy, the header's session check, printed

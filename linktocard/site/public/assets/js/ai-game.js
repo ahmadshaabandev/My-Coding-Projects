@@ -80,6 +80,17 @@ export function submitLabel(count, signedIn, made) {
   return made ? `Make another (${credits(count)})` : `Make one (${credits(count)})`;
 }
 
+/**
+ * A problem of the server's answer, without the advice to try another style or motif (the cover page's words for
+ * content_flagged, unclean_output and render_failed): a game page has neither control, as a game image has its own
+ * prompt (src/config.ts AI.gamePrompt). Only words are taken out; "Nothing was charged." stays.
+ */
+export function withoutStyleAdvice(problem) {
+  if (!problem || typeof problem.message !== 'string') return problem;
+  const message = problem.message.replace(/(?:;\s*t|\.\s*T)ry another style(?: or motif)?\./g, '.');
+  return message === problem.message ? problem : { ...problem, message };
+}
+
 /** What the tapped button says while its request runs (with the spinner: "Making the thumbnail…" did not fit at 320 px). */
 export const MAKING_LABEL = 'Making it…';
 
@@ -333,7 +344,7 @@ export async function start(main) {
         setAccount(null);
         throw { title: 'You are signed out.', message: `Sign in again to get the ${noun}.`, action: { text: 'Sign in', href: signInHref(page) } };
       }
-      if (!answer.ok) throw problemOf(answer);
+      if (!answer.ok) throw withoutStyleAdvice(problemOf(answer));
       if (account && answer.body.usage) setAccount({ ...account, usage: answer.body.usage });
       else if (accountUnknown) accountRead = null;
       const used = Number(answer.body.credits_used) || cost;

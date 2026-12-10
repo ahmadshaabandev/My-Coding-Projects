@@ -1697,7 +1697,7 @@ describe('unpaid images, a stopped cover maker, reused backgrounds, held-until t
   it('say that a background_id can be sent again until the picture\'s own expiry, which reusing it does not extend (nit-3)', () => {
     // The code: a background is stored with its expiry when it is drawn, and reusing one only reads it (liveAsset).
     expect(service).toContain('expiresAt: now + spec.ttlMs,');
-    const reusable = service.slice(service.indexOf('async function reusableBackground('), service.indexOf('interface NewBackground'));
+    const reusable = service.slice(service.indexOf('async function reusableBackground('), service.indexOf('type BackgroundLook ='));
     expect(reusable).toContain('const row = await liveAsset(env.DB, id, now);');
     expect(reusable).not.toMatch(/UPDATE|expires_at|storeAsset/);
     // The answer names the reused background's id (src/ai/service.ts paidCover and paidQr).

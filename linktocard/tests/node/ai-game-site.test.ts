@@ -46,6 +46,7 @@ interface GameScript {
   earlierFoundNote(count: number, noun: string): string;
   lostProblem(count: number, noun: string, shown?: string | null): Problem;
   severalProblem(images: Array<{ credits_used: number }>, noun: string, shown?: string | null): Problem;
+  withoutStyleAdvice<T>(problem: T): T;
   start(main: FakeElement): Promise<void>;
 }
 interface CoverScript {
@@ -158,10 +159,10 @@ describe('/docs/ai-images speaks of the game images too (review of round 1; each
   }
 
   it('what the sentences rest on: an untitled game image is asked for one scene that fills the frame, and a game image is kept like a cover', () => {
-    expect(AI.gameLayouts.full).toContain('the motif fills the whole frame');
+    expect(AI.gamePrompt.full).toContain('the scene fills the whole frame');
     const service = readFileSync(join(ROOT, 'src/ai/service.ts'), 'utf8');
-    expect(service).toContain('{ tool: size, untitled: title === null,');
-    expect(readFileSync(join(ROOT, 'src/ai/prompt.ts'), 'utf8')).toContain('if (spec.untitled) return AI.gameLayouts.full;');
+    expect(service).toContain('{ tool: size, scenes: resolveGameScenes(title), untitled: title === null,');
+    expect(readFileSync(join(ROOT, 'src/ai/prompt.ts'), 'utf8')).toContain('if (spec.untitled) return AI.gamePrompt.full;');
   });
 });
 
@@ -186,6 +187,19 @@ describe('every number comes from AI_GAME_SIZES', () => {
     expect(main).toContain(`Make one (${credits(thumbnail.credits)})`);
     expect(main).toContain('Optional. Some names of games, brands and characters are refused.');
     expect(htmlOf(production, PAGES.roblox)).toMatch(/<input type="radio" name="size" value="thumbnail" checked autocomplete="off">/);
+  });
+
+  it('no style or motif control, and no words for one (a game image has its own prompt: AI.gamePrompt)', () => {
+    for (const outPath of Object.values(PAGES)) {
+      const html = htmlOf(production, outPath);
+      const main = mainOf(html);
+      expect(main, outPath).not.toMatch(/name="(?:style|motif)"/);
+      expect(text(main), outPath).not.toMatch(/\b(?:style|motif)\b/i);
+      expect(html, outPath).toMatch(/<meta name="description" content="[^"]*An AI model draws original art in the colours you choose, /);
+      for (const name of ['title', 'palette', 'layout']) expect(main, `${outPath} ${name}`).toContain(name === 'palette' ? 'id="ai-palette"' : `name="${name}"`);
+    }
+    expect(text(mainOf(htmlOf(production, PAGES.roblox)))).toContain(`Choose a size and up to ${AI.maxPaletteColours} colours. An AI model draws original art,`);
+    expect(text(mainOf(htmlOf(production, PAGES.fortnite)))).toContain(`Choose up to ${AI.maxPaletteColours} colours. An AI model draws original art,`);
   });
 
   it('the Fortnite page: the thumbnail only, as a hidden size', () => {
@@ -264,9 +278,31 @@ describe('the script\'s sentences are the cover page\'s, with the image\'s noun'
     for (const label of [gameScript.LOOKING_LABEL, gameScript.MAKING_LABEL]) expect(width(label, true), label).toBeLessThanOrEqual(BOX);
   });
 
-  it('the request body has the fields of the route only', () => {
-    expect(tools.gameRequest({ size: 'icon', title: '  ', style: 'bold-flat', layout: 'center', motif: '', palette: [] }, 'roblox', 3)).toEqual({ game: 'roblox', size: 'icon', style: 'bold-flat', layout: 'center' });
-    expect(tools.gameRequest({ size: 'thumbnail', title: 'Sky Arena', style: 'neon-night', layout: 'left', palette: ['#112233'] }, 'fortnite', 3)).toMatchObject({ game: 'fortnite', size: 'thumbnail', title: 'Sky Arena' });
+  it('the request body has the fields of the route only (no style or motif: a game image has its own prompt)', () => {
+    expect(tools.gameRequest({ size: 'icon', title: '  ', style: 'bold-flat', layout: 'center', motif: 'waves', palette: [] }, 'roblox', 3)).toEqual({ game: 'roblox', size: 'icon', layout: 'center' });
+    expect(tools.gameRequest({ size: 'thumbnail', title: 'Sky Arena', style: 'neon-night', layout: 'left', palette: ['#112233'] }, 'fortnite', 3)).toEqual({
+      game: 'fortnite',
+      size: 'thumbnail',
+      title: 'Sky Arena',
+      palette: ['#112233'],
+      layout: 'left',
+    });
+  });
+
+  it('the advice to try another style or motif is taken out of a problem (a game page has neither control); nothing else changes', () => {
+    const flagged = tools.describeAiError(422, { error: { code: 'content_flagged', message: 'The image model refused this combination. Try another style or motif. Nothing was charged.' } });
+    expect(gameScript.withoutStyleAdvice(flagged)).toEqual({ ...flagged, message: 'The image model refused this combination. Nothing was charged.' });
+    const unclean = tools.describeAiError(422, { error: { code: 'unclean_output', message: 'The generated image did not pass our image check twice. Nothing was charged; try another style or motif.' } });
+    expect(gameScript.withoutStyleAdvice(unclean).message).toBe('The generated image did not pass our image check twice. Nothing was charged.');
+    // The page's own fallbacks (no server message).
+    for (const code of ['content_flagged', 'unclean_output', 'render_failed']) {
+      const fallback = gameScript.withoutStyleAdvice(tools.describeAiError(422, { error: { code } }));
+      expect(fallback.message, code).toBe('Nothing was charged.');
+      expect(fallback.title, code).toBe(tools.describeAiError(422, { error: { code } }).title);
+    }
+    const other = tools.describeAiError(503, { error: { code: 'ai_unavailable', message: 'The image service did not answer.' } });
+    expect(gameScript.withoutStyleAdvice(other)).toBe(other);
+    expect(readFileSync(join(JS, 'ai-game.js'), 'utf8')).toContain('if (!answer.ok) throw withoutStyleAdvice(problemOf(answer));');
   });
 
   it('a block the account cannot pay, and a blocked name: the server\'s sentence (both not approved yet)', () => {

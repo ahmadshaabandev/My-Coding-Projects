@@ -49,11 +49,12 @@
  * answers are as they were. A copy that could not be made or written leaves the image without one, never unpaid.
  *
  * No text of a request reaches the model: the prompt is buildPrompt of enums and colours
- * (src/ai/prompt.ts). Title, description and site name are drawn by Satori (src/ai/compose.ts).
+ * (src/ai/prompt.ts), and a game image's of the scene ids its title's words name (resolveGameScenes, a fixed table).
+ * Title, description and site name are drawn by Satori (src/ai/compose.ts).
  */
 import { effectivePlanId, getPlan } from '../billing/plans';
 import { quotaRemedy } from '../billing/offers';
-import { AI, AI_COVER_SIZES, AI_GAME_SIZES, AI_GAMES, DAY_MS, type AiCoverSize, type AiGame, type AiGameSize, type AiLayout, type AiMotif, type AiStyle } from '../config';
+import { AI, AI_COVER_SIZES, AI_GAME_SIZES, AI_GAMES, DAY_MS, type AiCoverSize, type AiGame, type AiGameScene, type AiGameSize, type AiLayout, type AiMotif, type AiStyle } from '../config';
 import { all, first, normalizeEmail, run } from '../db/client';
 import { checkForPreview } from '../cards/playground-from-check';
 import { sha256Hex, toHex } from '../lib/crypto';
@@ -69,7 +70,7 @@ import { releaseAccountUpload, reserveAccountUpload } from './budget';
 import { generateCheckedBackground, assertUploadShape, checkUpload, type UploadPurpose } from './checks';
 import { composeCover, type CoverMark, type PixelImage } from './compose';
 import { blockedNameIn } from './names';
-import { parseLayout, parseMotif, parsePalette, parseStyle, resolveMotif } from './prompt';
+import { parseLayout, parseMotif, parsePalette, parseStyle, resolveGameScenes, resolveMotif, type PromptSpec } from './prompt';
 import { reserveFreePreview, assertTurnstile, freePreviewsReady } from './limits';
 import { isBilled } from './provider';
 import { composeVerifiedQr, qrLayerSvg, qrMatrix } from './qr';
@@ -81,7 +82,8 @@ const COVER_PREVIEW_FIELDS = ['check_id', 'url', 'title', 'description', 'site_n
 const COVER_FIELDS = ['background_id', 'title', 'description', 'site_name', 'style', 'palette', 'motif', 'layout', 'preset_id', 'logo_id', 'size'] as const;
 const QR_PREVIEW_FIELDS = ['url', 'style', 'palette', 'motif', 'turnstile_token'] as const;
 const QR_FIELDS = ['url', 'style', 'palette', 'motif', 'background_id'] as const;
-const GAME_FIELDS = ['game', 'size', 'title', 'style', 'palette', 'motif', 'layout'] as const;
+/** No style or motif: a game image has its own prompt (AI.gamePrompt), its scenes from the title's words (AI_GAME_SCENES). */
+const GAME_FIELDS = ['game', 'size', 'title', 'palette', 'layout'] as const;
 const REPORT_FIELDS = ['url_or_id', 'reason', 'email'] as const;
 
 /**
@@ -538,6 +540,8 @@ interface BackgroundMeta {
   tool?: Tool;
   style?: AiStyle;
   motif?: AiMotif;
+  /** A game image's background: the scene ids of its title (src/ai/prompt.ts resolveGameScenes). */
+  scenes?: AiGameScene[];
   layout?: AiLayout;
   palette?: string[];
 }
@@ -568,34 +572,33 @@ async function reusableBackground(env: Env, user: UserRow, id: unknown, tool: To
   return { row, image: pixelImage(row, await assetBytes(env.BUCKET, row)) };
 }
 
-interface NewBackground {
-  tool: Tool;
-  /** A game image without a title (src/ai/prompt.ts PromptSpec.untitled). */
-  untitled?: boolean;
+/** What the model is asked for: a cover or QR background (a style and a motif), or a game image (AI.gamePrompt). */
+type BackgroundLook =
+  | { tool: 'cover' | 'qr'; style: AiStyle; motif: AiMotif }
+  | {
+      tool: AiGameSize;
+      /** The scene ids of the title's words (src/ai/prompt.ts resolveGameScenes). */
+      scenes: AiGameScene[];
+      /** A game image without a title (src/ai/prompt.ts GamePromptSpec.untitled). */
+      untitled?: boolean;
+    };
+
+type NewBackground = BackgroundLook & {
   scope: 'free' | 'account';
   user: UserRow | null;
-  style: AiStyle;
-  motif: AiMotif;
   layout: AiLayout;
   palette: string[];
   width: number;
   height: number;
   ttlMs: number;
-}
+};
 
 async function newBackground(env: Env, background: Background, spec: NewBackground, now: number): Promise<{ row: AiAssetRow; image: PixelImage }> {
-  const generated = await generateCheckedBackground(
-    env,
-    background,
-    {
-      scope: spec.scope,
-      userId: spec.user?.id ?? null,
-      spec: { kind: spec.tool, style: spec.style, motif: spec.motif, layout: spec.layout, palette: spec.palette, ...(spec.untitled ? { untitled: true } : {}) },
-      width: spec.width,
-      height: spec.height,
-    },
-    now,
-  );
+  const prompt: PromptSpec =
+    'scenes' in spec
+      ? { kind: spec.tool, scenes: spec.scenes, layout: spec.layout, palette: spec.palette, ...(spec.untitled ? { untitled: true } : {}) }
+      : { kind: spec.tool, style: spec.style, motif: spec.motif, layout: spec.layout, palette: spec.palette };
+  const generated = await generateCheckedBackground(env, background, { scope: spec.scope, userId: spec.user?.id ?? null, spec: prompt, width: spec.width, height: spec.height }, now);
   const { image } = generated;
   const row = await storeAsset(
     env,
@@ -607,8 +610,7 @@ async function newBackground(env: Env, background: Background, spec: NewBackgrou
       height: image.height,
       meta: {
         tool: spec.tool,
-        style: spec.style,
-        motif: spec.motif,
+        ...('scenes' in prompt ? { scenes: [...prompt.scenes] } : { style: prompt.style, motif: prompt.motif }),
         layout: spec.layout,
         palette: spec.palette,
         model: image.model,
@@ -1011,7 +1013,8 @@ export async function createGameImage(env: Env, background: Background, user: Us
 
 /**
  * A game image: the body checks (the title was read and its names checked by createGameImage), the hold of the size's
- * credits (one block), a new background drawn at the size and checked, the optional title set on it by the cover's
+ * credits (one block), a new background drawn at the size and checked (the game prompt, AI.gamePrompt: the scenes of the
+ * title's words, resolveGameScenes, never the title), the optional title set on it by the cover's
  * renderer (no title: the picture alone), stored as a cover (meta: tool and size, game, request_ref) with its display
  * copy, and charged once, the size's credits.
  */
@@ -1026,9 +1029,7 @@ async function paidGame(
   now: number,
   { requestRef, ownRun }: PaidWork,
 ): Promise<Record<string, unknown>> {
-  const style = parseStyle(body.style);
   const palette = parsePalette(body.palette);
-  const motif = parseMotif(body.motif);
   const layout = parseLayout(body.layout);
   const spec = AI_GAME_SIZES[size];
 
@@ -1037,7 +1038,7 @@ async function paidGame(
     const bg = await newBackground(
       env,
       background,
-      { tool: size, untitled: title === null, scope: 'account', user, style, motif: resolveMotif(motif, title ?? ''), layout, palette, ...spec.generate, ttlMs: AI.backgroundTtlMs },
+      { tool: size, scenes: resolveGameScenes(title), untitled: title === null, scope: 'account', user, layout, palette, ...spec.generate, ttlMs: AI.backgroundTtlMs },
       now,
     );
     const composed = await composeCover(
