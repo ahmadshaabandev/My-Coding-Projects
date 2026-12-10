@@ -68,7 +68,7 @@ To see what a page sends today, before or after you add a card, paste its addres
 - No AI. Nothing is generated; the card shows exactly the text and images you send.
 <!-- /feature:no-ai -->
 <!-- feature:ai -->
-- No AI in cards, templates or PDFs: they show exactly the text and images you send. The [AI image tools](/docs/ai-images) are the one exception: a model draws a background picture, and your text is set on it by the card renderer.
+- No AI in cards, templates or PDFs: they show exactly the text and images you send. The [AI image tools](/docs/ai-images) are the one exception: a model draws a background picture, and your text is set on it by the card renderer (for a Roblox shirt or pants template, the model draws the pattern and there is no text).
 <!-- /feature:ai -->
 <!-- feature:no-pdf -->
 - No browser. Templates are drawn by a layout engine that understands a large part of CSS, but JavaScript never runs and some HTML is not supported. [HTML and CSS templates](/docs/html-css-templates) lists exactly what works.

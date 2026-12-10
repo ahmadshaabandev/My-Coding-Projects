@@ -1600,7 +1600,8 @@ it if it is wrong.
   19:16 UTC as `ebe42ca6` from `bc10ce3`, way back `38a8ce5e`).** Owner-approved scope: a Roblox game icon and thumbnail maker
   (`/tools/roblox-thumbnail-maker`) and Fortnite island thumbnails (`/tools/fortnite-thumbnail-maker`), original AI art
   on the cover's pipeline; "Credits as you proposed: icon 1, 1080p 2"; "Original art only, block brand and character
-  names". Every new visible sentence is NOT APPROVED yet (the round's report lists each one verbatim).
+  names". Every new visible sentence was NOT APPROVED until the owner approved the round's wording on 2026-12-10, with
+  one change: "Drift" and "Raven" were taken off the blocked names.
   - `AI_GAME_SIZES` and `AI_GAMES` in `src/config.ts`: icon 512 x 512 at 1 credit, thumbnail 1920 x 1080 (drawn at
     1920 x 1088, cropped) at 2 credits; Roblox makes both, Fortnite the thumbnail (Epic's island thumbnail is 1920 x 1080,
     16:9, at most 5 MB, per its creator docs as a web search showed them on 2026-12-10; dev.epicgames.com itself was not

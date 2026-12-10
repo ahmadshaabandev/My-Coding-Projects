@@ -365,6 +365,10 @@ describe('the Terms and /docs/ai-images (each new sentence NOT APPROVED yet)', (
     const docs = text(mainOf(htmlOf(production, 'docs/ai-images.html')));
     expect(docs).toContain(`and Roblox shirt and pants templates. ${DRAWS.docs} Your text, your logo and the QR code are drawn by the same renderer`);
     expect(docs).not.toContain('In each, an AI model draws only the background.');
+    expect(docs).toContain('It draws only the background, or the pattern of a clothing template. It is asked for a calm, empty area');
+    expect(docs).not.toContain('It draws the background only.');
+    const overview = text(mainOf(htmlOf(production, 'docs.html')));
+    expect(overview).toContain('a model draws a background picture, and your text is set on it by the card renderer (for a Roblox shirt or pants template, the model draws the pattern and there is no text).');
   });
 
   it('/docs/ai-images names the clothing templates, the maker among the ways, what it costs, that they carry no mark, and what is kept', () => {
@@ -372,7 +376,7 @@ describe('the Terms and /docs/ai-images (each new sentence NOT APPROVED yet)', (
     expect(docs).toContain('game icons and thumbnails, and Roblox shirt and pants templates.');
     expect(docs).toContain('There are six ways to use them:');
     expect(docs).toContain('the Roblox clothing maker, signed in, for shirt and pants templates (only on this page);');
-    expect(docs).toContain('for a clothing template, patterns from a fixed list of keywords found in its theme, with no layout');
+    expect(docs).toContain('for a clothing template, a fabric and patterns from fixed lists of keywords found in its theme, with no layout');
     expect(docs).toContain(`A Roblox shirt or pants template costs ${credits(AI.creditsPerImage)}.`);
     expect(docs).toContain(MARK_RULES.docs);
     expect(docs).not.toContain('torso');
