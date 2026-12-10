@@ -1,6 +1,7 @@
-// Shared code of the three AI image tools (site feature "ai"). Each page loads its own script, which
-// imports this module: ai-cover.js (/tools/og-image-generator), ai-qr.js (/tools/ai-qr-code-art) and
-// ai-bulk.js (/tools/bulk-blog-covers); the dashboard's AI images tab (dashboard/ai.js) uses it too.
+// Shared code of the AI image tools (site feature "ai"). Each page loads its own script, which
+// imports this module: ai-cover.js (/tools/og-image-generator), ai-qr.js (/tools/ai-qr-code-art),
+// ai-bulk.js (/tools/bulk-blog-covers) and ai-game.js (/tools/roblox-thumbnail-maker,
+// /tools/fortnite-thumbnail-maker); the dashboard's AI images tab (dashboard/ai.js) uses it too.
 //
 // Routes (src/routes/ai.ts; every JSON error is { error: { code, message, details? } }, and every AI
 // route answers 503 not_configured while AI_ENABLED is off):
@@ -20,6 +21,11 @@
 //                                     request per tool at a time, so another is 409 conflict request_in_progress, which names
 //                                     the running one (details: tool, request_ref, started_at, ends_at, running_ms). preview_url
 //                                     is the image's JPEG display copy, when it has one: the frame shows it, the links the PNG.
+//   POST /api/ai/game-images          session { game, size?, title?, style, palette?, motif?, layout?, request_ref? }
+//                                     -> { id, url, preview_url?, width, height, game, size, credits_used, created_at, usage }
+//                                     The cover's paid path with the size as its tool (icon, thumbnail) and the size's
+//                                     credits (GET /api/config ai.game_sizes); a title naming a game, brand or character
+//                                     is 400 invalid_request (details.reason blocked_name) before anything is held.
 //   POST /api/ai/uploads              session multipart: file, purpose ('logo'), rights_confirmed=true -> { id, width, height, expires_at }
 //   GET /api/ai/assets, DELETE /api/ai/assets/{id}                session (each image: ..., request_ref, credits_used, charged_to,
 //                                     preview_url?; and `running`, the account's running cover and QR requests, read with them)
@@ -45,6 +51,7 @@
 export const API = {
   coverPreview: '/api/tools/ai/cover-preview',
   covers: '/api/ai/covers',
+  gameImages: '/api/ai/game-images',
   qrPreview: '/api/tools/ai/qr-preview',
   qr: '/api/ai/qr',
   uploads: '/api/ai/uploads',
@@ -128,6 +135,22 @@ export function coverRequest(values, maxPalette) {
     preset_id: optional(values.preset_id),
     logo_id: optional(values.logo_id),
     size: values.size === 'header' ? 'header' : undefined,
+  });
+}
+
+/**
+ * The body of POST /api/ai/game-images (signed in) from a game page's form: its game, the size chosen (a page with one
+ * size sends it as a hidden field), and the optional title.
+ */
+export function gameRequest(values, game, maxPalette) {
+  return compact({
+    game,
+    size: values.size === 'icon' ? 'icon' : 'thumbnail',
+    title: optional(values.title),
+    style: values.style,
+    palette: paletteField(values, maxPalette),
+    motif: optional(values.motif),
+    layout: values.layout === 'center' ? 'center' : 'left',
   });
 }
 
@@ -335,6 +358,12 @@ export function describeAiError(status, body, { retryAfter = null } = {}) {
     return { code, title: `The request failed (HTTP ${status}).`, message: 'Reload the page and try again.' };
   }
   const problem = { code, title: known[0], message: OWN_WORDS.has(code) ? known[1] : (server ?? known[1]) };
+  // An image of more than one credit that the account cannot pay as one block (src/ai/service.ts cannotPayError): the
+  // server's sentence alone, as credits may be left, fewer than the image costs ("No images are left" would be untrue).
+  if (OWN_WORDS.has(code) && Number.isInteger(details.credits_needed) && details.credits_needed > 1 && server) {
+    problem.title = '';
+    problem.message = server;
+  }
   if (code === 'url_refused') {
     const reason = typeof details.reason === 'string' ? details.reason : null;
     problem.reason = reason;

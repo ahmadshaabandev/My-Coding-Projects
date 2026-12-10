@@ -1,0 +1,75 @@
+---
+title: Roblox thumbnail maker - a game icon or thumbnail with original AI art
+description: Make a Roblox game icon or thumbnail. An AI model draws original art in the style and colours you choose, and your title is set on it as real text if you add one. Each image needs an account. Not affiliated with Roblox.
+scripts: ai-game
+styles: ai-tools
+feature: ai
+noindex: no-ai-index
+---
+<!--
+  The Roblox game icon and thumbnail maker (round 1 of 2026-12-10, site feature "ai"): original AI art on the cover's paid path. Signed in, the form sends
+  POST /api/ai/game-images (src/ai/service.ts createGameImage: the one-use request_ref, the live hold with the size as
+  its tool, the hold and the charge of the size's credits, AI_GAME_SIZES in src/config.ts); there is no free preview.
+  site/public/assets/js/ai-game.js drives it with the machinery of the cover page (ai-tools.js: the lock, the record of
+  a paid request, the lookup of a lost answer, the image frame and its display copy). Every number comes from AI
+  through the ai tokens (scripts/ai-site-tokens.ts). The server refuses a title that names a game, brand or character
+  (AI.blockedNames); the hint under the title says so. No game logo, no official look. The form's only submit button is
+  printed disabled, as on the cover page, until the script has looked for the record of a paid request; the title, the
+  form's only text field, is printed disabled too, as the QR page's link, until the script stops the form's own submit
+  (Safari 15 sends a form with one text field on Enter although its button is disabled: R1-PAGE-1).
+-->
+<main class="tool ai-tool" data-ai-tool="game" data-game="roblox">
+
+<section class="section page-top tool-top">
+<div class="container">
+<div class="section-head">
+<p class="eyebrow">[[ai.iconCreditsText]] per icon, [[ai.thumbnailCreditsText]] per thumbnail</p>
+<h1>Roblox thumbnail maker.</h1>
+<p>Choose a size, a style and up to [[ai.maxPaletteColors]] colours. An AI model draws original art, and our card renderer sets your title on it as real text if you add one. Making the image needs an account: the [[ai.iconWidth]] &times; [[ai.iconHeight]] game icon costs [[ai.iconCreditsText]], the [[ai.thumbnailWidth]] &times; [[ai.thumbnailHeight]] thumbnail [[ai.thumbnailCreditsText]]. [[ai.paidByText]]</p>
+<p class="muted">Not affiliated with Roblox.</p>
+</div>
+<noscript><p class="alert alert-warn">This tool needs JavaScript: it sends your choices to our server and shows the image the server makes.</p></noscript>
+<p class="alert alert-info" id="ai-off" hidden>The AI image tools are not switched on here yet.</p>
+<form class="card card-pop ai-form" id="ai-form" novalidate data-max-palette="[[ai.raw.maxPaletteColors]]" data-credits-icon="[[ai.raw.iconCredits]]" data-credits-thumbnail="[[ai.raw.thumbnailCredits]]">
+<div class="ai-fields">
+<fieldset class="field field-wide ai-layout">
+<legend class="label">Size</legend>
+<label><input type="radio" name="size" value="thumbnail" checked autocomplete="off"> Thumbnail, [[ai.thumbnailWidth]] &times; [[ai.thumbnailHeight]] ([[ai.thumbnailCreditsText]])</label>
+<label><input type="radio" name="size" value="icon" autocomplete="off"> Game icon, [[ai.iconWidth]] &times; [[ai.iconHeight]] ([[ai.iconCreditsText]])</label>
+</fieldset>
+<label class="field field-wide"><span class="label">Title</span><input class="input" name="title" maxlength="[[ai.raw.maxTitleChars]]" autocomplete="off" aria-describedby="ai-title-hint" disabled><span class="hint" id="ai-title-hint">Optional. Names of games, brands and characters are refused.</span></label>
+</div>
+<div class="ai-fields">
+<label class="field"><span class="label">Style</span><select class="select" name="style">[[> ai-style-options]]</select></label>
+<label class="field"><span class="label">Motif</span><select class="select" name="motif">[[> ai-motif-options]]</select></label>
+<fieldset class="field ai-layout">
+<legend class="label">Empty area for the text</legend>
+<label><input type="radio" name="layout" value="left" checked> Left half</label>
+<label><input type="radio" name="layout" value="center"> Centre</label>
+</fieldset>
+<fieldset class="field ai-palette">
+<legend class="label">Colours (up to [[ai.maxPaletteColors]])</legend>
+<div class="ai-palette-list" id="ai-palette"></div>
+<p class="hint">The colours are sent to the model as colour words and hex codes.</p>
+</fieldset>
+</div>
+<div class="cluster ai-actions">
+<button class="btn btn-primary" id="ai-submit" type="submit" disabled autocomplete="off">Make the thumbnail ([[ai.thumbnailCreditsText]])</button>
+</div>
+<p class="hint" id="ai-charge-note" hidden></p>
+<p class="alert alert-danger" id="ai-error" role="alert" hidden></p>
+</form>
+
+<section class="card ai-result" id="ai-result" aria-labelledby="ai-result-title" hidden>
+<h2 class="label" id="ai-result-title" tabindex="-1">Your thumbnail</h2>
+<div class="ai-frame ai-frame-wide" id="ai-frame"><img id="ai-image" alt="" hidden><p class="hint" id="ai-image-status" hidden></p></div>
+<p class="hint" id="ai-expires"></p>
+<div class="cluster ai-actions">
+<a class="btn btn-secondary" id="ai-open" href="/">Open the PNG</a>
+</div>
+</section>
+<p class="visually-hidden" id="ai-status" role="status" aria-live="polite"></p>
+</div>
+</section>
+
+</main>

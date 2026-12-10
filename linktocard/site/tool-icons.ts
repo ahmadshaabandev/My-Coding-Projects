@@ -57,6 +57,11 @@ export const TOOL_ICONS = {
   'ai-card': '<rect x="2" y="5" width="20" height="14" rx="2.5"/><path d="M6 14h6M6 17h4"/><path class="af" d="m17 6.5 1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1z"/>',
   /** Two cards, one in front of the other: many covers. */
   covers: '<rect x="6" y="3" width="16" height="11" rx="2"/><rect class="k" x="2" y="9" width="16" height="11" rx="2"/><path class="a" d="M5.5 16.5h7"/>',
+  /** A square tile beside a wide one, with a spark: a game icon and its thumbnail drawn by an AI model. */
+  'game-icon':
+    '<rect x="2" y="9" width="8" height="8" rx="1.5"/><rect x="12" y="6" width="10" height="14" rx="2"/><path class="af" d="m6 3.5.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
+  /** A wide picture of a small island under a sun: a thumbnail for an island. */
+  island: '<rect x="2" y="4" width="20" height="16" rx="2.5"/><circle class="a" cx="16.5" cy="9" r="2"/><path d="M5 16c2-3 5-4 8-4s4 2 6 4"/><path class="a" d="M4 17.5h16"/>',
   /** Three square corner marks and two modules: a QR code. */
   qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path class="a" d="M14 14h3v3h-3zM18 18h3v3h-3z"/>',
 } as const;

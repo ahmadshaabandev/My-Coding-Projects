@@ -60,9 +60,9 @@ function rejected(verdict: CheckVerdict, flags: readonly string[]): boolean {
   return !verdict.readable || flags.some((flag) => verdict.flags[flag] !== false);
 }
 
-/** The kind a background is logged under: a QR background, a newsletter header (its size), or a cover. */
+/** The kind a background is logged under: a QR background, a game icon or thumbnail, a newsletter header (its size), or a cover. */
 export function checkKindOf(job: Pick<BackgroundJob, 'spec' | 'width' | 'height'>): CheckKind {
-  if (job.spec.kind === 'qr') return 'qr';
+  if (job.spec.kind !== 'cover') return job.spec.kind;
   const header = AI_COVER_SIZES.header.generate;
   return job.width === header.width && job.height === header.height ? 'header' : 'cover';
 }

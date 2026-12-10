@@ -6,9 +6,10 @@
 // says ai_read_only, the tab shows "New AI images are paused.", the recent AI images with Copy link
 // and Delete, and the finished batches with their ZIP. No other controls.
 //
-// Each recent image says when it was made and, for a cover or a QR code, the credit its own charge
-// used and what paid it (creditLine). While AI is on, "Make a cover" and "Make a QR code" sit beside
-// the "Recent AI images" heading, so they show above an empty list too.
+// Each recent image says when it was made and, for a cover, a game image or a QR code, the credits its own
+// charge used and what paid it (creditLine); a game image (stored as a cover) is named by its size (kindLabel).
+// While AI is on, "Make a cover" and "Make a QR code" sit beside the "Recent AI images" heading, so they show above an
+// empty list too.
 //
 //   GET/POST /api/ai/presets, PATCH/DELETE /api/ai/presets/{id}
 //   GET /api/ai/batches, GET /api/ai/batches/{id}, GET /api/ai/batches/{id}/zip
@@ -30,6 +31,26 @@ export const label = (id) => {
 };
 
 const KIND_LABELS = { cover: 'Cover', qr: 'QR code', logo: 'Logo', reference: 'Reference image' };
+/** A game image is stored as a cover (no new kind without a migration) and named by its tool, the size it was made at. */
+const GAME_LABELS = { icon: 'Icon', thumbnail: 'Thumbnail' };
+
+/** What a card calls its image: a game image by its size (GET /api/ai/assets `tool`), else by its kind. */
+export function kindLabel(asset) {
+  if (asset?.kind === 'cover' && GAME_LABELS[asset.tool]) return GAME_LABELS[asset.tool];
+  return KIND_LABELS[asset?.kind] ?? label(asset?.kind);
+}
+
+/**
+ * What one AI image costs, beside the balance: AI.creditsPerImage, and each game size that costs another number of
+ * credits (GET /api/config ai.game_sizes: the 1920 x 1080 thumbnail).
+ */
+export function costLine(ai) {
+  const each = ai?.credits_per_image ?? 1;
+  const word = (count) => (count === 1 ? 'credit' : 'credits');
+  const other = (Array.isArray(ai?.game_sizes) ? ai.game_sizes : []).filter((size) => Number.isInteger(size?.credits) && size.credits !== each && GAME_LABELS[size.id]);
+  const except = other.map((size) => `a ${size.width} × ${size.height} ${size.id}, which costs ${size.credits} ${word(size.credits)}`);
+  return `Each image costs ${each} ${word(each)}${except.length > 0 ? `, except ${except.join(' and ')}` : ''}.`;
+}
 
 /** A date and time in the style of every other tab (helpers.js formatDateTime): "Dec 4, 2026, 7:27 PM"; '' for none. */
 export function when(iso) {
@@ -158,7 +179,7 @@ function thumbnail(asset, kind) {
 
 /** One AI image: its thumbnail, Copy link, the SVG of a QR code (not in read-only mode) and Delete; `onDeleted` reloads the list. */
 function imageCard(asset, svg, { readOnly = false, onDeleted }) {
-  const kind = KIND_LABELS[asset.kind] ?? label(asset.kind);
+  const kind = kindLabel(asset);
   const credit = creditLine(asset);
   return h(
     'li',
@@ -178,7 +199,8 @@ function imageCard(asset, svg, { readOnly = false, onDeleted }) {
         onclick: async () => {
           const sure = await confirmDialog({
             title: `Delete this ${kind.toLowerCase()}?`,
-            body: asset.kind === 'cover' ? 'Pages whose meta tags name it will show no image. This cannot be undone.' : 'This cannot be undone.',
+            // A game image is no page's og:image: it gets the sentence of every other image.
+            body: asset.kind === 'cover' && !GAME_LABELS[asset.tool] ? 'Pages whose meta tags name it will show no image. This cannot be undone.' : 'This cannot be undone.',
             confirmLabel: 'Delete',
           });
           if (!sure) return;
@@ -289,7 +311,7 @@ export async function mount(ctx) {
       h('a', { href: '/docs/ai-images' }, 'API'),
       '.',
     ),
-    h('p', {}, `You have ${left.toLocaleString('en-US')} ${left === 1 ? 'credit' : 'credits'} for AI images. Each image costs ${ai.credits_per_image ?? 1} ${(ai.credits_per_image ?? 1) === 1 ? 'credit' : 'credits'}.`, ai.free_plan_allowance === false && ctx.me.user.plan === 'free' ? ' The Free plan’s monthly images do not pay for AI images; top-up images do.' : ''),
+    h('p', {}, `You have ${left.toLocaleString('en-US')} ${left === 1 ? 'credit' : 'credits'} for AI images. ${costLine(ai)}`, ai.free_plan_allowance === false && ctx.me.user.plan === 'free' ? ' The Free plan’s monthly images do not pay for AI images; top-up images do.' : ''),
     h('div', { class: 'ai-dash-head' }, h('h3', {}, 'Brand presets'), button('New preset', { variant: 'primary', small: true, onclick: () => openEditor(null) })),
     editorSlot,
     presetsBox,

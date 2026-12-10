@@ -9,9 +9,10 @@
 import { AI, AI_LAYOUTS, AI_MOTIFS, AI_STYLES, type AiLayout, type AiMotif, type AiStyle } from '../config';
 import { ApiError } from '../lib/errors';
 
-export type PromptKind = 'cover' | 'qr';
+/** A cover, a QR background, or a game image of one of the AI_GAME_SIZES (icon, thumbnail). */
+export type PromptKind = 'cover' | 'qr' | 'icon' | 'thumbnail';
 
-/** Everything that decides a prompt. Each field is an enum value or a validated colour. */
+/** Everything that decides a prompt. Each field is an enum value, a validated colour or a flag. */
 export interface PromptSpec {
   kind: PromptKind;
   style: AiStyle;
@@ -19,6 +20,16 @@ export interface PromptSpec {
   layout: AiLayout;
   /** #rrggbb, lower case, at most AI.maxPaletteColours. */
   palette: readonly string[];
+  /** A game image without a title: the picture fills the whole image (AI.gameLayouts.full). Only whether, never the text. */
+  untitled?: boolean;
+}
+
+/** The composition words of a prompt (AI.layouts, AI.qrLayout, AI.gameLayouts). */
+function compositionOf(spec: PromptSpec): string {
+  if (spec.kind === 'qr') return AI.qrLayout;
+  if (spec.kind === 'cover') return AI.layouts[spec.layout];
+  if (spec.untitled) return AI.gameLayouts.full;
+  return spec.kind === 'icon' ? AI.gameLayouts.icon[spec.layout] : AI.layouts[spec.layout];
 }
 
 const HEX = /^#[0-9a-f]{6}$/;
@@ -136,7 +147,7 @@ export function buildPrompt(spec: PromptSpec): string {
   if (!(AI_MOTIFS as readonly string[]).includes(spec.motif)) throw new Error(`unknown motif ${spec.motif}`);
   if (!(AI_LAYOUTS as readonly string[]).includes(spec.layout)) throw new Error(`unknown layout ${spec.layout}`);
   if (spec.palette.length > AI.maxPaletteColours || !spec.palette.every((hex) => HEX.test(hex))) throw new Error('invalid palette');
-  const composition = spec.kind === 'qr' ? AI.qrLayout : AI.layouts[spec.layout];
+  const composition = compositionOf(spec);
   return [
     `Background illustration of ${AI.motifs[spec.motif]}.`,
     `Style: ${AI.styles[spec.style]}.`,

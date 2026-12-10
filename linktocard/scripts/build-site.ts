@@ -298,8 +298,9 @@ function loadConfig(file: string, env: Record<string, string | undefined>): Site
  * Image to PDF pages, which need no server feature. apidocs: the docs pages with an `unlaunched`
  * notice, published with that notice while their own feature is off. charts: chart images, the four
  * free chart maker pages and /docs/charts (Worker switch CHARTS_ENABLED); it has no `unlaunched`
- * page, so a build without it has no trace of charts. ai: the three AI image tools (/tools/og-image-generator,
- * /tools/bulk-blog-covers, /tools/ai-qr-code-art), /docs/ai-images and their legal text (Worker switch
+ * page, so a build without it has no trace of charts. ai: the AI image tools (/tools/og-image-generator,
+ * /tools/bulk-blog-covers, /tools/ai-qr-code-art, and the game pages /tools/roblox-thumbnail-maker and
+ * /tools/fortnite-thumbnail-maker), /docs/ai-images and their legal text (Worker switch
  * AI_ENABLED); it has no `unlaunched` page either, so a build without it has no trace of the AI tools.
  * whop: the deployment sells through Whop (Worker setting BILLING_PROVIDER "whop"): the pricing page,
  * home page, footer, terms, privacy and refund policies name Whop as the payment processor instead of
@@ -374,11 +375,12 @@ const FEATURE_PUBLIC_FILES: Readonly<Record<string, Feature>> = {
   // The four chart maker pages (/tools/chart-maker and the pie, bar and line pages).
   'assets/js/chart-maker.js': 'charts',
   'assets/css/chart-maker.css': 'charts',
-  // The three AI image tool pages: the shared module and one script per page.
+  // The AI image tool pages: the shared module and one script per page (ai-game.js: both game pages).
   'assets/js/ai-tools.js': 'ai',
   'assets/js/ai-cover.js': 'ai',
   'assets/js/ai-qr.js': 'ai',
   'assets/js/ai-bulk.js': 'ai',
+  'assets/js/ai-game.js': 'ai',
   'assets/css/ai-tools.css': 'ai',
   // The dashboard's AI images tab: the dashboard imports it only when the API says AI images are on.
   'assets/js/dashboard/ai.js': 'ai',

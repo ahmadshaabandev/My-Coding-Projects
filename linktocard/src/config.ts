@@ -709,6 +709,28 @@ export const AI_COVER_SIZES = {
 } as const;
 export type AiCoverSize = keyof typeof AI_COVER_SIZES;
 
+/**
+ * Game images (round 1 of 2026-12-10, owner-approved: "Credits as you proposed: icon 1, 1080p 2"): a game icon and a
+ * 16:9 thumbnail, made on the cover's paid path (src/ai/service.ts createGameImage) from the session route
+ * POST /api/ai/game-images only. `credits` is what one image of the size holds and charges (src/ai/service.ts
+ * holdAiCredit, chargeAiImage), and what the pages print; a size of more than one credit is charged as one block, from
+ * the monthly allowance or from a single top-up (src/lib/quota.ts chargeRender). Each size is a tool of its own in the
+ * live hold (src/ai/runs.ts RUN_TOOLS): one running request per account and size. `generate` is the size asked of the
+ * model (multiples of 16, cropped to fit), as for covers.
+ */
+export const AI_GAME_SIZES = {
+  icon: { width: 512, height: 512, generate: { width: 512, height: 512 }, credits: 1 },
+  thumbnail: { width: 1920, height: 1080, generate: { width: 1920, height: 1088 }, credits: 2 },
+} as const;
+export type AiGameSize = keyof typeof AI_GAME_SIZES;
+
+/** The game pages and the sizes each one makes (the `game` field of POST /api/ai/game-images). */
+export const AI_GAMES = {
+  roblox: ['icon', 'thumbnail'],
+  fortnite: ['thumbnail'],
+} as const satisfies Record<string, readonly AiGameSize[]>;
+export type AiGame = keyof typeof AI_GAMES;
+
 /*
  * AI.timeoutMs and AI.outputCheck.retries, named here so that AI.modelRequestMs and AI.modelCreditHoldMs
  * below are derived from them, and WAIT_UNTIL_GRACE_MS: how long Cloudflare lets waitUntil work go on
@@ -735,6 +757,7 @@ export const AI = {
 
   /* Sizes */
   coverSizes: AI_COVER_SIZES,
+  gameSizes: AI_GAME_SIZES,
   /** Free cover preview: the cover drawn at this width, with the preview mark. */
   previewCover: { width: 600, height: 315 },
   /** QR backgrounds are square; the free QR preview and the paid QR image. */
@@ -926,6 +949,29 @@ export const AI = {
   } satisfies Record<AiLayout, string>,
   // "a decorative frame" gave an ornate carved picture frame on staging (28 Nov), close to a certificate's look.
   qrLayout: 'square composition: the motif fills the edges as a loose pattern, fading softly into a large plain, light centre; not a picture frame, no border lines',
+  /**
+   * Game images (AI_GAME_SIZES): `full` for an image without a title (the picture is the whole image); with a title, a
+   * thumbnail takes `layouts` above (wide) and an icon `icon` (square), so that the text has its calm area.
+   */
+  gameLayouts: {
+    full: 'composition: the motif fills the whole frame as one bold, balanced scene with a clear centre of interest; no panels, no borders, no hard edges',
+    icon: {
+      left: 'square composition: the motif sits on the right side and fades softly towards the left, where the same background continues smooth, dark and uncluttered; no panels, no borders, no hard edges',
+      center: 'square composition: the motif around the edges, fading softly into a smooth, uncluttered centre; no panels, no frames, no borders, no hard edges',
+    } satisfies Record<AiLayout, string>,
+  },
+  /**
+   * Names a game image's text may not hold (round 1 of 2026-12-10: "Original art only, block brand and character
+   * names"): games, brands and well-known characters. src/ai/names.ts blockedNameIn matches them case-insensitively as
+   * whole words (a name of several words as those words in a row), after folding accents and common look-alike digits,
+   * and src/ai/service.ts createGameImage refuses such a text with 400 before any credit hold or model call. A word
+   * that is also an everyday word (Drift, Raven, Midas, Sonic) is refused too: the owner's list names it.
+   */
+  blockedNames: [
+    'Roblox', 'Robux', 'Fortnite', 'Epic Games', 'Minecraft', 'Mojang', 'Microsoft', 'Nintendo', 'Mario', 'Pokemon',
+    'Pikachu', 'Sonic', 'Disney', 'Marvel', 'Mickey Mouse', 'Spider-Man', 'Spiderman', 'Batman', 'Superman', 'SpongeBob',
+    'Naruto', 'Goku', 'Jonesy', 'Peely', 'Fishstick', 'Midas', 'Drift', 'Raven', 'Meowscles', 'Cuddle Team Leader',
+  ],
   /** Appended to every prompt. */
   negativeSuffix:
     'No text, no letters, no words, no numbers, no logos, no watermarks, no signatures, no people, no faces, no hands, no bodies, no documents, no forms, no screens, no user interfaces.',
