@@ -62,6 +62,15 @@ const MARK_RULES = {
   termsAi: 'AI images made on the Free plan carry its small mark, except Roblox shirt and pants templates.',
   docs: 'On the Free plan, a full-size AI image carries the corner mark, like every image made on that plan, except a clothing template, which carries no mark.',
 } as const;
+/**
+ * Review fix D6: "The model draws only the background." (Terms) and "In each, an AI model draws only the background."
+ * (/docs/ai-images) were not true of a clothing template, whose whole pattern the model draws (src/ai/compose.ts
+ * composeClothing cuts it into the regions and adds nothing). NOT APPROVED yet.
+ */
+const DRAWS = {
+  terms: 'The model draws only the background, or the pattern of a Roblox shirt or pants template.',
+  docs: 'In each, an AI model draws only the background, or the pattern of a clothing template.',
+} as const;
 const MINIMUM_AGE = 'You must be at least 13 years old to use the service, or older if the law of your country requires it.';
 const CHILDREN = 'The service is not meant for children under 13, and we do not knowingly collect personal data from them. If you believe a child under 13 has given us personal data, email us and we will delete it.';
 
@@ -347,6 +356,15 @@ describe('the Terms and /docs/ai-images (each new sentence NOT APPROVED yet)', (
   it('the AI paragraph names the clothing templates where the AI tools are built', () => {
     expect(text(mainOf(htmlOf(production, 'terms.html')))).toContain('a cover, a newsletter header, a QR code, a game icon, a Roblox shirt or pants template, each finished cover of a batch');
     expect(text(mainOf(htmlOf(plain, 'terms.html')))).not.toContain('Roblox');
+  });
+
+  it('what the model draws: the background, or the whole pattern of a clothing template (review fix D6; NOT APPROVED yet)', () => {
+    const terms = text(mainOf(htmlOf(production, 'terms.html')));
+    expect(terms).toContain(`(section 4b). ${DRAWS.terms} Your text, your logo and the QR code are drawn by the service`);
+    expect(terms).not.toContain('The model draws only the background.');
+    const docs = text(mainOf(htmlOf(production, 'docs/ai-images.html')));
+    expect(docs).toContain(`and Roblox shirt and pants templates. ${DRAWS.docs} Your text, your logo and the QR code are drawn by the same renderer`);
+    expect(docs).not.toContain('In each, an AI model draws only the background.');
   });
 
   it('/docs/ai-images names the clothing templates, the maker among the ways, what it costs, that they carry no mark, and what is kept', () => {

@@ -80,7 +80,7 @@ Signed image URLs can also have open fields, short values such as a first name t
 <!-- /feature:email -->
 <!-- feature:ai -->
 
-It also offers AI image tools: covers, newsletter headers and QR codes on a background picture drawn by an AI model (section 4b). The model draws only the background. Your text, your logo and the QR code are drawn by the service's own renderer.
+It also offers AI image tools: covers, newsletter headers and QR codes on a background picture drawn by an AI model (section 4b). The model draws only the background, or the pattern of a Roblox shirt or pants template. Your text, your logo and the QR code are drawn by the service's own renderer.
 <!-- /feature:ai -->
 
 ## 3. Your account

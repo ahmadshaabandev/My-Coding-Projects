@@ -13,7 +13,7 @@ feature: ai
 noindex: no-ai-index
 ---
 
-The AI image tools make an Open Graph cover for a page, a newsletter header, a QR code for a link, game icons and thumbnails, and Roblox shirt and pants templates. In each, an AI model draws only the background. Your text, your logo and the QR code are drawn by the same renderer that draws every [[site.name]] card.
+The AI image tools make an Open Graph cover for a page, a newsletter header, a QR code for a link, game icons and thumbnails, and Roblox shirt and pants templates. In each, an AI model draws only the background, or the pattern of a clothing template. Your text, your logo and the QR code are drawn by the same renderer that draws every [[site.name]] card.
 
 There are six ways to use them:
 
