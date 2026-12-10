@@ -121,8 +121,11 @@ function textScale(size: AiCoverSize | AiGameSize): number {
  * shadow behind the text, or none on icons."). An icon has no scrim: the left-layout gradient made a dark left half
  * that met the bright scene at a seam. Its white text reads by this shadow instead, the same all round each letter (no
  * offset to one side): a tight one for the letters' edges and a wide, soft one behind the words. Icon pixels.
+ * Slightly stronger since the owner's change of 2026-12-10 ("slightly stronger soft shadow behind the title so it reads
+ * over busy scenes"): each layer a little darker and the middle one a little wider (was 3px 0.75, 10px 0.7, 24px 0.5);
+ * the widest stays at the renderer's text-shadow limit (LIMITS.maxBlurRadiusPx) and there are still three layers.
  */
-export const ICON_TEXT_SHADOW = '0 0 3px rgba(8,10,18,0.75), 0 0 10px rgba(8,10,18,0.7), 0 0 24px rgba(8,10,18,0.5)';
+export const ICON_TEXT_SHADOW = '0 0 4px rgba(8,10,18,0.85), 0 0 12px rgba(8,10,18,0.8), 0 0 24px rgba(8,10,18,0.7)';
 
 /** Whether a size draws the scrim behind its text: every size but a game icon (ICON_TEXT_SHADOW). */
 export function hasScrim(size: AiCoverSize | AiGameSize): boolean {
