@@ -35,7 +35,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AI, PDF } from '../../src/config';
 import { aiSiteTokens } from '../../scripts/ai-site-tokens';
 import { FEATURES, FOOTER_ASSET, LOCAL_PDF_BUNDLE, buildSite, type Feature, type RenderedSite } from '../../scripts/build-site';
-import { DEPLOY_1_BUILD_ENV, DEPLOY_2_BUILD_ENV, DEPLOY_2_SITE_FEATURES, DEPLOY_3_SITE_FEATURES, PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES } from './helpers/production-switches';
+import { DEPLOY_1_BUILD_ENV, DEPLOY_2_BUILD_ENV, DEPLOY_2_SITE_FEATURES, DEPLOY_3_SITE_FEATURES, PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES, STAGING_ONLY_PAGES, STAGING_ONLY_SITE_FEATURES, stagingAsProduction } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-27T12:00:00Z');
@@ -228,6 +228,7 @@ const API_SWITCHES: Readonly<Record<string, string>> = {
   email: 'EMAIL_FIELDS_ENABLED',
   charts: 'CHARTS_ENABLED',
   ai: 'AI_ENABLED',
+  office: 'OFFICE_ENABLED',
 };
 
 /**
@@ -379,6 +380,7 @@ let beforeDeploy3: Built;
 let oldPaddle: Built;
 let staging: Built;
 let stagingWithoutFreePreviews: Built;
+let stagingShared: Built;
 beforeAll(() => {
   production = build('production', buildEnv('deploy:production'));
   // The old production site as it sells through Whop: every feature off but "whop". The byte comparisons use it.
@@ -398,8 +400,10 @@ beforeAll(() => {
   // looked for against it, so that the Whop text (in `old` too) earns no exemption: it is checked like new text.
   oldPaddle = build('old-production-paddle', { SITE_FEATURES: '', SITE_PDF: 'off' });
   staging = build('staging', buildEnv('deploy:staging'));
-  // Staging as it would print without free AI previews: production's wording, page for page.
-  stagingWithoutFreePreviews = build('staging-without-free-previews', { ...buildEnv('deploy:staging'), SITE_AI_FREE_PREVIEWS: 'off' });
+  // Staging without the features only staging publishes (office files to PDF, off in production: STAGING_ONLY_SITE_FEATURES).
+  stagingShared = build('staging-as-production', stagingAsProduction(buildEnv('deploy:staging')));
+  // ... and as it would print without free AI previews: production's wording, page for page.
+  stagingWithoutFreePreviews = build('staging-without-free-previews', stagingAsProduction({ ...buildEnv('deploy:staging'), SITE_AI_FREE_PREVIEWS: 'off' }));
 });
 
 const pagesOf = (built: Built): string[] => built.site.pages.map((page) => page.outPath).sort();
@@ -418,12 +422,13 @@ describe('the production build', () => {
     const on = FEATURES.filter((feature) => production.site.features[feature]);
     expect(on).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop']);
     // Deploy 3 adds the AI images, and lets search engines index their pages ("AI pages may be indexed"); Web Risk stays
-    // off, and so do free AI previews (no Turnstile keys yet).
-    expect(FEATURES.filter((feature) => !production.site.features[feature])).toEqual([]);
+    // off, and so do free AI previews (no Turnstile keys yet). Office files to PDF (round 3, 2026-12-10) is staging's
+    // only: its off switch keeps it out of production until the owner approves it (GO-LIVE.md section 21).
+    expect(FEATURES.filter((feature) => !production.site.features[feature])).toEqual([...STAGING_ONLY_SITE_FEATURES]);
     expect(production.site.settings).toEqual({ 'ai-index': true, webrisk: false, 'ai-free-previews': false });
     expect(staging.site.settings['ai-free-previews']).toBe(true);
-    expect(FEATURES.filter((feature) => !beforeDeploy3.site.features[feature])).toEqual(['ai']);
-    expect(FEATURES.filter((feature) => !beforeDeploy2.site.features[feature])).toEqual(['pdf', 'batch', 'toolkit', 'email', 'ai']);
+    expect(FEATURES.filter((feature) => !beforeDeploy3.site.features[feature])).toEqual(['ai', 'office']);
+    expect(FEATURES.filter((feature) => !beforeDeploy2.site.features[feature])).toEqual(['pdf', 'batch', 'toolkit', 'email', 'ai', 'office']);
     // The old site it is compared with below sells through Whop as well; the one before go-live has no feature.
     expect(FEATURES.filter((feature) => old.site.features[feature])).toEqual(['whop']);
     expect(FEATURES.filter((feature) => oldPaddle.site.features[feature])).toEqual([]);
@@ -688,9 +693,13 @@ describe('the production build', () => {
     expect(pagesOf(beforeDeploy3).filter((outPath) => html(beforeDeploy3, outPath) !== html(production, outPath))).toEqual(DEPLOY_3_CHANGED_PRODUCTION_PAGES);
   });
 
-  it('is, with deploy 3, the staging site page for page without free previews, but for the four AI pages, which it lets search engines index', () => {
-    expect(pagesOf(production)).toEqual(pagesOf(staging));
-    expect(production.files).toEqual(staging.files);
+  it('is, with deploy 3, the staging site page for page without free previews, but for the four AI pages, which it lets search engines index, and staging\'s office pages', () => {
+    // Staging also publishes office files to PDF (staging only): its three pages and their one script are all it adds.
+    expect(pagesOf(staging).filter((outPath) => !pagesOf(stagingShared).includes(outPath))).toEqual([...STAGING_ONLY_PAGES]);
+    expect(staging.files.filter((file) => !stagingShared.files.includes(file))).toEqual(['assets/js/office-pdf.js', ...STAGING_ONLY_PAGES].sort());
+    expect(stagingShared.files.filter((file) => !staging.files.includes(file))).toEqual([]);
+    expect(pagesOf(production)).toEqual(pagesOf(stagingShared));
+    expect(production.files).toEqual(stagingShared.files);
     const robots = '<meta name="robots" content="noindex">\n';
     for (const outPath of pagesOf(production)) {
       if (outPath in AI_PAGES_NOW) {
@@ -702,13 +711,13 @@ describe('the production build', () => {
       }
     }
     // SITE_AI_FREE_PREVIEWS changes exactly the pages that speak of the free preview, and the home page's AI tiles.
-    expect(pagesOf(staging).filter((outPath) => html(staging, outPath) !== html(stagingWithoutFreePreviews, outPath))).toEqual(
+    expect(pagesOf(stagingShared).filter((outPath) => html(stagingShared, outPath) !== html(stagingWithoutFreePreviews, outPath))).toEqual(
       [...Object.keys(FREE_PREVIEW_CLAIMS), 'index.html'].sort(),
     );
     const urls = (built: Built): string[] => [...built.site.sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]!);
     const url = (page: string): string => `${production.site.config.url}/${page.replace(/\.html$/, '')}`;
-    expect(urls(production).filter((entry) => !urls(staging).includes(entry)).sort()).toEqual(Object.keys(AI_PAGES_NOW).map(url).sort());
-    expect(urls(staging).filter((entry) => !urls(production).includes(entry))).toEqual([]);
+    expect(urls(production).filter((entry) => !urls(stagingShared).includes(entry)).sort()).toEqual(Object.keys(AI_PAGES_NOW).map(url).sort());
+    expect(urls(stagingShared).filter((entry) => !urls(production).includes(entry))).toEqual([]);
   });
 
   it('lists the free pages and the pages of deploys 1, 2 and 3 in sitemap.xml; deploy 1\'s build left out the docs pages of APIs that were off', () => {
@@ -762,8 +771,9 @@ describe('the production build', () => {
     expect([...production.html]).toHaveLength(
       pagesOf(old).length + FREE_PAGES.length + Object.keys(DEPLOY_1_PAGES).length + Object.keys(DEPLOY_2_PAGES).length + Object.keys(AI_PAGES_NOW).length,
     );
-    // Every API whose site feature production publishes is on (the switches test above), and it publishes every feature.
-    expect(Object.values(PRODUCTION_SWITCHES).every((value) => value === 'true')).toBe(true);
+    // Every API whose site feature production publishes is on (the switches test above), and it publishes every feature
+    // but office files to PDF, whose switch is off (its pages are not built, its route answers 503 not_configured).
+    expect(Object.entries(PRODUCTION_SWITCHES).filter(([, value]) => value !== 'true')).toEqual([['OFFICE_ENABLED', 'false']]);
     for (const [outPath, page] of production.html) expect(page, outPath).not.toContain('id="not-switched-on"');
     // The pages of the AI image tools are linked: the home page's tiles and the docs navigation. The hub of free tools
     // does not list them while they have no free preview (SITE_AI_FREE_PREVIEWS=off), but staging's does.

@@ -114,6 +114,13 @@ export interface Env extends Partial<Record<RateLimitName, RateLimitBinding>> {
   AI_FREE_DAILY_NEURON_BUDGET?: string;
   /** Google Web Risk API key (secret). Unset: QR targets are checked by the Cloudflare resolver and the blocklist only. */
   WEB_RISK_API_KEY?: string;
+  /** Office files to PDF (src/office): must be exactly "true"; anything else and POST /api/office/convert answers 503. */
+  OFFICE_ENABLED?: string;
+  /**
+   * The OfficeConverter Durable Object class, whose container runs Gotenberg (src/office/container.ts). Declared for
+   * staging only (wrangler.toml), so the test pool and `wrangler dev` start without Docker; tests inject a mock.
+   */
+  OFFICE?: DurableObjectNamespace;
   /** Producer binding of the bulk-documents queue; the consumer is this Worker's queue() handler. */
   BATCH_QUEUE?: Queue<BatchQueueMessage | AiBatchQueueMessage>;
 

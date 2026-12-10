@@ -620,6 +620,7 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | `EMAIL_FIELDS_ENABLED` | `"true"` makes signed card URLs read `open` as the list of open fields, `/api/sign` accept `open`, and the email starters `email-banner` and `email-offer` usable. Off: `open` is an ordinary signed parameter (though `/api/sign` never signs it as data), and the email starters answer 404. Turning it off breaks the open-field images of emails already sent (403) once caches let the request through. `"true"` locally, on staging and, since deploy 2 of the rollout (2026-11-30), on production |
 | `AI_ENABLED` | `"true"` turns every AI image route on (`/api/tools/ai/*`, `/api/ai/*`, `/v1/ai/*`). Anything else: only new generations stop. Every route that generates, checks, uploads, starts or resumes work, or creates or changes a preset answers 503 `not_configured`; reading, deleting and downloading what was made keeps working, as do batch cancel and the QR report form, and a signed cover URL of a stored, paid cover is still served (GO-LIVE-AI.md, "Fast off"). `"true"` locally and on staging; in production `"true"` since deploy 3 of the rollout (2026-12-01, Worker `5584884f-60cf-4910-99d3-51617b908a95`; GO-LIVE.md section 12). `AI_PROVIDER` picks `workers-ai` (the `[ai]` binding) or `mock` (local and tests). `AI_DAILY_NEURON_BUDGET` and `AI_FREE_DAILY_NEURON_BUDGET` (optional) override the daily spend caps of `AI` in `src/config.ts`: staging sets 20,000 and 2,000; production sets neither, so the approved 200,000 and 20,000 apply. The free previews need both Turnstile values (`TURNSTILE_SITE_KEY` and the secret `TURNSTILE_SECRET_KEY`): without either, each answers 503 `not_configured` and `/api/config` says `"free_previews": false`; in production, Cloudflare's test values count as none. A database without the tables of `0009_ai.sql` makes every AI route answer 503 `not_configured`, before any model call. The secret `WEB_RISK_API_KEY` (optional) adds Google Web Risk to the QR link check |
 | `TURNSTILE_SITE_KEY` | The public site key of a Turnstile widget, read by the pages that show the check (`/api/config` and every `verification_required` answer carry it). Staging: Cloudflare's always-pass test key. Production: none yet ("Turnstile" below), so the free AI previews of deploy 3 are refused there until it and the secret are set. Never a test key in production: `check:golive` refuses one under `[env.production.vars]`, and the Worker counts Cloudflare's test values as none there |
+| `OFFICE_ENABLED` | `"true"` turns office files to PDF on (`POST /api/office/convert`, `src/routes/office.ts`); it also needs the `OFFICE` Durable Object binding, whose class `OfficeConverter` runs the converter's container. Anything else: the route answers 503 `not_configured` before any container call. `"true"` locally (no binding there, so 503 `not_configured`) and on staging (with the container); `"false"` in production, which has no container, binding or class declaration (GO-LIVE.md section 21: the way back once it is in production is this switch and a redeploy, not a rollback) |
 | `CHARTS_ENABLED` | `"true"` turns the chart routes on: signed chart URLs (`GET /v1/chart/...`), `POST /v1/charts` and the free chart maker's endpoint (`POST /api/tools/chart`). Off: they answer 503 `not_configured`; a chart that is already stored keeps being served from `/i/...`. `"true"` locally, on staging and, since deploy 1 of the rollout (2026-11-30), on production |
 
 While a value the selected provider needs is empty (any Paddle variable; for Whop `WHOP_API_KEY` or a
@@ -1177,6 +1178,7 @@ and reaches the site through `[[tokens]]` (`scripts/v3-site-tokens.ts`, `scripts
 | The four docs pages above (bulk, PDF toolkit, link cards, email images) while their tool is off, with a notice (approved for production on 2026-11-27; `/docs/link-cards` loses it with deploy 1 of the rollout, the other three with deploy 2) | none | `apidocs` | |
 | Zapier, Make and n8n connectors (the docs page goes to production with deploy 1 of the rollout, 2026-11-30; the connectors themselves are not published) | none | `integrations` (the page says "being prepared for listing") | `/docs/integrations`, `integrations/README.md` |
 | AI images: the OG image generator, bulk blog covers and AI QR code art (`/tools/og-image-generator`, `/tools/bulk-blog-covers`, `/tools/ai-qr-code-art`), `POST /v1/ai/covers`, `POST /v1/ai/qr`, presets, batches and signed cover URLs (build request of 2026-11-28; on staging, pages `noindex` until `SITE_AI_INDEX=on`; in production since deploy 3 of the rollout, 2026-12-01, indexed there) | `AI_ENABLED` | `ai` | `/docs/ai-images`, [GO-LIVE-AI.md](GO-LIVE-AI.md), GO-LIVE.md section 12 |
+| Office files to PDF: `/tools/word-to-pdf`, `/tools/excel-to-pdf` and `/tools/powerpoint-to-pdf`, `POST /api/office/convert` (round 3 of 2026-12-10; staging only, production only with the owner's OK) | `OFFICE_ENABLED` (and the `OFFICE` binding) | `office` | GO-LIVE.md section 21 |
 | Chart images: signed `/v1/chart/...` URLs, `POST /v1/charts`, and the free `/tools/chart-maker`, `/tools/pie-chart-maker`, `/tools/bar-graph-maker` and `/tools/line-graph-maker` (owner decision of 2026-11-28; on staging, and in production with deploy 1 of the rollout, 2026-11-30) | `CHARTS_ENABLED` | `charts` | `/docs/charts` |
 
 - **Bulk documents.** Rows are checked with `validatePdfData` before anything is stored; each row is
@@ -1518,6 +1520,35 @@ it if it is wrong.
     matches it instead of saying the service is made for developers and businesses and is not directed at children.
     The age is the owner's decision too; every one of these sentences is NOT APPROVED yet, and the legal dates are moved
     on the ship day.
+
+- **2026-12-10: Office files to PDF (branch `office-pdf`, from `aad1858`, with production's `bc10ce3` merged in; not
+  deployed: staging next, production only with the owner's OK).** Owner-approved scope (round 3): `.docx`, `.xlsx` and
+  `.pptx` to PDF with LibreOffice in Gotenberg on a Cloudflare Container, 1 credit per file from any plan's monthly
+  images (Free included) or a top-up, 25 MB per file, 100 pages per PDF, the PDF answered directly and nothing stored.
+  Every new visible sentence is NOT APPROVED yet (the round's report lists each one verbatim).
+  - `OFFICE` in `src/config.ts`; `POST /api/office/convert` (`src/routes/office.ts`, `src/office/service.ts`): the
+    request's checks, one running conversion per account (409), a credit pre-check (402), the upload streamed to the
+    container (its first bytes must be a ZIP file's), the PDF read back into one buffer and its pages counted, refused
+    over `OFFICE.maxPages` or `OFFICE.maxPdfBytes`, then one charge (`chargeRender` with a new ledger key, format `pdf`,
+    no R2 object), and a daily cap of `OFFICE.maxUnchargedPerDay` conversions that reached the container and were not
+    charged (429). The ledger row holds no file, name or text and is deleted after `OFFICE.ledgerTtlMs`.
+  - The container (`src/office/container.ts`, the Durable Object class `OfficeConverter`): Gotenberg's
+    `docker.io/gotenberg/gotenberg:9.13.0-libreoffice` image as it is (no Chromium; it already has Carlito, Caladea and
+    Liberation), started without internet access, its settings passed as environment variables (`GOTENBERG_ENV`). In
+    `wrangler.toml` for staging only: `OFFICE_ENABLED = "true"`, the `OFFICE` binding, `[env.staging.exports.OfficeConverter]`
+    and `[[env.staging.containers]]`. Production: `OFFICE_ENABLED = "false"` and nothing else; GO-LIVE.md section 21 says
+    why (a Durable Object class blocks a rollback to versions from before it), how production would get it, and that its
+    way back is the off switch and a redeploy.
+  - Site feature `office` (in `deploy:staging`, not in `deploy:production`): the three tool pages with one page script
+    (`site/public/assets/js/office-pdf.js`), a home page tile (its own pictogram, `convert`), a Terms paragraph, two
+    privacy rows and a counting rule. The page never says "Nothing was charged" itself: only the server's error answers
+    do, and a 200 whose PDF does not download whole says the credit was used.
+  - Tests: `tests/office.test.ts` (Workers, the container mocked: one charge after success, nothing charged on a failure,
+    a timeout, over 100 pages, over 25 MB or a file that is not a ZIP file, the Free plan pays, nothing stored, the off
+    switch) and `tests/node/office-site.test.ts` (the pages, the page script on the fake DOM, Safari 15, the off switch,
+    the staging-only container, the production build without a trace). The Node tests that compare staging with
+    production leave the staging-only feature out (`STAGING_ONLY_*` and `stagingAsProduction` in
+    `tests/node/helpers/production-switches.ts`).
 
 - **2026-12-10: Game images, round 1 (branch `game-thumbs`, from `aad1858`; not deployed: local only, staging next,
   production only with the owner's OK).** Owner-approved scope: a Roblox game icon and thumbnail maker

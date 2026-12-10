@@ -1095,7 +1095,10 @@ describe('the drafts, built', () => {
             '/tools/roblox-clothing-maker',
             '/tools/roblox-shirt-template',
           ].includes(tool),
-      );
+      )
+      // The office-to-PDF pages (feature "office", staging only) use a credit on every plan: not free tools, so the hub
+      // of free tools does not list them (tests/node/office-site.test.ts).
+      .filter((tool) => !['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf'].includes(tool));
     expect(tools.length).toBeGreaterThanOrEqual(11);
     // The share card builder is listed as its playground ("Card playground"), an anchor of its page.
     for (const tool of tools) expect(hub, tool).toContain(tool === '/tools/share-card-builder' ? 'href="/tools/share-card-builder#playground"' : `href="${tool}"`);

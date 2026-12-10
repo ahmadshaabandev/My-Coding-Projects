@@ -581,7 +581,69 @@ export const CHARTS = {
   },
 } as const;
 
-/** Kill switches of the v3 tools and of chart images (env var names). */
+/**
+ * Office files to PDF (src/office, POST /api/office/convert with the session): Word, Excel and PowerPoint files
+ * converted by LibreOffice in Gotenberg, on a Cloudflare Container (the OfficeConverter Durable Object class, with
+ * Gotenberg's "-libreoffice" image: wrangler.toml [[env.staging.containers]]). The owner's scope of round 3 (2026-12-10): 1 credit per file, paid from any plan's
+ * monthly images (the Free plan's included) and from top-ups; 25 MB per file; 100 pages per PDF, counted in the PDF,
+ * a PDF over that refused and not charged; the PDF answered directly and nothing stored.
+ */
+export const OFFICE = {
+  /** The file types, by extension: the MIME type a browser gives them and the name the pages print. */
+  types: {
+    docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', label: 'Word' },
+    xlsx: { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', label: 'Excel' },
+    pptx: { mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', label: 'PowerPoint' },
+  },
+  /** Credits (images) one converted file costs, charged once, after the conversion succeeded. */
+  creditsPerFile: 1,
+  /** Bytes of one uploaded file. */
+  maxInputBytes: 25 * 1024 * 1024,
+  /** Pages of one PDF; a PDF with more is refused and not charged. */
+  maxPages: 100,
+  /**
+   * Bytes of one PDF read back from the container. It is read into one buffer (readAtMost in src/office/service.ts),
+   * counted and answered from memory, in a Worker isolate of 128 MB that the other requests it serves share; at this
+   * size one PDF takes under a quarter of it. A 100-page PDF made from a 25 MB file with large images can be larger
+   * than the file; one over this is refused and not charged. (PDF.maxPdfBytes, Browser Run's PDFs, is 20 MB.)
+   */
+  maxPdfBytes: 30 * 1024 * 1024,
+  /** How long the Worker waits for one conversion, the container's start included. */
+  convertTimeoutMs: 120_000,
+  /**
+   * The account's running conversion (its tool_usage row, src/office/service.ts): one at a time per account. The row
+   * is released when the request ends; a Worker stopped mid-request leaves it, and it stops counting after this.
+   */
+  runHoldMs: 150_000,
+  /** Retry-After of the 409 that answers a second conversion while one runs. */
+  busyRetryAfterSeconds: 10,
+  /**
+   * Conversions of one account per UTC day that reach the container and end without a charge: a file LibreOffice
+   * cannot read, a timeout, a PDF over maxPages or maxPdfBytes, a failure of the converter, or no credit left when the
+   * PDF was made. Once the day has this many, the account's next conversion answers 429 rate_limited until 00:00 UTC,
+   * before any container time; charged conversions never count. Counted in tool_usage ("office-fail:{account}:{day}",
+   * src/office/service.ts), kept until the end of its day. With one conversion per account at a time and Gotenberg's
+   * timeout of 110 s, it holds one account's uncharged container time to about 37 minutes a day. Proposed on
+   * 2026-12-10 by the review of the office branch; the number is the owner's to set.
+   */
+  maxUnchargedPerDay: 20,
+  /**
+   * How long the charge's ledger row is kept (src/lib/quota.ts chargeRender): the record that one file was charged,
+   * without the file, its name or its text. The daily cleanup deletes it after this.
+   */
+  ledgerTtlMs: 30 * DAY_MS,
+  /** Containers (Durable Object instances) the conversions are spread over; wrangler.toml max_instances matches. */
+  instances: 3,
+  /** The container sleeps after this long without a request (the OfficeConverter class sets it on each start). */
+  sleepAfterMs: 3 * 60_000,
+  /** Port and readiness of Gotenberg inside the container. */
+  port: 3000,
+  /** How long the Durable Object waits for a started container to answer its health route. */
+  startTimeoutMs: 60_000,
+} as const;
+export type OfficeType = keyof typeof OFFICE.types;
+
+/** Kill switches of the v3 tools, of chart images and of office files to PDF (env var names). */
 export const FEATURE_FLAGS = {
   batch: 'BATCH_ENABLED',
   toolkit: 'PDF_TOOLKIT_ENABLED',
@@ -589,6 +651,7 @@ export const FEATURE_FLAGS = {
   emailfields: 'EMAIL_FIELDS_ENABLED',
   charts: 'CHARTS_ENABLED',
   ai: 'AI_ENABLED',
+  office: 'OFFICE_ENABLED',
 } as const;
 export type FeatureName = keyof typeof FEATURE_FLAGS;
 

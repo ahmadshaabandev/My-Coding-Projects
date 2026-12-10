@@ -17,7 +17,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { PLANS } from '../../src/billing/plans';
 import { CHARTS, DAY_MS, RATE_LIMITS } from '../../src/config';
 import { renderSite, type RenderedSite } from '../../scripts/build-site';
-import { PRODUCTION_BUILD_ENV } from './helpers/production-switches';
+import { PRODUCTION_BUILD_ENV, stagingAsProduction } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-28T12:00:00Z');
@@ -37,7 +37,9 @@ function deployEnv(script: 'deploy:staging' | 'deploy:production'): Record<strin
   return { SITE_FEATURES: features, SITE_PDF: pdf, ...settings };
 }
 
-const staging = renderSite({ env: deployEnv('deploy:staging'), now: NOW });
+// Staging's build without the features only staging publishes (office files to PDF: STAGING_ONLY_SITE_FEATURES), so that
+// its privacy policy compares with production's; tests/node/office-site.test.ts tests the office text.
+const staging = renderSite({ env: stagingAsProduction(deployEnv('deploy:staging')), now: NOW });
 const production = renderSite({ env: deployEnv('deploy:production'), now: NOW });
 /** deploy:production without "charts": what production would publish with chart images switched back off. */
 const withoutChartsEnv = (): Record<string, string> => {

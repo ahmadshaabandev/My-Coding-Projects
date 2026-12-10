@@ -14,6 +14,7 @@ import { FEATURES, isDeployBuild, renderSite, type Feature, type RenderedSite } 
 import { DEFAULT_FEATURED_TOOL, featuredTool, featuredToolFor, publishedTools, scriptSafeJson, toolItemListHtml, toolPagePath } from '../../scripts/tools-site';
 import { TOOL_ICONS } from '../../site/tool-icons';
 import { TOOLS, TOOL_CATEGORIES, TOOL_CHIPS, TOOL_LABELS, type Tool } from '../../site/tools.catalog';
+import { STAGING_ONLY_PAGES, STAGING_ONLY_TOOLS } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-28T12:00:00Z');
@@ -362,7 +363,8 @@ describe('the home page of the production build', () => {
       expect(label(staging, id), id).toMatchObject({ label: TOOL_LABELS.both.text, shortLabel: TOOL_LABELS.both.short, free: true });
     }
     // Every other tile is labelled as on staging, so "Free only" counts three tools fewer.
-    const others = (site: RenderedSite): Tile[] => tiles(home(site)).filter((tile) => !AI_TOOLS.includes(tile.id));
+    // Staging's office tile (staging only, STAGING_ONLY_TOOLS) is left out: production does not publish it.
+    const others = (site: RenderedSite): Tile[] => tiles(home(site)).filter((tile) => !AI_TOOLS.includes(tile.id) && !(STAGING_ONLY_TOOLS as readonly string[]).includes(tile.id));
     expect(others(production).map((tile) => [tile.id, tile.label, tile.free])).toEqual(others(staging).map((tile) => [tile.id, tile.label, tile.free]));
     const freeCount = (site: RenderedSite): number => Number(/data-filter="free"[^>]*>Free only <span class="tool-chip-n">(\d+)/.exec(home(site))?.[1]);
     expect(freeCount(production)).toBe(tiles(home(production)).filter((tile) => tile.free).length);
@@ -377,7 +379,9 @@ describe('the home page of the production build', () => {
   });
 
   it('lists every tool of staging since deploy 3, the three AI image tools in the AI images column', () => {
-    expect(ids(production)).toEqual(ids(staging));
+    // But the tool that only staging publishes (office files to PDF, off in production: STAGING_ONLY_TOOLS).
+    expect(ids(production)).toEqual(ids(staging).filter((id) => !(STAGING_ONLY_TOOLS as readonly string[]).includes(id)));
+    expect(ids(staging).filter((id) => (STAGING_ONLY_TOOLS as readonly string[]).includes(id))).toEqual([...STAGING_ONLY_TOOLS]);
     expect(ids(production)).toEqual([
       'og-checker',
       'x-card-validator',
@@ -439,18 +443,25 @@ describe('the home page of the production build', () => {
     expect(before.slice(before.indexOf('<main'), before.indexOf('</main>'))).not.toMatch(/\bAI\b/);
   });
 
-  it('has no tile for a tool whose feature is off: none since deploy 3; as deploy 2 left it, only the AI image tools', () => {
-    expect(TOOLS.filter((tool) => !tool.features.every((feature) => production.features[feature]))).toEqual([]);
+  it('has no tile for a tool whose feature is off: since deploy 3 only office files to PDF (its off switch); as deploy 2 left it, the AI image tools too', () => {
+    const offNow = TOOLS.filter((tool) => !tool.features.every((feature) => production.features[feature]));
+    expect(offNow.map((tool) => tool.id)).toEqual([...STAGING_ONLY_TOOLS]);
+    for (const tool of offNow) {
+      expect(home(production), tool.id).not.toContain(`data-tool="${tool.id}"`);
+      for (const href of [tool.href, ...(tool.pages ?? [])]) expect(home(production), tool.id).not.toContain(`href="${href}"`);
+    }
     const off = TOOLS.filter((tool) => !tool.features.every((feature) => beforeDeploy3.features[feature]));
     // Deploy 1 turned on link-cards, chart-images and workflows; deploy 2 the PDF tools (HTML to PDF, the invoice and
     // certificate generators, behind "pdf" and PDF_ENABLED), bulk documents, the PDF toolkit and email images; deploy 3
     // the AI image tools.
-    expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'fortnite-thumbnail-maker', 'og-image-generator', CLOTHING_TOOL, TEMPLATE_TOOL, 'roblox-thumbnail-maker'].sort());
+    expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'fortnite-thumbnail-maker', 'office-to-pdf', 'og-image-generator', CLOTHING_TOOL, TEMPLATE_TOOL, 'roblox-thumbnail-maker'].sort());
     const before = home(beforeDeploy3);
     for (const tool of off) {
       expect(before, tool.id).not.toContain(`data-tool="${tool.id}"`);
       expect(before.slice(before.indexOf('id="tool-grid"'), before.indexOf('id="tool-status"')), tool.id).not.toContain(`href="${tool.href}"`);
-      expect(html, tool.id).toContain(`data-tool="${tool.id}"`);
+      // Production has every tool of deploy 3 but the staging-only one, which staging's home page has.
+      if ((STAGING_ONLY_TOOLS as readonly string[]).includes(tool.id)) expect(home(staging), tool.id).toContain(`data-tool="${tool.id}"`);
+      else expect(html, tool.id).toContain(`data-tool="${tool.id}"`);
     }
     // Since deploy 2, no docs page of production carries the "not switched on yet" notice: every docs page it builds
     // is launched (indexed, no notice), deploy 1's, deploy 2's and deploy 3's alike (/docs/ai-images: SITE_AI_INDEX=on).
@@ -1102,14 +1113,15 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
       };
     };
 
-    it('keep their URL, title, meta description, canonical URL, og: tags and h1 in every build; the only new pages are the share card builder and, with "ai", the game pages of round 1', () => {
+    it('keep their URL, title, meta description, canonical URL, og: tags and h1 in every build; the only new pages are the share card builder and, with "ai", the game pages of round 1 and, with "office", its three pages', () => {
       for (const [name, site] of VARIANTS) {
         const pins = before[name] ?? {};
         expect(Object.keys(pins).length, name).toBeGreaterThan(0);
         for (const [outPath, pinned] of Object.entries(pins)) expect(meta(page(site, outPath)), `${name}: ${outPath}`).toEqual(pinned);
         const now = site.pages.filter((entry) => entry.outPath.startsWith('tools/') || entry.outPath === 'tools.html').map((entry) => entry.outPath);
         const games = site.features.ai ? [...GAME_TOOLS, CLOTHING_TOOL, TEMPLATE_TOOL].map((id) => `tools/${id}.html`) : [];
-        expect(now.filter((outPath) => !(outPath in pins)).sort(), name).toEqual(['tools/share-card-builder.html', ...games].sort());
+        const office = site.features.office ? [...STAGING_ONLY_PAGES] : [];
+        expect(now.filter((outPath) => !(outPath in pins)).sort(), name).toEqual(['tools/share-card-builder.html', ...games, ...office].sort());
       }
     });
   });
