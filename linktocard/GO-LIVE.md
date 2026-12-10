@@ -2048,7 +2048,15 @@ Steps (engineer, with Ahmad's OK for step 2):
 
 ## 20. The next change: one request per tool, the request reference, the bulk start, the image frame and the header
 
-**State: not deployed.** Built on branch `next-change`, from `e32ed0f` (production's code, section 19; README.md
+**State: live in production since 2026-12-05 17:46 UTC: Worker version `38a8ce5e-bea8-4490-89e2-30afd05b9f6d`, deployed
+with `npm run deploy:production` from a clean checkout of commit `29741cdf94de404fcd7e3ee1662d895c6025d623`, which
+staging ran first (version `e3f52fb7-52c6-4b68-af02-65de4d2c5abf`), with the owner's OK of 2026-12-05. The way back is
+`ce64ab9d-ad4b-4ad5-b705-1c2b9e29e0a2`; it was not needed. Checks after the deploy, all as expected: the new version at
+100%, the cron `17 * * * *` (Cloudflare API), `check:deploy --checkout open` OK (36 ok), `GET /api/config` with
+`ai.free_previews` false, `GET /auth/session` `{"signed_in":false}`, every page and page script byte-identical to the
+deployed build, the signed-out labels "Sign in to make the cover" / "Sign in to make the code", no sideways scroll at
+320 px, the first minute-17 run (18:17:44 UTC, outcome `ok`, `pdf budget:`) and the 03:17 UTC run of 2026-12-06 (outcome
+`ok`, `cleanup:` logged).** Before that: not deployed. Built on branch `next-change`, from `e32ed0f` (production's code, section 19; README.md
 changelog, 2026-12-05 "The next change built"). It goes to staging first, is reported to the owner, and goes to
 production only with Ahmad's explicit OK ("No production deploy until Ahmad approves", the owner's message of
 2026-12-05), from a clean checkout of the exact commit named in the final report to Ahmad, as ONE production deploy of

@@ -21,8 +21,11 @@ on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
-- **Not deployed: the next change** (branch `next-change`, from `e32ed0f`; changelog, 2026-12-05 "The next change
-  built"): on the cover and QR tool pages one running paid request per tool (the live hold) and a request reference that
+- **Live in production since 2026-12-05: the next change** (Worker `linktocard-production`, version
+  `38a8ce5e-bea8-4490-89e2-30afd05b9f6d` at 100%, deployed 2026-12-05 at 17:46 UTC with `npm run deploy:production` from
+  a clean checkout of commit `29741cd`, which staging ran first (staging Worker version
+  `e3f52fb7-52c6-4b68-af02-65de4d2c5abf`); checks in GO-LIVE.md section 20's state line; branch `next-change`, from
+  `e32ed0f`; changelog, 2026-12-05 "The next change built"): on the cover and QR tool pages one running paid request per tool (the live hold) and a request reference that
   pays for one image at most; on the bulk page a request reference per batch start, one start per account, the same
   covers answered with the unfinished batch, a logo recognised by its bytes, and the page's re-sends and look, which
   close the known gap of the bullet below; the image frame that never waits on a stuck download, with a JPEG display
@@ -31,8 +34,7 @@ on 2026-11-30 (step 1 (a)).
   (`src/ai/runs.ts`, new; `src/ai/service.ts`, `src/ai/batches.ts`, `src/ai/storage.ts` and the display copy's
   renderers; `ai_running` in `GET /api/me`; `running` and `preview_url` in `GET /api/ai/assets`; the session
   `POST /api/ai/batches` and `GET /api/ai/batches?request_ref=`; `GET /i/ai/{id}-display.jpg`); no migration, secret,
-  variable or binding, and the cron stays `17 * * * *`. Its runbook is GO-LIVE.md section 20: staging first, then
-  production only with Ahmad's explicit OK, from the commit named in the final report to Ahmad. The way back is
+  variable or binding, and the cron stays `17 * * * *`. Its runbook is GO-LIVE.md section 20. The way back is
   `ce64ab9d-ad4b-4ad5-b705-1c2b9e29e0a2`.
 - **Live in production since 2026-12-05: the `header-topup` release** (the signed-in header, the dashboard's top-up
   rows, and the cover and QR tools' lookup of a paid request whose answer was lost, with the fixes of each review since;
