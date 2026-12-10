@@ -15,10 +15,11 @@ noindex: no-ai-index
   answer, the image frame and its display copy). Every number comes from AI through the ai tokens
   (scripts/ai-site-tokens.ts). The server refuses a theme that names a game, brand or character (AI.blockedNames); the
   hint under the theme says that some are. The theme is never drawn and never sent to the model: its words only pick
-  patterns of a fixed table (AI_CLOTHING_PATTERNS in src/config.ts). No game logo, no official look. The form's only
-  submit button is printed disabled, as on the game pages, until the script has looked for the record of a paid
-  request; the theme, the form's only text field, is printed disabled too, until the script stops the form's own submit
-  (Safari 15 sends a form with one text field on Enter although its button is disabled: R1-PAGE-1). A design carries
+  patterns and a material of fixed tables (AI_CLOTHING_PATTERNS and AI_CLOTHING_MATERIALS in src/config.ts). No game
+  logo, no official look. The form's only submit button is printed disabled, as on the game pages, until the script has
+  looked for the record of a paid request; the theme, the form's only text field, is printed disabled too, until the
+  script stops the form's own submit (Safari 15 sends a form with one text field on Enter although its button is
+  disabled: R1-PAGE-1). A design carries
   no mark on any plan (the owner's decision 1 of 2026-12-10; src/ai/compose.ts composeClothing), so the page says
   nothing of one.
 -->

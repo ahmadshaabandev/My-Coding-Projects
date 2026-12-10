@@ -54,7 +54,7 @@
  *
  * No text of a request reaches the model: the prompt is buildPrompt of enums and colours
  * (src/ai/prompt.ts), a game image's of the scene ids its title's words name (resolveGameScenes, a fixed table), and a
- * clothing design's of the pattern ids its theme's words name (resolveClothingPatterns, a fixed table).
+ * clothing design's of the material and pattern ids its theme's words name (resolveClothingTheme, fixed tables).
  * Title, description and site name are drawn by Satori (src/ai/compose.ts).
  */
 import { effectivePlanId, getPlan } from '../billing/plans';
@@ -66,6 +66,7 @@ import {
   AI_GAME_SIZES,
   AI_GAMES,
   DAY_MS,
+  type AiClothingMaterial,
   type AiClothingPattern,
   type AiClothingType,
   type AiCoverSize,
@@ -91,7 +92,7 @@ import { releaseAccountUpload, reserveAccountUpload } from './budget';
 import { generateCheckedBackground, assertUploadShape, checkUpload, type UploadPurpose } from './checks';
 import { composeClothing, composeCover, type CoverMark, type PixelImage } from './compose';
 import { blockedNameIn } from './names';
-import { parseLayout, parseMotif, parsePalette, parseStyle, resolveClothingPatterns, resolveGameScenes, resolveMotif, type PromptSpec } from './prompt';
+import { parseLayout, parseMotif, parsePalette, parseStyle, resolveClothingTheme, resolveGameScenes, resolveMotif, type PromptSpec } from './prompt';
 import { reserveFreePreview, assertTurnstile, freePreviewsReady } from './limits';
 import { isBilled } from './provider';
 import { composeVerifiedQr, qrLayerSvg, qrMatrix } from './qr';
@@ -105,7 +106,7 @@ const QR_PREVIEW_FIELDS = ['url', 'style', 'palette', 'motif', 'turnstile_token'
 const QR_FIELDS = ['url', 'style', 'palette', 'motif', 'background_id'] as const;
 /** No style or motif: a game image has its own prompt (AI.gamePrompt), its scenes from the title's words (AI_GAME_SCENES). */
 const GAME_FIELDS = ['game', 'size', 'title', 'palette', 'layout'] as const;
-/** A clothing design: its type, an optional theme (read only for its words, AI_CLOTHING_PATTERNS) and colours. */
+/** A clothing design: its type, an optional theme (read only for words of AI_CLOTHING_PATTERNS and _MATERIALS) and colours. */
 const CLOTHING_FIELDS = ['clothing', 'theme', 'palette'] as const;
 const REPORT_FIELDS = ['url_or_id', 'reason', 'email'] as const;
 
@@ -565,8 +566,10 @@ interface BackgroundMeta {
   motif?: AiMotif;
   /** A game image's background: the scene ids of its title (src/ai/prompt.ts resolveGameScenes). */
   scenes?: AiGameScene[];
-  /** A clothing design's print: the pattern ids of its theme (src/ai/prompt.ts resolveClothingPatterns). */
+  /** A clothing design's print: the pattern ids of its theme (src/ai/prompt.ts resolveClothingTheme). */
   patterns?: AiClothingPattern[];
+  /** A clothing design's material, when its theme names one (src/ai/prompt.ts resolveClothingTheme). */
+  material?: AiClothingMaterial;
   layout?: AiLayout;
   palette?: string[];
 }
@@ -613,8 +616,10 @@ type BackgroundLook =
     }
   | {
       tool: AiClothingType;
-      /** The pattern ids of the theme's words (src/ai/prompt.ts resolveClothingPatterns). */
+      /** The pattern ids of the theme's words (src/ai/prompt.ts resolveClothingTheme). */
       patterns: AiClothingPattern[];
+      /** The material id of the theme's words, if any (src/ai/prompt.ts resolveClothingTheme). */
+      material: AiClothingMaterial | null;
     };
 
 type NewBackground = BackgroundLook & {
@@ -629,7 +634,7 @@ type NewBackground = BackgroundLook & {
 async function newBackground(env: Env, background: Background, spec: NewBackground, now: number): Promise<{ row: AiAssetRow; image: PixelImage }> {
   const prompt: PromptSpec =
     'patterns' in spec
-      ? { kind: spec.tool, patterns: spec.patterns, palette: spec.palette }
+      ? { kind: spec.tool, material: spec.material, patterns: spec.patterns, palette: spec.palette }
       : 'scenes' in spec
         ? { kind: spec.tool, scenes: spec.scenes, layout: spec.layout, palette: spec.palette, ...(spec.untitled ? { untitled: true } : {}) }
         : { kind: spec.tool, style: spec.style, motif: spec.motif, layout: spec.layout, palette: spec.palette };
@@ -645,7 +650,7 @@ async function newBackground(env: Env, background: Background, spec: NewBackgrou
       height: image.height,
       meta: {
         tool: spec.tool,
-        ...('patterns' in prompt ? { patterns: [...prompt.patterns] } : 'scenes' in prompt ? { scenes: [...prompt.scenes], layout: prompt.layout } : { style: prompt.style, motif: prompt.motif, layout: prompt.layout }),
+        ...('patterns' in prompt ? { patterns: [...prompt.patterns], ...(prompt.material ? { material: prompt.material } : {}) } : 'scenes' in prompt ? { scenes: [...prompt.scenes], layout: prompt.layout } : { style: prompt.style, motif: prompt.motif, layout: prompt.layout }),
         palette: spec.palette,
         model: image.model,
         attempts: generated.attempts,
@@ -1153,7 +1158,7 @@ function parseClothingType(value: unknown): AiClothingType {
  * type is read first, since it is the run row's tool, and the theme's name block comes before anything else runs (no run
  * row, no credit hold, no model call: a theme with a blocked name never made a design, so there is nothing to replay);
  * every other field is checked under the run row. The theme is the request's only text: it is never drawn and never
- * sent to the model, only read for words of AI_CLOTHING_PATTERNS.
+ * sent to the model, only read for words of AI_CLOTHING_PATTERNS and AI_CLOTHING_MATERIALS.
  */
 export async function createClothingImage(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, options: PaidRequestOptions = {}): Promise<Record<string, unknown>> {
   assertKnownFields(body, CLOTHING_FIELDS);
@@ -1166,10 +1171,10 @@ export async function createClothingImage(env: Env, background: Background, user
 
 /**
  * A clothing design: the colours checked (the theme was read and its names checked by createClothingImage), the hold of
- * one image's credits, a new print drawn and checked (the clothing prompt, AI.clothingPrompt: the patterns of the theme's
- * words, resolveClothingPatterns, never the theme), cut into the template's regions (src/ai/compose.ts
- * composeClothing: 585 x 559, transparent outside them, no mark on any plan), stored as a cover (meta: tool,
- * request_ref) with its display copy, and charged once, AI.creditsPerImage.
+ * one image's credits, a new print drawn and checked (the clothing prompt, AI.clothingPrompt: the material and the
+ * patterns of the theme's words, resolveClothingTheme, never the theme), cut into the template's regions
+ * (src/ai/compose.ts composeClothing: 585 x 559, transparent outside them, no mark on any plan), stored as a cover
+ * (meta: tool, request_ref) with its display copy, and charged once, AI.creditsPerImage.
  */
 async function paidClothing(
   env: Env,
@@ -1187,7 +1192,7 @@ async function paidClothing(
     const bg = await newBackground(
       env,
       background,
-      { tool: type, patterns: resolveClothingPatterns(theme), scope: 'account', user, palette, ...AI_CLOTHING.generate, ttlMs: AI.backgroundTtlMs },
+      { tool: type, ...resolveClothingTheme(theme), scope: 'account', user, palette, ...AI_CLOTHING.generate, ttlMs: AI.backgroundTtlMs },
       now,
     );
     const composed = await composeClothing({ type, background: bg.image, displayCopy: true });

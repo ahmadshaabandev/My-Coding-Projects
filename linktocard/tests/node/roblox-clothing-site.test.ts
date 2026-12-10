@@ -311,9 +311,9 @@ describe('the maker page', () => {
   });
 
   it('the theme words it names choose patterns of the table (camo, galaxy, flames)', async () => {
-    const { resolveClothingPatterns } = await import('../../src/ai/prompt');
-    expect(resolveClothingPatterns('camo galaxy flames')).toEqual(['camo', 'galaxy']);
-    expect(resolveClothingPatterns('flames')).toEqual(['flames']);
+    const { resolveClothingTheme } = await import('../../src/ai/prompt');
+    expect(resolveClothingTheme('camo galaxy flames')).toEqual({ material: null, patterns: ['camo', 'galaxy'] });
+    for (const word of ['camo', 'galaxy', 'flames']) expect(resolveClothingTheme(word).patterns, word).toHaveLength(1);
   });
 
   it('prints its button and its theme disabled (the script enables them), with the type as radios', () => {
