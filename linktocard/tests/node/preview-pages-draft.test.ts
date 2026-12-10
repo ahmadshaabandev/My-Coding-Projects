@@ -1079,11 +1079,23 @@ describe('the drafts, built', () => {
     const tools = readdirSync(join(ROOT, 'site/pages/tools'))
       .filter((name) => /\.html(?:\.draft)?$/.test(name))
       .map((name) => `/tools/${name.replace(/\.html(?:\.draft)?$/, '')}`)
-      // The chart pages belong to "charts" and the AI image pages (the game pages of round 1 of 2026-12-10 too) to
-      // "ai", which this draft build leaves out; tests/node/charts-site.test.ts, tests/node/ai-site.test.ts and
-      // tests/node/ai-game-site.test.ts check where they are listed.
+      // The chart pages belong to "charts" and the AI image pages (the game pages of round 1 of 2026-12-10 and the
+      // Roblox clothing pages of round 2 too) to "ai", which this draft build leaves out; tests/node/charts-site.test.ts,
+      // tests/node/ai-site.test.ts, tests/node/ai-game-site.test.ts and tests/node/roblox-clothing-site.test.ts check
+      // where they are listed (the free page of blank templates on this hub, with "ai").
       .filter((tool) => !/(?:chart|graph)-maker$/.test(tool))
-      .filter((tool) => !['/tools/og-image-generator', '/tools/bulk-blog-covers', '/tools/ai-qr-code-art', '/tools/roblox-thumbnail-maker', '/tools/fortnite-thumbnail-maker'].includes(tool));
+      .filter(
+        (tool) =>
+          ![
+            '/tools/og-image-generator',
+            '/tools/bulk-blog-covers',
+            '/tools/ai-qr-code-art',
+            '/tools/roblox-thumbnail-maker',
+            '/tools/fortnite-thumbnail-maker',
+            '/tools/roblox-clothing-maker',
+            '/tools/roblox-shirt-template',
+          ].includes(tool),
+      );
     expect(tools.length).toBeGreaterThanOrEqual(11);
     // The share card builder is listed as its playground ("Card playground"), an anchor of its page.
     for (const tool of tools) expect(hub, tool).toContain(tool === '/tools/share-card-builder' ? 'href="/tools/share-card-builder#playground"' : `href="${tool}"`);

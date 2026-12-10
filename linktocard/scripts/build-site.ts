@@ -299,8 +299,9 @@ function loadConfig(file: string, env: Record<string, string | undefined>): Site
  * notice, published with that notice while their own feature is off. charts: chart images, the four
  * free chart maker pages and /docs/charts (Worker switch CHARTS_ENABLED); it has no `unlaunched`
  * page, so a build without it has no trace of charts. ai: the AI image tools (/tools/og-image-generator,
- * /tools/bulk-blog-covers, /tools/ai-qr-code-art, and the game pages /tools/roblox-thumbnail-maker and
- * /tools/fortnite-thumbnail-maker), /docs/ai-images and their legal text (Worker switch
+ * /tools/bulk-blog-covers, /tools/ai-qr-code-art, the game pages /tools/roblox-thumbnail-maker and
+ * /tools/fortnite-thumbnail-maker, the Roblox clothing maker /tools/roblox-clothing-maker and its free page of blank
+ * templates /tools/roblox-shirt-template), /docs/ai-images and their legal text (Worker switch
  * AI_ENABLED); it has no `unlaunched` page either, so a build without it has no trace of the AI tools.
  * whop: the deployment sells through Whop (Worker setting BILLING_PROVIDER "whop"): the pricing page,
  * home page, footer, terms, privacy and refund policies name Whop as the payment processor instead of
@@ -381,6 +382,10 @@ const FEATURE_PUBLIC_FILES: Readonly<Record<string, Feature>> = {
   'assets/js/ai-qr.js': 'ai',
   'assets/js/ai-bulk.js': 'ai',
   'assets/js/ai-game.js': 'ai',
+  // The Roblox clothing maker (round 2 of 2026-12-10) and the blank templates of its free page.
+  'assets/js/ai-clothing.js': 'ai',
+  'assets/img/roblox/shirt-template.png': 'ai',
+  'assets/img/roblox/pants-template.png': 'ai',
   'assets/css/ai-tools.css': 'ai',
   // The dashboard's AI images tab: the dashboard imports it only when the API says AI images are on.
   'assets/js/dashboard/ai.js': 'ai',

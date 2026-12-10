@@ -1,7 +1,8 @@
 // Shared code of the AI image tools (site feature "ai"). Each page loads its own script, which
 // imports this module: ai-cover.js (/tools/og-image-generator), ai-qr.js (/tools/ai-qr-code-art),
-// ai-bulk.js (/tools/bulk-blog-covers) and ai-game.js (/tools/roblox-thumbnail-maker,
-// /tools/fortnite-thumbnail-maker); the dashboard's AI images tab (dashboard/ai.js) uses it too.
+// ai-bulk.js (/tools/bulk-blog-covers), ai-game.js (/tools/roblox-thumbnail-maker,
+// /tools/fortnite-thumbnail-maker) and ai-clothing.js (/tools/roblox-clothing-maker); the dashboard's AI images tab
+// (dashboard/ai.js) uses it too.
 //
 // Routes (src/routes/ai.ts; every JSON error is { error: { code, message, details? } }, and every AI
 // route answers 503 not_configured while AI_ENABLED is off):
@@ -26,6 +27,11 @@
 //                                     The cover's paid path with the size as its tool (icon, thumbnail) and the size's
 //                                     credits (GET /api/config ai.game_sizes); a title naming a game, brand or character
 //                                     is 400 invalid_request (details.reason blocked_name) before anything is held.
+//   POST /api/ai/clothing             session { clothing, theme?, palette?, request_ref? }
+//                                     -> { id, url, preview_url?, width, height, clothing, credits_used, created_at, usage }
+//                                     The same paid path with the clothing type as its tool (shirt, pants), one image's
+//                                     credits, a 585 x 559 PNG transparent outside the template's regions; a theme naming a
+//                                     game, brand or character is 400 invalid_request (details.reason blocked_name).
 //   POST /api/ai/uploads              session multipart: file, purpose ('logo'), rights_confirmed=true -> { id, width, height, expires_at }
 //   GET /api/ai/assets, DELETE /api/ai/assets/{id}                session (each image: ..., request_ref, credits_used, charged_to,
 //                                     preview_url?; and `running`, the account's running cover and QR requests, read with them)
@@ -52,6 +58,7 @@ export const API = {
   coverPreview: '/api/tools/ai/cover-preview',
   covers: '/api/ai/covers',
   gameImages: '/api/ai/game-images',
+  clothing: '/api/ai/clothing',
   qrPreview: '/api/tools/ai/qr-preview',
   qr: '/api/ai/qr',
   uploads: '/api/ai/uploads',
@@ -150,6 +157,18 @@ export function gameRequest(values, game, maxPalette) {
     title: optional(values.title),
     palette: paletteField(values, maxPalette),
     layout: values.layout === 'center' ? 'center' : 'left',
+  });
+}
+
+/**
+ * The body of POST /api/ai/clothing (signed in) from the clothing maker's form: the type chosen, the optional theme
+ * (the server reads only its words, for patterns of a fixed table) and the colours.
+ */
+export function clothingRequest(values, maxPalette) {
+  return compact({
+    clothing: values.clothing === 'pants' ? 'pants' : 'shirt',
+    theme: optional(values.theme),
+    palette: paletteField(values, maxPalette),
   });
 }
 

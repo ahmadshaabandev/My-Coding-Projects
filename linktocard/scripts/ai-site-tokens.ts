@@ -175,6 +175,10 @@ export function aiSiteTokens(): Record<string, string> {
     'ai.thumbnailHeight': String(thumbnail.height),
     'ai.thumbnailCreditsText': plural(thumbnail.credits, 'credit'),
     'ai.thumbnailCreditsImages': plural(thumbnail.credits, 'image'),
+    // The Roblox clothing maker's template (AI_CLOTHING, src/ai/service.ts createClothingImage): one design costs
+    // ai.creditsPerImageText, like every other AI image.
+    'ai.clothingWidth': String(AI.clothing.template.width),
+    'ai.clothingHeight': String(AI.clothing.template.height),
     'ai.paidByText': paidByText(),
     'ai.uploadNeedsText': uploadNeedsText(),
     'ai.freePreviewsPerDay': String(AI.freePreviewsPerIpPerDay),
@@ -238,6 +242,7 @@ export function aiSiteTokens(): Record<string, string> {
     'ai.raw.iconCredits': String(icon.credits),
     'ai.raw.thumbnailCredits': String(thumbnail.credits),
     'ai.raw.maxTitleChars': String(AI.maxChars.title),
+    'ai.raw.maxThemeChars': String(AI.maxThemeChars),
     'ai.raw.maxDescriptionChars': String(AI.maxChars.description),
     'ai.raw.maxSiteNameChars': String(AI.maxChars.siteName),
     'ai.raw.maxUrlChars': String(AI.qr.maxUrlChars),

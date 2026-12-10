@@ -267,7 +267,7 @@ No system is perfectly secure, and we cannot promise that a breach will never ha
 
 ## 10. Children
 
-The service is made for developers and businesses. It is not directed at children, and we do not knowingly collect personal data from children. If you believe a child has given us personal data, email us and we will delete it.
+The service is not meant for children under 13, and we do not knowingly collect personal data from them. If you believe a child under 13 has given us personal data, email us and we will delete it.
 
 ## 11. Changes to this policy
 

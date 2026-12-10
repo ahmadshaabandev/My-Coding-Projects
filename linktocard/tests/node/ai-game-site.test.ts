@@ -146,15 +146,16 @@ describe('/docs/ai-images speaks of the game images too (review of round 1; each
       // text() leaves a space where a link ends: taken out before a comma or semicolon.
       const docs = text(mainOf(htmlOf(site, 'docs/ai-images.html'))).replace(/ ([,;])/g, '$1');
       expect(docs).not.toContain('three kinds of picture');
-      expect(docs).toContain('The AI image tools make an Open Graph cover for a page, a newsletter header, a QR code for a link, and game icons and thumbnails.');
-      expect(docs).toContain('There are five ways to use them:');
+      // Round 2 of 2026-12-10 adds the Roblox clothing templates to these sentences (tests/node/roblox-clothing-site.test.ts).
+      expect(docs).toContain('The AI image tools make an Open Graph cover for a page, a newsletter header, a QR code for a link, game icons and thumbnails, and Roblox shirt and pants templates.');
+      expect(docs).toContain('There are six ways to use them:');
       expect(docs).toContain('the Roblox thumbnail maker and the Fortnite thumbnail maker, signed in, for game icons and thumbnails (only on these pages);');
       const html = htmlOf(site, 'docs/ai-images.html');
       for (const path of Object.values(gameScript.PAGES)) expect(html, path).toContain(`href="${path}"`);
       expect(docs).toContain(
-        "It is asked for a calm, empty area where the text goes (for a game icon or a game image without a title, for a picture that fills the whole image: an icon’s text reads by a soft shadow behind it), and for no text, letters, numbers, logos, watermarks, people, faces, hands, bodies, documents, forms or screens.",
+        "It is asked for a calm, empty area where the text goes (for a game icon or a game image without a title, for a picture that fills the whole image: an icon’s text reads by a soft shadow behind it; for a clothing template, for an even, all-over print that our renderer cuts into the template’s regions), and for no text, letters, numbers, logos, watermarks, people, faces, hands, bodies, documents, forms or screens.",
       );
-      expect(docs).toContain('Full-size covers, headers, QR codes, game icons and game thumbnails: until you delete them');
+      expect(docs).toContain('Full-size covers, headers, QR codes, game icons, game thumbnails and clothing templates: until you delete them');
     });
   }
 

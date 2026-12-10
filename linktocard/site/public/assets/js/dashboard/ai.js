@@ -6,8 +6,9 @@
 // says ai_read_only, the tab shows "New AI images are paused.", the recent AI images with Copy link
 // and Delete, and the finished batches with their ZIP. No other controls.
 //
-// Each recent image says when it was made and, for a cover, a game image or a QR code, the credits its own
-// charge used and what paid it (creditLine); a game image (stored as a cover) is named by its size (kindLabel).
+// Each recent image says when it was made and, for a cover, a game image, a clothing design or a QR code, the credits
+// its own charge used and what paid it (creditLine); a game image (stored as a cover) is named by its size, and a Roblox
+// clothing design (stored as a cover too) by its type (kindLabel).
 // While AI is on, "Make a cover" and "Make a QR code" sit beside the "Recent AI images" heading, so they show above an
 // empty list too.
 //
@@ -33,10 +34,13 @@ export const label = (id) => {
 const KIND_LABELS = { cover: 'Cover', qr: 'QR code', logo: 'Logo', reference: 'Reference image' };
 /** A game image is stored as a cover (no new kind without a migration) and named by its tool, the size it was made at. */
 const GAME_LABELS = { icon: 'Icon', thumbnail: 'Thumbnail' };
+/** A Roblox clothing design is stored as a cover too, and named by its tool, the type it was made as. */
+const CLOTHING_LABELS = { shirt: 'Shirt template', pants: 'Pants template' };
 
-/** What a card calls its image: a game image by its size (GET /api/ai/assets `tool`), else by its kind. */
+/** What a card calls its image: a game image by its size, a clothing design by its type (GET /api/ai/assets `tool`), else by its kind. */
 export function kindLabel(asset) {
   if (asset?.kind === 'cover' && GAME_LABELS[asset.tool]) return GAME_LABELS[asset.tool];
+  if (asset?.kind === 'cover' && CLOTHING_LABELS[asset.tool]) return CLOTHING_LABELS[asset.tool];
   return KIND_LABELS[asset?.kind] ?? label(asset?.kind);
 }
 
@@ -181,8 +185,9 @@ function thumbnail(asset, kind) {
 function imageCard(asset, svg, { readOnly = false, onDeleted }) {
   const kind = kindLabel(asset);
   const credit = creditLine(asset);
-  // A cover is a page's og:image; a game image (stored as a cover) is no page's, so its Delete says what every other image's says.
-  const pageImage = asset.kind === 'cover' && !GAME_LABELS[asset.tool];
+  // A cover is a page's og:image; a game image or a clothing design (stored as a cover) is no page's, so its Delete says
+  // what every other image's says.
+  const pageImage = asset.kind === 'cover' && !GAME_LABELS[asset.tool] && !CLOTHING_LABELS[asset.tool];
   return h(
     'li',
     { class: 'ai-dash-image' },

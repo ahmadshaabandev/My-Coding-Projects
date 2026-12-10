@@ -102,6 +102,25 @@ export function watermarkMarkup(width: number, height: number, mode: Mode): Prom
   return markup;
 }
 
+/**
+ * The <image> element of watermarkMarkup(width, height, mode), the same badge at the same size, placed in the bottom
+ * right corner of `box` (canvas pixels) instead of the canvas's, half the usual margin in: for a canvas whose corner
+ * is not shown, such as a Roblox clothing template, whose pixels outside its regions never reach the avatar
+ * (src/ai/compose.ts composeClothing). The box must hold the badge and its margin.
+ */
+export async function watermarkMarkupIn(width: number, height: number, mode: Mode, box: { x: number; y: number; width: number; height: number }): Promise<string> {
+  const markup = await watermarkMarkup(width, height, mode);
+  const placed = /^<image x="(-?\d+)" y="(-?\d+)" width="(\d+)" height="(\d+)"/.exec(markup);
+  if (!placed) throw new Error('Unexpected watermark markup.');
+  const badgeWidth = Number(placed[3]);
+  const badgeHeight = Number(placed[4]);
+  const margin = Math.max(1, Math.round((BADGE_MARGIN * width) / REFERENCE_WIDTH / 2));
+  if (badgeWidth + 2 * margin > box.width || badgeHeight + 2 * margin > box.height) throw new Error('The watermark badge does not fit its box.');
+  const x = box.x + box.width - margin - badgeWidth;
+  const y = box.y + box.height - margin - badgeHeight;
+  return markup.replace(/^<image x="-?\d+" y="-?\d+"/, `<image x="${x}" y="${y}"`);
+}
+
 /** Inserts the watermark as the last child of the root <svg>, so it paints over everything else. */
 export function stampWatermark(svg: string, markup: string): string {
   if (svg.endsWith('</svg>')) return `${svg.slice(0, -'</svg>'.length)}${markup}</svg>`;

@@ -80,7 +80,9 @@ type ToolPage = keyof typeof TOOL_PAGES;
 const TOOL_PATHS = Object.keys(TOOL_PAGES) as ToolPage[];
 /** The game pages (round 1 of 2026-12-10, tests/node/ai-game-site.test.ts): AI pages too, with their own form. */
 const GAME_PAGES = ['tools/roblox-thumbnail-maker.html', 'tools/fortnite-thumbnail-maker.html'];
-const AI_PAGES = [...TOOL_PATHS, ...GAME_PAGES, 'docs/ai-images.html'];
+/** The Roblox clothing pages (round 2 of 2026-12-10, tests/node/roblox-clothing-site.test.ts): the maker and its free page of blank templates. */
+const CLOTHING_PAGES = ['tools/roblox-clothing-maker.html', 'tools/roblox-shirt-template.html'];
+const AI_PAGES = [...TOOL_PATHS, ...GAME_PAGES, ...CLOTHING_PAGES, 'docs/ai-images.html'];
 const urlOf = (outPath: string): string => `/${outPath.replace(/\.html$/, '')}`;
 const AI_ERROR_CODES = ['ai_credits_required', 'turnstile_failed', 'content_flagged', 'unclean_output', 'upload_refused', 'url_refused', 'ai_unavailable', 'ai_busy', 'ai_timeout'] as const;
 const hours = (ms: number): number => ms / 3_600_000;
@@ -775,6 +777,7 @@ describe('the page scripts', () => {
       coverPreview: '/api/tools/ai/cover-preview',
       covers: '/api/ai/covers',
       gameImages: '/api/ai/game-images',
+      clothing: '/api/ai/clothing',
       qrPreview: '/api/tools/ai/qr-preview',
       qr: '/api/ai/qr',
       uploads: '/api/ai/uploads',
@@ -786,7 +789,7 @@ describe('the page scripts', () => {
       me: '/api/me',
     });
     const routes = read('src/routes/ai.ts');
-    for (const path of ["'/ai/cover-preview'", "'/ai/qr-preview'", "'/ai/report'", "'/covers'", "'/qr'", "'/game-images'", "'/uploads'", "'/assets'"]) expect(routes, path).toContain(path);
+    for (const path of ["'/ai/cover-preview'", "'/ai/qr-preview'", "'/ai/report'", "'/covers'", "'/qr'", "'/game-images'", "'/clothing'", "'/uploads'", "'/assets'"]) expect(routes, path).toContain(path);
   });
 
   it('build request bodies with the fields of the routes only, and the palette as #rrggbb', () => {
