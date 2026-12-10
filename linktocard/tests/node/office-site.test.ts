@@ -186,7 +186,8 @@ describe('office files to PDF: the page script', () => {
     expect(fileProblem(file('Deck.PPTX', OFFICE.maxInputBytes), 'pptx', OFFICE.maxInputBytes)).toBeNull();
   });
   it('words the answers', () => {
-    expect(errorMessage(401, null, 1)).toBe('Sign in to convert files. Each file uses 1 credit of your plan.');
+    // Top-ups pay too (D3 of the owner's decisions of 2026-12-10).
+    expect(errorMessage(401, null, 1)).toBe("Sign in to convert files. Each file uses 1 credit from your plan's monthly images or a top-up.");
     expect(errorMessage(422, { error: { message: 'From the server.' } }, 1)).toBe('From the server.');
     // Without the server's own message the page cannot know whether anything was charged, so it does not say.
     expect(errorMessage(500, null, 1)).toBe('No PDF came back (error 500). Try again in a minute.');
@@ -373,7 +374,35 @@ describe('office files to PDF: the Terms and the counting rules', () => {
   it('the privacy policy names everything the kept record holds, and the daily count', () => {
     const privacy = (on.file('privacy.html') ?? '').replace(/&#39;/g, "'");
     expect(privacy).toContain(
-      `We keep a record that one file was converted and charged (when, which account, whether the credit came from your plan's monthly images or a top-up and in which billing period, the file type and the PDF's size; not the file, its name or its content) for ${OFFICE.ledgerTtlMs / 86_400_000} days, and a count of your account's files that were not converted on the current day (UTC) until the end of that day.`,
+      `We keep a record that one file was converted and charged (when, which account, whether the credit came from your plan's monthly images or a top-up and in which billing period, the file type and the PDF's size; not the file, its name or its content) for ${OFFICE.ledgerTtlMs / 86_400_000} days, and a count of your account's files that were not converted or whose PDF was refused on the current day (UTC) until the end of that day.`,
     );
+    // The daily count holds the files whose PDF was refused too (over the pages or the size), as the 429 says (D4).
+    expect(privacy).toContain(
+      "<strong>Office files you convert to PDF</strong>: the Word, Excel or PowerPoint file you upload, the PDF made from it, a record of each file converted and charged, and a count per day of your account's files that were not converted or whose PDF was refused</td>",
+    );
+  });
+});
+
+describe('office files to PDF: what the pages say about the credit and the daily count', () => {
+  const lead: Record<string, string> = {
+    'tools/word-to-pdf.html': 'Choose a Word document (.docx) and download it as a PDF.',
+    'tools/excel-to-pdf.html': 'Choose an Excel workbook (.xlsx) and download it as a PDF.',
+    'tools/powerpoint-to-pdf.html': 'Choose a PowerPoint presentation (.pptx) and download it as a PDF.',
+  };
+  it("each page's lead says the credit comes from the plan's monthly images or a top-up (D3)", () => {
+    for (const page of PAGES) {
+      const html = (on.file(page) ?? '').replace(/&#39;/g, "'");
+      expect(html, page).toContain(
+        `<p>${lead[page]} Each file uses ${OFFICE.creditsPerFile} credit from your plan's monthly images or a top-up, the Free plan included, and only when the PDF is made. <strong>Nothing is stored:</strong>`,
+      );
+      expect(html, page).not.toContain('credit of your plan');
+    }
+  });
+  it('each page counts the files whose PDF was refused with those not converted, as the 429 does (D4)', () => {
+    for (const page of PAGES) {
+      expect(on.file(page), page).toContain(
+        "<li>Keeps nothing: the file and the PDF are deleted when the conversion ends. We keep only a record that one file was converted and charged, and a count of the day's files that were not converted or whose PDF was refused.</li>",
+      );
+    }
   });
 });
