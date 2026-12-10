@@ -1083,7 +1083,10 @@ describe('the drafts, built', () => {
       // "ai", which this draft build leaves out; tests/node/charts-site.test.ts, tests/node/ai-site.test.ts and
       // tests/node/ai-game-site.test.ts check where they are listed.
       .filter((tool) => !/(?:chart|graph)-maker$/.test(tool))
-      .filter((tool) => !['/tools/og-image-generator', '/tools/bulk-blog-covers', '/tools/ai-qr-code-art', '/tools/roblox-thumbnail-maker', '/tools/fortnite-thumbnail-maker'].includes(tool));
+      .filter((tool) => !['/tools/og-image-generator', '/tools/bulk-blog-covers', '/tools/ai-qr-code-art', '/tools/roblox-thumbnail-maker', '/tools/fortnite-thumbnail-maker'].includes(tool))
+      // The office-to-PDF pages (feature "office", staging only) use a credit on every plan: not free tools, so the hub
+      // of free tools does not list them (tests/node/office-site.test.ts).
+      .filter((tool) => !['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf'].includes(tool));
     expect(tools.length).toBeGreaterThanOrEqual(11);
     // The share card builder is listed as its playground ("Card playground"), an anchor of its page.
     for (const tool of tools) expect(hub, tool).toContain(tool === '/tools/share-card-builder' ? 'href="/tools/share-card-builder#playground"' : `href="${tool}"`);

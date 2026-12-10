@@ -255,7 +255,7 @@ export const TOOLS: readonly Tool[] = [
     label: 'credits',
     features: ['office'],
     keywords: 'word excel powerpoint docx xlsx pptx convert document spreadsheet presentation',
-    icon: 'invoice',
+    icon: 'convert',
     pages: ['/tools/excel-to-pdf', '/tools/powerpoint-to-pdf'],
   },
   {

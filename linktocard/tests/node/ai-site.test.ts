@@ -21,7 +21,7 @@ import { aiSiteTokens, qrLinkOfLength, qrPngModuleFraction, qrPrintFloors, qrSvg
 import { CANVAS, QR_LADDER, checkGrid, placement, plateModules, qrMatrix } from '../../src/ai/qr-layout';
 import { FEATURES, SETTINGS, buildSite, renderSite, siteFeatures, siteSettings, type RenderedSite } from '../../scripts/build-site';
 import { TOOLS, TOOL_LABELS } from '../../site/tools.catalog';
-import { DEPLOY_2_BUILD_ENV, PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES } from './helpers/production-switches';
+import { DEPLOY_2_BUILD_ENV, PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES, stagingAsProduction } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-28T12:00:00Z');
@@ -38,7 +38,9 @@ function deployEnv(script: 'deploy:staging' | 'deploy:production'): Record<strin
 }
 
 const build = (env: Record<string, string>): RenderedSite => renderSite({ env, now: NOW });
-const stagingEnv = deployEnv('deploy:staging');
+// Staging's build without the features only staging publishes (office files to PDF: STAGING_ONLY_SITE_FEATURES), so
+// that its terms and privacy policy compare with production's; tests/node/office-site.test.ts tests the office text.
+const stagingEnv = stagingAsProduction(deployEnv('deploy:staging'));
 const productionEnv = deployEnv('deploy:production');
 const staging = build(stagingEnv);
 const indexed = build({ ...stagingEnv, SITE_AI_INDEX: 'on' });

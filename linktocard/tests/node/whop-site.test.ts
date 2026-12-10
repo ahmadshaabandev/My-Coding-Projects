@@ -63,9 +63,10 @@ const paddleProductionEnv = { ...productionEnv, SITE_FEATURES: (productionEnv.SI
 /**
  * The features staging published before production. Deploy 1 of the owner's rollout (2026-11-30) moved linkcards,
  * charts and integrations to production (DEPLOY_1), deploy 2 (2026-11-30) pdf, batch, toolkit and email (DEPLOY_2),
- * and deploy 3 (2026-12-01) ai (DEPLOY_3): no feature is staging-only any more.
+ * and deploy 3 (2026-12-01) ai (DEPLOY_3). Office files to PDF (office, round 3 of 2026-12-10) is staging-only until
+ * the owner approves it (GO-LIVE.md section 21).
  */
-const STAGING_ONLY: readonly Feature[] = [];
+const STAGING_ONLY: readonly Feature[] = ['office'];
 const DEPLOY_1 = ['linkcards', 'charts', 'integrations'] as const;
 const DEPLOY_2 = ['pdf', 'batch', 'toolkit', 'email'] as const;
 const DEPLOY_3 = ['ai'] as const;
@@ -369,9 +370,11 @@ describe('the staging site names Whop, in words that are true of Whop', () => {
       ['privacy', '2026-11-30', '4 December 2026', '4 December 2026', '1 December 2026'],
       ['refund', '2026-11-29', '29 November 2026', '25 November 2026', '25 November 2026'],
     ] as const;
+    // Staging also prints the office-to-PDF text (feature "office", staging only), dated `updated.office` 2026-12-10.
+    const stagingDates: Record<string, string> = { terms: '10 December 2026', privacy: '10 December 2026' };
     for (const [file, iso, withWhop, paddle, plainDate] of dates) {
       expect(read(`site/content/${file}.md`).split(/^---$/m)[1], file).toMatch(new RegExp(`^updated\\.whop: ${iso}$`, 'm'));
-      expect(text(mainOf(page(staging, `${file}.html`))), file).toContain(`Last updated: ${withWhop}`);
+      expect(text(mainOf(page(staging, `${file}.html`))), file).toContain(`Last updated: ${stagingDates[file] ?? withWhop}`);
       expect(text(mainOf(page(production, `${file}.html`))), file).toContain(`Last updated: ${withWhop}`);
       expect(text(mainOf(page(paddleProduction, `${file}.html`))), file).toContain(`Last updated: ${paddle}`);
       expect(text(mainOf(page(plain, `${file}.html`))), file).toContain(`Last updated: ${plainDate}`);
@@ -421,8 +424,8 @@ describe('the production build sells through Whop (GO-LIVE-WHOP.md step 4), with
     expect(production.features.whop).toBe(true);
     for (const feature of STAGING_ONLY) expect(production.features[feature], feature).toBe(false);
     for (const feature of [...DEPLOY_1, ...DEPLOY_2, ...DEPLOY_3]) expect(production.features[feature], feature).toBe(true);
-    // With deploy 3, production publishes every feature staging does.
-    expect(FEATURES.filter((feature) => staging.features[feature] && !production.features[feature])).toEqual([]);
+    // With deploy 3, production publishes every feature staging does but office files to PDF (staging only, off switch).
+    expect(FEATURES.filter((feature) => staging.features[feature] && !production.features[feature])).toEqual([...STAGING_ONLY]);
     // "whop" adds no page: production publishes the pages of its Paddle build, no more and no fewer.
     expect(production.pages.map((entry) => entry.outPath).sort()).toEqual(paddleProduction.pages.map((entry) => entry.outPath).sort());
   });

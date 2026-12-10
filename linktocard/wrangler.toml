@@ -305,12 +305,15 @@ retry_delay = 30
 binding = "BROWSER"
 
 # Office files to PDF (src/office): the OfficeConverter Durable Object class, each instance with its own container
-# running Gotenberg (containers/office/Dockerfile, built by wrangler at deploy time: needs Docker). Staging only: a
-# Durable Object class, once deployed, cannot be rolled back across (GO-LIVE.md). max_instances is OFFICE.instances
-# in src/config.ts. The class is declared through `exports` (no [[migrations]] entry; the two cannot be mixed).
+# running Gotenberg's LibreOffice-only image (no Chromium), pulled by Cloudflare from Docker Hub at deploy time: no
+# Docker build. The tag is pinned (9.13.0 was published 2026-12-08); tests/node/office-site.test.ts checks that it is
+# a pinned "-libreoffice" tag. The image already has the metric-compatible fonts Carlito, Caladea and Liberation.
+# Staging only: a Durable Object class, once deployed, cannot be rolled back across (GO-LIVE.md section 21).
+# max_instances is OFFICE.instances in src/config.ts.
+# The class is declared through `exports` (no [[migrations]] entry; the two cannot be mixed).
 [[env.staging.containers]]
 class_name = "OfficeConverter"
-image = "./containers/office/Dockerfile"
+image = "docker.io/gotenberg/gotenberg:9.13.0-libreoffice"
 instance_type = "standard-1"
 max_instances = 3
 

@@ -29,6 +29,23 @@ export const PRODUCTION_SWITCHES = {
   OFFICE_ENABLED: 'false',
 } as const satisfies Record<(typeof FEATURE_FLAGS)[keyof typeof FEATURE_FLAGS] | 'PDF_ENABLED', 'true' | 'false'>;
 
+/**
+ * What "deploy:staging" publishes and "deploy:production" does not: office files to PDF (round 3, 2026-12-10), on
+ * staging with its container, off in production (OFFICE_ENABLED "false", no container) until the owner approves it
+ * (GO-LIVE.md section 21). The site feature, the tool of site/tools.catalog.ts behind it and its pages. A test that
+ * compares staging with production leaves these out of staging (stagingAsProduction); tests/node/office-site.test.ts
+ * tests them.
+ */
+export const STAGING_ONLY_SITE_FEATURES = ['office'] as const;
+export const STAGING_ONLY_TOOLS = ['office-to-pdf'] as const;
+export const STAGING_ONLY_PAGES = ['tools/excel-to-pdf.html', 'tools/powerpoint-to-pdf.html', 'tools/word-to-pdf.html'] as const;
+
+/** A build's settings without the staging-only features: staging's build as production would publish it. */
+export function stagingAsProduction(env: Readonly<Record<string, string>>): Record<string, string> {
+  const features = (env.SITE_FEATURES ?? '').split(',').filter((feature) => feature !== '' && !(STAGING_ONLY_SITE_FEATURES as readonly string[]).includes(feature));
+  return { ...env, SITE_FEATURES: features.join(',') };
+}
+
 /** The site features of "deploy:production", in the order its SITE_FEATURES lists them, with SITE_PDF=on. */
 export const PRODUCTION_SITE_FEATURES = ['previews', 'localpdf', 'apidocs', 'whop', 'linkcards', 'charts', 'integrations', 'pdf', 'batch', 'toolkit', 'email', 'ai'] as const;
 

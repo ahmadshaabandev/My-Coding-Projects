@@ -1,17 +1,21 @@
 // Office files to PDF on the site (site feature "office", the owner's scope of round 3, 2026-12-10): the three tool
 // pages, their one page script, the home page tile, the sitemap and the privacy text are published only with the
-// feature, which no deploy script turns on yet, so production's and staging's builds have no trace of it. The numbers
-// on the pages come from OFFICE (src/config.ts); the page script's helpers are checked here as Node imports them.
+// feature. Staging's deploy script turns it on; production's does not (its off switch: OFFICE_ENABLED "false", no
+// container, GO-LIVE.md section 21), so production's build has no trace of it. The numbers on the pages come from
+// OFFICE (src/config.ts); the page script's helpers are checked here as Node imports them.
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { transformSync } from 'esbuild';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { OFFICE } from '../../src/config';
+import { GOTENBERG_ENV } from '../../src/office/container';
 import { buildSite } from '../../scripts/build-site';
 // @ts-expect-error - a plain browser module without types
 import { downloadFailedMessage, errorMessage, fileProblem, otherPage, pdfName, sendFailedMessage, setup } from '../../site/public/assets/js/office-pdf.js';
 import { FakePage, settle, type FakeElement } from './helpers/fake-dom';
+import { PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
@@ -33,11 +37,63 @@ function built(name: string, env: Record<string, string>) {
 }
 const on = built('on', { SITE_FEATURES: 'office' });
 const off = built('off', {});
+const production = built('production', { ...PRODUCTION_BUILD_ENV });
+
+/** The text of wrangler.toml from `[env.{name}]` to the first header of another environment, or to the end. */
+function environmentOf(toml: string, name: 'staging' | 'production'): string {
+  const start = toml.search(new RegExp(`^\\[env\\.${name}\\]$`, 'm'));
+  if (start < 0) throw new Error(`wrangler.toml has no [env.${name}]`);
+  const rest = toml.slice(start);
+  const next = rest.search(new RegExp(`^\\[\\[?env\\.(?!${name}[.\\]])`, 'm'));
+  return next < 0 ? rest : rest.slice(0, next);
+}
 
 describe('office files to PDF: the site feature', () => {
-  it('no deploy script publishes it yet (production and staging unaffected until approved)', () => {
+  it('the off switch: production\'s deploy script does not publish it and its Worker switch is off; staging has both on', () => {
     expect(deployFeatures('deploy:production').split(',')).not.toContain('office');
-    expect(deployFeatures('deploy:staging').split(',')).not.toContain('office');
+    expect(deployFeatures('deploy:staging').split(',')).toContain('office');
+    expect(PRODUCTION_SWITCHES.OFFICE_ENABLED).toBe('false');
+    const toml = read('wrangler.toml');
+    expect(environmentOf(toml, 'production')).toMatch(/^OFFICE_ENABLED = "false"$/m);
+    expect(environmentOf(toml, 'staging')).toMatch(/^OFFICE_ENABLED = "true"$/m);
+  });
+
+  it('the way back: the container and its Durable Object are in staging only, never in production or at the top level', () => {
+    const toml = read('wrangler.toml');
+    const production = environmentOf(toml, 'production');
+    const staging = environmentOf(toml, 'staging');
+    // A Durable Object class, once deployed, blocks a rollback to a version from before it (GO-LIVE.md section 21).
+    for (const pattern of [/containers/, /durable_objects/, /exports/, /OfficeConverter/, /migrations\]/]) expect(production, String(pattern)).not.toMatch(pattern);
+    const top = toml.slice(0, toml.search(/^\[env\./m));
+    for (const pattern of [/^\[\[containers\]\]/m, /^\[\[durable_objects/m, /^\[exports/m, /^\[\[migrations\]\]/m]) expect(top, String(pattern)).not.toMatch(pattern);
+    expect(staging).toContain('[[env.staging.containers]]\nclass_name = "OfficeConverter"\n');
+    expect(staging).toContain('[[env.staging.durable_objects.bindings]]\nname = "OFFICE"\nclass_name = "OfficeConverter"\n');
+    // Gotenberg's LibreOffice-only image (no Chromium, no headless browser), pulled with a pinned version.
+    expect(staging).toMatch(/^image = "docker\.io\/gotenberg\/gotenberg:\d+\.\d+\.\d+-libreoffice"$/m);
+    expect(staging).toMatch(new RegExp(`^max_instances = ${OFFICE.instances}$`, 'm'));
+    // GO-LIVE.md says how production would get it, and that its way back is the off switch and a redeploy.
+    const goLive = read('GO-LIVE.md');
+    const section = goLive.slice(goLive.search(/^## \d+[a-z]?\. Office files to PDF/m));
+    expect(section.startsWith('## ')).toBe(true);
+    expect(section).toContain('**How production would get it later**');
+    expect(section).toContain('**The way back once it is in production: the off switch and a redeploy, not a rollback.**');
+  });
+
+  it('starts Gotenberg on OFFICE.port, with its own timeout under the Worker\'s and LibreOffice started with it', () => {
+    expect(GOTENBERG_ENV.API_PORT).toBe(String(OFFICE.port));
+    const seconds = Number(/^(\d+)s$/.exec(GOTENBERG_ENV.API_TIMEOUT ?? '')?.[1]);
+    expect(seconds * 1000).toBeLessThan(OFFICE.convertTimeoutMs);
+    expect(GOTENBERG_ENV.LIBREOFFICE_AUTO_START).toBe('true');
+  });
+
+  it('the production build: no trace of it', () => {
+    for (const page of PAGES) expect(production.has(page), page).toBe(false);
+    expect(production.has('assets/js/office-pdf.js')).toBe(false);
+    expect(production.file('index.html')).not.toContain('office-to-pdf');
+    for (const path of ['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf']) expect(production.file('sitemap.xml') ?? '', path).not.toContain(path);
+    expect(production.file('privacy.html')).not.toMatch(/Office files|PowerPoint/);
+    expect(production.file('terms.html')).not.toMatch(/Office files converted to PDF|PowerPoint/);
+    for (const path of ['pricing.html', 'docs/limits.html']) expect(production.file(path) ?? '', path).not.toMatch(/office file|PowerPoint/i);
   });
 
   it('with the feature: three pages, one shared script, the tile, the sitemap and the privacy text', () => {
@@ -69,6 +125,15 @@ describe('office files to PDF: the site feature', () => {
 });
 
 describe('office files to PDF: the page script', () => {
+  it('parses on Safari 15 and iOS 15 as it is (tests/node/page-scripts-safari15.test.ts reads every page script too)', () => {
+    const source = read('site/public/assets/js/office-pdf.js');
+    const code = (target: string): string => transformSync(source, { loader: 'js', format: 'esm', target, logLevel: 'silent' }).code;
+    for (const target of ['safari15', 'ios15']) expect(code(target), target).toBe(code('esnext'));
+    for (const later of [/\.at\(/, /\bstructuredClone\(/, /\bObject\.hasOwn\(/, /\bAbortSignal\.(?:timeout|any)\(/, /\.findLast(?:Index)?\(/, /\.requestSubmit\(/, /\.showModal\(/]) {
+      expect(source, String(later)).not.toMatch(later);
+    }
+  });
+
   const file = (name: string, size: number) => ({ name, size });
   it('checks the file before sending it', () => {
     expect(fileProblem(null, 'docx', OFFICE.maxInputBytes)).toBe('Choose a file first.');
