@@ -75,6 +75,7 @@ const dashboard = (await import(join(JS, 'dashboard/ai.js'))) as {
 
 const production = renderSite({ env: { ...PRODUCTION_BUILD_ENV }, now: NOW });
 const stagingNoIndex = renderSite({ env: { ...PRODUCTION_BUILD_ENV, SITE_AI_INDEX: 'off' }, now: NOW });
+const withPreviews = renderSite({ env: { ...PRODUCTION_BUILD_ENV, SITE_AI_FREE_PREVIEWS: 'on' }, now: NOW });
 const beforeDeploy3 = renderSite({ env: { ...DEPLOY_2_BUILD_ENV }, now: NOW });
 const plain = renderSite({ env: {}, now: NOW });
 
@@ -135,6 +136,32 @@ describe('the game pages are AI pages, built only with "ai"', () => {
       expect([...main.matchAll(/<img\b[^>]*>/g)].map((tag) => tag[0]), game).toEqual(['<img id="ai-image" alt="" hidden>']);
       expect(main, game).not.toMatch(/<svg\b|<picture\b|background-image|url\(/i);
     }
+  });
+});
+
+describe('/docs/ai-images speaks of the game images too (review of round 1; each changed sentence not approved yet)', () => {
+  for (const [name, site] of [['production', production], ['with free previews', withPreviews]] as const) {
+    it(`${name}: the kinds of picture, the game pages among the ways, the composition of an untitled game image, and what is kept`, () => {
+      // text() leaves a space where a link ends: taken out before a comma or semicolon.
+      const docs = text(mainOf(htmlOf(site, 'docs/ai-images.html'))).replace(/ ([,;])/g, '$1');
+      expect(docs).not.toContain('three kinds of picture');
+      expect(docs).toContain('The AI image tools make an Open Graph cover for a page, a newsletter header, a QR code for a link, and game icons and thumbnails.');
+      expect(docs).toContain('There are five ways to use them:');
+      expect(docs).toContain('the Roblox thumbnail maker and the Fortnite thumbnail maker, signed in, for game icons and thumbnails (only on these pages);');
+      const html = htmlOf(site, 'docs/ai-images.html');
+      for (const path of Object.values(gameScript.PAGES)) expect(html, path).toContain(`href="${path}"`);
+      expect(docs).toContain(
+        'It is asked for a calm, empty area where the text goes (for a game image without a title, for a picture that fills the whole image), and for no text, letters, numbers, logos, watermarks, people, faces, hands, bodies, documents, forms or screens.',
+      );
+      expect(docs).toContain('Full-size covers, headers, QR codes, game icons and game thumbnails: until you delete them');
+    });
+  }
+
+  it('what the sentences rest on: an untitled game image is asked for one scene that fills the frame, and a game image is kept like a cover', () => {
+    expect(AI.gameLayouts.full).toContain('the motif fills the whole frame');
+    const service = readFileSync(join(ROOT, 'src/ai/service.ts'), 'utf8');
+    expect(service).toContain('{ tool: size, untitled: title === null,');
+    expect(readFileSync(join(ROOT, 'src/ai/prompt.ts'), 'utf8')).toContain('if (spec.untitled) return AI.gameLayouts.full;');
   });
 });
 

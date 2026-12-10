@@ -13,9 +13,9 @@ feature: ai
 noindex: no-ai-index
 ---
 
-The AI image tools make three kinds of picture: an Open Graph cover for a page, a newsletter header, and a QR code for a link. In each, an AI model draws only the background. Your text, your logo and the QR code are drawn by the same renderer that draws every [[site.name]] card.
+The AI image tools make an Open Graph cover for a page, a newsletter header, a QR code for a link, and game icons and thumbnails. In each, an AI model draws only the background. Your text, your logo and the QR code are drawn by the same renderer that draws every [[site.name]] card.
 
-There are four ways to use them:
+There are five ways to use them:
 
 <!-- feature:ai-free-previews -->
 - the free pages, with a preview that needs no account: the [OG image generator](/tools/og-image-generator), [bulk blog covers](/tools/bulk-blog-covers) and [AI QR code art](/tools/ai-qr-code-art);
@@ -23,6 +23,7 @@ There are four ways to use them:
 <!-- feature:no-ai-free-previews -->
 - the pages, signed in: the [OG image generator](/tools/og-image-generator), [bulk blog covers](/tools/bulk-blog-covers) and [AI QR code art](/tools/ai-qr-code-art), where every image costs [[ai.creditsPerImageText]] like one made through the API;
 <!-- /feature:no-ai-free-previews -->
+- the [Roblox thumbnail maker](/tools/roblox-thumbnail-maker) and the [Fortnite thumbnail maker](/tools/fortnite-thumbnail-maker), signed in, for game icons and thumbnails (only on these pages);
 - **`POST /v1/ai/covers`** and **`POST /v1/ai/qr`** with an API key, one image per request;
 - **`POST /v1/ai/batches`**, a cover for every item of a feed, a CSV file or a list;
 - a **signed cover URL** (`GET /v1/ai/cover/...`) that you put in a meta tag: the cover is made the first time it is opened.
@@ -30,7 +31,7 @@ There are four ways to use them:
 ## What the AI does, and what it does not
 
 - **The model never sees your text.** The image prompt is written by our server from your choices only, in our own words: a style, up to [[ai.maxPaletteColors]] colours, a motif and a layout. Titles, descriptions, site names, links and file names are never part of it. With the motif `auto`, our server picks a motif from a fixed list of keywords found in the title; the title itself is not sent.
-- **It draws the background only.** It is asked for a calm, empty area where the text goes, and for no text, letters, numbers, logos, watermarks, people, faces, hands, bodies, documents, forms or screens.
+- **It draws the background only.** It is asked for a calm, empty area where the text goes (for a game image without a title, for a picture that fills the whole image), and for no text, letters, numbers, logos, watermarks, people, faces, hands, bodies, documents, forms or screens.
 - **Every background is checked before it is used.** A second AI model looks at it for readable text, documents or forms, human faces, people or bodies, brand logos and nudity. A background that fails is drawn once more with a new seed; if it fails again, the request answers 422 `unclean_output` and nothing is charged. Cloudflare Workers AI also refuses some pictures itself (422 `content_flagged`, not charged). These checks are good, not perfect.
 - **The model:** Black Forest Labs&rsquo; FLUX.2 [klein] model, run by Cloudflare Workers AI. The check is a second model on Cloudflare Workers AI.
 - **No free-text prompt.** There is no way to describe a picture in your own words, to ask for a person, a face swap, an avatar or a likeness, a brand&rsquo;s logo, or a document such as an ID card.
@@ -264,7 +265,7 @@ The [terms](/terms#4b-ai-images) apply to every AI image. In short, it may not b
 - **Previews,** and the full-size background behind each: [[ai.previewHours]] hours, then deleted.
 <!-- /feature:ai-free-previews -->
 - **Backgrounds drawn for your account** (reusable with `background_id`): [[ai.backgroundHours]] hours, then deleted.
-- **Full-size covers, headers and QR codes:** until you delete them (in the dashboard&rsquo;s AI images tab) or your account is deleted. A cover named in meta tags must not disappear. One whose charge did not complete is not listed there (see [What counts](#what-counts)); unless a later view or try charges it, our daily clean-up deletes it once it is [[ai.unpaidKeepDays]] days old.
+- **Full-size covers, headers, QR codes, game icons and game thumbnails:** until you delete them (in the dashboard&rsquo;s AI images tab) or your account is deleted. A cover named in meta tags must not disappear. One whose charge did not complete is not listed there (see [What counts](#what-counts)); unless a later view or try charges it, our daily clean-up deletes it once it is [[ai.unpaidKeepDays]] days old.
 - **Logos and reference images:** [[ai.uploadHours]] hours, for the images you make with them, unless saved in a brand preset; then until you delete the preset or your account.
 - **Batches:** a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.
 - **Signed cover URLs:** the record that a signed cover was counted (no text from the cover) is kept for [[ai.signedCoverChargeDays]] days from that count, so the cover is not counted again.
