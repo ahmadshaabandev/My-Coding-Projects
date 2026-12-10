@@ -647,6 +647,48 @@ describe('office files to PDF: the OfficeConverter class and its container', () 
     expect(GOTENBERG_ENV).toMatchObject({ API_PORT: String(OFFICE.port), LIBREOFFICE_AUTO_START: 'true' });
   });
 
+  it('stops waiting for the start at OFFICE.startTimeoutMs even when a health check never answers', async () => {
+    // The Worker's OFFICE.convertTimeoutMs counts on the start taking at most OFFICE.startTimeoutMs: a check that hangs
+    // must end at that deadline too. Set short here, so the test does not wait a minute.
+    const config = OFFICE as unknown as { startTimeoutMs: number };
+    const configured = config.startTimeoutMs;
+    config.startTimeoutMs = 200;
+    const forwarded: string[] = [];
+    let checks = 0;
+    const port: Pick<Fetcher, 'fetch'> = {
+      fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+        const path = new URL(new Request(input).url).pathname;
+        if (path !== GOTENBERG_HEALTH_PATH) {
+          forwarded.push(path);
+          return Promise.resolve(new Response('converted'));
+        }
+        checks += 1;
+        // Accepted and never answered, until the caller gives up.
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+        });
+      },
+    };
+    const container = {
+      running: true,
+      start: () => undefined,
+      monitor: () => new Promise<void>(() => undefined),
+      setInactivityTimeout: async () => undefined,
+      getTcpPort: () => port,
+    };
+    try {
+      const started = Date.now();
+      const response = await new OfficeConverter({ container } as unknown as DurableObjectState, {}).fetch(form());
+      expect(response.status).toBe(503);
+      expect(await response.text()).toBe('The converter did not start in time.');
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(checks).toBeGreaterThanOrEqual(1);
+      expect(forwarded).toEqual([]);
+    } finally {
+      config.startTimeoutMs = configured;
+    }
+  });
+
   it('does not start a running container again, and answers 503 without a container and 405 for anything but POST', async () => {
     const { container, log } = fakeContainer({ running: true });
     const converter = new OfficeConverter({ container } as unknown as DurableObjectState, {});

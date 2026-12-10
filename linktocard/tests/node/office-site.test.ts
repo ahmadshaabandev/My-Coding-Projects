@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { OFFICE } from '../../src/config';
-import { GOTENBERG_ENV } from '../../src/office/gotenberg';
+import { GOTENBERG_ENV, GOTENBERG_HARD_TIMEOUT_EXTRA_MS } from '../../src/office/gotenberg';
 import { buildSite } from '../../scripts/build-site';
 // @ts-expect-error - a plain browser module without types
 import { downloadFailedMessage, errorMessage, fileProblem, otherPage, pdfName, sendFailedMessage, setup } from '../../site/public/assets/js/office-pdf.js';
@@ -104,11 +104,26 @@ describe('office files to PDF: the site feature', () => {
     expect(rule).toContain('not tried on this account');
   });
 
-  it('starts Gotenberg on OFFICE.port, with its own timeout under the Worker\'s and LibreOffice started with it', () => {
+  it('starts Gotenberg on OFFICE.port, with its own timeout OFFICE.gotenbergTimeoutMs and LibreOffice started with it', () => {
     expect(GOTENBERG_ENV.API_PORT).toBe(String(OFFICE.port));
     const seconds = Number(/^(\d+)s$/.exec(GOTENBERG_ENV.API_TIMEOUT ?? '')?.[1]);
-    expect(seconds * 1000).toBeLessThan(OFFICE.convertTimeoutMs);
+    expect(seconds * 1000).toBe(OFFICE.gotenbergTimeoutMs);
     expect(GOTENBERG_ENV.LIBREOFFICE_AUTO_START).toBe('true');
+  });
+
+  it('the time budgets add up: the Worker outwaits a cold start plus Gotenberg\'s whole timeout, and the run hold outlasts the Worker', () => {
+    // Gotenberg's timer starts when the Durable Object forwards the form, after at most OFFICE.startTimeoutMs of waiting
+    // for the start; it answers by its timeout, or GOTENBERG_HARD_TIMEOUT_EXTRA_MS later (its hard timeout), and
+    // LibreOffice is killed at its timeout. The Worker must not stop waiting before that, or it would release the
+    // account's run hold while the container still converts. 10 s are left for the answer and the PDF to arrive.
+    const longestContainerWork = OFFICE.startTimeoutMs + OFFICE.gotenbergTimeoutMs + GOTENBERG_HARD_TIMEOUT_EXTRA_MS;
+    expect(OFFICE.convertTimeoutMs).toBeGreaterThanOrEqual(longestContainerWork + 10_000);
+    // A Worker stopped mid-request leaves the run row: it must not stop counting while the container may still convert,
+    // nor while the Worker itself may still wait (with 20 s for the D1 statements before and after the conversion).
+    expect(OFFICE.runHoldMs).toBeGreaterThanOrEqual(OFFICE.convertTimeoutMs + 20_000);
+    expect(OFFICE.runHoldMs).toBeGreaterThan(longestContainerWork);
+    // The page's line "When the converter has to start first, a conversion takes up to a minute longer."
+    expect(OFFICE.startTimeoutMs).toBeLessThanOrEqual(60_000);
   });
 
   it('the production build: no trace of it', () => {
