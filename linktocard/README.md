@@ -1503,6 +1503,13 @@ it if it is wrong.
     affiliated with Epic Games."; no logo.
   - Tests: `tests/ai-game-images.test.ts` (Workers), `tests/node/ai-game-site.test.ts` (Node), and the counting
     sentences of `tests/node/ai-site.test.ts`.
+  - Review of round 1, fixed (each new or changed sentence NOT APPROVED yet): the name block also reads format and
+    default-ignorable characters (zero-width space, soft hyphen, joiners) both left out and as a word break, and "1" as
+    i or l, so "Rob<U+200B>lox" is refused; a thumbnail refused while only part of the credits that pay for it is held
+    says how many are not held (`details.credits_needed`, `details.free_credits`; the hold batch of a block reads the
+    credits held) instead of "Your remaining credits are held"; the game pages' paid button says "Make one (2
+    credits)", "Sign in to make one" and "Making it…", which fit the form card at 320 px (a Node test measures each
+    label with Inter's advance widths); `/docs/ai-images` names game icons and thumbnails and the two game pages.
 
 - **2026-12-05: The next change built: one running request per tool and a one-use request reference on the cover and
   QR pages, the bulk page's batch start, the image frame and its display copy, the header's session check, printed
