@@ -162,7 +162,8 @@ export function gameRequest(values, game, maxPalette) {
 
 /**
  * The body of POST /api/ai/clothing (signed in) from the clothing maker's form: the type chosen, the optional theme
- * (the server reads only its words, for patterns of a fixed table) and the colours.
+ * (the server reads only its words, for patterns and a material of fixed tables: AI_CLOTHING_PATTERNS,
+ * AI_CLOTHING_MATERIALS) and the colours.
  */
 export function clothingRequest(values, maxPalette) {
   return compact({

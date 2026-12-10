@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { OFFICE } from '../../src/config';
-import { GOTENBERG_ENV } from '../../src/office/gotenberg';
+import { GOTENBERG_ENV, GOTENBERG_HARD_TIMEOUT_EXTRA_MS } from '../../src/office/gotenberg';
 import { buildSite } from '../../scripts/build-site';
 // @ts-expect-error - a plain browser module without types
 import { downloadFailedMessage, errorMessage, fileProblem, otherPage, pdfName, sendFailedMessage, setup } from '../../site/public/assets/js/office-pdf.js';
@@ -104,16 +104,48 @@ describe('office files to PDF: the site feature', () => {
     expect(rule).toContain('not tried on this account');
   });
 
-  it('starts Gotenberg on OFFICE.port, with its own timeout under the Worker\'s and LibreOffice started with it', () => {
+  it('starts Gotenberg on OFFICE.port, with its own timeout OFFICE.gotenbergTimeoutMs and LibreOffice started with it', () => {
     expect(GOTENBERG_ENV.API_PORT).toBe(String(OFFICE.port));
     const seconds = Number(/^(\d+)s$/.exec(GOTENBERG_ENV.API_TIMEOUT ?? '')?.[1]);
-    expect(seconds * 1000).toBeLessThan(OFFICE.convertTimeoutMs);
+    expect(seconds * 1000).toBe(OFFICE.gotenbergTimeoutMs);
     expect(GOTENBERG_ENV.LIBREOFFICE_AUTO_START).toBe('true');
+  });
+
+  it('OFFICE.creditsPerFile is a whole number from 1 to MAX_IMAGE_BLOCK, the largest block one charge takes', () => {
+    // chargeRender takes the file's credits as one block (src/lib/quota.ts takeSqlFor), which throws above
+    // MAX_IMAGE_BLOCK after the ledger row is claimed. src/lib/quota.ts does not load outside the Worker; its value is
+    // read from the file.
+    const max = Number(/^export const MAX_IMAGE_BLOCK = (\d+);$/m.exec(read('src/lib/quota.ts'))?.[1]);
+    expect(max).toBeGreaterThanOrEqual(1);
+    expect(Number.isInteger(OFFICE.creditsPerFile)).toBe(true);
+    expect(OFFICE.creditsPerFile).toBeGreaterThanOrEqual(1);
+    expect(OFFICE.creditsPerFile).toBeLessThanOrEqual(max);
+  });
+
+  it('the time budgets add up: the Worker outwaits a cold start plus Gotenberg\'s whole timeout, and the run hold outlasts the Worker', () => {
+    // Gotenberg's timeout starts when it begins to handle the form the Durable Object forwards, before the upload is
+    // read, after at most OFFICE.startTimeoutMs of waiting for the start. On its normal path it kills LibreOffice at that
+    // timeout and answers within GOTENBERG_HARD_TIMEOUT_EXTRA_MS more (its wait for LibreOffice to exit; its hard
+    // timeout starts only after the upload is read, so it is not what bounds this). The Worker must not stop waiting
+    // before that, or it would release the account's run hold while the container still converts. 10 s are left for
+    // the answer and the PDF to arrive.
+    const longestContainerWork = OFFICE.startTimeoutMs + OFFICE.gotenbergTimeoutMs + GOTENBERG_HARD_TIMEOUT_EXTRA_MS;
+    expect(OFFICE.convertTimeoutMs).toBeGreaterThanOrEqual(longestContainerWork + 10_000);
+    // A Worker stopped mid-request leaves the run row: it must not stop counting while the container may still convert,
+    // nor while the Worker itself may still wait (with 30 s for the D1 statements before and after the conversion).
+    expect(OFFICE.runHoldMs).toBeGreaterThanOrEqual(OFFICE.convertTimeoutMs + 30_000);
+    expect(OFFICE.runHoldMs).toBeGreaterThan(longestContainerWork);
+    // The page's line "When the converter has to start first, a conversion takes up to a minute longer."
+    expect(OFFICE.startTimeoutMs).toBeLessThanOrEqual(60_000);
   });
 
   it('the production build: no trace of it', () => {
     for (const page of PAGES) expect(production.has(page), page).toBe(false);
     expect(production.has('assets/js/office-pdf.js')).toBe(false);
+    // Its CSS too: the pages' own stylesheet is not published, and the shared one names nothing of it.
+    expect(production.has('assets/css/office-pdf.css')).toBe(false);
+    expect(production.file('assets/css/site.css')).toBeDefined();
+    expect(production.file('assets/css/site.css')).not.toMatch(/office/i);
     expect(production.file('index.html')).not.toContain('office-to-pdf');
     for (const path of ['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf']) expect(production.file('sitemap.xml') ?? '', path).not.toContain(path);
     expect(production.file('privacy.html')).not.toMatch(/Office files|PowerPoint/);
@@ -126,6 +158,7 @@ describe('office files to PDF: the site feature', () => {
       const html = on.file(page);
       expect(html, page).toBeDefined();
       expect(html).toContain('/assets/js/office-pdf.js');
+      expect(html).toContain('<link rel="stylesheet" href="/assets/css/office-pdf.css?v=');
       expect(html).toContain(`data-max-bytes="${OFFICE.maxInputBytes}"`);
       expect(html).toContain(`data-credits="${OFFICE.creditsPerFile}"`);
       expect(html).toContain(`Up to ${OFFICE.maxInputBytes / (1024 * 1024)} MB and ${OFFICE.maxPages} pages in the PDF.`);
@@ -134,6 +167,9 @@ describe('office files to PDF: the site feature', () => {
     expect(on.file('tools/excel-to-pdf.html')).toContain('data-type="xlsx"');
     expect(on.file('tools/powerpoint-to-pdf.html')).toContain('data-type="pptx"');
     expect(on.has('assets/js/office-pdf.js')).toBe(true);
+    // The chosen file's long name wraps instead of widening the form: in the pages' own stylesheet, not in site.css.
+    expect(on.file('assets/css/office-pdf.css')).toMatch(/#office-chosen \{[^}]*overflow-wrap: anywhere;/);
+    expect(on.file('assets/css/site.css')).not.toMatch(/office/i);
     expect(on.file('index.html')).toContain('data-tool="office-to-pdf"');
     const sitemap = on.file('sitemap.xml') ?? '';
     for (const path of ['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf']) expect(sitemap).toContain(path);
@@ -143,6 +179,8 @@ describe('office files to PDF: the site feature', () => {
   it('without the feature: no trace', () => {
     for (const page of PAGES) expect(off.has(page)).toBe(false);
     expect(off.has('assets/js/office-pdf.js')).toBe(false);
+    expect(off.has('assets/css/office-pdf.css')).toBe(false);
+    expect(off.file('assets/css/site.css')).not.toMatch(/office/i);
     expect(off.file('index.html')).not.toContain('office-to-pdf');
     expect(off.file('sitemap.xml') ?? '').not.toContain('to-pdf"');
     expect(off.file('privacy.html')).not.toMatch(/Office files/);
@@ -171,7 +209,8 @@ describe('office files to PDF: the page script', () => {
     expect(fileProblem(file('Deck.PPTX', OFFICE.maxInputBytes), 'pptx', OFFICE.maxInputBytes)).toBeNull();
   });
   it('words the answers', () => {
-    expect(errorMessage(401, null, 1)).toBe('Sign in to convert files. Each file uses 1 credit of your plan.');
+    // Top-ups pay too (D3 of the owner's decisions of 2026-12-10).
+    expect(errorMessage(401, null, 1)).toBe("Sign in to convert files. Each file uses 1 credit from your plan's monthly images or a top-up.");
     expect(errorMessage(422, { error: { message: 'From the server.' } }, 1)).toBe('From the server.');
     // Without the server's own message the page cannot know whether anything was charged, so it does not say.
     expect(errorMessage(500, null, 1)).toBe('No PDF came back (error 500). Try again in a minute.');
@@ -358,7 +397,35 @@ describe('office files to PDF: the Terms and the counting rules', () => {
   it('the privacy policy names everything the kept record holds, and the daily count', () => {
     const privacy = (on.file('privacy.html') ?? '').replace(/&#39;/g, "'");
     expect(privacy).toContain(
-      `We keep a record that one file was converted and charged (when, which account, whether the credit came from your plan's monthly images or a top-up and in which billing period, the file type and the PDF's size; not the file, its name or its content) for ${OFFICE.ledgerTtlMs / 86_400_000} days, and a count of your account's files that were not converted on the current day (UTC) until the end of that day.`,
+      `We keep a record that one file was converted and charged (when, which account, whether the credit came from your plan's monthly images or a top-up and in which billing period, the file type and the PDF's size; not the file, its name or its content) for ${OFFICE.ledgerTtlMs / 86_400_000} days, and a count of your account's files that were not converted or whose PDF was refused on the current day (UTC) until the end of that day.`,
     );
+    // The daily count holds the files whose PDF was refused too (over the pages or the size), as the 429 says (D4).
+    expect(privacy).toContain(
+      "<strong>Office files you convert to PDF</strong>: the Word, Excel or PowerPoint file you upload, the PDF made from it, a record of each file converted and charged, and a count per day of your account's files that were not converted or whose PDF was refused</td>",
+    );
+  });
+});
+
+describe('office files to PDF: what the pages say about the credit and the daily count', () => {
+  const lead: Record<string, string> = {
+    'tools/word-to-pdf.html': 'Choose a Word document (.docx) and download it as a PDF.',
+    'tools/excel-to-pdf.html': 'Choose an Excel workbook (.xlsx) and download it as a PDF.',
+    'tools/powerpoint-to-pdf.html': 'Choose a PowerPoint presentation (.pptx) and download it as a PDF.',
+  };
+  it("each page's lead says the credit comes from the plan's monthly images or a top-up (D3)", () => {
+    for (const page of PAGES) {
+      const html = (on.file(page) ?? '').replace(/&#39;/g, "'");
+      expect(html, page).toContain(
+        `<p>${lead[page]} Each file uses ${OFFICE.creditsPerFile} credit from your plan's monthly images or a top-up, the Free plan included, and only when the PDF is made. <strong>Nothing is stored:</strong>`,
+      );
+      expect(html, page).not.toContain('credit of your plan');
+    }
+  });
+  it('each page counts the files whose PDF was refused with those not converted, as the 429 does (D4)', () => {
+    for (const page of PAGES) {
+      expect(on.file(page), page).toContain(
+        "<li>Keeps nothing: the file and the PDF are deleted when the conversion ends. We keep only a record that one file was converted and charged, and a count of the day's files that were not converted or whose PDF was refused.</li>",
+      );
+    }
   });
 });

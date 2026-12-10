@@ -13,7 +13,7 @@ feature: ai
 noindex: no-ai-index
 ---
 
-The AI image tools make an Open Graph cover for a page, a newsletter header, a QR code for a link, game icons and thumbnails, and Roblox shirt and pants templates. In each, an AI model draws only the background. Your text, your logo and the QR code are drawn by the same renderer that draws every [[site.name]] card.
+The AI image tools make an Open Graph cover for a page, a newsletter header, a QR code for a link, game icons and thumbnails, and Roblox shirt and pants templates. In each, an AI model draws only the background, or the pattern of a clothing template. Your text, your logo and the QR code are drawn by the same renderer that draws every [[site.name]] card.
 
 There are six ways to use them:
 
@@ -188,7 +188,7 @@ A credit here is one image of your allowance, the same unit as a card image.
 - A request whose client disconnects or times out before the answer is not one of these: it goes on working, and if its image is made, it is charged and listed in the AI images tab of your dashboard. A request can take up to [[ai.requestMaxText]]; let your client wait that long rather than send it again.
 - A request that answers with an error from our side after its image was counted is not one of these either: the image counts and is listed in the AI images tab of your dashboard.
 - A cover or QR code is served from its `/i/ai/` address, and listed in the AI images tab of your dashboard, only once it is paid for. One whose charge did not complete (its request stopped, or failed on our side, after storing it) costs nothing: its address, and the SVG of a QR code, answer 404, and it is not listed. A signed cover is charged once by a later view (see [Signed cover URLs](#signed-cover-urls)), and a cover of a batch by the batch&rsquo;s next try at it; it is served from then on. One that is still not paid for is deleted by our daily clean-up after it is [[ai.unpaidKeepDays]] days old, with its files, and is never charged; a later view of that signed cover URL, or a later try of that batch item, then makes a new cover (a new picture, made under the same limits and checks as a first one) and charges it once.
-- On the [[plan.free.name]] plan, a full-size AI image carries the corner mark, like every image made on that plan; on a clothing template it is on the back of the torso.
+- On the [[plan.free.name]] plan, a full-size AI image carries the corner mark, like every image made on that plan, except a clothing template, which carries no mark.
 
 ## Limits
 

@@ -4,7 +4,8 @@
 // Signed in, the form sends POST /api/ai/clothing (src/ai/service.ts createClothingImage), the game images' paid path:
 // the clothing type is the request's tool in the live hold (shirt, pants), and a design costs one image's credits (GET
 // /api/config ai.credits_per_image). There is no free preview, no logo and no title on the image: the theme's words only
-// choose patterns on the server. Signed out, the button leads to the sign-in and back here.
+// choose patterns and a material of fixed tables on the server (AI_CLOTHING_PATTERNS, AI_CLOTHING_MATERIALS). Signed
+// out, the button leads to the sign-in and back here.
 //
 // The page runs on the game pages' machinery (ai-game.js, itself the cover page's from ai-tools.js), in the same order:
 // one lock over the paid button (pageLock), the record of a paid request in this history entry (pendingPaid) with the
@@ -64,11 +65,11 @@ export const NOUNS = { shirt: 'shirt template', pants: 'pants template' };
 
 /**
  * The line over a made design: its size and how long it is kept, after `found` when it was found in the account (the
- * game pages' finalLine). On the Free plan the mark is on the back of the torso (src/ai/compose.ts composeClothing),
- * not in a corner of the image, so the line says where it is.
+ * game pages' finalLine). The same on every plan: a design carries no mark (src/ai/compose.ts composeClothing; the
+ * owner's decision 1 of 2026-12-10).
  */
-export function finalLine(image, found, freePlan) {
-  return `${found ? `${found} ` : ''}${image.width} × ${image.height} PNG. It is kept until you delete it in the dashboard.${freePlan ? ' On the Free plan it carries the plan’s mark on the back of the torso.' : ''}`;
+export function finalLine(image, found) {
+  return `${found ? `${found} ` : ''}${image.width} × ${image.height} PNG. It is kept until you delete it in the dashboard.`;
 }
 
 export async function start(main) {
@@ -146,7 +147,7 @@ export async function start(main) {
 
   /** A new request starts: a design shown with the found line keeps only its size and how long it is kept. */
   function newRequest() {
-    if (foundImage) $('ai-expires').textContent = finalLine(foundImage, null, account?.user?.plan === 'free');
+    if (foundImage) $('ai-expires').textContent = finalLine(foundImage, null);
     foundImage = null;
   }
 
@@ -181,7 +182,7 @@ export async function start(main) {
     shown = noun;
     resultTitle.textContent = `Your ${noun}`;
     frame.show(typeof image.preview_url === 'string' && image.preview_url !== '' ? image.preview_url : image.url, alt, image.width, image.height, { open: image.url });
-    $('ai-expires').textContent = finalLine(image, found, account?.user?.plan === 'free');
+    $('ai-expires').textContent = finalLine(image, found);
     foundImage = found ? image : null;
     $('ai-open').href = image.url;
     errorBox.hidden = true;

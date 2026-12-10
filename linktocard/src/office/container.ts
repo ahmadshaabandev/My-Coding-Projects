@@ -46,18 +46,22 @@ export class OfficeConverter {
     });
   }
 
-  /** Polls Gotenberg's health route until it answers 200, or OFFICE.startTimeoutMs has passed. */
+  /**
+   * Polls Gotenberg's health route until it answers 200, or OFFICE.startTimeoutMs has passed. Each check ends at that
+   * deadline too, so one that is accepted and never answered cannot make the wait longer (OFFICE.convertTimeoutMs
+   * counts on it).
+   */
   private async ready(port: Fetcher): Promise<boolean> {
     const deadline = Date.now() + OFFICE.startTimeoutMs;
     while (Date.now() < deadline) {
       try {
-        const response = await port.fetch(`${CONTAINER_ORIGIN}${GOTENBERG_HEALTH_PATH}`);
+        const response = await port.fetch(`${CONTAINER_ORIGIN}${GOTENBERG_HEALTH_PATH}`, { signal: AbortSignal.timeout(Math.max(1, deadline - Date.now())) });
         await response.body?.cancel().catch(() => undefined);
         if (response.ok) return true;
       } catch {
-        // Not listening yet.
+        // Not listening yet, or the check reached the deadline.
       }
-      await sleep(READY_POLL_MS);
+      await sleep(Math.min(READY_POLL_MS, Math.max(0, deadline - Date.now())));
     }
     return false;
   }

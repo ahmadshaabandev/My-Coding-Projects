@@ -80,7 +80,7 @@ Signed image URLs can also have open fields, short values such as a first name t
 <!-- /feature:email -->
 <!-- feature:ai -->
 
-It also offers AI image tools: covers, newsletter headers and QR codes on a background picture drawn by an AI model (section 4b). The model draws only the background. Your text, your logo and the QR code are drawn by the service's own renderer.
+It also offers AI image tools: covers, newsletter headers and QR codes on a background picture drawn by an AI model (section 4b). The model draws only the background, or the pattern of a Roblox shirt or pants template. Your text, your logo and the QR code are drawn by the service's own renderer.
 <!-- /feature:ai -->
 
 ## 3. Your account
@@ -91,7 +91,7 @@ You sign in with a link sent to your email address; there is no password. You ar
 - keeping your API keys and signing secrets private, and replacing them if they leak,
 - everything done through your account, keys and signed URLs.
 
-You must be at least 13 years old to use the service, or older if the law of your country requires it. You must be old enough to enter into a contract where you live. If you are under 18, you need the permission of a parent or guardian to use the paid features and to buy a plan or credits. If you use the service for a company or another person, you confirm that you are allowed to accept these terms for them.
+You must be at least 13 years old to use the service, or older if the law of your country requires it. You must be old enough to enter into a contract where you live. If you are under 18, you need the permission of a parent or guardian to buy a plan or a top-up. If you use the service for a company or another person, you confirm that you are allowed to accept these terms for them.
 
 ## 4. Acceptable use
 
@@ -178,7 +178,7 @@ We may refuse to make an image, remove an image or a QR code made with the servi
 
 ## 6. Plans, quotas and what counts as an image
 
-- **Free:** [[plan.free.images]] images per month. Free-plan images carry a small mark in one corner. When the monthly allowance and any top-up you bought are used up, new images are not rendered until the next month: it is a hard stop, and nothing is charged automatically.
+- **Free:** [[plan.free.images]] images per month. Free-plan images carry a small mark in one corner<!-- feature:ai -->, except Roblox shirt and pants templates<!-- /feature:ai -->. When the monthly allowance and any top-up you bought are used up, new images are not rendered until the next month: it is a hard stop, and nothing is charged automatically.
 - **Starter:** [[plan.starter.price]] per month, [[plan.starter.images]] images per month.
 - **Pro:** [[plan.pro.price]] per month, [[plan.pro.images]] images per month.
 - **Top-up (optional):** [[topup.price]] for [[topup.images]] extra images, available on [[topup.plans]]. A top-up is only ever bought by you, by hand. It is never billed automatically. Top-up images are used after your monthly allowance runs out and stay valid for [[topup.validDays]] days from purchase. A top-up adds images; it does not change your plan, and Free-plan images keep their mark.<!-- feature:pdf --> While you hold top-up images, PDFs you make on the Free plan are not paused by the daily limit on free PDF rendering<!-- /feature:pdf --><!-- feature:batch -->, except the "Preview row 1" check in the Bulk documents tab of your dashboard, which the free PDF tool makes<!-- /feature:batch --><!-- feature:pdf -->.<!-- /feature:pdf -->
@@ -210,7 +210,7 @@ We may refuse to make an image, remove an image or a QR code made with the servi
 
 <!-- /feature:email -->
 <!-- feature:ai -->
-**AI images:** a full-size AI image counts as [[ai.creditsPerImageImages]] when it is made: a cover, a newsletter header, a QR code, a game icon, a Roblox shirt or pants template, each finished cover of a batch and the first view of a signed cover URL. A game thumbnail counts as [[ai.thumbnailCreditsImages]], taken together from the monthly images or from one top-up. If an error on our side, or our server stopping, keeps an image from being counted when it is made, it is not counted, shown in your dashboard or served at that time. A cover of a signed cover URL or of a batch is then counted once, and shown from then on, if a later view of that URL or a later try of the batch charges it; if the account has no credit left for it then, the cover is deleted instead. Any other such image is never counted or shown. An image still not counted is deleted by our daily clean-up after it is [[ai.unpaidKeepDays]] days old. A later view of that signed cover URL, or a later try of that batch item, then makes a new cover, when one can be made at that time, and it is counted once, like a first view. [[ai.paidByText]] Previews, and requests that are refused or fail, are not counted. A request whose answer does not reach you, because the connection closed or your software stopped waiting, continues on our side: it counts if it finishes, and its image is then in the AI images tab of your dashboard. If it stops before it finishes, it is not counted. A request that answers with an error from our side after its image was counted also counts; that image is in the AI images tab too. AI images made on the Free plan carry its small mark.
+**AI images:** a full-size AI image counts as [[ai.creditsPerImageImages]] when it is made: a cover, a newsletter header, a QR code, a game icon, a Roblox shirt or pants template, each finished cover of a batch and the first view of a signed cover URL. A game thumbnail counts as [[ai.thumbnailCreditsImages]], taken together from the monthly images or from one top-up. If an error on our side, or our server stopping, keeps an image from being counted when it is made, it is not counted, shown in your dashboard or served at that time. A cover of a signed cover URL or of a batch is then counted once, and shown from then on, if a later view of that URL or a later try of the batch charges it; if the account has no credit left for it then, the cover is deleted instead. Any other such image is never counted or shown. An image still not counted is deleted by our daily clean-up after it is [[ai.unpaidKeepDays]] days old. A later view of that signed cover URL, or a later try of that batch item, then makes a new cover, when one can be made at that time, and it is counted once, like a first view. [[ai.paidByText]] Previews, and requests that are refused or fail, are not counted. A request whose answer does not reach you, because the connection closed or your software stopped waiting, continues on our side: it counts if it finishes, and its image is then in the AI images tab of your dashboard. If it stops before it finishes, it is not counted. A request that answers with an error from our side after its image was counted also counts; that image is in the AI images tab too. AI images made on the Free plan carry its small mark, except Roblox shirt and pants templates.
 
 <!-- /feature:ai -->
 <!-- feature:office -->

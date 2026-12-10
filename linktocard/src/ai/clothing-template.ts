@@ -64,6 +64,3 @@ export const TEMPLATE_REGIONS: readonly TemplateRegion[] = [
 export function inTemplate(x: number, y: number): boolean {
   return TEMPLATE_REGIONS.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);
 }
-
-/** The region where the Free plan's mark goes on a clothing design: the back of the torso, where it shows on the avatar. */
-export const MARK_REGION: TemplateRegion = TEMPLATE_REGIONS.find((r) => r.part === 'torso' && r.face === 'back')!;

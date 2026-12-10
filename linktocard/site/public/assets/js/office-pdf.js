@@ -47,7 +47,7 @@ const creditText = (credits) => (credits === 1 ? '1 credit' : `${credits} credit
 
 /** What to show for an error answer of the API (its JSON body, when it had one). */
 export function errorMessage(status, body, credits) {
-  if (status === 401) return `Sign in to convert files. Each file uses ${creditText(credits)} of your plan.`;
+  if (status === 401) return `Sign in to convert files. Each file uses ${creditText(credits)} from your plan's monthly images or a top-up.`;
   const message = body && body.error && typeof body.error.message === 'string' ? body.error.message : '';
   if (message) return message;
   if (status === 413) return 'The file is too large.';

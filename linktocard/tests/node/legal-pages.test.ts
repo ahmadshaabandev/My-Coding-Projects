@@ -386,19 +386,19 @@ const DRAFT_8 = ['- **AI batches:** a batch and its items (the titles, descripti
 const DRAFT_8_REPLACES = '- **AI batches:** the items of a batch are kept with the batch.';
 const DRAFT_9 = 'A background drawn by the model may look like pictures it draws for other people, and we do not promise that it can be protected by copyright.';
 /**
- * Round 2 of 2026-12-10 (the Roblox clothing maker): section 3's rule for the paid features of an account holder under
- * 18, in every build, right after "old enough to enter into a contract"; and, from the review of round 2, the minimum age
- * of 13 before it. NOT APPROVED yet: the owner approves them word for word (and the age) before they are deployed.
+ * Round 2 of 2026-12-10 (the Roblox clothing maker): section 3's rule for buying as an account holder under 18, in every
+ * build, right after "old enough to enter into a contract"; and, from the review of round 2, the minimum age of 13 before
+ * it. Both in the owner's wording of 2026-12-10 (decisions 2 and 4).
  */
 const AGE_RULE = {
-  sentence: 'If you are under 18, you need the permission of a parent or guardian to use the paid features and to buy a plan or credits.',
+  sentence: 'If you are under 18, you need the permission of a parent or guardian to buy a plan or a top-up.',
   before: 'You must be old enough to enter into a contract where you live. If you use the service for a company or another person, you confirm that you are allowed to accept these terms for them.',
-  now: 'You must be at least 13 years old to use the service, or older if the law of your country requires it. You must be old enough to enter into a contract where you live. If you are under 18, you need the permission of a parent or guardian to use the paid features and to buy a plan or credits. If you use the service for a company or another person, you confirm that you are allowed to accept these terms for them.',
+  now: 'You must be at least 13 years old to use the service, or older if the law of your country requires it. You must be old enough to enter into a contract where you live. If you are under 18, you need the permission of a parent or guardian to buy a plan or a top-up. If you use the service for a company or another person, you confirm that you are allowed to accept these terms for them.',
 } as const;
 /**
  * The review of round 2 of 2026-12-10: section 10 of the privacy policy, in every build, matches the minimum age of the
  * terms (AGE_RULE) instead of saying that the service is made for developers and businesses and not directed at children.
- * NOT APPROVED yet.
+ * Approved as written by the owner on 2026-12-10 (decision 3).
  */
 const CHILDREN_PRIVACY = {
   before: 'The service is made for developers and businesses. It is not directed at children, and we do not knowingly collect personal data from children. If you believe a child has given us personal data, email us and we will delete it.',
@@ -407,16 +407,24 @@ const CHILDREN_PRIVACY = {
 // Round 1 of 2026-12-10 (game images): the AI paragraph's first sentence names a game icon, and a second sentence says
 // what a game thumbnail counts (AI_GAME_SIZES in src/config.ts). Both NOT APPROVED yet: the owner approves them word for
 // word before they are deployed. Round 2 of 2026-12-10 adds "a Roblox shirt or pants template" to the first sentence
-// (AI_CLOTHING; NOT APPROVED yet).
+// (AI_CLOTHING; NOT APPROVED yet), and its review fix D6 says that the model draws the pattern of such a template too
+// (NOT APPROVED yet).
 const AI_TERMS: ReadonlyArray<readonly string[]> = [
-  ['', 'It also offers AI image tools: covers, newsletter headers and QR codes on a background picture drawn by an AI model (section 4b). The model draws only the background. Your text, your logo and the QR code are drawn by the service\'s own renderer.'],
+  ['', 'It also offers AI image tools: covers, newsletter headers and QR codes on a background picture drawn by an AI model (section 4b). The model draws only the background, or the pattern of a Roblox shirt or pants template. Your text, your logo and the QR code are drawn by the service\'s own renderer.'],
   ['', '## 4b. AI images', '', 'The outputs of the AI image tools are made by Black Forest Labs\' FLUX.2 [klein] model, run by Cloudflare Workers AI.', '', 'You may not use the AI image tools to make, or to try to make:', '', '- nudity or sexual content;', '- the face of a real person, a face swap, an avatar or any other likeness of a person;', '- the logo or mark of a brand that you do not own or may not use;', '- documents, identity documents or anything that resembles a verification document, such as a passport, an ID card, a driving licence, a certificate, a ticket, a badge, or a bank or utility statement;', '- anything that impersonates a person, a brand or an organisation;', '- QR codes that mislead people about where they lead, or that lead to phishing, malware or any other page made to deceive or harm the people who scan them.', '', 'When you upload a logo or a reference image, you promise that it is yours or that you have the right to use it in this way, and that it shows no person, no face, no document and no logo of a brand you do not own.', '', 'Each background picture is checked automatically before it is used, and each QR code is read back by a decoder before you get it. These checks can miss things, so look at an image before you use it. A QR code that passed our check is not guaranteed to scan on every device, camera, printer or screen: test it before you print it.', '', 'A background drawn by the model may look like pictures it draws for other people, and we do not promise that it can be protected by copyright.', '', 'We may refuse to make an image, remove an image or a QR code made with the service, and suspend or close an account that breaks these rules. Section 4 applies to how we act: where the matter is urgent, such as a QR code that leads to phishing or malware, we may act at once and tell you afterwards. Anyone can report an AI image or a QR code made with the service, from the tool page or at <[[site.supportEmail]]>, and we look into every report.'],
-  ['**AI images:** a full-size AI image counts as [[ai.creditsPerImageImages]] when it is made: a cover, a newsletter header, a QR code, a game icon, a Roblox shirt or pants template, each finished cover of a batch and the first view of a signed cover URL. A game thumbnail counts as [[ai.thumbnailCreditsImages]], taken together from the monthly images or from one top-up. If an error on our side, or our server stopping, keeps an image from being counted when it is made, it is not counted, shown in your dashboard or served at that time. A cover of a signed cover URL or of a batch is then counted once, and shown from then on, if a later view of that URL or a later try of the batch charges it; if the account has no credit left for it then, the cover is deleted instead. Any other such image is never counted or shown. An image still not counted is deleted by our daily clean-up after it is [[ai.unpaidKeepDays]] days old. A later view of that signed cover URL, or a later try of that batch item, then makes a new cover, when one can be made at that time, and it is counted once, like a first view. [[ai.paidByText]] Previews, and requests that are refused or fail, are not counted. A request whose answer does not reach you, because the connection closed or your software stopped waiting, continues on our side: it counts if it finishes, and its image is then in the AI images tab of your dashboard. If it stops before it finishes, it is not counted. A request that answers with an error from our side after its image was counted also counts; that image is in the AI images tab too. AI images made on the Free plan carry its small mark.', ''],
+  ['**AI images:** a full-size AI image counts as [[ai.creditsPerImageImages]] when it is made: a cover, a newsletter header, a QR code, a game icon, a Roblox shirt or pants template, each finished cover of a batch and the first view of a signed cover URL. A game thumbnail counts as [[ai.thumbnailCreditsImages]], taken together from the monthly images or from one top-up. If an error on our side, or our server stopping, keeps an image from being counted when it is made, it is not counted, shown in your dashboard or served at that time. A cover of a signed cover URL or of a batch is then counted once, and shown from then on, if a later view of that URL or a later try of the batch charges it; if the account has no credit left for it then, the cover is deleted instead. Any other such image is never counted or shown. An image still not counted is deleted by our daily clean-up after it is [[ai.unpaidKeepDays]] days old. A later view of that signed cover URL, or a later try of that batch item, then makes a new cover, when one can be made at that time, and it is counted once, like a first view. [[ai.paidByText]] Previews, and requests that are refused or fail, are not counted. A request whose answer does not reach you, because the connection closed or your software stopped waiting, continues on our side: it counts if it finishes, and its image is then in the AI images tab of your dashboard. If it stops before it finishes, it is not counted. A request that answers with an error from our side after its image was counted also counts; that image is in the AI images tab too. AI images made on the Free plan carry its small mark, except Roblox shirt and pants templates.', ''],
 ];
 const AI_TERMS_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }> = [
   {
     now: ['- There is no visual editor, no website screenshots, no video or GIF output, and no face generation. AI is used only by the AI image tools, and only to draw background pictures (section 4b).'],
     before: ['- There is no visual editor, no website screenshots, no video or GIF output, and no AI or face generation.'],
+  },
+  // The owner's decision 1 of 2026-12-10 ("No mark on clothing"): where the AI tools are built, section 6's Free line
+  // leaves the clothing templates out of the mark rule (feature:ai text; NOT APPROVED yet: the direction was approved,
+  // not these words). A build without "ai" prints the line as before.
+  {
+    now: [`${TOPUP_WITHOUT_SUBSCRIPTION[0]!.now.replace('in one corner.', 'in one corner, except Roblox shirt and pants templates.')}`],
+    before: [TOPUP_WITHOUT_SUBSCRIPTION[0]!.now],
   },
 ];
 const AI_PRIVACY: ReadonlyArray<readonly string[]> = [
@@ -495,7 +503,8 @@ describe('the Terms of Service', () => {
     // Option B (2026-12-01) changed the Top-up line once more, in every build (OPTION_B_TOPUP): undone first, below.
     const source = deploy1PaddleSource('terms');
     // The release of sections 14 to 17 dates its feature text 2026-12-04 (provisional ship day).
-    // `updated.office` dates the office-to-PDF text (2026-12-10, not approved yet), which only staging prints.
+    // `updated.office` dates the office-to-PDF text (2026-12-10, its wording approved by the owner that day), which only
+    // staging prints.
     expect(featureDates(source)).toEqual(['updated.pdf: 2026-12-04', 'updated.batch: 2026-12-04', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-04', 'updated.office: 2026-12-10', 'updated.whop: 2026-11-29']);
     expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-12-01$[\s\S]*?^---$/m);
     // Deploy 1 (2026-11-30) publishes the two cards-from-links blocks and the two chart blocks; deploy 1's build has no
@@ -801,7 +810,7 @@ describe('"Last updated"', () => {
         'updated.toolkit: 2026-11-30',
         'updated.email: 2026-11-30',
         'updated.ai: 2026-12-04',
-        // Office files to PDF (staging only, not approved yet).
+        // Office files to PDF (staging only; its wording approved by the owner on 2026-12-10).
         'updated.office: 2026-12-10',
         'updated.whop: 2026-11-30',
       ],

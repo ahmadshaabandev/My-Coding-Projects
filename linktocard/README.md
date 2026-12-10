@@ -26,9 +26,12 @@ on 2026-11-30 (step 1 (a)).
   a clean checkout of commit `bc10ce3`, which staging ran first; way back: version `38a8ce5e`; changelog, 2026-12-10
   "Game images, round 1"): the Roblox game icon and thumbnail maker and Fortnite island thumbnails.
 - **On staging only, 2026-12-10: round 2 and Office to PDF** (staging Worker version
-  `c223760d-d7ff-4ea5-ac44-bb7c2cd91531`, from commit `a27bde2`, branch `round2-office`): the Roblox clothing maker, the
-  free blank templates, and Word, Excel and PowerPoint to PDF (a container on staging only; `OFFICE_ENABLED` is `"false"`
-  in production). Not in production; its new wording is NOT APPROVED.
+  `7c6ed9c8-eaae-4e84-94c9-3ace0d30e18f` at 100%, deployed 2026-12-10 at 23:25 UTC from commit `0b444f6`, branch
+  `round2-fixes`, which merges `r2fix-clothing` and `r2fix-office` (the owner's decisions of 2026-12-10) into `8b456d6`;
+  before: `c223760d` from `a27bde2`, branch `round2-office`): the Roblox clothing maker, the free blank templates, and
+  Word, Excel and PowerPoint to PDF (a container on staging only; `OFFICE_ENABLED` is `"false"` in production). Not in production; production waits for the owner's OK. The owner approved the wording of both on
+  2026-12-10, with the owner's changes (changelog, round 2 and Office to PDF, the notes "Owner decisions of 2026-12-10"
+  say where each is applied); a sentence changed since then in other words than the owner's is NOT APPROVED yet.
 - **Live in production since 2026-12-05: the next change** (Worker `linktocard-production`, version
   `38a8ce5e-bea8-4490-89e2-30afd05b9f6d` at 100%, deployed 2026-12-05 at 17:46 UTC with `npm run deploy:production` from
   a clean checkout of commit `29741cd`, which staging ran first (staging Worker version
@@ -1488,8 +1491,9 @@ it if it is wrong.
 ## Changelog
 
 - **2026-12-10: The Roblox clothing maker, round 2 (branch `roblox-clothing`, from `bc10ce3`, the code production runs as
-  `ebe42ca6`; on staging since 2026-12-10 as `c223760d` from `a27bde2`, merged with Office to PDF; production
-  only with the owner's OK).** Owner-approved scope: "Roblox clothing
+  `ebe42ca6`; on staging since 2026-12-10 as `c223760d` from `a27bde2`, merged with Office to PDF, and as `7c6ed9c8`
+  from `0b444f6` (branch `round2-fixes`) with the owner's decisions of that day; production only with the owner's
+  OK).** Owner-approved scope: "Roblox clothing
   maker (shirt/pants on the 585x559 template), same credit rules, brand-name blocking on"; "Free template page: blank
   585x559 shirt + pants download, no sign-in, linking to the maker". Every new or changed visible sentence is NOT
   APPROVED yet (the round's report lists each one verbatim). No migration, binding, Durable Object, container, secret or
@@ -1529,12 +1533,31 @@ it if it is wrong.
     matches it instead of saying the service is made for developers and businesses and is not directed at children.
     The age is the owner's decision too; every one of these sentences is NOT APPROVED yet, and the legal dates are moved
     on the ship day.
+  - Owner decisions of 2026-12-10, applied (branch `r2fix-clothing`; on staging as `7c6ed9c8` from `0b444f6`, branch
+    `round2-fixes`): no mark on a clothing template on any plan
+    (`composeClothing` draws nothing over the print; `watermarkMarkupIn` and `MARK_REGION` are gone), the maker's mark
+    sentence and the result line's mark clause removed, and every sentence that said Free-plan or AI images carry the
+    mark kept true (the Terms' Free line and AI paragraph, `/docs/ai-images`, `topup.keepsPlan` on `/pricing` and
+    `/docs/limits`, the OG image generator, the chart pages, `/docs/charts`, `/docs/email-images` and the email guide);
+    the minimum age and privacy section 10 approved as written; the under-18 rule and the Roblox ID note in the owner's
+    words; "draws only the background" now names a clothing template's pattern (D6); the comments name
+    `tests/node/roblox-clothing-site.test.ts` (D7). The owner's rule "theme words must show in the pattern ("denim" =
+    denim texture)" (`src/ai/prompt.ts` `resolveClothingTheme`): `AI_CLOTHING_MATERIALS` holds the fabrics (denim,
+    leather, knit and new ones); one fabric and up to two patterns of the theme's words show: the first material word
+    is the fabric, the first two different patterns the words name are printed on it, and two-word phrases match first,
+    so "Urban Camo Denim" is a grey, black and white urban camouflage on denim. A second material word and a third
+    pattern word are still dropped ("denim leather" is denim, "galaxy flames lava" is galaxy and flames;
+    `AI.clothingPrompt.maxPatterns` is 2). The owner approved all other wording of round 2 on 2026-12-10 ("All other
+    wording approved"); only the sentences this branch changed, other than those in the owner's own words, are NOT
+    APPROVED yet.
 
 - **2026-12-10: Office files to PDF (branch `office-pdf`, from `aad1858`, with production's `bc10ce3` merged in; not
   deployed: staging next, production only with the owner's OK).** Owner-approved scope (round 3): `.docx`, `.xlsx` and
   `.pptx` to PDF with LibreOffice in Gotenberg on a Cloudflare Container, 1 credit per file from any plan's monthly
   images (Free included) or a top-up, 25 MB per file, 100 pages per PDF, the PDF answered directly and nothing stored.
-  Every new visible sentence is NOT APPROVED yet (the round's report lists each one verbatim).
+  Every new visible sentence was approved by the owner on 2026-12-10 ("All other wording approved"), and the daily cap
+  of 20 uncharged files with it ("20 a day approved"); the pages' lead, the sign-in line and the daily-count lines were
+  then reworded in the owner's words (D3 and D4, below).
   - `OFFICE` in `src/config.ts`; `POST /api/office/convert` (`src/routes/office.ts`, `src/office/service.ts`): the
     request's checks, one running conversion per account (409), a credit pre-check (402), the upload streamed to the
     container (its first bytes must be a ZIP file's), the PDF read back into one buffer and its pages counted, refused
@@ -1558,6 +1581,20 @@ it if it is wrong.
     the staging-only container, the production build without a trace). The Node tests that compare staging with
     production leave the staging-only feature out (`STAGING_ONLY_*` and `stagingAsProduction` in
     `tests/node/helpers/production-switches.ts`).
+  - Owner decisions of 2026-12-10, applied (branch `r2fix-office`, from `8b456d6`; on staging as `7c6ed9c8` from
+    `0b444f6`, branch `round2-fixes`): the wording approved
+    (above); the charge takes `OFFICE.creditsPerFile` as one block (D1, `RenderCharge.credits`; it took 1 whatever the
+    number), and the credit check before the container asks for that block in one place, the allowance left or one
+    top-up (`pdfCapacity().largestBlock`), as the charge does; the time budgets add up on a cold start (D2: Gotenberg's
+    own timeout is `OFFICE.gotenbergTimeoutMs`, 110 s, counted from before the upload is read; the Worker waits
+    `OFFICE.convertTimeoutMs`, 185 s = the 60 s start, plus 110 s, plus 5 s for Gotenberg to stop LibreOffice at its
+    timeout, plus 10 s; the run row lasts 215 s; each health check of the start ends at the start's deadline;
+    Gotenberg's hard timeout starts only after the upload is read, so the budget does not count on it); the pages' lead
+    and the sign-in line name top-ups (D3), and the privacy rows and the pages count the files whose PDF was refused
+    (D4), in the owner's words; the `#office-chosen` rule moved from `site.css` to `assets/css/office-pdf.css`, which
+    only the feature publishes (D5). Excel's wide sheets: left as they are (Gotenberg 9.13.0 has no fit-to-width field,
+    and its single-page option for spreadsheets puts every sheet, hidden ones included, on one page whatever its print
+    ranges).
 
 - **2026-12-10: Game images, round 1 (branch `game-thumbs`, from `aad1858`; live in production since 2026-12-10
   19:16 UTC as `ebe42ca6` from `bc10ce3`, way back `38a8ce5e`).** Owner-approved scope: a Roblox game icon and thumbnail maker

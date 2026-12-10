@@ -608,13 +608,29 @@ export const OFFICE = {
    * than the file; one over this is refused and not charged. (PDF.maxPdfBytes, Browser Run's PDFs, is 20 MB.)
    */
   maxPdfBytes: 30 * 1024 * 1024,
-  /** How long the Worker waits for one conversion, the container's start included. */
-  convertTimeoutMs: 120_000,
+  /**
+   * Gotenberg's own time limit of one request (its API_TIMEOUT, src/office/gotenberg.ts): the upload's read and
+   * LibreOffice's conversion. It starts when Gotenberg begins to handle the form the Durable Object forwards, after the
+   * start (startTimeoutMs) and before the upload is read; at the limit Gotenberg kills LibreOffice and answers 503,
+   * after at most 5 s more for LibreOffice to exit (GOTENBERG_HARD_TIMEOUT_EXTRA_MS, which says why Gotenberg's hard
+   * timeout is not what bounds it).
+   */
+  gotenbergTimeoutMs: 110_000,
+  /**
+   * How long the Worker waits for one conversion: a cold start (startTimeoutMs), Gotenberg's whole time limit
+   * (gotenbergTimeoutMs) and the 5 s after it, and 10 s for the answer and the PDF to arrive. So on Gotenberg's normal
+   * path, which stops LibreOffice at its own limit, Gotenberg has answered or stopped before the Worker gives up and
+   * releases the account's run row, even on a cold start. A Gotenberg handler that ignored that limit could run on
+   * longer; nothing here bounds it.
+   */
+  convertTimeoutMs: 185_000,
   /**
    * The account's running conversion (its tool_usage row, src/office/service.ts): one at a time per account. The row
-   * is released when the request ends; a Worker stopped mid-request leaves it, and it stops counting after this.
+   * is released when the request ends; a Worker stopped mid-request leaves it, and it stops counting after this:
+   * longer than convertTimeoutMs, with 30 s for the D1 statements before and after the conversion, so on Gotenberg's
+   * normal path (convertTimeoutMs) it does not stop counting while the container may still convert.
    */
-  runHoldMs: 150_000,
+  runHoldMs: 215_000,
   /** Retry-After of the 409 that answers a second conversion while one runs. */
   busyRetryAfterSeconds: 10,
   /**
@@ -623,7 +639,8 @@ export const OFFICE = {
    * PDF was made. Once the day has this many, the account's next conversion answers 429 rate_limited until 00:00 UTC,
    * before any container time; charged conversions never count. Counted in tool_usage ("office-fail:{account}:{day}",
    * src/office/service.ts), kept until the end of its day. With one conversion per account at a time and Gotenberg's
-   * timeout of 110 s, it holds one account's uncharged container time to about 37 minutes a day. Proposed on
+   * timeout of 110 s (gotenbergTimeoutMs), it holds one account's uncharged conversion time to about 37 minutes a day,
+   * plus the starts of a container that was asleep (startTimeoutMs at most). Proposed on
    * 2026-12-10 by the review of the office branch; the number is the owner's to set.
    */
   maxUnchargedPerDay: 20,
@@ -638,7 +655,10 @@ export const OFFICE = {
   sleepAfterMs: 3 * 60_000,
   /** Port and readiness of Gotenberg inside the container. */
   port: 3000,
-  /** How long the Durable Object waits for a started container to answer its health route. */
+  /**
+   * How long the Durable Object waits for a started container to answer its health route, each check included. The
+   * pages say a start adds "up to a minute".
+   */
   startTimeoutMs: 60_000,
 } as const;
 export type OfficeType = keyof typeof OFFICE.types;
@@ -906,44 +926,71 @@ export const AI_CLOTHING = {
 } as const;
 export type AiClothingType = keyof typeof AI_CLOTHING.types;
 
+/** An entry of AI_CLOTHING_PATTERNS: the theme words that name it, and our own words for the model. */
+export interface AiClothingPatternEntry {
+  /** Lower-case a to z: a word of the theme starts with one (a stem of three letters or fewer is the whole word). */
+  readonly stems: readonly string[];
+  /** Two such stems and a space: two words of the theme in a row, matched before either word alone ("urban camo"). */
+  readonly phrases?: readonly string[];
+  /** What the model is asked to print. */
+  readonly pattern: string;
+  /** The pattern's own colours, used when the design has no palette (an urban camouflage is grey, black and white). */
+  readonly colours?: string;
+}
+
 /**
  * The patterns of a clothing design (round 2 of 2026-12-10: "a prompt built from our own words only"; the rule of
- * AI_GAME_SCENES): src/ai/prompt.ts resolveClothingPatterns maps each word of the design's theme to the pattern with the
- * longest stem the word starts with (a stem of three letters or fewer must be the whole word; accents folded), in the
- * theme's order, each pattern once, at most AI.clothingPrompt.maxPatterns; a word with no stem is ignored. Only the
- * pattern ids go on, and buildPrompt writes their `pattern` phrases: our own words, no name of a game, brand or
- * character, no person or face, no letters, and no theme word ever reaches the model. Stems are lower-case a to z, each
- * in one pattern.
+ * AI_GAME_SCENES), the prints of AI_CLOTHING_MATERIALS' fabrics: src/ai/prompt.ts resolveClothingTheme reads the
+ * design's theme word by word, in its order, and gives each word the entry of this table or of AI_CLOTHING_MATERIALS
+ * with the longest stem the word starts with (a stem of three letters or fewer must be the whole word; accents folded),
+ * after trying the word and the next one as one of the `phrases` ("urban camo" is a city camouflage, not the street art
+ * of "urban" and the woodland camouflage of "camo"). Each pattern once, at most AI.clothingPrompt.maxPatterns (more than
+ * two made a muddle); a word with no stem is ignored. Only the ids go on, and buildPrompt writes their `pattern`
+ * phrases: our own words, no name of a game, brand or character, no person or face, no letters, and no theme word ever
+ * reaches the model. Stems and phrases are lower-case a to z, each in one entry of this table and AI_CLOTHING_MATERIALS.
+ * The owner's rule of 2026-12-10 ("theme words must show in the pattern ("denim" = denim texture)") moved denim,
+ * leather and knit to AI_CLOTHING_MATERIALS, so that a fabric no longer takes the place of a pattern, and added the
+ * camouflage styles and the two-word phrases. The stem of the word for bands of colour is "strip" (it matches the word
+ * and its plurals): the whole word holds the name of a payment processor, which nothing under src/ may name
+ * (tests/node/forbidden-deps.test.ts).
  */
 export const AI_CLOTHING_PATTERNS = {
-  camo: { stems: ['camo', 'military', 'army', 'soldier', 'hunter'], pattern: 'a camouflage print of overlapping rounded blotches' },
+  camo: { stems: ['camo', 'military', 'army', 'soldier', 'hunter'], phrases: ['woodland camo', 'forest camo', 'jungle camo'], pattern: 'a camouflage print of overlapping rounded blotches' },
+  urbancamo: { stems: [], phrases: ['urban camo', 'city camo', 'street camo'], pattern: 'an urban camouflage print of overlapping irregular blotches', colours: 'shades of grey, black and white' },
+  digitalcamo: { stems: [], phrases: ['digital camo', 'pixel camo'], pattern: 'a digital camouflage print of small square pixel blotches' },
+  desertcamo: { stems: [], phrases: ['desert camo', 'sand camo'], pattern: 'a desert camouflage print of soft overlapping blotches', colours: 'sand, tan and light brown' },
+  snowcamo: { stems: [], phrases: ['snow camo', 'arctic camo', 'winter camo'], pattern: 'a snow camouflage print of soft overlapping blotches', colours: 'white, pale grey and light blue-grey' },
   flames: { stems: ['flame', 'fire', 'blaze', 'inferno', 'burn', 'hot'], pattern: 'a print of bold stylised flames' },
   lava: { stems: ['lava', 'magma', 'molten', 'volcan'], pattern: 'cracked dark rock with glowing orange lava seams' },
-  galaxy: { stems: ['galax', 'nebula', 'cosmic', 'cosmos', 'universe'], pattern: 'a deep-space galaxy print of swirling nebula clouds and tiny stars' },
+  galaxy: { stems: ['galax', 'nebula', 'cosmic', 'cosmos', 'universe'], phrases: ['night sky', 'starry sky'], pattern: 'a deep-space galaxy print of swirling nebula clouds and tiny stars' },
   space: { stems: ['space', 'rocket', 'planet', 'astro', 'alien', 'ufo', 'moon'], pattern: 'a print of little rockets, ringed planets and stars' },
   stars: { stems: ['star', 'twinkl', 'sparkl', 'glitter'], pattern: 'a print of scattered stars and sparkles' },
   lightning: { stems: ['lightning', 'thunder', 'storm', 'bolt', 'electric', 'zap'], pattern: 'a print of jagged lightning bolts' },
   checker: { stems: ['checker', 'chequer', 'chess'], pattern: 'a bold checkerboard of square tiles' },
-  bands: { stems: ['band', 'line', 'sailor', 'breton'], pattern: 'a print of bold straight bands of colour' },
+  bands: { stems: ['band', 'line', 'sailor', 'breton', 'strip'], pattern: 'a print of bold straight bands of colour' },
+  pinlines: { stems: ['pinstrip'], pattern: 'a print of thin, evenly spaced pin lines' },
   plaid: { stems: ['plaid', 'tartan', 'flannel', 'gingham', 'lumberjack'], pattern: 'a woven plaid of crossing bands' },
+  houndstooth: { stems: ['houndstooth'], pattern: 'a houndstooth print of small broken checks' },
+  chevron: { stems: ['chevron', 'zigzag'], pattern: 'a chevron print of bold zigzag bands' },
+  paisley: { stems: ['paisley', 'bandana'], pattern: 'a paisley print of curved teardrop shapes' },
   dots: { stems: ['polka', 'dot', 'dots', 'dotted', 'spot'], pattern: 'a polka dot print of evenly spaced round dots' },
   tiedye: { stems: ['tiedye', 'tie', 'dye', 'dyed', 'psychedel', 'hippie', 'trippy', 'groovy'], pattern: 'a swirling tie-dye spiral of bleeding colours' },
-  leopard: { stems: ['leopard', 'cheetah', 'jaguar', 'spotted'], pattern: 'a leopard skin print of dark rosette spots' },
-  zebra: { stems: ['zebra'], pattern: 'a zebra print of bold wavy black and white bands' },
-  tiger: { stems: ['tiger'], pattern: 'a tiger skin print of bold dark markings' },
+  leopard: { stems: ['leopard', 'cheetah', 'jaguar', 'spotted'], phrases: ['snow leopard'], pattern: 'a leopard skin print of dark rosette spots' },
+  zebra: { stems: ['zebra'], phrases: ['zebra strip'], pattern: 'a zebra print of bold wavy black and white bands' },
+  tiger: { stems: ['tiger'], phrases: ['tiger strip'], pattern: 'a tiger skin print of bold dark markings' },
   snake: { stems: ['snake', 'serpent', 'reptil', 'lizard', 'scale', 'scaly'], pattern: 'a snakeskin print of small overlapping scales' },
   dragon: { stems: ['dragon', 'wyvern'], pattern: 'shimmering dragon scales with a metallic sheen' },
   cow: { stems: ['cow', 'cows', 'cattle', 'dairy', 'moo', 'farm'], pattern: 'a cow print of irregular black patches' },
   floral: { stems: ['flower', 'floral', 'rose', 'blossom', 'bloom', 'daisy', 'daisies', 'tulip', 'petal', 'garden', 'spring'], pattern: 'a floral print of scattered flowers and leaves' },
-  sakura: { stems: ['sakura', 'cherry'], pattern: 'a cherry blossom print of pink petals on thin branches' },
-  tropical: { stems: ['tropic', 'hawaii', 'palm', 'aloha', 'island', 'beach', 'summer', 'jungle'], pattern: 'a tropical print of palm leaves and hibiscus flowers' },
+  sakura: { stems: ['sakura', 'cherry'], phrases: ['cherry blossom'], pattern: 'a cherry blossom print of pink petals on thin branches' },
+  tropical: { stems: ['tropic', 'hawaii', 'palm', 'aloha', 'island', 'beach', 'summer', 'jungle'], phrases: ['palm tree'], pattern: 'a tropical print of palm leaves and hibiscus flowers' },
   leaves: { stems: ['leaf', 'leaves', 'forest', 'nature', 'autumn', 'fall', 'vine', 'tree'], pattern: 'a print of scattered leaves' },
   hearts: { stems: ['heart', 'love', 'valentin', 'cute', 'kawaii'], pattern: 'a print of small scattered hearts' },
   butterfly: { stems: ['butterfl', 'moth'], pattern: 'a print of colourful butterflies' },
   paws: { stems: ['paw', 'paws', 'pet', 'pets', 'dog', 'dogs', 'puppy', 'puppies', 'cat', 'cats', 'kitten', 'kitty', 'kitties'], pattern: 'a print of little paw prints' },
   fruit: { stems: ['fruit', 'strawberr', 'banana', 'lemon', 'apple', 'watermelon', 'grape', 'peach', 'pineapple'], pattern: 'a print of bright cartoon fruit slices' },
-  candy: { stems: ['candy', 'candies', 'sweet', 'lollipop', 'sprinkle', 'donut', 'doughnut', 'dessert', 'icecream', 'cupcake', 'cake'], pattern: 'a candy print of swirly lollipops, sprinkles and sweets' },
-  food: { stems: ['pizza', 'burger', 'taco', 'sushi', 'fries', 'food', 'snack'], pattern: 'a print of little cartoon pizza slices, burgers and snacks' },
+  candy: { stems: ['candy', 'candies', 'sweet', 'lollipop', 'sprinkle', 'donut', 'doughnut', 'dessert', 'icecream', 'cupcake', 'cake'], phrases: ['ice cream'], pattern: 'a candy print of swirly lollipops, sprinkles and sweets' },
+  food: { stems: ['pizza', 'burger', 'taco', 'sushi', 'fries', 'food', 'snack'], phrases: ['hot dog', 'hot dogs'], pattern: 'a print of little cartoon pizza slices, burgers and snacks' },
   ocean: { stems: ['ocean', 'sea', 'seas', 'wave', 'water', 'surf', 'aqua', 'underwater', 'shark', 'fish', 'marine'], pattern: 'a print of curling ocean waves' },
   clouds: { stems: ['cloud', 'sky', 'skies', 'heaven', 'dream'], pattern: 'a print of soft puffy clouds' },
   rainbow: { stems: ['rainbow', 'pride', 'colorful', 'colourful', 'multicolor', 'multicolour', 'spectrum'], pattern: 'bold rainbow bands of colour' },
@@ -956,15 +1003,50 @@ export const AI_CLOTHING_PATTERNS = {
   ice: { stems: ['ice', 'icy', 'frozen', 'frost', 'snow', 'winter', 'christmas', 'xmas', 'arctic'], pattern: 'a frosty print of snowflakes and ice crystals' },
   crystal: { stems: ['crystal', 'gem', 'gems', 'jewel', 'amethyst', 'quartz'], pattern: 'a print of faceted glowing crystals' },
   splatter: { stems: ['paint', 'splat', 'splatter', 'drip', 'graffiti', 'street', 'urban', 'grunge'], pattern: 'bold paint splatters and drips' },
-  denim: { stems: ['denim', 'jean'], pattern: 'a blue denim fabric texture with stitched seams' },
-  leather: { stems: ['leather', 'biker', 'punk', 'rock'], pattern: 'a worn black leather texture with metal studs' },
-  knit: { stems: ['knit', 'sweater', 'wool', 'cozy', 'cosy', 'jumper', 'cardigan'], pattern: 'a cosy knitted sweater pattern' },
   sport: { stems: ['sport', 'jersey', 'football', 'soccer', 'basketball', 'team', 'athlet', 'varsity'], pattern: 'a sports jersey print of bold panels and side bands' },
   halloween: { stems: ['halloween', 'spooky', 'pumpkin', 'bat', 'bats', 'ghost', 'haunt'], pattern: 'a spooky print of small orange pumpkins, bats and crescent moons' },
   music: { stems: ['music', 'note', 'song', 'dj', 'beat'], pattern: 'a print of scattered music notes' },
   dinosaur: { stems: ['dino', 'jurassic', 'raptor', 'rex'], pattern: 'a print of cartoon dinosaurs' },
-} as const satisfies Record<string, { stems: readonly string[]; pattern: string }>;
+} as const satisfies Record<string, AiClothingPatternEntry>;
 export type AiClothingPattern = keyof typeof AI_CLOTHING_PATTERNS;
+
+/** An entry of AI_CLOTHING_MATERIALS: the theme words that name it, and our own words for the model. */
+export interface AiClothingMaterialEntry {
+  /** Lower-case a to z, as in AiClothingPatternEntry. */
+  readonly stems: readonly string[];
+  /** The fabric the model is asked to draw, its texture plainly visible. */
+  readonly material: string;
+  /** The fabric's own colour, used when the design has no palette (denim is denim blue). */
+  readonly colours?: string;
+}
+
+/**
+ * The materials of a clothing design (the owner's rule of 2026-12-10: "theme words must show in the pattern ("denim" =
+ * denim texture)"): a fabric with a texture of its own, which the patterns of AI_CLOTHING_PATTERNS are printed on, or
+ * which is the whole design when the theme names no pattern. src/ai/prompt.ts resolveClothingTheme reads the words of
+ * the theme by the rule of AI_CLOTHING_PATTERNS (one table for both) and keeps the first material only, so a design is
+ * one fabric with up to AI.clothingPrompt.maxPatterns patterns on it: "Urban Camo Denim" is an urban camouflage printed
+ * on denim. The same safety rule: only the id goes on, and buildPrompt writes the `material` phrase, our own words.
+ */
+export const AI_CLOTHING_MATERIALS = {
+  denim: { stems: ['denim', 'jean'], material: 'blue denim with a fine diagonal twill weave', colours: 'denim blue' },
+  leather: { stems: ['leather', 'biker', 'punk', 'rock'], material: 'worn black leather with a fine natural grain and small metal studs', colours: 'black' },
+  knit: { stems: ['knit', 'sweater', 'wool', 'cozy', 'cosy', 'jumper', 'cardigan'], material: 'a cosy chunky knit with clearly visible stitches' },
+  corduroy: { stems: ['corduroy'], material: 'corduroy with soft raised vertical ribs' },
+  velvet: { stems: ['velvet', 'velour'], material: 'soft velvet with a gentle sheen' },
+  silk: { stems: ['silk', 'satin'], material: 'smooth silk satin with a soft sheen' },
+  suede: { stems: ['suede'], material: 'soft suede with a fine velvety nap' },
+  fur: { stems: ['fur', 'furry', 'fluff', 'fuzz', 'plush'], material: 'soft, fluffy faux fur' },
+  canvas: { stems: ['canvas'], material: 'sturdy woven canvas' },
+  tweed: { stems: ['tweed'], material: 'flecked woollen tweed' },
+  linen: { stems: ['linen'], material: 'textured natural linen' },
+  lace: { stems: ['lace', 'lacy'], material: 'delicate lace with fine openwork over a solid backing' },
+  mesh: { stems: ['mesh', 'net', 'netting'], material: 'sporty mesh with small even holes over a solid backing' },
+  sequin: { stems: ['sequin'], material: 'shimmering sequins covering the whole fabric' },
+  metallic: { stems: ['metallic', 'chrome', 'foil'], material: 'shiny metallic foil fabric' },
+  carbon: { stems: ['carbon'], material: 'a glossy carbon fibre weave', colours: 'black and dark grey' },
+} as const satisfies Record<string, AiClothingMaterialEntry>;
+export type AiClothingMaterial = keyof typeof AI_CLOTHING_MATERIALS;
 
 /*
  * AI.timeoutMs and AI.outputCheck.retries, named here so that AI.modelRequestMs and AI.modelCreditHoldMs
@@ -1225,22 +1307,34 @@ export const AI = {
   gameScenes: AI_GAME_SCENES,
   /**
    * The prompt of a clothing design (AI_CLOTHING; round 2 of 2026-12-10): an all-over print of the patterns of
-   * AI_CLOTHING_PATTERNS that the theme's words name (or `fallbackPattern`), this style, colours (with the palette's
-   * colour words), a composition that fills the whole picture evenly (it is cut into the template's regions, which wrap
-   * round the avatar: src/ai/compose.ts composeClothing), and negativeSuffix. No style, motif or layout of a cover.
+   * AI_CLOTHING_PATTERNS that the theme's words name (or `fallbackPattern`), printed on the material of
+   * AI_CLOTHING_MATERIALS the theme names, if any (the owner's rule of 2026-12-10: "theme words must show in the
+   * pattern"; a material alone is the whole design), this style (`materialStyle` with a material), colours (the palette's
+   * colour words; without a palette, the entries' own colours where they have them), a composition that fills the whole
+   * picture evenly (it is cut into the template's regions, which wrap round the avatar: src/ai/compose.ts
+   * composeClothing), and negativeSuffix. No style, motif or layout of a cover.
    */
   clothingPrompt: {
-    /** At most this many patterns of the theme's words, in the theme's order (more than two made a muddle). */
+    /** At most this many patterns of the theme's words, in the theme's order (more than two made a muddle), and one material. */
     maxPatterns: 2,
-    /** A theme with no word of AI_CLOTHING_PATTERNS, or no theme. */
+    /** A theme with no word of AI_CLOTHING_PATTERNS or AI_CLOTHING_MATERIALS, or no theme. */
     fallbackPattern: 'a bold abstract print of overlapping shapes and bands',
     style: 'a flat, crisp textile print for the clothing of a video game avatar, with clean bold shapes and even detail, seen straight on under flat, even light',
+    /** The style of a design with a material: the fabric's texture shows, and a print on it keeps its clean shapes. */
+    materialStyle:
+      "a crisp, detailed textile for the clothing of a video game avatar, with the fabric's texture clearly visible everywhere and any print on it in clean bold shapes, seen straight on under flat, even light",
+    /** After the patterns printed on a material. */
+    textureShows: "The fabric's texture shows clearly through the print.",
     colours: 'vivid colours with strong contrast',
     composition:
       'the print covers the whole picture evenly from edge to edge at the same scale everywhere, with no single centre of interest; flat fabric only, not a garment, no folds, no seams, no mannequin, no borders, no frames',
+    /** The composition of a material with no pattern. */
+    materialComposition:
+      'the fabric covers the whole picture evenly from edge to edge at the same scale everywhere, with no single centre of interest; flat fabric only, not a garment, no folds, no seams, no mannequin, no borders, no frames',
     original: 'Original artwork, not from any existing game, film or brand.',
   },
   clothingPatterns: AI_CLOTHING_PATTERNS,
+  clothingMaterials: AI_CLOTHING_MATERIALS,
   /**
    * Names a game image's text may not hold (round 1 of 2026-12-10: "Original art only, block brand and character
    * names"): games, brands and well-known characters. src/ai/names.ts blockedNameIn matches them case-insensitively as

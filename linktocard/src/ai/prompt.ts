@@ -8,20 +8,24 @@
  * resolveGameScenes maps words of the title to scene ids of the fixed table AI_GAME_SCENES, and only
  * those ids go on; buildPrompt writes the table's own phrases for them.
  * A Roblox clothing design (AI_CLOTHING, round 2 of 2026-12-10) has its own prompt too (AI.clothingPrompt), by the same
- * rule: resolveClothingPatterns maps words of its theme to pattern ids of the fixed table AI_CLOTHING_PATTERNS, and only
- * those ids go on.
+ * rule: resolveClothingTheme maps words of its theme, and two-word phrases of them, to ids of the fixed tables
+ * AI_CLOTHING_PATTERNS and AI_CLOTHING_MATERIALS, and only those ids go on.
  * This is the prompt filter: there is no free-text prompt to filter.
  */
 import {
   AI,
   AI_CLOTHING,
+  AI_CLOTHING_MATERIALS,
   AI_CLOTHING_PATTERNS,
   AI_GAME_SCENES,
   AI_GAME_SIZES,
   AI_LAYOUTS,
   AI_MOTIFS,
   AI_STYLES,
+  type AiClothingMaterial,
+  type AiClothingMaterialEntry,
   type AiClothingPattern,
+  type AiClothingPatternEntry,
   type AiClothingType,
   type AiGameScene,
   type AiGameSize,
@@ -57,12 +61,18 @@ export interface GamePromptSpec {
 }
 
 /**
- * A Roblox clothing design (AI.clothingPrompt): pattern ids of AI_CLOTHING_PATTERNS (never words of the theme) and
- * colours. No layout: the print fills the whole picture, which is cut into the template's regions.
+ * A Roblox clothing design (AI.clothingPrompt): pattern ids of AI_CLOTHING_PATTERNS and a material id of
+ * AI_CLOTHING_MATERIALS (never words of the theme), and colours. No layout: the print fills the whole picture, which is
+ * cut into the template's regions.
  */
 export interface ClothingPromptSpec {
   kind: AiClothingType;
-  /** From resolveClothingPatterns: at most AI.clothingPrompt.maxPatterns, none twice; empty for the fallback pattern. */
+  /** From resolveClothingTheme: the fabric the patterns are printed on, or the whole design when there are none. */
+  material?: AiClothingMaterial | null;
+  /**
+   * From resolveClothingTheme: at most AI.clothingPrompt.maxPatterns, none twice; empty for the fallback pattern, or for
+   * the material alone.
+   */
   patterns: readonly AiClothingPattern[];
   /** #rrggbb, lower case, at most AI.maxPaletteColours. */
   palette: readonly string[];
@@ -186,12 +196,63 @@ export function resolveGameScenes(title: string | null): AiGameScene[] {
   return resolveStems<AiGameScene>(title, AI_GAME_SCENES, AI.gamePrompt.maxScenes);
 }
 
+/** What a clothing design's theme names: at most one material and AI.clothingPrompt.maxPatterns patterns, as ids. */
+export interface ClothingTheme {
+  material: AiClothingMaterial | null;
+  patterns: AiClothingPattern[];
+}
+
+type ClothingHit = { material: AiClothingMaterial } | { pattern: AiClothingPattern };
+
+const CLOTHING_ENTRIES: readonly (readonly [ClothingHit, AiClothingPatternEntry | AiClothingMaterialEntry])[] = [
+  ...(Object.entries(AI_CLOTHING_MATERIALS) as [AiClothingMaterial, AiClothingMaterialEntry][]).map(([id, entry]) => [{ material: id }, entry] as const),
+  ...(Object.entries(AI_CLOTHING_PATTERNS) as [AiClothingPattern, AiClothingPatternEntry][]).map(([id, entry]) => [{ pattern: id }, entry] as const),
+];
+
+/** The entry whose phrase is these two words in a row, each matched as a stem (the first such entry of the tables). */
+function phraseAt(first: string, second: string | undefined): ClothingHit | null {
+  if (second === undefined) return null;
+  for (const [hit, entry] of CLOTHING_ENTRIES) {
+    for (const phrase of 'phrases' in entry ? (entry.phrases ?? []) : []) {
+      const [a, b] = phrase.split(' ') as [string, string];
+      if (stemMatches(a, first) && stemMatches(b, second)) return hit;
+    }
+  }
+  return null;
+}
+
+/** The entry with the longest stem that matches the word (the first such entry of the tables on a tie). */
+function stemAt(word: string): ClothingHit | null {
+  let best: { hit: ClothingHit; length: number } | null = null;
+  for (const [hit, entry] of CLOTHING_ENTRIES) {
+    for (const stem of entry.stems) if (stemMatches(stem, word) && (!best || stem.length > best.length)) best = { hit, length: stem.length };
+  }
+  return best?.hit ?? null;
+}
+
 /**
- * The patterns of a clothing design's theme (AI_CLOTHING_PATTERNS), by the rule of resolveGameScenes, at most
- * AI.clothingPrompt.maxPatterns. Returns only pattern ids, never text of the theme; no theme gives none.
+ * What a clothing design's theme names (the owner's rule of 2026-12-10: "theme words must show in the pattern ("denim" =
+ * denim texture)"): word by word, in the theme's order, the entry of AI_CLOTHING_PATTERNS or AI_CLOTHING_MATERIALS whose
+ * phrase is this word and the next one ("urban camo"), else the one with the longest stem that matches the word (the
+ * rule of resolveGameScenes). The first material is the fabric; patterns are kept once each, at most
+ * AI.clothingPrompt.maxPatterns, so a material never takes a pattern's place. A word that matches nothing is ignored.
+ * Returns only ids, never text of the theme; no theme gives none.
  */
-export function resolveClothingPatterns(theme: string | null): AiClothingPattern[] {
-  return resolveStems<AiClothingPattern>(theme, AI_CLOTHING_PATTERNS, AI.clothingPrompt.maxPatterns);
+export function resolveClothingTheme(theme: string | null): ClothingTheme {
+  const found = words(theme ?? '').map(folded);
+  const result: ClothingTheme = { material: null, patterns: [] };
+  for (let at = 0; at < found.length; ) {
+    const phrase = phraseAt(found[at]!, found[at + 1]);
+    const hit = phrase ?? stemAt(found[at]!);
+    at += phrase ? 2 : 1;
+    if (!hit) continue;
+    if ('material' in hit) {
+      if (result.material === null) result.material = hit.material;
+    } else if (!result.patterns.includes(hit.pattern) && result.patterns.length < AI.clothingPrompt.maxPatterns) {
+      result.patterns.push(hit.pattern);
+    }
+  }
+  return result;
 }
 
 /* ------------------------------------------------------------------ */
@@ -258,27 +319,47 @@ function assertLayoutAndPalette(spec: BackgroundPromptSpec | GamePromptSpec): vo
   assertPalette(spec);
 }
 
-/** A clothing prompt's colours: AI.clothingPrompt.colours, led by the palette's colour words when there is one. */
-function clothingColourWords(palette: readonly string[]): string {
-  if (palette.length === 0) return AI.clothingPrompt.colours;
-  return `${AI.clothingPrompt.colours}, mainly ${palette.map((hex) => `${colourName(hex)} (${hex})`).join(', ')}`;
+/**
+ * A clothing prompt's colours: AI.clothingPrompt.colours, led by the palette's colour words when there is one. Without a
+ * palette, the entries' own colours where they have them: the patterns' (when every one has its own; else
+ * AI.clothingPrompt.colours), and the material's.
+ */
+function clothingColourWords(palette: readonly string[], prints: readonly AiClothingPatternEntry[], material: AiClothingMaterialEntry | null): string {
+  if (palette.length > 0) return `${AI.clothingPrompt.colours}, mainly ${palette.map((hex) => `${colourName(hex)} (${hex})`).join(', ')}`;
+  const own = prints.length > 0 && prints.every((entry) => entry.colours !== undefined) ? prints.map((entry) => entry.colours).join(' and ') : null;
+  if (!material) return own ? `${own}, with strong contrast` : AI.clothingPrompt.colours;
+  if (prints.length === 0) return material.colours ?? AI.clothingPrompt.colours;
+  const forPrint = `${own ?? AI.clothingPrompt.colours} for the print`;
+  return material.colours ? `${forPrint} and ${material.colours} for the fabric` : forPrint;
+}
+
+/** A clothing prompt's first sentence: the patterns (or the fallback), printed on the material if any, or the material alone. */
+function clothingSubject(prints: readonly AiClothingPatternEntry[], material: AiClothingMaterialEntry | null): string {
+  const patterns = prints.map((entry) => entry.pattern).join('; ');
+  if (!material) return `Seamless all-over fabric print: ${prints.length === 0 ? AI.clothingPrompt.fallbackPattern : patterns}.`;
+  if (prints.length === 0) return `Seamless all-over fabric: ${material.material}.`;
+  return `Seamless all-over fabric print: ${patterns}, printed on ${material.material}. ${AI.clothingPrompt.textureShows}`;
 }
 
 /**
  * The prompt of a clothing design (AI.clothingPrompt): the table phrases of its pattern ids (or the fallback pattern),
- * the textile style, colours, the even, edge-to-edge composition and the negative suffix. No word of a theme can reach
- * it: it takes pattern ids only, and refuses any id that is not one of AI_CLOTHING_PATTERNS.
+ * printed on its material's phrase if it has one (or that material alone), the textile style, colours, the even,
+ * edge-to-edge composition and the negative suffix. No word of a theme can reach it: it takes ids only, and refuses any
+ * id that is not one of AI_CLOTHING_PATTERNS or AI_CLOTHING_MATERIALS.
  */
 function buildClothingPrompt(spec: ClothingPromptSpec): string {
   assertPalette(spec);
   if (spec.patterns.length > AI.clothingPrompt.maxPatterns || new Set(spec.patterns).size !== spec.patterns.length) throw new Error('invalid patterns');
   if (!spec.patterns.every((id) => Object.hasOwn(AI_CLOTHING_PATTERNS, id))) throw new Error('unknown pattern');
-  const patterns = spec.patterns.length === 0 ? [AI.clothingPrompt.fallbackPattern] : spec.patterns.map((id) => AI_CLOTHING_PATTERNS[id].pattern);
+  const materialId = spec.material ?? null;
+  if (materialId !== null && !Object.hasOwn(AI_CLOTHING_MATERIALS, materialId)) throw new Error('unknown material');
+  const prints: AiClothingPatternEntry[] = spec.patterns.map((id) => AI_CLOTHING_PATTERNS[id]);
+  const material: AiClothingMaterialEntry | null = materialId === null ? null : AI_CLOTHING_MATERIALS[materialId];
   return [
-    `Seamless all-over fabric print: ${patterns.join('; ')}.`,
-    `Style: ${AI.clothingPrompt.style}.`,
-    `Colours: ${clothingColourWords(spec.palette)}.`,
-    `Composition: ${AI.clothingPrompt.composition}.`,
+    clothingSubject(prints, material),
+    `Style: ${material ? AI.clothingPrompt.materialStyle : AI.clothingPrompt.style}.`,
+    `Colours: ${clothingColourWords(spec.palette, prints, material)}.`,
+    `Composition: ${material && prints.length === 0 ? AI.clothingPrompt.materialComposition : AI.clothingPrompt.composition}.`,
     AI.clothingPrompt.original,
     AI.negativeSuffix,
   ].join(' ');
