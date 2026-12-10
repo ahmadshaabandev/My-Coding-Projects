@@ -163,7 +163,7 @@ An email's images can load even when nobody reads it. Apple says of Mail Privacy
 
 <!-- Source of the two quotes: Apple, WWDC21 session 10085 "Apple's privacy pillars in focus", transcript, https://developer.apple.com/videos/play/wwdc2021/10085/ (read 2026-11-26). -->
 
-On the [[plan.free.name]] plan, personalized images carry the small `[[site.host]]` mark in one corner, like every [[plan.free.name]]-plan image, defaults included. Paid plans have none.
+On the [[plan.free.name]] plan, personalized images carry the small `[[site.host]]` mark in one corner, defaults included. Paid plans have none.
 
 ## The daily limit per site
 

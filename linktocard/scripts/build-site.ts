@@ -569,10 +569,12 @@ const nameList = (names: string[]): string => (names.length <= 1 ? names.join(''
  *                        (src/pdf/service.ts preRenderChecks). A build without PDFs does not mention them. With
  *                        `batch` it also names the "Preview row 1" check of the Bulk documents tab, which the free PDF
  *                        tool makes and so stays under the brake (the owner's wording of 2026-12-04, matching the
- *                        terms' Top-up line); a build without bulk documents prints the sentence without it.
+ *                        terms' Top-up line); a build without bulk documents prints the sentence without it. With
+ *                        `ai` it says that a Roblox shirt or pants template has no watermark (the owner's decision 1 of
+ *                        2026-12-10: no mark on clothing; src/ai/compose.ts composeClothing).
  *   topup.keepsPlanShort the same in one short sentence (approved on 2026-12-01 too).
  */
-function topUpTokens(pdf: boolean, batch: boolean): Record<string, string> {
+function topUpTokens(pdf: boolean, batch: boolean, ai: boolean): Record<string, string> {
   const plans = PLAN_ORDER.map((id) => PLANS[id]);
   const buyers = plans.filter((plan) => plan.topUps);
   if (buyers.length === 0) throw new Error('src/billing/plans.ts: no plan can buy the top-up, but the site describes one');
@@ -586,7 +588,7 @@ function topUpTokens(pdf: boolean, batch: boolean): Record<string, string> {
   return {
     'topup.plans': buyers.length === plans.length ? everyPlan : nameList(buyers.map((plan) => plan.name)),
     'topup.keepsPlan': marked
-      ? `${adds} On ${marked}, what you make with top-up images still carries the watermark, and ${stays}${pdf ? brakeException : ''}.`
+      ? `${adds} On ${marked}, what you make with top-up images still carries the watermark${ai ? ' (a Roblox shirt or pants template has none)' : ''}, and ${stays}${pdf ? brakeException : ''}.`
       : adds,
     'topup.keepsPlanShort': marked
       ? `A top-up adds images: it does not change your plan, and on ${marked} the watermark stays.`
@@ -769,7 +771,7 @@ function buildTokens(config: SiteConfig, now: Date, features: SiteFeatures): Rec
     'topup.images': formatCount(TOPUP.images),
     'topup.validDays': String(TOPUP.validDays),
     'topup.paddleName': TOPUP.paddleProductName,
-    ...topUpTokens(features.pdf, features.batch),
+    ...topUpTokens(features.pdf, features.batch, features.ai),
     'limit.maxHtmlKb': String(LIMITS.maxHtmlBytes / KB),
     'limit.maxCssKb': String(LIMITS.maxCssBytes / KB),
     'limit.maxNodes': formatCount(LIMITS.maxNodes),

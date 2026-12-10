@@ -11,7 +11,7 @@ We could not open the email platforms' help pages while writing this guide. The 
 
 ## What you need
 
-- A [[site.name]] account with a site (**Sites & URLs** in the dashboard), and its site id and signing secret from there. The [[plan.free.name]] plan works; its images carry a small `[[site.host]]` mark in one corner.
+- A [[site.name]] account with a site (**Sites & URLs** in the dashboard), and its site id and signing secret from there. The [[plan.free.name]] plan works; its email images carry a small `[[site.host]]` mark in one corner.
 - A place to run a few lines of code that sign the URL, such as Node.js on your computer or server. The dashboard's URL builder does not make URLs with open fields.
 - An email platform with merge tags (some call them personalization tags) and an email in which you can set an image's URL, or edit its HTML.
 - A template. This guide uses the `email-banner` starter template: a greeting with the reader's name, a short message and a button-shaped label, at [[size.email.width]] x [[size.email.height]] pixels.
