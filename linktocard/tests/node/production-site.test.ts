@@ -115,8 +115,18 @@ const GAME_PAGES: Readonly<Record<string, Feature>> = {
   'tools/fortnite-thumbnail-maker.html': 'ai',
 };
 const GAME_FILES = ['assets/js/ai-game.js'];
-/** The pages of "ai" in production's build now: deploy 3's and round 1's. */
-const AI_PAGES_NOW: Readonly<Record<string, Feature>> = { ...DEPLOY_3_PAGES, ...GAME_PAGES };
+/**
+ * Round 2 of 2026-12-10 (the Roblox clothing maker, branch roblox-clothing; owner-approved scope, not deployed, its
+ * sentences not approved yet): the maker and its free page of blank templates, both of "ai", built, indexed and in
+ * sitemap.xml as the game pages, with the maker's script and the two template PNGs.
+ */
+const CLOTHING_PAGES: Readonly<Record<string, Feature>> = {
+  'tools/roblox-clothing-maker.html': 'ai',
+  'tools/roblox-shirt-template.html': 'ai',
+};
+const CLOTHING_FILES = ['assets/js/ai-clothing.js', 'assets/img/roblox/shirt-template.png', 'assets/img/roblox/pants-template.png'];
+/** The pages of "ai" in production's build now: deploy 3's, round 1's and round 2's. */
+const AI_PAGES_NOW: Readonly<Record<string, Feature>> = { ...DEPLOY_3_PAGES, ...GAME_PAGES, ...CLOTHING_PAGES };
 const APPROVED = [...FREE_PAGES, ...Object.keys(DEPLOY_1_PAGES), ...Object.keys(DEPLOY_2_PAGES), ...Object.keys(AI_PAGES_NOW)].sort();
 /** Files deploy 2 adds besides its pages: the free PDF tools' script and the dashboard's Bulk documents tab. */
 const DEPLOY_2_FILES = ['assets/js/pdf-tools.js', 'assets/css/dashboard-bulk.css', 'assets/js/dashboard/bulk.js', 'assets/js/dashboard/bulk-helpers.js', 'assets/js/dashboard/csv.js'];
@@ -162,8 +172,9 @@ const DEPLOY_3_CHANGED_OLD_PAGES = [
 ];
 /**
  * The pages of production as deploy 2 left it that deploy 3 changes: those above, every docs page (its navigation
- * lists /docs/ai-images) and the five one-app preview checkers ("Generate a cover"). /tools does not change: it lists
- * free tools, and without free previews (SITE_AI_FREE_PREVIEWS=off) the AI image tools are not among them.
+ * lists /docs/ai-images) and the five one-app preview checkers ("Generate a cover"). /tools lists free tools: without
+ * free previews (SITE_AI_FREE_PREVIEWS=off) the AI image tools are not among them, but since round 2 of 2026-12-10 the
+ * free page of blank Roblox clothing templates (feature "ai") is.
  */
 const DEPLOY_3_CHANGED_PRODUCTION_PAGES = [
   'compare/bannerbear.html',
@@ -193,7 +204,8 @@ const DEPLOY_3_CHANGED_PRODUCTION_PAGES = [
   'tools/slack-link-preview.html',
   'tools/whatsapp-link-preview.html',
   'tools/x-card-validator.html',
-];
+  'tools.html',
+].sort();
 
 /** Files the free pages need, and the chart maker's two of deploy 1: the non-page files production adds before deploy 2. */
 const FREE_PAGE_FILES = [
@@ -437,7 +449,7 @@ describe('the production build', () => {
     const added = pagesOf(production).filter((page) => !pagesOf(old).includes(page));
     expect(added).toEqual(APPROVED);
     expect(pagesOf(old).filter((page) => !pagesOf(production).includes(page))).toEqual([]);
-    expect(pagesOf(production)).toHaveLength(pagesOf(old).length + 30 + Object.keys(GAME_PAGES).length);
+    expect(pagesOf(production)).toHaveLength(pagesOf(old).length + 30 + Object.keys(GAME_PAGES).length + Object.keys(CLOTHING_PAGES).length);
     // Deploy 3 adds exactly four pages to production as deploy 2 left it, and round 1 of 2026-12-10 the two game pages.
     expect(pagesOf(production).filter((page) => !pagesOf(beforeDeploy3).includes(page))).toEqual(Object.keys(AI_PAGES_NOW).sort());
     expect(pagesOf(beforeDeploy3).filter((page) => !pagesOf(production).includes(page))).toEqual([]);
@@ -452,9 +464,9 @@ describe('the production build', () => {
     expect(pagesOf(beforeDeploy1).filter((page) => !pagesOf(production).includes(page))).toEqual([]);
     // The same holds for every published file: the approved pages, the scripts the free tools load, and the files of deploys 2 and 3.
     const addedFiles = production.files.filter((file) => !old.files.includes(file));
-    expect(addedFiles.sort()).toEqual([...APPROVED, ...FREE_PAGE_FILES, ...DEPLOY_2_FILES, ...DEPLOY_3_FILES, ...GAME_FILES].sort());
+    expect(addedFiles.sort()).toEqual([...APPROVED, ...FREE_PAGE_FILES, ...DEPLOY_2_FILES, ...DEPLOY_3_FILES, ...GAME_FILES, ...CLOTHING_FILES].sort());
     expect(old.files.filter((file) => !production.files.includes(file))).toEqual([]);
-    expect(production.files.filter((file) => !beforeDeploy3.files.includes(file)).sort()).toEqual([...Object.keys(AI_PAGES_NOW), ...DEPLOY_3_FILES, ...GAME_FILES].sort());
+    expect(production.files.filter((file) => !beforeDeploy3.files.includes(file)).sort()).toEqual([...Object.keys(AI_PAGES_NOW), ...DEPLOY_3_FILES, ...GAME_FILES, ...CLOTHING_FILES].sort());
     expect(beforeDeploy3.files.filter((file) => !production.files.includes(file))).toEqual([]);
     expect(beforeDeploy3.files.filter((file) => !beforeDeploy2.files.includes(file)).sort()).toEqual(
       [...Object.keys(DEPLOY_2_PAGES).filter((page) => !(page in API_DOCS)), ...DEPLOY_2_FILES].sort(),
@@ -509,6 +521,8 @@ describe('the production build', () => {
           'link-cards',
           'email-images',
           'chart-images',
+          // Round 2 of 2026-12-10: the free page of blank Roblox clothing templates, at the end of Images & previews.
+          'roblox-shirt-template',
           'pdf-toolkit',
           'html-to-pdf',
           'invoice-generator',
@@ -517,9 +531,10 @@ describe('the production build', () => {
           'og-image-generator',
           'bulk-blog-covers',
           'ai-qr-code-art',
-          // Round 1 of 2026-12-10: the game pages, in the same AI images column.
+          // Round 1 of 2026-12-10: the game pages, in the same AI images column; round 2 the Roblox clothing maker.
           'roblox-thumbnail-maker',
           'fortnite-thumbnail-maker',
+          'roblox-clothing-maker',
           'api',
           'signed-urls',
           'workflows',
@@ -756,7 +771,11 @@ describe('the production build', () => {
     expect(html(production, 'tools.html')).not.toContain('href="/tools/og-image-generator"');
     expect(html(staging, 'tools.html')).toContain('href="/tools/og-image-generator"');
     expect(docsNavOf(html(production, 'docs.html'))).toContain('href="/docs/ai-images"');
-    for (const outPath of Object.keys(AI_PAGES_NOW).filter((page) => page.startsWith('tools/'))) expect(html(production, outPath), outPath).toContain('data-ai-tool=');
+    // The free page of blank Roblox clothing templates (round 2) runs no AI tool: two static PNGs, no script.
+    for (const outPath of Object.keys(AI_PAGES_NOW).filter((page) => page.startsWith('tools/') && page !== 'tools/roblox-shirt-template.html')) {
+      expect(html(production, outPath), outPath).toContain('data-ai-tool=');
+    }
+    expect(html(production, 'tools/roblox-shirt-template.html')).not.toContain('data-ai-tool=');
   });
 
   it('said nowhere before deploy 3 that the AI image tools were available, and had no page with a notice', () => {
@@ -802,8 +821,9 @@ describe('the production build', () => {
     ]);
     expect(hubOf(beforeDeploy2)).toEqual(['/tools/og-checker', ...previews, '/tools/share-card-builder#playground', ...charts, '/tools/merge-pdf', '/tools/image-to-pdf']);
     // Deploy 3 leaves the hub of free tools as it was: without free previews the AI image tools are not free. Staging,
-    // with free previews, lists them after the chart makers.
-    expect(hubOf(production)).toEqual(hubOf(beforeDeploy3));
+    // with free previews, lists them after the chart makers. Round 2 of 2026-12-10 adds the free page of blank Roblox
+    // clothing templates (feature "ai") after them, in both.
+    expect(hubOf(production)).toEqual([...hubOf(beforeDeploy3).slice(0, -5), '/tools/roblox-shirt-template', ...hubOf(beforeDeploy3).slice(-5)]);
     expect(hubOf(staging)).toEqual([
       '/tools/og-checker',
       ...previews,
@@ -812,6 +832,7 @@ describe('the production build', () => {
       '/tools/og-image-generator',
       '/tools/bulk-blog-covers',
       '/tools/ai-qr-code-art',
+      '/tools/roblox-shirt-template',
       '/tools/html-to-pdf',
       '/tools/invoice-generator',
       '/tools/certificate-generator',
@@ -1017,7 +1038,8 @@ describe('free AI previews in production (SITE_AI_FREE_PREVIEWS=off, review SITE
     }
     // Counted on the groups' tiles: the "Featured" column repeats one of them.
     expect(freeCount(home)).toBe((home.replace(/<section class="tool-col" data-col="featured"[\s\S]*?<\/section>/, '').match(/<a class="tool-tile"[^>]* data-free /g) ?? []).length);
-    expect(freeCount(home)).toBe(freeCount(html(beforeDeploy3, 'index.html')));
+    // Round 2 of 2026-12-10 adds one free tile with "ai": the blank Roblox clothing templates.
+    expect(freeCount(home)).toBe(freeCount(html(beforeDeploy3, 'index.html')) + 1);
     expect(freeCount(html(staging, 'index.html'))).toBe(freeCount(home) + 3);
   });
 

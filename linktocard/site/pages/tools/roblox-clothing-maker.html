@@ -1,0 +1,72 @@
+---
+title: Roblox clothing maker - a shirt or pants template with an original AI pattern
+description: Make a Roblox shirt or pants design. An AI model draws an original pattern, and we fit it into the 585 x 559 classic clothing template, with the rest left transparent. Each design needs an account. Not affiliated with Roblox.
+scripts: ai-clothing
+styles: ai-tools
+feature: ai
+noindex: no-ai-index
+---
+<!--
+  The Roblox clothing maker (round 2 of 2026-12-10, site feature "ai"): an original AI pattern cut into Roblox's classic
+  clothing template on the game images' paid path. Signed in, the form sends POST /api/ai/clothing (src/ai/service.ts
+  createClothingImage: the one-use request_ref, the live hold with the clothing type as its tool, the hold and the
+  charge of one image's credits); there is no free preview. site/public/assets/js/ai-clothing.js drives it with the
+  machinery of the game pages (ai-tools.js and ai-game.js: the lock, the record of a paid request, the lookup of a lost
+  answer, the image frame and its display copy). Every number comes from AI through the ai tokens
+  (scripts/ai-site-tokens.ts). The server refuses a theme that names a game, brand or character (AI.blockedNames); the
+  hint under the theme says that some are. The theme is never drawn and never sent to the model: its words only pick
+  patterns of a fixed table (AI_CLOTHING_PATTERNS in src/config.ts). No game logo, no official look. The form's only
+  submit button is printed disabled, as on the game pages, until the script has looked for the record of a paid
+  request; the theme, the form's only text field, is printed disabled too, until the script stops the form's own submit
+  (Safari 15 sends a form with one text field on Enter although its button is disabled: R1-PAGE-1).
+-->
+<main class="tool ai-tool" data-ai-tool="clothing">
+
+<section class="section page-top tool-top">
+<div class="container">
+<div class="section-head">
+<p class="eyebrow">[[ai.creditsPerImageText]] per design</p>
+<h1>Roblox clothing maker.</h1>
+<p>Choose a shirt or pants, a few theme words and up to [[ai.maxPaletteColors]] colours. An AI model draws an original pattern, and we fit it into the [[ai.clothingWidth]] &times; [[ai.clothingHeight]] classic clothing template, with the rest left transparent. Making a design needs an account and costs [[ai.creditsPerImageText]]. [[ai.paidByText]]</p>
+<p class="muted">Not affiliated with Roblox.</p>
+</div>
+<noscript><p class="alert alert-warn">This tool needs JavaScript: it sends your choices to our server and shows the image the server makes.</p></noscript>
+<p class="alert alert-info" id="ai-off" hidden>The AI image tools are not switched on here yet.</p>
+<form class="card card-pop ai-form" id="ai-form" novalidate data-max-palette="[[ai.raw.maxPaletteColors]]" data-credits="[[ai.creditsPerImage]]">
+<div class="ai-fields">
+<fieldset class="field field-wide ai-layout">
+<legend class="label">Type</legend>
+<label><input type="radio" name="clothing" value="shirt" checked autocomplete="off"> Shirt</label>
+<label><input type="radio" name="clothing" value="pants" autocomplete="off"> Pants</label>
+</fieldset>
+<label class="field field-wide"><span class="label">Theme</span><input class="input" name="theme" maxlength="[[ai.raw.maxThemeChars]]" autocomplete="off" aria-describedby="ai-theme-hint" disabled><span class="hint" id="ai-theme-hint">Optional. Words like camo, galaxy or flames choose the pattern. Some names of games, brands and characters are refused.</span></label>
+</div>
+<div class="ai-fields">
+<fieldset class="field ai-palette">
+<legend class="label">Colours (up to [[ai.maxPaletteColors]])</legend>
+<div class="ai-palette-list" id="ai-palette"></div>
+<p class="hint">The colours are sent to the model as colour words and hex codes.</p>
+</fieldset>
+</div>
+<div class="cluster ai-actions">
+<button class="btn btn-primary" id="ai-submit" type="submit" disabled autocomplete="off">Make one ([[ai.creditsPerImageText]])</button>
+</div>
+<p class="hint" id="ai-charge-note" hidden></p>
+<p class="alert alert-danger" id="ai-error" role="alert" hidden></p>
+</form>
+
+<section class="card ai-result" id="ai-result" aria-labelledby="ai-result-title" hidden>
+<h2 class="label" id="ai-result-title" tabindex="-1">Your shirt template</h2>
+<div class="ai-frame ai-frame-clothing" id="ai-frame"><img id="ai-image" alt="" hidden><p class="hint" id="ai-image-status" hidden></p></div>
+<p class="hint" id="ai-expires"></p>
+<div class="cluster ai-actions">
+<a class="btn btn-secondary" id="ai-open" href="/">Open the PNG</a>
+</div>
+</section>
+<p class="visually-hidden" id="ai-status" role="status" aria-live="polite"></p>
+
+[[> roblox-upload-note]]
+</div>
+</section>
+
+</main>
