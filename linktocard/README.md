@@ -1529,6 +1529,17 @@ it if it is wrong.
     matches it instead of saying the service is made for developers and businesses and is not directed at children.
     The age is the owner's decision too; every one of these sentences is NOT APPROVED yet, and the legal dates are moved
     on the ship day.
+  - Owner decisions of 2026-12-10, applied (branch `r2fix-clothing`): no mark on a clothing template on any plan
+    (`composeClothing` draws nothing over the print; `watermarkMarkupIn` and `MARK_REGION` are gone), the maker's mark
+    sentence and the result line's mark clause removed, and every sentence that said Free-plan or AI images carry the
+    mark kept true (the Terms' Free line and AI paragraph, `/docs/ai-images`, `topup.keepsPlan` on `/pricing` and
+    `/docs/limits`, the OG image generator, the chart pages, `/docs/charts`, `/docs/email-images` and the email guide);
+    the minimum age and privacy section 10 approved as written; the under-18 rule and the Roblox ID note in the owner's
+    words; "draws only the background" now names a clothing template's pattern (D6); the comments name
+    `tests/node/roblox-clothing-site.test.ts` (D7). Theme words show (`src/ai/prompt.ts` `resolveClothingTheme`):
+    `AI_CLOTHING_MATERIALS` holds the fabrics (denim, leather, knit and new ones) that up to two patterns are printed on,
+    and two-word phrases match first, so "Urban Camo Denim" is a grey, black and white urban camouflage on denim. Every
+    changed sentence other than the owner's own words is NOT APPROVED yet.
 
 - **2026-12-10: Office files to PDF (branch `office-pdf`, from `aad1858`, with production's `bc10ce3` merged in; not
   deployed: staging next, production only with the owner's OK).** Owner-approved scope (round 3): `.docx`, `.xlsx` and
