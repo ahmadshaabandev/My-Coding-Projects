@@ -32,11 +32,10 @@ const THUMBNAIL_IN_PROGRESS =
 
 const withDb = (db: D1Database, bindings: Env = env): Env => ({ ...bindings, DB: db });
 
-/** The body a game page sends. */
+/** The body a game page sends (no style or motif: a game image has its own prompt, AI.gamePrompt). */
 const game = (size: 'icon' | 'thumbnail', ref: string | null, extra: Json = {}): Json => ({
   game: 'roblox',
   size,
-  style: 'bold-flat',
   ...extra,
   ...(ref ? { request_ref: ref } : {}),
 });
@@ -113,8 +112,10 @@ describe('a game image is made and charged exactly its size\'s credits, once', (
     expect(row).toMatchObject({ credits_used: 2, charged_to: 'plan' });
     expect(JSON.parse(row!.meta)).toMatchObject({ tool: 'thumbnail', size: 'thumbnail', game: 'roblox', titled: false });
     expect(pngDimensions(await bytesOf(await call(pathOf(body.url))))).toEqual({ width: 1920, height: 1080 });
-    // Without a title the picture is the whole image: the full composition, asked at 1920 x 1088.
-    expect(mockAi.prompts[0]).toContain(AI.gameLayouts.full);
+    // Without a title the picture is the whole image: the full composition, asked at 1920 x 1088, of the fallback scene.
+    expect(mockAi.prompts[0]).toContain(AI.gamePrompt.full);
+    expect(mockAi.prompts[0]).toContain(`Video game scene: ${AI.gamePrompt.fallbackScene}.`);
+    expect(JSON.parse((await first<{ meta: string }>(env.DB, "SELECT meta FROM ai_assets WHERE kind = 'background' AND owner_id = ?1", user.id))!.meta)).toMatchObject({ tool: 'thumbnail', scenes: [] });
   });
 
   it('thumbnail on the Free plan: 2 top-up images, from one top-up', async () => {
@@ -127,10 +128,10 @@ describe('a game image is made and charged exactly its size\'s credits, once', (
 
   it('a Fortnite thumbnail: the size may be left out, and an icon is refused before anything runs', async () => {
     const user = await account('pro');
-    const made = await postGame(user.cookie, { game: 'fortnite', style: 'neon-night', title: 'Sky Arena', request_ref: newRef() });
+    const made = await postGame(user.cookie, { game: 'fortnite', title: 'Sky Arena', request_ref: newRef() });
     expect(made.status).toBe(200);
     expect(await made.json()).toMatchObject({ game: 'fortnite', size: 'thumbnail', credits_used: 2, width: 1920, height: 1080 });
-    const icon = await postGame(user.cookie, { game: 'fortnite', size: 'icon', style: 'neon-night', request_ref: newRef() });
+    const icon = await postGame(user.cookie, { game: 'fortnite', size: 'icon', request_ref: newRef() });
     expect(icon.status).toBe(400);
     expect((await errorOf(icon)).details).toMatchObject({ field: 'size' });
     expect(mockAi.generateCalls).toBe(1);
@@ -477,7 +478,7 @@ describe('names of games, brands and characters are refused on the server, befor
     expect(response.status).toBe(200);
     const row = await first<{ meta: string }>(env.DB, 'SELECT meta FROM ai_assets WHERE id = ?1', ((await response.json()) as Json).id);
     expect(JSON.parse(row!.meta)).toMatchObject({ titled: true, tool: 'icon' });
-    expect(mockAi.prompts[0]).toContain(AI.gameLayouts.icon.left);
+    expect(mockAi.prompts[0]).toContain(AI.gamePrompt.icon.left);
   });
 });
 
@@ -490,6 +491,26 @@ describe('the route', () => {
     const badGame = await postGame(user.cookie, { ...game('icon', newRef()), game: 'minecraft' });
     expect(badGame.status).toBe(400);
     expect((await errorOf(badGame)).details).toMatchObject({ field: 'game' });
+    // A game image has its own prompt (AI.gamePrompt): a style or a motif is not one of its fields.
+    for (const field of ['style', 'motif']) {
+      const refused = await postGame(user.cookie, game('icon', newRef(), { [field]: field === 'style' ? 'bold-flat' : 'waves' }));
+      expect(refused.status, field).toBe(400);
+    }
     expect(mockAi.generateCalls).toBe(0);
+  });
+
+  it('the prompt is the game prompt of the scenes the title\'s words name, never the title (end to end)', async () => {
+    const user = await account('pro');
+    const title = 'Zqxcanary Lava Leap Obby';
+    expect((await postGame(user.cookie, game('thumbnail', newRef(), { title, layout: 'center', palette: ['#F97316'] }))).status).toBe(200);
+    const prompt = mockAi.prompts[0]!;
+    expect(prompt.startsWith(`Video game scene: ${AI.gameScenes.lava.scene}; ${AI.gameScenes.jump.scene}; ${AI.gameScenes.obby.scene}. Style: ${AI.gamePrompt.style}.`)).toBe(true);
+    expect(prompt).toContain(AI.gamePrompt.thumbnail.center);
+    expect(prompt).toContain('orange (#f97316)');
+    expect(prompt.toLowerCase()).not.toContain('zqx');
+    expect(prompt).not.toContain(title);
+    const background = await first<{ meta: string }>(env.DB, "SELECT meta FROM ai_assets WHERE kind = 'background' AND owner_id = ?1", user.id);
+    expect(JSON.parse(background!.meta)).toMatchObject({ tool: 'thumbnail', scenes: ['lava', 'jump', 'obby'], layout: 'center' });
+    expect(background!.meta).not.toContain('zqx');
   });
 });

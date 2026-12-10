@@ -731,6 +731,93 @@ export const AI_GAMES = {
 } as const satisfies Record<string, readonly AiGameSize[]>;
 export type AiGame = keyof typeof AI_GAMES;
 
+/**
+ * The scenes of a game image (owner's change of 2026-12-10: "The picture must use the title's keywords (Lava Leap Obby =
+ * lava, jumping platforms). Still original art, no brand characters."). src/ai/prompt.ts resolveGameScenes maps each
+ * word of the title to the scene with the longest stem the word starts with (a stem of three letters or fewer must be
+ * the whole word; accents folded), in the title's order, each scene once, at most AI.gamePrompt.maxScenes; a word with
+ * no stem is ignored. Only the scene ids go on, and buildPrompt writes their `scene` phrases: our own words, no name of
+ * a game, brand or character, and no title word ever reaches the model. Stems are lower-case a to z, each in one scene.
+ */
+export const AI_GAME_SCENES = {
+  lava: { stems: ['lava', 'magma', 'molten'], scene: 'a river of glowing molten lava with bubbling magma pools and flying embers' },
+  fire: { stems: ['fire', 'flame', 'blaze', 'inferno', 'burn'], scene: 'roaring orange flames and swirling sparks' },
+  volcano: { stems: ['volcan', 'erupt'], scene: 'an erupting volcano blasting lava and ash into a red sky' },
+  obby: { stems: ['obby', 'obbies', 'obstacle'], scene: 'an obstacle course of floating blocky platforms, spinning bars and narrow beams over a deep drop' },
+  parkour: { stems: ['parkour', 'freerun'], scene: 'a parkour route of rooftop ledges, rails and wide gaps between tall buildings' },
+  jump: { stems: ['jump', 'leap', 'hop', 'bounc', 'trampoline'], scene: 'chunky jumping platforms floating high in the air with wide gaps between them' },
+  tower: { stems: ['tower', 'climb', 'tall'], scene: 'a towering spiral of stacked platforms climbing high into the clouds' },
+  zombie: { stems: ['zombi', 'undead', 'apocalyp', 'outbreak', 'infect'], scene: 'an abandoned ruined town in eerie green fog, with boarded-up houses, wrecked cars and broken fences' },
+  horror: { stems: ['horror', 'scary', 'creep', 'nightmare', 'jumpscare', 'terror', 'fear'], scene: 'a dark eerie corridor with flickering lights, long shadows and thick creeping fog' },
+  escape: { stems: ['escap', 'exit', 'breakout', 'flee'], scene: 'a glowing escape portal at the end of a long dark tunnel' },
+  prison: { stems: ['prison', 'jail', 'locked'], scene: 'a high-security prison block with steel bars, searchlights and tall concrete walls' },
+  pet: { stems: ['pet', 'pets', 'pupp', 'kitt', 'dog', 'dogs', 'cat', 'cats', 'animal', 'egg', 'eggs', 'hatch'], scene: 'cute chunky cartoon pets, puppies, kittens and bunnies with toys and food bowls' },
+  simulator: { stems: ['simulat', 'sim', 'sims', 'sandbox', 'clicker', 'upgrade'], scene: 'glowing upgrade pads, bright progress orbs and stacks of shiny loot in a busy sandbox world' },
+  tycoon: { stems: ['tycoon', 'empire', 'business', 'billion', 'million', 'idle'], scene: 'a sprawling base of upgrade machines and conveyor belts piled with shiny gold coins' },
+  factory: { stems: ['factory', 'factories', 'industr', 'assembl', 'machine'], scene: 'a busy factory with conveyor belts, pipes, gears and glowing machines' },
+  farm: { stems: ['farm', 'harvest', 'crop', 'barn', 'ranch', 'tractor'], scene: 'a sunny blocky farm with a red barn, rows of crops and a tractor' },
+  crystal: { stems: ['crystal', 'gem', 'gems', 'diamond', 'jewel', 'quartz', 'amethyst'], scene: 'huge glowing crystals and gems jutting from the rocks' },
+  canyon: { stems: ['canyon', 'cliff', 'mesa', 'gorge', 'valley'], scene: 'a deep red rock canyon with towering cliffs and narrow ledges' },
+  desert: { stems: ['desert', 'dune', 'sand', 'oasis', 'cactus', 'cacti', 'pyramid'], scene: 'a scorching desert of golden dunes, cacti and sun-bleached rocks' },
+  box: { stems: ['box', 'boxes', 'crate', 'build'], scene: 'quickly built wooden walls, ramps and box forts' },
+  fight: { stems: ['fight', 'brawl', 'combat', 'duel', 'boxing', 'punch', 'pvp', 'versus', 'smash'], scene: 'a fierce clash of flying sparks, energy blasts and shockwaves' },
+  battle: { stems: ['battl', 'war', 'wars', 'warfare', 'warrior', 'army', 'armies', 'tank', 'siege', 'conquer', 'royale'], scene: 'an epic battlefield with explosions, smoke and flying debris' },
+  arena: { stems: ['arena', 'colosse', 'stadium', 'tournament', 'champion'], scene: 'a huge arena stadium lit by bright spotlights' },
+  sword: { stems: ['sword', 'blade', 'knight', 'katana', 'sabre', 'saber'], scene: 'a giant glowing sword planted in a rocky outcrop' },
+  ninja: { stems: ['ninja', 'samurai', 'shinobi', 'dojo', 'shuriken'], scene: 'throwing stars, bamboo and lantern-lit rooftops under a huge moon' },
+  race: { stems: ['race', 'racing', 'speedway', 'track'], scene: 'a twisting race track with boost pads, checkered barriers and banked curves' },
+  car: { stems: ['car', 'cars', 'vehicle', 'truck', 'motor'], scene: 'sleek blocky sports cars speeding past with motion streaks' },
+  drift: { stems: ['drift'], scene: 'a sports car drifting round a hairpin bend in clouds of tyre smoke' },
+  kart: { stems: ['kart', 'gokart'], scene: 'go-karts zooming along a colourful track with ramps and boost pads' },
+  sky: { stems: ['sky', 'skies', 'skyblock', 'skywar', 'skyland', 'cloud', 'heaven', 'float'], scene: 'floating islands high above a sea of bright clouds' },
+  island: { stems: ['island', 'isle', 'tropic', 'beach', 'paradise'], scene: 'a tropical island with palm trees, white sand and turquoise water' },
+  ocean: { stems: ['ocean', 'sea', 'seas', 'wave', 'shark', 'underwater', 'reef', 'aqua'], scene: 'a deep blue ocean with towering waves and bright coral reefs below' },
+  pirate: { stems: ['pirate', 'ship', 'sail', 'captain', 'buccaneer', 'cannon'], scene: 'a pirate ship with tattered sails and blazing cannons on a stormy sea' },
+  space: { stems: ['space', 'rocket', 'planet', 'astro', 'cosmic', 'cosmos', 'orbit', 'moon', 'alien', 'ufo', 'asteroid'], scene: 'outer space with ringed planets, a blazing rocket and drifting asteroids' },
+  galaxy: { stems: ['galax', 'galact', 'nebula', 'stars', 'starship'], scene: 'a swirling galaxy of glowing stars and colourful nebula clouds' },
+  robot: { stems: ['robot', 'mech', 'cyborg', 'android', 'droid', 'bot', 'bots', 'cyber'], scene: 'giant blocky mech robots and spinning gears in a high-tech hangar' },
+  city: { stems: ['city', 'cities', 'town', 'urban', 'metro', 'street', 'downtown', 'skyscraper'], scene: 'a bright blocky city of tall towers and busy streets' },
+  school: { stems: ['school', 'academy', 'college', 'campus'], scene: 'a colourful school campus with lockers, a playground and a big yellow bus' },
+  hospital: { stems: ['hospital', 'clinic', 'medic'], scene: 'a bright hospital ward with beds, curtains and medical machines' },
+  cafe: { stems: ['cafe', 'coffee', 'bakery', 'bake', 'cake', 'cupcake', 'cookie', 'donut', 'doughnut', 'tea'], scene: 'a busy cartoon cafe counter piled with cakes, pastries and steaming coffee cups' },
+  restaurant: { stems: ['restaurant', 'pizza', 'burger', 'diner', 'kitchen', 'cook', 'chef', 'food', 'sushi', 'taco', 'sandwich'], scene: 'a sizzling restaurant kitchen with flaming pans, stacked plates and piles of food' },
+  candy: { stems: ['candy', 'candies', 'sweet', 'sugar', 'lollipop', 'chocolate', 'gummy', 'dessert'], scene: 'a candy land of giant lollipops, gumdrops and chocolate rivers' },
+  dragon: { stems: ['dragon', 'wyvern'], scene: 'a huge winged dragon breathing fire over the rocks' },
+  castle: { stems: ['castle', 'kingdom', 'fortress', 'medieval', 'throne', 'palace', 'royal'], scene: 'a towering stone castle with flags, battlements and a drawbridge' },
+  forest: { stems: ['forest', 'woods', 'woodland', 'tree', 'grove'], scene: 'a dense enchanted forest of giant trees with shafts of bright light' },
+  jungle: { stems: ['jungle', 'rainforest', 'vine'], scene: 'a thick tropical jungle with hanging vines, waterfalls and ancient ruins' },
+  ice: { stems: ['ice', 'iceberg', 'icy', 'frozen', 'frost', 'glacier', 'freez', 'arctic', 'polar'], scene: 'glittering ice formations and frozen glaciers under a cold blue light' },
+  snow: { stems: ['snow', 'winter', 'blizzard', 'christmas', 'xmas'], scene: 'snowy peaks and deep drifts of fresh snow with falling snowflakes' },
+  forge: { stems: ['forge', 'smith', 'blacksmith', 'anvil', 'smelt', 'foundry'], scene: 'a roaring blacksmith forge with glowing molten metal, anvils and showers of sparks' },
+  mine: { stems: ['mine', 'mining', 'miner', 'ore', 'pickaxe', 'dig', 'digg', 'drill', 'quarry'], scene: 'a deep mine shaft with mine carts, pickaxes and glowing ore veins' },
+  gold: { stems: ['gold', 'coin', 'money', 'cash', 'rich', 'wealth', 'fortune'], scene: 'heaps of shiny gold bars and spilling gold coins' },
+  treasure: { stems: ['treasur', 'loot', 'chest'], scene: 'an open treasure chest overflowing with gold and sparkling jewels' },
+  survival: { stems: ['surviv', 'wilderness', 'stranded', 'camping', 'campfire'], scene: 'a rugged wilderness camp with a crackling campfire, tools and a wooden shelter' },
+  hide: { stems: ['hide', 'hiding', 'hidden', 'seek', 'seeker'], scene: 'a maze of hiding spots behind crates, barrels and shadowy corners' },
+  tag: { stems: ['tag', 'chase'], scene: 'a colourful playground chase course with slides, tunnels and ramps' },
+  run: { stems: ['run', 'runs', 'runner', 'running', 'marathon', 'sprint', 'dash'], scene: 'an endless running track stretching to the horizon with hurdles and boost arrows' },
+  speed: { stems: ['speed', 'fast', 'turbo', 'nitro', 'rush', 'velocity', 'quick'], scene: 'streaks of motion and glowing speed boost arrows' },
+  glider: { stems: ['glid', 'wing', 'parachute', 'skydiv'], scene: 'a bright glider soaring over valleys on rising winds' },
+  plane: { stems: ['plane', 'planes', 'airplane', 'aeroplane', 'jet', 'jets', 'pilot', 'aircraft', 'flight', 'fly', 'flying', 'airport'], scene: 'a propeller plane banking through towering clouds' },
+  train: { stems: ['train', 'trains', 'rail', 'railway', 'locomotive', 'subway'], scene: 'a steam train thundering along winding tracks across a high bridge' },
+  gym: { stems: ['training', 'gym', 'strength', 'muscle', 'lift', 'weight', 'workout', 'fitness'], scene: 'giant chunky dumbbells and weights in a bright training arena' },
+  monster: { stems: ['monster', 'beast', 'creature', 'kaiju'], scene: 'a dark monster lair with giant claw marks, slime and glowing eyes in the shadows' },
+  ghost: { stems: ['ghost', 'haunt', 'spook', 'spirit', 'phantom', 'halloween'], scene: 'a haunted mansion with glowing ghostly lights, cobwebs and drifting mist' },
+  ruins: { stems: ['ruin', 'abandon', 'deserted', 'ancient', 'temple'], scene: 'crumbling ancient temple ruins overgrown with vines and lit by shafts of light' },
+  dungeon: { stems: ['dungeon', 'cave', 'cavern', 'underground', 'crypt', 'catacomb', 'labyrinth', 'maze'], scene: 'a torch-lit dungeon of stone corridors, iron gates and glowing treasure' },
+  magic: { stems: ['magic', 'wizard', 'witch', 'spell', 'potion', 'sorcer', 'enchant'], scene: 'swirling magic energy, bubbling potion bottles and floating glowing orbs' },
+  disaster: { stems: ['disaster', 'tsunami', 'tornado', 'storm', 'flood', 'earthquake', 'hurricane', 'meteor'], scene: 'a wild natural disaster of a giant tornado, lightning and crashing waves' },
+  heist: { stems: ['heist', 'rob', 'robber', 'robbery', 'thief', 'steal', 'bank', 'vault'], scene: 'a bank vault with crisscrossing laser beams and stacks of gold bars' },
+  fishing: { stems: ['fish', 'angler', 'lake', 'pond'], scene: 'a fishing pier on a sparkling lake with leaping fish' },
+  sports: { stems: ['soccer', 'football', 'basketball', 'sport', 'goal', 'golf', 'tennis', 'baseball', 'hockey', 'volleyball', 'skate'], scene: 'a sports stadium pitch under blazing floodlights with a ball flying towards the goal' },
+  garden: { stems: ['garden', 'flower', 'plant', 'bloom', 'grow'], scene: 'a giant blooming garden of oversized flowers, mushrooms and buzzing bees' },
+  rainbow: { stems: ['rainbow', 'colour', 'color', 'paint'], scene: 'rainbow-coloured blocks, paint splashes and bright confetti' },
+  neon: { stems: ['neon', 'glow', 'laser', 'disco', 'party'], scene: 'a glowing neon club of laser beams, light-up floor tiles and disco lights' },
+  dinosaur: { stems: ['dino', 'jurassic', 'prehistor', 'raptor', 'rex'], scene: 'blocky dinosaurs roaming a steaming prehistoric valley' },
+  shop: { stems: ['shop', 'store', 'mall', 'market', 'retail', 'supermarket'], scene: 'a bright shopping mall with rows of shelves packed with colourful goods' },
+} as const satisfies Record<string, { stems: readonly string[]; scene: string }>;
+export type AiGameScene = keyof typeof AI_GAME_SCENES;
+
 /*
  * AI.timeoutMs and AI.outputCheck.retries, named here so that AI.modelRequestMs and AI.modelCreditHoldMs
  * below are derived from them, and WAIT_UNTIL_GRACE_MS: how long Cloudflare lets waitUntil work go on
@@ -950,16 +1037,33 @@ export const AI = {
   // "a decorative frame" gave an ornate carved picture frame on staging (28 Nov), close to a certificate's look.
   qrLayout: 'square composition: the motif fills the edges as a loose pattern, fading softly into a large plain, light centre; not a picture frame, no border lines',
   /**
-   * Game images (AI_GAME_SIZES): `full` for an image without a title (the picture is the whole image); with a title, a
-   * thumbnail takes `layouts` above (wide) and an icon `icon` (square), so that the text has its calm area.
+   * The prompt of a game image (AI_GAME_SIZES), its own (owner's change of 2026-12-10: "Game pages get their own prompt:
+   * vivid, saturated, high-contrast game-style scene, dynamic angle, bold lighting, blocky/stylised 3D look. No calm
+   * gradients."): the scenes of AI_GAME_SCENES that the title's words name (or `fallbackScene`), this style, vivid
+   * colours (with the palette's colour words), a composition, and negativeSuffix. No style or motif of `styles` and
+   * `motifs` above. Composition: `full` for an image without a title (the picture is the whole image); with a title,
+   * `thumbnail` (wide) or `icon` (square) keeps the empty area for the text where the layout puts it (left half or centre).
    */
-  gameLayouts: {
-    full: 'composition: the motif fills the whole frame as one bold, balanced scene with a clear centre of interest; no panels, no borders, no hard edges',
+  gamePrompt: {
+    /** At most this many scenes of the title's words, in the title's order. */
+    maxScenes: 4,
+    /** A title with no word of AI_GAME_SCENES, or no title. */
+    fallbackScene: 'a vivid adventure world of floating blocky islands, glowing gems, waterfalls and a winding path',
+    style:
+      'vivid, saturated, high-contrast video game key art in a stylised blocky 3D look with chunky shapes and toy-like materials, seen from a dynamic low camera angle with strong perspective, under bold dramatic lighting with bright rim light and deep shadows',
+    colours: 'vivid, saturated colours with strong contrast between warm and cool tones',
+    original: 'Original artwork, not from any existing game, film or brand.',
+    full: 'the scene fills the whole frame with a clear centre of interest and depth from foreground to background; no panels, no borders, no hard edges',
+    thumbnail: {
+      left: 'wide composition: the main action sits in the right half; the left half shows only open sky and darker distant scenery of the same world, uncluttered; no panels, no borders, no hard edges',
+      center: 'wide composition: the action frames the left and right edges; the centre shows only open sky and darker distant scenery of the same world, uncluttered; no panels, no frames, no borders, no hard edges',
+    } satisfies Record<AiLayout, string>,
     icon: {
-      left: 'square composition: the motif sits on the right side and fades softly towards the left, where the same background continues smooth, dark and uncluttered; no panels, no borders, no hard edges',
-      center: 'square composition: the motif around the edges, fading softly into a smooth, uncluttered centre; no panels, no frames, no borders, no hard edges',
+      left: 'square composition: the main subject sits in the right half; the left half shows only open sky and darker distant scenery of the same world, uncluttered; no panels, no borders, no hard edges',
+      center: 'square composition: the scene frames the edges; the centre shows only open sky and darker distant scenery of the same world, uncluttered; no panels, no frames, no borders, no hard edges',
     } satisfies Record<AiLayout, string>,
   },
+  gameScenes: AI_GAME_SCENES,
   /**
    * Names a game image's text may not hold (round 1 of 2026-12-10: "Original art only, block brand and character
    * names"): games, brands and well-known characters. src/ai/names.ts blockedNameIn matches them case-insensitively as

@@ -140,16 +140,15 @@ export function coverRequest(values, maxPalette) {
 
 /**
  * The body of POST /api/ai/game-images (signed in) from a game page's form: its game, the size chosen (a page with one
- * size sends it as a hidden field), and the optional title.
+ * size sends it as a hidden field), the optional title, the colours and the layout. No style or motif: a game image has
+ * its own prompt (src/config.ts AI.gamePrompt), its scenes from the title's words, and the server takes neither field.
  */
 export function gameRequest(values, game, maxPalette) {
   return compact({
     game,
     size: values.size === 'icon' ? 'icon' : 'thumbnail',
     title: optional(values.title),
-    style: values.style,
     palette: paletteField(values, maxPalette),
-    motif: optional(values.motif),
     layout: values.layout === 'center' ? 'center' : 'left',
   });
 }

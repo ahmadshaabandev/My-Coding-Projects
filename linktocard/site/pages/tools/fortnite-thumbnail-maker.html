@@ -1,6 +1,6 @@
 ---
 title: Fortnite thumbnail maker - an island thumbnail with original AI art
-description: Make a thumbnail for a Fortnite island. An AI model draws original art in the style and colours you choose, and your title is set on it as real text if you add one. Each image needs an account. Not affiliated with Epic Games.
+description: Make a thumbnail for a Fortnite island. An AI model draws original art in the colours you choose, and your title is set on it as real text if you add one. Each image needs an account. Not affiliated with Epic Games.
 scripts: ai-game
 styles: ai-tools
 feature: ai
@@ -16,7 +16,9 @@ noindex: no-ai-index
   (AI.blockedNames); the hint under the title says that some are. No game logo, no official look. The form's only submit button is
   printed disabled, as on the cover page, until the script has looked for the record of a paid request; the title, the
   form's only text field, is printed disabled too, as the QR page's link, until the script stops the form's own submit
-  (Safari 15 sends a form with one text field on Enter although its button is disabled: R1-PAGE-1).
+  (Safari 15 sends a form with one text field on Enter although its button is disabled: R1-PAGE-1). No style or motif
+  control: a game image has its own prompt, its scenes from the title's words (AI.gamePrompt and AI_GAME_SCENES in
+  src/config.ts; the owner's change of 2026-12-10), so those controls would do nothing; their words left the page too.
 -->
 <main class="tool ai-tool" data-ai-tool="game" data-game="fortnite">
 
@@ -25,7 +27,7 @@ noindex: no-ai-index
 <div class="section-head">
 <p class="eyebrow">[[ai.thumbnailCreditsText]] per thumbnail</p>
 <h1>Fortnite thumbnail maker.</h1>
-<p>Choose a style and up to [[ai.maxPaletteColors]] colours. An AI model draws original art, and our card renderer sets your title on it as real text if you add one. Making the image needs an account: the [[ai.thumbnailWidth]] &times; [[ai.thumbnailHeight]] thumbnail costs [[ai.thumbnailCreditsText]]. [[ai.paidByText]]</p>
+<p>Choose up to [[ai.maxPaletteColors]] colours. An AI model draws original art, and our card renderer sets your title on it as real text if you add one. Making the image needs an account: the [[ai.thumbnailWidth]] &times; [[ai.thumbnailHeight]] thumbnail costs [[ai.thumbnailCreditsText]]. [[ai.paidByText]]</p>
 <p class="muted">Not affiliated with Epic Games.</p>
 </div>
 <noscript><p class="alert alert-warn">This tool needs JavaScript: it sends your choices to our server and shows the image the server makes.</p></noscript>
@@ -36,8 +38,6 @@ noindex: no-ai-index
 <label class="field field-wide"><span class="label">Title</span><input class="input" name="title" maxlength="[[ai.raw.maxTitleChars]]" autocomplete="off" aria-describedby="ai-title-hint" disabled><span class="hint" id="ai-title-hint">Optional. Some names of games, brands and characters are refused.</span></label>
 </div>
 <div class="ai-fields">
-<label class="field"><span class="label">Style</span><select class="select" name="style">[[> ai-style-options]]</select></label>
-<label class="field"><span class="label">Motif</span><select class="select" name="motif">[[> ai-motif-options]]</select></label>
 <fieldset class="field ai-layout">
 <legend class="label">Empty area for the text</legend>
 <label><input type="radio" name="layout" value="left" checked> Left half</label>
