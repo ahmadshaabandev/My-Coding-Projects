@@ -203,6 +203,33 @@ describe('office files to PDF: a successful conversion', () => {
     expect((await officeLedger(user.id))[0]!.charged_to).toBe('topup');
   });
 
+  it('charges OFFICE.creditsPerFile, whatever it is set to: one block from the allowance, or whole from one top-up', async () => {
+    // OFFICE.creditsPerFile is 1 today; a changed number must change what is taken, not only the header and the pages.
+    const config = OFFICE as unknown as { creditsPerFile: number };
+    const configured = config.creditsPerFile;
+    config.creditsPerFile = 3;
+    try {
+      const { id, cookie } = await account('starter');
+      const before = await usageOf(id);
+      const response = await convert(cookie, officeEnv(mockOffice(pdfAnswer(2)).namespace));
+      expect(response.status).toBe(200);
+      expect(response.headers.get('x-ltc-credits-used')).toBe('3');
+      const after = await usageOf(id);
+      expect(after.used).toBe(before.used + 3);
+      expect(response.headers.get('x-ltc-credits-left')).toBe(String(after.total_remaining));
+
+      const user = await createUser('free');
+      await setUsed(user, PLANS.free.monthlyImages);
+      await addTopup(user.id, 5);
+      const fromTopup = await convert(await sessionCookieFor(user.id), officeEnv(mockOffice(pdfAnswer(1)).namespace));
+      expect(fromTopup.status).toBe(200);
+      expect((await usageOf(user.id)).topup_remaining).toBe(2);
+      expect((await officeLedger(user.id))[0]!.charged_to).toBe('topup');
+    } finally {
+      config.creditsPerFile = configured;
+    }
+  });
+
   it('accepts exactly 100 pages and exactly 25 MB', async () => {
     const { id, cookie } = await account('starter');
     const office = mockOffice(pdfAnswer(OFFICE.maxPages));

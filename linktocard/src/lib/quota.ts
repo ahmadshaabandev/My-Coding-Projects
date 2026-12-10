@@ -101,6 +101,12 @@ export interface RenderCharge {
    * images, whole from the allowance or from one top-up (takeSqlFor).
    */
   markAsset?: { id: string; credits: number };
+  /**
+   * Credits this charge takes when it has no markAsset (whose `credits` count then): a converted office file
+   * (src/office/service.ts, OFFICE.creditsPerFile), taken as one block of that many images like an AI image of more
+   * credits (takeSqlFor). Unset: one image, as every card, chart and email image.
+   */
+  credits?: number;
 }
 
 /** A rendered PDF about to be stored; charged as one block of `units` images (pdfUnits(pages)). */
@@ -852,8 +858,8 @@ async function claimNotices(db: D1Database, userId: string, period: Period, due:
 }
 
 /**
- * Charges one image for a render that has just succeeded (an AI image of more credits: one block of that many images,
- * whole from the allowance or from one top-up, takeSqlFor).
+ * Charges one image for a render that has just succeeded (an AI image of more credits, or an office file of
+ * render.credits: one block of that many images, whole from the allowance or from one top-up, takeSqlFor).
  *
  *   charged         one image was taken from the allowance or a top-up and the ledger row labelled
  *                   'plan' or 'topup' (and render.chargeRecord, when given, was written,
@@ -890,8 +896,9 @@ export async function chargeRender(
 
   // fromAllowance false (AI images on the Free plan, src/ai/service.ts): only a top-up may pay.
   const asset: GuardedAsset | undefined = render.markAsset ? { ...render.markAsset, r2Key: render.r2Key } : undefined;
-  // An AI image of more than one credit is taken as one block of that many images (takeSqlFor); every other charge, one.
-  const sql = takeSqlFor(asset ? asset.credits : 1);
+  // An AI image of more than one credit, or an office file (render.credits), is taken as one block of that many images
+  // (takeSqlFor); every other charge, one.
+  const sql = takeSqlFor(asset ? asset.credits : (render.credits ?? 1));
   if (options.fromAllowance !== false) {
     const allowance = await takeFromAllowance(db, user.id, period, PLANS[planId].monthlyImages, render.cacheKey, now, render.chargeRecord, render.releaseHold, asset, sql);
     if (allowance.taken) {
