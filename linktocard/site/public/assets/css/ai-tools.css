@@ -30,6 +30,13 @@
 .ai-frame-square { aspect-ratio: 1; max-width: 32rem; }
 /* A game thumbnail (16:9, AI_GAME_SIZES.thumbnail); a game icon takes .ai-frame-square. */
 .ai-frame-wide { aspect-ratio: 16 / 9; }
+/* A Roblox clothing template (585 x 559, AI_CLOTHING.template), and the blank ones of the free template page. */
+.ai-frame-clothing { aspect-ratio: 585 / 559; max-width: 36.5rem; }
+.ai-template-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); max-width: 75rem; }
+.ai-template-list img { background: var(--surface); }
+.ai-template-list figcaption { display: flex; }
+/* Roblox's rule for uploading clothing, under the clothing pages' tools (site/partials/roblox-upload-note.html). */
+.ai-note { max-width: 44rem; margin-top: var(--space-6); }
 /* The image shows while it arrives (ai-tools.js imageFrame): the line is laid over it, in the frame's one cell. */
 .ai-frame > img, .ai-frame > .hint { grid-area: 1 / 1; }
 .ai-frame > img:not([hidden]) + .hint { margin: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: 0.5rem; background: var(--surface); }

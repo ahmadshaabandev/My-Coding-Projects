@@ -38,6 +38,9 @@ export const TOOL_ICONS = {
   split: '<rect x="5" y="3" width="14" height="18" rx="2.5"/><path class="k a" stroke-dasharray="2 2.6" d="M1.5 12h21"/>',
   /** A page of code. */
   code: '<rect x="4" y="3" width="16" height="18" rx="2.5"/><path class="a" d="m9.5 9.5-2.5 2.5 2.5 2.5M14.5 9.5l2.5 2.5-2.5 2.5"/>',
+  /** A page of text, and a second page in front of it with an arrow: a file made into another file. */
+  convert:
+    '<rect x="2" y="3" width="10" height="13" rx="1.5"/><path d="M5 7h4M5 10.5h4"/><rect class="k" x="12" y="8" width="10" height="13" rx="1.5"/><path class="a" d="M14.5 14.5h4.5M17 12.5l2 2-2 2"/>',
   /** A receipt with a torn edge and a total. */
   invoice: '<path d="M5 3h14v18l-2.5-1.8L14 21l-2-1.8L10 21l-2.5-1.8L5 21z"/><path d="M8.5 8h7M8.5 11.5h7"/><path class="a" d="M12.5 15h3"/>',
   /** A sheet with a seal and its ribbon. */
@@ -62,6 +65,11 @@ export const TOOL_ICONS = {
     '<rect x="2" y="9" width="8" height="8" rx="1.5"/><rect x="12" y="6" width="10" height="14" rx="2"/><path class="af" d="m6 3.5.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
   /** A wide picture of a small island under a sun: a thumbnail for an island. */
   island: '<rect x="2" y="4" width="20" height="16" rx="2.5"/><circle class="a" cx="16.5" cy="9" r="2"/><path d="M5 16c2-3 5-4 8-4s4 2 6 4"/><path class="a" d="M4 17.5h16"/>',
+  /** A shirt with a spark: clothing drawn by an AI model. */
+  shirt:
+    '<path d="M8.5 3.5 4 6l-2 4 3 1.5L6.5 10v10.5h11V10l1.5 1.5 3-1.5-2-4-4.5-2.5c-.6 1.4-1.9 2.2-3.5 2.2s-2.9-.8-3.5-2.2z"/><path class="af" d="m12 11.5.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/>',
+  /** A sheet with the template's layout: a wide box at the top, two narrow ones at the bottom. */
+  'shirt-template': '<rect x="2" y="3" width="20" height="18" rx="2.5"/><path class="a" d="M8 6.5h8v5H8zM4.5 14.5h6v4h-6zM13.5 14.5h6v4h-6z"/>',
   /** Three square corner marks and two modules: a QR code. */
   qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path class="a" d="M14 14h3v3h-3zM18 18h3v3h-3z"/>',
 } as const;

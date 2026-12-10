@@ -233,6 +233,19 @@ export const TOOLS: readonly Tool[] = [
     icon: 'chart',
     pages: ['/tools/pie-chart-maker', '/tools/bar-graph-maker', '/tools/line-graph-maker'],
   },
+  // Round 2 of 2026-12-10: the free blank templates beside the Roblox clothing maker (its page belongs to "ai").
+  {
+    id: 'roblox-shirt-template',
+    name: 'Roblox shirt template',
+    short: 'Shirt template',
+    description: 'Blank shirt and pants PNGs',
+    href: '/tools/roblox-shirt-template',
+    category: 'images',
+    label: 'free',
+    features: ['ai'],
+    keywords: 'roblox template shirt pants clothing 585x559 png blank download avatar classic',
+    icon: 'shirt-template',
+  },
 
   // ------------------------------------------------------------ PDF & documents: files
   {
@@ -245,6 +258,18 @@ export const TOOLS: readonly Tool[] = [
     features: ['localpdf'],
     keywords: 'combine join files order no upload',
     icon: 'merge',
+  },
+  {
+    id: 'office-to-pdf',
+    name: 'Office to PDF',
+    description: 'Word, Excel, slides to PDF',
+    href: '/tools/word-to-pdf',
+    category: 'pdf',
+    label: 'credits',
+    features: ['office'],
+    keywords: 'word excel powerpoint docx xlsx pptx convert document spreadsheet presentation',
+    icon: 'convert',
+    pages: ['/tools/excel-to-pdf', '/tools/powerpoint-to-pdf'],
   },
   {
     id: 'image-to-pdf',
@@ -382,6 +407,19 @@ export const TOOLS: readonly Tool[] = [
     features: ['ai'],
     keywords: 'ai fortnite island thumbnail maker generator creative uefn',
     icon: 'island',
+  },
+  // Round 2 of 2026-12-10: the Roblox clothing maker, no free preview, so "credits" in every build.
+  {
+    id: 'roblox-clothing-maker',
+    name: 'Roblox clothing maker',
+    short: 'Roblox clothes',
+    description: 'AI shirt or pants design',
+    href: '/tools/roblox-clothing-maker',
+    category: 'ai',
+    label: 'credits',
+    features: ['ai'],
+    keywords: 'ai roblox shirt pants clothing maker generator template design pattern avatar',
+    icon: 'shirt',
   },
 
   // ------------------------------------------------------------ Automation

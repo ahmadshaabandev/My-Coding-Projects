@@ -581,7 +581,69 @@ export const CHARTS = {
   },
 } as const;
 
-/** Kill switches of the v3 tools and of chart images (env var names). */
+/**
+ * Office files to PDF (src/office, POST /api/office/convert with the session): Word, Excel and PowerPoint files
+ * converted by LibreOffice in Gotenberg, on a Cloudflare Container (the OfficeConverter Durable Object class, with
+ * Gotenberg's "-libreoffice" image: wrangler.toml [[env.staging.containers]]). The owner's scope of round 3 (2026-12-10): 1 credit per file, paid from any plan's
+ * monthly images (the Free plan's included) and from top-ups; 25 MB per file; 100 pages per PDF, counted in the PDF,
+ * a PDF over that refused and not charged; the PDF answered directly and nothing stored.
+ */
+export const OFFICE = {
+  /** The file types, by extension: the MIME type a browser gives them and the name the pages print. */
+  types: {
+    docx: { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', label: 'Word' },
+    xlsx: { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', label: 'Excel' },
+    pptx: { mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', label: 'PowerPoint' },
+  },
+  /** Credits (images) one converted file costs, charged once, after the conversion succeeded. */
+  creditsPerFile: 1,
+  /** Bytes of one uploaded file. */
+  maxInputBytes: 25 * 1024 * 1024,
+  /** Pages of one PDF; a PDF with more is refused and not charged. */
+  maxPages: 100,
+  /**
+   * Bytes of one PDF read back from the container. It is read into one buffer (readAtMost in src/office/service.ts),
+   * counted and answered from memory, in a Worker isolate of 128 MB that the other requests it serves share; at this
+   * size one PDF takes under a quarter of it. A 100-page PDF made from a 25 MB file with large images can be larger
+   * than the file; one over this is refused and not charged. (PDF.maxPdfBytes, Browser Run's PDFs, is 20 MB.)
+   */
+  maxPdfBytes: 30 * 1024 * 1024,
+  /** How long the Worker waits for one conversion, the container's start included. */
+  convertTimeoutMs: 120_000,
+  /**
+   * The account's running conversion (its tool_usage row, src/office/service.ts): one at a time per account. The row
+   * is released when the request ends; a Worker stopped mid-request leaves it, and it stops counting after this.
+   */
+  runHoldMs: 150_000,
+  /** Retry-After of the 409 that answers a second conversion while one runs. */
+  busyRetryAfterSeconds: 10,
+  /**
+   * Conversions of one account per UTC day that reach the container and end without a charge: a file LibreOffice
+   * cannot read, a timeout, a PDF over maxPages or maxPdfBytes, a failure of the converter, or no credit left when the
+   * PDF was made. Once the day has this many, the account's next conversion answers 429 rate_limited until 00:00 UTC,
+   * before any container time; charged conversions never count. Counted in tool_usage ("office-fail:{account}:{day}",
+   * src/office/service.ts), kept until the end of its day. With one conversion per account at a time and Gotenberg's
+   * timeout of 110 s, it holds one account's uncharged container time to about 37 minutes a day. Proposed on
+   * 2026-12-10 by the review of the office branch; the number is the owner's to set.
+   */
+  maxUnchargedPerDay: 20,
+  /**
+   * How long the charge's ledger row is kept (src/lib/quota.ts chargeRender): the record that one file was charged,
+   * without the file, its name or its text. The daily cleanup deletes it after this.
+   */
+  ledgerTtlMs: 30 * DAY_MS,
+  /** Containers (Durable Object instances) the conversions are spread over; wrangler.toml max_instances matches. */
+  instances: 3,
+  /** The container sleeps after this long without a request (the OfficeConverter class sets it on each start). */
+  sleepAfterMs: 3 * 60_000,
+  /** Port and readiness of Gotenberg inside the container. */
+  port: 3000,
+  /** How long the Durable Object waits for a started container to answer its health route. */
+  startTimeoutMs: 60_000,
+} as const;
+export type OfficeType = keyof typeof OFFICE.types;
+
+/** Kill switches of the v3 tools, of chart images and of office files to PDF (env var names). */
 export const FEATURE_FLAGS = {
   batch: 'BATCH_ENABLED',
   toolkit: 'PDF_TOOLKIT_ENABLED',
@@ -589,6 +651,7 @@ export const FEATURE_FLAGS = {
   emailfields: 'EMAIL_FIELDS_ENABLED',
   charts: 'CHARTS_ENABLED',
   ai: 'AI_ENABLED',
+  office: 'OFFICE_ENABLED',
 } as const;
 export type FeatureName = keyof typeof FEATURE_FLAGS;
 
@@ -821,6 +884,88 @@ export const AI_GAME_SCENES = {
 } as const satisfies Record<string, { stems: readonly string[]; scene: string }>;
 export type AiGameScene = keyof typeof AI_GAME_SCENES;
 
+/**
+ * Roblox classic clothing (round 2 of 2026-12-10, owner-approved: "Roblox clothing maker (shirt/pants on the 585x559
+ * template), same credit rules, brand-name blocking on"): a shirt or pants template, made on the paid path of the game
+ * images (src/ai/service.ts createClothingImage) from the session route POST /api/ai/clothing only. One design costs
+ * AI.creditsPerImage, like every other AI image: there is no number of its own here. Each type is a tool of its own in the
+ * live hold (src/ai/runs.ts RUN_TOOLS), so a running request names what it makes.
+ *
+ * `template` is Roblox's classic clothing template (create.roblox.com/docs/avatar/classic-clothing): 585 x 559 pixels,
+ * the same layout for a shirt and for pants (src/ai/clothing-template.ts has its regions). `generate` is the size asked of
+ * the model (multiples of 16, under one megapixel, cropped to cover the template), so the pattern is drawn finer than the
+ * template and shrunk into it. `noun` is the word the server's sentences use for one design of the type.
+ */
+export const AI_CLOTHING = {
+  template: { width: 585, height: 559 },
+  generate: { width: 1024, height: 976 },
+  types: {
+    shirt: { noun: 'shirt template' },
+    pants: { noun: 'pants template' },
+  },
+} as const;
+export type AiClothingType = keyof typeof AI_CLOTHING.types;
+
+/**
+ * The patterns of a clothing design (round 2 of 2026-12-10: "a prompt built from our own words only"; the rule of
+ * AI_GAME_SCENES): src/ai/prompt.ts resolveClothingPatterns maps each word of the design's theme to the pattern with the
+ * longest stem the word starts with (a stem of three letters or fewer must be the whole word; accents folded), in the
+ * theme's order, each pattern once, at most AI.clothingPrompt.maxPatterns; a word with no stem is ignored. Only the
+ * pattern ids go on, and buildPrompt writes their `pattern` phrases: our own words, no name of a game, brand or
+ * character, no person or face, no letters, and no theme word ever reaches the model. Stems are lower-case a to z, each
+ * in one pattern.
+ */
+export const AI_CLOTHING_PATTERNS = {
+  camo: { stems: ['camo', 'military', 'army', 'soldier', 'hunter'], pattern: 'a camouflage print of overlapping rounded blotches' },
+  flames: { stems: ['flame', 'fire', 'blaze', 'inferno', 'burn', 'hot'], pattern: 'a print of bold stylised flames' },
+  lava: { stems: ['lava', 'magma', 'molten', 'volcan'], pattern: 'cracked dark rock with glowing orange lava seams' },
+  galaxy: { stems: ['galax', 'nebula', 'cosmic', 'cosmos', 'universe'], pattern: 'a deep-space galaxy print of swirling nebula clouds and tiny stars' },
+  space: { stems: ['space', 'rocket', 'planet', 'astro', 'alien', 'ufo', 'moon'], pattern: 'a print of little rockets, ringed planets and stars' },
+  stars: { stems: ['star', 'twinkl', 'sparkl', 'glitter'], pattern: 'a print of scattered stars and sparkles' },
+  lightning: { stems: ['lightning', 'thunder', 'storm', 'bolt', 'electric', 'zap'], pattern: 'a print of jagged lightning bolts' },
+  checker: { stems: ['checker', 'chequer', 'chess'], pattern: 'a bold checkerboard of square tiles' },
+  bands: { stems: ['band', 'line', 'sailor', 'breton'], pattern: 'a print of bold straight bands of colour' },
+  plaid: { stems: ['plaid', 'tartan', 'flannel', 'gingham', 'lumberjack'], pattern: 'a woven plaid of crossing bands' },
+  dots: { stems: ['polka', 'dot', 'dots', 'dotted', 'spot'], pattern: 'a polka dot print of evenly spaced round dots' },
+  tiedye: { stems: ['tiedye', 'tie', 'dye', 'dyed', 'psychedel', 'hippie', 'trippy', 'groovy'], pattern: 'a swirling tie-dye spiral of bleeding colours' },
+  leopard: { stems: ['leopard', 'cheetah', 'jaguar', 'spotted'], pattern: 'a leopard skin print of dark rosette spots' },
+  zebra: { stems: ['zebra'], pattern: 'a zebra print of bold wavy black and white bands' },
+  tiger: { stems: ['tiger'], pattern: 'a tiger skin print of bold dark markings' },
+  snake: { stems: ['snake', 'serpent', 'reptil', 'lizard', 'scale', 'scaly'], pattern: 'a snakeskin print of small overlapping scales' },
+  dragon: { stems: ['dragon', 'wyvern'], pattern: 'shimmering dragon scales with a metallic sheen' },
+  cow: { stems: ['cow', 'cows', 'cattle', 'dairy', 'moo', 'farm'], pattern: 'a cow print of irregular black patches' },
+  floral: { stems: ['flower', 'floral', 'rose', 'blossom', 'bloom', 'daisy', 'daisies', 'tulip', 'petal', 'garden', 'spring'], pattern: 'a floral print of scattered flowers and leaves' },
+  sakura: { stems: ['sakura', 'cherry'], pattern: 'a cherry blossom print of pink petals on thin branches' },
+  tropical: { stems: ['tropic', 'hawaii', 'palm', 'aloha', 'island', 'beach', 'summer', 'jungle'], pattern: 'a tropical print of palm leaves and hibiscus flowers' },
+  leaves: { stems: ['leaf', 'leaves', 'forest', 'nature', 'autumn', 'fall', 'vine', 'tree'], pattern: 'a print of scattered leaves' },
+  hearts: { stems: ['heart', 'love', 'valentin', 'cute', 'kawaii'], pattern: 'a print of small scattered hearts' },
+  butterfly: { stems: ['butterfl', 'moth'], pattern: 'a print of colourful butterflies' },
+  paws: { stems: ['paw', 'paws', 'pet', 'pets', 'dog', 'dogs', 'puppy', 'puppies', 'cat', 'cats', 'kitten', 'kitty', 'kitties'], pattern: 'a print of little paw prints' },
+  fruit: { stems: ['fruit', 'strawberr', 'banana', 'lemon', 'apple', 'watermelon', 'grape', 'peach', 'pineapple'], pattern: 'a print of bright cartoon fruit slices' },
+  candy: { stems: ['candy', 'candies', 'sweet', 'lollipop', 'sprinkle', 'donut', 'doughnut', 'dessert', 'icecream', 'cupcake', 'cake'], pattern: 'a candy print of swirly lollipops, sprinkles and sweets' },
+  food: { stems: ['pizza', 'burger', 'taco', 'sushi', 'fries', 'food', 'snack'], pattern: 'a print of little cartoon pizza slices, burgers and snacks' },
+  ocean: { stems: ['ocean', 'sea', 'seas', 'wave', 'water', 'surf', 'aqua', 'underwater', 'shark', 'fish', 'marine'], pattern: 'a print of curling ocean waves' },
+  clouds: { stems: ['cloud', 'sky', 'skies', 'heaven', 'dream'], pattern: 'a print of soft puffy clouds' },
+  rainbow: { stems: ['rainbow', 'pride', 'colorful', 'colourful', 'multicolor', 'multicolour', 'spectrum'], pattern: 'bold rainbow bands of colour' },
+  neon: { stems: ['neon', 'glow', 'synthwave', 'retro', 'vaporwave', 'arcade', 'laser'], pattern: 'a glowing neon grid of bright light lines' },
+  circuit: { stems: ['circuit', 'tech', 'robot', 'cyber', 'hacker', 'digital', 'computer', 'futur'], pattern: 'a print of glowing circuit board traces' },
+  pixel: { stems: ['pixel', 'voxel', 'block'], pattern: 'a pixel art pattern of chunky square pixels' },
+  geometric: { stems: ['geometr', 'triangle', 'hexagon', 'shape', 'polygon', 'diamond', 'argyle', 'abstract'], pattern: 'a geometric print of interlocking triangles and diamonds' },
+  marble: { stems: ['marble', 'stone', 'granite'], pattern: 'polished marble with soft veins' },
+  gold: { stems: ['gold', 'luxury', 'rich', 'royal', 'king', 'queen', 'crown', 'bling'], pattern: 'shiny gold with an ornate baroque pattern' },
+  ice: { stems: ['ice', 'icy', 'frozen', 'frost', 'snow', 'winter', 'christmas', 'xmas', 'arctic'], pattern: 'a frosty print of snowflakes and ice crystals' },
+  crystal: { stems: ['crystal', 'gem', 'gems', 'jewel', 'amethyst', 'quartz'], pattern: 'a print of faceted glowing crystals' },
+  splatter: { stems: ['paint', 'splat', 'splatter', 'drip', 'graffiti', 'street', 'urban', 'grunge'], pattern: 'bold paint splatters and drips' },
+  denim: { stems: ['denim', 'jean'], pattern: 'a blue denim fabric texture with stitched seams' },
+  leather: { stems: ['leather', 'biker', 'punk', 'rock'], pattern: 'a worn black leather texture with metal studs' },
+  knit: { stems: ['knit', 'sweater', 'wool', 'cozy', 'cosy', 'jumper', 'cardigan'], pattern: 'a cosy knitted sweater pattern' },
+  sport: { stems: ['sport', 'jersey', 'football', 'soccer', 'basketball', 'team', 'athlet', 'varsity'], pattern: 'a sports jersey print of bold panels and side bands' },
+  halloween: { stems: ['halloween', 'spooky', 'pumpkin', 'bat', 'bats', 'ghost', 'haunt'], pattern: 'a spooky print of small orange pumpkins, bats and crescent moons' },
+  music: { stems: ['music', 'note', 'song', 'dj', 'beat'], pattern: 'a print of scattered music notes' },
+  dinosaur: { stems: ['dino', 'jurassic', 'raptor', 'rex'], pattern: 'a print of cartoon dinosaurs' },
+} as const satisfies Record<string, { stems: readonly string[]; pattern: string }>;
+export type AiClothingPattern = keyof typeof AI_CLOTHING_PATTERNS;
+
 /*
  * AI.timeoutMs and AI.outputCheck.retries, named here so that AI.modelRequestMs and AI.modelCreditHoldMs
  * below are derived from them, and WAIT_UNTIL_GRACE_MS: how long Cloudflare lets waitUntil work go on
@@ -848,6 +993,8 @@ export const AI = {
   /* Sizes */
   coverSizes: AI_COVER_SIZES,
   gameSizes: AI_GAME_SIZES,
+  /** The Roblox classic clothing template and what the model is asked for (AI_CLOTHING). */
+  clothing: AI_CLOTHING,
   /** Free cover preview: the cover drawn at this width, with the preview mark. */
   previewCover: { width: 600, height: 315 },
   /** QR backgrounds are square; the free QR preview and the paid QR image. */
@@ -970,7 +1117,7 @@ export const AI = {
   /**
    * How long the daily counters of the output check are kept (tool_usage buckets "ai-check:{YYYY-MM-DD}:{kind}:{event}",
    * src/ai/checks.ts): generations, first images refused (each followed by the one retry), retries that passed and
-   * retries refused (422 unclean_output), per kind (cover, header, qr). GO-LIVE-AI.md has the query.
+   * retries refused (422 unclean_output), per kind (cover, header, qr, icon, thumbnail, shirt, pants). GO-LIVE-AI.md has the query.
    */
   retryLogDays: 400,
 
@@ -1077,6 +1224,24 @@ export const AI = {
   },
   gameScenes: AI_GAME_SCENES,
   /**
+   * The prompt of a clothing design (AI_CLOTHING; round 2 of 2026-12-10): an all-over print of the patterns of
+   * AI_CLOTHING_PATTERNS that the theme's words name (or `fallbackPattern`), this style, colours (with the palette's
+   * colour words), a composition that fills the whole picture evenly (it is cut into the template's regions, which wrap
+   * round the avatar: src/ai/compose.ts composeClothing), and negativeSuffix. No style, motif or layout of a cover.
+   */
+  clothingPrompt: {
+    /** At most this many patterns of the theme's words, in the theme's order (more than two made a muddle). */
+    maxPatterns: 2,
+    /** A theme with no word of AI_CLOTHING_PATTERNS, or no theme. */
+    fallbackPattern: 'a bold abstract print of overlapping shapes and bands',
+    style: 'a flat, crisp textile print for the clothing of a video game avatar, with clean bold shapes and even detail, seen straight on under flat, even light',
+    colours: 'vivid colours with strong contrast',
+    composition:
+      'the print covers the whole picture evenly from edge to edge at the same scale everywhere, with no single centre of interest; flat fabric only, not a garment, no folds, no seams, no mannequin, no borders, no frames',
+    original: 'Original artwork, not from any existing game, film or brand.',
+  },
+  clothingPatterns: AI_CLOTHING_PATTERNS,
+  /**
    * Names a game image's text may not hold (round 1 of 2026-12-10: "Original art only, block brand and character
    * names"): games, brands and well-known characters. src/ai/names.ts blockedNameIn matches them case-insensitively as
    * whole words (a name of several words as those words in a row), after folding accents and common look-alike digits,
@@ -1097,6 +1262,8 @@ export const AI = {
 
   /* Text drawn on a cover by Satori (never by the model): characters (code points). */
   maxChars: { title: 120, description: 200, siteName: 60, alt: 300 },
+  /** The theme of a clothing design (AI_CLOTHING): never drawn and never sent to the model, only read for its words. */
+  maxThemeChars: 60,
 
   /* Checks on images */
   outputCheck: {

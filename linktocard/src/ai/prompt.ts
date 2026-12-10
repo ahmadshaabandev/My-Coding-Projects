@@ -7,13 +7,32 @@
  * A game image has its own prompt (AI.gamePrompt, owner's change of 2026-12-10), and the same rule:
  * resolveGameScenes maps words of the title to scene ids of the fixed table AI_GAME_SCENES, and only
  * those ids go on; buildPrompt writes the table's own phrases for them.
+ * A Roblox clothing design (AI_CLOTHING, round 2 of 2026-12-10) has its own prompt too (AI.clothingPrompt), by the same
+ * rule: resolveClothingPatterns maps words of its theme to pattern ids of the fixed table AI_CLOTHING_PATTERNS, and only
+ * those ids go on.
  * This is the prompt filter: there is no free-text prompt to filter.
  */
-import { AI, AI_GAME_SCENES, AI_GAME_SIZES, AI_LAYOUTS, AI_MOTIFS, AI_STYLES, type AiGameScene, type AiGameSize, type AiLayout, type AiMotif, type AiStyle } from '../config';
+import {
+  AI,
+  AI_CLOTHING,
+  AI_CLOTHING_PATTERNS,
+  AI_GAME_SCENES,
+  AI_GAME_SIZES,
+  AI_LAYOUTS,
+  AI_MOTIFS,
+  AI_STYLES,
+  type AiClothingPattern,
+  type AiClothingType,
+  type AiGameScene,
+  type AiGameSize,
+  type AiLayout,
+  type AiMotif,
+  type AiStyle,
+} from '../config';
 import { ApiError } from '../lib/errors';
 
-/** A cover, a QR background, or a game image of one of the AI_GAME_SIZES (icon, thumbnail). */
-export type PromptKind = 'cover' | 'qr' | AiGameSize;
+/** A cover, a QR background, a game image of one of the AI_GAME_SIZES (icon, thumbnail), or a clothing design (shirt, pants). */
+export type PromptKind = 'cover' | 'qr' | AiGameSize | AiClothingType;
 
 /** A cover or a QR background. Each field is an enum value or a validated colour. */
 export interface BackgroundPromptSpec {
@@ -37,11 +56,27 @@ export interface GamePromptSpec {
   untitled?: boolean;
 }
 
+/**
+ * A Roblox clothing design (AI.clothingPrompt): pattern ids of AI_CLOTHING_PATTERNS (never words of the theme) and
+ * colours. No layout: the print fills the whole picture, which is cut into the template's regions.
+ */
+export interface ClothingPromptSpec {
+  kind: AiClothingType;
+  /** From resolveClothingPatterns: at most AI.clothingPrompt.maxPatterns, none twice; empty for the fallback pattern. */
+  patterns: readonly AiClothingPattern[];
+  /** #rrggbb, lower case, at most AI.maxPaletteColours. */
+  palette: readonly string[];
+}
+
 /** Everything that decides a prompt. */
-export type PromptSpec = BackgroundPromptSpec | GamePromptSpec;
+export type PromptSpec = BackgroundPromptSpec | GamePromptSpec | ClothingPromptSpec;
 
 export function isGameSpec(spec: PromptSpec): spec is GamePromptSpec {
   return Object.hasOwn(AI_GAME_SIZES, spec.kind);
+}
+
+export function isClothingSpec(spec: PromptSpec): spec is ClothingPromptSpec {
+  return Object.hasOwn(AI_CLOTHING.types, spec.kind);
 }
 
 /** The composition words of a cover or QR prompt (AI.layouts, AI.qrLayout). */
@@ -123,23 +158,40 @@ function stemMatches(stem: string, word: string): boolean {
 }
 
 /**
- * The scenes of a game title (AI_GAME_SCENES): for each word of the title, in order, the scene with the longest stem
- * that matches it (the first such scene of the table on a tie), each scene once, at most AI.gamePrompt.maxScenes. A word
- * that matches no stem is ignored. Returns only scene ids, never text of the title; no title gives none.
+ * The ids of a fixed table of stems that the words of a text name: for each word, in order, the id with the longest stem
+ * that matches it (the first such id of the table on a tie), each id once, at most `max`. A word that matches no stem is
+ * ignored. Returns only ids, never text of the text; no text gives none.
  */
-export function resolveGameScenes(title: string | null): AiGameScene[] {
-  const found: AiGameScene[] = [];
-  for (const word of words(title ?? '').map(folded)) {
-    let best: { id: AiGameScene; length: number } | null = null;
-    for (const [id, { stems }] of Object.entries(AI_GAME_SCENES) as [AiGameScene, { stems: readonly string[] }][]) {
+function resolveStems<Id extends string>(text: string | null, table: Readonly<Record<Id, { stems: readonly string[] }>>, max: number): Id[] {
+  const found: Id[] = [];
+  for (const word of words(text ?? '').map(folded)) {
+    let best: { id: Id; length: number } | null = null;
+    for (const [id, { stems }] of Object.entries(table) as [Id, { stems: readonly string[] }][]) {
       for (const stem of stems) {
         if (stemMatches(stem, word) && (!best || stem.length > best.length)) best = { id, length: stem.length };
       }
     }
     if (best && !found.includes(best.id)) found.push(best.id);
-    if (found.length === AI.gamePrompt.maxScenes) break;
+    if (found.length === max) break;
   }
   return found;
+}
+
+/**
+ * The scenes of a game title (AI_GAME_SCENES): for each word of the title, in order, the scene with the longest stem
+ * that matches it (the first such scene of the table on a tie), each scene once, at most AI.gamePrompt.maxScenes. A word
+ * that matches no stem is ignored. Returns only scene ids, never text of the title; no title gives none.
+ */
+export function resolveGameScenes(title: string | null): AiGameScene[] {
+  return resolveStems<AiGameScene>(title, AI_GAME_SCENES, AI.gamePrompt.maxScenes);
+}
+
+/**
+ * The patterns of a clothing design's theme (AI_CLOTHING_PATTERNS), by the rule of resolveGameScenes, at most
+ * AI.clothingPrompt.maxPatterns. Returns only pattern ids, never text of the theme; no theme gives none.
+ */
+export function resolveClothingPatterns(theme: string | null): AiClothingPattern[] {
+  return resolveStems<AiClothingPattern>(theme, AI_CLOTHING_PATTERNS, AI.clothingPrompt.maxPatterns);
 }
 
 /* ------------------------------------------------------------------ */
@@ -197,9 +249,39 @@ function gameColourWords(palette: readonly string[]): string {
   return `${AI.gamePrompt.colours}, mainly ${palette.map((hex) => `${colourName(hex)} (${hex})`).join(', ')}`;
 }
 
-function assertLayoutAndPalette(spec: PromptSpec): void {
-  if (!(AI_LAYOUTS as readonly string[]).includes(spec.layout)) throw new Error(`unknown layout ${spec.layout}`);
+function assertPalette(spec: PromptSpec): void {
   if (spec.palette.length > AI.maxPaletteColours || !spec.palette.every((hex) => HEX.test(hex))) throw new Error('invalid palette');
+}
+
+function assertLayoutAndPalette(spec: BackgroundPromptSpec | GamePromptSpec): void {
+  if (!(AI_LAYOUTS as readonly string[]).includes(spec.layout)) throw new Error(`unknown layout ${spec.layout}`);
+  assertPalette(spec);
+}
+
+/** A clothing prompt's colours: AI.clothingPrompt.colours, led by the palette's colour words when there is one. */
+function clothingColourWords(palette: readonly string[]): string {
+  if (palette.length === 0) return AI.clothingPrompt.colours;
+  return `${AI.clothingPrompt.colours}, mainly ${palette.map((hex) => `${colourName(hex)} (${hex})`).join(', ')}`;
+}
+
+/**
+ * The prompt of a clothing design (AI.clothingPrompt): the table phrases of its pattern ids (or the fallback pattern),
+ * the textile style, colours, the even, edge-to-edge composition and the negative suffix. No word of a theme can reach
+ * it: it takes pattern ids only, and refuses any id that is not one of AI_CLOTHING_PATTERNS.
+ */
+function buildClothingPrompt(spec: ClothingPromptSpec): string {
+  assertPalette(spec);
+  if (spec.patterns.length > AI.clothingPrompt.maxPatterns || new Set(spec.patterns).size !== spec.patterns.length) throw new Error('invalid patterns');
+  if (!spec.patterns.every((id) => Object.hasOwn(AI_CLOTHING_PATTERNS, id))) throw new Error('unknown pattern');
+  const patterns = spec.patterns.length === 0 ? [AI.clothingPrompt.fallbackPattern] : spec.patterns.map((id) => AI_CLOTHING_PATTERNS[id].pattern);
+  return [
+    `Seamless all-over fabric print: ${patterns.join('; ')}.`,
+    `Style: ${AI.clothingPrompt.style}.`,
+    `Colours: ${clothingColourWords(spec.palette)}.`,
+    `Composition: ${AI.clothingPrompt.composition}.`,
+    AI.clothingPrompt.original,
+    AI.negativeSuffix,
+  ].join(' ');
 }
 
 /**
@@ -229,6 +311,7 @@ function buildGamePrompt(spec: GamePromptSpec): string {
  */
 export function buildPrompt(spec: PromptSpec): string {
   if (isGameSpec(spec)) return buildGamePrompt(spec);
+  if (isClothingSpec(spec)) return buildClothingPrompt(spec);
   if (spec.kind !== 'cover' && spec.kind !== 'qr') throw new Error(`unknown kind ${String((spec as { kind: unknown }).kind)}`);
   if (!(AI_STYLES as readonly string[]).includes(spec.style)) throw new Error(`unknown style ${spec.style}`);
   if (!(AI_MOTIFS as readonly string[]).includes(spec.motif)) throw new Error(`unknown motif ${spec.motif}`);

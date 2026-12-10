@@ -16,7 +16,7 @@
  * so published prices and limits cannot drift from the enforced ones.
  *
  * Feature switches (FEATURES: pdf, batch, toolkit, linkcards, email, previews, integrations,
- * localpdf, apidocs, charts, ai, whop), so a feature can be published on staging before production. SITE_FEATURES
+ * localpdf, apidocs, charts, ai, whop, office), so a feature can be published on staging before production. SITE_FEATURES
  * is a comma list of the features to publish; SITE_PDF=on is the older spelling of "pdf". SITE_PDF must be "on", "off" or unset (= off), and SITE_FEATURES may
  * name only known features; anything else stops the build, so a typo cannot silently publish
  * the wrong site. "batch" and "toolkit" need "pdf" (their documents are PDFs, and their legal text
@@ -97,7 +97,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Marked, Renderer, type Tokens } from 'marked';
 import { PLANS, PLAN_ORDER, TOPUP, formatCount, formatUsd, type Plan } from '../src/billing/plans';
-import { AUTH, BATCH, CHARTS, DAY_MS, EMAIL_FIELDS, FORMATS, HTTP_CACHE, LIMITS, LOCAL_PDF, PDF, RATE_LIMITS, SIZES, pdfUnits, type PdfFormat, type RateLimitName } from '../src/config';
+import { AUTH, BATCH, CHARTS, DAY_MS, EMAIL_FIELDS, FORMATS, HTTP_CACHE, LIMITS, LOCAL_PDF, OFFICE, PDF, RATE_LIMITS, SIZES, pdfUnits, type PdfFormat, type RateLimitName } from '../src/config';
 import { PDF_TEMPLATES, type PdfStarterTemplate } from '../src/pdf/templates';
 import { STARTER_TEMPLATES as RENDER_TEMPLATES } from '../src/render/templates';
 import { aiPartials, aiSiteTokens } from './ai-site-tokens';
@@ -299,8 +299,9 @@ function loadConfig(file: string, env: Record<string, string | undefined>): Site
  * notice, published with that notice while their own feature is off. charts: chart images, the four
  * free chart maker pages and /docs/charts (Worker switch CHARTS_ENABLED); it has no `unlaunched`
  * page, so a build without it has no trace of charts. ai: the AI image tools (/tools/og-image-generator,
- * /tools/bulk-blog-covers, /tools/ai-qr-code-art, and the game pages /tools/roblox-thumbnail-maker and
- * /tools/fortnite-thumbnail-maker), /docs/ai-images and their legal text (Worker switch
+ * /tools/bulk-blog-covers, /tools/ai-qr-code-art, the game pages /tools/roblox-thumbnail-maker and
+ * /tools/fortnite-thumbnail-maker, the Roblox clothing maker /tools/roblox-clothing-maker and its free page of blank
+ * templates /tools/roblox-shirt-template), /docs/ai-images and their legal text (Worker switch
  * AI_ENABLED); it has no `unlaunched` page either, so a build without it has no trace of the AI tools.
  * whop: the deployment sells through Whop (Worker setting BILLING_PROVIDER "whop"): the pricing page,
  * home page, footer, terms, privacy and refund policies name Whop as the payment processor instead of
@@ -308,8 +309,11 @@ function loadConfig(file: string, env: Record<string, string | undefined>): Site
  * `// feature:whop` lines). A build without it is the Paddle site, byte for byte as before the switch
  * existed; tests/node/whop-site.test.ts checks that each deployment's build matches its
  * BILLING_PROVIDER in wrangler.toml.
+ * office: office files to PDF (Worker switch OFFICE_ENABLED, src/office): the three tool pages /tools/word-to-pdf,
+ * /tools/excel-to-pdf and /tools/powerpoint-to-pdf with their one page script, their home page tile and their privacy
+ * text. Off in every deploy script until the owner approves it; a build without it has no trace of them.
  */
-export const FEATURES = ['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop'] as const;
+export const FEATURES = ['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office'] as const;
 export type Feature = (typeof FEATURES)[number];
 export type SiteFeatures = Record<Feature, boolean>;
 
@@ -358,6 +362,8 @@ export const LOCAL_PDF_BUNDLE = 'assets/js/vendor/pdf-local.js';
 /** site/public files that exist only for a feature (everything else is always copied). */
 const FEATURE_PUBLIC_FILES: Readonly<Record<string, Feature>> = {
   'assets/js/pdf-tools.js': 'pdf',
+  // The three office-to-PDF pages share one script.
+  'assets/js/office-pdf.js': 'office',
   // /tools/merge-pdf and /tools/image-to-pdf: they run in the browser and need no API, so they
   // have their own feature; what they say about the PDF toolkit API sits in toolkit blocks.
   'assets/js/local-files.js': 'localpdf',
@@ -381,6 +387,10 @@ const FEATURE_PUBLIC_FILES: Readonly<Record<string, Feature>> = {
   'assets/js/ai-qr.js': 'ai',
   'assets/js/ai-bulk.js': 'ai',
   'assets/js/ai-game.js': 'ai',
+  // The Roblox clothing maker (round 2 of 2026-12-10) and the blank templates of its free page.
+  'assets/js/ai-clothing.js': 'ai',
+  'assets/img/roblox/shirt-template.png': 'ai',
+  'assets/img/roblox/pants-template.png': 'ai',
   'assets/css/ai-tools.css': 'ai',
   // The dashboard's AI images tab: the dashboard imports it only when the API says AI images are on.
   'assets/js/dashboard/ai.js': 'ai',
@@ -650,6 +660,20 @@ function localPdfTokens(): Record<string, string> {
   };
 }
 
+/** Office files to PDF (OFFICE in src/config.ts). */
+function officeTokens(): Record<string, string> {
+  return {
+    'office.maxMb': inUnits(OFFICE.maxInputBytes, MB),
+    'office.maxPages': formatCount(OFFICE.maxPages),
+    'office.credits': String(OFFICE.creditsPerFile),
+    'office.creditsImages': `${formatCount(OFFICE.creditsPerFile)} ${OFFICE.creditsPerFile === 1 ? 'image' : 'images'}`,
+    'office.maxUnchargedPerDay': formatCount(OFFICE.maxUnchargedPerDay),
+    'office.ledgerDays': String(OFFICE.ledgerTtlMs / DAY_MS),
+    // Unformatted, for the data-max-* attributes the page script reads.
+    'office.raw.maxBytes': String(OFFICE.maxInputBytes),
+  };
+}
+
 /**
  * A daily cap on failed PDF renders (PDF.maxFailedRendersPerDay or maxFailedSignedRendersPerDay) in
  * words: "20 per UTC day on every plan" while Free and the paid plans have the same number (the owner's
@@ -770,7 +794,7 @@ function buildTokens(config: SiteConfig, now: Date, features: SiteFeatures): Rec
   };
   for (const id of PLAN_ORDER) Object.assign(tokens, planTokens(PLANS[id]));
   // The v3 modules print the numbers of their own pages; no token name is defined twice.
-  for (const extra of [pdfTokens(), localPdfTokens(), v3SiteTokens(), previewsSiteTokens(), emailSiteTokens(), chartsSiteTokens(), aiSiteTokens()]) {
+  for (const extra of [pdfTokens(), localPdfTokens(), officeTokens(), v3SiteTokens(), previewsSiteTokens(), emailSiteTokens(), chartsSiteTokens(), aiSiteTokens()]) {
     for (const [name, value] of Object.entries(extra)) {
       if (Object.hasOwn(tokens, name)) throw new Error(`token [[${name}]] is defined twice`);
       tokens[name] = value;

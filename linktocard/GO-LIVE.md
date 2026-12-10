@@ -2240,3 +2240,89 @@ Steps (engineer; staging first, Ahmad's OK for step 3):
    Then the checks of step 4 again, with `ce64ab9d` at 100%, except those of this release: `e32ed0f`'s pages have no
    `data-session`, no preload and no `session.js`, and print "Make the cover" and "Make the QR code" (signed out, its
    buttons also read "Sign in to make the cover" and "Sign in to make the code").
+
+## 21. Office files to PDF (staging only; production only with the owner's OK)
+
+**State: not in production. Built on branch `office-pdf` (from `aad1858`, with production's `bc10ce3` merged in); on
+staging only once it is deployed there.** Owner-approved scope (round 3, 2026-12-10): Word, Excel and PowerPoint files
+(`.docx`, `.xlsx`, `.pptx`) converted to PDF by LibreOffice in Gotenberg on a Cloudflare Container; 1 credit per file
+from any plan's monthly images, the Free plan's included, or from a top-up, charged once and only after a successful
+conversion; 25 MB per file and 100 pages per PDF (counted in the PDF; over 100 is refused and not charged); the PDF is
+answered directly and nothing is stored. The numbers are `OFFICE` in `src/config.ts`. Every new visible sentence of the
+feature (its three pages, its server messages, the Terms paragraph, the privacy rows, the counting rule) is NOT
+APPROVED yet.
+
+What it adds:
+
+- `POST /api/office/convert?type=docx|xlsx|pptx` (session cookie, same origin; `src/routes/office.ts`,
+  `src/office/service.ts`), the pages `/tools/word-to-pdf`, `/tools/excel-to-pdf` and `/tools/powerpoint-to-pdf` with
+  one page script (`site/public/assets/js/office-pdf.js`), a home page tile, a Terms paragraph (section 6), two privacy
+  rows and a counting rule (`/pricing`, `/docs/limits`), all inside `feature:office` blocks.
+- **New in `wrangler.toml`, for staging only:** the variable `OFFICE_ENABLED`, the Durable Object binding `OFFICE`, the
+  Durable Object class `OfficeConverter` (declared with `[env.staging.exports.OfficeConverter]`, SQLite storage, no
+  `[[migrations]]` entry; the class stores nothing), and the container `[[env.staging.containers]]` (wrangler names it
+  `linktocard-officeconverter-staging`): image `docker.io/gotenberg/gotenberg:9.13.0-libreoffice` (Gotenberg's
+  LibreOffice-only image: no Chromium), instance type `standard-1`, at most 3 instances (`OFFICE.instances`). Cloudflare
+  pulls the image from Docker Hub at deploy time; no Docker is needed on the machine that deploys. The image already has
+  the metric-compatible fonts Carlito, Caladea and Liberation (Gotenberg's `build/Dockerfile` of v9.13.0 installs
+  `fonts-crosextra-carlito`, `fonts-crosextra-caladea`, `fonts-liberation` and `fonts-liberation2`). The Worker starts
+  each container without internet access and passes Gotenberg's settings as environment variables
+  (`GOTENBERG_ENV` in `src/office/container.ts`); a container sleeps after 3 minutes without a request
+  (`OFFICE.sleepAfterMs`). No secret, no migration, no new cron.
+- **Production gets none of it:** `[env.production.vars]` sets `OFFICE_ENABLED = "false"`, production has no container,
+  no Durable Object binding and no class declaration, and `deploy:production` does not build the site feature `office`
+  (`deploy:staging` does). `tests/node/office-site.test.ts` checks all three, and
+  `wrangler deploy --dry-run --env production` lists no Durable Object and no container.
+- The Cloudflare API token needs **Account / Containers (Edit)** to deploy the container. Checked with a read call on
+  2026-12-10: `wrangler containers list` answered "No containers found." and
+  `GET /accounts/{account}/containers/applications` answered HTTP 200 with an empty list.
+
+**Why the container stays out of production for now (the way back).** The way back of the releases in sections 13 to
+20 is a `wrangler rollback` to an earlier Worker version. Once a version that declares a Durable Object class (a container's class is
+one) is deployed, Cloudflare refuses a rollback to a version from before that class. Deploying the container to
+production would therefore end the rollback way back to every version before it, including the version production runs
+today. Staging carries the class now; after staging's first deploy with it, staging too cannot be rolled back to a
+version from before it.
+
+**Every staging deploy once staging has the class.** `office-pdf` and `roblox-clothing` (round 2) do not contain each
+other, and round 2 goes to staging first. Staging therefore gets the converter from one integration branch that merges
+`roblox-clothing` and `office-pdf`, with `npm run typecheck` and `npm test` run on that merge; deploying `office-pdf` as
+it is would replace round 2's clothing maker on staging. After staging's first deploy with the class, every staging
+deploy must come from a commit that keeps `[env.staging.exports.OfficeConverter]`, the `OFFICE` binding
+(`[[env.staging.durable_objects.bindings]]`), `[[env.staging.containers]]` and the class's export in `src/index.ts`, or
+from a commit that sets `state = "deleted"` under `[env.staging.exports.OfficeConverter]` and removes the binding and
+the container (afterwards, `wrangler containers list` shows whether the container is still there). Cloudflare normally
+refuses an upload that leaves out the class of a live Durable Object namespace ("New version of script does not export
+class ... [code: 10061]"); not tried on this account. This includes a redeploy of `roblox-clothing` for a fix (merge the
+fix into the integration branch and deploy that) and a production-mode check on staging (the site built with
+`deploy:production`'s `SITE_*` variables, deployed with `--env staging`): run it from a commit that has the class, not
+from a checkout of a production commit without it.
+
+**How production would get it later** (only with the owner's OK of the feature and of its wording):
+
+1. Note production's current version id: it is the last version before the class, and no rollback reaches it or any
+   older version afterwards.
+2. Copy the three staging tables (`[[env.staging.containers]]`, the `OFFICE` binding and
+   `[env.staging.exports.OfficeConverter]`) to `env.production` with `env.production` in their names; set
+   `OFFICE_ENABLED = "true"` in `[env.production.vars]`; add `office` to `SITE_FEATURES` in `deploy:production`; set
+   `updated.office` in `site/content/terms.md` and `privacy.md` to the deploy day; update `PRODUCTION_SWITCHES` and
+   `STAGING_ONLY_*` in `tests/node/helpers/production-switches.ts`.
+3. `npm test`, `npm run typecheck`, `wrangler deploy --dry-run --env production` (it must list the `OFFICE` Durable
+   Object and the container), staging first, then `npm run deploy:production` from a clean checkout of that commit.
+4. Check: one `.docx`, one `.xlsx` and one `.pptx` converted on production, each charged once (dashboard usage), and
+   one refused file (not a ZIP file) charged nothing.
+
+**The way back once it is in production: the off switch and a redeploy, not a rollback.**
+
+- **Off:** set `OFFICE_ENABLED = "false"` in `[env.production.vars]`, take `office` out of `SITE_FEATURES` in
+  `deploy:production`, keep the container, the binding and the class declaration as they are, and run
+  `npm run deploy:production`. `POST /api/office/convert` then answers 503 `not_configured` before any container call
+  and the three pages, the tile and the feature's text are no longer published. A new version that keeps the class is
+  accepted where a rollback is not.
+- **A broken release:** fix it forward and deploy again, keeping the class; `wrangler rollback` can still reach the
+  versions deployed after the class.
+- **Removing the converter for good:** a later deploy deletes the class (`state = "deleted"` under its `exports`
+  entry) and removes the binding and the container. The class keeps no data, so nothing is lost.
+
+On staging the same holds: to switch it off there, set `OFFICE_ENABLED = "false"` in `[env.staging.vars]`, take
+`office` out of `deploy:staging` and run `npm run deploy:staging`.

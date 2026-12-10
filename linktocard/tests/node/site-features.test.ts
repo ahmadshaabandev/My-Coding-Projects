@@ -121,7 +121,8 @@ describe('applyFeatureBlocks', () => {
   it('takes a comma list of known features in SITE_FEATURES, with SITE_PDF=on as another way to say "pdf"', () => {
     // localpdf and apidocs: owner decision of 2026-11-27 (the in-browser PDF pages and the API docs pages go to
     // production while the APIs stay off), so the in-browser pages no longer come with "toolkit".
-    expect(FEATURES).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop']);
+    // office: office files to PDF (round 3, 2026-12-10), on staging only until the owner approves it.
+    expect(FEATURES).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office']);
     expect(siteFeatures({ SITE_FEATURES: 'linkcards' })).toEqual(only('linkcards'));
     expect(siteFeatures({ SITE_FEATURES: ' pdf , toolkit ' })).toEqual(only('pdf', 'toolkit'));
     expect(siteFeatures({ SITE_FEATURES: 'toolkit', SITE_PDF: 'on' })).toEqual(only('pdf', 'toolkit'));
@@ -510,6 +511,8 @@ describe('deploy scripts and the command line', () => {
     // SITE_AI_FREE_PREVIEWS=off (no Turnstile keys in production yet, so no free AI preview), all three set by the
     // script itself so that a value left exported in the shell changes nothing.
     // The deploy 3 guard ran before it until deploy 3 was live; the commit that recorded deploy 3 took it out.
+    // Office files to PDF (office, round 3 of 2026-12-10) is not in it: OFFICE_ENABLED is "false" and production has no
+    // container (GO-LIVE.md section 21).
     expect(pkg.scripts['deploy:production']).toBe(
       'npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off npm run build:site && wrangler deploy --env production',
     );

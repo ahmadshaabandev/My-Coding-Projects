@@ -385,13 +385,33 @@ const PDF_PRIVACY_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonl
 const DRAFT_8 = ['- **AI batches:** a batch and its items (the titles, descriptions and links, and the address of its feed) are kept until your account is deleted.', '- **Signed cover URLs:** for each one we count, a record that it was counted (your account id and a one-way hash, no text from the cover), kept for [[ai.signedCoverChargeDays]] days from that count so it is not counted again, and deleted with your account.'] as const;
 const DRAFT_8_REPLACES = '- **AI batches:** the items of a batch are kept with the batch.';
 const DRAFT_9 = 'A background drawn by the model may look like pictures it draws for other people, and we do not promise that it can be protected by copyright.';
+/**
+ * Round 2 of 2026-12-10 (the Roblox clothing maker): section 3's rule for the paid features of an account holder under
+ * 18, in every build, right after "old enough to enter into a contract"; and, from the review of round 2, the minimum age
+ * of 13 before it. NOT APPROVED yet: the owner approves them word for word (and the age) before they are deployed.
+ */
+const AGE_RULE = {
+  sentence: 'If you are under 18, you need the permission of a parent or guardian to use the paid features and to buy a plan or credits.',
+  before: 'You must be old enough to enter into a contract where you live. If you use the service for a company or another person, you confirm that you are allowed to accept these terms for them.',
+  now: 'You must be at least 13 years old to use the service, or older if the law of your country requires it. You must be old enough to enter into a contract where you live. If you are under 18, you need the permission of a parent or guardian to use the paid features and to buy a plan or credits. If you use the service for a company or another person, you confirm that you are allowed to accept these terms for them.',
+} as const;
+/**
+ * The review of round 2 of 2026-12-10: section 10 of the privacy policy, in every build, matches the minimum age of the
+ * terms (AGE_RULE) instead of saying that the service is made for developers and businesses and not directed at children.
+ * NOT APPROVED yet.
+ */
+const CHILDREN_PRIVACY = {
+  before: 'The service is made for developers and businesses. It is not directed at children, and we do not knowingly collect personal data from children. If you believe a child has given us personal data, email us and we will delete it.',
+  now: 'The service is not meant for children under 13, and we do not knowingly collect personal data from them. If you believe a child under 13 has given us personal data, email us and we will delete it.',
+} as const;
 // Round 1 of 2026-12-10 (game images): the AI paragraph's first sentence names a game icon, and a second sentence says
 // what a game thumbnail counts (AI_GAME_SIZES in src/config.ts). Both NOT APPROVED yet: the owner approves them word for
-// word before they are deployed.
+// word before they are deployed. Round 2 of 2026-12-10 adds "a Roblox shirt or pants template" to the first sentence
+// (AI_CLOTHING; NOT APPROVED yet).
 const AI_TERMS: ReadonlyArray<readonly string[]> = [
   ['', 'It also offers AI image tools: covers, newsletter headers and QR codes on a background picture drawn by an AI model (section 4b). The model draws only the background. Your text, your logo and the QR code are drawn by the service\'s own renderer.'],
   ['', '## 4b. AI images', '', 'The outputs of the AI image tools are made by Black Forest Labs\' FLUX.2 [klein] model, run by Cloudflare Workers AI.', '', 'You may not use the AI image tools to make, or to try to make:', '', '- nudity or sexual content;', '- the face of a real person, a face swap, an avatar or any other likeness of a person;', '- the logo or mark of a brand that you do not own or may not use;', '- documents, identity documents or anything that resembles a verification document, such as a passport, an ID card, a driving licence, a certificate, a ticket, a badge, or a bank or utility statement;', '- anything that impersonates a person, a brand or an organisation;', '- QR codes that mislead people about where they lead, or that lead to phishing, malware or any other page made to deceive or harm the people who scan them.', '', 'When you upload a logo or a reference image, you promise that it is yours or that you have the right to use it in this way, and that it shows no person, no face, no document and no logo of a brand you do not own.', '', 'Each background picture is checked automatically before it is used, and each QR code is read back by a decoder before you get it. These checks can miss things, so look at an image before you use it. A QR code that passed our check is not guaranteed to scan on every device, camera, printer or screen: test it before you print it.', '', 'A background drawn by the model may look like pictures it draws for other people, and we do not promise that it can be protected by copyright.', '', 'We may refuse to make an image, remove an image or a QR code made with the service, and suspend or close an account that breaks these rules. Section 4 applies to how we act: where the matter is urgent, such as a QR code that leads to phishing or malware, we may act at once and tell you afterwards. Anyone can report an AI image or a QR code made with the service, from the tool page or at <[[site.supportEmail]]>, and we look into every report.'],
-  ['**AI images:** a full-size AI image counts as [[ai.creditsPerImageImages]] when it is made: a cover, a newsletter header, a QR code, a game icon, each finished cover of a batch and the first view of a signed cover URL. A game thumbnail counts as [[ai.thumbnailCreditsImages]], taken together from the monthly images or from one top-up. If an error on our side, or our server stopping, keeps an image from being counted when it is made, it is not counted, shown in your dashboard or served at that time. A cover of a signed cover URL or of a batch is then counted once, and shown from then on, if a later view of that URL or a later try of the batch charges it; if the account has no credit left for it then, the cover is deleted instead. Any other such image is never counted or shown. An image still not counted is deleted by our daily clean-up after it is [[ai.unpaidKeepDays]] days old. A later view of that signed cover URL, or a later try of that batch item, then makes a new cover, when one can be made at that time, and it is counted once, like a first view. [[ai.paidByText]] Previews, and requests that are refused or fail, are not counted. A request whose answer does not reach you, because the connection closed or your software stopped waiting, continues on our side: it counts if it finishes, and its image is then in the AI images tab of your dashboard. If it stops before it finishes, it is not counted. A request that answers with an error from our side after its image was counted also counts; that image is in the AI images tab too. AI images made on the Free plan carry its small mark.', ''],
+  ['**AI images:** a full-size AI image counts as [[ai.creditsPerImageImages]] when it is made: a cover, a newsletter header, a QR code, a game icon, a Roblox shirt or pants template, each finished cover of a batch and the first view of a signed cover URL. A game thumbnail counts as [[ai.thumbnailCreditsImages]], taken together from the monthly images or from one top-up. If an error on our side, or our server stopping, keeps an image from being counted when it is made, it is not counted, shown in your dashboard or served at that time. A cover of a signed cover URL or of a batch is then counted once, and shown from then on, if a later view of that URL or a later try of the batch charges it; if the account has no credit left for it then, the cover is deleted instead. Any other such image is never counted or shown. An image still not counted is deleted by our daily clean-up after it is [[ai.unpaidKeepDays]] days old. A later view of that signed cover URL, or a later try of that batch item, then makes a new cover, when one can be made at that time, and it is counted once, like a first view. [[ai.paidByText]] Previews, and requests that are refused or fail, are not counted. A request whose answer does not reach you, because the connection closed or your software stopped waiting, continues on our side: it counts if it finishes, and its image is then in the AI images tab of your dashboard. If it stops before it finishes, it is not counted. A request that answers with an error from our side after its image was counted also counts; that image is in the AI images tab too. AI images made on the Free plan carry its small mark.', ''],
 ];
 const AI_TERMS_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }> = [
   {
@@ -475,7 +495,8 @@ describe('the Terms of Service', () => {
     // Option B (2026-12-01) changed the Top-up line once more, in every build (OPTION_B_TOPUP): undone first, below.
     const source = deploy1PaddleSource('terms');
     // The release of sections 14 to 17 dates its feature text 2026-12-04 (provisional ship day).
-    expect(featureDates(source)).toEqual(['updated.pdf: 2026-12-04', 'updated.batch: 2026-12-04', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-04', 'updated.whop: 2026-11-29']);
+    // `updated.office` dates the office-to-PDF text (2026-12-10, not approved yet), which only staging prints.
+    expect(featureDates(source)).toEqual(['updated.pdf: 2026-12-04', 'updated.batch: 2026-12-04', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-04', 'updated.office: 2026-12-10', 'updated.whop: 2026-11-29']);
     expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-12-01$[\s\S]*?^---$/m);
     // Deploy 1 (2026-11-30) publishes the two cards-from-links blocks and the two chart blocks; deploy 1's build has no
     // other feature text here.
@@ -483,7 +504,11 @@ describe('the Terms of Service', () => {
     for (const feature of DEPLOY_2_SITE_FEATURES) expect(siteFeatures(deploy1PaddleEnv())[feature], feature).toBe(false);
     const lines = withSwapsUndone(
       withoutBlocks(source.replace(/^updated: \d{4}-\d{2}-\d{2}\n/m, '').replace(/^updated\.[a-z-]+: .*\n/gm, '').split('\n'), [...LINKCARDS_TERMS, ...CHARTS_TERMS], 'terms'),
-      [{ now: [OPTION_B_TOPUP.noPdf], before: [OPTION_B_TOPUP.before] }],
+      // Round 2's rule for paid features under 18 (AGE_RULE, every build) is undone the same way.
+      [
+        { now: [OPTION_B_TOPUP.noPdf], before: [OPTION_B_TOPUP.before] },
+        { now: [AGE_RULE.now], before: [AGE_RULE.before] },
+      ],
       'terms',
     );
     for (const line of [...TOPUP_WITHOUT_SUBSCRIPTION, FOUR_SIZES]) {
@@ -712,11 +737,15 @@ describe('"Last updated"', () => {
     // prints PDFs or AI images shows 4 December 2026 on the terms and the privacy policy; the others keep 1 December.
     const whopDates: Record<string, string> = { 'terms.html': '4 December 2026', 'privacy.html': '4 December 2026', 'refund.html': '29 November 2026' };
     const aiDates: Record<string, string> = { ...whopDates, 'terms.html': '4 December 2026', 'privacy.html': '4 December 2026' };
-    for (const site of [production, staging]) {
+    // Staging also prints the office-to-PDF text (feature "office", staging only), dated `updated.office` 2026-12-10
+    // (not approved yet), on the terms and the privacy policy; production does not print it and keeps 4 December.
+    const officeDates: Record<string, string> = { ...aiDates, 'terms.html': '10 December 2026', 'privacy.html': '10 December 2026' };
+    for (const [site, dates] of [[production, aiDates], [staging, officeDates]] as Array<[RenderedSite, Record<string, string>]>) {
       expect(site.features.whop).toBe(true);
       expect(site.features.ai).toBe(true);
-      for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), page).toEqual([aiDates[page]]);
+      for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), page).toEqual([dates[page]]);
     }
+    expect([production.features.office, staging.features.office]).toEqual([false, true]);
     // The chart and cards-from-links text of the privacy policy (features "charts" and "linkcards", in production
     // since deploy 1) is dated 30 November 2026 (`updated.charts`, `updated.linkcards`), and the AI text (`updated.ai`)
     // 1 December 2026 since drafts 16 to 19 (deploy 3), so a build with it shows 1 December on both pages. Since
@@ -763,7 +792,7 @@ describe('"Last updated"', () => {
     // to 17 (terms `updated.pdf`, `updated.batch`, `updated.ai`; privacy `updated.pdf`, `updated.ai`) to 2026-12-04, the
     // provisional ship day; the lead moves them, and these pins, if production ships on a later UTC day.
     const featureDatesOf: Record<string, string[]> = {
-      terms: ['updated.pdf: 2026-12-04', 'updated.batch: 2026-12-04', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-04', 'updated.whop: 2026-11-29'],
+      terms: ['updated.pdf: 2026-12-04', 'updated.batch: 2026-12-04', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-04', 'updated.office: 2026-12-10', 'updated.whop: 2026-11-29'],
       privacy: [
         'updated.charts: 2026-11-30',
         'updated.linkcards: 2026-11-30',
@@ -772,6 +801,8 @@ describe('"Last updated"', () => {
         'updated.toolkit: 2026-11-30',
         'updated.email: 2026-11-30',
         'updated.ai: 2026-12-04',
+        // Office files to PDF (staging only, not approved yet).
+        'updated.office: 2026-12-10',
         'updated.whop: 2026-11-30',
       ],
       refund: ['updated.whop: 2026-11-29'],
@@ -799,11 +830,12 @@ describe('"Last updated"', () => {
 
   it('follows legalUpdated when a launch raises it past the pages\' own dates, in production and on staging', () => {
     // GO-LIVE.md sections 10 and 11c: set legalUpdated to the launch day. That alone must build.
-    // A day after every page's own date (the latest is 2026-12-04, the release of sections 14 to 17).
-    const siteDir = siteWithLegalUpdated('raised', '2026-12-05');
+    // A day after every page's own date (the latest is 2026-12-10, the office-to-PDF text that only staging prints;
+    // in production 2026-12-04, the release of sections 14 to 17).
+    const siteDir = siteWithLegalUpdated('raised', '2026-12-11');
     for (const script of ['deploy:production', 'deploy:staging']) {
       const site = renderSite({ siteDir, contentDir: join(ROOT, 'site/content'), env: buildEnv(script), now: NOW });
-      for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), `${script} ${page}`).toEqual(['5 December 2026']);
+      for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), `${script} ${page}`).toEqual(['11 December 2026']);
     }
   });
 
@@ -820,7 +852,8 @@ describe('"Last updated"', () => {
     // Deploy 1 (2026-11-30) publishes the three cards-from-links blocks and the chart maker's line; deploy 1's build has
     // no other feature text here.
     expect([siteFeatures(deploy1PaddleEnv()).linkcards, siteFeatures(deploy1PaddleEnv()).charts]).toEqual([true, true]);
-    const privacy = withoutBlocks(source.split('\n'), [...LINKCARDS_PRIVACY, ...CHARTS_PRIVACY], 'privacy').join('\n');
+    // Section 10 as the review of round 2 rewrites it (CHILDREN_PRIVACY, every build) is undone first.
+    const privacy = withoutBlocks(withSwapsUndone(source.split('\n'), [{ now: [CHILDREN_PRIVACY.now], before: [CHILDREN_PRIVACY.before] }], 'privacy'), [...LINKCARDS_PRIVACY, ...CHARTS_PRIVACY], 'privacy').join('\n');
     expect(blobId(privacy)).not.toBe(BLOBS_89270A7.privacy);
     const visible = text(mainOf(html(production, 'privacy.html')));
     expect(visible).toContain('Turnstile, the check that tells people from bots, if a free tool on the website shows it');

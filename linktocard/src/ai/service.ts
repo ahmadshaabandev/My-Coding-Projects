@@ -10,6 +10,9 @@
  *   createGameImage      a game icon or thumbnail (session only: the Roblox and Fortnite pages), on the cover's paid
  *                        path: AI_GAME_SIZES' credits (icon 1, thumbnail 2), held, charged once as one block, and
  *                        refused with 400 before anything is held when its title names a game, brand or character
+ *   createClothingImage  a Roblox shirt or pants template (session only: the clothing maker), 585 x 559, on the same
+ *                        paid path: AI.creditsPerImage, held and charged once, refused with 400 before anything is
+ *                        held when its theme names a game, brand or character
  *   createUpload         a logo or reference image (session): needs a Starter or Pro plan or credits
  *                        for an AI image (402 ai_credits_required), costs no credit, and at most
  *                        AI.maxUploadsPerAccountPerDay per UTC day reach the image check; the same file
@@ -49,12 +52,29 @@
  * answers are as they were. A copy that could not be made or written leaves the image without one, never unpaid.
  *
  * No text of a request reaches the model: the prompt is buildPrompt of enums and colours
- * (src/ai/prompt.ts), and a game image's of the scene ids its title's words name (resolveGameScenes, a fixed table).
+ * (src/ai/prompt.ts), a game image's of the scene ids its title's words name (resolveGameScenes, a fixed table), and a
+ * clothing design's of the pattern ids its theme's words name (resolveClothingPatterns, a fixed table).
  * Title, description and site name are drawn by Satori (src/ai/compose.ts).
  */
 import { effectivePlanId, getPlan } from '../billing/plans';
 import { quotaRemedy } from '../billing/offers';
-import { AI, AI_COVER_SIZES, AI_GAME_SIZES, AI_GAMES, DAY_MS, type AiCoverSize, type AiGame, type AiGameScene, type AiGameSize, type AiLayout, type AiMotif, type AiStyle } from '../config';
+import {
+  AI,
+  AI_CLOTHING,
+  AI_COVER_SIZES,
+  AI_GAME_SIZES,
+  AI_GAMES,
+  DAY_MS,
+  type AiClothingPattern,
+  type AiClothingType,
+  type AiCoverSize,
+  type AiGame,
+  type AiGameScene,
+  type AiGameSize,
+  type AiLayout,
+  type AiMotif,
+  type AiStyle,
+} from '../config';
 import { all, first, normalizeEmail, run } from '../db/client';
 import { checkForPreview } from '../cards/playground-from-check';
 import { sha256Hex, toHex } from '../lib/crypto';
@@ -68,9 +88,9 @@ import { createEmojiLoader } from '../render/emoji';
 import type { Env, UsageSummary, UserRow } from '../types';
 import { releaseAccountUpload, reserveAccountUpload } from './budget';
 import { generateCheckedBackground, assertUploadShape, checkUpload, type UploadPurpose } from './checks';
-import { composeCover, type CoverMark, type PixelImage } from './compose';
+import { composeClothing, composeCover, type CoverMark, type PixelImage } from './compose';
 import { blockedNameIn } from './names';
-import { parseLayout, parseMotif, parsePalette, parseStyle, resolveGameScenes, resolveMotif, type PromptSpec } from './prompt';
+import { parseLayout, parseMotif, parsePalette, parseStyle, resolveClothingPatterns, resolveGameScenes, resolveMotif, type PromptSpec } from './prompt';
 import { reserveFreePreview, assertTurnstile, freePreviewsReady } from './limits';
 import { isBilled } from './provider';
 import { composeVerifiedQr, qrLayerSvg, qrMatrix } from './qr';
@@ -84,6 +104,8 @@ const QR_PREVIEW_FIELDS = ['url', 'style', 'palette', 'motif', 'turnstile_token'
 const QR_FIELDS = ['url', 'style', 'palette', 'motif', 'background_id'] as const;
 /** No style or motif: a game image has its own prompt (AI.gamePrompt), its scenes from the title's words (AI_GAME_SCENES). */
 const GAME_FIELDS = ['game', 'size', 'title', 'palette', 'layout'] as const;
+/** A clothing design: its type, an optional theme (read only for its words, AI_CLOTHING_PATTERNS) and colours. */
+const CLOTHING_FIELDS = ['clothing', 'theme', 'palette'] as const;
 const REPORT_FIELDS = ['url_or_id', 'reason', 'email'] as const;
 
 /**
@@ -525,7 +547,7 @@ async function chargeAiImage(env: Env, background: Background, user: UserRow, as
   throw new ApiError('internal_error', 'The image could not be charged. Nothing was charged; try again.');
 }
 
-export function planMark(user: Pick<UserRow, 'plan'>): CoverMark {
+export function planMark(user: Pick<UserRow, 'plan'>): Exclude<CoverMark, 'preview'> {
   return planWatermark(user) === 'none' ? 'none' : 'free';
 }
 
@@ -533,8 +555,8 @@ export function planMark(user: Pick<UserRow, 'plan'>): CoverMark {
 /* Backgrounds                                                         */
 /* ------------------------------------------------------------------ */
 
-/** What a background is drawn for: a cover, a QR code, or a game image of one of AI_GAME_SIZES. */
-type Tool = 'cover' | 'qr' | AiGameSize;
+/** What a background is drawn for: a cover, a QR code, a game image of one of AI_GAME_SIZES, or a clothing design. */
+type Tool = 'cover' | 'qr' | AiGameSize | AiClothingType;
 
 interface BackgroundMeta {
   tool?: Tool;
@@ -542,6 +564,8 @@ interface BackgroundMeta {
   motif?: AiMotif;
   /** A game image's background: the scene ids of its title (src/ai/prompt.ts resolveGameScenes). */
   scenes?: AiGameScene[];
+  /** A clothing design's print: the pattern ids of its theme (src/ai/prompt.ts resolveClothingPatterns). */
+  patterns?: AiClothingPattern[];
   layout?: AiLayout;
   palette?: string[];
 }
@@ -572,21 +596,29 @@ async function reusableBackground(env: Env, user: UserRow, id: unknown, tool: To
   return { row, image: pixelImage(row, await assetBytes(env.BUCKET, row)) };
 }
 
-/** What the model is asked for: a cover or QR background (a style and a motif), or a game image (AI.gamePrompt). */
+/**
+ * What the model is asked for: a cover or QR background (a style and a motif), a game image (AI.gamePrompt), each with a
+ * layout, or a clothing design's print (AI.clothingPrompt), which has none: it fills the whole picture.
+ */
 type BackgroundLook =
-  | { tool: 'cover' | 'qr'; style: AiStyle; motif: AiMotif }
+  | { tool: 'cover' | 'qr'; style: AiStyle; motif: AiMotif; layout: AiLayout }
   | {
       tool: AiGameSize;
       /** The scene ids of the title's words (src/ai/prompt.ts resolveGameScenes). */
       scenes: AiGameScene[];
       /** A game image without a title (src/ai/prompt.ts GamePromptSpec.untitled). */
       untitled?: boolean;
+      layout: AiLayout;
+    }
+  | {
+      tool: AiClothingType;
+      /** The pattern ids of the theme's words (src/ai/prompt.ts resolveClothingPatterns). */
+      patterns: AiClothingPattern[];
     };
 
 type NewBackground = BackgroundLook & {
   scope: 'free' | 'account';
   user: UserRow | null;
-  layout: AiLayout;
   palette: string[];
   width: number;
   height: number;
@@ -595,9 +627,11 @@ type NewBackground = BackgroundLook & {
 
 async function newBackground(env: Env, background: Background, spec: NewBackground, now: number): Promise<{ row: AiAssetRow; image: PixelImage }> {
   const prompt: PromptSpec =
-    'scenes' in spec
-      ? { kind: spec.tool, scenes: spec.scenes, layout: spec.layout, palette: spec.palette, ...(spec.untitled ? { untitled: true } : {}) }
-      : { kind: spec.tool, style: spec.style, motif: spec.motif, layout: spec.layout, palette: spec.palette };
+    'patterns' in spec
+      ? { kind: spec.tool, patterns: spec.patterns, palette: spec.palette }
+      : 'scenes' in spec
+        ? { kind: spec.tool, scenes: spec.scenes, layout: spec.layout, palette: spec.palette, ...(spec.untitled ? { untitled: true } : {}) }
+        : { kind: spec.tool, style: spec.style, motif: spec.motif, layout: spec.layout, palette: spec.palette };
   const generated = await generateCheckedBackground(env, background, { scope: spec.scope, userId: spec.user?.id ?? null, spec: prompt, width: spec.width, height: spec.height }, now);
   const { image } = generated;
   const row = await storeAsset(
@@ -610,8 +644,7 @@ async function newBackground(env: Env, background: Background, spec: NewBackgrou
       height: image.height,
       meta: {
         tool: spec.tool,
-        ...('scenes' in prompt ? { scenes: [...prompt.scenes] } : { style: prompt.style, motif: prompt.motif }),
-        layout: spec.layout,
+        ...('patterns' in prompt ? { patterns: [...prompt.patterns] } : 'scenes' in prompt ? { scenes: [...prompt.scenes], layout: prompt.layout } : { style: prompt.style, motif: prompt.motif, layout: prompt.layout }),
         palette: spec.palette,
         model: image.model,
         attempts: generated.attempts,
@@ -786,16 +819,21 @@ function requestRefUsedError(): ApiError {
   });
 }
 
-/** The tool-page tool an image of the account was made by: a QR code, a game image (its meta's tool), else a cover. */
+/**
+ * The tool-page tool an image of the account was made by: a QR code, a game image or a clothing design (its meta's
+ * tool), else a cover.
+ */
 function toolOfImage(row: AiAssetRow): RunTool {
   if (row.kind === 'qr') return 'qr';
   const tool = metaOf(row).tool;
-  return typeof tool === 'string' && tool in AI_GAME_SIZES ? (tool as AiGameSize) : 'cover';
+  if (typeof tool !== 'string') return 'cover';
+  if (Object.hasOwn(AI_GAME_SIZES, tool)) return tool as AiGameSize;
+  return Object.hasOwn(AI_CLOTHING.types, tool) ? (tool as AiClothingType) : 'cover';
 }
 
 /**
  * The credits a paid image cost: its mark, or, for one paid by its ledger row before the mark was written, what its
- * tool charges (a game size's credits, else one image's).
+ * tool charges (a game size's credits, else one image's: a clothing design costs one image's).
  */
 const creditsOf = (row: AiAssetRow): number => {
   if (row.charged_to !== null) return row.credits_used;
@@ -858,6 +896,7 @@ async function answerUsedRef(env: Env, user: UserRow, tool: RunTool, ref: string
   // A game image is stored as a cover (no new kind without a migration): its tool is in its meta (toolOfImage).
   if (paid.length > 1 || toolOfImage(image!) !== tool) throw requestRefUsedError();
   if (tool === 'cover') return replayedCover(env, user, image!, now);
+  if (tool === 'shirt' || tool === 'pants') return replayedClothing(env, user, image!, now);
   return tool === 'qr' ? replayedQr(env, user, image!, now) : replayedGame(env, user, image!, now);
 }
 
@@ -988,7 +1027,7 @@ function parseGameSize(game: AiGame, value: unknown): AiGameSize {
  * any model call: nothing was made, held or charged. One sentence (round 1 of 2026-12-10: "one short refusal
  * sentence"), not approved yet.
  */
-function blockedNameError(field: string, name: string): ApiError {
+function blockedNameError(field: 'title' | 'theme', name: string): ApiError {
   return new ApiError('invalid_request', `The ${field} contains a game, brand or character name that is not allowed here (${name}), so nothing was made or charged.`, {
     details: { field, reason: 'blocked_name', name },
   });
@@ -1089,6 +1128,109 @@ async function replayedGame(env: Env, user: UserRow, row: AiAssetRow, now: numbe
     height: row.height,
     ...(typeof meta.game === 'string' ? { game: meta.game } : {}),
     size: toolOfImage(row),
+    credits_used: creditsOf(row),
+    created_at: iso(row.created_at),
+    usage: usageJson(await getUsage(env.DB, user, now)),
+    replayed: true,
+    ...previewField(env, row),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Roblox clothing: a shirt or pants template                          */
+/* ------------------------------------------------------------------ */
+
+/** The type of POST /api/ai/clothing: a key of AI_CLOTHING.types ("shirt" or "pants"). */
+function parseClothingType(value: unknown): AiClothingType {
+  if (typeof value === 'string' && Object.hasOwn(AI_CLOTHING.types, value)) return value as AiClothingType;
+  throw invalid(`"clothing" must be ${Object.keys(AI_CLOTHING.types).map((type) => `"${type}"`).join(' or ')}.`, 'clothing');
+}
+
+/**
+ * POST /api/ai/clothing (session only: the Roblox clothing maker): a shirt or pants template on the game images' paid
+ * path (onePaidImagePerRef: the one-use request_ref and the live hold, with the type as its tool; then paidClothing). The
+ * type is read first, since it is the run row's tool, and the theme's name block comes before anything else runs (no run
+ * row, no credit hold, no model call: a theme with a blocked name never made a design, so there is nothing to replay);
+ * every other field is checked under the run row. The theme is the request's only text: it is never drawn and never
+ * sent to the model, only read for words of AI_CLOTHING_PATTERNS.
+ */
+export async function createClothingImage(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, options: PaidRequestOptions = {}): Promise<Record<string, unknown>> {
+  assertKnownFields(body, CLOTHING_FIELDS);
+  const type = parseClothingType(body.clothing);
+  const theme = textField(body.theme, 'theme', AI.maxThemeChars);
+  const blocked = blockedNameIn(theme);
+  if (blocked) throw blockedNameError('theme', blocked);
+  return untilSettled(background, onePaidImagePerRef(env, user, type, options.requestRef, now, (work) => paidClothing(env, background, user, body, type, theme, now, work)));
+}
+
+/**
+ * A clothing design: the colours checked (the theme was read and its names checked by createClothingImage), the hold of
+ * one image's credits, a new print drawn and checked (the clothing prompt, AI.clothingPrompt: the patterns of the theme's
+ * words, resolveClothingPatterns, never the theme), cut into the template's regions (src/ai/compose.ts
+ * composeClothing: 585 x 559, transparent outside them), stored as a cover (meta: tool, request_ref) with its display
+ * copy, and charged once, AI.creditsPerImage.
+ */
+async function paidClothing(
+  env: Env,
+  background: Background,
+  user: UserRow,
+  body: JsonObject,
+  type: AiClothingType,
+  theme: string | null,
+  now: number,
+  { requestRef, ownRun }: PaidWork,
+): Promise<Record<string, unknown>> {
+  const palette = parsePalette(body.palette);
+  const hold = await holdAiCredit(env, user, now, { callsModel: true, ...(ownRun ? { ownRun } : {}) });
+  try {
+    const bg = await newBackground(
+      env,
+      background,
+      { tool: type, patterns: resolveClothingPatterns(theme), scope: 'account', user, palette, ...AI_CLOTHING.generate, ttlMs: AI.backgroundTtlMs },
+      now,
+    );
+    const composed = await composeClothing({ type, background: bg.image, mark: planMark(user), displayCopy: true });
+    const image = await storeAsset(
+      env,
+      {
+        ownerId: user.id,
+        kind: 'cover',
+        mime: 'image/png',
+        width: composed.width,
+        height: composed.height,
+        parentId: bg.row.id,
+        meta: { tool: type, clothing: type, themed: theme !== null, ...(requestRef ? { request_ref: requestRef } : {}) },
+        expiresAt: null,
+        display: composed.display ?? null,
+      },
+      composed.bytes,
+      now,
+    );
+    const usage = await chargeAiImage(env, background, user, image, `ai-${type}`, now, { hold: hold.bucket });
+    return {
+      id: image.id,
+      url: aiAssetUrl(env, image.id, 'image/png'),
+      width: image.width,
+      height: image.height,
+      clothing: type,
+      credits_used: AI.creditsPerImage,
+      created_at: iso(now),
+      usage: usageJson(usage),
+      ...previewField(env, image),
+    };
+  } finally {
+    await hold.release();
+  }
+}
+
+/** replayedCover for a clothing design: what is stored, "replayed": true, the account's usage now. */
+async function replayedClothing(env: Env, user: UserRow, row: AiAssetRow, now: number): Promise<Record<string, unknown>> {
+  return {
+    id: row.id,
+    url: aiAssetUrl(env, row.id, 'image/png'),
+    width: row.width,
+    height: row.height,
+    clothing: toolOfImage(row),
     credits_used: creditsOf(row),
     created_at: iso(row.created_at),
     usage: usageJson(await getUsage(env.DB, user, now)),
@@ -1718,6 +1860,8 @@ export function aiConfig(env: Env, enabled: boolean): Record<string, unknown> {
     // The game pages' sizes and what each costs (AI_GAME_SIZES), and the games and their sizes (AI_GAMES).
     game_sizes: Object.entries(AI_GAME_SIZES).map(([id, size]) => ({ id, width: size.width, height: size.height, credits: size.credits })),
     games: Object.fromEntries(Object.entries(AI_GAMES).map(([game, sizes]) => [game, [...sizes]])),
+    // The Roblox clothing maker's template and types (AI_CLOTHING); each design costs credits_per_image.
+    clothing: { width: AI_CLOTHING.template.width, height: AI_CLOTHING.template.height, types: Object.keys(AI_CLOTHING.types) },
     free_plan_allowance: AI.freePlanAllowance,
     qr: { max_url_chars: AI.qr.maxUrlChars, preview_side: AI.qrPreviewSide, paid_side: AI.qrPaidSide },
     bulk: {
