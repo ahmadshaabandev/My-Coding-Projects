@@ -28,7 +28,9 @@ on 2026-11-30 (step 1 (a)).
 - **On staging only, 2026-12-10: round 2 and Office to PDF** (staging Worker version
   `c223760d-d7ff-4ea5-ac44-bb7c2cd91531`, from commit `a27bde2`, branch `round2-office`): the Roblox clothing maker, the
   free blank templates, and Word, Excel and PowerPoint to PDF (a container on staging only; `OFFICE_ENABLED` is `"false"`
-  in production). Not in production; its new wording is NOT APPROVED.
+  in production). Not in production; production waits for the owner's OK. The owner approved the wording of both on
+  2026-12-10, with the owner's changes (the changelog entries of round 2 and of Office to PDF say where each is
+  applied); a sentence changed since then in other words than the owner's is NOT APPROVED yet.
 - **Live in production since 2026-12-05: the next change** (Worker `linktocard-production`, version
   `38a8ce5e-bea8-4490-89e2-30afd05b9f6d` at 100%, deployed 2026-12-05 at 17:46 UTC with `npm run deploy:production` from
   a clean checkout of commit `29741cd`, which staging ran first (staging Worker version
@@ -1534,7 +1536,9 @@ it if it is wrong.
   deployed: staging next, production only with the owner's OK).** Owner-approved scope (round 3): `.docx`, `.xlsx` and
   `.pptx` to PDF with LibreOffice in Gotenberg on a Cloudflare Container, 1 credit per file from any plan's monthly
   images (Free included) or a top-up, 25 MB per file, 100 pages per PDF, the PDF answered directly and nothing stored.
-  Every new visible sentence is NOT APPROVED yet (the round's report lists each one verbatim).
+  Every new visible sentence was approved by the owner on 2026-12-10 ("All other wording approved"), and the daily cap
+  of 20 uncharged files with it ("20 a day approved"); the pages' lead, the sign-in line and the daily-count lines were
+  then reworded in the owner's words (D3 and D4, below).
   - `OFFICE` in `src/config.ts`; `POST /api/office/convert` (`src/routes/office.ts`, `src/office/service.ts`): the
     request's checks, one running conversion per account (409), a credit pre-check (402), the upload streamed to the
     container (its first bytes must be a ZIP file's), the PDF read back into one buffer and its pages counted, refused
@@ -1558,14 +1562,19 @@ it if it is wrong.
     the staging-only container, the production build without a trace). The Node tests that compare staging with
     production leave the staging-only feature out (`STAGING_ONLY_*` and `stagingAsProduction` in
     `tests/node/helpers/production-switches.ts`).
-  - Owner decisions of 2026-12-10, applied (branch `r2fix-office`, from `8b456d6`; not deployed): the charge takes
-    `OFFICE.creditsPerFile` as one block (D1, `RenderCharge.credits`; it took 1 whatever the number); the time budgets
-    add up on a cold start (D2: Gotenberg's own timeout is `OFFICE.gotenbergTimeoutMs`, 110 s; the Worker waits
-    `OFFICE.convertTimeoutMs`, 185 s = the 60 s start + 110 s + Gotenberg's 5 s hard timeout + 10 s; the run row lasts
-    215 s; each health check of the start ends at the start's deadline); the pages' lead and the sign-in line name
-    top-ups (D3), and the privacy rows and the pages count the files whose PDF was refused (D4), in the owner's words;
-    the `#office-chosen` rule moved from `site.css` to `assets/css/office-pdf.css`, which only the feature publishes
-    (D5). Excel's wide sheets: left as they are (Gotenberg 9.13.0 has no fit-to-width field).
+  - Owner decisions of 2026-12-10, applied (branch `r2fix-office`, from `8b456d6`; not deployed): the wording approved
+    (above); the charge takes `OFFICE.creditsPerFile` as one block (D1, `RenderCharge.credits`; it took 1 whatever the
+    number), and the credit check before the container asks for that block in one place, the allowance left or one
+    top-up (`pdfCapacity().largestBlock`), as the charge does; the time budgets add up on a cold start (D2: Gotenberg's
+    own timeout is `OFFICE.gotenbergTimeoutMs`, 110 s, counted from before the upload is read; the Worker waits
+    `OFFICE.convertTimeoutMs`, 185 s = the 60 s start, plus 110 s, plus 5 s for Gotenberg to stop LibreOffice at its
+    timeout, plus 10 s; the run row lasts 215 s; each health check of the start ends at the start's deadline;
+    Gotenberg's hard timeout starts only after the upload is read, so the budget does not count on it); the pages' lead
+    and the sign-in line name top-ups (D3), and the privacy rows and the pages count the files whose PDF was refused
+    (D4), in the owner's words; the `#office-chosen` rule moved from `site.css` to `assets/css/office-pdf.css`, which
+    only the feature publishes (D5). Excel's wide sheets: left as they are (Gotenberg 9.13.0 has no fit-to-width field,
+    and its single-page option for spreadsheets puts every sheet, hidden ones included, on one page whatever its print
+    ranges).
 
 - **2026-12-10: Game images, round 1 (branch `game-thumbs`, from `aad1858`; live in production since 2026-12-10
   19:16 UTC as `ebe42ca6` from `bc10ce3`, way back `38a8ce5e`).** Owner-approved scope: a Roblox game icon and thumbnail maker
