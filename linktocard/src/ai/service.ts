@@ -7,6 +7,9 @@
  *   createCover          final cover (session or API key): 1 credit
  *   createQrPreview      free QR preview, 600 x 600, verified, preview mark
  *   createQr             paid QR code (session or API key): 2048 x 2048 PNG plus the QR layer as SVG, 1 credit
+ *   createGameImage      a game icon or thumbnail (session only: the Roblox and Fortnite pages), on the cover's paid
+ *                        path: AI_GAME_SIZES' credits (icon 1, thumbnail 2), held, charged once as one block, and
+ *                        refused with 400 before anything is held when its title names a game, brand or character
  *   createUpload         a logo or reference image (session): needs a Starter or Pro plan or credits
  *                        for an AI image (402 ai_credits_required), costs no credit, and at most
  *                        AI.maxUploadsPerAccountPerDay per UTC day reach the image check; the same file
@@ -50,7 +53,7 @@
  */
 import { effectivePlanId, getPlan } from '../billing/plans';
 import { quotaRemedy } from '../billing/offers';
-import { AI, AI_COVER_SIZES, DAY_MS, type AiCoverSize, type AiLayout, type AiMotif, type AiStyle } from '../config';
+import { AI, AI_COVER_SIZES, AI_GAME_SIZES, AI_GAMES, DAY_MS, type AiCoverSize, type AiGame, type AiGameSize, type AiLayout, type AiMotif, type AiStyle } from '../config';
 import { all, first, normalizeEmail, run } from '../db/client';
 import { checkForPreview } from '../cards/playground-from-check';
 import { sha256Hex, toHex } from '../lib/crypto';
@@ -65,6 +68,7 @@ import type { Env, UsageSummary, UserRow } from '../types';
 import { releaseAccountUpload, reserveAccountUpload } from './budget';
 import { generateCheckedBackground, assertUploadShape, checkUpload, type UploadPurpose } from './checks';
 import { composeCover, type CoverMark, type PixelImage } from './compose';
+import { blockedNameIn } from './names';
 import { parseLayout, parseMotif, parsePalette, parseStyle, resolveMotif } from './prompt';
 import { reserveFreePreview, assertTurnstile, freePreviewsReady } from './limits';
 import { isBilled } from './provider';
@@ -77,6 +81,7 @@ const COVER_PREVIEW_FIELDS = ['check_id', 'url', 'title', 'description', 'site_n
 const COVER_FIELDS = ['background_id', 'title', 'description', 'site_name', 'style', 'palette', 'motif', 'layout', 'preset_id', 'logo_id', 'size'] as const;
 const QR_PREVIEW_FIELDS = ['url', 'style', 'palette', 'motif', 'turnstile_token'] as const;
 const QR_FIELDS = ['url', 'style', 'palette', 'motif', 'background_id'] as const;
+const GAME_FIELDS = ['game', 'size', 'title', 'style', 'palette', 'motif', 'layout'] as const;
 const REPORT_FIELDS = ['url_or_id', 'reason', 'email'] as const;
 
 /**
@@ -216,6 +221,22 @@ export function aiCreditsRequiredError(env: Env, usage: UsageSummary): ApiError 
 }
 
 /**
+ * 402 for an image of `credits` credits that the account cannot pay. One credit: quotaExceededError, or
+ * aiCreditsRequiredError when only top-ups pay. More (a game thumbnail, AI_GAME_SIZES), charged as one block from the
+ * allowance or from one top-up (src/lib/quota.ts takeSqlFor): the same two while the account has no credit that pays for
+ * AI images at all, else this block's own sentence, with details.credits_needed (the pages show it, not their own
+ * words for "no images left", which would not be true then). Not approved yet.
+ */
+export function cannotPayError(env: Env, usage: UsageSummary, fromAllowance: boolean, credits: number): ApiError {
+  const available = (fromAllowance ? usage.remaining : 0) + usage.topup_remaining;
+  if (credits <= 1 || available <= 0) return fromAllowance ? quotaExceededError(env, usage) : aiCreditsRequiredError(env, usage);
+  const message = fromAllowance
+    ? `This image costs ${credits} credits, paid together from your plan's monthly images or from one top-up, and neither has ${credits} left. Nothing was charged.`
+    : `This image costs ${credits} credits, paid together from one top-up, and none of your top-ups has ${credits} left. Nothing was charged.`;
+  return new ApiError(fromAllowance ? 'quota_exceeded' : 'ai_credits_required', message, { details: { usage: usageJson(usage), credits_needed: credits } });
+}
+
+/**
  * 402 unless the account can pay one AI image now. It only reads, and holds nothing: for answers that
  * call no model (HEAD of a signed cover, starting or resuming a bulk job). Before a model call that
  * will charge, holdAiCredit holds the credit instead.
@@ -286,8 +307,20 @@ function utcMinute(at: number): string {
  * `stopped_requests`, how many of them are older than AI.modelRequestMs (each belongs to one request that
  * stopped before it finished); and `running`, the account's running tool-page requests (src/ai/runs.ts),
  * without the caller's own (`ownRun`, its run row's bucket). The holds and the run rows are read in one batch.
+ *
+ * `partly`: an image of more credits than one (a game thumbnail, one block) refused while only part of the credits
+ * that pay for it is held (review of round 1: "Your remaining credits are held" was untrue then). The message says
+ * how many of them are not held and that the others are held, in the two ways above; details add `credits_needed`
+ * (the block) and `free_credits` (the credits not held, fewer than the block), from which the pages word it.
  */
-async function creditsHeldError(db: D1Database, userId: string, usage: UsageSummary, now: number, ownRun?: string): Promise<ApiError> {
+async function creditsHeldError(
+  db: D1Database,
+  userId: string,
+  usage: UsageSummary,
+  now: number,
+  ownRun?: string,
+  partly?: { credits: number; free: number },
+): Promise<ApiError> {
   const { from, to } = aiHoldRange(userId);
   const [holdRows, runRows] = await db.batch<{ bucket: string; expires_at: number }>([
     db.prepare('SELECT bucket, expires_at FROM tool_usage WHERE bucket > ?1 AND bucket < ?2 AND expires_at > ?3').bind(from, to, now),
@@ -298,10 +331,14 @@ async function creditsHeldError(db: D1Database, userId: string, usage: UsageSumm
   const stopped = holds.filter((hold) => now - holdStart(userId, hold) >= AI.modelRequestMs).length;
   const running = heldUntil === null || stopped < holds.length;
   const retryAfter = running || heldUntil === null ? CREDITS_HELD_RETRY_SECONDS : Math.max(CREDITS_HELD_RETRY_SECONDS, Math.ceil((heldUntil - now) / 1000));
-  const message =
+  const allHeld =
     running || heldUntil === null
       ? 'Your remaining credits are held by AI images that are still being made. Nothing was charged; try again when they are finished.'
       : `Your remaining credits are held until ${utcMinute(heldUntil)} UTC by ${holds.length === 1 ? 'an AI image request that stopped before it finished' : 'AI image requests that stopped before they finished'}. Nothing was charged.`;
+  // Partly held: the same words for the credits that are held ("The others"), after how many are not.
+  const message = partly
+    ? `This image costs ${partly.credits} credits, and only ${partly.free} of your credits that pay for AI images ${partly.free === 1 ? 'is' : 'are'} not held. ${allHeld.replace(/^Your remaining credits /, 'The others ')}`
+    : allHeld;
   return new ApiError('ai_busy', message, {
     headers: { 'retry-after': String(retryAfter) },
     details: {
@@ -311,6 +348,7 @@ async function creditsHeldError(db: D1Database, userId: string, usage: UsageSumm
       holds: holds.length,
       stopped_requests: stopped,
       running: runningFromRows(userId, runRows?.results ?? [], now, ownRun),
+      ...(partly ? { credits_needed: partly.credits, free_credits: partly.free } : {}),
       usage: usageJson(usage),
     },
   });
@@ -337,18 +375,26 @@ async function creditsHeldError(db: D1Database, userId: string, usage: UsageSumm
  * that takes the last credit while an AI image is being made makes that image's charge fail (402,
  * the image deleted). That costs one generation per credit spent elsewhere at that moment.
  */
-export async function holdAiCredit(env: Env, user: UserRow, now: number, options: { callsModel: boolean; ownRun?: string }): Promise<AiCreditHold> {
+export async function holdAiCredit(env: Env, user: UserRow, now: number, options: { callsModel: boolean; ownRun?: string; credits?: number }): Promise<AiCreditHold> {
   await assertAiTables(env.DB);
   const fromAllowance = allowancePaysAi(user, now);
   const { from } = aiHoldRange(user.id);
   const kind: HoldKind = options.callsModel ? 'model' : 'reuse';
   const bucket = `${from}${kind}:${toHex(crypto.getRandomValues(new Uint8Array(12)))}`;
   const expiresAt = now + HOLD_KINDS[kind];
-  const { held, usage } = await holdCredits(env.DB, user, { bucket, range: aiHoldRange(user.id), units: AI.creditsPerImage, expiresAt, fromAllowance }, now);
+  // AI.creditsPerImage, or a game size's credits (AI_GAME_SIZES), held as one block that must fit one place.
+  const credits = options.credits ?? AI.creditsPerImage;
+  const { held, usage, largestTopup, heldUnits } = await holdCredits(env.DB, user, { bucket, range: aiHoldRange(user.id), units: credits, expiresAt, fromAllowance }, now);
   if (!held) {
     // usage is read in the same batch, without the holds: what the account could pay if no image of it were being made.
-    if ((fromAllowance ? usage.remaining : 0) + usage.topup_remaining >= AI.creditsPerImage) throw await creditsHeldError(env.DB, user.id, usage, now, options.ownRun);
-    throw fromAllowance ? quotaExceededError(env, usage) : aiCreditsRequiredError(env, usage);
+    const allowanceLeft = fromAllowance ? usage.remaining : 0;
+    const fits = credits === 1 ? allowanceLeft + usage.topup_remaining >= credits : allowanceLeft >= credits || (largestTopup ?? 0) >= credits;
+    if (!fits) throw cannotPayError(env, usage, fromAllowance, credits);
+    // A block refused while some of the credits that pay for it are not held (fewer than the block: heldUnits is read
+    // in the batch that refused it). For one credit this never comes: a refusal leaves none of them free.
+    const free = allowanceLeft + usage.topup_remaining - (heldUnits ?? 0);
+    const partly = credits > 1 && free > 0 && free < credits ? { credits, free } : undefined;
+    throw await creditsHeldError(env.DB, user.id, usage, now, options.ownRun, partly);
   }
   let kept = false;
   return {
@@ -420,6 +466,8 @@ interface ChargeOptions {
   hold?: string;
   /** A 'pending' ledger row of this id claimed before this time is taken over (chargeRender): its charge stopped before its take. */
   takeOverPendingBefore?: number;
+  /** What the image costs: AI.creditsPerImage, or a game size's credits (AI_GAME_SIZES), taken as one block. */
+  credits?: number;
 }
 
 /**
@@ -433,7 +481,7 @@ interface ChargeOptions {
  * code) is deleted again and 402 answers. Sends the 90% / 100% allowance notices like every charge.
  */
 async function takeAiCredit(env: Env, background: Background, user: UserRow, asset: AiAssetRow, template: string, now: number, options: ChargeOptions = {}): Promise<AiCharge> {
-  const { extra = [], chargeRecord, hold, takeOverPendingBefore } = options;
+  const { extra = [], chargeRecord, hold, takeOverPendingBefore, credits = AI.creditsPerImage } = options;
   const fromAllowance = allowancePaysAi(user, now);
   const charge = await chargeRender(
     env.DB,
@@ -452,7 +500,7 @@ async function takeAiCredit(env: Env, background: Background, user: UserRow, ass
       ...(chargeRecord ? { chargeRecord } : {}),
       ...(hold ? { releaseHold: hold } : {}),
       // Marked paid with the take, never after it: an image is served and listed only once it is paid.
-      markAsset: { id: asset.id, credits: AI.creditsPerImage },
+      markAsset: { id: asset.id, credits },
     },
     now,
     { fromAllowance, ...(takeOverPendingBefore !== undefined ? { takeOverPendingBefore } : {}) },
@@ -460,7 +508,7 @@ async function takeAiCredit(env: Env, background: Background, user: UserRow, ass
   if (charge.status === 'duplicate') return { status: 'held_elsewhere' };
   if (charge.status !== 'charged') {
     for (const row of [...extra, asset]) await deleteAsset(env, row);
-    throw fromAllowance ? quotaExceededError(env, charge.usage) : aiCreditsRequiredError(env, charge.usage);
+    throw cannotPayError(env, charge.usage, fromAllowance, credits);
   }
   const percent = charge.crossed100 ? 100 : charge.crossed90 ? 90 : null;
   if (percent !== null) background(sendQuotaEmail(env, user, percent, charge.usage));
@@ -483,7 +531,8 @@ export function planMark(user: Pick<UserRow, 'plan'>): CoverMark {
 /* Backgrounds                                                         */
 /* ------------------------------------------------------------------ */
 
-type Tool = 'cover' | 'qr';
+/** What a background is drawn for: a cover, a QR code, or a game image of one of AI_GAME_SIZES. */
+type Tool = 'cover' | 'qr' | AiGameSize;
 
 interface BackgroundMeta {
   tool?: Tool;
@@ -521,6 +570,8 @@ async function reusableBackground(env: Env, user: UserRow, id: unknown, tool: To
 
 interface NewBackground {
   tool: Tool;
+  /** A game image without a title (src/ai/prompt.ts PromptSpec.untitled). */
+  untitled?: boolean;
   scope: 'free' | 'account';
   user: UserRow | null;
   style: AiStyle;
@@ -539,7 +590,7 @@ async function newBackground(env: Env, background: Background, spec: NewBackgrou
     {
       scope: spec.scope,
       userId: spec.user?.id ?? null,
-      spec: { kind: spec.tool, style: spec.style, motif: spec.motif, layout: spec.layout, palette: spec.palette },
+      spec: { kind: spec.tool, style: spec.style, motif: spec.motif, layout: spec.layout, palette: spec.palette, ...(spec.untitled ? { untitled: true } : {}) },
       width: spec.width,
       height: spec.height,
     },
@@ -733,8 +784,22 @@ function requestRefUsedError(): ApiError {
   });
 }
 
-/** The credits a paid image cost: its mark, or, for one paid by its ledger row before the mark was written, one image's credits. */
-const creditsOf = (row: AiAssetRow): number => (row.charged_to !== null ? row.credits_used : AI.creditsPerImage);
+/** The tool-page tool an image of the account was made by: a QR code, a game image (its meta's tool), else a cover. */
+function toolOfImage(row: AiAssetRow): RunTool {
+  if (row.kind === 'qr') return 'qr';
+  const tool = metaOf(row).tool;
+  return typeof tool === 'string' && tool in AI_GAME_SIZES ? (tool as AiGameSize) : 'cover';
+}
+
+/**
+ * The credits a paid image cost: its mark, or, for one paid by its ledger row before the mark was written, what its
+ * tool charges (a game size's credits, else one image's).
+ */
+const creditsOf = (row: AiAssetRow): number => {
+  if (row.charged_to !== null) return row.credits_used;
+  const tool = toolOfImage(row);
+  return tool === 'icon' || tool === 'thumbnail' ? AI_GAME_SIZES[tool].credits : AI.creditsPerImage;
+};
 
 /**
  * The answer to a repeat of the request that made this paid cover: what is stored, with "replayed": true and the
@@ -784,12 +849,14 @@ async function replayedQr(env: Env, user: UserRow, row: AiAssetRow, now: number)
  * AI.requestRefKeepMs), 409 request_ref_used when it paid for an image of the other tool or for more than one, or null
  * when it paid for none (it was never used, or every request with it ended without a paid image).
  */
-async function answerUsedRef(env: Env, user: UserRow, tool: Tool, ref: string, now: number): Promise<Record<string, unknown> | null> {
+async function answerUsedRef(env: Env, user: UserRow, tool: RunTool, ref: string, now: number): Promise<Record<string, unknown> | null> {
   const paid = await paidImagesOfRef(env.DB, user.id, ref, now);
   if (paid.length === 0) return null;
   const [image] = paid;
-  if (paid.length > 1 || image!.kind !== tool) throw requestRefUsedError();
-  return tool === 'cover' ? replayedCover(env, user, image!, now) : replayedQr(env, user, image!, now);
+  // A game image is stored as a cover (no new kind without a migration): its tool is in its meta (toolOfImage).
+  if (paid.length > 1 || toolOfImage(image!) !== tool) throw requestRefUsedError();
+  if (tool === 'cover') return replayedCover(env, user, image!, now);
+  return tool === 'qr' ? replayedQr(env, user, image!, now) : replayedGame(env, user, image!, now);
 }
 
 /**
@@ -809,7 +876,7 @@ async function answerUsedRef(env: Env, user: UserRow, tool: Tool, ref: string, n
 async function onePaidImagePerRef(
   env: Env,
   user: UserRow,
-  tool: Tool & RunTool,
+  tool: RunTool,
   sentRef: string | undefined,
   now: number,
   make: (work: PaidWork) => Promise<Record<string, unknown>>,
@@ -893,6 +960,140 @@ async function paidCover(env: Env, background: Background, user: UserRow, body: 
   } finally {
     await hold.release();
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* Game images: a Roblox icon or thumbnail, a Fortnite thumbnail       */
+/* ------------------------------------------------------------------ */
+
+/** The game of POST /api/ai/game-images: a key of AI_GAMES. */
+function parseGame(value: unknown): AiGame {
+  if (typeof value === 'string' && value in AI_GAMES) return value as AiGame;
+  throw invalid(`"game" must be one of ${Object.keys(AI_GAMES).join(', ')}.`, 'game');
+}
+
+/** The size of a game image: one the game makes (AI_GAMES); may be left out when the game makes one size only. */
+function parseGameSize(game: AiGame, value: unknown): AiGameSize {
+  const sizes: readonly AiGameSize[] = AI_GAMES[game];
+  if (value === undefined && sizes.length === 1) return sizes[0]!;
+  if (typeof value === 'string' && (sizes as readonly string[]).includes(value)) return value as AiGameSize;
+  throw invalid(`"size" must be ${sizes.map((size) => `"${size}"`).join(' or ')} for ${game}.`, 'size');
+}
+
+/**
+ * 400 invalid_request (details.reason blocked_name, details.name as AI.blockedNames spells it): a text of the request
+ * holds the name of a game, a brand or a character (src/ai/names.ts). Answered before the run row, the credit hold and
+ * any model call: nothing was made, held or charged. One sentence (round 1 of 2026-12-10: "one short refusal
+ * sentence"), not approved yet.
+ */
+function blockedNameError(field: string, name: string): ApiError {
+  return new ApiError('invalid_request', `The ${field} contains a game, brand or character name that is not allowed here (${name}), so nothing was made or charged.`, {
+    details: { field, reason: 'blocked_name', name },
+  });
+}
+
+/**
+ * POST /api/ai/game-images (session only: the game pages): a game icon or thumbnail on the cover's paid path
+ * (onePaidImagePerRef: the one-use request_ref and the live hold, with the size as its tool; then paidGame). The game
+ * and the size are read first, since the size is the run row's tool, and the title's name block comes before anything
+ * else runs (no run row, no credit hold, no model call: a title with a blocked name never made an image, so there is
+ * nothing to replay); every other field is checked under the run row.
+ */
+export async function createGameImage(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, options: PaidRequestOptions = {}): Promise<Record<string, unknown>> {
+  assertKnownFields(body, GAME_FIELDS);
+  const game = parseGame(body.game);
+  const size = parseGameSize(game, body.size);
+  const title = textField(body.title, 'title', AI.maxChars.title);
+  const blocked = blockedNameIn(title);
+  if (blocked) throw blockedNameError('title', blocked);
+  return untilSettled(background, onePaidImagePerRef(env, user, size, options.requestRef, now, (work) => paidGame(env, background, user, body, game, size, title, now, work)));
+}
+
+/**
+ * A game image: the body checks (the title was read and its names checked by createGameImage), the hold of the size's
+ * credits (one block), a new background drawn at the size and checked, the optional title set on it by the cover's
+ * renderer (no title: the picture alone), stored as a cover (meta: tool and size, game, request_ref) with its display
+ * copy, and charged once, the size's credits.
+ */
+async function paidGame(
+  env: Env,
+  background: Background,
+  user: UserRow,
+  body: JsonObject,
+  game: AiGame,
+  size: AiGameSize,
+  title: string | null,
+  now: number,
+  { requestRef, ownRun }: PaidWork,
+): Promise<Record<string, unknown>> {
+  const style = parseStyle(body.style);
+  const palette = parsePalette(body.palette);
+  const motif = parseMotif(body.motif);
+  const layout = parseLayout(body.layout);
+  const spec = AI_GAME_SIZES[size];
+
+  const hold = await holdAiCredit(env, user, now, { callsModel: true, credits: spec.credits, ...(ownRun ? { ownRun } : {}) });
+  try {
+    const bg = await newBackground(
+      env,
+      background,
+      { tool: size, untitled: title === null, scope: 'account', user, style, motif: resolveMotif(motif, title ?? ''), layout, palette, ...spec.generate, ttlMs: AI.backgroundTtlMs },
+      now,
+    );
+    const composed = await composeCover(
+      { size, layout, text: title === null ? null : { title, description: null, siteName: null }, background: bg.image, mark: planMark(user), displayCopy: true },
+      { loadEmoji: createEmojiLoader(env.ASSETS) },
+    );
+    const image = await storeAsset(
+      env,
+      {
+        ownerId: user.id,
+        kind: 'cover',
+        mime: 'image/png',
+        width: composed.width,
+        height: composed.height,
+        parentId: bg.row.id,
+        meta: { tool: size, size, game, layout, titled: title !== null, ...(requestRef ? { request_ref: requestRef } : {}) },
+        expiresAt: null,
+        display: composed.display ?? null,
+      },
+      composed.bytes,
+      now,
+    );
+    const usage = await chargeAiImage(env, background, user, image, `ai-${size}`, now, { hold: hold.bucket, credits: spec.credits });
+    return {
+      id: image.id,
+      url: aiAssetUrl(env, image.id, 'image/png'),
+      width: image.width,
+      height: image.height,
+      game,
+      size,
+      credits_used: spec.credits,
+      created_at: iso(now),
+      usage: usageJson(usage),
+      ...previewField(env, image),
+    };
+  } finally {
+    await hold.release();
+  }
+}
+
+/** replayedCover for a game image: what is stored, "replayed": true, the account's usage now. */
+async function replayedGame(env: Env, user: UserRow, row: AiAssetRow, now: number): Promise<Record<string, unknown>> {
+  const meta = metaOf(row);
+  return {
+    id: row.id,
+    url: aiAssetUrl(env, row.id, 'image/png'),
+    width: row.width,
+    height: row.height,
+    ...(typeof meta.game === 'string' ? { game: meta.game } : {}),
+    size: toolOfImage(row),
+    credits_used: creditsOf(row),
+    created_at: iso(row.created_at),
+    usage: usageJson(await getUsage(env.DB, user, now)),
+    replayed: true,
+    ...previewField(env, row),
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -1513,6 +1714,9 @@ export function aiConfig(env: Env, enabled: boolean): Record<string, unknown> {
     free_previews_per_page_per_day: AI.freePreviewsPerPagePerIpPerDay,
     preview_hours: AI.freePreviewTtlMs / 3_600_000,
     credits_per_image: AI.creditsPerImage,
+    // The game pages' sizes and what each costs (AI_GAME_SIZES), and the games and their sizes (AI_GAMES).
+    game_sizes: Object.entries(AI_GAME_SIZES).map(([id, size]) => ({ id, width: size.width, height: size.height, credits: size.credits })),
+    games: Object.fromEntries(Object.entries(AI_GAMES).map(([game, sizes]) => [game, [...sizes]])),
     free_plan_allowance: AI.freePlanAllowance,
     qr: { max_url_chars: AI.qr.maxUrlChars, preview_side: AI.qrPreviewSide, paid_side: AI.qrPaidSide },
     bulk: {

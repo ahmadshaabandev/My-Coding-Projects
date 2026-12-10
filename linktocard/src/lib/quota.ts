@@ -95,6 +95,8 @@ export interface RenderCharge {
    * The take also requires that exact row (this id, this account, and `r2Key` above: the object the
    * charge read) to be stored still (LABEL_LEDGER_PLAN_AI_SQL): an image deleted meanwhile (the daily
    * cleanup of unpaid images, src/ai/storage.ts deleteUnpaidAiImages) is never charged.
+   * `credits` is also what the charge takes: one image, or for a game thumbnail (AI_GAME_SIZES) a block of that many
+   * images, whole from the allowance or from one top-up (takeSqlFor).
    */
   markAsset?: { id: string; credits: number };
 }
@@ -323,6 +325,18 @@ const HOLD_CREDITS_SQL = `INSERT INTO tool_usage (bucket, count, expires_at)
     <= ?9 * MAX(0, MAX(0, ?10 + COALESCE((SELECT allowance_adjust FROM usage_periods WHERE user_id = ?1 AND period_start = ?3), 0))
                    - COALESCE((SELECT used FROM usage_periods WHERE user_id = ?1 AND period_start = ?3), 0))
      + COALESCE((SELECT SUM(remaining) FROM topups WHERE ${USABLE_TOPUP}), 0)`;
+/*
+ * A hold of more than one credit (a block, see takeSqlFor below) is inserted only when the block also fits one place
+ * the charge can take it from: the allowance left (when it pays), or one usable top-up with the whole block left. For
+ * one credit this adds nothing (credits that fit the sum fit one place), so a hold of one credit runs HOLD_CREDITS_SQL
+ * as it is. The other holds are not set against one place: with the credits spread over several places, parallel holds
+ * can still pass whose blocks do not all fit, and the charge of the last one then finds no place (402, its image
+ * deleted, nothing taken), the same direction of failure as above.
+ */
+const HOLD_BLOCK_SQL = `${HOLD_CREDITS_SQL}
+    AND (?9 * MAX(0, MAX(0, ?10 + COALESCE((SELECT allowance_adjust FROM usage_periods WHERE user_id = ?1 AND period_start = ?3), 0))
+                   - COALESCE((SELECT used FROM usage_periods WHERE user_id = ?1 AND period_start = ?3), 0)) >= ?5
+      OR EXISTS (SELECT 1 FROM topups WHERE user_id = ?1 AND refunded_at IS NULL AND remaining >= ?5 AND expires_at > ?2))`;
 // Allowance batch: ?1 user, ?2 period start, ?3 plan monthly images, ?4 the hold's bucket, ?5 cache key, ?6 claim time.
 const RELEASE_HOLD_ALLOWANCE_SQL = `DELETE FROM tool_usage
   WHERE bucket = ?4 AND EXISTS (SELECT 1 FROM usage_periods WHERE ${ALLOWANCE_LEFT}) AND ${OUR_LEDGER_ROW('plan', '?5', '?6')}`;
@@ -340,6 +354,98 @@ const MARK_ASSET_ALLOWANCE_SQL = `UPDATE ai_assets SET credits_used = ?5, charge
 // Top-up batch: ?1 user, ?2 now (the claim time), ?3 asset id, ?4 credits, ?5 cache key, ?6 its R2 key.
 const MARK_ASSET_TOPUP_SQL = `UPDATE ai_assets SET credits_used = ?4, charged_to = 'topup'
   WHERE id = ?3 AND owner_id = ?1 AND r2_key = ?6 AND EXISTS (${NEXT_TOPUP}) AND ${OUR_LEDGER_ROW('topup', '?5', '?2')}`;
+
+/*
+ * An AI image of more than one credit (a game thumbnail, AI_GAME_SIZES in src/config.ts: RenderCharge.markAsset.credits)
+ * is taken as ONE block of that many images, by the PDF rule (chargeClaimedPdf): whole from the monthly allowance when
+ * the block fits there, otherwise whole from the one usable top-up (oldest expiry first) that has the whole block left,
+ * otherwise nothing is taken (402). It is never split between the allowance and a top-up or between two top-ups. Every
+ * statement of the two take batches above is the same with the block's size in place of 1: the label, the take, the
+ * count, the charge record, the hold release and the mark all test that the block fits, so they apply together or not
+ * at all. A charge of one image (every card, chart and email image, and every other AI image) runs the statements above
+ * exactly as they are (takeSqlFor(1)).
+ */
+interface TakeSql {
+  labelPlan: string;
+  labelPlanAi: string;
+  takeAllowance: string;
+  recordAllowance: string;
+  releaseHoldAllowance: string;
+  markAllowance: string;
+  labelTopup: string;
+  labelTopupAi: string;
+  countTopup: string;
+  recordTopup: string;
+  releaseHoldTopup: string;
+  markTopup: string;
+  takeTopup: string;
+}
+
+const ONE_IMAGE_SQL: TakeSql = {
+  labelPlan: LABEL_LEDGER_PLAN_SQL,
+  labelPlanAi: LABEL_LEDGER_PLAN_AI_SQL,
+  takeAllowance: TAKE_FROM_ALLOWANCE_SQL,
+  recordAllowance: CHARGE_RECORD_ALLOWANCE_SQL,
+  releaseHoldAllowance: RELEASE_HOLD_ALLOWANCE_SQL,
+  markAllowance: MARK_ASSET_ALLOWANCE_SQL,
+  labelTopup: LABEL_LEDGER_TOPUP_SQL,
+  labelTopupAi: LABEL_LEDGER_TOPUP_AI_SQL,
+  countTopup: COUNT_TOPUP_USE_SQL,
+  recordTopup: CHARGE_RECORD_TOPUP_SQL,
+  releaseHoldTopup: RELEASE_HOLD_TOPUP_SQL,
+  markTopup: MARK_ASSET_TOPUP_SQL,
+  takeTopup: TAKE_FROM_TOPUP_SQL,
+};
+
+/** The largest block an AI image is charged as (AI_GAME_SIZES' credits are 1 and 2). */
+export const MAX_IMAGE_BLOCK = 10;
+const blockSql = new Map<number, TakeSql>([[1, ONE_IMAGE_SQL]]);
+
+/** The statements of a take of `units` images as one block (units 1: the statements above, unchanged). */
+function takeSqlFor(units: number): TakeSql {
+  if (!Number.isInteger(units) || units < 1 || units > MAX_IMAGE_BLOCK) throw new RangeError(`an image is charged 1 to ${MAX_IMAGE_BLOCK} images, not ${units}`);
+  const known = blockSql.get(units);
+  if (known) return known;
+  // The block fits the allowance left (?1 user, ?2 period start, ?3 plan monthly images), or a top-up has it whole (?1 user, ?2 now).
+  const fits = `user_id = ?1 AND period_start = ?2 AND used + ${units} <= MAX(0, ?3 + allowance_adjust)`;
+  const next = `SELECT id FROM topups WHERE user_id = ?1 AND refunded_at IS NULL AND remaining >= ${units} AND expires_at > ?2 ORDER BY expires_at, created_at, id LIMIT 1`;
+  const labelPlan = `UPDATE renders SET charged_to = 'plan'
+  WHERE cache_key = ?4 AND user_id = ?1 AND created_at = ?5 AND charged_to = 'pending'
+    AND EXISTS (SELECT 1 FROM usage_periods WHERE ${fits})`;
+  const labelTopup = `UPDATE renders SET charged_to = 'topup'
+  WHERE cache_key = ?3 AND user_id = ?1 AND created_at = ?2 AND charged_to = 'pending' AND EXISTS (${next})`;
+  const sql: TakeSql = {
+    labelPlan,
+    labelPlanAi: `${labelPlan}
+    AND ${AI_ASSET_STORED('?6', '?7')}`,
+    takeAllowance: `UPDATE usage_periods SET used = used + ${units}
+  WHERE ${fits} AND ${OUR_LEDGER_ROW('plan', '?4', '?5')}
+  RETURNING used, MAX(0, ?3 + allowance_adjust) AS allowance, notified_90, notified_100`,
+    recordAllowance: `INSERT INTO tool_usage (bucket, count, expires_at)
+  SELECT ?4, 1, ?5 WHERE EXISTS (SELECT 1 FROM usage_periods WHERE ${fits}) AND ${OUR_LEDGER_ROW('plan', '?7', '?6')}
+  ON CONFLICT (bucket) DO UPDATE SET count = excluded.count, expires_at = excluded.expires_at
+  WHERE tool_usage.expires_at <= ?6`,
+    releaseHoldAllowance: `DELETE FROM tool_usage
+  WHERE bucket = ?4 AND EXISTS (SELECT 1 FROM usage_periods WHERE ${fits}) AND ${OUR_LEDGER_ROW('plan', '?5', '?6')}`,
+    markAllowance: `UPDATE ai_assets SET credits_used = ?5, charged_to = 'plan'
+  WHERE id = ?4 AND owner_id = ?1 AND r2_key = ?8 AND EXISTS (SELECT 1 FROM usage_periods WHERE ${fits}) AND ${OUR_LEDGER_ROW('plan', '?6', '?7')}`,
+    labelTopup,
+    labelTopupAi: `${labelTopup}
+    AND ${AI_ASSET_STORED('?4', '?5')}`,
+    countTopup: `UPDATE usage_periods SET topup_used = topup_used + ${units}
+  WHERE user_id = ?1 AND period_start = ?4 AND EXISTS (${next}) AND ${OUR_LEDGER_ROW('topup', '?3', '?2')}`,
+    recordTopup: `INSERT INTO tool_usage (bucket, count, expires_at)
+  SELECT ?3, 1, ?4 WHERE EXISTS (${next}) AND ${OUR_LEDGER_ROW('topup', '?5', '?2')}
+  ON CONFLICT (bucket) DO UPDATE SET count = excluded.count, expires_at = excluded.expires_at
+  WHERE tool_usage.expires_at <= ?2`,
+    releaseHoldTopup: `DELETE FROM tool_usage WHERE bucket = ?3 AND EXISTS (${next}) AND ${OUR_LEDGER_ROW('topup', '?4', '?2')}`,
+    markTopup: `UPDATE ai_assets SET credits_used = ?4, charged_to = 'topup'
+  WHERE id = ?3 AND owner_id = ?1 AND r2_key = ?6 AND EXISTS (${next}) AND ${OUR_LEDGER_ROW('topup', '?5', '?2')}`,
+    takeTopup: `UPDATE topups SET remaining = remaining - ${units} WHERE id = (${next}) AND ${OUR_LEDGER_ROW('topup', '?3', '?2')}`,
+  };
+  blockSql.set(units, sql);
+  return sql;
+}
 
 /*
  * PDFs: a block of ?4 images. In each batch the statements that label the ledger row and count
@@ -445,6 +551,8 @@ const LABEL_PDF_PART_SQL = `UPDATE renders SET charged_to = (SELECT charged_to F
     AND EXISTS (SELECT 1 FROM renders WHERE cache_key = ?3 AND user_id = ?1 AND created_at = ?2 AND charged_to IN ('plan', 'topup'))`;
 
 const LARGEST_TOPUP_SQL = `SELECT COALESCE(MAX(remaining), 0) AS largest FROM topups WHERE ${USABLE_TOPUP}`;
+/** The credits held by the live holds of one account: ?1 range.from, ?2 range.to, ?3 now (as HOLD_CREDITS_SQL counts them). */
+const HELD_UNITS_SQL = 'SELECT COALESCE(SUM(count), 0) AS held FROM tool_usage WHERE bucket > ?1 AND bucket < ?2 AND expires_at > ?3';
 
 /**
  * A paid account inside its Paddle billing period uses that period. Everyone
@@ -518,7 +626,7 @@ export interface CreditHold {
   bucket: string;
   /** Every hold of the account lies strictly between these two. */
   range: { from: string; to: string };
-  /** Credits held. */
+  /** Credits held: 1, or the block of an AI image of more credits (HOLD_BLOCK_SQL). */
   units: number;
   /** When the hold stops counting, if nothing deletes it before. */
   expiresAt: number;
@@ -531,17 +639,36 @@ export interface CreditHold {
  * releaseCreditHold gives them back (HOLD_CREDITS_SQL: one statement, so parallel holds and charges
  * are decided one after the other). held false: the live holds and this one do not fit in what the
  * account could pay now, and nothing was held. The usage is read in the same batch.
+ * For a block (units > 1) the batch also reads the largest usable top-up and `heldUnits`, the credits of the account's
+ * live holds after the insert (without this one when it was refused), so that a refusal can tell how many are held.
  */
-export async function holdCredits(db: D1Database, user: QuotaUser, hold: CreditHold, now: number): Promise<{ held: boolean; usage: UsageSummary }> {
+export async function holdCredits(
+  db: D1Database,
+  user: QuotaUser,
+  hold: CreditHold,
+  now: number,
+): Promise<{ held: boolean; usage: UsageSummary; largestTopup?: number; heldUnits?: number }> {
+  if (!Number.isInteger(hold.units) || hold.units < 1 || hold.units > MAX_IMAGE_BLOCK) throw new RangeError(`a hold is of 1 to ${MAX_IMAGE_BLOCK} credits, not ${hold.units}`);
   const planId = await planInForce(db, user, now);
   const period = currentPeriod(user, now);
+  // A block (units > 1) must also fit one place (HOLD_BLOCK_SQL); the largest usable top-up is read with it, so that a
+  // refused hold can tell credits held by other requests from a block that fits nowhere.
+  const block = hold.units > 1;
   const results = await db.batch([
     db
-      .prepare(HOLD_CREDITS_SQL)
+      .prepare(block ? HOLD_BLOCK_SQL : HOLD_CREDITS_SQL)
       .bind(user.id, now, period.start, hold.bucket, hold.units, hold.expiresAt, hold.range.from, hold.range.to, hold.fromAllowance ? 1 : 0, PLANS[planId].monthlyImages),
     countersStatement(db, user.id, period, now),
+    ...(block ? [db.prepare(LARGEST_TOPUP_SQL).bind(user.id, now), db.prepare(HELD_UNITS_SQL).bind(hold.range.from, hold.range.to, now)] : []),
   ]);
-  return { held: results[0]?.meta.changes === 1, usage: summarize(planId, period, countersFrom(results, 1)) };
+  const usage = summarize(planId, period, countersFrom(results, 1));
+  if (!block) return { held: results[0]?.meta.changes === 1, usage };
+  return {
+    held: results[0]?.meta.changes === 1,
+    usage,
+    largestTopup: rowsOf<{ largest: number }>(results, 2)[0]?.largest ?? 0,
+    heldUnits: rowsOf<{ held: number }>(results, 3)[0]?.held ?? 0,
+  };
 }
 
 /** Gives a credit hold back (nothing happens when a charge already took it). */
@@ -629,20 +756,21 @@ async function takeFromAllowance(
   record: RenderCharge['chargeRecord'],
   hold: RenderCharge['releaseHold'],
   asset: GuardedAsset | undefined,
+  sql: TakeSql,
 ): Promise<{ taken: AllowanceRow | null; counters: Counters }> {
-  const recording = record ? [db.prepare(CHARGE_RECORD_ALLOWANCE_SQL).bind(userId, period.start, limit, record.bucket, now + record.ttlMs, now, cacheKey)] : [];
-  const releasing = hold ? [db.prepare(RELEASE_HOLD_ALLOWANCE_SQL).bind(userId, period.start, limit, hold, cacheKey, now)] : [];
-  const marking = asset ? [db.prepare(MARK_ASSET_ALLOWANCE_SQL).bind(userId, period.start, limit, asset.id, asset.credits, cacheKey, now, asset.r2Key)] : [];
+  const recording = record ? [db.prepare(sql.recordAllowance).bind(userId, period.start, limit, record.bucket, now + record.ttlMs, now, cacheKey)] : [];
+  const releasing = hold ? [db.prepare(sql.releaseHoldAllowance).bind(userId, period.start, limit, hold, cacheKey, now)] : [];
+  const marking = asset ? [db.prepare(sql.markAllowance).bind(userId, period.start, limit, asset.id, asset.credits, cacheKey, now, asset.r2Key)] : [];
   const take = 2 + recording.length + releasing.length + marking.length;
   const results = await db.batch([
     db.prepare(OPEN_PERIOD_SQL).bind(userId, period.start, period.end),
     asset
-      ? db.prepare(LABEL_LEDGER_PLAN_AI_SQL).bind(userId, period.start, limit, cacheKey, now, asset.id, asset.r2Key)
-      : db.prepare(LABEL_LEDGER_PLAN_SQL).bind(userId, period.start, limit, cacheKey, now),
+      ? db.prepare(sql.labelPlanAi).bind(userId, period.start, limit, cacheKey, now, asset.id, asset.r2Key)
+      : db.prepare(sql.labelPlan).bind(userId, period.start, limit, cacheKey, now),
     ...recording,
     ...releasing,
     ...marking,
-    db.prepare(TAKE_FROM_ALLOWANCE_SQL).bind(userId, period.start, limit, cacheKey, now),
+    db.prepare(sql.takeAllowance).bind(userId, period.start, limit, cacheKey, now),
     countersStatement(db, userId, period, now),
   ]);
   return { taken: rowsOf<AllowanceRow>(results, take)[0] ?? null, counters: countersFrom(results, take + 1) };
@@ -658,18 +786,19 @@ async function takeFromTopup(
   record: RenderCharge['chargeRecord'],
   hold: RenderCharge['releaseHold'],
   asset: GuardedAsset | undefined,
+  sql: TakeSql,
 ): Promise<{ taken: boolean; counters: Counters; assetGone: boolean }> {
-  const recording = record ? [db.prepare(CHARGE_RECORD_TOPUP_SQL).bind(userId, now, record.bucket, now + record.ttlMs, cacheKey)] : [];
-  const releasing = hold ? [db.prepare(RELEASE_HOLD_TOPUP_SQL).bind(userId, now, hold, cacheKey)] : [];
-  const marking = asset ? [db.prepare(MARK_ASSET_TOPUP_SQL).bind(userId, now, asset.id, asset.credits, cacheKey, asset.r2Key)] : [];
+  const recording = record ? [db.prepare(sql.recordTopup).bind(userId, now, record.bucket, now + record.ttlMs, cacheKey)] : [];
+  const releasing = hold ? [db.prepare(sql.releaseHoldTopup).bind(userId, now, hold, cacheKey)] : [];
+  const marking = asset ? [db.prepare(sql.markTopup).bind(userId, now, asset.id, asset.credits, cacheKey, asset.r2Key)] : [];
   const take = 2 + recording.length + releasing.length + marking.length;
   const results = await db.batch([
-    asset ? db.prepare(LABEL_LEDGER_TOPUP_AI_SQL).bind(userId, now, cacheKey, asset.id, asset.r2Key) : db.prepare(LABEL_LEDGER_TOPUP_SQL).bind(userId, now, cacheKey),
-    db.prepare(COUNT_TOPUP_USE_SQL).bind(userId, now, cacheKey, period.start),
+    asset ? db.prepare(sql.labelTopupAi).bind(userId, now, cacheKey, asset.id, asset.r2Key) : db.prepare(sql.labelTopup).bind(userId, now, cacheKey),
+    db.prepare(sql.countTopup).bind(userId, now, cacheKey, period.start),
     ...recording,
     ...releasing,
     ...marking,
-    db.prepare(TAKE_FROM_TOPUP_SQL).bind(userId, now, cacheKey),
+    db.prepare(sql.takeTopup).bind(userId, now, cacheKey),
     countersStatement(db, userId, period, now),
     ...(asset ? [db.prepare(AI_ASSET_STORED_SQL).bind(userId, asset.id, asset.r2Key)] : []),
   ]);
@@ -721,7 +850,8 @@ async function claimNotices(db: D1Database, userId: string, period: Period, due:
 }
 
 /**
- * Charges one image for a render that has just succeeded.
+ * Charges one image for a render that has just succeeded (an AI image of more credits: one block of that many images,
+ * whole from the allowance or from one top-up, takeSqlFor).
  *
  *   charged         one image was taken from the allowance or a top-up and the ledger row labelled
  *                   'plan' or 'topup' (and render.chargeRecord, when given, was written,
@@ -758,8 +888,10 @@ export async function chargeRender(
 
   // fromAllowance false (AI images on the Free plan, src/ai/service.ts): only a top-up may pay.
   const asset: GuardedAsset | undefined = render.markAsset ? { ...render.markAsset, r2Key: render.r2Key } : undefined;
+  // An AI image of more than one credit is taken as one block of that many images (takeSqlFor); every other charge, one.
+  const sql = takeSqlFor(asset ? asset.credits : 1);
   if (options.fromAllowance !== false) {
-    const allowance = await takeFromAllowance(db, user.id, period, PLANS[planId].monthlyImages, render.cacheKey, now, render.chargeRecord, render.releaseHold, asset);
+    const allowance = await takeFromAllowance(db, user.id, period, PLANS[planId].monthlyImages, render.cacheKey, now, render.chargeRecord, render.releaseHold, asset, sql);
     if (allowance.taken) {
       // The take committed: from here on nothing may throw (claimNotices logs a failed claim and carries on).
       const { crossed90, crossed100 } = await claimNotices(db, user.id, period, crossedThresholds(allowance.taken));
@@ -770,7 +902,7 @@ export async function chargeRender(
     await run(db, OPEN_PERIOD_SQL, user.id, period.start, period.end);
   }
 
-  const topup = await takeFromTopup(db, user.id, period, render.cacheKey, now, render.chargeRecord, render.releaseHold, asset);
+  const topup = await takeFromTopup(db, user.id, period, render.cacheKey, now, render.chargeRecord, render.releaseHold, asset, sql);
   const usage = summarize(planId, period, topup.counters);
   if (topup.taken) return { status: 'charged', chargedTo: 'topup', usage, crossed90: false, crossed100: false };
 

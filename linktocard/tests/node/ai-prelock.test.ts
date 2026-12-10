@@ -67,6 +67,9 @@ const AI_PAGES: Record<string, string[]> = {
   'tools/og-image-generator.html': ['ai-form #ai-submit'],
   'tools/ai-qr-code-art.html': ['ai-form #ai-submit', 'ai-report "Send the report"'],
   'tools/bulk-blog-covers.html': ['ai-form #ai-submit'],
+  // The game pages (round 1 of 2026-12-10): their title is the form's only text field, printed disabled too.
+  'tools/roblox-thumbnail-maker.html': ['ai-form #ai-submit'],
+  'tools/fortnite-thumbnail-maker.html': ['ai-form #ai-submit'],
 };
 
 /** Every element under `node`, in document order. */
@@ -142,7 +145,7 @@ const paidOnlyQr = (): string => sites['deploy:production']!.pages.find((entry) 
 
 /** The pages of a build that run an AI tool's script or carry its main element. */
 const aiToolPages = (site: RenderedSite): string[] =>
-  site.pages.filter((entry) => /data-ai-tool=|\/assets\/js\/ai-(?:cover|qr|bulk)\.js/.test(entry.html)).map((entry) => entry.outPath).sort();
+  site.pages.filter((entry) => /data-ai-tool=|\/assets\/js\/ai-(?:cover|qr|bulk|game)\.js/.test(entry.html)).map((entry) => entry.outPath).sort();
 
 describe('the built AI tool pages print every submit-capable control disabled (gate B prelock)', () => {
   it('builds the AI tool pages in every build checked here', () => {

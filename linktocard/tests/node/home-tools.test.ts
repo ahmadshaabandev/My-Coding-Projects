@@ -50,7 +50,9 @@ const VARIANTS: Array<[string, RenderedSite]> = [
  * Launched: indexed, or kept out of search engines only by the build setting SITE_AI_INDEX (the three
  * AI tool pages carry noindex until Ahmad approves indexing, but they work and get their tiles).
  */
-const AI_TOOL_PAGES = ['/tools/og-image-generator', '/tools/bulk-blog-covers', '/tools/ai-qr-code-art'];
+const AI_TOOL_PAGES = ['/tools/og-image-generator', '/tools/bulk-blog-covers', '/tools/ai-qr-code-art', '/tools/roblox-thumbnail-maker', '/tools/fortnite-thumbnail-maker'];
+/** The game pages of round 1 (2026-12-10): AI tools with no free preview, "Credits" in every build. */
+const GAME_TOOLS = ['roblox-thumbnail-maker', 'fortnite-thumbnail-maker'];
 const launchedPage = (site: RenderedSite, entry: RenderedSite['pages'][number]): boolean => entry.indexed || (AI_TOOL_PAGES.includes(entry.url) && !site.settings['ai-index']);
 
 const page = (site: RenderedSite, outPath: string): string => {
@@ -383,6 +385,7 @@ describe('the home page of the production build', () => {
       'og-image-generator',
       'bulk-blog-covers',
       'ai-qr-code-art',
+      ...GAME_TOOLS,
       'api',
       'signed-urls',
       'workflows',
@@ -426,7 +429,7 @@ describe('the home page of the production build', () => {
     // Deploy 1 turned on link-cards, chart-images and workflows; deploy 2 the PDF tools (HTML to PDF, the invoice and
     // certificate generators, behind "pdf" and PDF_ENABLED), bulk documents, the PDF toolkit and email images; deploy 3
     // the AI image tools.
-    expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'og-image-generator']);
+    expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'fortnite-thumbnail-maker', 'og-image-generator', 'roblox-thumbnail-maker']);
     const before = home(beforeDeploy3);
     for (const tool of off) {
       expect(before, tool.id).not.toContain(`data-tool="${tool.id}"`);
@@ -572,7 +575,7 @@ describe('tool-finder.js', () => {
   it('filters by chip and by "Free only", together with the words', async () => {
     const finder = await load();
     expect(found(finder, '', 'pdf')).toEqual(TOOLS.filter((tool) => tool.category === 'pdf').map((tool) => tool.id));
-    expect(found(finder, '', 'ai')).toEqual(['og-image-generator', 'bulk-blog-covers', 'ai-qr-code-art']);
+    expect(found(finder, '', 'ai')).toEqual(['og-image-generator', 'bulk-blog-covers', 'ai-qr-code-art', ...GAME_TOOLS]);
     expect(found(finder, '', 'images')).toEqual(TOOLS.filter((tool) => tool.category === 'images').map((tool) => tool.id));
     expect(found(finder, '', 'all', true)).toEqual(TOOLS.filter((tool) => TOOL_LABELS[tool.label].free).map((tool) => tool.id));
     expect(found(finder, '', 'automation', true)).toEqual([]);
@@ -1031,7 +1034,7 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
     it('prints no AI tile, no AI images group and no AI images chip in production as deploy 2 left it, and all three on staging', () => {
       for (const [name, site] of [['prod-now', beforeDeploy3], ['default', plain]] as Array<[string, RenderedSite]>) {
         const html = home(site);
-        for (const id of AI_TOOLS) expect(html, `${name}: ${id}`).not.toContain(`data-tool="${id}"`);
+        for (const id of [...AI_TOOLS, ...GAME_TOOLS]) expect(html, `${name}: ${id}`).not.toContain(`data-tool="${id}"`);
         expect(html, name).not.toContain('data-col="ai"');
         expect(html, name).not.toContain('data-filter="ai"');
         expect(itemList(html).itemListElement.map((item) => item.url).filter((link) => AI_TOOLS.some((id) => link.endsWith(`/tools/${id}`))), name).toEqual([]);
@@ -1039,8 +1042,8 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
       for (const [name, site] of [['staging', staging], ['prod-d3', production]] as Array<[string, RenderedSite]>) {
         const html = home(site);
         const column = /<section class="tool-col" data-col="ai"[^>]*>([\s\S]*?)<\/section>/.exec(html)?.[1] ?? '';
-        expect(tiles(column).map((tile) => tile.id), name).toEqual(AI_TOOLS);
-        expect(html, name).toContain('data-filter="ai" aria-pressed="false" disabled>AI images <span class="tool-chip-n">3<');
+        expect(tiles(column).map((tile) => tile.id), name).toEqual([...AI_TOOLS, ...GAME_TOOLS]);
+        expect(html, name).toContain('data-filter="ai" aria-pressed="false" disabled>AI images <span class="tool-chip-n">5<');
       }
       // Nothing unbuilt: no labels or name badges tool, no "Plan" label.
       for (const [name, site] of VARIANTS) {
@@ -1083,13 +1086,14 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
       };
     };
 
-    it('keep their URL, title, meta description, canonical URL, og: tags and h1 in every build; the only new page is the share card builder', () => {
+    it('keep their URL, title, meta description, canonical URL, og: tags and h1 in every build; the only new pages are the share card builder and, with "ai", the game pages of round 1', () => {
       for (const [name, site] of VARIANTS) {
         const pins = before[name] ?? {};
         expect(Object.keys(pins).length, name).toBeGreaterThan(0);
         for (const [outPath, pinned] of Object.entries(pins)) expect(meta(page(site, outPath)), `${name}: ${outPath}`).toEqual(pinned);
         const now = site.pages.filter((entry) => entry.outPath.startsWith('tools/') || entry.outPath === 'tools.html').map((entry) => entry.outPath);
-        expect(now.filter((outPath) => !(outPath in pins)), name).toEqual(['tools/share-card-builder.html']);
+        const games = site.features.ai ? GAME_TOOLS.map((id) => `tools/${id}.html`) : [];
+        expect(now.filter((outPath) => !(outPath in pins)).sort(), name).toEqual(['tools/share-card-builder.html', ...games].sort());
       }
     });
   });

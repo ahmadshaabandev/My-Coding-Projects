@@ -31,8 +31,12 @@ import { toHex } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
 import { iso } from '../lib/http';
 
-/** The tools whose page requests take a run row and are listed as the account's running tool-page requests. */
-export const RUN_TOOLS = ['cover', 'qr'] as const;
+/**
+ * The tools whose page requests take a run row and are listed as the account's running tool-page requests: the cover
+ * and QR pages, and the game pages' two sizes (AI_GAME_SIZES, src/ai/service.ts createGameImage), each a tool of its own,
+ * so that a running request names what it makes and what it costs.
+ */
+export const RUN_TOOLS = ['cover', 'qr', 'icon', 'thumbnail'] as const;
 export type RunTool = (typeof RUN_TOOLS)[number];
 /** The bulk page's batch start: a run row of its own, one per account, listed apart (runningBulkStatement). */
 export const BULK_RUN = 'bulk';
@@ -62,14 +66,16 @@ export function runBucket(userId: string, tool: RunName, ref: string): string {
 }
 
 /**
- * The tool whose requests share their references with `tool`: a reference pays for one image, cover or QR code
- * (src/ai/service.ts onePaidImagePerRef), so a cover and a QR code with the same reference never run at once.
+ * The tools whose requests share their references with `tool`: every other tool of RUN_TOOLS. A reference pays for one
+ * image, whatever its tool (src/ai/service.ts onePaidImagePerRef), so two requests of different tools with the same
+ * reference never run at once.
  */
-const SHARES_REFS: Record<RunTool, RunTool> = { cover: 'qr', qr: 'cover' };
+const sharesRefs = (tool: RunTool): RunTool[] => RUN_TOOLS.filter((other) => other !== tool);
+const OTHER_TOOLS = RUN_TOOLS.length - 1;
 
 /**
  * One running tool-page request, as GET /api/me, GET /api/ai/assets, the 409 and the 503 credits_held name it (tool
- * cover or qr), or one running bulk start, as GET /api/ai/batches?request_ref= and its 409 name it (tool bulk).
+ * cover, qr, icon or thumbnail), or one running bulk start, as GET /api/ai/batches?request_ref= and its 409 name it (tool bulk).
  */
 export interface RunningRequest {
   tool: RunName;
@@ -147,22 +153,27 @@ export async function runningAiRequests(db: D1Database, userId: string, now: num
 
 /*
  * The claim, one statement: inserts the run row, or takes over an expired row of the same bucket, unless a live row
- * exists for this account and tool (?4..?5, which holds the same bucket too) or for this reference under the tool it
- * shares references with (?7; for a bulk start, which shares its references with no tool, its own bucket, which ?4..?5
- * already covers). The INSERT … SELECT … WHERE … ON CONFLICT shape is the one CLAIM_PDF_LEDGER_SQL
- * (src/lib/quota.ts) uses on D1.
- *   ?1 bucket, ?2 token, ?3 expiry, ?4 the tool's range from, ?5 to, ?6 now, ?7 the same reference's bucket of the other tool
+ * exists for this account and tool (?4..?5, which holds the same bucket too) or for this reference under one of the
+ * tools it shares references with (?7 and on, one per other tool; for a bulk start, which shares its references with no
+ * tool, its own bucket in each, which ?4..?5 already covers). The INSERT … SELECT … WHERE … ON CONFLICT shape is the one
+ * CLAIM_PDF_LEDGER_SQL (src/lib/quota.ts) uses on D1.
+ *   ?1 bucket, ?2 token, ?3 expiry, ?4 the tool's range from, ?5 to, ?6 now, ?7… the same reference's buckets of the other tools
  */
+const SAME_REF = Array.from({ length: OTHER_TOOLS }, (_, index) => `?${7 + index}`).join(', ');
 const CLAIM_RUN_SQL = `INSERT INTO tool_usage (bucket, count, expires_at)
   SELECT ?1, ?2, ?3
    WHERE NOT EXISTS (SELECT 1 FROM tool_usage WHERE bucket > ?4 AND bucket < ?5 AND expires_at > ?6)
-     AND NOT EXISTS (SELECT 1 FROM tool_usage WHERE bucket = ?7 AND expires_at > ?6)
+     AND NOT EXISTS (SELECT 1 FROM tool_usage WHERE bucket IN (${SAME_REF}) AND expires_at > ?6)
   ON CONFLICT (bucket) DO UPDATE SET count = excluded.count, expires_at = excluded.expires_at
    WHERE tool_usage.expires_at <= ?6`;
-/** In the claim's batch: this request's own row when the claim went in, else the live row that refused it (this tool's first). */
+/**
+ * In the claim's batch: this request's own row when the claim went in, else the live row that refused it (this tool's
+ * first). ?1 the tool's range from, ?2 to, ?3 now, ?4… the same reference's buckets of the other tools.
+ */
+const OTHER_REFS = Array.from({ length: OTHER_TOOLS }, (_, index) => `?${4 + index}`).join(', ');
 const RUNNING_NOW_SQL = `SELECT bucket, expires_at FROM tool_usage
-  WHERE ((bucket > ?1 AND bucket < ?2) OR bucket = ?3) AND expires_at > ?4
-  ORDER BY bucket = ?3, expires_at DESC LIMIT 1`;
+  WHERE ((bucket > ?1 AND bucket < ?2) OR bucket IN (${OTHER_REFS})) AND expires_at > ?3
+  ORDER BY bucket IN (${OTHER_REFS}), expires_at DESC LIMIT 1`;
 const RELEASE_RUN_SQL = 'DELETE FROM tool_usage WHERE bucket = ?1 AND count = ?2';
 
 export type RunClaim = { held: true; bucket: string; token: number } | { held: false; running: RunningRequest };
@@ -175,10 +186,10 @@ export async function claimRun(db: D1Database, userId: string, tool: RunName, re
   const bucket = runBucket(userId, tool, ref);
   const token = (crypto.getRandomValues(new Uint32Array(1))[0]! & 0x7fffffff) + 1;
   const { from, to } = aiRunRange(userId, tool);
-  const sameRef = tool === BULK_RUN ? bucket : runBucket(userId, SHARES_REFS[tool], ref);
+  const sameRef = tool === BULK_RUN ? Array.from({ length: OTHER_TOOLS }, () => bucket) : sharesRefs(tool).map((other) => runBucket(userId, other, ref));
   const [claimed, current] = await db.batch<RunRow>([
-    db.prepare(CLAIM_RUN_SQL).bind(bucket, token, now + AI.modelCreditHoldMs, from, to, now, sameRef),
-    db.prepare(RUNNING_NOW_SQL).bind(from, to, sameRef, now),
+    db.prepare(CLAIM_RUN_SQL).bind(bucket, token, now + AI.modelCreditHoldMs, from, to, now, ...sameRef),
+    db.prepare(RUNNING_NOW_SQL).bind(from, to, now, ...sameRef),
   ]);
   if ((claimed?.meta.changes ?? 0) === 1) return { held: true, bucket, token };
   const row = current?.results?.[0];
@@ -205,6 +216,9 @@ export async function releaseRun(db: D1Database, claim: { bucket: string; token:
 const IN_PROGRESS_MESSAGES: Record<RunName, string> = {
   cover: 'Your earlier cover request may still be in progress. Nothing was charged for this one. If the cover is made, it is listed under Recent AI images in your dashboard.',
   qr: 'Your earlier QR code request may still be in progress. Nothing was charged for this one. If the QR code is made, it is listed under Recent AI images in your dashboard.',
+  // The game sizes (round 1 of 2026-12-10): the cover's sentence with the size's own noun. Not approved yet.
+  icon: 'Your earlier icon request may still be in progress. Nothing was charged for this one. If the icon is made, it is listed under Recent AI images in your dashboard.',
+  thumbnail: 'Your earlier thumbnail request may still be in progress. Nothing was charged for this one. If the thumbnail is made, it is listed under Recent AI images in your dashboard.',
   bulk: `Your earlier request to start a batch still counts as running, for at most ${AI.modelCreditHoldMs / 60_000} minutes after it arrived. Nothing was created or charged for this one. See Batches in the AI images tab of your dashboard.`,
 };
 
