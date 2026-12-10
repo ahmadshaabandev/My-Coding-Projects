@@ -2284,6 +2284,20 @@ production would therefore end the rollback way back to every version before it,
 today. Staging carries the class now; after staging's first deploy with it, staging too cannot be rolled back to a
 version from before it.
 
+**Every staging deploy once staging has the class.** `office-pdf` and `roblox-clothing` (round 2) do not contain each
+other, and round 2 goes to staging first. Staging therefore gets the converter from one integration branch that merges
+`roblox-clothing` and `office-pdf`, with `npm run typecheck` and `npm test` run on that merge; deploying `office-pdf` as
+it is would replace round 2's clothing maker on staging. After staging's first deploy with the class, every staging
+deploy must come from a commit that keeps `[env.staging.exports.OfficeConverter]`, the `OFFICE` binding
+(`[[env.staging.durable_objects.bindings]]`), `[[env.staging.containers]]` and the class's export in `src/index.ts`, or
+from a commit that sets `state = "deleted"` under `[env.staging.exports.OfficeConverter]` and removes the binding and
+the container (afterwards, `wrangler containers list` shows whether the container is still there). Cloudflare normally
+refuses an upload that leaves out the class of a live Durable Object namespace ("New version of script does not export
+class ... [code: 10061]"); not tried on this account. This includes a redeploy of `roblox-clothing` for a fix (merge the
+fix into the integration branch and deploy that) and a production-mode check on staging (the site built with
+`deploy:production`'s `SITE_*` variables, deployed with `--env staging`): run it from a commit that has the class, not
+from a checkout of a production commit without it.
+
 **How production would get it later** (only with the owner's OK of the feature and of its wording):
 
 1. Note production's current version id: it is the last version before the class, and no rollback reaches it or any

@@ -79,6 +79,31 @@ describe('office files to PDF: the site feature', () => {
     expect(section).toContain('**The way back once it is in production: the off switch and a redeploy, not a rollback.**');
   });
 
+  it('GO-LIVE.md section 21: once staging has the class, every staging deploy keeps it or deletes it, round 2 included', () => {
+    // office-pdf and roblox-clothing (round 2) do not contain each other, and Cloudflare normally refuses an upload
+    // that leaves out the class of a live Durable Object namespace: a staging deploy from a commit without the class
+    // (round 2 alone, a production commit in production mode) would fail or take round 2 off staging.
+    const goLive = read('GO-LIVE.md');
+    const start = goLive.search(/^## \d+[a-z]?\. Office files to PDF/m);
+    const rest = goLive.slice(start + 3);
+    const next = rest.search(/^## /m);
+    const section = next < 0 ? rest : rest.slice(0, next);
+    // The paragraph as one line (GO-LIVE.md wraps its lines).
+    const rule = section.slice(section.indexOf('**Every staging deploy once staging has the class.**')).replace(/\s+/g, ' ');
+    expect(rule.startsWith('**Every staging deploy once staging has the class.**')).toBe(true);
+    // The tables the rule names are the ones in wrangler.toml, and the class is exported by the Worker.
+    const staging = environmentOf(read('wrangler.toml'), 'staging');
+    for (const table of ['[env.staging.exports.OfficeConverter]', '[[env.staging.durable_objects.bindings]]', '[[env.staging.containers]]']) {
+      expect(staging, table).toContain(`${table}\n`);
+      expect(rule, table).toContain(`\`${table}\``);
+    }
+    expect(read('src/index.ts')).toMatch(/^export \{ OfficeConverter \} from '\.\/office\/container';$/m);
+    expect(rule).toContain('`state = "deleted"`');
+    expect(rule).toContain('one integration branch that merges `roblox-clothing` and `office-pdf`');
+    expect(rule).toContain('production-mode check on staging');
+    expect(rule).toContain('not tried on this account');
+  });
+
   it('starts Gotenberg on OFFICE.port, with its own timeout under the Worker\'s and LibreOffice started with it', () => {
     expect(GOTENBERG_ENV.API_PORT).toBe(String(OFFICE.port));
     const seconds = Number(/^(\d+)s$/.exec(GOTENBERG_ENV.API_TIMEOUT ?? '')?.[1]);
