@@ -26,9 +26,9 @@ on 2026-11-30 (step 1 (a)).
   a clean checkout of commit `bc10ce3`, which staging ran first; way back: version `38a8ce5e`; changelog, 2026-12-10
   "Game images, round 1"): the Roblox game icon and thumbnail maker and Fortnite island thumbnails.
 - **On staging only, 2026-12-10: round 2 and Office to PDF** (staging Worker version
-  `7c6ed9c8-eaae-4e84-94c9-3ace0d30e18f` at 100%, deployed 2026-12-10 at 23:25 UTC from commit `0b444f6`, branch
-  `round2-fixes`, which merges `r2fix-clothing` and `r2fix-office` (the owner's decisions of 2026-12-10) into `8b456d6`;
-  before: `c223760d` from `a27bde2`, branch `round2-office`): the Roblox clothing maker, the free blank templates, and
+  `0f89635d-dcce-4b24-aa3c-774fbac9dcc9` at 100%, deployed 2026-12-10 at 23:41 UTC from commit `4f7ded1` on this
+  branch: the merge of `round2-fixes` (`r2fix-clothing` and `r2fix-office`, the owner's decisions of 2026-12-10) plus
+  the last D6 sentences; before: `7c6ed9c8` from `0b444f6`, and `c223760d` from `a27bde2`, branch `round2-office`): the Roblox clothing maker, the free blank templates, and
   Word, Excel and PowerPoint to PDF (a container on staging only; `OFFICE_ENABLED` is `"false"` in production). Not in production; production waits for the owner's OK. The owner approved the wording of both on
   2026-12-10, with the owner's changes (changelog, round 2 and Office to PDF, the notes "Owner decisions of 2026-12-10"
   say where each is applied); a sentence changed since then in other words than the owner's is NOT APPROVED yet.

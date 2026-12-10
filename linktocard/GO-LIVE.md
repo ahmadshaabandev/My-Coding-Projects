@@ -2246,12 +2246,14 @@ Steps (engineer; staging first, Ahmad's OK for step 3):
 **State: not in production. Built on branch `office-pdf` (from `aad1858`, with production's `bc10ce3` merged in); on
 staging since 2026-12-10 as version `c223760d-d7ff-4ea5-ac44-bb7c2cd91531` from `a27bde2` (branch `round2-office`, which
 merges `roblox-clothing` and `office-pdf`). That deploy created the class `OfficeConverter` and the container
-`linktocard-officeconverter-staging`, so staging can no longer roll back to `b6f53856` or older. Staging now runs version
+`linktocard-officeconverter-staging`, so staging can no longer roll back to `b6f53856` or older. Staging then ran version
 `7c6ed9c8-eaae-4e84-94c9-3ace0d30e18f` (100%, deployed 2026-12-10 at 23:25 UTC from commit `0b444f6`, branch
 `round2-fixes`: `r2fix-clothing` and `r2fix-office` merged into `8b456d6`, the owner's decisions of 2026-12-10, D1 to D5
-for this feature), built with `deploy:production`'s `SITE_*` variables plus `office` and deployed with
+for this feature), and now runs version `0f89635d-dcce-4b24-aa3c-774fbac9dcc9` (100%, deployed 2026-12-10 at 23:41 UTC from
+commit `4f7ded1`, the same code with the last D6 sentences on /docs and /docs/ai-images), each built with
+`deploy:production`'s `SITE_*` variables plus `office` and deployed with
 `wrangler deploy --env staging`; it keeps the class, the `OFFICE` binding and the container ("no changes" to the
-container application). Checked on it the same day with the staging test account: one `.docx` (1 page) and one `.xlsx`
+container application). Checked on `7c6ed9c8` the same day with the staging test account: one `.docx` (1 page) and one `.xlsx`
 whose wide sheet has its own fit-to-width page setup (2 pages, all 18 columns of the wide sheet on one page), each
 answered 200 with `X-Ltc-Credits-Used: 1` and charged 1 credit once.** Owner-approved scope (round 3, 2026-12-10): Word, Excel and PowerPoint files
 (`.docx`, `.xlsx`, `.pptx`) converted to PDF by LibreOffice in Gotenberg on a Cloudflare Container; 1 credit per file
