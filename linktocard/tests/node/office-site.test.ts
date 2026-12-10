@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { transformSync } from 'esbuild';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { OFFICE } from '../../src/config';
-import { GOTENBERG_ENV } from '../../src/office/container';
+import { GOTENBERG_ENV } from '../../src/office/gotenberg';
 import { buildSite } from '../../scripts/build-site';
 // @ts-expect-error - a plain browser module without types
 import { downloadFailedMessage, errorMessage, fileProblem, otherPage, pdfName, sendFailedMessage, setup } from '../../site/public/assets/js/office-pdf.js';

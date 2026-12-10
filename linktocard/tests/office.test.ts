@@ -10,6 +10,8 @@ import { PLANS } from '../src/billing/plans';
 import { DAY_MS, OFFICE } from '../src/config';
 import { all, run } from '../src/db/client';
 import { runCleanup } from '../src/lib/cleanup';
+import { OfficeConverter } from '../src/office/container';
+import { GOTENBERG_CONVERT_PATH, GOTENBERG_ENV, GOTENBERG_HEALTH_PATH } from '../src/office/gotenberg';
 import { claimOfficeRun, officeFailBucket, officeFormStream, officePdfName, officeRunBucket, readAtMost } from '../src/office/service';
 import type { Env } from '../src/types';
 import { ORIGIN, call, createUser, errorOf, sessionCookieFor, setUsed, usageOf } from './app-helpers';
@@ -560,5 +562,70 @@ describe('office files to PDF: a daily cap on conversions that are not charged',
     const day = Math.floor(Date.now() / DAY_MS);
     await run(env.DB, 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3)', officeFailBucket(id, day - 1), OFFICE.maxUnchargedPerDay, (day + 1) * DAY_MS);
     expect((await convert(cookie, officeEnv(mockOffice(pdfAnswer(1)).namespace))).status).toBe(200);
+  });
+});
+
+describe('office files to PDF: the OfficeConverter class and its container', () => {
+  /** A stand-in of ctx.container: records what the class asks of it; Gotenberg answers on OFFICE.port. */
+  function fakeContainer(options: { running: boolean; readyAfter?: number }) {
+    const log: string[] = [];
+    let healthChecks = 0;
+    const port: Pick<Fetcher, 'fetch'> = {
+      async fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+        const request = new Request(input, init);
+        const path = new URL(request.url).pathname;
+        if (path === GOTENBERG_HEALTH_PATH) {
+          healthChecks += 1;
+          log.push('health');
+          return new Response('{}', { status: healthChecks > (options.readyAfter ?? 0) ? 200 : 503 });
+        }
+        log.push(`${request.method} ${path} ${request.headers.get('content-type')} ${(await request.arrayBuffer()).byteLength}`);
+        return new Response(await pdfOf(1), { headers: { 'content-type': 'application/pdf' } });
+      },
+    };
+    const container = {
+      running: options.running,
+      start(startOptions: unknown) {
+        log.push(`start ${JSON.stringify(startOptions)}`);
+        container.running = true;
+      },
+      monitor: () => new Promise<void>(() => undefined),
+      async setInactivityTimeout(ms: number) {
+        log.push(`sleep after ${ms}`);
+      },
+      getTcpPort(number: number) {
+        log.push(`port ${number}`);
+        return port;
+      },
+    };
+    return { container, log };
+  }
+
+  const form = (): Request => new Request('https://office.internal/convert', { method: 'POST', headers: { 'content-type': 'multipart/form-data; boundary=x' }, body: 'form' });
+
+  it('starts a stopped container without internet and with Gotenberg\'s settings, waits for its health route, then forwards the form', async () => {
+    const { container, log } = fakeContainer({ running: false, readyAfter: 1 });
+    const converter = new OfficeConverter({ container } as unknown as DurableObjectState, {});
+    const response = await converter.fetch(form());
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/pdf');
+    expect(log).toEqual([
+      `start ${JSON.stringify({ enableInternet: false, env: GOTENBERG_ENV })}`,
+      `sleep after ${OFFICE.sleepAfterMs}`,
+      `port ${OFFICE.port}`,
+      'health',
+      'health',
+      `POST ${GOTENBERG_CONVERT_PATH} multipart/form-data; boundary=x 4`,
+    ]);
+    expect(GOTENBERG_ENV).toMatchObject({ API_PORT: String(OFFICE.port), LIBREOFFICE_AUTO_START: 'true' });
+  });
+
+  it('does not start a running container again, and answers 503 without a container and 405 for anything but POST', async () => {
+    const { container, log } = fakeContainer({ running: true });
+    const converter = new OfficeConverter({ container } as unknown as DurableObjectState, {});
+    expect((await converter.fetch(form())).status).toBe(200);
+    expect(log.some((line) => line.startsWith('start'))).toBe(false);
+    expect((await converter.fetch(new Request('https://office.internal/convert'))).status).toBe(405);
+    expect((await new OfficeConverter({} as unknown as DurableObjectState, {}).fetch(form())).status).toBe(503);
   });
 });

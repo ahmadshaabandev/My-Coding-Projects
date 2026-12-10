@@ -2,7 +2,7 @@
  * The OfficeConverter Durable Object class: each instance owns one Cloudflare Container that runs Gotenberg with
  * LibreOffice: Gotenberg's "-libreoffice" image, pulled from Docker Hub as it is (wrangler.toml
  * [[env.staging.containers]], instance type standard-1). Its settings are passed as environment variables when the
- * container starts (GOTENBERG_ENV: Gotenberg reads each flag from the variable of the same name, upper case).
+ * container starts (GOTENBERG_ENV, src/office/gotenberg.ts).
  * src/office/service.ts sends it one conversion per request, as Gotenberg's multipart form, and reads the PDF back.
  *
  * Per request: start the container when it is not running (no internet: it needs none), wait until Gotenberg's
@@ -13,27 +13,12 @@
  * A plain class with fetch() (no import of cloudflare:workers), so Node can type-check and import src/index.ts.
  */
 import { OFFICE } from '../config';
+import { GOTENBERG_CONVERT_PATH, GOTENBERG_ENV, GOTENBERG_HEALTH_PATH } from './gotenberg';
 
 const CONTAINER_ORIGIN = 'http://container';
-/** Gotenberg's route for LibreOffice conversions (Gotenberg 8 and 9; check against the pinned image's docs). */
-export const GOTENBERG_CONVERT_PATH = '/forms/libreoffice/convert';
-export const GOTENBERG_HEALTH_PATH = '/health';
 const READY_POLL_MS = 300;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-/**
- * Gotenberg's flags as environment variables (Gotenberg 9: each flag's name upper case, "-" as "_"): its port
- * (OFFICE.port), its own timeout of one request, under the Worker's OFFICE.convertTimeoutMs so that Gotenberg answers
- * first, LibreOffice started with the container so the first conversion does not wait for it, and warnings only in
- * the logs (no file names).
- */
-export const GOTENBERG_ENV: Readonly<Record<string, string>> = {
-  API_PORT: String(OFFICE.port),
-  API_TIMEOUT: `${Math.floor((OFFICE.convertTimeoutMs - 10_000) / 1000)}s`,
-  LIBREOFFICE_AUTO_START: 'true',
-  LOG_LEVEL: 'warn',
-};
 
 export class OfficeConverter {
   private readonly ctx: DurableObjectState;
