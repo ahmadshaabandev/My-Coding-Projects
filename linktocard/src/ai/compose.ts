@@ -2,7 +2,8 @@
  * A cover from an AI background (AI-SPEC.md section 4), on the cards' Satori/resvg pipeline:
  *
  *   background   the model's image, scaled to cover the canvas and centred (never stretched)
- *   scrim        a dark gradient (layout "left") or overlay ("center"), so white text always reads
+ *   scrim        a dark gradient (layout "left") or overlay ("center"), so white text always reads; a game icon has none:
+ *                its text carries a soft shadow of its own (ICON_TEXT_SHADOW) over the whole, untouched picture
  *   text         site name, title and description, drawn by Satori with the bundled fonts
  *   logo         the account's uploaded logo, drawn on top; it is never sent to the model
  *   mark         the Free corner mark (Free accounts) or the preview mark (free previews)
@@ -115,6 +116,19 @@ function textScale(size: AiCoverSize | AiGameSize): number {
   return size in AI_GAME_SIZES ? AI_GAME_SIZES[size as AiGameSize].height / AI_COVER_SIZES.cover.height : 1;
 }
 
+/**
+ * The shadow of a game icon's text (owner's fix of 2026-12-10: "Icons: remove the hard left seam. Use a soft, even
+ * shadow behind the text, or none on icons."). An icon has no scrim: the left-layout gradient made a dark left half
+ * that met the bright scene at a seam. Its white text reads by this shadow instead, the same all round each letter (no
+ * offset to one side): a tight one for the letters' edges and a wide, soft one behind the words. Icon pixels.
+ */
+export const ICON_TEXT_SHADOW = '0 0 3px rgba(8,10,18,0.75), 0 0 10px rgba(8,10,18,0.7), 0 0 24px rgba(8,10,18,0.5)';
+
+/** Whether a size draws the scrim behind its text: every size but a game icon (ICON_TEXT_SHADOW). */
+export function hasScrim(size: AiCoverSize | AiGameSize): boolean {
+  return size !== 'icon';
+}
+
 function titleSize(title: string, header: boolean): number {
   const length = [...title].length;
   if (header) return length <= 40 ? 52 : length <= 70 ? 44 : 38;
@@ -128,6 +142,8 @@ function textBlock(input: CoverInput & { text: CoverText }, width: number, heigh
   // A game image's text is the cover's at its own scale; a cover's and a header's are as they always were.
   const scale = textScale(input.size);
   const px = (value: number): number => (scale === 1 ? value : Math.round(value * scale));
+  // A game icon's text has its own soft shadow (it has no scrim); every other size's text is as it always was.
+  const shadow: Record<string, string> = hasScrim(input.size) ? {} : { textShadow: ICON_TEXT_SHADOW };
   const children: VNode[] = [];
   if (input.logo) {
     const logoHeight = header ? 48 : 64;
@@ -141,17 +157,17 @@ function textBlock(input: CoverInput & { text: CoverText }, width: number, heigh
   if (siteName) {
     children.push({
       type: 'div',
-      props: { style: { display: 'block', fontSize: header ? 22 : 28, fontWeight: 600, color: 'rgba(255,255,255,0.86)', marginBottom: header ? 10 : 16, lineClamp: 1 }, children: siteName },
+      props: { style: { display: 'block', fontSize: header ? 22 : 28, fontWeight: 600, color: 'rgba(255,255,255,0.86)', marginBottom: header ? 10 : 16, lineClamp: 1, ...shadow }, children: siteName },
     });
   }
   children.push({
     type: 'div',
-    props: { style: { display: 'block', fontSize: px(titleSize(title, header)), fontWeight: 700, lineHeight: 1.12, color: '#ffffff', lineClamp: header ? 2 : 3 }, children: title },
+    props: { style: { display: 'block', fontSize: px(titleSize(title, header)), fontWeight: 700, lineHeight: 1.12, color: '#ffffff', lineClamp: header ? 2 : 3, ...shadow }, children: title },
   });
   if (description) {
     children.push({
       type: 'div',
-      props: { style: { display: 'block', fontSize: header ? 22 : 28, lineHeight: 1.35, color: 'rgba(255,255,255,0.88)', marginTop: header ? 12 : 20, lineClamp: header ? 1 : 2 }, children: description },
+      props: { style: { display: 'block', fontSize: header ? 22 : 28, lineHeight: 1.35, color: 'rgba(255,255,255,0.88)', marginTop: header ? 12 : 20, lineClamp: header ? 1 : 2, ...shadow }, children: description },
     });
   }
   const padding = px(header ? 56 : 72);
@@ -204,11 +220,15 @@ export async function composeCover(input: CoverInput, deps: Pick<RenderDeps, 'lo
       type: 'div',
       props: {
         style: { display: 'flex', position: 'relative', width, height, backgroundColor: '#111827', overflow: 'hidden' },
-        // Without a title (a game image), the picture alone: no shade and no text.
+        // Without a title (a game image), the picture alone: no shade and no text. A game icon's text has no scrim.
         children:
           input.text === null
             ? [coverImageNode(input.background, width, height)]
-            : [coverImageNode(input.background, width, height), scrim(input.layout, width, height), textBlock({ ...input, text: input.text }, width, height)],
+            : [
+                coverImageNode(input.background, width, height),
+                ...(hasScrim(input.size) ? [scrim(input.layout, width, height)] : []),
+                textBlock({ ...input, text: input.text }, width, height),
+              ],
       },
     };
     let svg = await budget.race(renderSvg(root, { width, height, loadAdditionalAsset: assetLoader(deps, () => undefined) }));

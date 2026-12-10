@@ -204,8 +204,8 @@ function assertLayoutAndPalette(spec: PromptSpec): void {
 
 /**
  * The prompt of a game image (AI.gamePrompt): the table phrases of its scene ids (or the fallback scene), the game style,
- * vivid colours, the composition and the negative suffix. No word of a title can reach it: it takes scene ids only, and
- * refuses any id that is not one of AI_GAME_SCENES.
+ * the lighting rule, vivid colours, the composition and the negative suffix. No word of a title can reach it: it takes
+ * scene ids only, and refuses any id that is not one of AI_GAME_SCENES.
  */
 function buildGamePrompt(spec: GamePromptSpec): string {
   assertLayoutAndPalette(spec);
@@ -215,6 +215,7 @@ function buildGamePrompt(spec: GamePromptSpec): string {
   return [
     `Video game scene: ${scenes.join('; ')}.`,
     `Style: ${AI.gamePrompt.style}.`,
+    `Lighting: ${AI.gamePrompt.lighting}.`,
     `Colours: ${gameColourWords(spec.palette)}.`,
     `Composition: ${gameCompositionOf(spec)}.`,
     AI.gamePrompt.original,
