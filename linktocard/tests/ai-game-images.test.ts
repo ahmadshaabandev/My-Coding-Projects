@@ -369,6 +369,39 @@ describe('names of games, brands and characters are refused on the server, befor
     });
   }
 
+  // Invisible characters in a name (round 1 review): drawn as nothing, so the image shows the name whole.
+  for (const [label, title] of [
+    ['a zero-width space', 'Rob\u200Blox Tycoon'],
+    ['a soft hyphen', 'Rob\u00ADlox Tycoon'],
+  ] as const) {
+    it(`a name split by ${label}: 400 blocked_name, nothing held, drawn or charged`, async () => {
+      const user = await account('free', 3);
+      const response = await postGame(user.cookie, game('icon', newRef(), { title }));
+      expect(response.status).toBe(400);
+      const error = await errorOf(response);
+      expect(error.details).toMatchObject({ field: 'title', reason: 'blocked_name', name: 'Roblox' });
+      expect(mockAi.generateCalls).toBe(0);
+      expect(await holdRows(user.id)).toEqual([]);
+      expect((await usageOf(user.id)).topup_remaining).toBe(3);
+    });
+  }
+
+  it('characters drawn as nothing (format and default-ignorable) neither split nor hide a name; 1 reads as i or l', () => {
+    expect(blockedNameIn('Rob\u200Blox')).toBe('Roblox');
+    expect(blockedNameIn('Rob\u00ADlox')).toBe('Roblox');
+    expect(blockedNameIn('Fort\u200Dnite')).toBe('Fortnite');
+    expect(blockedNameIn('Mine\u2060craft')).toBe('Minecraft');
+    expect(blockedNameIn('Pika\uFEFFchu')).toBe('Pikachu');
+    expect(blockedNameIn('Na\u034Fru\uFE0Fto')).toBe('Naruto');
+    expect(blockedNameIn('Bat\u202Eman')).toBe('Batman');
+    // A name of several words still matches with an invisible character in place of the space.
+    expect(blockedNameIn('Mickey\u200BMouse')).toBe('Mickey Mouse');
+    expect(blockedNameIn('Epic\u2060Games')).toBe('Epic Games');
+    expect(blockedNameIn('Rob1ox')).toBe('Roblox');
+    expect(blockedNameIn('Marve1 heroes')).toBe('Marvel');
+    expect(blockedNameIn('Mi1ky Way')).toBeNull();
+  });
+
   it('matches whole words only, case-insensitively, after folding accents and look-alike digits', () => {
     expect(blockedNameIn('Robloxian Tycoon')).toBeNull();
     expect(blockedNameIn('An epic adventure')).toBeNull();
