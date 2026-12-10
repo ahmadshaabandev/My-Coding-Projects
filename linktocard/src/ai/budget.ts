@@ -228,8 +228,8 @@ export async function releaseAccountUpload(db: D1Database, userId: string, now: 
 /* The output check's log                                              */
 /* ------------------------------------------------------------------ */
 
-/** What countCheckEvent counts. The kind: a cover (previews included), a newsletter header, or a QR background. */
-export type CheckKind = 'cover' | 'header' | 'qr';
+/** What countCheckEvent counts. The kind: a cover (previews included), a newsletter header, a QR background, or a game icon or thumbnail. */
+export type CheckKind = 'cover' | 'header' | 'qr' | 'icon' | 'thumbnail';
 export type CheckEvent =
   /** An image the model returned (first images and retries). */
   | 'generated'

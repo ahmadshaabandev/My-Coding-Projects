@@ -4,21 +4,55 @@
  * #rrggbb colours, and the fixed negative suffix. No title, description, site name, URL or file
  * name is ever part of it: buildPrompt takes no string a visitor typed, and motif "auto" maps
  * words of the title to a motif id by a fixed keyword table (the title itself is not passed on).
+ * A game image has its own prompt (AI.gamePrompt, owner's change of 2026-12-10), and the same rule:
+ * resolveGameScenes maps words of the title to scene ids of the fixed table AI_GAME_SCENES, and only
+ * those ids go on; buildPrompt writes the table's own phrases for them.
  * This is the prompt filter: there is no free-text prompt to filter.
  */
-import { AI, AI_LAYOUTS, AI_MOTIFS, AI_STYLES, type AiLayout, type AiMotif, type AiStyle } from '../config';
+import { AI, AI_GAME_SCENES, AI_GAME_SIZES, AI_LAYOUTS, AI_MOTIFS, AI_STYLES, type AiGameScene, type AiGameSize, type AiLayout, type AiMotif, type AiStyle } from '../config';
 import { ApiError } from '../lib/errors';
 
-export type PromptKind = 'cover' | 'qr';
+/** A cover, a QR background, or a game image of one of the AI_GAME_SIZES (icon, thumbnail). */
+export type PromptKind = 'cover' | 'qr' | AiGameSize;
 
-/** Everything that decides a prompt. Each field is an enum value or a validated colour. */
-export interface PromptSpec {
-  kind: PromptKind;
+/** A cover or a QR background. Each field is an enum value or a validated colour. */
+export interface BackgroundPromptSpec {
+  kind: 'cover' | 'qr';
   style: AiStyle;
   motif: AiMotif;
   layout: AiLayout;
   /** #rrggbb, lower case, at most AI.maxPaletteColours. */
   palette: readonly string[];
+}
+
+/** A game image (AI.gamePrompt): scene ids of AI_GAME_SCENES (never words of the title), a layout, colours, a flag. */
+export interface GamePromptSpec {
+  kind: AiGameSize;
+  /** From resolveGameScenes: at most AI.gamePrompt.maxScenes, none twice; empty for AI.gamePrompt.fallbackScene. */
+  scenes: readonly AiGameScene[];
+  layout: AiLayout;
+  /** #rrggbb, lower case, at most AI.maxPaletteColours. */
+  palette: readonly string[];
+  /** A game image without a title: the picture fills the whole image (AI.gamePrompt.full). Only whether, never the text. */
+  untitled?: boolean;
+}
+
+/** Everything that decides a prompt. */
+export type PromptSpec = BackgroundPromptSpec | GamePromptSpec;
+
+export function isGameSpec(spec: PromptSpec): spec is GamePromptSpec {
+  return Object.hasOwn(AI_GAME_SIZES, spec.kind);
+}
+
+/** The composition words of a cover or QR prompt (AI.layouts, AI.qrLayout). */
+function compositionOf(spec: BackgroundPromptSpec): string {
+  return spec.kind === 'qr' ? AI.qrLayout : AI.layouts[spec.layout];
+}
+
+/** The composition words of a game prompt (AI.gamePrompt): the whole frame without a title, else the size's layout. */
+function gameCompositionOf(spec: GamePromptSpec): string {
+  if (spec.untitled) return AI.gamePrompt.full;
+  return AI.gamePrompt[spec.kind][spec.layout];
 }
 
 const HEX = /^#[0-9a-f]{6}$/;
@@ -78,6 +112,36 @@ export function resolveMotif(motif: AiMotif | 'auto', title: string): AiMotif {
   return AI.defaultMotif;
 }
 
+/** A word of a game title with its accents taken off ("Café" is "cafe"). */
+function folded(word: string): string {
+  return word.normalize('NFD').replace(/\p{M}/gu, '');
+}
+
+/** A stem of AI_GAME_SCENES matches a word: three letters or fewer must be the whole word, a longer stem starts it. */
+function stemMatches(stem: string, word: string): boolean {
+  return stem.length <= 3 ? word === stem : word.startsWith(stem);
+}
+
+/**
+ * The scenes of a game title (AI_GAME_SCENES): for each word of the title, in order, the scene with the longest stem
+ * that matches it (the first such scene of the table on a tie), each scene once, at most AI.gamePrompt.maxScenes. A word
+ * that matches no stem is ignored. Returns only scene ids, never text of the title; no title gives none.
+ */
+export function resolveGameScenes(title: string | null): AiGameScene[] {
+  const found: AiGameScene[] = [];
+  for (const word of words(title ?? '').map(folded)) {
+    let best: { id: AiGameScene; length: number } | null = null;
+    for (const [id, { stems }] of Object.entries(AI_GAME_SCENES) as [AiGameScene, { stems: readonly string[] }][]) {
+      for (const stem of stems) {
+        if (stemMatches(stem, word) && (!best || stem.length > best.length)) best = { id, length: stem.length };
+      }
+    }
+    if (best && !found.includes(best.id)) found.push(best.id);
+    if (found.length === AI.gamePrompt.maxScenes) break;
+  }
+  return found;
+}
+
 /* ------------------------------------------------------------------ */
 /* Colour words                                                        */
 /* ------------------------------------------------------------------ */
@@ -127,16 +191,49 @@ function paletteWords(palette: readonly string[]): string {
   return `a colour palette of ${palette.map((hex) => `${colourName(hex)} (${hex})`).join(', ')}`;
 }
 
+/** A game prompt's colours: AI.gamePrompt.colours, led by the palette's colour words when there is one. */
+function gameColourWords(palette: readonly string[]): string {
+  if (palette.length === 0) return AI.gamePrompt.colours;
+  return `${AI.gamePrompt.colours}, mainly ${palette.map((hex) => `${colourName(hex)} (${hex})`).join(', ')}`;
+}
+
+function assertLayoutAndPalette(spec: PromptSpec): void {
+  if (!(AI_LAYOUTS as readonly string[]).includes(spec.layout)) throw new Error(`unknown layout ${spec.layout}`);
+  if (spec.palette.length > AI.maxPaletteColours || !spec.palette.every((hex) => HEX.test(hex))) throw new Error('invalid palette');
+}
+
 /**
- * The prompt for one background. Every word comes from AI (src/config.ts) or from colourName of a
+ * The prompt of a game image (AI.gamePrompt): the table phrases of its scene ids (or the fallback scene), the game style,
+ * the lighting rule, vivid colours, the composition and the negative suffix. No word of a title can reach it: it takes
+ * scene ids only, and refuses any id that is not one of AI_GAME_SCENES.
+ */
+function buildGamePrompt(spec: GamePromptSpec): string {
+  assertLayoutAndPalette(spec);
+  if (spec.scenes.length > AI.gamePrompt.maxScenes || new Set(spec.scenes).size !== spec.scenes.length) throw new Error('invalid scenes');
+  if (!spec.scenes.every((id) => Object.hasOwn(AI_GAME_SCENES, id))) throw new Error('unknown scene');
+  const scenes = spec.scenes.length === 0 ? [AI.gamePrompt.fallbackScene] : spec.scenes.map((id) => AI_GAME_SCENES[id].scene);
+  return [
+    `Video game scene: ${scenes.join('; ')}.`,
+    `Style: ${AI.gamePrompt.style}.`,
+    `Lighting: ${AI.gamePrompt.lighting}.`,
+    `Colours: ${gameColourWords(spec.palette)}.`,
+    `Composition: ${gameCompositionOf(spec)}.`,
+    AI.gamePrompt.original,
+    AI.negativeSuffix,
+  ].join(' ');
+}
+
+/**
+ * The prompt for one background or game image. Every word comes from AI (src/config.ts) or from colourName of a
  * validated colour; tests/ai-prompt.test.ts proves that no field of a request can reach it.
  */
 export function buildPrompt(spec: PromptSpec): string {
+  if (isGameSpec(spec)) return buildGamePrompt(spec);
+  if (spec.kind !== 'cover' && spec.kind !== 'qr') throw new Error(`unknown kind ${String((spec as { kind: unknown }).kind)}`);
   if (!(AI_STYLES as readonly string[]).includes(spec.style)) throw new Error(`unknown style ${spec.style}`);
   if (!(AI_MOTIFS as readonly string[]).includes(spec.motif)) throw new Error(`unknown motif ${spec.motif}`);
-  if (!(AI_LAYOUTS as readonly string[]).includes(spec.layout)) throw new Error(`unknown layout ${spec.layout}`);
-  if (spec.palette.length > AI.maxPaletteColours || !spec.palette.every((hex) => HEX.test(hex))) throw new Error('invalid palette');
-  const composition = spec.kind === 'qr' ? AI.qrLayout : AI.layouts[spec.layout];
+  assertLayoutAndPalette(spec);
+  const composition = compositionOf(spec);
   return [
     `Background illustration of ${AI.motifs[spec.motif]}.`,
     `Style: ${AI.styles[spec.style]}.`,

@@ -144,6 +144,7 @@ export function qrPrintFloors(): QrPrintFloors {
 
 export function aiSiteTokens(): Record<string, string> {
   const { cover, header } = AI.coverSizes;
+  const { icon, thumbnail } = AI.gameSizes;
   const percent = AI.qr.minWidthFraction * 100;
   if (!Number.isInteger(Math.round(percent * 1000) / 1000)) throw new Error(`AI.qr.minWidthFraction must be a whole percentage for the site, got ${AI.qr.minWidthFraction}`);
   if (AI.timeoutMs % 1000 !== 0) throw new Error(`AI.timeoutMs must be whole seconds for the site, got ${AI.timeoutMs}`);
@@ -165,6 +166,15 @@ export function aiSiteTokens(): Record<string, string> {
     'ai.creditsPerImage': String(AI.creditsPerImage),
     'ai.creditsPerImageText': plural(AI.creditsPerImage, 'credit'),
     'ai.creditsPerImageImages': plural(AI.creditsPerImage, 'image'),
+    // The game pages' sizes and what each costs (AI_GAME_SIZES, src/ai/service.ts createGameImage).
+    'ai.iconWidth': String(icon.width),
+    'ai.iconHeight': String(icon.height),
+    'ai.iconCreditsText': plural(icon.credits, 'credit'),
+    'ai.iconCreditsImages': plural(icon.credits, 'image'),
+    'ai.thumbnailWidth': String(thumbnail.width),
+    'ai.thumbnailHeight': String(thumbnail.height),
+    'ai.thumbnailCreditsText': plural(thumbnail.credits, 'credit'),
+    'ai.thumbnailCreditsImages': plural(thumbnail.credits, 'image'),
     'ai.paidByText': paidByText(),
     'ai.uploadNeedsText': uploadNeedsText(),
     'ai.freePreviewsPerDay': String(AI.freePreviewsPerIpPerDay),
@@ -225,6 +235,8 @@ export function aiSiteTokens(): Record<string, string> {
     'ai.waitUntilGraceSeconds': String(wholeSeconds(AI.waitUntilGraceMs, 'AI.waitUntilGraceMs')),
     // Unformatted, for the maxlength="..." and data-max-* attributes the page script reads.
     'ai.raw.maxPaletteColors': String(AI.maxPaletteColours),
+    'ai.raw.iconCredits': String(icon.credits),
+    'ai.raw.thumbnailCredits': String(thumbnail.credits),
     'ai.raw.maxTitleChars': String(AI.maxChars.title),
     'ai.raw.maxDescriptionChars': String(AI.maxChars.description),
     'ai.raw.maxSiteNameChars': String(AI.maxChars.siteName),

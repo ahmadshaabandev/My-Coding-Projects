@@ -175,7 +175,7 @@ describe('page scripts parse and run on Safari 15 and iOS 15 (D1-PAID-2, D2-PAGE
   const scripts = pageScripts(JS);
 
   it('finds the scripts of the paid tools and of the link preview pages among them', () => {
-    for (const file of ['ai-tools.js', 'ai-cover.js', 'ai-qr.js', 'ai-bulk.js', 'site.js', 'session.js', 'dashboard.js', 'dashboard/ai.js', 'dashboard/dom.js', 'og-checker.js', 'og-platform.js']) expect(scripts, file).toContain(file);
+    for (const file of ['ai-tools.js', 'ai-cover.js', 'ai-qr.js', 'ai-bulk.js', 'ai-game.js', 'site.js', 'session.js', 'dashboard.js', 'dashboard/ai.js', 'dashboard/dom.js', 'og-checker.js', 'og-platform.js']) expect(scripts, file).toContain(file);
   });
 
   it('session.js, the one classic script (every page loads it in <head> without type="module"), parses as a script, and its 10-second limit is a timer, not AbortSignal.timeout (16.0)', () => {

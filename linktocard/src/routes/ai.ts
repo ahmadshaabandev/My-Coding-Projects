@@ -18,6 +18,8 @@
  *
  *   POST   /api/ai/covers              final cover, 1 credit (session, same-origin)       aiDashboardRouter
  *   POST   /api/ai/qr                  paid QR code, PNG plus SVG, 1 credit (session, same-origin)
+ *   POST   /api/ai/game-images         a game icon (1 credit) or thumbnail (2 credits), AI_GAME_SIZES (session,
+ *                                      same-origin; the Roblox and Fortnite pages, src/ai/service.ts createGameImage)
  *   POST   /api/ai/uploads             a logo or reference image (session, multipart, own origin)
  *   GET    /api/ai/assets              the account's AI images and uploads (session)
  *   DELETE /api/ai/assets/{id}         deletes one of them (session, same-origin)
@@ -76,7 +78,7 @@ import { featureEnabled, featureNotConfigured } from '../lib/features';
 import { backgroundFor, iso, readBodyBytes, readJsonObject, type JsonObject } from '../lib/http';
 import { clientIp, enforceRateLimit } from '../lib/rate-limit';
 import type { AppEnv } from '../types';
-import { createCover, createCoverPreview, createQr, createQrPreview, createUpload, reportAbuse, type ClientInfo } from '../ai/service';
+import { createCover, createCoverPreview, createGameImage, createQr, createQrPreview, createUpload, reportAbuse, type ClientInfo } from '../ai/service';
 import {
   aiBatchJson,
   aiBatchZipResponse,
@@ -229,6 +231,14 @@ aiDashboardRouter.post('/qr', requireSameOrigin, requireSession, async (c) => {
   const body = await readBody(c);
   const requestRef = takeRequestRef(body);
   return c.json(await createQr(c.env, backgroundFor(c), c.var.user, body, Date.now(), { ...(requestRef ? { requestRef } : {}), toolPage: true }));
+});
+
+/** The game pages' paid request: the same one-use request_ref and live hold, with the image's size as its tool. */
+aiDashboardRouter.post('/game-images', requireSameOrigin, requireSession, async (c) => {
+  await accountBurst(c);
+  const body = await readBody(c);
+  const requestRef = takeRequestRef(body);
+  return c.json(await createGameImage(c.env, backgroundFor(c), c.var.user, body, Date.now(), { ...(requestRef ? { requestRef } : {}), toolPage: true }));
 });
 
 /**

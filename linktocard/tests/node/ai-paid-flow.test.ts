@@ -468,7 +468,7 @@ describe('the words beside the paid button (finding 2)', () => {
 
   it('what the words rest on: the credit is taken after the image is stored, the SVG has no charge of its own, and /i/ai/ never charges', () => {
     const service = read('src/ai/service.ts');
-    for (const [name, end] of [['async function paidCover(', '/* Tool 2'], ['async function paidQr(', '/* Uploads']] as const) {
+    for (const [name, end] of [['async function paidCover(', '/* Game images'], ['async function paidGame(', 'async function replayedGame('], ['async function paidQr(', '/* Uploads']] as const) {
       const body = service.slice(service.indexOf(name), service.indexOf(end, service.indexOf(name)));
       const stored = body.lastIndexOf('await storeAsset(');
       const charged = body.indexOf('await chargeAiImage(');

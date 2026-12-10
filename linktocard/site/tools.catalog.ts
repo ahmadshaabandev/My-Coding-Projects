@@ -370,6 +370,31 @@ export const TOOLS: readonly Tool[] = [
     keywords: 'ai qr code generator artistic qr code art custom background scan',
     icon: 'qr',
   },
+  // The game pages (round 1 of 2026-12-10): no free preview, so "credits" in every build.
+  {
+    id: 'roblox-thumbnail-maker',
+    name: 'Roblox thumbnail maker',
+    short: 'Roblox thumbs',
+    description: 'AI game icon or thumbnail',
+    href: '/tools/roblox-thumbnail-maker',
+    category: 'ai',
+    label: 'credits',
+    features: ['ai'],
+    keywords: 'ai roblox game icon thumbnail maker generator experience',
+    icon: 'game-icon',
+  },
+  {
+    id: 'fortnite-thumbnail-maker',
+    name: 'Fortnite thumbnails',
+    short: 'Fortnite thumbs',
+    description: 'AI art for an island',
+    href: '/tools/fortnite-thumbnail-maker',
+    category: 'ai',
+    label: 'credits',
+    features: ['ai'],
+    keywords: 'ai fortnite island thumbnail maker generator creative uefn',
+    icon: 'island',
+  },
 
   // ------------------------------------------------------------ Automation
   {

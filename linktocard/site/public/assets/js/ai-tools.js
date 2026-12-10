@@ -1,6 +1,7 @@
-// Shared code of the three AI image tools (site feature "ai"). Each page loads its own script, which
-// imports this module: ai-cover.js (/tools/og-image-generator), ai-qr.js (/tools/ai-qr-code-art) and
-// ai-bulk.js (/tools/bulk-blog-covers); the dashboard's AI images tab (dashboard/ai.js) uses it too.
+// Shared code of the AI image tools (site feature "ai"). Each page loads its own script, which
+// imports this module: ai-cover.js (/tools/og-image-generator), ai-qr.js (/tools/ai-qr-code-art),
+// ai-bulk.js (/tools/bulk-blog-covers) and ai-game.js (/tools/roblox-thumbnail-maker,
+// /tools/fortnite-thumbnail-maker); the dashboard's AI images tab (dashboard/ai.js) uses it too.
 //
 // Routes (src/routes/ai.ts; every JSON error is { error: { code, message, details? } }, and every AI
 // route answers 503 not_configured while AI_ENABLED is off):
@@ -20,6 +21,11 @@
 //                                     request per tool at a time, so another is 409 conflict request_in_progress, which names
 //                                     the running one (details: tool, request_ref, started_at, ends_at, running_ms). preview_url
 //                                     is the image's JPEG display copy, when it has one: the frame shows it, the links the PNG.
+//   POST /api/ai/game-images          session { game, size?, title?, style, palette?, motif?, layout?, request_ref? }
+//                                     -> { id, url, preview_url?, width, height, game, size, credits_used, created_at, usage }
+//                                     The cover's paid path with the size as its tool (icon, thumbnail) and the size's
+//                                     credits (GET /api/config ai.game_sizes); a title naming a game, brand or character
+//                                     is 400 invalid_request (details.reason blocked_name) before anything is held.
 //   POST /api/ai/uploads              session multipart: file, purpose ('logo'), rights_confirmed=true -> { id, width, height, expires_at }
 //   GET /api/ai/assets, DELETE /api/ai/assets/{id}                session (each image: ..., request_ref, credits_used, charged_to,
 //                                     preview_url?; and `running`, the account's running cover and QR requests, read with them)
@@ -45,6 +51,7 @@
 export const API = {
   coverPreview: '/api/tools/ai/cover-preview',
   covers: '/api/ai/covers',
+  gameImages: '/api/ai/game-images',
   qrPreview: '/api/tools/ai/qr-preview',
   qr: '/api/ai/qr',
   uploads: '/api/ai/uploads',
@@ -128,6 +135,21 @@ export function coverRequest(values, maxPalette) {
     preset_id: optional(values.preset_id),
     logo_id: optional(values.logo_id),
     size: values.size === 'header' ? 'header' : undefined,
+  });
+}
+
+/**
+ * The body of POST /api/ai/game-images (signed in) from a game page's form: its game, the size chosen (a page with one
+ * size sends it as a hidden field), the optional title, the colours and the layout. No style or motif: a game image has
+ * its own prompt (src/config.ts AI.gamePrompt), its scenes from the title's words, and the server takes neither field.
+ */
+export function gameRequest(values, game, maxPalette) {
+  return compact({
+    game,
+    size: values.size === 'icon' ? 'icon' : 'thumbnail',
+    title: optional(values.title),
+    palette: paletteField(values, maxPalette),
+    layout: values.layout === 'center' ? 'center' : 'left',
   });
 }
 
@@ -296,6 +318,21 @@ export function stoppedHoldsText(count) {
     : 'Your remaining credits are held by AI image requests that stopped before they finished. Nothing was charged.';
 }
 
+/**
+ * A credits_held answer for an image of more credits than one (a game thumbnail) refused while only part of the credits
+ * that pay for it is held (src/ai/service.ts creditsHeldError: details.credits_needed, the image's credits, and
+ * details.free_credits, those not held, fewer): how many are not held, then the owner's sentence for the others
+ * (RUNNING_HOLD_TEXT, or stoppedHoldsText for `stopped` requests that stopped) with "The others" for "Your remaining
+ * credits", which would be untrue (review of round 1; not approved yet). '' for details that do not say so.
+ */
+export function partlyHeldText(details, stopped) {
+  const needed = details?.credits_needed;
+  const free = details?.free_credits;
+  if (!Number.isInteger(needed) || !Number.isInteger(free) || free < 1 || free >= needed) return '';
+  const others = (stopped > 0 ? stoppedHoldsText(stopped) : RUNNING_HOLD_TEXT).replace(/^Your remaining credits /, 'The others ');
+  return `This image costs ${needed} credits, and only ${free} of your credits that pay for AI images ${free === 1 ? 'is' : 'are'} not held. ${others}`;
+}
+
 /** details.reason of the 503 not_configured a free preview answers while the deployment has no Turnstile (src/ai/limits.ts). */
 export const FREE_PREVIEWS_OFF_REASON = 'turnstile_not_configured';
 const FREE_PREVIEWS_OFF_TITLE = 'Free previews are not available here yet.';
@@ -335,6 +372,12 @@ export function describeAiError(status, body, { retryAfter = null } = {}) {
     return { code, title: `The request failed (HTTP ${status}).`, message: 'Reload the page and try again.' };
   }
   const problem = { code, title: known[0], message: OWN_WORDS.has(code) ? known[1] : (server ?? known[1]) };
+  // An image of more than one credit that the account cannot pay as one block (src/ai/service.ts cannotPayError): the
+  // server's sentence alone, as credits may be left, fewer than the image costs ("No images are left" would be untrue).
+  if (OWN_WORDS.has(code) && Number.isInteger(details.credits_needed) && details.credits_needed > 1 && server) {
+    problem.title = '';
+    problem.message = server;
+  }
   if (code === 'url_refused') {
     const reason = typeof details.reason === 'string' ? details.reason : null;
     problem.reason = reason;
@@ -351,7 +394,12 @@ export function describeAiError(status, body, { retryAfter = null } = {}) {
     problem.message = server ?? BUSY_REASONS[details.reason][1];
     // Held only by requests that stopped before they finished: the owner's sentence, with no title (showProblem).
     const stopped = details.reason === 'credits_held' ? stoppedHolds(details) : 0;
-    if (stopped > 0) {
+    const partly = details.reason === 'credits_held' ? partlyHeldText(details, stopped) : '';
+    if (partly) {
+      // Only part of the credits that pay for this image is held: how many are not, then the others, with no title.
+      problem.title = '';
+      problem.message = partly;
+    } else if (stopped > 0) {
       problem.title = '';
       problem.message = stoppedHoldsText(stopped);
     } else if (details.reason === 'credits_held' && Number.isInteger(details.holds) && details.holds > 0) {

@@ -78,7 +78,9 @@ const TOOL_SCRIPTS = { 'tools/og-image-generator.html': 'ai-cover', 'tools/bulk-
 const AI_FILES = ['assets/js/ai-tools.js', 'assets/js/ai-cover.js', 'assets/js/ai-qr.js', 'assets/js/ai-bulk.js', 'assets/css/ai-tools.css', 'assets/js/dashboard/ai.js', 'assets/css/dashboard-ai.css'];
 type ToolPage = keyof typeof TOOL_PAGES;
 const TOOL_PATHS = Object.keys(TOOL_PAGES) as ToolPage[];
-const AI_PAGES = [...TOOL_PATHS, 'docs/ai-images.html'];
+/** The game pages (round 1 of 2026-12-10, tests/node/ai-game-site.test.ts): AI pages too, with their own form. */
+const GAME_PAGES = ['tools/roblox-thumbnail-maker.html', 'tools/fortnite-thumbnail-maker.html'];
+const AI_PAGES = [...TOOL_PATHS, ...GAME_PAGES, 'docs/ai-images.html'];
 const urlOf = (outPath: string): string => `/${outPath.replace(/\.html$/, '')}`;
 const AI_ERROR_CODES = ['ai_credits_required', 'turnstile_failed', 'content_flagged', 'unclean_output', 'upload_refused', 'url_refused', 'ai_unavailable', 'ai_busy', 'ai_timeout'] as const;
 const hours = (ms: number): number => ms / 3_600_000;
@@ -772,6 +774,7 @@ describe('the page scripts', () => {
     expect(script.API).toEqual({
       coverPreview: '/api/tools/ai/cover-preview',
       covers: '/api/ai/covers',
+      gameImages: '/api/ai/game-images',
       qrPreview: '/api/tools/ai/qr-preview',
       qr: '/api/ai/qr',
       uploads: '/api/ai/uploads',
@@ -783,7 +786,7 @@ describe('the page scripts', () => {
       me: '/api/me',
     });
     const routes = read('src/routes/ai.ts');
-    for (const path of ["'/ai/cover-preview'", "'/ai/qr-preview'", "'/ai/report'", "'/covers'", "'/qr'", "'/uploads'", "'/assets'"]) expect(routes, path).toContain(path);
+    for (const path of ["'/ai/cover-preview'", "'/ai/qr-preview'", "'/ai/report'", "'/covers'", "'/qr'", "'/game-images'", "'/uploads'", "'/assets'"]) expect(routes, path).toContain(path);
   });
 
   it('build request bodies with the fields of the routes only, and the palette as #rrggbb', () => {
@@ -964,7 +967,8 @@ describe('the page scripts', () => {
 describe('what counts and what is kept, outside the tool pages\' own FAQ (review SITE-2, SITE-3)', () => {
   it('give the counting rules an AI rule, from the ai tokens, only in a build with "ai"', () => {
     const tokens = aiSiteTokens();
-    const rule = `An AI image counts ${tokens['ai.creditsPerImageImages']} counts ${tokens['ai.creditsPerImage']} A cover, a newsletter header or a QR code made by the AI image tools counts ${tokens['ai.creditsPerImageImages']}, and so does a new background for the same text. ${tokens['ai.paidByText']} Refused and failed images count nothing. How AI images are counted`;
+    // Since round 1 of 2026-12-10 a game thumbnail counts AI_GAME_SIZES.thumbnail.credits (not approved yet).
+    const rule = `An AI image counts ${tokens['ai.creditsPerImageImages']}, a game thumbnail ${tokens['ai.thumbnailCreditsImages']} counts ${tokens['ai.creditsPerImage']} or ${tokens['ai.raw.thumbnailCredits']} A cover, a newsletter header or a QR code made by the AI image tools counts ${tokens['ai.creditsPerImageImages']}, and so does a new background for the same text. A game icon counts ${tokens['ai.iconCreditsImages']} and a ${tokens['ai.thumbnailWidth']} × ${tokens['ai.thumbnailHeight']} game thumbnail ${tokens['ai.thumbnailCreditsImages']}, taken together from the monthly images or from one top-up. ${tokens['ai.paidByText']} Refused and failed images count nothing. How AI images are counted`;
     // The partial is on the pricing page ("What counts as an image?"), the home page, /docs/api and /docs/limits.
     for (const outPath of ['pricing.html', 'index.html', 'docs/api.html', 'docs/limits.html']) {
       for (const site of [staging, production, stagingWithoutFreePreviews]) {
@@ -1343,7 +1347,8 @@ describe('held credits, a client that goes away, a reused QR background and a si
       const qr = section(docs, 'qr-codes');
       expect(qr, name).toContain(`As for a cover, an answer can take up to ${requestMax}, and a request does not stop when its client disconnects or times out: if the code is made, it is stored and charged ${credits}, and you find it in the AI images tab of your dashboard. Sending the request again with an API key makes and charges another code.`);
       const counts = section(docs, 'what-counts');
-      expect(counts, name).toContain(`A request whose client disconnects or times out before the answer is not one of these: it goes on working, and if its image is made, it is charged ${credits} and listed in the AI images tab of your dashboard. A request can take up to ${requestMax}; let your client wait that long rather than send it again.`);
+      // Without the number since round 1 of 2026-12-10: a game thumbnail costs more than one credit (not approved yet).
+      expect(counts, name).toContain(`A request whose client disconnects or times out before the answer is not one of these: it goes on working, and if its image is made, it is charged and listed in the AI images tab of your dashboard. A request can take up to ${requestMax}; let your client wait that long rather than send it again.`);
       expect(counts, name).toContain('one that answers 504 because the model took too long');
       // Terms draft 17b (approved 2026-12-01): a request that answers with an error after its image was counted (a lost
       // answer to a committed take, src/lib/quota.ts chargeRender) counts, so "failed ... never charged" has this exception.
@@ -1692,7 +1697,7 @@ describe('unpaid images, a stopped cover maker, reused backgrounds, held-until t
   it('say that a background_id can be sent again until the picture\'s own expiry, which reusing it does not extend (nit-3)', () => {
     // The code: a background is stored with its expiry when it is drawn, and reusing one only reads it (liveAsset).
     expect(service).toContain('expiresAt: now + spec.ttlMs,');
-    const reusable = service.slice(service.indexOf('async function reusableBackground('), service.indexOf('interface NewBackground'));
+    const reusable = service.slice(service.indexOf('async function reusableBackground('), service.indexOf('type BackgroundLook ='));
     expect(reusable).toContain('const row = await liveAsset(env.DB, id, now);');
     expect(reusable).not.toMatch(/UPDATE|expires_at|storeAsset/);
     // The answer names the reused background's id (src/ai/service.ts paidCover and paidQr).

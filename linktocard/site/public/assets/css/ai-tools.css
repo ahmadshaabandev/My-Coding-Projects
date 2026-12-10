@@ -28,6 +28,8 @@
 .ai-frame img { display: block; width: 100%; height: auto; }
 .ai-frame-cover { aspect-ratio: 1200 / 630; }
 .ai-frame-square { aspect-ratio: 1; max-width: 32rem; }
+/* A game thumbnail (16:9, AI_GAME_SIZES.thumbnail); a game icon takes .ai-frame-square. */
+.ai-frame-wide { aspect-ratio: 16 / 9; }
 /* The image shows while it arrives (ai-tools.js imageFrame): the line is laid over it, in the frame's one cell. */
 .ai-frame > img, .ai-frame > .hint { grid-area: 1 / 1; }
 .ai-frame > img:not([hidden]) + .hint { margin: var(--space-3); padding: var(--space-2) var(--space-3); border-radius: 0.5rem; background: var(--surface); }

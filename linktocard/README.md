@@ -1477,6 +1477,62 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-10: Game images, round 1 (branch `game-thumbs`, from `aad1858`; not deployed: local only, staging next,
+  production only with the owner's OK).** Owner-approved scope: a Roblox game icon and thumbnail maker
+  (`/tools/roblox-thumbnail-maker`) and Fortnite island thumbnails (`/tools/fortnite-thumbnail-maker`), original AI art
+  on the cover's pipeline; "Credits as you proposed: icon 1, 1080p 2"; "Original art only, block brand and character
+  names". Every new visible sentence is NOT APPROVED yet (the round's report lists each one verbatim).
+  - `AI_GAME_SIZES` and `AI_GAMES` in `src/config.ts`: icon 512 x 512 at 1 credit, thumbnail 1920 x 1080 (drawn at
+    1920 x 1088, cropped) at 2 credits; Roblox makes both, Fortnite the thumbnail (Epic's island thumbnail is 1920 x 1080,
+    16:9, at most 5 MB, per its creator docs as a web search showed them on 2026-12-10; dev.epicgames.com itself was not
+    reachable from the build machine).
+  - `POST /api/ai/game-images` (session, same origin; `src/ai/service.ts` `createGameImage`) runs the cover's paid path:
+    the one-use `request_ref` and replay, the run row with the size as its tool (`RUN_TOOLS` gains `icon` and
+    `thumbnail`, each with the cover's 409 sentence and its own noun), the credit hold of the size's credits, the model,
+    the cover's renderer (no title: the picture alone), the display copy, one charge. A size of more than one credit is
+    held and taken as one block, whole from the allowance or from one top-up (`src/lib/quota.ts` `HOLD_BLOCK_SQL`,
+    `takeSqlFor`; a charge of one image runs the statements of before unchanged); 402 with `details.credits_needed`
+    when no place has the block. No migration: a game image is stored as kind `cover` with `meta.tool` (the size),
+    `size`, `game`; `GET /api/ai/assets` lists its `tool`, and the dashboard names it "Icon" or "Thumbnail".
+  - `AI.blockedNames` (`src/config.ts`, matched by `src/ai/names.ts`: case-insensitive whole words, accents and
+    look-alike digits folded): a title naming a game, brand or character is 400 `invalid_request`
+    (`details.reason` `blocked_name`) before the run row, the credit hold or any model call.
+  - Pages: `site/pages/tools/roblox-thumbnail-maker.html`, `site/pages/tools/fortnite-thumbnail-maker.html` and
+    `site/public/assets/js/ai-game.js` (the cover page's machinery from `ai-tools.js`), under the site feature `ai`, in
+    the home page's tool hub and the sitemap where AI pages are indexed; "Not affiliated with Roblox." / "Not
+    affiliated with Epic Games."; no logo.
+  - Tests: `tests/ai-game-images.test.ts` (Workers), `tests/node/ai-game-site.test.ts` (Node), and the counting
+    sentences of `tests/node/ai-site.test.ts`.
+  - Review of round 1, fixed (each new or changed sentence NOT APPROVED yet): the name block also reads format and
+    default-ignorable characters (zero-width space, soft hyphen, joiners) both left out and as a word break, and "1" as
+    i or l, so "Rob<U+200B>lox" is refused; a thumbnail refused while only part of the credits that pay for it is held
+    says how many are not held (`details.credits_needed`, `details.free_credits`; the hold batch of a block reads the
+    credits held) instead of "Your remaining credits are held"; the game pages' paid button says "Make one (2
+    credits)", "Sign in to make one" and "Making it…", which fit the form card at 320 px (a Node test measures each
+    label with Inter's advance widths); `/docs/ai-images` names game icons and thumbnails and the two game pages.
+  - Owner's change of 2026-12-10 ("Game pages get their own prompt: vivid, saturated, high-contrast game-style scene,
+    dynamic angle, bold lighting, blocky/stylised 3D look. No calm gradients."; "The picture must use the title's
+    keywords"; "Same credits, no new wording"): a game image's prompt is `AI.gamePrompt` (`src/config.ts`), with the
+    scenes of the fixed table `AI_GAME_SCENES` that the title's words name (`src/ai/prompt.ts` `resolveGameScenes`:
+    longest stem, a stem of three letters or fewer only as the whole word, each scene once, at most 4; unknown words are
+    ignored, and a title with none gets `fallbackScene`). Only scene ids go on and only the table's phrases reach the
+    model; the empty area of a titled image stays where the layout puts it, and an untitled one fills the frame. Cover
+    and QR prompts are byte-identical (`tests/ai-prompt.test.ts` pins their SHA-256). The game pages lose their Style and
+    Motif controls (the prompt would ignore them) and the words that named them ("Choose a size and up to 3 colours.",
+    "in the colours you choose"); `POST /api/ai/game-images` no longer takes `style` or `motif` (400), and the game page
+    drops "Try another style or motif." from a refusal's sentence. No new visible wording; the background's meta holds
+    `scenes` instead of `style` and `motif`.
+  - Owner's fixes of 2026-12-10 ("Zombie Escape: brighter. Moonlight plus warm fire or street lights, not all green.";
+    "Icons: remove the hard left seam. Use a soft, even shadow behind the text, or none on icons."; "Fix the one line in
+    /docs/ai-images"): the zombie, horror, escape, monster and ghost scenes of `AI_GAME_SCENES` name bright moonlight and
+    warm lamps, fire or candlelight instead of green fog and dark tunnels; every game prompt has the rule
+    `AI.gamePrompt.lighting` (bright, readable light with warm and cool accents, no wash of one colour), and the style
+    says "crisp shadows" instead of "deep shadows". A titled icon's composition is a full-frame scene, evenly lit (no
+    "left half ... darker distant scenery", which drew the dark half and its seam), and `src/ai/compose.ts` draws no
+    scrim on an icon: its text has a soft shadow all round the letters (`ICON_TEXT_SHADOW`). Thumbnails, covers and
+    headers keep their scrim; cover and QR prompts are unchanged. `/docs/ai-images` says a game image's prompt has scenes
+    from title keywords instead of a style and a motif. Tests: `tests/ai-prompt.test.ts`, `tests/ai-game-compose.test.ts`.
+
 - **2026-12-05: The next change built: one running request per tool and a one-use request reference on the cover and
   QR pages, the bulk page's batch start, the image frame and its display copy, the header's session check, printed
   prices, and the owner's small items (branch `next-change`, from `e32ed0f`; not deployed: staging first, production

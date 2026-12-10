@@ -2,16 +2,18 @@
  * A cover from an AI background (AI-SPEC.md section 4), on the cards' Satori/resvg pipeline:
  *
  *   background   the model's image, scaled to cover the canvas and centred (never stretched)
- *   scrim        a dark gradient (layout "left") or overlay ("center"), so white text always reads
+ *   scrim        a dark gradient (layout "left") or overlay ("center"), so white text always reads; a game icon has none:
+ *                its text carries a soft shadow of its own (ICON_TEXT_SHADOW) over the whole, untouched picture
  *   text         site name, title and description, drawn by Satori with the bundled fonts
  *   logo         the account's uploaded logo, drawn on top; it is never sent to the model
  *   mark         the Free corner mark (Free accounts) or the preview mark (free previews)
  *
  * Text is never drawn by the model. The canvas is 1200 x 630 (size "cover") or 1200 x 400 (size
- * "header"); a preview is the same picture rasterised at a smaller width. Every failure is an
- * ApiError (504 render_timeout, 500 render_failed); nothing is stored or charged for it.
+ * "header"), or a game image's size (AI_GAME_SIZES: "icon", "thumbnail"), whose text is the cover's scaled to its
+ * height and may be left out (no title: the picture alone, with no shade); a preview is the same picture rasterised at a
+ * smaller width. Every failure is an ApiError (504 render_timeout, 500 render_failed); nothing is stored or charged for it.
  */
-import { AI, LIMITS, type AiCoverSize, type AiLayout } from '../config';
+import { AI, AI_COVER_SIZES, AI_GAME_SIZES, LIMITS, type AiCoverSize, type AiGameSize, type AiLayout } from '../config';
 import { base64Encode } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
 import { assetLoader, startBudget } from '../render';
@@ -37,9 +39,10 @@ export interface CoverText {
 export type CoverMark = 'none' | 'free' | 'preview';
 
 export interface CoverInput {
-  size: AiCoverSize;
+  size: AiCoverSize | AiGameSize;
   layout: AiLayout;
-  text: CoverText;
+  /** null: a game image without a title (only a game size may have none). */
+  text: CoverText | null;
   background: PixelImage;
   logo?: PixelImage | null;
   mark: CoverMark;
@@ -103,16 +106,47 @@ export function coverImageNode(image: PixelImage, width: number, height: number)
   };
 }
 
+/** The canvas of a size: a cover size, or a game size. */
+export function canvasOf(size: AiCoverSize | AiGameSize): { width: number; height: number } {
+  return size in AI_GAME_SIZES ? AI_GAME_SIZES[size as AiGameSize] : AI_COVER_SIZES[size as AiCoverSize];
+}
+
+/** How much larger than a cover's (630 high) a game image's text is drawn: by its height. 1 for a cover or header. */
+function textScale(size: AiCoverSize | AiGameSize): number {
+  return size in AI_GAME_SIZES ? AI_GAME_SIZES[size as AiGameSize].height / AI_COVER_SIZES.cover.height : 1;
+}
+
+/**
+ * The shadow of a game icon's text (owner's fix of 2026-12-10: "Icons: remove the hard left seam. Use a soft, even
+ * shadow behind the text, or none on icons."). An icon has no scrim: the left-layout gradient made a dark left half
+ * that met the bright scene at a seam. Its white text reads by this shadow instead, the same all round each letter (no
+ * offset to one side): a tight one for the letters' edges and a wide, soft one behind the words. Icon pixels.
+ * Slightly stronger since the owner's change of 2026-12-10 ("slightly stronger soft shadow behind the title so it reads
+ * over busy scenes"): each layer a little darker and the middle one a little wider (was 3px 0.75, 10px 0.7, 24px 0.5);
+ * the widest stays at the renderer's text-shadow limit (LIMITS.maxBlurRadiusPx) and there are still three layers.
+ */
+export const ICON_TEXT_SHADOW = '0 0 4px rgba(8,10,18,0.85), 0 0 12px rgba(8,10,18,0.8), 0 0 24px rgba(8,10,18,0.7)';
+
+/** Whether a size draws the scrim behind its text: every size but a game icon (ICON_TEXT_SHADOW). */
+export function hasScrim(size: AiCoverSize | AiGameSize): boolean {
+  return size !== 'icon';
+}
+
 function titleSize(title: string, header: boolean): number {
   const length = [...title].length;
   if (header) return length <= 40 ? 52 : length <= 70 ? 44 : 38;
   return length <= 40 ? 66 : length <= 70 ? 56 : 46;
 }
 
-function textBlock(input: CoverInput, width: number, height: number): VNode {
+function textBlock(input: CoverInput & { text: CoverText }, width: number, height: number): VNode {
   const header = input.size === 'header';
   const centred = input.layout === 'center';
   const { title, description, siteName } = input.text;
+  // A game image's text is the cover's at its own scale; a cover's and a header's are as they always were.
+  const scale = textScale(input.size);
+  const px = (value: number): number => (scale === 1 ? value : Math.round(value * scale));
+  // A game icon's text has its own soft shadow (it has no scrim); every other size's text is as it always was.
+  const shadow: Record<string, string> = hasScrim(input.size) ? {} : { textShadow: ICON_TEXT_SHADOW };
   const children: VNode[] = [];
   if (input.logo) {
     const logoHeight = header ? 48 : 64;
@@ -126,20 +160,20 @@ function textBlock(input: CoverInput, width: number, height: number): VNode {
   if (siteName) {
     children.push({
       type: 'div',
-      props: { style: { display: 'block', fontSize: header ? 22 : 28, fontWeight: 600, color: 'rgba(255,255,255,0.86)', marginBottom: header ? 10 : 16, lineClamp: 1 }, children: siteName },
+      props: { style: { display: 'block', fontSize: header ? 22 : 28, fontWeight: 600, color: 'rgba(255,255,255,0.86)', marginBottom: header ? 10 : 16, lineClamp: 1, ...shadow }, children: siteName },
     });
   }
   children.push({
     type: 'div',
-    props: { style: { display: 'block', fontSize: titleSize(title, header), fontWeight: 700, lineHeight: 1.12, color: '#ffffff', lineClamp: header ? 2 : 3 }, children: title },
+    props: { style: { display: 'block', fontSize: px(titleSize(title, header)), fontWeight: 700, lineHeight: 1.12, color: '#ffffff', lineClamp: header ? 2 : 3, ...shadow }, children: title },
   });
   if (description) {
     children.push({
       type: 'div',
-      props: { style: { display: 'block', fontSize: header ? 22 : 28, lineHeight: 1.35, color: 'rgba(255,255,255,0.88)', marginTop: header ? 12 : 20, lineClamp: header ? 1 : 2 }, children: description },
+      props: { style: { display: 'block', fontSize: header ? 22 : 28, lineHeight: 1.35, color: 'rgba(255,255,255,0.88)', marginTop: header ? 12 : 20, lineClamp: header ? 1 : 2, ...shadow }, children: description },
     });
   }
-  const padding = header ? 56 : 72;
+  const padding = px(header ? 56 : 72);
   return {
     type: 'div',
     props: {
@@ -180,7 +214,8 @@ function scrim(layout: AiLayout, width: number, height: number): VNode {
 }
 
 export async function composeCover(input: CoverInput, deps: Pick<RenderDeps, 'loadEmoji'> = {}): Promise<ComposedImage> {
-  const { width, height } = AI.coverSizes[input.size];
+  const { width, height } = canvasOf(input.size);
+  if (input.text === null && !(input.size in AI_GAME_SIZES)) throw new Error('a cover needs its text');
   const outputWidth = input.outputWidth ?? width;
   const budget = startBudget(LIMITS.renderTimeoutMs);
   try {
@@ -188,7 +223,15 @@ export async function composeCover(input: CoverInput, deps: Pick<RenderDeps, 'lo
       type: 'div',
       props: {
         style: { display: 'flex', position: 'relative', width, height, backgroundColor: '#111827', overflow: 'hidden' },
-        children: [coverImageNode(input.background, width, height), scrim(input.layout, width, height), textBlock(input, width, height)],
+        // Without a title (a game image), the picture alone: no shade and no text. A game icon's text has no scrim.
+        children:
+          input.text === null
+            ? [coverImageNode(input.background, width, height)]
+            : [
+                coverImageNode(input.background, width, height),
+                ...(hasScrim(input.size) ? [scrim(input.layout, width, height)] : []),
+                textBlock({ ...input, text: input.text }, width, height),
+              ],
       },
     };
     let svg = await budget.race(renderSvg(root, { width, height, loadAdditionalAsset: assetLoader(deps, () => undefined) }));
