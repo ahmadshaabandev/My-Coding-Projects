@@ -1558,6 +1558,14 @@ it if it is wrong.
     the staging-only container, the production build without a trace). The Node tests that compare staging with
     production leave the staging-only feature out (`STAGING_ONLY_*` and `stagingAsProduction` in
     `tests/node/helpers/production-switches.ts`).
+  - Owner decisions of 2026-12-10, applied (branch `r2fix-office`, from `8b456d6`; not deployed): the charge takes
+    `OFFICE.creditsPerFile` as one block (D1, `RenderCharge.credits`; it took 1 whatever the number); the time budgets
+    add up on a cold start (D2: Gotenberg's own timeout is `OFFICE.gotenbergTimeoutMs`, 110 s; the Worker waits
+    `OFFICE.convertTimeoutMs`, 185 s = the 60 s start + 110 s + Gotenberg's 5 s hard timeout + 10 s; the run row lasts
+    215 s; each health check of the start ends at the start's deadline); the pages' lead and the sign-in line name
+    top-ups (D3), and the privacy rows and the pages count the files whose PDF was refused (D4), in the owner's words;
+    the `#office-chosen` rule moved from `site.css` to `assets/css/office-pdf.css`, which only the feature publishes
+    (D5). Excel's wide sheets: left as they are (Gotenberg 9.13.0 has no fit-to-width field).
 
 - **2026-12-10: Game images, round 1 (branch `game-thumbs`, from `aad1858`; live in production since 2026-12-10
   19:16 UTC as `ebe42ca6` from `bc10ce3`, way back `38a8ce5e`).** Owner-approved scope: a Roblox game icon and thumbnail maker
