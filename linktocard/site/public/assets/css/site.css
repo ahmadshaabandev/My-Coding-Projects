@@ -1623,8 +1623,9 @@ html[data-session="pending"] .site-header a[href="/login"] {
 
 .local-options { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-4) var(--space-5); min-width: 0; margin: 0; padding: 0; border: 0; }
 .local-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding-top: var(--space-5); border-top: 2px solid var(--line); }
-/* min-width and the breaks: a long file name without spaces wraps instead of widening the form (word-break for Safari before 15.4). */
-.local-summary { flex: 1 1 14rem; min-width: 0; word-break: break-word; overflow-wrap: anywhere; color: var(--text-muted); }
+.local-summary { flex: 1 1 14rem; color: var(--text-muted); }
+/* The office-to-PDF pages print the chosen file's name: a long name without spaces wraps instead of widening the form (word-break for Safari before 15.4). */
+#office-chosen { min-width: 0; word-break: break-word; overflow-wrap: anywhere; }
 .local-actions .btn-primary { min-height: 3.25rem; padding-inline: 1.9rem; font-size: var(--text-lg); font-weight: 700; }
 /* A disabled ghost button (Up on the first row, Sort with one file) fades without the offset shadow of other buttons. */
 .local-form .btn-ghost:disabled { box-shadow: none; }
