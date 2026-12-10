@@ -13,7 +13,7 @@ import { all, first } from '../src/db/client';
 import type { Env } from '../src/types';
 import { addTopup, mockOutbound, pathOf, postAccount, resetAi } from './ai-helpers';
 import { type Json } from './ai-bulk-helpers';
-import { COVER_IN_PROGRESS, REF_USED, assetCount, gate, holdRows, isHoldBatch, newRef, openGates, runRows } from './ai-run-helpers';
+import { COVER_IN_PROGRESS, REF_USED, assetCount, gate, holdRows, isHoldBatch, isRunClaim, newRef, openGates, runRows } from './ai-run-helpers';
 import { ORIGIN, bytesOf, call, createUser, errorOf, isPng, pngDimensions, renderCount, sessionCookieFor, setUsed, usageOf, userRow } from './app-helpers';
 
 beforeEach(() => {
@@ -318,14 +318,22 @@ describe('the request reference pays for one image', () => {
 
 describe('names of games, brands and characters are refused on the server, before any hold or model call', () => {
   for (const title of ['My ROBLOX obby', 'fortnite zone wars', 'Spider-Man escape', 'spider man escape', 'R0bl0x tycoon', 'Pokémon battle', 'Cuddle team leader dance', 'Epic Games party']) {
-    it(`"${title}": 400 blocked_name, nothing held, drawn, stored or charged`, async () => {
+    it(`"${title}": 400 blocked_name, before the run row and the credit hold; nothing drawn, stored or charged`, async () => {
       const user = await account('free', 3);
-      const response = await postGame(user.cookie, game('thumbnail', newRef(), { title }));
+      // Every statement that would claim the run row or hold credits is seen (none is gated: the matcher answers false).
+      const claims: string[] = [];
+      const watched = gate((sql, values) => {
+        if (isRunClaim(sql, values) || isHoldBatch(sql)) claims.push(sql);
+        return false;
+      });
+      const response = await postGame(user.cookie, game('thumbnail', newRef(), { title }), withDb(watched.db));
       expect(response.status).toBe(400);
       const error = await errorOf(response);
       expect(error.code).toBe('invalid_request');
       expect(error.details).toMatchObject({ field: 'title', reason: 'blocked_name' });
-      expect(error.message).toMatch(/^The title names a game, brand or character that may not be used here: "[^"]+"\. Nothing was charged\.$/);
+      expect(error.message).toBe(`The title contains a game, brand or character name that is not allowed here (${String((error.details as Json).name)}), so nothing was made or charged.`);
+      expect(blockedNameIn(title)).toBe((error.details as Json).name);
+      expect(claims).toEqual([]);
       expect(mockAi.generateCalls).toBe(0);
       expect(await holdRows(user.id)).toEqual([]);
       expect(await runRows(user.id)).toEqual([]);
@@ -351,9 +359,15 @@ describe('names of games, brands and characters are refused on the server, befor
     for (const name of AI.blockedNames) expect(blockedNameIn(`The ${name} race`), name).toBe(name);
   });
 
-  it('an allowed title is drawn on the image', async () => {
+  it('an allowed title is drawn on the image (and its request does claim the run row and hold credits: the watcher sees them)', async () => {
     const user = await account('pro');
-    const response = await postGame(user.cookie, game('icon', newRef(), { title: 'Robloxian Tycoon' }));
+    const claims: string[] = [];
+    const watched = gate((sql, values) => {
+      if (isRunClaim(sql, values) || isHoldBatch(sql)) claims.push(sql);
+      return false;
+    });
+    const response = await postGame(user.cookie, game('icon', newRef(), { title: 'Robloxian Tycoon' }), withDb(watched.db));
+    expect(claims.length).toBe(2);
     expect(response.status).toBe(200);
     const row = await first<{ meta: string }>(env.DB, 'SELECT meta FROM ai_assets WHERE id = ?1', ((await response.json()) as Json).id);
     expect(JSON.parse(row!.meta)).toMatchObject({ titled: true, tool: 'icon' });

@@ -960,12 +960,13 @@ function parseGameSize(game: AiGame, value: unknown): AiGameSize {
 }
 
 /**
- * 400 invalid_request (details.reason blocked_name): a text of the request names a game, brand or character
- * (AI.blockedNames, src/ai/names.ts). Answered before any credit hold or model call: nothing was held, made or charged.
- * Its sentence is not approved yet.
+ * 400 invalid_request (details.reason blocked_name, details.name as AI.blockedNames spells it): a text of the request
+ * holds the name of a game, a brand or a character (src/ai/names.ts). Answered before the run row, the credit hold and
+ * any model call: nothing was made, held or charged. One sentence (round 1 of 2026-12-10: "one short refusal
+ * sentence"), not approved yet.
  */
 function blockedNameError(field: string, name: string): ApiError {
-  return new ApiError('invalid_request', `The ${field} names a game, brand or character that may not be used here: "${name}". Nothing was charged.`, {
+  return new ApiError('invalid_request', `The ${field} contains a game, brand or character name that is not allowed here (${name}), so nothing was made or charged.`, {
     details: { field, reason: 'blocked_name', name },
   });
 }
@@ -973,25 +974,37 @@ function blockedNameError(field: string, name: string): ApiError {
 /**
  * POST /api/ai/game-images (session only: the game pages): a game icon or thumbnail on the cover's paid path
  * (onePaidImagePerRef: the one-use request_ref and the live hold, with the size as its tool; then paidGame). The game
- * and the size are read first, since the size is the run row's tool; every other field is checked under the run row.
+ * and the size are read first, since the size is the run row's tool, and the title's name block comes before anything
+ * else runs (no run row, no credit hold, no model call: a title with a blocked name never made an image, so there is
+ * nothing to replay); every other field is checked under the run row.
  */
-export function createGameImage(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, options: PaidRequestOptions = {}): Promise<Record<string, unknown>> {
+export async function createGameImage(env: Env, background: Background, user: UserRow, body: JsonObject, now: number, options: PaidRequestOptions = {}): Promise<Record<string, unknown>> {
   assertKnownFields(body, GAME_FIELDS);
   const game = parseGame(body.game);
   const size = parseGameSize(game, body.size);
-  return untilSettled(background, onePaidImagePerRef(env, user, size, options.requestRef, now, (work) => paidGame(env, background, user, body, game, size, now, work)));
+  const title = textField(body.title, 'title', AI.maxChars.title);
+  const blocked = blockedNameIn(title);
+  if (blocked) throw blockedNameError('title', blocked);
+  return untilSettled(background, onePaidImagePerRef(env, user, size, options.requestRef, now, (work) => paidGame(env, background, user, body, game, size, title, now, work)));
 }
 
 /**
- * A game image: the name block, the body checks, the hold of the size's credits (one block), a new background drawn at
- * the size and checked, the optional title set on it by the cover's renderer (no title: the picture alone), stored as a
- * cover (meta: tool and size, game, request_ref) with its display copy, and charged once, the size's credits.
+ * A game image: the body checks (the title was read and its names checked by createGameImage), the hold of the size's
+ * credits (one block), a new background drawn at the size and checked, the optional title set on it by the cover's
+ * renderer (no title: the picture alone), stored as a cover (meta: tool and size, game, request_ref) with its display
+ * copy, and charged once, the size's credits.
  */
-async function paidGame(env: Env, background: Background, user: UserRow, body: JsonObject, game: AiGame, size: AiGameSize, now: number, { requestRef, ownRun }: PaidWork): Promise<Record<string, unknown>> {
-  const title = textField(body.title, 'title', AI.maxChars.title);
-  // The name block comes before everything that is held, checked or spent.
-  const blocked = blockedNameIn(title);
-  if (blocked) throw blockedNameError('title', blocked);
+async function paidGame(
+  env: Env,
+  background: Background,
+  user: UserRow,
+  body: JsonObject,
+  game: AiGame,
+  size: AiGameSize,
+  title: string | null,
+  now: number,
+  { requestRef, ownRun }: PaidWork,
+): Promise<Record<string, unknown>> {
   const style = parseStyle(body.style);
   const palette = parsePalette(body.palette);
   const motif = parseMotif(body.motif);

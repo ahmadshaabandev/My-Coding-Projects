@@ -13,7 +13,7 @@ noindex: no-ai-index
   site/public/assets/js/ai-game.js drives it with the machinery of the cover page (ai-tools.js: the lock, the record of
   a paid request, the lookup of a lost answer, the image frame and its display copy). Every number comes from AI
   through the ai tokens (scripts/ai-site-tokens.ts). The server refuses a title that names a game, brand or character
-  (AI.blockedNames); the hint under the title says so. No game logo, no official look. The form's only submit button is
+  (AI.blockedNames); the hint under the title says that some are. No game logo, no official look. The form's only submit button is
   printed disabled, as on the cover page, until the script has looked for the record of a paid request; the title, the
   form's only text field, is printed disabled too, as the QR page's link, until the script stops the form's own submit
   (Safari 15 sends a form with one text field on Enter although its button is disabled: R1-PAGE-1).
@@ -33,7 +33,7 @@ noindex: no-ai-index
 <form class="card card-pop ai-form" id="ai-form" novalidate data-max-palette="[[ai.raw.maxPaletteColors]]" data-credits-icon="[[ai.raw.iconCredits]]" data-credits-thumbnail="[[ai.raw.thumbnailCredits]]">
 <div class="ai-fields">
 <input type="hidden" name="size" value="thumbnail">
-<label class="field field-wide"><span class="label">Title</span><input class="input" name="title" maxlength="[[ai.raw.maxTitleChars]]" autocomplete="off" aria-describedby="ai-title-hint" disabled><span class="hint" id="ai-title-hint">Optional. Names of games, brands and characters are refused.</span></label>
+<label class="field field-wide"><span class="label">Title</span><input class="input" name="title" maxlength="[[ai.raw.maxTitleChars]]" autocomplete="off" aria-describedby="ai-title-hint" disabled><span class="hint" id="ai-title-hint">Optional. Some names of games, brands and characters are refused.</span></label>
 </div>
 <div class="ai-fields">
 <label class="field"><span class="label">Style</span><select class="select" name="style">[[> ai-style-options]]</select></label>
