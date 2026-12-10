@@ -32,7 +32,7 @@
 .ai-frame-wide { aspect-ratio: 16 / 9; }
 /* A Roblox clothing template (585 x 559, AI_CLOTHING.template), and the blank ones of the free template page. */
 .ai-frame-clothing { aspect-ratio: 585 / 559; max-width: 36.5rem; }
-.ai-template-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); }
+.ai-template-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); max-width: 75rem; }
 .ai-template-list img { background: var(--surface); }
 .ai-template-list figcaption { display: flex; }
 /* Roblox's rule for uploading clothing, under the clothing pages' tools (site/partials/roblox-upload-note.html). */

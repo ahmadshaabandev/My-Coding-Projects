@@ -1477,6 +1477,41 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-10: The Roblox clothing maker, round 2 (branch `roblox-clothing`, from `bc10ce3`, the code production runs as
+  `ebe42ca6`; not deployed: staging first, production only with the owner's OK).** Owner-approved scope: "Roblox clothing
+  maker (shirt/pants on the 585x559 template), same credit rules, brand-name blocking on"; "Free template page: blank
+  585x559 shirt + pants download, no sign-in, linking to the maker". Every new or changed visible sentence is NOT
+  APPROVED yet (the round's report lists each one verbatim). No migration, binding, Durable Object, container, secret or
+  variable; the cron is unchanged.
+  - `AI_CLOTHING` and `AI_CLOTHING_PATTERNS` in `src/config.ts`: Roblox's classic clothing template, 585 x 559, one layout
+    for a shirt and for pants (`src/ai/clothing-template.ts`: its 18 regions, the sizes Roblox documents and the positions
+    of its published template; create.roblox.com could not be opened from the build machine, so they were checked against
+    what a web search of 2026-12-10 showed of Roblox's page and of guides that quote it). One design costs
+    `AI.creditsPerImage`, like every AI image; there is no number of its own.
+  - `POST /api/ai/clothing` (session, same origin; `src/ai/service.ts` `createClothingImage`) runs the game images' paid
+    path: the one-use `request_ref` and replay, the run row with the type as its tool (`RUN_TOOLS` gains `shirt` and
+    `pants`, each with the cover's 409 sentence and the noun "shirt template" or "pants template"), the credit hold, the
+    model, one charge. `AI.blockedNames` refuses a theme that names a game, brand or character with 400 `invalid_request`
+    (`details.reason` `blocked_name`) before the run row, the hold or any model call. The prompt is `AI.clothingPrompt`
+    with the patterns of the fixed table that the theme's words name (`src/ai/prompt.ts` `resolveClothingPatterns`, the
+    rule of the game scenes); the theme is never drawn and never sent to the model. `src/ai/compose.ts`
+    `composeClothing` lays the print (asked at 1024 x 976) once over the canvas, clipped to the regions, on a transparent
+    background: an RGBA PNG, every region pixel opaque, every other pixel alpha 0; on the Free plan the plan's badge is
+    drawn inside the back of the torso (`src/render/watermark.ts` `watermarkMarkupIn`), not in the template's corner,
+    which never shows on the avatar; the JPEG display copy is the same pixels on a light grey. Stored as kind `cover` with
+    `meta.tool` (no migration); the dashboard names it "Shirt template" or "Pants template".
+  - Pages (site feature `ai`, `noindex: no-ai-index` like the other AI pages): `/tools/roblox-clothing-maker`
+    (`site/public/assets/js/ai-clothing.js`, on the game pages' machinery and sentences) and `/tools/roblox-shirt-template`,
+    the free page of blank templates: no script, no form, no paid call; two PNGs drawn by
+    `scripts/draw-roblox-templates.ts` (`npm run draw:roblox-templates`) from the layout, labelled, transparent outside the
+    regions, not copied from Roblox's files. Both say "Not affiliated with Roblox." and carry the note on Roblox's ID rule
+    since July 2026 with a link to Roblox's marketplace policy (`site/partials/roblox-upload-note.html`; no fees stated).
+    Home page tiles (the maker in AI images, the template in Images & previews), `/tools`, `sitemap.xml` where AI pages are
+    indexed, `/docs/ai-images`; the Terms: the rule for paid features under 18 in section 3 (every build) and the clothing
+    template in the AI paragraph. The legal date is not moved: it is set on the ship day once the wording is approved.
+  - Tests: `tests/ai-roblox-clothing.test.ts`, `tests/ai-clothing-compose.test.ts` (Workers),
+    `tests/node/roblox-clothing-site.test.ts` (Node), and the pins of the pages, the hub and the Terms in the Node suite.
+
 - **2026-12-10: Game images, round 1 (branch `game-thumbs`, from `aad1858`; not deployed: local only, staging next,
   production only with the owner's OK).** Owner-approved scope: a Roblox game icon and thumbnail maker
   (`/tools/roblox-thumbnail-maker`) and Fortnite island thumbnails (`/tools/fortnite-thumbnail-maker`), original AI art
