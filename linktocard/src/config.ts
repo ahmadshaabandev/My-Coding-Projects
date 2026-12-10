@@ -608,13 +608,29 @@ export const OFFICE = {
    * than the file; one over this is refused and not charged. (PDF.maxPdfBytes, Browser Run's PDFs, is 20 MB.)
    */
   maxPdfBytes: 30 * 1024 * 1024,
-  /** How long the Worker waits for one conversion, the container's start included. */
-  convertTimeoutMs: 120_000,
+  /**
+   * Gotenberg's own time limit of one request (its API_TIMEOUT, src/office/gotenberg.ts): the upload's read and
+   * LibreOffice's conversion. It starts when Gotenberg begins to handle the form the Durable Object forwards, after the
+   * start (startTimeoutMs) and before the upload is read; at the limit Gotenberg kills LibreOffice and answers 503,
+   * after at most 5 s more for LibreOffice to exit (GOTENBERG_HARD_TIMEOUT_EXTRA_MS, which says why Gotenberg's hard
+   * timeout is not what bounds it).
+   */
+  gotenbergTimeoutMs: 110_000,
+  /**
+   * How long the Worker waits for one conversion: a cold start (startTimeoutMs), Gotenberg's whole time limit
+   * (gotenbergTimeoutMs) and the 5 s after it, and 10 s for the answer and the PDF to arrive. So on Gotenberg's normal
+   * path, which stops LibreOffice at its own limit, Gotenberg has answered or stopped before the Worker gives up and
+   * releases the account's run row, even on a cold start. A Gotenberg handler that ignored that limit could run on
+   * longer; nothing here bounds it.
+   */
+  convertTimeoutMs: 185_000,
   /**
    * The account's running conversion (its tool_usage row, src/office/service.ts): one at a time per account. The row
-   * is released when the request ends; a Worker stopped mid-request leaves it, and it stops counting after this.
+   * is released when the request ends; a Worker stopped mid-request leaves it, and it stops counting after this:
+   * longer than convertTimeoutMs, with 30 s for the D1 statements before and after the conversion, so on Gotenberg's
+   * normal path (convertTimeoutMs) it does not stop counting while the container may still convert.
    */
-  runHoldMs: 150_000,
+  runHoldMs: 215_000,
   /** Retry-After of the 409 that answers a second conversion while one runs. */
   busyRetryAfterSeconds: 10,
   /**
@@ -623,7 +639,8 @@ export const OFFICE = {
    * PDF was made. Once the day has this many, the account's next conversion answers 429 rate_limited until 00:00 UTC,
    * before any container time; charged conversions never count. Counted in tool_usage ("office-fail:{account}:{day}",
    * src/office/service.ts), kept until the end of its day. With one conversion per account at a time and Gotenberg's
-   * timeout of 110 s, it holds one account's uncharged container time to about 37 minutes a day. Proposed on
+   * timeout of 110 s (gotenbergTimeoutMs), it holds one account's uncharged conversion time to about 37 minutes a day,
+   * plus the starts of a container that was asleep (startTimeoutMs at most). Proposed on
    * 2026-12-10 by the review of the office branch; the number is the owner's to set.
    */
   maxUnchargedPerDay: 20,
@@ -638,7 +655,10 @@ export const OFFICE = {
   sleepAfterMs: 3 * 60_000,
   /** Port and readiness of Gotenberg inside the container. */
   port: 3000,
-  /** How long the Durable Object waits for a started container to answer its health route. */
+  /**
+   * How long the Durable Object waits for a started container to answer its health route, each check included. The
+   * pages say a start adds "up to a minute".
+   */
   startTimeoutMs: 60_000,
 } as const;
 export type OfficeType = keyof typeof OFFICE.types;

@@ -694,9 +694,10 @@ describe('the production build', () => {
   });
 
   it('is, with deploy 3, the staging site page for page without free previews, but for the four AI pages, which it lets search engines index, and staging\'s office pages', () => {
-    // Staging also publishes office files to PDF (staging only): its three pages and their one script are all it adds.
+    // Staging also publishes office files to PDF (staging only): its three pages, their one script and their one
+    // stylesheet are all it adds.
     expect(pagesOf(staging).filter((outPath) => !pagesOf(stagingShared).includes(outPath))).toEqual([...STAGING_ONLY_PAGES]);
-    expect(staging.files.filter((file) => !stagingShared.files.includes(file))).toEqual(['assets/js/office-pdf.js', ...STAGING_ONLY_PAGES].sort());
+    expect(staging.files.filter((file) => !stagingShared.files.includes(file))).toEqual(['assets/css/office-pdf.css', 'assets/js/office-pdf.js', ...STAGING_ONLY_PAGES].sort());
     expect(stagingShared.files.filter((file) => !staging.files.includes(file))).toEqual([]);
     expect(pagesOf(production)).toEqual(pagesOf(stagingShared));
     expect(production.files).toEqual(stagingShared.files);

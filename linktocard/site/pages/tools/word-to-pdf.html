@@ -2,6 +2,7 @@
 title: Convert Word to PDF (.docx to PDF)
 description: Convert a Word document (.docx) to PDF. LibreOffice converts it on our servers; the PDF comes straight back to you and nothing is stored.
 scripts: office-pdf
+styles: office-pdf
 feature: office
 ---
 <main class="tool">
@@ -11,7 +12,7 @@ feature: office
 <div class="section-head">
 <p class="eyebrow">PDF tool</p>
 <h1>Word to PDF.</h1>
-<p>Choose a Word document (.docx) and download it as a PDF. Each file uses [[office.credits]] credit of your plan, the Free plan included, and only when the PDF is made. <strong>Nothing is stored:</strong> the file is converted and the PDF comes straight back to you.</p>
+<p>Choose a Word document (.docx) and download it as a PDF. Each file uses [[office.credits]] credit from your plan's monthly images or a top-up, the Free plan included, and only when the PDF is made. <strong>Nothing is stored:</strong> the file is converted and the PDF comes straight back to you.</p>
 </div>
 <form class="card card-pop local-form" id="office-form" data-type="docx" data-max-bytes="[[office.raw.maxBytes]]" data-credits="[[office.credits]]" novalidate>
 <div class="drop-zone">
@@ -50,7 +51,7 @@ feature: office
 <ul>
 <li>Converts Word documents (.docx) to PDF with LibreOffice, the open-source office suite, on our servers.</li>
 <li>Charges [[office.credits]] credit per file, from your plan's monthly images or a top-up, only after the PDF is made. A file that cannot be converted, or whose PDF would have more than [[office.maxPages]] pages, costs nothing.</li>
-<li>Keeps nothing: the file and the PDF are deleted when the conversion ends. We keep only a record that one file was converted and charged, and a count of the day's files that were not converted.</li>
+<li>Keeps nothing: the file and the PDF are deleted when the conversion ends. We keep only a record that one file was converted and charged, and a count of the day's files that were not converted or whose PDF was refused.</li>
 </ul>
 </div>
 <div class="prose">

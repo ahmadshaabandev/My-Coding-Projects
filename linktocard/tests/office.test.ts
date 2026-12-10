@@ -203,6 +203,33 @@ describe('office files to PDF: a successful conversion', () => {
     expect((await officeLedger(user.id))[0]!.charged_to).toBe('topup');
   });
 
+  it('charges OFFICE.creditsPerFile, whatever it is set to (1 to MAX_IMAGE_BLOCK): one block from the allowance, or whole from one top-up', async () => {
+    // OFFICE.creditsPerFile is 1 today; a changed number must change what is taken, not only the header and the pages.
+    const config = OFFICE as unknown as { creditsPerFile: number };
+    const configured = config.creditsPerFile;
+    config.creditsPerFile = 3;
+    try {
+      const { id, cookie } = await account('starter');
+      const before = await usageOf(id);
+      const response = await convert(cookie, officeEnv(mockOffice(pdfAnswer(2)).namespace));
+      expect(response.status).toBe(200);
+      expect(response.headers.get('x-ltc-credits-used')).toBe('3');
+      const after = await usageOf(id);
+      expect(after.used).toBe(before.used + 3);
+      expect(response.headers.get('x-ltc-credits-left')).toBe(String(after.total_remaining));
+
+      const user = await createUser('free');
+      await setUsed(user, PLANS.free.monthlyImages);
+      await addTopup(user.id, 5);
+      const fromTopup = await convert(await sessionCookieFor(user.id), officeEnv(mockOffice(pdfAnswer(1)).namespace));
+      expect(fromTopup.status).toBe(200);
+      expect((await usageOf(user.id)).topup_remaining).toBe(2);
+      expect((await officeLedger(user.id))[0]!.charged_to).toBe('topup');
+    } finally {
+      config.creditsPerFile = configured;
+    }
+  });
+
   it('accepts exactly 100 pages and exactly 25 MB', async () => {
     const { id, cookie } = await account('starter');
     const office = mockOffice(pdfAnswer(OFFICE.maxPages));
@@ -305,6 +332,33 @@ describe('office files to PDF: refusals charge nothing', () => {
     expect(response.status).toBe(402);
     expect((await errorOf(response)).code).toBe('quota_exceeded');
     expect(office.calls).toHaveLength(0);
+  });
+
+  it('402 before any container call when no one place holds OFFICE.creditsPerFile: the allowance and the top-ups are not added up', async () => {
+    // The charge takes the credits as one block, whole from the allowance or whole from one top-up (chargeRender), so
+    // the check before the container asks the same, and a conversion that could never be charged uses no container time.
+    const config = OFFICE as unknown as { creditsPerFile: number };
+    const configured = config.creditsPerFile;
+    config.creditsPerFile = 3;
+    try {
+      const user = await createUser('starter');
+      const cookie = await sessionCookieFor(user.id);
+      await setUsed(user, PLANS.starter.monthlyImages - 1);
+      await addTopup(user.id, 2);
+      expect((await usageOf(user.id)).total_remaining).toBe(3);
+      const office = mockOffice(pdfAnswer(1));
+      const response = await convert(cookie, officeEnv(office.namespace));
+      expect(response.status).toBe(402);
+      expect((await errorOf(response)).code).toBe('quota_exceeded');
+      expect(office.calls).toHaveLength(0);
+      const after = await usageOf(user.id);
+      expect([after.used, after.topup_remaining]).toEqual([PLANS.starter.monthlyImages - 1, 2]);
+      // Refused before the container: not one of the day's uncharged conversions.
+      const day = Math.floor(Date.now() / DAY_MS);
+      expect(await all(env.DB, 'SELECT count FROM tool_usage WHERE bucket = ?1', officeFailBucket(user.id, day))).toEqual([]);
+    } finally {
+      config.creditsPerFile = configured;
+    }
   });
 
   it('402 and no PDF when the last credit was taken while the file was being converted', async () => {
@@ -618,6 +672,48 @@ describe('office files to PDF: the OfficeConverter class and its container', () 
       `POST ${GOTENBERG_CONVERT_PATH} multipart/form-data; boundary=x 4`,
     ]);
     expect(GOTENBERG_ENV).toMatchObject({ API_PORT: String(OFFICE.port), LIBREOFFICE_AUTO_START: 'true' });
+  });
+
+  it('stops waiting for the start at OFFICE.startTimeoutMs even when a health check never answers', async () => {
+    // The Worker's OFFICE.convertTimeoutMs counts on the start taking at most OFFICE.startTimeoutMs: a check that hangs
+    // must end at that deadline too. Set short here, so the test does not wait a minute.
+    const config = OFFICE as unknown as { startTimeoutMs: number };
+    const configured = config.startTimeoutMs;
+    config.startTimeoutMs = 200;
+    const forwarded: string[] = [];
+    let checks = 0;
+    const port: Pick<Fetcher, 'fetch'> = {
+      fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+        const path = new URL(new Request(input).url).pathname;
+        if (path !== GOTENBERG_HEALTH_PATH) {
+          forwarded.push(path);
+          return Promise.resolve(new Response('converted'));
+        }
+        checks += 1;
+        // Accepted and never answered, until the caller gives up.
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(init.signal!.reason));
+        });
+      },
+    };
+    const container = {
+      running: true,
+      start: () => undefined,
+      monitor: () => new Promise<void>(() => undefined),
+      setInactivityTimeout: async () => undefined,
+      getTcpPort: () => port,
+    };
+    try {
+      const started = Date.now();
+      const response = await new OfficeConverter({ container } as unknown as DurableObjectState, {}).fetch(form());
+      expect(response.status).toBe(503);
+      expect(await response.text()).toBe('The converter did not start in time.');
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(checks).toBeGreaterThanOrEqual(1);
+      expect(forwarded).toEqual([]);
+    } finally {
+      config.startTimeoutMs = configured;
+    }
   });
 
   it('does not start a running container again, and answers 503 without a container and 405 for anything but POST', async () => {

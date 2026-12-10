@@ -2251,8 +2251,10 @@ merges `roblox-clothing` and `office-pdf`). That deploy created the class `Offic
 from any plan's monthly images, the Free plan's included, or from a top-up, charged once and only after a successful
 conversion; 25 MB per file and 100 pages per PDF (counted in the PDF; over 100 is refused and not charged); the PDF is
 answered directly and nothing is stored. The numbers are `OFFICE` in `src/config.ts`. Every new visible sentence of the
-feature (its three pages, its server messages, the Terms paragraph, the privacy rows, the counting rule) is NOT
-APPROVED yet.
+feature (its three pages, its server messages, the Terms paragraph, the privacy rows, the counting rule) was approved by
+the owner on 2026-12-10, and so was the daily cap of 20 uncharged files; the pages' lead, the sign-in line and the
+daily-count lines were then reworded in the owner's words (D3 and D4 of that day). Production still waits for the
+owner's OK.
 
 What it adds:
 

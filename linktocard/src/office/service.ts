@@ -7,17 +7,18 @@
  * Order of one conversion (convertOfficeFile):
  *   1. the request's checks (type, size), no D1 and no container
  *   2. the account's run row (claimOfficeRun): one running conversion per account, else 409 conflict
- *   3. a credit pre-check (getUsage): 402 before any container time when the account has no credit left; then the
- *      day's count of the account's conversions that were not charged (officeFailBucket): 429 at
- *      OFFICE.maxUnchargedPerDay, before any container time
+ *   3. a credit pre-check (pdfCapacity): 402 before any container time when no one place (the allowance left, or one
+ *      top-up) holds OFFICE.creditsPerFile credits, the block step 6 takes; then the day's count of the account's
+ *      conversions that were not charged (officeFailBucket): 429 at OFFICE.maxUnchargedPerDay, before any container time
  *   4. the upload, streamed to the container as Gotenberg's multipart form, never read whole into the Worker
  *      (its first bytes are checked to be a ZIP file, which .docx, .xlsx and .pptx are)
  *   5. the PDF read back into one buffer (readAtMost: at most OFFICE.maxPdfBytes, in memory once) and its pages
  *      counted (src/pdf/count.ts); over OFFICE.maxPages, or unreadable, refused: nothing charged. Every refusal from
  *      step 4 on adds one to the day's count of step 3
- *   6. the charge, ONCE, after the success (chargeRender with a new random ledger key, format 'pdf', r2_key ''):
- *      taken from the monthly allowance, else from a top-up, in one D1 batch with the ledger label. A charge that
- *      finds nothing left (another request took the last credit meanwhile) answers 402 and the PDF is dropped
+ *   6. the charge, ONCE, after the success (chargeRender with a new random ledger key, format 'pdf', r2_key '' and
+ *      OFFICE.creditsPerFile credits, one block): taken from the monthly allowance, else from a top-up, in one D1 batch
+ *      with the ledger label. A charge that finds nothing left (another request took the last credit meanwhile)
+ *      answers 402 and the PDF is dropped
  *   7. the run row released in a finally (its holder's token), whatever happened
  *
  * Nothing is stored: no R2 object and no D1 row holds the file, its name or its text. The ledger row of step 6 says
@@ -30,7 +31,7 @@ import { toHex } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
 import { iso, type Background } from '../lib/http';
 import { quotaExceededError, sendQuotaEmail } from '../lib/images';
-import { chargeRender, getUsage } from '../lib/quota';
+import { chargeRender, pdfCapacity } from '../lib/quota';
 import { countPdfPages } from '../pdf/count';
 import { untilText } from '../pdf/guard';
 import { sanitizeFilename } from '../pdf/page';
@@ -356,8 +357,10 @@ export async function convertOfficeFile(env: Env, background: Background, user: 
   const run = await claimOfficeRun(env.DB, user.id, now);
   if (!run.held) throw runningError(run, now);
   try {
-    const before = await getUsage(env.DB, user, now);
-    if (before.total_remaining < OFFICE.creditsPerFile) throw quotaExceededError(env, before);
+    // The charge takes the file's credits as one block, whole from the allowance or from one top-up (chargeRender), so
+    // the check asks for the largest such block, not the sum of them.
+    const capacity = await pdfCapacity(env.DB, user, now);
+    if (capacity.largestBlock < OFFICE.creditsPerFile) throw quotaExceededError(env, capacity.usage);
     if ((await unchargedToday(env.DB, user.id, now)) >= OFFICE.maxUnchargedPerDay) throw unchargedCapReached(now);
     try {
       return await convertAndCharge(env, office, background, user, request);
@@ -440,6 +443,7 @@ async function convertAndCharge(env: Env, office: DurableObjectNamespace, backgr
       bytes: pdf.byteLength,
       r2Key: '',
       ttlMs: OFFICE.ledgerTtlMs,
+      credits: OFFICE.creditsPerFile,
     },
     chargedAt,
   );

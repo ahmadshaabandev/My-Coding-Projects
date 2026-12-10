@@ -503,7 +503,8 @@ describe('the Terms of Service', () => {
     // Option B (2026-12-01) changed the Top-up line once more, in every build (OPTION_B_TOPUP): undone first, below.
     const source = deploy1PaddleSource('terms');
     // The release of sections 14 to 17 dates its feature text 2026-12-04 (provisional ship day).
-    // `updated.office` dates the office-to-PDF text (2026-12-10, not approved yet), which only staging prints.
+    // `updated.office` dates the office-to-PDF text (2026-12-10, its wording approved by the owner that day), which only
+    // staging prints.
     expect(featureDates(source)).toEqual(['updated.pdf: 2026-12-04', 'updated.batch: 2026-12-04', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-04', 'updated.office: 2026-12-10', 'updated.whop: 2026-11-29']);
     expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-12-01$[\s\S]*?^---$/m);
     // Deploy 1 (2026-11-30) publishes the two cards-from-links blocks and the two chart blocks; deploy 1's build has no
@@ -809,7 +810,7 @@ describe('"Last updated"', () => {
         'updated.toolkit: 2026-11-30',
         'updated.email: 2026-11-30',
         'updated.ai: 2026-12-04',
-        // Office files to PDF (staging only, not approved yet).
+        // Office files to PDF (staging only; its wording approved by the owner on 2026-12-10).
         'updated.office: 2026-12-10',
         'updated.whop: 2026-11-30',
       ],
