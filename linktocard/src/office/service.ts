@@ -7,11 +7,14 @@
  * Order of one conversion (convertOfficeFile):
  *   1. the request's checks (type, size), no D1 and no container
  *   2. the account's run row (claimOfficeRun): one running conversion per account, else 409 conflict
- *   3. a credit pre-check (getUsage): 402 before any container time when the account has no credit left
+ *   3. a credit pre-check (getUsage): 402 before any container time when the account has no credit left; then the
+ *      day's count of the account's conversions that were not charged (officeFailBucket): 429 at
+ *      OFFICE.maxUnchargedPerDay, before any container time
  *   4. the upload, streamed to the container as Gotenberg's multipart form, never read whole into the Worker
  *      (its first bytes are checked to be a ZIP file, which .docx, .xlsx and .pptx are)
- *   5. the PDF read back (at most OFFICE.maxPdfBytes) and its pages counted (src/pdf/count.ts); over OFFICE.maxPages,
- *      or unreadable, refused: nothing charged
+ *   5. the PDF read back into one buffer (readAtMost: at most OFFICE.maxPdfBytes, in memory once) and its pages
+ *      counted (src/pdf/count.ts); over OFFICE.maxPages, or unreadable, refused: nothing charged. Every refusal from
+ *      step 4 on adds one to the day's count of step 3
  *   6. the charge, ONCE, after the success (chargeRender with a new random ledger key, format 'pdf', r2_key ''):
  *      taken from the monthly allowance, else from a top-up, in one D1 batch with the ledger label. A charge that
  *      finds nothing left (another request took the last credit meanwhile) answers 402 and the PDF is dropped
@@ -22,13 +25,14 @@
  * OFFICE.ledgerTtlMs after the charge by the daily cleanup (src/lib/cleanup.ts skips its empty r2_key). Gotenberg
  * writes the upload to a working directory of the request and removes it when the request ends.
  */
-import { OFFICE, type OfficeType } from '../config';
+import { DAY_MS, OFFICE, type OfficeType } from '../config';
 import { toHex } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
 import { iso, type Background } from '../lib/http';
 import { quotaExceededError, sendQuotaEmail } from '../lib/images';
 import { chargeRender, getUsage } from '../lib/quota';
 import { countPdfPages } from '../pdf/count';
+import { untilText } from '../pdf/guard';
 import { sanitizeFilename } from '../pdf/page';
 import type { Env, UsageSummary, UserRow } from '../types';
 
@@ -104,6 +108,54 @@ function runningError(running: { startedAt: number; endsAt: number }, now: numbe
       retry_after_seconds: OFFICE.busyRetryAfterSeconds,
     },
   });
+}
+
+/* ------------------------------------------------------------------ */
+/* The account's conversions that were not charged today               */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The counter of one account's conversions on one UTC day (the day number, ms / DAY_MS) that reached the container and
+ * ended without a charge: tool_usage bucket `office-fail:{account}:{day}`, expiring at the end of that day. Like the
+ * run row it sorts outside every range the quota code sums.
+ */
+export function officeFailBucket(userId: string, day: number): string {
+  return `office-fail:${userId}:${day}`;
+}
+
+const utcDay = (now: number): number => Math.floor(now / DAY_MS);
+const UNCHARGED_SQL = 'SELECT count FROM tool_usage WHERE bucket = ?1 AND expires_at > ?2';
+const COUNT_UNCHARGED_SQL = `INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, 1, ?2)
+  ON CONFLICT (bucket) DO UPDATE SET count = tool_usage.count + 1`;
+
+async function unchargedToday(db: D1Database, userId: string, now: number): Promise<number> {
+  const row = await db.prepare(UNCHARGED_SQL).bind(officeFailBucket(userId, utcDay(now)), now).first<{ count: number }>();
+  return row?.count ?? 0;
+}
+
+/** Counts one conversion that reached the container and was not charged. Never throws: a lost count is logged. */
+async function countUncharged(db: D1Database, userId: string, now: number): Promise<void> {
+  const day = utcDay(now);
+  await db
+    .prepare(COUNT_UNCHARGED_SQL)
+    .bind(officeFailBucket(userId, day), (day + 1) * DAY_MS)
+    .run()
+    .then(
+      () => undefined,
+      (error: unknown) => console.error('An office conversion that was not charged was not counted:', error),
+    );
+}
+
+function unchargedCapReached(now: number): ApiError {
+  const retryAfter = Math.max(1, Math.ceil(((utcDay(now) + 1) * DAY_MS - now) / 1000));
+  return new ApiError(
+    'rate_limited',
+    `This account has had ${OFFICE.maxUnchargedPerDay} files today that were not converted or whose PDF was refused. Files can be converted again after 00:00 UTC (in ${untilText(retryAfter)}). Nothing was charged.`,
+    {
+      headers: { 'retry-after': String(retryAfter) },
+      details: { reason: 'daily_uncharged_limit', limit: OFFICE.maxUnchargedPerDay, period_seconds: DAY_MS / 1000, retry_after_seconds: retryAfter },
+    },
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -246,120 +298,154 @@ function officeStub(namespace: DurableObjectNamespace): DurableObjectStub {
   return namespace.getByName(`office-${index}`);
 }
 
-/** Reads at most `max` bytes of a response body; null when it is longer. */
-async function readAtMost(response: Response, max: number): Promise<Uint8Array | null> {
-  const declared = Number(response.headers.get('content-length') ?? '');
-  if (Number.isFinite(declared) && declared > max) {
+/** The first buffer of a PDF answered without Content-Length; it doubles as the body grows, up to the limit. */
+const FIRST_BUFFER_BYTES = 1024 * 1024;
+
+/**
+ * Reads a response body of at most `max` bytes into ONE buffer, copying each chunk in as it arrives and keeping none,
+ * so the PDF is in memory once: a list of chunks joined at the end would hold it twice in an isolate of 128 MB. With
+ * Content-Length (Gotenberg sends one) the buffer is that size, allocated once before the first chunk, and a body
+ * longer or shorter than it is a broken answer. Without it, the buffer starts at FIRST_BUFFER_BYTES and doubles as
+ * needed, never past `max`. 'too_large' as soon as the declared size or the bytes read pass `max`; 'broken' for a
+ * length that does not match or a body that fails while it is read.
+ */
+export async function readAtMost(response: Response, max: number): Promise<Uint8Array | 'too_large' | 'broken'> {
+  const header = response.headers.get('content-length');
+  const declared = header !== null && /^\d+$/.test(header.trim()) ? Number(header.trim()) : null;
+  if (declared !== null && declared > max) {
     await response.body?.cancel().catch(() => undefined);
-    return null;
+    return 'too_large';
   }
-  if (!response.body) return new Uint8Array(0);
+  if (!response.body) return declared === null || declared === 0 ? new Uint8Array(0) : 'broken';
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
+  let buffer = new Uint8Array(declared ?? Math.min(max, FIRST_BUFFER_BYTES));
   let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > max) {
-      await reader.cancel().catch(() => undefined);
-      return null;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const end = total + value.byteLength;
+      if (end > max || (declared !== null && end > declared)) {
+        await reader.cancel().catch(() => undefined);
+        return end > max ? 'too_large' : 'broken';
+      }
+      if (end > buffer.byteLength) {
+        const grown = new Uint8Array(Math.min(max, Math.max(end, buffer.byteLength * 2)));
+        grown.set(buffer.subarray(0, total));
+        buffer = grown;
+      }
+      buffer.set(value, total);
+      total = end;
     }
-    chunks.push(value);
+  } catch (error) {
+    console.error('office conversion: the PDF could not be read from the container:', error);
+    return 'broken';
   }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return out;
+  if (declared !== null && total !== declared) return 'broken';
+  return total === buffer.byteLength ? buffer : buffer.subarray(0, total);
 }
 
 /**
  * Converts one file and charges it once (see the header for the order). Throws ApiError for every refusal; on any
  * refusal nothing is charged. The caller has checked the request (checkOfficeRequest) and the feature switch.
+ * A conversion that reached the container and was not charged counts towards OFFICE.maxUnchargedPerDay.
  */
 export async function convertOfficeFile(env: Env, background: Background, user: UserRow, request: OfficeRequest, now: number = Date.now()): Promise<OfficeResult> {
   if (!env.OFFICE) throw new ApiError('not_configured', 'Office files to PDF are not set up on this server yet.');
+  const office = env.OFFICE;
   const run = await claimOfficeRun(env.DB, user.id, now);
   if (!run.held) throw runningError(run, now);
   try {
     const before = await getUsage(env.DB, user, now);
     if (before.total_remaining < OFFICE.creditsPerFile) throw quotaExceededError(env, before);
-
-    const form = officeFormStream(request.body, request.type, OFFICE.maxInputBytes);
-    let response: Response;
+    if ((await unchargedToday(env.DB, user.id, now)) >= OFFICE.maxUnchargedPerDay) throw unchargedCapReached(now);
     try {
-      response = await officeStub(env.OFFICE).fetch('https://office.internal/convert', {
-        method: 'POST',
-        headers: { 'content-type': form.contentType },
-        body: form.body,
-        signal: AbortSignal.timeout(OFFICE.convertTimeoutMs),
-      });
+      return await convertAndCharge(env, office, background, user, request);
     } catch (error) {
-      if (form.problem() === 'too_large' || error instanceof UploadTooLarge) throw tooLarge();
-      if (form.problem() === 'not_office' || error instanceof NotAnOfficeFile) throw unreadable(request.type);
-      if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
-        throw new ApiError('render_timeout', 'The conversion took too long and was stopped. Nothing was charged.', { details: { reason: 'conversion_timeout' } });
-      }
-      console.error('office conversion: the container call failed:', error);
-      throw conversionFailed();
+      // The charge is convertAndCharge's last step, so nothing was charged; the container's time was used.
+      await countUncharged(env.DB, user.id, now);
+      throw error;
     }
-    if (!response.ok || form.problem() !== null) {
-      await response.body?.cancel().catch(() => undefined);
-      if (form.problem() === 'too_large') throw tooLarge();
-      if (form.problem() === 'not_office') throw unreadable(request.type);
-      // Gotenberg: 400 for a file LibreOffice cannot read; 503 for its own timeout; anything else is ours.
-      if (response.status === 400 || response.status === 422) throw unreadable(request.type);
-      if (response.status === 503 || response.status === 504) {
-        throw new ApiError('render_timeout', 'The conversion took too long and was stopped. Nothing was charged.', { details: { reason: 'conversion_timeout' } });
-      }
-      console.error(`office conversion: the container answered ${response.status}`);
-      throw conversionFailed();
-    }
-    const pdf = await readAtMost(response, OFFICE.maxPdfBytes);
-    if (pdf === null) {
-      throw new ApiError('upload_refused', `The PDF of this file would be larger than ${megabytes(OFFICE.maxPdfBytes)}. Nothing was charged.`, {
-        details: { reason: 'pdf_too_large', max_bytes: OFFICE.maxPdfBytes },
-      });
-    }
-    const pages = countPdfPages(pdf);
-    if (pages === null) {
-      console.error(`office conversion: the container answered ${pdf.byteLength} bytes that are not a readable PDF`);
-      throw conversionFailed();
-    }
-    if (pages > OFFICE.maxPages) {
-      throw new ApiError('upload_refused', `The PDF would have ${pages} pages; at most ${OFFICE.maxPages} pages can be converted. Nothing was charged.`, {
-        details: { reason: 'too_many_pages', pages, max_pages: OFFICE.maxPages },
-      });
-    }
-
-    // The one charge: a new random ledger key, so this conversion is charged once and no other request can share it.
-    const chargedAt = Date.now();
-    const charge = await chargeRender(
-      env.DB,
-      user,
-      {
-        cacheKey: `office-${toHex(crypto.getRandomValues(new Uint8Array(16)))}`,
-        siteId: null,
-        source: 'api',
-        template: `office-${request.type}`,
-        width: 0,
-        height: 0,
-        format: 'pdf',
-        bytes: pdf.byteLength,
-        r2Key: '',
-        ttlMs: OFFICE.ledgerTtlMs,
-      },
-      chargedAt,
-    );
-    if (charge.status === 'quota_exceeded') throw quotaExceededError(env, charge.usage);
-    if (charge.status !== 'charged') throw new Error('office conversion: a new ledger key was refused as a duplicate');
-    const percent = charge.crossed100 ? 100 : charge.crossed90 ? 90 : null;
-    if (percent !== null) background(sendQuotaEmail(env, user, percent, charge.usage));
-    return { pdf, pages, filename: officePdfName(request.filename, request.type), usage: charge.usage, chargedTo: charge.chargedTo };
   } finally {
     await releaseOfficeRun(env.DB, run);
   }
+}
+
+/** Steps 4 to 6 of the header: the container call, the PDF read back and checked, and the one charge, last. */
+async function convertAndCharge(env: Env, office: DurableObjectNamespace, background: Background, user: UserRow, request: OfficeRequest): Promise<OfficeResult> {
+  const form = officeFormStream(request.body, request.type, OFFICE.maxInputBytes);
+  let response: Response;
+  try {
+    response = await officeStub(office).fetch('https://office.internal/convert', {
+      method: 'POST',
+      headers: { 'content-type': form.contentType },
+      body: form.body,
+      signal: AbortSignal.timeout(OFFICE.convertTimeoutMs),
+    });
+  } catch (error) {
+    if (form.problem() === 'too_large' || error instanceof UploadTooLarge) throw tooLarge();
+    if (form.problem() === 'not_office' || error instanceof NotAnOfficeFile) throw unreadable(request.type);
+    if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) {
+      throw new ApiError('render_timeout', 'The conversion took too long and was stopped. Nothing was charged.', { details: { reason: 'conversion_timeout' } });
+    }
+    console.error('office conversion: the container call failed:', error);
+    throw conversionFailed();
+  }
+  if (!response.ok || form.problem() !== null) {
+    await response.body?.cancel().catch(() => undefined);
+    if (form.problem() === 'too_large') throw tooLarge();
+    if (form.problem() === 'not_office') throw unreadable(request.type);
+    // Gotenberg: 400 for a file LibreOffice cannot read; 503 for its own timeout; anything else is ours.
+    if (response.status === 400 || response.status === 422) throw unreadable(request.type);
+    if (response.status === 503 || response.status === 504) {
+      throw new ApiError('render_timeout', 'The conversion took too long and was stopped. Nothing was charged.', { details: { reason: 'conversion_timeout' } });
+    }
+    console.error(`office conversion: the container answered ${response.status}`);
+    throw conversionFailed();
+  }
+  const pdf = await readAtMost(response, OFFICE.maxPdfBytes);
+  if (pdf === 'broken') {
+    console.error('office conversion: the container\'s PDF did not arrive whole');
+    throw conversionFailed();
+  }
+  if (pdf === 'too_large') {
+    throw new ApiError('upload_refused', `The PDF of this file would be larger than ${megabytes(OFFICE.maxPdfBytes)}. Nothing was charged.`, {
+      details: { reason: 'pdf_too_large', max_bytes: OFFICE.maxPdfBytes },
+    });
+  }
+  const pages = countPdfPages(pdf);
+  if (pages === null) {
+    console.error(`office conversion: the container answered ${pdf.byteLength} bytes that are not a readable PDF`);
+    throw conversionFailed();
+  }
+  if (pages > OFFICE.maxPages) {
+    throw new ApiError('upload_refused', `The PDF would have ${pages} pages; at most ${OFFICE.maxPages} pages can be converted. Nothing was charged.`, {
+      details: { reason: 'too_many_pages', pages, max_pages: OFFICE.maxPages },
+    });
+  }
+
+  // The one charge: a new random ledger key, so this conversion is charged once and no other request can share it.
+  const chargedAt = Date.now();
+  const charge = await chargeRender(
+    env.DB,
+    user,
+    {
+      cacheKey: `office-${toHex(crypto.getRandomValues(new Uint8Array(16)))}`,
+      siteId: null,
+      source: 'api',
+      template: `office-${request.type}`,
+      width: 0,
+      height: 0,
+      format: 'pdf',
+      bytes: pdf.byteLength,
+      r2Key: '',
+      ttlMs: OFFICE.ledgerTtlMs,
+    },
+    chargedAt,
+  );
+  if (charge.status === 'quota_exceeded') throw quotaExceededError(env, charge.usage);
+  if (charge.status !== 'charged') throw new Error('office conversion: a new ledger key was refused as a duplicate');
+  const percent = charge.crossed100 ? 100 : charge.crossed90 ? 90 : null;
+  if (percent !== null) background(sendQuotaEmail(env, user, percent, charge.usage));
+  return { pdf, pages, filename: officePdfName(request.filename, request.type), usage: charge.usage, chargedTo: charge.chargedTo };
 }

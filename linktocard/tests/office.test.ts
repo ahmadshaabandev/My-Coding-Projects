@@ -10,7 +10,7 @@ import { PLANS } from '../src/billing/plans';
 import { DAY_MS, OFFICE } from '../src/config';
 import { all, run } from '../src/db/client';
 import { runCleanup } from '../src/lib/cleanup';
-import { claimOfficeRun, officeFormStream, officePdfName, officeRunBucket } from '../src/office/service';
+import { claimOfficeRun, officeFailBucket, officeFormStream, officePdfName, officeRunBucket, readAtMost } from '../src/office/service';
 import type { Env } from '../src/types';
 import { ORIGIN, call, createUser, errorOf, sessionCookieFor, setUsed, usageOf } from './app-helpers';
 import { addTopup } from './ai-helpers';
@@ -407,5 +407,158 @@ describe('office files to PDF: the route', () => {
     expect(officePdfName('../../etc/passwd.xlsx', 'xlsx')).toBe('etc-passwd.pdf');
     expect(officePdfName(null, 'pptx')).toBe('document.pdf');
     expect(officePdfName('"quoted"\r\nname.pptx', 'pptx')).not.toMatch(/["\r\n]/);
+  });
+});
+
+
+describe('office files to PDF: the PDF read back from the container', () => {
+  /**
+   * A body of `count` chunks of `size` bytes that reuses ONE buffer, rewritten for each chunk when it is read
+   * (highWaterMark 0: a chunk is made only for a read waiting for it). A reader that keeps the chunks and joins them
+   * at the end, holding the PDF twice, ends up with the last chunk's bytes everywhere; one that copies each chunk into
+   * its buffer as it arrives reads the body right.
+   */
+  function reusedChunks(count: number, size: number): { body: ReadableStream<Uint8Array>; expected: Uint8Array } {
+    const shared = new Uint8Array(size);
+    const expected = new Uint8Array(count * size);
+    for (let i = 0; i < count; i++) expected.fill(i + 1, i * size, (i + 1) * size);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (sent === count) {
+            controller.close();
+            return;
+          }
+          sent += 1;
+          shared.fill(sent);
+          controller.enqueue(shared);
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return { body, expected };
+  }
+  const answer = (body: ReadableStream<Uint8Array> | null, length?: number): Response =>
+    ({ headers: new Headers(length === undefined ? {} : { 'content-length': String(length) }), body }) as unknown as Response;
+
+  it('copies each chunk into one buffer as it arrives and keeps none: one copy of the PDF in memory, not two', async () => {
+    for (const declared of [true, false]) {
+      const { body, expected } = reusedChunks(6, 1000);
+      const out = await readAtMost(answer(body, declared ? expected.byteLength : undefined), 10_000);
+      expect(out, `Content-Length: ${declared}`).toBeInstanceOf(Uint8Array);
+      expect(Array.from(out as Uint8Array), `Content-Length: ${declared}`).toEqual(Array.from(expected));
+      // With Content-Length (Gotenberg sends one), the one buffer is exactly that size, allocated once.
+      if (declared) expect((out as Uint8Array).buffer.byteLength).toBe(expected.byteLength);
+    }
+  });
+
+  it('refuses a PDF over the limit, by its Content-Length before reading it or as soon as the body passes it', async () => {
+    let read = 0;
+    const counting = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        read += 1;
+        controller.enqueue(new Uint8Array(400));
+      },
+    });
+    expect(await readAtMost(answer(counting, 10_001), 10_000)).toBe('too_large');
+    expect(read).toBeLessThanOrEqual(1);
+    expect(await readAtMost(answer(reusedChunks(30, 400).body), 10_000)).toBe('too_large');
+  });
+
+  it('refuses a body longer or shorter than its Content-Length as a broken answer', async () => {
+    expect(await readAtMost(answer(reusedChunks(3, 100).body, 250), 10_000)).toBe('broken');
+    expect(await readAtMost(answer(reusedChunks(3, 100).body, 350), 10_000)).toBe('broken');
+    const failing = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(new Error('connection reset'));
+      },
+    });
+    expect(await readAtMost(answer(failing, 100), 10_000)).toBe('broken');
+  });
+
+  it(`the configured limit leaves room in a 128 MB isolate: ${OFFICE.maxPdfBytes / (1024 * 1024)} MB, one copy`, () => {
+    expect(OFFICE.maxPdfBytes).toBeLessThanOrEqual(32 * 1024 * 1024);
+    expect(OFFICE.maxPdfBytes).toBeGreaterThanOrEqual(OFFICE.maxInputBytes);
+  });
+
+  it('a PDF over the limit is refused with its size and charges nothing', async () => {
+    const { id, cookie } = await account('free');
+    const big = new Uint8Array(OFFICE.maxPdfBytes + 1);
+    const office = mockOffice(() => new Response(big));
+    const response = await convert(cookie, officeEnv(office.namespace));
+    expect(response.status).toBe(422);
+    const error = await errorOf(response);
+    expect(error.details).toMatchObject({ reason: 'pdf_too_large', max_bytes: OFFICE.maxPdfBytes });
+    expect(error.message).toBe(`The PDF of this file would be larger than ${OFFICE.maxPdfBytes / (1024 * 1024)} MB. Nothing was charged.`);
+    expect((await usageOf(id)).used).toBe(0);
+  });
+});
+
+describe('office files to PDF: a daily cap on conversions that are not charged', () => {
+  const failingOffice = (): ReturnType<typeof mockOffice> => {
+    let calls = 0;
+    // Alternately a PDF over the page limit and Gotenberg's timeout: both reach the container and charge nothing.
+    return mockOffice(async () => {
+      calls += 1;
+      return calls % 2 === 1 ? new Response(await pdfOf(OFFICE.maxPages + 1)) : new Response('timeout', { status: 503 });
+    });
+  };
+
+  it(`refuses the next conversion with 429, before the container, once ${OFFICE.maxUnchargedPerDay} of the day were not charged`, async () => {
+    const { id, cookie } = await account('free');
+    const office = failingOffice();
+    for (let i = 0; i < OFFICE.maxUnchargedPerDay; i++) {
+      const response = await convert(cookie, officeEnv(office.namespace));
+      expect([422, 504], `conversion ${i + 1}`).toContain(response.status);
+    }
+    const refused = await convert(cookie, officeEnv(office.namespace));
+    expect(refused.status).toBe(429);
+    const error = await errorOf(refused);
+    expect(error.code).toBe('rate_limited');
+    expect(error.details).toMatchObject({ reason: 'daily_uncharged_limit', limit: OFFICE.maxUnchargedPerDay, period_seconds: DAY_MS / 1000 });
+    expect(error.message).toMatch(
+      new RegExp(
+        `^This account has had ${OFFICE.maxUnchargedPerDay} files today that were not converted or whose PDF was refused\\. Files can be converted again after 00:00 UTC \\(in (\\d+ h )?\\d+ min\\)\\. Nothing was charged\\.$`,
+      ),
+    );
+    const retryAfter = Number(refused.headers.get('retry-after'));
+    expect(retryAfter).toBeGreaterThan(0);
+    expect(retryAfter).toBeLessThanOrEqual(DAY_MS / 1000);
+    // Every conversion of the day reached the container; the refused one did not, and nothing was charged.
+    expect(office.calls).toHaveLength(OFFICE.maxUnchargedPerDay);
+    expect((await usageOf(id)).used).toBe(0);
+    // Another account is not held up by it.
+    const other = await account('free');
+    expect((await convert(other.cookie, officeEnv(mockOffice(pdfAnswer(1)).namespace))).status).toBe(200);
+  });
+
+  it('counts only conversions that reached the container and were not charged; a charged one and a refusal before it count nothing', async () => {
+    const user = await createUser('free');
+    const cookie = await sessionCookieFor(user.id);
+    const day = Math.floor(Date.now() / DAY_MS);
+    const counted = async (): Promise<number> =>
+      (await all<{ count: number }>(env.DB, 'SELECT count FROM tool_usage WHERE bucket = ?1', officeFailBucket(user.id, day)))[0]?.count ?? 0;
+    expect((await convert(cookie, officeEnv(mockOffice(pdfAnswer(1)).namespace))).status).toBe(200);
+    expect((await convert(cookie, officeEnv(mockOffice(pdfAnswer(1)).namespace), { type: 'doc' })).status).toBe(400);
+    expect((await convert(cookie, officeEnv(mockOffice(pdfAnswer(1)).namespace), { body: officeBytes(OFFICE.maxInputBytes + 1) })).status).toBe(413);
+    expect(await counted()).toBe(0);
+    expect((await convert(cookie, officeEnv(mockOffice(() => new Response('boom', { status: 400 })).namespace))).status).toBe(422);
+    expect((await convert(cookie, officeEnv(mockOffice(() => new Response('boom', { status: 500 })).namespace))).status).toBe(500);
+    expect(await counted()).toBe(2);
+    // No credit left: 402 before the container, not counted.
+    await setUsed(user, PLANS.free.monthlyImages);
+    expect((await convert(cookie, officeEnv(mockOffice(pdfAnswer(1)).namespace))).status).toBe(402);
+    expect(await counted()).toBe(2);
+    // The counter ends with its UTC day, and the clean-up deletes it.
+    const row = (await all<{ expires_at: number }>(env.DB, 'SELECT expires_at FROM tool_usage WHERE bucket = ?1', officeFailBucket(user.id, day)))[0];
+    expect(row?.expires_at).toBe((day + 1) * DAY_MS);
+  });
+
+  it("yesterday's count does not hold today's conversions", async () => {
+    const { id, cookie } = await account('free');
+    const day = Math.floor(Date.now() / DAY_MS);
+    await run(env.DB, 'INSERT INTO tool_usage (bucket, count, expires_at) VALUES (?1, ?2, ?3)', officeFailBucket(id, day - 1), OFFICE.maxUnchargedPerDay, (day + 1) * DAY_MS);
+    expect((await convert(cookie, officeEnv(mockOffice(pdfAnswer(1)).namespace))).status).toBe(200);
   });
 });

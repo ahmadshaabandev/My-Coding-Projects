@@ -602,19 +602,31 @@ export const OFFICE = {
   /** Pages of one PDF; a PDF with more is refused and not charged. */
   maxPages: 100,
   /**
-   * Bytes of one PDF read back from the container (it is counted and answered from memory: a Worker has 128 MB).
-   * A 100-page PDF of a 25 MB file with large images can be larger than its file, but not by this much.
+   * Bytes of one PDF read back from the container. It is read into one buffer (readAtMost in src/office/service.ts),
+   * counted and answered from memory, in a Worker isolate of 128 MB that the other requests it serves share; at this
+   * size one PDF takes under a quarter of it. A 100-page PDF made from a 25 MB file with large images can be larger
+   * than the file; one over this is refused and not charged. (PDF.maxPdfBytes, Browser Run's PDFs, is 20 MB.)
    */
-  maxPdfBytes: 60 * 1024 * 1024,
+  maxPdfBytes: 30 * 1024 * 1024,
   /** How long the Worker waits for one conversion, the container's start included. */
   convertTimeoutMs: 120_000,
   /**
-   * The account's running conversion (its tool_usage row, src/office/runs.ts): one at a time per account. The row
+   * The account's running conversion (its tool_usage row, src/office/service.ts): one at a time per account. The row
    * is released when the request ends; a Worker stopped mid-request leaves it, and it stops counting after this.
    */
   runHoldMs: 150_000,
   /** Retry-After of the 409 that answers a second conversion while one runs. */
   busyRetryAfterSeconds: 10,
+  /**
+   * Conversions of one account per UTC day that reach the container and end without a charge: a file LibreOffice
+   * cannot read, a timeout, a PDF over maxPages or maxPdfBytes, a failure of the converter, or no credit left when the
+   * PDF was made. Once the day has this many, the account's next conversion answers 429 rate_limited until 00:00 UTC,
+   * before any container time; charged conversions never count. Counted in tool_usage ("office-fail:{account}:{day}",
+   * src/office/service.ts), kept until the end of its day. With one conversion per account at a time and Gotenberg's
+   * timeout of 110 s, it holds one account's uncharged container time to about 37 minutes a day. Proposed on
+   * 2026-12-10 by the review of the office branch; the number is the owner's to set.
+   */
+  maxUnchargedPerDay: 20,
   /**
    * How long the charge's ledger row is kept (src/lib/quota.ts chargeRender): the record that one file was charged,
    * without the file, its name or its text. The daily cleanup deletes it after this.

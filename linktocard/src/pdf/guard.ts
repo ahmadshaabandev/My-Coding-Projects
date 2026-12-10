@@ -162,8 +162,8 @@ function capsOf(scope: FailureScope, planId: string, day: number): Cap[] {
 const placesFrom = (counter: string): string => `${counter}:r:`;
 const placesTo = (counter: string): string => `${counter}:r;`;
 
-/** "15 h 4 min", "12 min": how long until a Retry-After. */
-function untilText(seconds: number): string {
+/** "15 h 4 min", "12 min": how long until a Retry-After (also src/office/service.ts). */
+export function untilText(seconds: number): string {
   const minutes = Math.ceil(seconds / 60);
   if (minutes < 60) return `${minutes} min`;
   return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
