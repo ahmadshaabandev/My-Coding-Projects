@@ -6,7 +6,9 @@
 //     logo or other picture of their own;
 //   - every number they print comes from AI_GAME_SIZES in src/config.ts (sizes and credits), through the ai tokens;
 //   - their script's sentences are the cover page's (ai-cover.js), built the same way with the image's noun: for the
-//     noun "cover" and one credit they are the cover page's word for word;
+//     noun "cover" and one credit they are the cover page's word for word; the paid button's labels are the exception,
+//     as "Make the thumbnail (2 credits)" did not fit the form card at 320 px (review of round 1): each label is
+//     measured against the card;
 //   - the script drives the form on the fake DOM: the labels of each size, the body it sends to POST /api/ai/game-images
 //     with a request_ref, the made image in a frame of its shape, the server's sentence for a block that cannot be paid
 //     and for a blocked name;
@@ -15,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { textWidth } from '../../src/charts/text';
 import { AI, AI_GAME_SIZES, AI_GAMES } from '../../src/config';
 import { aiSiteTokens } from '../../scripts/ai-site-tokens';
 import { renderSite, type RenderedSite } from '../../scripts/build-site';
@@ -35,7 +38,9 @@ interface GameScript {
   PAGES: Record<string, string>;
   chargeNote(count: number, noun: string, made?: { count: number; noun: string } | null): string;
   readyStatus(count: number, noun: string): string;
-  submitLabel(count: number, signedIn: boolean, made: boolean, noun: string): string;
+  submitLabel(count: number, signedIn: boolean, made: boolean): string;
+  LOOKING_LABEL: string;
+  MAKING_LABEL: string;
   lookingNote(until: string | null, why: string | null, noun: string): string;
   foundNote(count: number, noun: string): string;
   earlierFoundNote(count: number, noun: string): string;
@@ -151,7 +156,7 @@ describe('every number comes from AI_GAME_SIZES', () => {
     );
     expect(main).toContain(`Thumbnail, ${thumbnail.width} × ${thumbnail.height} (${credits(thumbnail.credits)})`);
     expect(main).toContain(`Game icon, ${icon.width} × ${icon.height} (${credits(icon.credits)})`);
-    expect(main).toContain(`Make the thumbnail (${credits(thumbnail.credits)})`);
+    expect(main).toContain(`Make one (${credits(thumbnail.credits)})`);
     expect(main).toContain('Optional. Some names of games, brands and characters are refused.');
     expect(htmlOf(production, PAGES.roblox)).toMatch(/<input type="radio" name="size" value="thumbnail" checked autocomplete="off">/);
   });
@@ -161,7 +166,7 @@ describe('every number comes from AI_GAME_SIZES', () => {
     const main = text(html);
     expect(main).toContain(`${credits(thumbnail.credits)} per thumbnail`);
     expect(main).toContain(`Making the image needs an account: the ${thumbnail.width} × ${thumbnail.height} thumbnail costs ${credits(thumbnail.credits)}. ${tokens['ai.paidByText']}`);
-    expect(main).toContain(`Make the thumbnail (${credits(thumbnail.credits)})`);
+    expect(main).toContain(`Make one (${credits(thumbnail.credits)})`);
     expect(main).not.toMatch(/\bicon\b/i);
     expect(html).toContain('<input type="hidden" name="size" value="thumbnail">');
   });
@@ -173,7 +178,6 @@ describe('the script\'s sentences are the cover page\'s, with the image\'s noun'
       expect(gameScript.chargeNote(count, 'cover')).toBe(coverScript.chargeNote(count, false));
       expect(gameScript.chargeNote(count, 'cover', { count, noun: 'cover' })).toBe(coverScript.chargeNote(count, true));
       expect(gameScript.readyStatus(count, 'cover')).toBe(coverScript.readyStatus(count));
-      for (const signedIn of [true, false]) for (const made of [true, false]) expect(gameScript.submitLabel(count, signedIn, made, 'cover')).toBe(coverScript.submitLabel(count, signedIn, made));
       expect(gameScript.foundNote(count, 'cover')).toBe(coverScript.foundNote(count));
       expect(gameScript.earlierFoundNote(count, 'cover')).toBe(coverScript.earlierFoundNote(count));
       expect(gameScript.lostProblem(count, 'cover')).toEqual(coverScript.lostProblem(count));
@@ -191,9 +195,11 @@ describe('the script\'s sentences are the cover page\'s, with the image\'s noun'
   it('for a thumbnail and an icon (each sentence verbatim: not approved yet)', () => {
     expect(gameScript.chargeNote(2, 'thumbnail')).toBe('2 credits are used once the thumbnail is made. Opening or downloading it is free.');
     expect(gameScript.chargeNote(1, 'icon', { count: 2, noun: 'thumbnail' })).toBe('Your thumbnail is made and 2 credits were used. Opening or downloading it is free. Each new icon uses 1 more credit.');
-    expect(gameScript.submitLabel(2, true, false, 'thumbnail')).toBe('Make the thumbnail (2 credits)');
-    expect(gameScript.submitLabel(1, true, true, 'icon')).toBe('Make another (1 credit)');
-    expect(gameScript.submitLabel(1, false, false, 'icon')).toBe('Sign in to make the icon');
+    expect(gameScript.submitLabel(2, true, false)).toBe('Make one (2 credits)');
+    expect(gameScript.submitLabel(1, true, false)).toBe('Make one (1 credit)');
+    expect(gameScript.submitLabel(1, true, true)).toBe('Make another (1 credit)');
+    expect(gameScript.submitLabel(2, false, false)).toBe('Sign in to make one');
+    expect(gameScript.MAKING_LABEL).toBe('Making it…');
     expect(gameScript.readyStatus(2, 'thumbnail')).toBe('The thumbnail is ready. 2 credits were used.');
     expect(gameScript.lookingNote(null, null, 'icon')).toBe('Looking in your account for an icon from your last request.');
     expect(gameScript.lookingNote(null, 'open', 'icon')).toBe('An icon you asked for earlier may still be in progress. Looking in your account for it.');
@@ -204,6 +210,31 @@ describe('the script\'s sentences are the cover page\'s, with the image\'s noun'
       message: 'If it was, 2 credits were used and it is listed under Recent AI images in your dashboard. Look there before you try again. The icon shown on this page is from an earlier request.',
       action: { text: 'Open Recent AI images', href: '/dashboard#ai' },
     });
+  });
+
+  it('every label of the paid button fits the form card on a 320 px phone (review of round 1)', () => {
+    // Measured in Chromium at 320 px (production build, review of round 1): the form card spans x 16 to 304, and its
+    // content box is 236 px (320 - 2 x 16 page gutter - 2 x 24 card padding - 2 x 2 border). A .btn does not wrap, and a
+    // wider one widens .ai-actions and both .ai-fields grids past the card's border: "Make the thumbnail (2 credits)"
+    // (276 px) and "Sign in to make the thumbnail" (268 px) did, on both pages. A .btn is its text (Inter 600 at 16 px)
+    // plus 2 x 1.15rem padding and 2 x 2 px border, and 24 px for the spinner while it is busy. textWidth (src/charts/
+    // text.ts) sums Inter's advance widths, up to 1.5 px wider than Chromium's: "Make the cover (1 credit)" 232.3 (231),
+    // "Make one (2 credits)" 200.0 (199), "Make another (2 credits)" 231.0 (230), "Making the cover..." busy 214.4 (213).
+    const css = readFileSync(join(ROOT, 'site/public/assets/css/site.css'), 'utf8');
+    for (const rule of ['--text-md: 1rem;', '--space-5: 1.5rem;', 'padding: 0.5rem 1.15rem;', 'font: 600 var(--text-md)/1.2 var(--font-sans);', 'white-space: nowrap;', 'border: 2px solid var(--line);']) expect(css, rule).toContain(rule);
+    expect(css).toMatch(/\.card \{\n {2}padding: var\(--space-5\);/);
+    const BOX = 320 - 2 * 16 - 2 * 24 - 2 * 2;
+    const width = (label: string, busy = false): number => textWidth(label, 16, 600) + 2 * 1.15 * 16 + 2 * 2 + (busy ? 24 : 0);
+    const labels = new Set<string>();
+    for (const { credits: count } of Object.values(AI_GAME_SIZES)) for (const signedIn of [true, false]) for (const made of [true, false]) labels.add(gameScript.submitLabel(count, signedIn, made));
+    // The label printed in each page, before the script runs.
+    for (const outPath of Object.values(PAGES)) labels.add(text(/<button class="btn btn-primary" id="ai-submit"[^>]*>([^<]*)<\/button>/.exec(htmlOf(production, outPath))?.[1] ?? 'missing').trim());
+    expect([...labels].sort()).toEqual(['Make another (1 credit)', 'Make another (2 credits)', 'Make one (1 credit)', 'Make one (2 credits)', 'Sign in to make one']);
+    for (const label of labels) expect(width(label), label).toBeLessThanOrEqual(BOX);
+    // While busy: every label the script gives the button through the lock is one of these two.
+    const source = readFileSync(join(JS, 'ai-game.js'), 'utf8');
+    expect([...source.matchAll(/lock\.(?:take|say)\(([^)]*)\)/g)].map((match) => match[1]!.replace(/^[^,]*, /, ''))).toEqual(['LOOKING_LABEL', 'MAKING_LABEL', 'LOOKING_LABEL']);
+    for (const label of [gameScript.LOOKING_LABEL, gameScript.MAKING_LABEL]) expect(width(label, true), label).toBeLessThanOrEqual(BOX);
   });
 
   it('the request body has the fields of the route only', () => {
@@ -323,12 +354,12 @@ describe('the game page on the fake DOM', () => {
     const form = $('ai-form');
     expect(form.elements.title.disabled).toBe(false);
     expect($('ai-submit').disabled).toBe(false);
-    expect($('ai-submit').textContent).toBe('Make the thumbnail (2 credits)');
+    expect($('ai-submit').textContent).toBe('Make one (2 credits)');
     expect($('ai-charge-note').textContent).toBe('2 credits are used once the thumbnail is made. Opening or downloading it is free.');
     const radios = page.document.querySelectorAll('input[name="size"]');
     for (const radio of radios) radio.checked = radio.value === 'icon';
     await radios.find((radio) => radio.value === 'icon')!.fire('change');
-    expect($('ai-submit').textContent).toBe('Make the icon (1 credit)');
+    expect($('ai-submit').textContent).toBe('Make one (1 credit)');
     expect($('ai-charge-note').textContent).toBe('1 credit is used once the icon is made. Opening or downloading it is free.');
     form.elements.title.value = 'Obby of the Lost Lanterns';
     void $('ai-submit').click();
@@ -349,7 +380,7 @@ describe('the game page on the fake DOM', () => {
 
   it('Fortnite, signed in: a thumbnail in a 16:9 frame; signed out, the button leads to the sign-in', async () => {
     const signedIn = await open('fortnite', { answer: made('thumbnail', 'fortnite') });
-    expect(signedIn.$('ai-submit').textContent).toBe('Make the thumbnail (2 credits)');
+    expect(signedIn.$('ai-submit').textContent).toBe('Make one (2 credits)');
     void signedIn.$('ai-submit').click();
     for (let step = 0; step < 6; step++) await settle();
     expect(JSON.parse(String(signedIn.posts()[0]!.init?.body))).toMatchObject({ game: 'fortnite', size: 'thumbnail' });
@@ -357,7 +388,7 @@ describe('the game page on the fake DOM', () => {
     expect(signedIn.$('ai-result-title').textContent).toBe('Your thumbnail');
     expect(signedIn.$('ai-status').textContent).toBe('The thumbnail is ready. 2 credits were used.');
     const out = await open('fortnite', { signedIn: false });
-    expect(out.$('ai-submit').textContent).toBe('Sign in to make the thumbnail');
+    expect(out.$('ai-submit').textContent).toBe('Sign in to make one');
     expect(out.$('ai-charge-note').hidden).toBe(true);
   });
 
@@ -370,7 +401,7 @@ describe('the game page on the fake DOM', () => {
     expect($('ai-error').hidden).toBe(false);
     expect($('ai-error').textContent).toBe(`Check the form. ${sentence}`);
     expect($('ai-result').hidden).toBe(true);
-    expect($('ai-submit').textContent).toBe('Make the thumbnail (2 credits)');
+    expect($('ai-submit').textContent).toBe('Make one (2 credits)');
   });
 });
 

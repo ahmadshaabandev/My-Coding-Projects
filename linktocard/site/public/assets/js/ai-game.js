@@ -15,7 +15,8 @@
 // "Open the PNG", and no sentence that states the balance while a paid request may be charged (balanceKnown). Its
 // sentences are the cover page's, built the same way with the size's noun (tests/node/ai-game-site.test.ts holds them
 // to ai-cover.js for the noun "cover"); the made image's noun and credits where they speak of it, the chosen size's
-// where they speak of the next one. Text from the visitor and the server is only ever set as a value, an attribute or
+// where they speak of the next one. The paid button's labels are the exception: they name no size, as "Make the
+// thumbnail (2 credits)" was wider than the form card at 320 px (review of round 1; the test measures each label). Text from the visitor and the server is only ever set as a value, an attribute or
 // textContent.
 import {
   API,
@@ -70,11 +71,17 @@ export function readyStatus(count, noun) {
   return `The ${noun} is ready. ${credits(count)} ${count === 1 ? 'was' : 'were'} used.`;
 }
 
-/** The paid button's words. */
-export function submitLabel(count, signedIn, made, noun) {
-  if (!signedIn) return `Sign in to make the ${noun}`;
-  return made ? `Make another (${credits(count)})` : `Make the ${noun} (${credits(count)})`;
+/**
+ * The paid button's words, with no size in them: the button does not wrap, and every label must fit the form card on a
+ * 320 px phone (tests/node/ai-game-site.test.ts measures them). Signed in, the note beside it names the size (chargeNote).
+ */
+export function submitLabel(count, signedIn, made) {
+  if (!signedIn) return 'Sign in to make one';
+  return made ? `Make another (${credits(count)})` : `Make one (${credits(count)})`;
 }
+
+/** What the tapped button says while its request runs (with the spinner: "Making the thumbnail…" did not fit at 320 px). */
+export const MAKING_LABEL = 'Making it…';
 
 /** What the tapped control and the note beside it say while the account is looked up for the image of a request. */
 export const LOOKING_LABEL = 'Looking for it…';
@@ -193,7 +200,7 @@ export async function start(main) {
     const cost = costOf(size);
     const paid = signedIn();
     if (paid && !balanceKnown && !accountRead) refreshAccount();
-    submit.textContent = submitLabel(cost, paid, made !== null, noun);
+    submit.textContent = submitLabel(cost, paid, made !== null);
     note.replaceChildren();
     if (paid) {
       note.append(chargeNote(cost, noun, made));
@@ -295,7 +302,7 @@ export async function start(main) {
     const size = chosen();
     const noun = NOUNS[size];
     const cost = costOf(size);
-    lock.take(control, `Making the ${noun}…`);
+    lock.take(control, MAKING_LABEL);
     newRequest();
     status.textContent = `Making the ${noun}.`;
     let refocus = null;
