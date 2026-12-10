@@ -229,6 +229,11 @@ describe('402 when the credits left are fewer than the size\'s, with nothing hel
 });
 
 describe('the live hold: each size is a tool of its own', () => {
+  it('its 409 sentences are the cover\'s, with the size\'s noun (not approved yet)', () => {
+    expect(COVER_IN_PROGRESS.replace(/\bcover\b/g, 'icon')).toBe(ICON_IN_PROGRESS);
+    expect(COVER_IN_PROGRESS.replace(/\bcover\b/g, 'thumbnail')).toBe(THUMBNAIL_IN_PROGRESS);
+  });
+
   it('a second thumbnail while one runs: 409 with the thumbnail sentence, nothing held or drawn; GET /api/me lists it; an icon still runs', async () => {
     const user = await account('pro');
     const ref = newRef();

@@ -181,6 +181,8 @@ function thumbnail(asset, kind) {
 function imageCard(asset, svg, { readOnly = false, onDeleted }) {
   const kind = kindLabel(asset);
   const credit = creditLine(asset);
+  // A cover is a page's og:image; a game image (stored as a cover) is no page's, so its Delete says what every other image's says.
+  const pageImage = asset.kind === 'cover' && !GAME_LABELS[asset.tool];
   return h(
     'li',
     { class: 'ai-dash-image' },
@@ -199,8 +201,7 @@ function imageCard(asset, svg, { readOnly = false, onDeleted }) {
         onclick: async () => {
           const sure = await confirmDialog({
             title: `Delete this ${kind.toLowerCase()}?`,
-            // A game image is no page's og:image: it gets the sentence of every other image.
-            body: asset.kind === 'cover' && !GAME_LABELS[asset.tool] ? 'Pages whose meta tags name it will show no image. This cannot be undone.' : 'This cannot be undone.',
+            body: pageImage ? 'Pages whose meta tags name it will show no image. This cannot be undone.' : 'This cannot be undone.',
             confirmLabel: 'Delete',
           });
           if (!sure) return;

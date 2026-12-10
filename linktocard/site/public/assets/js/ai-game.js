@@ -242,8 +242,8 @@ export async function start(main) {
     made = { count: Number(image.credits_used) || costOf(size), noun };
     shown = noun;
     resultTitle.textContent = `Your ${noun}`;
-    frameBox.classList.toggle('ai-frame-wide', size === 'thumbnail');
-    frameBox.classList.toggle('ai-frame-square', size === 'icon');
+    // The frame's shape is the image's: square for an icon, 16:9 for a thumbnail (ai-tools.css).
+    frameBox.className = `ai-frame ${size === 'icon' ? 'ai-frame-square' : 'ai-frame-wide'}`;
     frame.show(typeof image.preview_url === 'string' && image.preview_url !== '' ? image.preview_url : image.url, alt, image.width, image.height, { open: image.url });
     $('ai-expires').textContent = finalLine(image, found, account?.user?.plan === 'free');
     foundImage = found ? image : null;
