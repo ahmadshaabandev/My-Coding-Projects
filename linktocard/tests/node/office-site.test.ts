@@ -6,11 +6,12 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { OFFICE } from '../../src/config';
 import { buildSite } from '../../scripts/build-site';
 // @ts-expect-error - a plain browser module without types
-import { errorMessage, fileProblem, pdfName } from '../../site/public/assets/js/office-pdf.js';
+import { downloadFailedMessage, errorMessage, fileProblem, otherPage, pdfName, sendFailedMessage, setup } from '../../site/public/assets/js/office-pdf.js';
+import { FakePage, settle, type FakeElement } from './helpers/fake-dom';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
@@ -73,14 +74,201 @@ describe('office files to PDF: the page script', () => {
     expect(fileProblem(null, 'docx', OFFICE.maxInputBytes)).toBe('Choose a file first.');
     expect(fileProblem(file('a.doc', 10), 'docx', OFFICE.maxInputBytes)).toBe('This page converts Word (.docx) files. Choose a .docx file.');
     expect(fileProblem(file('a.xlsx', 0), 'xlsx', OFFICE.maxInputBytes)).toBe('The file is empty.');
-    expect(fileProblem(file('a.pptx', OFFICE.maxInputBytes + 1), 'pptx', OFFICE.maxInputBytes)).toBe('The file is 25 MB; files up to 25 MB can be converted.');
+    // Over the limit by a few bytes still reads as over it (the server's own wording).
+    for (const size of [OFFICE.maxInputBytes + 1, OFFICE.maxInputBytes + 40 * 1024]) {
+      expect(fileProblem(file('a.pptx', size), 'pptx', OFFICE.maxInputBytes)).toBe('The file is larger than 25 MB. Files up to 25 MB can be converted.');
+    }
     expect(fileProblem(file('Deck.PPTX', OFFICE.maxInputBytes), 'pptx', OFFICE.maxInputBytes)).toBeNull();
   });
   it('words the answers', () => {
     expect(errorMessage(401, null, 1)).toBe('Sign in to convert files. Each file uses 1 credit of your plan.');
     expect(errorMessage(422, { error: { message: 'From the server.' } }, 1)).toBe('From the server.');
-    expect(errorMessage(500, null, 1)).toBe('The conversion failed. Nothing was charged; try again in a minute.');
+    // Without the server's own message the page cannot know whether anything was charged, so it does not say.
+    expect(errorMessage(500, null, 1)).toBe('No PDF came back (error 500). Try again in a minute.');
+    expect(errorMessage(502, null, 1)).not.toMatch(/charged/i);
     expect(pdfName('attachment; filename="Report.pdf"', 'x.docx')).toBe('Report.pdf');
     expect(pdfName(null, 'Plan.xlsx')).toBe('Plan.pdf');
+  });
+});
+
+describe('office files to PDF: the page, driven as a browser runs it', () => {
+  type Answer = (url: string) => Promise<Response> | Response;
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** The built Word page with office-pdf.js set up on it, the page's fetch answered by `answer`. */
+  function openPage(answer: Answer, path = 'tools/word-to-pdf.html'): { el: (id: string) => FakeElement; choose: (name: string, size?: number) => Promise<void>; submit: () => Promise<unknown> } {
+    const page = new FakePage(on.file(path) ?? '', `https://linktocard.com/${path.replace(/\.html$/, '')}`);
+    vi.stubGlobal('document', page.document);
+    vi.stubGlobal('fetch', async (url: string) => answer(url));
+    setup();
+    const el = (id: string): FakeElement => {
+      const found = page.document.getElementById(id);
+      if (!found) throw new Error(`#${id} is missing`);
+      return found;
+    };
+    return {
+      el,
+      choose: async (name, size = 4096) => {
+        (el('office-file') as unknown as { files: File[] }).files = [new File([new Uint8Array(size)], name)];
+        await el('office-file').fire('change');
+      },
+      submit: async () => {
+        const done = el('office-form').fire('submit');
+        await settle();
+        return done;
+      },
+    };
+  }
+
+  const pdfHeaders = { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="Report.pdf"', 'x-ltc-pages': '3', 'x-ltc-credits-used': '1', 'x-ltc-credits-left': '9' };
+
+  it('a 200 whose PDF does not download whole says the credit was used, and never "Nothing was charged" or a free try again', async () => {
+    // 200 is sent only after the server charged the credit (src/office/service.ts), and the PDF is stored nowhere.
+    const brokenBody = (): Response =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode('%PDF-1.7'));
+            controller.error(new TypeError('network error'));
+          },
+        }),
+        { status: 200, headers: pdfHeaders },
+      );
+    const page = openPage(brokenBody);
+    await page.choose('Report.docx');
+    await page.submit();
+    const error = page.el('office-error');
+    expect(error.hidden).toBe(false);
+    expect(error.textContent).toBe(downloadFailedMessage(OFFICE.creditsPerFile));
+    expect(error.textContent).toBe(
+      'Your PDF was made and 1 credit was used, but the download did not finish. The PDF is not stored, so it cannot be downloaded again; converting the file again uses another credit.',
+    );
+    expect(error.textContent).not.toMatch(/nothing was charged|try again/i);
+    expect(page.el('office-result').hidden).toBe(true);
+    expect(page.el('office-submit').disabled).toBe(false);
+  });
+
+  it('a send that fails before any answer makes no claim about a charge it cannot know', async () => {
+    const page = openPage(() => {
+      throw new TypeError('Failed to fetch');
+    });
+    await page.choose('Report.docx');
+    await page.submit();
+    expect(page.el('office-error').textContent).toBe(sendFailedMessage(OFFICE.creditsPerFile));
+    expect(page.el('office-error').textContent).toBe(
+      'The file could not be sent, or the answer did not arrive. Check your connection. If the PDF was made before the connection broke, it used 1 credit.',
+    );
+    expect(page.el('office-error').textContent).not.toMatch(/nothing was charged/i);
+  });
+
+  it('an error answer shows the server\'s message, and without one claims nothing about a charge', async () => {
+    const server = openPage(() => new Response(JSON.stringify({ error: { message: 'The conversion took too long and was stopped. Nothing was charged.' } }), { status: 504 }));
+    await server.choose('Report.docx');
+    await server.submit();
+    expect(server.el('office-error').textContent).toBe('The conversion took too long and was stopped. Nothing was charged.');
+    vi.unstubAllGlobals();
+    const gateway = openPage(() => new Response('<html>Bad gateway</html>', { status: 502 }));
+    await gateway.choose('Report.docx');
+    await gateway.submit();
+    expect(gateway.el('office-error').textContent).toBe('No PDF came back (error 502). Try again in a minute.');
+  });
+
+  it('offers the PDF, with its pages and the credits left', async () => {
+    const page = openPage(() => new Response(new TextEncoder().encode('%PDF-1.7 ...'), { status: 200, headers: pdfHeaders }));
+    await page.choose('Report.docx');
+    await page.submit();
+    expect(page.el('office-error').hidden).toBe(true);
+    expect(page.el('office-result').hidden).toBe(false);
+    expect(page.el('office-result-text').textContent).toBe('Your PDF is ready: 3 pages. 1 credit used, 9 left.');
+    expect(page.el('office-download').getAttribute('href')).toMatch(/^blob:/);
+  });
+
+  it('shows a visible line while it converts: a cold converter can add up to a minute', async () => {
+    // OFFICE.startTimeoutMs is how long a cold container may take to start; the line says "up to a minute".
+    expect(OFFICE.startTimeoutMs).toBeLessThanOrEqual(60_000);
+    let answer: (response: Response) => void = () => undefined;
+    const page = openPage(() => new Promise<Response>((resolve) => (answer = resolve)));
+    const wait = page.el('office-wait');
+    expect(wait.hidden).toBe(true);
+    expect(wait.getAttribute('class')).toBe('hint');
+    expect(wait.textContent).toBe('When the converter has to start first, a conversion takes up to a minute longer. A large file also takes time to upload.');
+    await page.choose('Report.docx');
+    const running = page.submit();
+    await settle();
+    expect(wait.hidden).toBe(false);
+    expect(page.el('office-submit').textContent).toBe('Converting…');
+    expect(page.el('office-status').textContent).toBe(`Converting… ${wait.textContent}`);
+    answer(new Response(new TextEncoder().encode('%PDF-1.7'), { status: 200, headers: pdfHeaders }));
+    await running;
+    await settle();
+    expect(wait.hidden).toBe(true);
+  });
+
+  it('names and links the right page for a file of another office type', async () => {
+    expect(fileProblem({ name: 'Budget.xlsx', size: 10 }, 'docx', OFFICE.maxInputBytes)).toBe(
+      'This page converts Word (.docx) files. This is an Excel (.xlsx) file: convert it on the Excel to PDF page.',
+    );
+    expect(fileProblem({ name: 'Deck.pptx', size: 10 }, 'xlsx', OFFICE.maxInputBytes)).toBe(
+      'This page converts Excel (.xlsx) files. This is a PowerPoint (.pptx) file: convert it on the PowerPoint to PDF page.',
+    );
+    expect(otherPage({ name: 'Letter.DOCX', size: 10 }, 'pptx')).toEqual({ name: 'Word to PDF', href: '/tools/word-to-pdf' });
+    expect(otherPage({ name: 'Letter.docx', size: 10 }, 'docx')).toBeNull();
+    expect(otherPage({ name: 'Letter.doc', size: 10 }, 'docx')).toBeNull();
+    const page = openPage(() => new Response(null, { status: 500 }));
+    await page.choose('Budget.xlsx');
+    const error = page.el('office-error');
+    expect(error.hidden).toBe(false);
+    expect(error.textContent).toBe('This page converts Word (.docx) files. This is an Excel (.xlsx) file: convert it on the Excel to PDF page.');
+    const link = error.querySelector('a');
+    expect(link?.getAttribute('href')).toBe('/tools/excel-to-pdf');
+    expect(link?.textContent).toBe('Excel to PDF');
+    expect(page.el('office-submit').disabled).toBe(true);
+  });
+});
+
+describe('office files to PDF: the pages link each other, and say "an Excel"', () => {
+  const links: Record<string, string[]> = {
+    'tools/word-to-pdf.html': ['/tools/excel-to-pdf', '/tools/powerpoint-to-pdf'],
+    'tools/excel-to-pdf.html': ['/tools/word-to-pdf', '/tools/powerpoint-to-pdf'],
+    'tools/powerpoint-to-pdf.html': ['/tools/word-to-pdf', '/tools/excel-to-pdf'],
+  };
+  it('each page links the other two', () => {
+    for (const [page, targets] of Object.entries(links)) for (const target of targets) expect(on.file(page), `${page} -> ${target}`).toContain(`href="${target}"`);
+  });
+  it('has no "a Excel"', () => {
+    for (const page of PAGES) expect(on.file(page), page).not.toMatch(/\ba Excel\b/);
+    expect(on.file('tools/excel-to-pdf.html')).toContain('<p>Choose an Excel workbook (.xlsx) and download it as a PDF.');
+    expect(on.file('tools/excel-to-pdf.html')).toContain('<span class="drop-title">Choose an Excel file</span>');
+  });
+});
+
+describe('office files to PDF: the Terms and the counting rules', () => {
+  const termsText =
+    `<strong>Office files converted to PDF:</strong> each Word, Excel or PowerPoint file converted to PDF on our tool pages counts as ${OFFICE.creditsPerFile} image, whatever its number of pages, from your monthly allowance or a top-up, and only once its PDF is made. ` +
+    `A file that cannot be converted, or whose PDF would have more than ${OFFICE.maxPages} pages, counts nothing; after ${OFFICE.maxUnchargedPerDay} such files in one day (UTC), your account can convert no more files until the day ends. ` +
+    'The PDF is not stored: it is sent to you once, and a PDF whose download does not reach you, for example because the connection broke, still counts.';
+  const ruleText =
+    `A Word, Excel or PowerPoint file converted to PDF on our tool pages counts ${OFFICE.creditsPerFile} image, whatever its number of pages, from the monthly allowance or a top-up, and only once its PDF is made. ` +
+    `Files that cannot be converted, or whose PDF would have more than ${OFFICE.maxPages} pages, count nothing. The PDF is not stored, so one whose download does not reach you still counts.`;
+
+  it('with the feature, Terms section 6 and the counting rules of /pricing and /docs/limits say how a converted file counts', () => {
+    expect(on.file('terms.html')).toContain(termsText);
+    for (const path of ['pricing.html', 'docs/limits.html']) {
+      const html = on.file(path) ?? '';
+      expect(html, path).toContain(`<dt>An office file converted to PDF counts ${OFFICE.creditsPerFile} image <span class="rule-tag">counts ${OFFICE.creditsPerFile}</span></dt>`);
+      expect(html, path).toContain(ruleText);
+    }
+  });
+
+  it('without it, none of that text', () => {
+    expect(off.file('terms.html')).not.toMatch(/Office files converted to PDF|PowerPoint/);
+    for (const path of ['pricing.html', 'docs/limits.html']) expect(off.file(path) ?? '', path).not.toMatch(/office file|PowerPoint/i);
+  });
+
+  it('the privacy policy names everything the kept record holds, and the daily count', () => {
+    const privacy = (on.file('privacy.html') ?? '').replace(/&#39;/g, "'");
+    expect(privacy).toContain(
+      `We keep a record that one file was converted and charged (when, which account, whether the credit came from your plan's monthly images or a top-up and in which billing period, the file type and the PDF's size; not the file, its name or its content) for ${OFFICE.ledgerTtlMs / 86_400_000} days, and a count of your account's files that were not converted on the current day (UTC) until the end of that day.`,
+    );
   });
 });

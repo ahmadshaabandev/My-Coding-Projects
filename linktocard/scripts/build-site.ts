@@ -659,6 +659,8 @@ function officeTokens(): Record<string, string> {
     'office.maxMb': inUnits(OFFICE.maxInputBytes, MB),
     'office.maxPages': formatCount(OFFICE.maxPages),
     'office.credits': String(OFFICE.creditsPerFile),
+    'office.creditsImages': `${formatCount(OFFICE.creditsPerFile)} ${OFFICE.creditsPerFile === 1 ? 'image' : 'images'}`,
+    'office.maxUnchargedPerDay': formatCount(OFFICE.maxUnchargedPerDay),
     'office.ledgerDays': String(OFFICE.ledgerTtlMs / DAY_MS),
     // Unformatted, for the data-max-* attributes the page script reads.
     'office.raw.maxBytes': String(OFFICE.maxInputBytes),
