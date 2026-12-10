@@ -105,7 +105,19 @@ const DEPLOY_3_PAGES: Readonly<Record<string, Feature>> = {
   'tools/ai-qr-code-art.html': 'ai',
   'docs/ai-images.html': 'ai',
 };
-const APPROVED = [...FREE_PAGES, ...Object.keys(DEPLOY_1_PAGES), ...Object.keys(DEPLOY_2_PAGES), ...Object.keys(DEPLOY_3_PAGES)].sort();
+/**
+ * Round 1 of 2026-12-10 (game images, branch game-thumbs; owner-approved scope, not deployed, its sentences not approved
+ * yet): two more pages of the feature "ai", built, indexed and in sitemap.xml exactly as deploy 3's tool pages, and
+ * their one script. Production's build has them from the moment this branch is deployed.
+ */
+const GAME_PAGES: Readonly<Record<string, Feature>> = {
+  'tools/roblox-thumbnail-maker.html': 'ai',
+  'tools/fortnite-thumbnail-maker.html': 'ai',
+};
+const GAME_FILES = ['assets/js/ai-game.js'];
+/** The pages of "ai" in production's build now: deploy 3's and round 1's. */
+const AI_PAGES_NOW: Readonly<Record<string, Feature>> = { ...DEPLOY_3_PAGES, ...GAME_PAGES };
+const APPROVED = [...FREE_PAGES, ...Object.keys(DEPLOY_1_PAGES), ...Object.keys(DEPLOY_2_PAGES), ...Object.keys(AI_PAGES_NOW)].sort();
 /** Files deploy 2 adds besides its pages: the free PDF tools' script and the dashboard's Bulk documents tab. */
 const DEPLOY_2_FILES = ['assets/js/pdf-tools.js', 'assets/css/dashboard-bulk.css', 'assets/js/dashboard/bulk.js', 'assets/js/dashboard/bulk-helpers.js', 'assets/js/dashboard/csv.js'];
 /** Files deploy 3 adds besides its pages: the AI tools' scripts and stylesheet, the dashboard's AI images tab, and the example images. */
@@ -425,9 +437,9 @@ describe('the production build', () => {
     const added = pagesOf(production).filter((page) => !pagesOf(old).includes(page));
     expect(added).toEqual(APPROVED);
     expect(pagesOf(old).filter((page) => !pagesOf(production).includes(page))).toEqual([]);
-    expect(pagesOf(production)).toHaveLength(pagesOf(old).length + 30);
-    // Deploy 3 adds exactly four pages to production as deploy 2 left it.
-    expect(pagesOf(production).filter((page) => !pagesOf(beforeDeploy3).includes(page))).toEqual(Object.keys(DEPLOY_3_PAGES).sort());
+    expect(pagesOf(production)).toHaveLength(pagesOf(old).length + 30 + Object.keys(GAME_PAGES).length);
+    // Deploy 3 adds exactly four pages to production as deploy 2 left it, and round 1 of 2026-12-10 the two game pages.
+    expect(pagesOf(production).filter((page) => !pagesOf(beforeDeploy3).includes(page))).toEqual(Object.keys(AI_PAGES_NOW).sort());
     expect(pagesOf(beforeDeploy3).filter((page) => !pagesOf(production).includes(page))).toEqual([]);
     // Deploy 2 added exactly eight pages to production as deploy 1 left it (its three docs pages were there, with their notice).
     expect(pagesOf(beforeDeploy3).filter((page) => !pagesOf(beforeDeploy2).includes(page))).toEqual(Object.keys(DEPLOY_2_PAGES).filter((page) => !(page in API_DOCS)).sort());
@@ -440,9 +452,9 @@ describe('the production build', () => {
     expect(pagesOf(beforeDeploy1).filter((page) => !pagesOf(production).includes(page))).toEqual([]);
     // The same holds for every published file: the approved pages, the scripts the free tools load, and the files of deploys 2 and 3.
     const addedFiles = production.files.filter((file) => !old.files.includes(file));
-    expect(addedFiles.sort()).toEqual([...APPROVED, ...FREE_PAGE_FILES, ...DEPLOY_2_FILES, ...DEPLOY_3_FILES].sort());
+    expect(addedFiles.sort()).toEqual([...APPROVED, ...FREE_PAGE_FILES, ...DEPLOY_2_FILES, ...DEPLOY_3_FILES, ...GAME_FILES].sort());
     expect(old.files.filter((file) => !production.files.includes(file))).toEqual([]);
-    expect(production.files.filter((file) => !beforeDeploy3.files.includes(file)).sort()).toEqual([...Object.keys(DEPLOY_3_PAGES), ...DEPLOY_3_FILES].sort());
+    expect(production.files.filter((file) => !beforeDeploy3.files.includes(file)).sort()).toEqual([...Object.keys(AI_PAGES_NOW), ...DEPLOY_3_FILES, ...GAME_FILES].sort());
     expect(beforeDeploy3.files.filter((file) => !production.files.includes(file))).toEqual([]);
     expect(beforeDeploy3.files.filter((file) => !beforeDeploy2.files.includes(file)).sort()).toEqual(
       [...Object.keys(DEPLOY_2_PAGES).filter((page) => !(page in API_DOCS)), ...DEPLOY_2_FILES].sort(),
@@ -505,6 +517,9 @@ describe('the production build', () => {
           'og-image-generator',
           'bulk-blog-covers',
           'ai-qr-code-art',
+          // Round 1 of 2026-12-10: the game pages, in the same AI images column.
+          'roblox-thumbnail-maker',
+          'fortnite-thumbnail-maker',
           'api',
           'signed-urls',
           'workflows',
@@ -663,7 +678,7 @@ describe('the production build', () => {
     expect(production.files).toEqual(staging.files);
     const robots = '<meta name="robots" content="noindex">\n';
     for (const outPath of pagesOf(production)) {
-      if (outPath in DEPLOY_3_PAGES) {
+      if (outPath in AI_PAGES_NOW) {
         // Staging builds without SITE_AI_INDEX: its AI pages carry noindex, production's do not.
         expect(html(stagingWithoutFreePreviews, outPath), outPath).toContain(robots);
         expect(html(production, outPath), outPath).toBe(html(stagingWithoutFreePreviews, outPath).replace(robots, ''));
@@ -677,7 +692,7 @@ describe('the production build', () => {
     );
     const urls = (built: Built): string[] => [...built.site.sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]!);
     const url = (page: string): string => `${production.site.config.url}/${page.replace(/\.html$/, '')}`;
-    expect(urls(production).filter((entry) => !urls(staging).includes(entry)).sort()).toEqual(Object.keys(DEPLOY_3_PAGES).map(url).sort());
+    expect(urls(production).filter((entry) => !urls(staging).includes(entry)).sort()).toEqual(Object.keys(AI_PAGES_NOW).map(url).sort());
     expect(urls(staging).filter((entry) => !urls(production).includes(entry))).toEqual([]);
   });
 
@@ -685,7 +700,7 @@ describe('the production build', () => {
     const urls = (built: Built): string[] => [...built.site.sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]!);
     const url = (page: string): string => `${production.site.config.url}/${page.replace(/\.html$/, '')}`;
     const added = urls(production).filter((entry) => !urls(old).includes(entry));
-    expect(added.sort()).toEqual([...FREE_PAGES, ...Object.keys(DEPLOY_1_PAGES), ...Object.keys(DEPLOY_2_PAGES), ...Object.keys(DEPLOY_3_PAGES)].map(url).sort());
+    expect(added.sort()).toEqual([...FREE_PAGES, ...Object.keys(DEPLOY_1_PAGES), ...Object.keys(DEPLOY_2_PAGES), ...Object.keys(AI_PAGES_NOW)].map(url).sort());
     expect(urls(old).filter((entry) => !urls(production).includes(entry))).toEqual([]);
     for (const page of Object.keys(API_DOCS)) {
       expect(urls(production), page).toContain(url(page));
@@ -696,7 +711,7 @@ describe('the production build', () => {
     expect(urls(beforeDeploy2).filter((entry) => !urls(beforeDeploy1).includes(entry)).sort()).toEqual(Object.keys(DEPLOY_1_PAGES).map(url).sort());
     expect(urls(beforeDeploy3).filter((entry) => !urls(beforeDeploy2).includes(entry)).sort()).toEqual(Object.keys(DEPLOY_2_PAGES).map(url).sort());
     expect(urls(beforeDeploy2).filter((entry) => !urls(beforeDeploy3).includes(entry))).toEqual([]);
-    expect(urls(production).filter((entry) => !urls(beforeDeploy3).includes(entry)).sort()).toEqual(Object.keys(DEPLOY_3_PAGES).map(url).sort());
+    expect(urls(production).filter((entry) => !urls(beforeDeploy3).includes(entry)).sort()).toEqual(Object.keys(AI_PAGES_NOW).map(url).sort());
     expect(urls(beforeDeploy3).filter((entry) => !urls(production).includes(entry))).toEqual([]);
   });
 
@@ -730,7 +745,7 @@ describe('the production build', () => {
 
   it('has, with deploy 3, no switched-off tool and no page with a notice; its home page and docs link the AI image tools', () => {
     expect([...production.html]).toHaveLength(
-      pagesOf(old).length + FREE_PAGES.length + Object.keys(DEPLOY_1_PAGES).length + Object.keys(DEPLOY_2_PAGES).length + Object.keys(DEPLOY_3_PAGES).length,
+      pagesOf(old).length + FREE_PAGES.length + Object.keys(DEPLOY_1_PAGES).length + Object.keys(DEPLOY_2_PAGES).length + Object.keys(AI_PAGES_NOW).length,
     );
     // Every API whose site feature production publishes is on (the switches test above), and it publishes every feature.
     expect(Object.values(PRODUCTION_SWITCHES).every((value) => value === 'true')).toBe(true);
@@ -741,7 +756,7 @@ describe('the production build', () => {
     expect(html(production, 'tools.html')).not.toContain('href="/tools/og-image-generator"');
     expect(html(staging, 'tools.html')).toContain('href="/tools/og-image-generator"');
     expect(docsNavOf(html(production, 'docs.html'))).toContain('href="/docs/ai-images"');
-    for (const outPath of Object.keys(DEPLOY_3_PAGES).filter((page) => page.startsWith('tools/'))) expect(html(production, outPath), outPath).toContain('data-ai-tool=');
+    for (const outPath of Object.keys(AI_PAGES_NOW).filter((page) => page.startsWith('tools/'))) expect(html(production, outPath), outPath).toContain('data-ai-tool=');
   });
 
   it('said nowhere before deploy 3 that the AI image tools were available, and had no page with a notice', () => {
