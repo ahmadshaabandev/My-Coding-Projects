@@ -431,6 +431,9 @@ describe('names of games, brands and characters are refused on the server, befor
   }
 
   it('characters drawn as nothing (format and default-ignorable) neither split nor hide a name; 1 reads as i or l', () => {
+    // Taken out of the list at the owner's request (2026-12-10): common words, and drift games are a big Roblox genre.
+    expect(blockedNameIn('Drift King')).toBeNull();
+    expect(blockedNameIn('Raven Valley')).toBeNull();
     expect(blockedNameIn('Rob\u200Blox')).toBe('Roblox');
     expect(blockedNameIn('Rob\u00ADlox')).toBe('Roblox');
     expect(blockedNameIn('Fort\u200Dnite')).toBe('Fortnite');

@@ -965,12 +965,13 @@ export const AI = {
    * names"): games, brands and well-known characters. src/ai/names.ts blockedNameIn matches them case-insensitively as
    * whole words (a name of several words as those words in a row), after folding accents and common look-alike digits,
    * and src/ai/service.ts createGameImage refuses such a text with 400 before any credit hold or model call. A word
-   * that is also an everyday word (Drift, Raven, Midas, Sonic) is refused too: the owner's list names it.
+   * that is also an everyday word (Midas, Sonic) is refused too: the owner's list names it. "Drift" and "Raven" were
+   * taken out on 2026-12-10 at the owner's request: common words, and drift games are a big Roblox genre.
    */
   blockedNames: [
     'Roblox', 'Robux', 'Fortnite', 'Epic Games', 'Minecraft', 'Mojang', 'Microsoft', 'Nintendo', 'Mario', 'Pokemon',
     'Pikachu', 'Sonic', 'Disney', 'Marvel', 'Mickey Mouse', 'Spider-Man', 'Spiderman', 'Batman', 'Superman', 'SpongeBob',
-    'Naruto', 'Goku', 'Jonesy', 'Peely', 'Fishstick', 'Midas', 'Drift', 'Raven', 'Meowscles', 'Cuddle Team Leader',
+    'Naruto', 'Goku', 'Jonesy', 'Peely', 'Fishstick', 'Midas', 'Meowscles', 'Cuddle Team Leader',
   ],
   /** Appended to every prompt. */
   negativeSuffix:
