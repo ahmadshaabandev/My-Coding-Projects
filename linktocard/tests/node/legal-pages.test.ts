@@ -386,19 +386,19 @@ const DRAFT_8 = ['- **AI batches:** a batch and its items (the titles, descripti
 const DRAFT_8_REPLACES = '- **AI batches:** the items of a batch are kept with the batch.';
 const DRAFT_9 = 'A background drawn by the model may look like pictures it draws for other people, and we do not promise that it can be protected by copyright.';
 /**
- * Round 2 of 2026-12-10 (the Roblox clothing maker): section 3's rule for the paid features of an account holder under
- * 18, in every build, right after "old enough to enter into a contract"; and, from the review of round 2, the minimum age
- * of 13 before it. NOT APPROVED yet: the owner approves them word for word (and the age) before they are deployed.
+ * Round 2 of 2026-12-10 (the Roblox clothing maker): section 3's rule for buying as an account holder under 18, in every
+ * build, right after "old enough to enter into a contract"; and, from the review of round 2, the minimum age of 13 before
+ * it. Both in the owner's wording of 2026-12-10 (decisions 2 and 4).
  */
 const AGE_RULE = {
-  sentence: 'If you are under 18, you need the permission of a parent or guardian to use the paid features and to buy a plan or credits.',
+  sentence: 'If you are under 18, you need the permission of a parent or guardian to buy a plan or a top-up.',
   before: 'You must be old enough to enter into a contract where you live. If you use the service for a company or another person, you confirm that you are allowed to accept these terms for them.',
-  now: 'You must be at least 13 years old to use the service, or older if the law of your country requires it. You must be old enough to enter into a contract where you live. If you are under 18, you need the permission of a parent or guardian to use the paid features and to buy a plan or credits. If you use the service for a company or another person, you confirm that you are allowed to accept these terms for them.',
+  now: 'You must be at least 13 years old to use the service, or older if the law of your country requires it. You must be old enough to enter into a contract where you live. If you are under 18, you need the permission of a parent or guardian to buy a plan or a top-up. If you use the service for a company or another person, you confirm that you are allowed to accept these terms for them.',
 } as const;
 /**
  * The review of round 2 of 2026-12-10: section 10 of the privacy policy, in every build, matches the minimum age of the
  * terms (AGE_RULE) instead of saying that the service is made for developers and businesses and not directed at children.
- * NOT APPROVED yet.
+ * Approved as written by the owner on 2026-12-10 (decision 3).
  */
 const CHILDREN_PRIVACY = {
   before: 'The service is made for developers and businesses. It is not directed at children, and we do not knowingly collect personal data from children. If you believe a child has given us personal data, email us and we will delete it.',

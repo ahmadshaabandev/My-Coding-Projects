@@ -11,7 +11,7 @@
 //   - every number they print comes from src/config.ts (AI_CLOTHING, AI.creditsPerImage) through the ai tokens;
 //   - the maker says, before its button, that a Free-plan design carries the plan's linktocard.com mark on the back of
 //     the torso (the review of round 2; whether it keeps the mark at all is the owner's decision);
-//   - the Terms carry the minimum age of 13 and the rule for paid features under 18 in every build, the privacy policy's
+//   - the Terms carry the minimum age of 13 and the rule for buying under 18 in every build, the privacy policy's
 //     section 10 matches them, and the AI paragraph names the clothing templates in a build with "ai"; /docs/ai-images
 //     names them (each such sentence NOT APPROVED yet);
 //   - the maker's script drives the form on the fake DOM: the labels, the body it sends to POST /api/ai/clothing with a
@@ -37,8 +37,10 @@ const APP = 'https://linktocard.com';
 const MAKER = 'tools/roblox-clothing-maker.html';
 const TEMPLATE = 'tools/roblox-shirt-template.html';
 const POLICY = 'https://create.roblox.com/docs/marketplace/marketplace-policy';
-const ID_NOTE = 'Since July 2026, Roblox requires ID verification, or a linked parent account that is verified, to upload and sell clothing. Roblox’s marketplace policy has the current rules.';
-const AGE_RULE = 'If you are under 18, you need the permission of a parent or guardian to use the paid features and to buy a plan or credits.';
+/** The owner's wording of 2026-12-10 (decision 5: Roblox's own words, no "verified"), with the link on "Roblox’s marketplace policy". */
+const ID_NOTE = 'Since July 2026, Roblox requires ID verification or a linked parent account to upload and sell clothing. Roblox’s marketplace policy has the current rules.';
+/** The owner's wording of 2026-12-10 (decision 4). */
+const AGE_RULE = 'If you are under 18, you need the permission of a parent or guardian to buy a plan or a top-up.';
 /**
  * Review of round 2 (finding 1): the maker says, before its button, that a Free-plan design carries the plan's mark, and
  * what it says (the mark is drawn on the back of the torso, src/ai/compose.ts composeClothing). NOT APPROVED yet; whether
@@ -47,8 +49,8 @@ const AGE_RULE = 'If you are under 18, you need the permission of a parent or gu
 const FREE_MARK_NOTE = 'On the Free plan a design carries a small linktocard.com mark on the back of the torso.';
 /**
  * Review of round 2 (finding 2): section 3 of the Terms sets a minimum age, and section 10 of the privacy policy no longer
- * says the service is made for developers and businesses and not directed at children. Both NOT APPROVED yet; the age is
- * the owner's decision.
+ * says the service is made for developers and businesses and not directed at children. Both approved as written by the
+ * owner on 2026-12-10 (decisions 2 and 3), the age of 13 included.
  */
 const MINIMUM_AGE = 'You must be at least 13 years old to use the service, or older if the law of your country requires it.';
 const CHILDREN = 'The service is not meant for children under 13, and we do not knowingly collect personal data from them. If you believe a child under 13 has given us personal data, email us and we will delete it.';
@@ -305,7 +307,7 @@ describe('the maker page', () => {
 /* ------------------------------------------------------------------ legal and docs */
 
 describe('the Terms and /docs/ai-images (each new sentence NOT APPROVED yet)', () => {
-  it('section 3 has the rule for paid features under 18 in every build, once, after "old enough to enter into a contract"', () => {
+  it('section 3 has the rule for buying under 18 in every build, once, after "old enough to enter into a contract"', () => {
     for (const [name, site] of [['production', production], ['before deploy 3', beforeDeploy3], ['plain', plain]] as const) {
       const terms = text(mainOf(htmlOf(site, 'terms.html')));
       expect(terms.split(AGE_RULE), name).toHaveLength(2);
