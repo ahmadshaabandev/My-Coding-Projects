@@ -111,16 +111,29 @@ describe('office files to PDF: the site feature', () => {
     expect(GOTENBERG_ENV.LIBREOFFICE_AUTO_START).toBe('true');
   });
 
+  it('OFFICE.creditsPerFile is a whole number from 1 to MAX_IMAGE_BLOCK, the largest block one charge takes', () => {
+    // chargeRender takes the file's credits as one block (src/lib/quota.ts takeSqlFor), which throws above
+    // MAX_IMAGE_BLOCK after the ledger row is claimed. src/lib/quota.ts does not load outside the Worker; its value is
+    // read from the file.
+    const max = Number(/^export const MAX_IMAGE_BLOCK = (\d+);$/m.exec(read('src/lib/quota.ts'))?.[1]);
+    expect(max).toBeGreaterThanOrEqual(1);
+    expect(Number.isInteger(OFFICE.creditsPerFile)).toBe(true);
+    expect(OFFICE.creditsPerFile).toBeGreaterThanOrEqual(1);
+    expect(OFFICE.creditsPerFile).toBeLessThanOrEqual(max);
+  });
+
   it('the time budgets add up: the Worker outwaits a cold start plus Gotenberg\'s whole timeout, and the run hold outlasts the Worker', () => {
-    // Gotenberg's timer starts when the Durable Object forwards the form, after at most OFFICE.startTimeoutMs of waiting
-    // for the start; it answers by its timeout, or GOTENBERG_HARD_TIMEOUT_EXTRA_MS later (its hard timeout), and
-    // LibreOffice is killed at its timeout. The Worker must not stop waiting before that, or it would release the
-    // account's run hold while the container still converts. 10 s are left for the answer and the PDF to arrive.
+    // Gotenberg's timeout starts when it begins to handle the form the Durable Object forwards, before the upload is
+    // read, after at most OFFICE.startTimeoutMs of waiting for the start. On its normal path it kills LibreOffice at that
+    // timeout and answers within GOTENBERG_HARD_TIMEOUT_EXTRA_MS more (its wait for LibreOffice to exit; its hard
+    // timeout starts only after the upload is read, so it is not what bounds this). The Worker must not stop waiting
+    // before that, or it would release the account's run hold while the container still converts. 10 s are left for
+    // the answer and the PDF to arrive.
     const longestContainerWork = OFFICE.startTimeoutMs + OFFICE.gotenbergTimeoutMs + GOTENBERG_HARD_TIMEOUT_EXTRA_MS;
     expect(OFFICE.convertTimeoutMs).toBeGreaterThanOrEqual(longestContainerWork + 10_000);
     // A Worker stopped mid-request leaves the run row: it must not stop counting while the container may still convert,
-    // nor while the Worker itself may still wait (with 20 s for the D1 statements before and after the conversion).
-    expect(OFFICE.runHoldMs).toBeGreaterThanOrEqual(OFFICE.convertTimeoutMs + 20_000);
+    // nor while the Worker itself may still wait (with 30 s for the D1 statements before and after the conversion).
+    expect(OFFICE.runHoldMs).toBeGreaterThanOrEqual(OFFICE.convertTimeoutMs + 30_000);
     expect(OFFICE.runHoldMs).toBeGreaterThan(longestContainerWork);
     // The page's line "When the converter has to start first, a conversion takes up to a minute longer."
     expect(OFFICE.startTimeoutMs).toBeLessThanOrEqual(60_000);

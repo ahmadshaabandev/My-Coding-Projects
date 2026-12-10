@@ -609,22 +609,26 @@ export const OFFICE = {
    */
   maxPdfBytes: 30 * 1024 * 1024,
   /**
-   * Gotenberg's own time limit of one request (its API_TIMEOUT, src/office/gotenberg.ts): the upload, LibreOffice and
-   * the PDF. Its timer starts when the Durable Object forwards the form, after the start (startTimeoutMs); at the
-   * limit Gotenberg kills LibreOffice and answers 503, at the latest 5 s later (its hard timeout).
+   * Gotenberg's own time limit of one request (its API_TIMEOUT, src/office/gotenberg.ts): the upload's read and
+   * LibreOffice's conversion. It starts when Gotenberg begins to handle the form the Durable Object forwards, after the
+   * start (startTimeoutMs) and before the upload is read; at the limit Gotenberg kills LibreOffice and answers 503,
+   * after at most 5 s more for LibreOffice to exit (GOTENBERG_HARD_TIMEOUT_EXTRA_MS, which says why Gotenberg's hard
+   * timeout is not what bounds it).
    */
   gotenbergTimeoutMs: 110_000,
   /**
    * How long the Worker waits for one conversion: a cold start (startTimeoutMs), Gotenberg's whole time limit
-   * (gotenbergTimeoutMs) and its 5 s hard timeout, and 10 s for the answer and the PDF to arrive. So Gotenberg has
-   * answered or stopped before the Worker gives up and releases the account's run row, even on a cold start.
+   * (gotenbergTimeoutMs) and the 5 s after it, and 10 s for the answer and the PDF to arrive. So on Gotenberg's normal
+   * path, which stops LibreOffice at its own limit, Gotenberg has answered or stopped before the Worker gives up and
+   * releases the account's run row, even on a cold start. A Gotenberg handler that ignored that limit could run on
+   * longer; nothing here bounds it.
    */
   convertTimeoutMs: 185_000,
   /**
    * The account's running conversion (its tool_usage row, src/office/service.ts): one at a time per account. The row
    * is released when the request ends; a Worker stopped mid-request leaves it, and it stops counting after this:
-   * longer than convertTimeoutMs, with 30 s for the D1 statements before and after the conversion, so it never stops
-   * counting while the container may still convert.
+   * longer than convertTimeoutMs, with 30 s for the D1 statements before and after the conversion, so on Gotenberg's
+   * normal path (convertTimeoutMs) it does not stop counting while the container may still convert.
    */
   runHoldMs: 215_000,
   /** Retry-After of the 409 that answers a second conversion while one runs. */

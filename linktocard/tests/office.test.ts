@@ -203,7 +203,7 @@ describe('office files to PDF: a successful conversion', () => {
     expect((await officeLedger(user.id))[0]!.charged_to).toBe('topup');
   });
 
-  it('charges OFFICE.creditsPerFile, whatever it is set to: one block from the allowance, or whole from one top-up', async () => {
+  it('charges OFFICE.creditsPerFile, whatever it is set to (1 to MAX_IMAGE_BLOCK): one block from the allowance, or whole from one top-up', async () => {
     // OFFICE.creditsPerFile is 1 today; a changed number must change what is taken, not only the header and the pages.
     const config = OFFICE as unknown as { creditsPerFile: number };
     const configured = config.creditsPerFile;
@@ -332,6 +332,33 @@ describe('office files to PDF: refusals charge nothing', () => {
     expect(response.status).toBe(402);
     expect((await errorOf(response)).code).toBe('quota_exceeded');
     expect(office.calls).toHaveLength(0);
+  });
+
+  it('402 before any container call when no one place holds OFFICE.creditsPerFile: the allowance and the top-ups are not added up', async () => {
+    // The charge takes the credits as one block, whole from the allowance or whole from one top-up (chargeRender), so
+    // the check before the container asks the same, and a conversion that could never be charged uses no container time.
+    const config = OFFICE as unknown as { creditsPerFile: number };
+    const configured = config.creditsPerFile;
+    config.creditsPerFile = 3;
+    try {
+      const user = await createUser('starter');
+      const cookie = await sessionCookieFor(user.id);
+      await setUsed(user, PLANS.starter.monthlyImages - 1);
+      await addTopup(user.id, 2);
+      expect((await usageOf(user.id)).total_remaining).toBe(3);
+      const office = mockOffice(pdfAnswer(1));
+      const response = await convert(cookie, officeEnv(office.namespace));
+      expect(response.status).toBe(402);
+      expect((await errorOf(response)).code).toBe('quota_exceeded');
+      expect(office.calls).toHaveLength(0);
+      const after = await usageOf(user.id);
+      expect([after.used, after.topup_remaining]).toEqual([PLANS.starter.monthlyImages - 1, 2]);
+      // Refused before the container: not one of the day's uncharged conversions.
+      const day = Math.floor(Date.now() / DAY_MS);
+      expect(await all(env.DB, 'SELECT count FROM tool_usage WHERE bucket = ?1', officeFailBucket(user.id, day))).toEqual([]);
+    } finally {
+      config.creditsPerFile = configured;
+    }
   });
 
   it('402 and no PDF when the last credit was taken while the file was being converted', async () => {
