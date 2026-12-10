@@ -26,9 +26,10 @@ on 2026-11-30 (step 1 (a)).
   a clean checkout of commit `bc10ce3`, which staging ran first; way back: version `38a8ce5e`; changelog, 2026-12-10
   "Game images, round 1"): the Roblox game icon and thumbnail maker and Fortnite island thumbnails.
 - **On staging only, 2026-12-10: round 2 and Office to PDF** (staging Worker version
-  `c223760d-d7ff-4ea5-ac44-bb7c2cd91531`, from commit `a27bde2`, branch `round2-office`): the Roblox clothing maker, the
-  free blank templates, and Word, Excel and PowerPoint to PDF (a container on staging only; `OFFICE_ENABLED` is `"false"`
-  in production). Not in production; production waits for the owner's OK. The owner approved the wording of both on
+  `7c6ed9c8-eaae-4e84-94c9-3ace0d30e18f` at 100%, deployed 2026-12-10 at 23:25 UTC from commit `0b444f6`, branch
+  `round2-fixes`, which merges `r2fix-clothing` and `r2fix-office` (the owner's decisions of 2026-12-10) into `8b456d6`;
+  before: `c223760d` from `a27bde2`, branch `round2-office`): the Roblox clothing maker, the free blank templates, and
+  Word, Excel and PowerPoint to PDF (a container on staging only; `OFFICE_ENABLED` is `"false"` in production). Not in production; production waits for the owner's OK. The owner approved the wording of both on
   2026-12-10, with the owner's changes (changelog, round 2 and Office to PDF, the notes "Owner decisions of 2026-12-10"
   say where each is applied); a sentence changed since then in other words than the owner's is NOT APPROVED yet.
 - **Live in production since 2026-12-05: the next change** (Worker `linktocard-production`, version
@@ -1490,8 +1491,9 @@ it if it is wrong.
 ## Changelog
 
 - **2026-12-10: The Roblox clothing maker, round 2 (branch `roblox-clothing`, from `bc10ce3`, the code production runs as
-  `ebe42ca6`; on staging since 2026-12-10 as `c223760d` from `a27bde2`, merged with Office to PDF; production
-  only with the owner's OK).** Owner-approved scope: "Roblox clothing
+  `ebe42ca6`; on staging since 2026-12-10 as `c223760d` from `a27bde2`, merged with Office to PDF, and as `7c6ed9c8`
+  from `0b444f6` (branch `round2-fixes`) with the owner's decisions of that day; production only with the owner's
+  OK).** Owner-approved scope: "Roblox clothing
   maker (shirt/pants on the 585x559 template), same credit rules, brand-name blocking on"; "Free template page: blank
   585x559 shirt + pants download, no sign-in, linking to the maker". Every new or changed visible sentence is NOT
   APPROVED yet (the round's report lists each one verbatim). No migration, binding, Durable Object, container, secret or
@@ -1531,7 +1533,8 @@ it if it is wrong.
     matches it instead of saying the service is made for developers and businesses and is not directed at children.
     The age is the owner's decision too; every one of these sentences is NOT APPROVED yet, and the legal dates are moved
     on the ship day.
-  - Owner decisions of 2026-12-10, applied (branch `r2fix-clothing`): no mark on a clothing template on any plan
+  - Owner decisions of 2026-12-10, applied (branch `r2fix-clothing`; on staging as `7c6ed9c8` from `0b444f6`, branch
+    `round2-fixes`): no mark on a clothing template on any plan
     (`composeClothing` draws nothing over the print; `watermarkMarkupIn` and `MARK_REGION` are gone), the maker's mark
     sentence and the result line's mark clause removed, and every sentence that said Free-plan or AI images carry the
     mark kept true (the Terms' Free line and AI paragraph, `/docs/ai-images`, `topup.keepsPlan` on `/pricing` and
@@ -1578,7 +1581,8 @@ it if it is wrong.
     the staging-only container, the production build without a trace). The Node tests that compare staging with
     production leave the staging-only feature out (`STAGING_ONLY_*` and `stagingAsProduction` in
     `tests/node/helpers/production-switches.ts`).
-  - Owner decisions of 2026-12-10, applied (branch `r2fix-office`, from `8b456d6`; not deployed): the wording approved
+  - Owner decisions of 2026-12-10, applied (branch `r2fix-office`, from `8b456d6`; on staging as `7c6ed9c8` from
+    `0b444f6`, branch `round2-fixes`): the wording approved
     (above); the charge takes `OFFICE.creditsPerFile` as one block (D1, `RenderCharge.credits`; it took 1 whatever the
     number), and the credit check before the container asks for that block in one place, the allowance left or one
     top-up (`pdfCapacity().largestBlock`), as the charge does; the time budgets add up on a cold start (D2: Gotenberg's
