@@ -25,6 +25,7 @@
  *   /api/tools/*            free tools (public, no session): the OG checker, the PDF tools, the chart maker (/api/tools/chart; CHARTS_ENABLED),
  *                           the free AI previews and abuse reports (/api/tools/ai/...; AI_ENABLED)
  *   /api/ai/...             the website's AI covers, QR codes and uploads (session cookie; AI_ENABLED)
+ *   /api/office/convert     the website's office files to PDF (session cookie; OFFICE_ENABLED, routes/office.ts)
  *   /api/certificates/...   the dashboard's certificate records (session cookie)
  *   /api/batches/...        the dashboard's bulk documents (session cookie)
  *   /api/*                  dashboard API (session cookie)
@@ -55,6 +56,7 @@ import { chartToolRouter, chartUrlRouter, chartsApiRouter } from './routes/chart
 import { dashboardRouter } from './routes/dashboard';
 import { imagesRouter } from './routes/images';
 import { createLinkRouter } from './routes/link';
+import { officeRouter } from './routes/office';
 import { ogRouter } from './routes/og';
 import { pdfRouter } from './routes/pdf';
 import { pdfToolkitRouter } from './routes/pdf-toolkit';
@@ -66,6 +68,9 @@ import { certificatesApiRouter, certificatesDashboardRouter, verifyRouter } from
 import { paddleWebhookRouter } from './routes/webhooks/paddle';
 import { whopWebhookRouter } from './routes/webhooks/whop';
 import type { AiBatchQueueMessage, AppEnv, BatchQueueMessage, Env } from './types';
+
+/** The Durable Object class whose container converts office files to PDF (wrangler.toml [env.staging.exports]). */
+export { OfficeConverter } from './office/container';
 
 /** The router. Requests enter through the default export below, which the tests call too. */
 export const app = new Hono<AppEnv>();
@@ -117,6 +122,8 @@ app.route('/api/tools', toolsPdfRouter);
 app.route('/api/tools', chartToolRouter);
 app.route('/api/tools', aiToolRouter);
 app.route('/api/ai', aiDashboardRouter);
+// The body is a file, not JSON: before the dashboard's /api routers and their same-origin rule (routes/office.ts).
+app.route('/api/office', officeRouter);
 app.route('/api/certificates', certificatesDashboardRouter);
 app.route('/api/batches', batchesDashboardRouter);
 app.route('/api', dashboardRouter);

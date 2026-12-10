@@ -243,8 +243,9 @@ async function deleteExpiredRenders(env: Pick<Env, 'DB' | 'BUCKET'>, now: number
     );
     if (expired.length === 0) break;
     seen += expired.length;
-    // An AI image's object is not the ledger's to delete (see the header); only its row goes.
-    const objects = expired.map((row) => row.r2_key).filter((key) => !key.startsWith('ai/'));
+    // An AI image's object is not the ledger's to delete (see the header); only its row goes. A row with no object
+    // (r2_key '': the charge of an office file converted to PDF, src/office/service.ts, which stores nothing) neither.
+    const objects = expired.map((row) => row.r2_key).filter((key) => key !== '' && !key.startsWith('ai/'));
     if (objects.length > 0) await env.BUCKET.delete(objects);
     const statements: D1PreparedStatement[] = [];
     for (let start = 0; start < expired.length; start += KEYS_PER_DELETE) {

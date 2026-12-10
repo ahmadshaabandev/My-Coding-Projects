@@ -68,8 +68,10 @@ export interface RenderCharge {
   template: string;
   width: number;
   height: number;
-  format: ImageFormat;
+  /** 'pdf' only for a converted office file (src/office/service.ts), which is charged like one image and stored nowhere. */
+  format: ImageFormat | 'pdf';
   bytes: number;
+  /** '' when nothing is stored (an office file's PDF): the daily cleanup then deletes the ledger row alone. */
   r2Key: string;
   /** How long the image stays cached, i.e. how long the same cache key is not charged again. */
   ttlMs: number;

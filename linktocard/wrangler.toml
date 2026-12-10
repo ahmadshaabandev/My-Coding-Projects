@@ -81,6 +81,9 @@ CHARTS_ENABLED = "true"
 # a gradient and calls no model, so nothing is billed (src/ai/provider.ts).
 AI_ENABLED = "true"
 AI_PROVIDER = "mock"
+# Office files to PDF (src/office): "true" turns POST /api/office/convert on. Without an OFFICE binding (none here:
+# a container needs Docker under `wrangler dev`) the route answers 503 not_configured; tests inject a mock.
+OFFICE_ENABLED = "true"
 
 # Workers AI (src/ai). Unused while AI_PROVIDER is "mock" or AI_ENABLED is not "true".
 [ai]
@@ -218,6 +221,8 @@ AI_FREE_DAILY_NEURON_BUDGET = "2000"
 # Turnstile on staging uses Cloudflare's documented always-pass TEST keys (site key here, the matching test
 # secret set with `wrangler secret put TURNSTILE_SECRET_KEY --env staging`). Production needs a real widget: GO-LIVE-AI.md.
 TURNSTILE_SITE_KEY = "1x00000000000000000000AA"
+# Office files to PDF (src/office): on, with the container below. Not in production until the owner approves it.
+OFFICE_ENABLED = "true"
 
 [env.staging.ai]
 binding = "AI"
@@ -298,6 +303,24 @@ retry_delay = 30
 # the test pool and `wrangler dev` must start without a network connection.
 [env.staging.browser]
 binding = "BROWSER"
+
+# Office files to PDF (src/office): the OfficeConverter Durable Object class, each instance with its own container
+# running Gotenberg (containers/office/Dockerfile, built by wrangler at deploy time: needs Docker). Staging only: a
+# Durable Object class, once deployed, cannot be rolled back across (GO-LIVE.md). max_instances is OFFICE.instances
+# in src/config.ts. The class is declared through `exports` (no [[migrations]] entry; the two cannot be mixed).
+[[env.staging.containers]]
+class_name = "OfficeConverter"
+image = "./containers/office/Dockerfile"
+instance_type = "standard-1"
+max_instances = 3
+
+[[env.staging.durable_objects.bindings]]
+name = "OFFICE"
+class_name = "OfficeConverter"
+
+[env.staging.exports.OfficeConverter]
+type = "durable-object"
+storage = "sqlite"
 
 # ---------------------------------------------------------------- production (Whop live)
 [env.production]
