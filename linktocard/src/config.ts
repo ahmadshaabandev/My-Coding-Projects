@@ -738,6 +738,9 @@ export type AiGame = keyof typeof AI_GAMES;
  * the whole word; accents folded), in the title's order, each scene once, at most AI.gamePrompt.maxScenes; a word with
  * no stem is ignored. Only the scene ids go on, and buildPrompt writes their `scene` phrases: our own words, no name of
  * a game, brand or character, and no title word ever reaches the model. Stems are lower-case a to z, each in one scene.
+ * The night and horror scenes (zombie, horror, escape, monster, ghost) name bright moonlight and warm lamps, fire or
+ * candlelight (owner's fix of 2026-12-10: "Zombie Escape: brighter. Moonlight plus warm fire or street lights, not all
+ * green."): no fog of one colour, no "dark" scene.
  */
 export const AI_GAME_SCENES = {
   lava: { stems: ['lava', 'magma', 'molten'], scene: 'a river of glowing molten lava with bubbling magma pools and flying embers' },
@@ -747,9 +750,9 @@ export const AI_GAME_SCENES = {
   parkour: { stems: ['parkour', 'freerun'], scene: 'a parkour route of rooftop ledges, rails and wide gaps between tall buildings' },
   jump: { stems: ['jump', 'leap', 'hop', 'bounc', 'trampoline'], scene: 'chunky jumping platforms floating high in the air with wide gaps between them' },
   tower: { stems: ['tower', 'climb', 'tall'], scene: 'a towering spiral of stacked platforms climbing high into the clouds' },
-  zombie: { stems: ['zombi', 'undead', 'apocalyp', 'outbreak', 'infect'], scene: 'an abandoned ruined town in eerie green fog, with boarded-up houses, wrecked cars and broken fences' },
-  horror: { stems: ['horror', 'scary', 'creep', 'nightmare', 'jumpscare', 'terror', 'fear'], scene: 'a dark eerie corridor with flickering lights, long shadows and thick creeping fog' },
-  escape: { stems: ['escap', 'exit', 'breakout', 'flee'], scene: 'a glowing escape portal at the end of a long dark tunnel' },
+  zombie: { stems: ['zombi', 'undead', 'apocalyp', 'outbreak', 'infect'], scene: 'an abandoned blocky town at night under a bright full moon, lit by warm glowing street lamps and burning barrels, with boarded-up houses, wrecked cars and broken fences' },
+  horror: { stems: ['horror', 'scary', 'creep', 'nightmare', 'jumpscare', 'terror', 'fear'], scene: 'a creepy old hallway lit by bright cool moonlight through tall windows and warm flickering wall lamps, with long shadows and wisps of mist' },
+  escape: { stems: ['escap', 'exit', 'breakout', 'flee'], scene: 'a wide-open escape gate glowing with warm golden light at the end of a long road' },
   prison: { stems: ['prison', 'jail', 'locked'], scene: 'a high-security prison block with steel bars, searchlights and tall concrete walls' },
   pet: { stems: ['pet', 'pets', 'pupp', 'kitt', 'dog', 'dogs', 'cat', 'cats', 'animal', 'egg', 'eggs', 'hatch'], scene: 'cute chunky cartoon pets, puppies, kittens and bunnies with toys and food bowls' },
   simulator: { stems: ['simulat', 'sim', 'sims', 'sandbox', 'clicker', 'upgrade'], scene: 'glowing upgrade pads, bright progress orbs and stacks of shiny loot in a busy sandbox world' },
@@ -801,8 +804,8 @@ export const AI_GAME_SCENES = {
   plane: { stems: ['plane', 'planes', 'airplane', 'aeroplane', 'jet', 'jets', 'pilot', 'aircraft', 'flight', 'fly', 'flying', 'airport'], scene: 'a propeller plane banking through towering clouds' },
   train: { stems: ['train', 'trains', 'rail', 'railway', 'locomotive', 'subway'], scene: 'a steam train thundering along winding tracks across a high bridge' },
   gym: { stems: ['training', 'gym', 'strength', 'muscle', 'lift', 'weight', 'workout', 'fitness'], scene: 'giant chunky dumbbells and weights in a bright training arena' },
-  monster: { stems: ['monster', 'beast', 'creature', 'kaiju'], scene: 'a dark monster lair with giant claw marks, slime and glowing eyes in the shadows' },
-  ghost: { stems: ['ghost', 'haunt', 'spook', 'spirit', 'phantom', 'halloween'], scene: 'a haunted mansion with glowing ghostly lights, cobwebs and drifting mist' },
+  monster: { stems: ['monster', 'beast', 'creature', 'kaiju'], scene: 'a monster lair lit by cool moonlight and warm burning torches, with giant claw marks, slime and glowing eyes' },
+  ghost: { stems: ['ghost', 'haunt', 'spook', 'spirit', 'phantom', 'halloween'], scene: 'a haunted mansion under bright blue moonlight, with warm candlelight glowing in its windows, cobwebs and drifting mist' },
   ruins: { stems: ['ruin', 'abandon', 'deserted', 'ancient', 'temple'], scene: 'crumbling ancient temple ruins overgrown with vines and lit by shafts of light' },
   dungeon: { stems: ['dungeon', 'cave', 'cavern', 'underground', 'crypt', 'catacomb', 'labyrinth', 'maze'], scene: 'a torch-lit dungeon of stone corridors, iron gates and glowing treasure' },
   magic: { stems: ['magic', 'wizard', 'witch', 'spell', 'potion', 'sorcer', 'enchant'], scene: 'swirling magic energy, bubbling potion bottles and floating glowing orbs' },
@@ -1039,10 +1042,13 @@ export const AI = {
   /**
    * The prompt of a game image (AI_GAME_SIZES), its own (owner's change of 2026-12-10: "Game pages get their own prompt:
    * vivid, saturated, high-contrast game-style scene, dynamic angle, bold lighting, blocky/stylised 3D look. No calm
-   * gradients."): the scenes of AI_GAME_SCENES that the title's words name (or `fallbackScene`), this style, vivid
-   * colours (with the palette's colour words), a composition, and negativeSuffix. No style or motif of `styles` and
-   * `motifs` above. Composition: `full` for an image without a title (the picture is the whole image); with a title,
-   * `thumbnail` (wide) or `icon` (square) keeps the empty area for the text where the layout puts it (left half or centre).
+   * gradients."): the scenes of AI_GAME_SCENES that the title's words name (or `fallbackScene`), this style, the
+   * lighting rule, vivid colours (with the palette's colour words), a composition, and negativeSuffix. No style or motif
+   * of `styles` and `motifs` above. Composition: `full` for an image without a title (the picture is the whole image);
+   * with a title, `thumbnail` (wide) keeps the empty area for the text where the layout puts it (left half or centre),
+   * and `icon` (square) is a full-frame scene too: "the left half shows only open sky and darker distant scenery" drew a
+   * dark left half meeting the bright scene at a hard seam on staging (owner's fix of 2026-12-10: "Icons: remove the hard
+   * left seam"), so an icon's text reads by its own soft shadow (src/ai/compose.ts), not by an empty, darker half.
    */
   gamePrompt: {
     /** At most this many scenes of the title's words, in the title's order. */
@@ -1050,7 +1056,13 @@ export const AI = {
     /** A title with no word of AI_GAME_SCENES, or no title. */
     fallbackScene: 'a vivid adventure world of floating blocky islands, glowing gems, waterfalls and a winding path',
     style:
-      'vivid, saturated, high-contrast video game key art in a stylised blocky 3D look with chunky shapes and toy-like materials, seen from a dynamic low camera angle with strong perspective, under bold dramatic lighting with bright rim light and deep shadows',
+      'vivid, saturated, high-contrast video game key art in a stylised blocky 3D look with chunky shapes and toy-like materials, seen from a dynamic low camera angle with strong perspective, under bold dramatic lighting with bright rim light and crisp shadows',
+    /**
+     * Every game image (owner's fix of 2026-12-10: "Zombie Escape: brighter. Moonlight plus warm fire or street lights,
+     * not all green."): bright, readable light with warm and cool accents, never one colour washed over the scene.
+     */
+    lighting:
+      'bright, readable lighting across the whole scene with both warm and cool light accents, every part clearly visible, and a full range of colours instead of a wash of one single colour',
     colours: 'vivid, saturated colours with strong contrast between warm and cool tones',
     original: 'Original artwork, not from any existing game, film or brand.',
     full: 'the scene fills the whole frame with a clear centre of interest and depth from foreground to background; no panels, no borders, no hard edges',
@@ -1059,8 +1071,8 @@ export const AI = {
       center: 'wide composition: the action frames the left and right edges; the centre shows only open sky and darker distant scenery of the same world, uncluttered; no panels, no frames, no borders, no hard edges',
     } satisfies Record<AiLayout, string>,
     icon: {
-      left: 'square composition: the main subject sits in the right half; the left half shows only open sky and darker distant scenery of the same world, uncluttered; no panels, no borders, no hard edges',
-      center: 'square composition: the scene frames the edges; the centre shows only open sky and darker distant scenery of the same world, uncluttered; no panels, no frames, no borders, no hard edges',
+      left: 'square composition: one continuous scene fills the whole frame, brightly and evenly lit from edge to edge, with the main subject a little right of centre; no panels, no borders, no hard edges',
+      center: 'square composition: one continuous scene fills the whole frame, brightly and evenly lit from edge to edge, with the main subjects around the edges; no panels, no frames, no borders, no hard edges',
     } satisfies Record<AiLayout, string>,
   },
   gameScenes: AI_GAME_SCENES,

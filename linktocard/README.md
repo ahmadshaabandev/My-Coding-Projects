@@ -1522,6 +1522,16 @@ it if it is wrong.
     "in the colours you choose"); `POST /api/ai/game-images` no longer takes `style` or `motif` (400), and the game page
     drops "Try another style or motif." from a refusal's sentence. No new visible wording; the background's meta holds
     `scenes` instead of `style` and `motif`.
+  - Owner's fixes of 2026-12-10 ("Zombie Escape: brighter. Moonlight plus warm fire or street lights, not all green.";
+    "Icons: remove the hard left seam. Use a soft, even shadow behind the text, or none on icons."; "Fix the one line in
+    /docs/ai-images"): the zombie, horror, escape, monster and ghost scenes of `AI_GAME_SCENES` name bright moonlight and
+    warm lamps, fire or candlelight instead of green fog and dark tunnels; every game prompt has the rule
+    `AI.gamePrompt.lighting` (bright, readable light with warm and cool accents, no wash of one colour), and the style
+    says "crisp shadows" instead of "deep shadows". A titled icon's composition is a full-frame scene, evenly lit (no
+    "left half ... darker distant scenery", which drew the dark half and its seam), and `src/ai/compose.ts` draws no
+    scrim on an icon: its text has a soft shadow all round the letters (`ICON_TEXT_SHADOW`). Thumbnails, covers and
+    headers keep their scrim; cover and QR prompts are unchanged. `/docs/ai-images` says a game image's prompt has scenes
+    from title keywords instead of a style and a motif. Tests: `tests/ai-prompt.test.ts`, `tests/ai-game-compose.test.ts`.
 
 - **2026-12-05: The next change built: one running request per tool and a one-use request reference on the cover and
   QR pages, the bulk page's batch start, the image frame and its display copy, the header's session check, printed

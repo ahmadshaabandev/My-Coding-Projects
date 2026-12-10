@@ -6,6 +6,9 @@
 // game-style scene ... No calm gradients", "The picture must use the title's keywords"): the title's words pick scene
 // ids of the fixed table AI_GAME_SCENES, and only the table's phrases reach the prompt, proved here for random and
 // adversarial titles. Cover and QR prompts are byte-identical to what they were before it.
+// The owner's fixes of 2026-12-10: "Zombie Escape: brighter. Moonlight plus warm fire or street lights, not all green."
+// (the night and horror scenes, and a lighting rule in every game prompt) and "Icons: remove the hard left seam" (an
+// icon's composition is a full-frame scene; its text's shadow is tested in tests/ai-game-compose.test.ts).
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockAi } from '../src/ai/mock';
@@ -114,7 +117,7 @@ function gameVocabulary(): Set<string> {
     ...Object.values(icon),
     ...Object.values(AI_GAME_SCENES).map((entry) => entry.scene),
     AI.negativeSuffix,
-    'Video game scene: Style: Colours: Composition: mainly',
+    'Video game scene: Style: Lighting: Colours: Composition: mainly',
     'dark light grey black white red orange yellow lime green teal blue purple pink',
   ];
   // Digits too ("3D"): wordsOf keeps them.
@@ -186,7 +189,7 @@ describe('the game prompt (AI.gamePrompt): its own vivid style, scenes from a fi
       expect(blockedNameIn(scene), id).toBeNull();
       expect(scene, id).not.toMatch(CALM);
     }
-    for (const phrase of [AI.gamePrompt.fallbackScene, AI.gamePrompt.style, AI.gamePrompt.colours, AI.gamePrompt.original]) {
+    for (const phrase of [AI.gamePrompt.fallbackScene, AI.gamePrompt.style, AI.gamePrompt.lighting, AI.gamePrompt.colours, AI.gamePrompt.original]) {
       expect(blockedNameIn(phrase)).toBeNull();
       expect(phrase).not.toMatch(CALM);
     }
@@ -219,7 +222,7 @@ describe('the game prompt (AI.gamePrompt): its own vivid style, scenes from a fi
     expect(lava[0]).toMatch(/\blava\b/);
     expect(lava[1]).toMatch(/\bjumping platforms\b/);
     expect(lava[2]).toMatch(/\bplatforms\b/);
-    expect(scenePhrasesOf(buildPrompt(gameSpec('Zombie Escape'))).join(' ')).toMatch(/abandoned ruined town.*escape portal/);
+    expect(scenePhrasesOf(buildPrompt(gameSpec('Zombie Escape'))).join(' ')).toMatch(/abandoned blocky town.*bright full moon.*warm glowing street lamps.*escape gate glowing with warm golden light/);
     expect(scenePhrasesOf(buildPrompt(gameSpec('Pet Simulator Tycoon'))).join(' ')).toMatch(/pets.*upgrade pads.*conveyor belts/);
     expect(scenePhrasesOf(buildPrompt(gameSpec('Crystal Canyon Box Fights'))).join(' ')).toMatch(/crystals.*canyon.*box forts.*clash/);
     expect(scenePhrasesOf(buildPrompt(gameSpec('Sky Forge Tycoon'))).join(' ')).toMatch(/floating islands.*forge.*conveyor belts/);
@@ -264,7 +267,7 @@ describe('the game prompt (AI.gamePrompt): its own vivid style, scenes from a fi
             for (const hex of prompt.match(HEX_WORDS) ?? []) expect(palette).toContain(hex);
             expect(prompt, prompt).not.toMatch(CALM);
             for (const cover of covers) expect(prompt).not.toContain(cover);
-            expect(prompt).toContain(`Style: ${AI.gamePrompt.style}.`);
+            expect(prompt).toContain(`Style: ${AI.gamePrompt.style}. Lighting: ${AI.gamePrompt.lighting}. Colours: `);
             expect(prompt).toContain(`Composition: ${untitled ? AI.gamePrompt.full : AI.gamePrompt[kind][layout]}.`);
             expect(prompt.endsWith(`${AI.gamePrompt.original} ${AI.negativeSuffix}`)).toBe(true);
             expect(scenePhrasesOf(prompt)).toEqual(scenes.length === 0 ? [AI.gamePrompt.fallbackScene] : scenes.map((id) => AI_GAME_SCENES[id].scene));
@@ -276,12 +279,44 @@ describe('the game prompt (AI.gamePrompt): its own vivid style, scenes from a fi
     expect(built).toBe(GAME_SIZES.length * AI_LAYOUTS.length * 2 * sceneSets.length);
   });
 
-  it('keeps the empty area of a titled image where the layout puts it, and fills the frame without a title', () => {
+  it('a titled thumbnail keeps its empty area where the layout puts it; an icon is a full-frame scene (no dark half); no title fills the frame', () => {
     expect(AI.gamePrompt.thumbnail.left).toMatch(/^wide composition: .*the left half shows only open sky/);
     expect(AI.gamePrompt.thumbnail.center).toMatch(/^wide composition: .*the centre shows only open sky/);
-    expect(AI.gamePrompt.icon.left).toMatch(/^square composition: .*the left half shows only open sky/);
-    expect(AI.gamePrompt.icon.center).toMatch(/^square composition: .*the centre shows only open sky/);
+    // "Icons: remove the hard left seam": "the left half shows only open sky and darker distant scenery" drew a dark
+    // left half meeting the bright scene. An icon's scene fills the frame, lit evenly, whatever the layout.
+    for (const layout of AI_LAYOUTS) {
+      const icon = AI.gamePrompt.icon[layout];
+      expect(icon, layout).toMatch(/^square composition: one continuous scene fills the whole frame, brightly and evenly lit from edge to edge, /);
+      expect(icon, layout).not.toMatch(/\b(?:half|darker|dark|empty|only open sky)\b/);
+      expect(icon, layout).toMatch(/no hard edges$/);
+    }
     expect(AI.gamePrompt.full).toMatch(/^the scene fills the whole frame/);
+  });
+
+  it('bright, readable light in every game prompt; the night and horror scenes have moonlight and warm light, and no one-colour fog', () => {
+    // The rule: bright, warm and cool accents, no single-colour wash; and the style has no "deep shadows" any more.
+    expect(AI.gamePrompt.lighting).toMatch(/^bright, readable lighting across the whole scene with both warm and cool light accents/);
+    expect(AI.gamePrompt.lighting).toMatch(/instead of a wash of one single colour$/);
+    expect(AI.gamePrompt.style).not.toMatch(/deep shadows/);
+    for (const kind of GAME_SIZES) {
+      for (const title of ['Zombie Escape', 'Pet Simulator Tycoon', null]) expect(buildPrompt(gameSpec(title, { kind }))).toContain(`Lighting: ${AI.gamePrompt.lighting}.`);
+    }
+    // "Moonlight plus warm fire or street lights, not all green": each night or horror scene names a moon and a warm
+    // light, and none of the words that washed "Zombie Escape" in green or in the dark.
+    const night = ['zombie', 'horror', 'escape', 'monster', 'ghost'] as const;
+    for (const id of night) {
+      const scene = AI_GAME_SCENES[id].scene;
+      expect(scene, id).not.toMatch(/\b(?:green|eerie|dark|darkness|thick|fog|gloomy|tunnel|portal)\b/);
+      expect(scene, id).toMatch(/\b(?:warm|golden|burning|candlelight|lamps|torches)\b/);
+      if (id !== 'escape') expect(scene, id).toMatch(/\bmoon(?:light)?\b/);
+    }
+    expect(AI_GAME_SCENES.zombie.scene).toMatch(/bright full moon.*warm glowing street lamps and burning barrels/);
+    expect(AI_GAME_SCENES.escape.scene).toMatch(/warm golden light/);
+    // Their words still map to them: "haunted" is the ghost scene, "Zombie Escape" the zombie and escape scenes.
+    expect(resolveGameScenes('Haunted Monster Horror')).toEqual(['ghost', 'monster', 'horror']);
+    const zombie = buildPrompt(gameSpec('Zombie Escape'));
+    expect(zombie).not.toMatch(/\bgreen\b/);
+    expect(zombie).toMatch(/moon.*warm.*Lighting: bright, readable lighting/);
   });
 
   it('no visitor text reaches it: random and adversarial titles give only table phrases, and the same prompt as their scene ids alone', () => {
