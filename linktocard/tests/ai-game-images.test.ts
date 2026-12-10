@@ -8,6 +8,7 @@ import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockAi } from '../src/ai/mock';
 import { blockedNameIn } from '../src/ai/names';
+import { holdAiCredit } from '../src/ai/service';
 import { AI, AI_GAME_SIZES } from '../src/config';
 import { all, first } from '../src/db/client';
 import type { Env } from '../src/types';
@@ -225,6 +226,26 @@ describe('402 when the credits left are fewer than the size\'s, with nothing hel
     gated.release();
     expect((await pending).status).toBe(200);
     expect((await usageOf(user.id)).topup_remaining).toBe(0);
+  });
+});
+
+describe('a thumbnail\'s hold left by a request that stopped holds the size\'s credits until it expires', () => {
+  it('a 2-credit hold older than the longest request: an icon gets the stopped sentence, nothing charged; a thumbnail too', async () => {
+    const user = await account('free', 2);
+    // Taken a minute after a request that calls the model can no longer be running; never released (its Worker stopped).
+    const takenAt = Date.now() - AI.modelRequestMs - 60_000;
+    await holdAiCredit(env, (await userRow(user.id))!, takenAt, { callsModel: true, credits: AI_GAME_SIZES.thumbnail.credits });
+    expect(await holdCounts(user.id)).toEqual([{ count: 2 }]);
+    for (const size of ['icon', 'thumbnail'] as const) {
+      const held = await postGame(user.cookie, game(size, newRef()));
+      expect(held.status, size).toBe(503);
+      const error = await errorOf(held);
+      expect(error.details, size).toMatchObject({ reason: 'credits_held', holds: 1, stopped_requests: 1, running: [] });
+      expect(error.message, size).toMatch(/^Your remaining credits are held until \d\d:\d\d UTC by an AI image request that stopped before it finished\. Nothing was charged\.$/);
+    }
+    expect(mockAi.generateCalls).toBe(0);
+    expect((await usageOf(user.id)).topup_remaining).toBe(2);
+    expect(await runRows(user.id)).toEqual([]);
   });
 });
 
