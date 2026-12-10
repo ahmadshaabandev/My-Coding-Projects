@@ -2244,7 +2244,9 @@ Steps (engineer; staging first, Ahmad's OK for step 3):
 ## 21. Office files to PDF (staging only; production only with the owner's OK)
 
 **State: not in production. Built on branch `office-pdf` (from `aad1858`, with production's `bc10ce3` merged in); on
-staging only once it is deployed there.** Owner-approved scope (round 3, 2026-12-10): Word, Excel and PowerPoint files
+staging since 2026-12-10 as version `c223760d-d7ff-4ea5-ac44-bb7c2cd91531` from `a27bde2` (branch `round2-office`, which
+merges `roblox-clothing` and `office-pdf`). That deploy created the class `OfficeConverter` and the container
+`linktocard-officeconverter-staging`, so staging can no longer roll back to `b6f53856` or older.** Owner-approved scope (round 3, 2026-12-10): Word, Excel and PowerPoint files
 (`.docx`, `.xlsx`, `.pptx`) converted to PDF by LibreOffice in Gotenberg on a Cloudflare Container; 1 credit per file
 from any plan's monthly images, the Free plan's included, or from a top-up, charged once and only after a successful
 conversion; 25 MB per file and 100 pages per PDF (counted in the PDF; over 100 is refused and not charged); the PDF is

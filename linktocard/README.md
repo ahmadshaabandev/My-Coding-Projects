@@ -21,6 +21,14 @@ on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
+- **Live in production since 2026-12-10: game images, round 1** (Worker `linktocard-production`, version
+  `ebe42ca6-854b-4990-ac98-7e4bca58edf0` at 100%, deployed 2026-12-10 at 19:16 UTC with `npm run deploy:production` from
+  a clean checkout of commit `bc10ce3`, which staging ran first; way back: version `38a8ce5e`; changelog, 2026-12-10
+  "Game images, round 1"): the Roblox game icon and thumbnail maker and Fortnite island thumbnails.
+- **On staging only, 2026-12-10: round 2 and Office to PDF** (staging Worker version
+  `c223760d-d7ff-4ea5-ac44-bb7c2cd91531`, from commit `a27bde2`, branch `round2-office`): the Roblox clothing maker, the
+  free blank templates, and Word, Excel and PowerPoint to PDF (a container on staging only; `OFFICE_ENABLED` is `"false"`
+  in production). Not in production; its new wording is NOT APPROVED.
 - **Live in production since 2026-12-05: the next change** (Worker `linktocard-production`, version
   `38a8ce5e-bea8-4490-89e2-30afd05b9f6d` at 100%, deployed 2026-12-05 at 17:46 UTC with `npm run deploy:production` from
   a clean checkout of commit `29741cd`, which staging ran first (staging Worker version
@@ -1480,7 +1488,8 @@ it if it is wrong.
 ## Changelog
 
 - **2026-12-10: The Roblox clothing maker, round 2 (branch `roblox-clothing`, from `bc10ce3`, the code production runs as
-  `ebe42ca6`; not deployed: staging first, production only with the owner's OK).** Owner-approved scope: "Roblox clothing
+  `ebe42ca6`; on staging since 2026-12-10 as `c223760d` from `a27bde2`, merged with Office to PDF; production
+  only with the owner's OK).** Owner-approved scope: "Roblox clothing
   maker (shirt/pants on the 585x559 template), same credit rules, brand-name blocking on"; "Free template page: blank
   585x559 shirt + pants download, no sign-in, linking to the maker". Every new or changed visible sentence is NOT
   APPROVED yet (the round's report lists each one verbatim). No migration, binding, Durable Object, container, secret or
@@ -1550,8 +1559,8 @@ it if it is wrong.
     production leave the staging-only feature out (`STAGING_ONLY_*` and `stagingAsProduction` in
     `tests/node/helpers/production-switches.ts`).
 
-- **2026-12-10: Game images, round 1 (branch `game-thumbs`, from `aad1858`; not deployed: local only, staging next,
-  production only with the owner's OK).** Owner-approved scope: a Roblox game icon and thumbnail maker
+- **2026-12-10: Game images, round 1 (branch `game-thumbs`, from `aad1858`; live in production since 2026-12-10
+  19:16 UTC as `ebe42ca6` from `bc10ce3`, way back `38a8ce5e`).** Owner-approved scope: a Roblox game icon and thumbnail maker
   (`/tools/roblox-thumbnail-maker`) and Fortnite island thumbnails (`/tools/fortnite-thumbnail-maker`), original AI art
   on the cover's pipeline; "Credits as you proposed: icon 1, 1080p 2"; "Original art only, block brand and character
   names". Every new visible sentence is NOT APPROVED yet (the round's report lists each one verbatim).
