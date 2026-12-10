@@ -551,6 +551,8 @@ const LABEL_PDF_PART_SQL = `UPDATE renders SET charged_to = (SELECT charged_to F
     AND EXISTS (SELECT 1 FROM renders WHERE cache_key = ?3 AND user_id = ?1 AND created_at = ?2 AND charged_to IN ('plan', 'topup'))`;
 
 const LARGEST_TOPUP_SQL = `SELECT COALESCE(MAX(remaining), 0) AS largest FROM topups WHERE ${USABLE_TOPUP}`;
+/** The credits held by the live holds of one account: ?1 range.from, ?2 range.to, ?3 now (as HOLD_CREDITS_SQL counts them). */
+const HELD_UNITS_SQL = 'SELECT COALESCE(SUM(count), 0) AS held FROM tool_usage WHERE bucket > ?1 AND bucket < ?2 AND expires_at > ?3';
 
 /**
  * A paid account inside its Paddle billing period uses that period. Everyone
@@ -637,8 +639,15 @@ export interface CreditHold {
  * releaseCreditHold gives them back (HOLD_CREDITS_SQL: one statement, so parallel holds and charges
  * are decided one after the other). held false: the live holds and this one do not fit in what the
  * account could pay now, and nothing was held. The usage is read in the same batch.
+ * For a block (units > 1) the batch also reads the largest usable top-up and `heldUnits`, the credits of the account's
+ * live holds after the insert (without this one when it was refused), so that a refusal can tell how many are held.
  */
-export async function holdCredits(db: D1Database, user: QuotaUser, hold: CreditHold, now: number): Promise<{ held: boolean; usage: UsageSummary; largestTopup?: number }> {
+export async function holdCredits(
+  db: D1Database,
+  user: QuotaUser,
+  hold: CreditHold,
+  now: number,
+): Promise<{ held: boolean; usage: UsageSummary; largestTopup?: number; heldUnits?: number }> {
   if (!Number.isInteger(hold.units) || hold.units < 1 || hold.units > MAX_IMAGE_BLOCK) throw new RangeError(`a hold is of 1 to ${MAX_IMAGE_BLOCK} credits, not ${hold.units}`);
   const planId = await planInForce(db, user, now);
   const period = currentPeriod(user, now);
@@ -650,11 +659,16 @@ export async function holdCredits(db: D1Database, user: QuotaUser, hold: CreditH
       .prepare(block ? HOLD_BLOCK_SQL : HOLD_CREDITS_SQL)
       .bind(user.id, now, period.start, hold.bucket, hold.units, hold.expiresAt, hold.range.from, hold.range.to, hold.fromAllowance ? 1 : 0, PLANS[planId].monthlyImages),
     countersStatement(db, user.id, period, now),
-    ...(block ? [db.prepare(LARGEST_TOPUP_SQL).bind(user.id, now)] : []),
+    ...(block ? [db.prepare(LARGEST_TOPUP_SQL).bind(user.id, now), db.prepare(HELD_UNITS_SQL).bind(hold.range.from, hold.range.to, now)] : []),
   ]);
   const usage = summarize(planId, period, countersFrom(results, 1));
   if (!block) return { held: results[0]?.meta.changes === 1, usage };
-  return { held: results[0]?.meta.changes === 1, usage, largestTopup: rowsOf<{ largest: number }>(results, 2)[0]?.largest ?? 0 };
+  return {
+    held: results[0]?.meta.changes === 1,
+    usage,
+    largestTopup: rowsOf<{ largest: number }>(results, 2)[0]?.largest ?? 0,
+    heldUnits: rowsOf<{ held: number }>(results, 3)[0]?.held ?? 0,
+  };
 }
 
 /** Gives a credit hold back (nothing happens when a charge already took it). */

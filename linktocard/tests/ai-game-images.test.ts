@@ -249,6 +249,50 @@ describe('a thumbnail\'s hold left by a request that stopped holds the size\'s c
   });
 });
 
+describe('a thumbnail refused while only part of the credits that pay for it is held: its own sentence (not approved yet)', () => {
+  const PARTLY = 'This image costs 2 credits, and only 1 of your credits that pay for AI images is not held.';
+
+  it('Starter with 2 images left and a running 1-credit hold: 503 credits_held with free_credits 1, not "your remaining credits are held"; an icon is made', async () => {
+    const user = await account('starter');
+    await setUsed(await userRow(user.id), 1998);
+    await holdAiCredit(env, (await userRow(user.id))!, Date.now(), { callsModel: true });
+    const held = await postGame(user.cookie, game('thumbnail', newRef()));
+    expect(held.status).toBe(503);
+    const error = await errorOf(held);
+    expect(error.code).toBe('ai_busy');
+    expect(error.message).toBe(`${PARTLY} The others are held by AI images that are still being made. Nothing was charged; try again when they are finished.`);
+    expect(error.details).toMatchObject({ reason: 'credits_held', holds: 1, stopped_requests: 0, credits_needed: 2, free_credits: 1 });
+    expect(mockAi.generateCalls).toBe(0);
+    expect((await usageOf(user.id)).used).toBe(1998);
+    // The credit that is not held pays for an icon.
+    expect((await postGame(user.cookie, game('icon', newRef()))).status).toBe(200);
+    expect((await usageOf(user.id)).used).toBe(1999);
+  });
+
+  it('Free with a 2-credit top-up and a 1-credit hold left by a request that stopped: the stopped sentence for the others, with the time', async () => {
+    const user = await account('free', 2);
+    await holdAiCredit(env, (await userRow(user.id))!, Date.now() - AI.modelRequestMs - 60_000, { callsModel: true });
+    const held = await postGame(user.cookie, game('thumbnail', newRef()));
+    expect(held.status).toBe(503);
+    const error = await errorOf(held);
+    expect(error.message).toMatch(/^This image costs 2 credits, and only 1 of your credits that pay for AI images is not held\. The others are held until \d\d:\d\d UTC by an AI image request that stopped before it finished\. Nothing was charged\.$/);
+    expect(error.details).toMatchObject({ reason: 'credits_held', holds: 1, stopped_requests: 1, credits_needed: 2, free_credits: 1 });
+    expect(mockAi.generateCalls).toBe(0);
+    expect((await usageOf(user.id)).topup_remaining).toBe(2);
+  });
+
+  it('every credit held (2 left, a running 2-credit hold): the sentence of before, with no free_credits', async () => {
+    const user = await account('starter');
+    await setUsed(await userRow(user.id), 1998);
+    await holdAiCredit(env, (await userRow(user.id))!, Date.now(), { callsModel: true, credits: 2 });
+    for (const size of ['icon', 'thumbnail'] as const) {
+      const error = await errorOf(await postGame(user.cookie, game(size, newRef())));
+      expect(error.message, size).toBe('Your remaining credits are held by AI images that are still being made. Nothing was charged; try again when they are finished.');
+      expect(error.details, size).not.toHaveProperty('free_credits');
+    }
+  });
+});
+
 describe('the live hold: each size is a tool of its own', () => {
   it('its 409 sentences are the cover\'s, with the size\'s noun (not approved yet)', () => {
     expect(COVER_IN_PROGRESS.replace(/\bcover\b/g, 'icon')).toBe(ICON_IN_PROGRESS);

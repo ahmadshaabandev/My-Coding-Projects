@@ -319,6 +319,21 @@ export function stoppedHoldsText(count) {
     : 'Your remaining credits are held by AI image requests that stopped before they finished. Nothing was charged.';
 }
 
+/**
+ * A credits_held answer for an image of more credits than one (a game thumbnail) refused while only part of the credits
+ * that pay for it is held (src/ai/service.ts creditsHeldError: details.credits_needed, the image's credits, and
+ * details.free_credits, those not held, fewer): how many are not held, then the owner's sentence for the others
+ * (RUNNING_HOLD_TEXT, or stoppedHoldsText for `stopped` requests that stopped) with "The others" for "Your remaining
+ * credits", which would be untrue (review of round 1; not approved yet). '' for details that do not say so.
+ */
+export function partlyHeldText(details, stopped) {
+  const needed = details?.credits_needed;
+  const free = details?.free_credits;
+  if (!Number.isInteger(needed) || !Number.isInteger(free) || free < 1 || free >= needed) return '';
+  const others = (stopped > 0 ? stoppedHoldsText(stopped) : RUNNING_HOLD_TEXT).replace(/^Your remaining credits /, 'The others ');
+  return `This image costs ${needed} credits, and only ${free} of your credits that pay for AI images ${free === 1 ? 'is' : 'are'} not held. ${others}`;
+}
+
 /** details.reason of the 503 not_configured a free preview answers while the deployment has no Turnstile (src/ai/limits.ts). */
 export const FREE_PREVIEWS_OFF_REASON = 'turnstile_not_configured';
 const FREE_PREVIEWS_OFF_TITLE = 'Free previews are not available here yet.';
@@ -380,7 +395,12 @@ export function describeAiError(status, body, { retryAfter = null } = {}) {
     problem.message = server ?? BUSY_REASONS[details.reason][1];
     // Held only by requests that stopped before they finished: the owner's sentence, with no title (showProblem).
     const stopped = details.reason === 'credits_held' ? stoppedHolds(details) : 0;
-    if (stopped > 0) {
+    const partly = details.reason === 'credits_held' ? partlyHeldText(details, stopped) : '';
+    if (partly) {
+      // Only part of the credits that pay for this image is held: how many are not, then the others, with no title.
+      problem.title = '';
+      problem.message = partly;
+    } else if (stopped > 0) {
       problem.title = '';
       problem.message = stoppedHoldsText(stopped);
     } else if (details.reason === 'credits_held' && Number.isInteger(details.holds) && details.holds > 0) {

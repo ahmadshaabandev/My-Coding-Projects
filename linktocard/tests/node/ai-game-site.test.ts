@@ -59,6 +59,8 @@ const coverScript = (await import(join(JS, 'ai-cover.js'))) as CoverScript;
 const tools = (await import(join(JS, 'ai-tools.js'))) as {
   gameRequest(values: Record<string, unknown>, game: string, max: number): Record<string, unknown>;
   describeAiError(status: number, body: unknown): Problem & { code: string | null; field?: string };
+  heldUntilText(heldUntil: unknown): string;
+  RUNNING_HOLD_TEXT: string;
 };
 const dashboard = (await import(join(JS, 'dashboard/ai.js'))) as {
   costLine(ai: unknown): string;
@@ -220,6 +222,32 @@ describe('the script\'s sentences are the cover page\'s, with the image\'s noun'
     const name = 'The title contains a game, brand or character name that is not allowed here (Roblox), so nothing was made or charged.';
     const blocked = tools.describeAiError(400, { error: { code: 'invalid_request', message: name, details: { field: 'title', reason: 'blocked_name', name: 'Roblox' } } });
     expect([blocked.message, blocked.field]).toEqual([name, 'title']);
+  });
+});
+
+describe('a thumbnail refused while only part of the credits that pay for it is held (review of round 1)', () => {
+  const PARTLY = 'This image costs 2 credits, and only 1 of your credits that pay for AI images is not held.';
+  const held = (details: Record<string, unknown>) =>
+    tools.describeAiError(503, { error: { code: 'ai_busy', message: 'The server\'s words.', details: { reason: 'credits_held', retry_after_seconds: 10, running: [], ...details } } });
+
+  it('the page\'s own words with no title: how many are not held, then the owner\'s sentence for the others (not approved yet)', () => {
+    const running = held({ holds: 1, stopped_requests: 0, credits_needed: 2, free_credits: 1 });
+    expect([running.title, running.message]).toEqual(['', `${PARTLY} The others are held by another AI image request that may still be in progress. Nothing was charged.`]);
+    const heldUntil = '2026-12-10T12:04:30.000Z';
+    const one = held({ holds: 1, stopped_requests: 1, credits_needed: 2, free_credits: 1, held_until: heldUntil });
+    expect(tools.heldUntilText(heldUntil)).toMatch(/^Held until .+ \(your time\) at the latest\.$/);
+    expect([one.title, one.message]).toEqual(['', `${PARTLY} The others are held by an AI image request that stopped before it finished. Nothing was charged. ${tools.heldUntilText(heldUntil)}`]);
+    const two = held({ holds: 2, stopped_requests: 2, credits_needed: 3, free_credits: 2, held_until: heldUntil });
+    expect(two.message).toBe(
+      `This image costs 3 credits, and only 2 of your credits that pay for AI images are not held. The others are held by AI image requests that stopped before they finished. Nothing was charged. ${tools.heldUntilText(heldUntil)}`,
+    );
+  });
+
+  it('every credit held, or details that do not say part: the owner\'s sentences of before', () => {
+    expect(held({ holds: 1, stopped_requests: 0 }).message).toBe(tools.RUNNING_HOLD_TEXT);
+    for (const odd of [{ credits_needed: 2, free_credits: 0 }, { credits_needed: 2, free_credits: 2 }, { credits_needed: 2, free_credits: '1' }, { credits_needed: 2 }, { free_credits: 1 }]) {
+      expect(held({ holds: 1, stopped_requests: 0, ...odd }).message, JSON.stringify(odd)).toBe(tools.RUNNING_HOLD_TEXT);
+    }
   });
 });
 

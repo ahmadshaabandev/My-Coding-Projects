@@ -307,8 +307,20 @@ function utcMinute(at: number): string {
  * `stopped_requests`, how many of them are older than AI.modelRequestMs (each belongs to one request that
  * stopped before it finished); and `running`, the account's running tool-page requests (src/ai/runs.ts),
  * without the caller's own (`ownRun`, its run row's bucket). The holds and the run rows are read in one batch.
+ *
+ * `partly`: an image of more credits than one (a game thumbnail, one block) refused while only part of the credits
+ * that pay for it is held (review of round 1: "Your remaining credits are held" was untrue then). The message says
+ * how many of them are not held and that the others are held, in the two ways above; details add `credits_needed`
+ * (the block) and `free_credits` (the credits not held, fewer than the block), from which the pages word it.
  */
-async function creditsHeldError(db: D1Database, userId: string, usage: UsageSummary, now: number, ownRun?: string): Promise<ApiError> {
+async function creditsHeldError(
+  db: D1Database,
+  userId: string,
+  usage: UsageSummary,
+  now: number,
+  ownRun?: string,
+  partly?: { credits: number; free: number },
+): Promise<ApiError> {
   const { from, to } = aiHoldRange(userId);
   const [holdRows, runRows] = await db.batch<{ bucket: string; expires_at: number }>([
     db.prepare('SELECT bucket, expires_at FROM tool_usage WHERE bucket > ?1 AND bucket < ?2 AND expires_at > ?3').bind(from, to, now),
@@ -319,10 +331,14 @@ async function creditsHeldError(db: D1Database, userId: string, usage: UsageSumm
   const stopped = holds.filter((hold) => now - holdStart(userId, hold) >= AI.modelRequestMs).length;
   const running = heldUntil === null || stopped < holds.length;
   const retryAfter = running || heldUntil === null ? CREDITS_HELD_RETRY_SECONDS : Math.max(CREDITS_HELD_RETRY_SECONDS, Math.ceil((heldUntil - now) / 1000));
-  const message =
+  const allHeld =
     running || heldUntil === null
       ? 'Your remaining credits are held by AI images that are still being made. Nothing was charged; try again when they are finished.'
       : `Your remaining credits are held until ${utcMinute(heldUntil)} UTC by ${holds.length === 1 ? 'an AI image request that stopped before it finished' : 'AI image requests that stopped before they finished'}. Nothing was charged.`;
+  // Partly held: the same words for the credits that are held ("The others"), after how many are not.
+  const message = partly
+    ? `This image costs ${partly.credits} credits, and only ${partly.free} of your credits that pay for AI images ${partly.free === 1 ? 'is' : 'are'} not held. ${allHeld.replace(/^Your remaining credits /, 'The others ')}`
+    : allHeld;
   return new ApiError('ai_busy', message, {
     headers: { 'retry-after': String(retryAfter) },
     details: {
@@ -332,6 +348,7 @@ async function creditsHeldError(db: D1Database, userId: string, usage: UsageSumm
       holds: holds.length,
       stopped_requests: stopped,
       running: runningFromRows(userId, runRows?.results ?? [], now, ownRun),
+      ...(partly ? { credits_needed: partly.credits, free_credits: partly.free } : {}),
       usage: usageJson(usage),
     },
   });
@@ -367,13 +384,17 @@ export async function holdAiCredit(env: Env, user: UserRow, now: number, options
   const expiresAt = now + HOLD_KINDS[kind];
   // AI.creditsPerImage, or a game size's credits (AI_GAME_SIZES), held as one block that must fit one place.
   const credits = options.credits ?? AI.creditsPerImage;
-  const { held, usage, largestTopup } = await holdCredits(env.DB, user, { bucket, range: aiHoldRange(user.id), units: credits, expiresAt, fromAllowance }, now);
+  const { held, usage, largestTopup, heldUnits } = await holdCredits(env.DB, user, { bucket, range: aiHoldRange(user.id), units: credits, expiresAt, fromAllowance }, now);
   if (!held) {
     // usage is read in the same batch, without the holds: what the account could pay if no image of it were being made.
     const allowanceLeft = fromAllowance ? usage.remaining : 0;
     const fits = credits === 1 ? allowanceLeft + usage.topup_remaining >= credits : allowanceLeft >= credits || (largestTopup ?? 0) >= credits;
-    if (fits) throw await creditsHeldError(env.DB, user.id, usage, now, options.ownRun);
-    throw cannotPayError(env, usage, fromAllowance, credits);
+    if (!fits) throw cannotPayError(env, usage, fromAllowance, credits);
+    // A block refused while some of the credits that pay for it are not held (fewer than the block: heldUnits is read
+    // in the batch that refused it). For one credit this never comes: a refusal leaves none of them free.
+    const free = allowanceLeft + usage.topup_remaining - (heldUnits ?? 0);
+    const partly = credits > 1 && free > 0 && free < credits ? { credits, free } : undefined;
+    throw await creditsHeldError(env.DB, user.id, usage, now, options.ownRun, partly);
   }
   let kept = false;
   return {
