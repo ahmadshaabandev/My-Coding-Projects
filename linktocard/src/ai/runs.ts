@@ -33,10 +33,11 @@ import { iso } from '../lib/http';
 
 /**
  * The tools whose page requests take a run row and are listed as the account's running tool-page requests: the cover
- * and QR pages, and the game pages' two sizes (AI_GAME_SIZES, src/ai/service.ts createGameImage), each a tool of its own,
- * so that a running request names what it makes and what it costs.
+ * and QR pages, the game pages' two sizes (AI_GAME_SIZES, src/ai/service.ts createGameImage) and the clothing maker's two
+ * types (AI_CLOTHING, src/ai/service.ts createClothingImage), each a tool of its own, so that a running request names
+ * what it makes and what it costs.
  */
-export const RUN_TOOLS = ['cover', 'qr', 'icon', 'thumbnail'] as const;
+export const RUN_TOOLS = ['cover', 'qr', 'icon', 'thumbnail', 'shirt', 'pants'] as const;
 export type RunTool = (typeof RUN_TOOLS)[number];
 /** The bulk page's batch start: a run row of its own, one per account, listed apart (runningBulkStatement). */
 export const BULK_RUN = 'bulk';
@@ -75,7 +76,7 @@ const OTHER_TOOLS = RUN_TOOLS.length - 1;
 
 /**
  * One running tool-page request, as GET /api/me, GET /api/ai/assets, the 409 and the 503 credits_held name it (tool
- * cover, qr, icon or thumbnail), or one running bulk start, as GET /api/ai/batches?request_ref= and its 409 name it (tool bulk).
+ * cover, qr, icon, thumbnail, shirt or pants), or one running bulk start, as GET /api/ai/batches?request_ref= and its 409 name it (tool bulk).
  */
 export interface RunningRequest {
   tool: RunName;
@@ -104,7 +105,7 @@ function runningOf(userId: string, row: RunRow, now: number, tools: readonly Run
 }
 
 // ?1 the account's run range from, ?2 to, ?3 now. Newest first; a few more than the tools, for rows of other shapes.
-const LIVE_RUNS_SQL = 'SELECT bucket, expires_at FROM tool_usage WHERE bucket > ?1 AND bucket < ?2 AND expires_at > ?3 ORDER BY expires_at DESC, bucket LIMIT 8';
+const LIVE_RUNS_SQL = 'SELECT bucket, expires_at FROM tool_usage WHERE bucket > ?1 AND bucket < ?2 AND expires_at > ?3 ORDER BY expires_at DESC, bucket LIMIT 12';
 
 /** The read of runningAiRequests, for a caller that runs it in a batch with other reads (GET /api/ai/assets). */
 export function runningStatement(db: D1Database, userId: string, now: number): D1PreparedStatement {
@@ -219,6 +220,9 @@ const IN_PROGRESS_MESSAGES: Record<RunName, string> = {
   // The game sizes (round 1 of 2026-12-10): the cover's sentence with the size's own noun. Not approved yet.
   icon: 'Your earlier icon request may still be in progress. Nothing was charged for this one. If the icon is made, it is listed under Recent AI images in your dashboard.',
   thumbnail: 'Your earlier thumbnail request may still be in progress. Nothing was charged for this one. If the thumbnail is made, it is listed under Recent AI images in your dashboard.',
+  // The clothing maker's types (round 2 of 2026-12-10): the cover's sentence with the type's noun (AI_CLOTHING). Not approved yet.
+  shirt: 'Your earlier shirt template request may still be in progress. Nothing was charged for this one. If the shirt template is made, it is listed under Recent AI images in your dashboard.',
+  pants: 'Your earlier pants template request may still be in progress. Nothing was charged for this one. If the pants template is made, it is listed under Recent AI images in your dashboard.',
   bulk: `Your earlier request to start a batch still counts as running, for at most ${AI.modelCreditHoldMs / 60_000} minutes after it arrived. Nothing was created or charged for this one. See Batches in the AI images tab of your dashboard.`,
 };
 

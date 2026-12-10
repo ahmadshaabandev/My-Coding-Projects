@@ -12,16 +12,20 @@
  * "header"), or a game image's size (AI_GAME_SIZES: "icon", "thumbnail"), whose text is the cover's scaled to its
  * height and may be left out (no title: the picture alone, with no shade); a preview is the same picture rasterised at a
  * smaller width. Every failure is an ApiError (504 render_timeout, 500 render_failed); nothing is stored or charged for it.
+ *
+ * A Roblox clothing design (composeClothing) is not a cover: the model's print is cut into the regions of the classic
+ * clothing template (src/ai/clothing-template.ts) on a transparent 585 x 559 canvas, with no text.
  */
-import { AI, AI_COVER_SIZES, AI_GAME_SIZES, LIMITS, type AiCoverSize, type AiGameSize, type AiLayout } from '../config';
+import { AI, AI_CLOTHING, AI_COVER_SIZES, AI_GAME_SIZES, LIMITS, type AiClothingType, type AiCoverSize, type AiGameSize, type AiLayout } from '../config';
 import { base64Encode } from '../lib/crypto';
 import { ApiError } from '../lib/errors';
 import { assetLoader, startBudget } from '../render';
-import { encodeRasterJpeg, encodeSvg, renderSvg, svgToPngAndRaster, type VNode } from '../render/engine';
+import { encodeRasterJpeg, encodeSvg, renderSvg, svgToPngAndRaster, type Raster, type VNode } from '../render/engine';
 import { fontStack } from '../render/fonts';
 import { assertSvgWithinLimits } from '../render/svg-check';
-import { stampWatermark, watermarkMarkup } from '../render/watermark';
+import { stampWatermark, watermarkMarkup, watermarkMarkupIn } from '../render/watermark';
 import type { RenderDeps } from '../types';
+import { MARK_REGION, TEMPLATE_REGIONS } from './clothing-template';
 
 export interface PixelImage {
   bytes: Uint8Array;
@@ -253,6 +257,99 @@ export async function composeCover(input: CoverInput, deps: Pick<RenderDeps, 'lo
     if (error instanceof ApiError) throw error;
     console.error('[ai] cover composition failed:', error);
     throw new ApiError('render_failed', 'The cover could not be drawn. Nothing was charged.');
+  } finally {
+    budget.stop();
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* Roblox clothing: the print cut into the classic template's regions  */
+/* ------------------------------------------------------------------ */
+
+export interface ClothingInput {
+  type: AiClothingType;
+  /** The model's print (AI_CLOTHING.generate), scaled to cover the whole template and centred. */
+  background: PixelImage;
+  /** 'free' on the Free plan (src/ai/service.ts planMark), drawn on the back of the torso; never 'preview'. */
+  mark: Exclude<CoverMark, 'preview'>;
+  /** Also a JPEG display copy (AI.displayCopy), from the pixels of the same render, on CLOTHING_DISPLAY_BACKGROUND. */
+  displayCopy?: boolean;
+}
+
+/**
+ * What the display copy of a clothing design is laid on: a JPEG has no transparency, and the template's empty pixels
+ * would otherwise come out black. A light grey, so that a white region still shows its edge. Only the display copy has
+ * it: the PNG stays transparent outside the regions.
+ */
+export const CLOTHING_DISPLAY_BACKGROUND = { r: 0xe5, g: 0xe7, b: 0xeb } as const;
+
+/**
+ * The width the Free plan's badge is drawn for on a clothing design (watermarkMarkupIn): the badge of a 900-pixel-wide
+ * card, so that its words stay readable on a template only 585 pixels wide, and it fits the 128 x 128 back of the torso.
+ */
+export const CLOTHING_MARK_SCALE_WIDTH = 900;
+
+/** RGBA pixels with premultiplied alpha (resvg's), laid on an opaque colour: what a JPEG can hold. */
+export function flattenOn(raster: Raster, colour: { r: number; g: number; b: number }): Raster {
+  const pixels = new Uint8Array(raster.pixels.length);
+  const source = raster.pixels;
+  for (let at = 0; at < source.length; at += 4) {
+    const rest = 255 - source[at + 3]!;
+    pixels[at] = source[at]! + Math.round((colour.r * rest) / 255);
+    pixels[at + 1] = source[at + 1]! + Math.round((colour.g * rest) / 255);
+    pixels[at + 2] = source[at + 2]! + Math.round((colour.b * rest) / 255);
+    pixels[at + 3] = 255;
+  }
+  return { width: raster.width, height: raster.height, pixels };
+}
+
+/**
+ * The SVG of a clothing design: the print laid once over the whole canvas (scaled to cover it and centred, as a cover's
+ * background), clipped to the template's regions, so that neighbouring faces continue each other. Written by hand, not
+ * by Satori: one <image> and one clip path of 18 rectangles on whole pixels, so the region edges are sharp and the
+ * print's bytes are in the SVG once.
+ */
+export function clothingSvg(background: PixelImage): string {
+  const { width, height } = AI_CLOTHING.template;
+  const scale = Math.max(width / background.width, height / background.height);
+  const w = Math.ceil(background.width * scale);
+  const h = Math.ceil(background.height * scale);
+  const x = Math.floor((width - w) / 2);
+  const y = Math.floor((height - h) / 2);
+  const rects = TEMPLATE_REGIONS.map((r) => `<rect x="${r.x}" y="${r.y}" width="${r.width}" height="${r.height}"/>`).join('');
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">` +
+    `<defs><clipPath id="regions">${rects}</clipPath></defs>` +
+    `<image x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none" clip-path="url(#regions)" href="${dataUri(background)}"/>` +
+    '</svg>'
+  );
+}
+
+/**
+ * A Roblox shirt or pants template (AI_CLOTHING): a 585 x 559 PNG, transparent everywhere but the template's 18
+ * regions, each filled with the part of the print that lies under it (clothingSvg). On the Free plan the plan's badge is
+ * drawn on the back of the torso, inside its region, as every other image of that plan carries the mark: a mark in the
+ * template's corner would never show on the avatar and would leave pixels there that Roblox does not expect. The same
+ * layout for both types: `type` only names the design. Every failure is an ApiError (504 render_timeout, 500
+ * render_failed); nothing is stored or charged for it.
+ */
+export async function composeClothing(input: ClothingInput): Promise<ComposedImage> {
+  const { width, height } = AI_CLOTHING.template;
+  if (!(input.type in AI_CLOTHING.types)) throw new Error(`unknown clothing type ${String(input.type)}`);
+  const budget = startBudget(LIMITS.renderTimeoutMs);
+  try {
+    let svg = clothingSvg(input.background);
+    if (input.mark !== 'none') svg = stampWatermark(svg, await budget.race(watermarkMarkupIn(CLOTHING_MARK_SCALE_WIDTH, height, input.mark, MARK_REGION)));
+    budget.check();
+    // Transparent: resvg paints no background, so every pixel outside the regions keeps alpha 0.
+    const { png, raster } = await svgToPngAndRaster(svg, width, 'transparent');
+    budget.check();
+    if (!input.displayCopy) return { bytes: png, width, height };
+    return { bytes: png, width, height, display: await displayCopyOf(flattenOn(raster, CLOTHING_DISPLAY_BACKGROUND)) };
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    console.error('[ai] clothing composition failed:', error);
+    throw new ApiError('render_failed', 'The design could not be drawn. Nothing was charged.');
   } finally {
     budget.stop();
   }
