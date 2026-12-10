@@ -10,6 +10,7 @@ updated.batch: 2026-11-30
 updated.toolkit: 2026-11-30
 updated.email: 2026-11-30
 updated.ai: 2026-12-04
+updated.office: 2026-12-10
 updated.whop: 2026-11-30
 ---
 
@@ -35,6 +36,9 @@ Contact for anything on this page: <[[site.supportEmail]]>
 | **PDF documents**: the HTML, CSS and data you send to be made into a PDF, the PDF itself, and for each PDF that reaches the renderer a record of the pages and the browser time it used | You send them through the API or a signed PDF link. |
 | **Free PDF tools**: the HTML, CSS or form entries you send to be made into a PDF, and a count of PDFs per IP address (IPv6: per /64 network) for the current hour and day (UTC) | You enter them on the [HTML to PDF](/tools/html-to-pdf), [invoice generator](/tools/invoice-generator) or [certificate generator](/tools/certificate-generator) page. |
 <!-- /feature:pdf -->
+<!-- feature:office -->
+| **Office files you convert to PDF**: the Word, Excel or PowerPoint file you upload, and the PDF made from it | You upload them on the [Word to PDF](/tools/word-to-pdf), [Excel to PDF](/tools/excel-to-pdf) or [PowerPoint to PDF](/tools/powerpoint-to-pdf) page. |
+<!-- /feature:office -->
 <!-- feature:batch -->
 | **Bulk documents and certificate records**: the rows you send, one per document, the documents made from them, and for each verified document a record of the recipient's name, the title, the achievement, the issuer name and the date as you entered them | You send them through the API, or through the dashboard's Bulk documents tab, which reads your CSV file in your browser and sends only the values you match to the template. |
 | **Visits to verification pages**: the IP address of whoever opens a page or its JSON version, counted for rate limiting | Created when someone opens a verification link or scans its QR code. |
@@ -166,6 +170,11 @@ We may also disclose data if the law requires it, or if it is needed to protect 
 - **Rendered images and PDF documents:** for the cache period of your plan, which is [[plan.free.cacheDays]] days on Free, [[plan.starter.cacheDays]] days on Starter and [[plan.pro.cacheDays]] days on Pro.
 - **PDFs from the free PDF tools:** not stored. The PDF goes straight back to your browser. The count of PDFs per IP address or network is kept until the end of that hour, and the daily count until the end of that day (UTC); the daily clean-up then deletes it, normally within a day.
 - **Records of PDF renders** (when, which account if any and its plan at the time, including whether a Free account held top-up images then, whether it worked, the pages and the browser time; no document content): [[pdf.browserUsageRetentionDays]] days.
+<!-- /feature:pdf -->
+<!-- feature:office -->
+- **Office files converted to PDF:** not stored. The file is processed on our servers only while it is converted, and the PDF goes straight back to your browser; neither is kept. We keep a record that one file was converted and charged (when, the file type and the PDF's size; not the file, its name or its content) for [[office.ledgerDays]] days; the daily clean-up then deletes it, normally within a day.
+<!-- /feature:office -->
+<!-- feature:pdf -->
 - **Failed PDF requests:** when a PDF fails because of the document, the error message we answered with is kept under the request's id for [[pdf.failedRenderMemoryMinutes]] minutes, so the same request gets the same answer without being printed again. The count of such failures (and of renders in progress) per account, per site and for all sites of an account is kept until the end of the next day (UTC). The daily clean-up then deletes both, normally within a day.
 <!-- /feature:pdf -->
 <!-- feature:batch -->

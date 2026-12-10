@@ -378,6 +378,9 @@ CHARTS_ENABLED = "true"
 # every new AI image (503); stored ones stay online (GO-LIVE-AI.md, "Fast off").
 AI_ENABLED = "true"
 AI_PROVIDER = "workers-ai"
+# Office files to PDF (src/office): off. No container, Durable Object or binding in production until the owner
+# approves it (round 3, 2026-12-10); with "true" and no OFFICE binding the route would answer 503 not_configured.
+OFFICE_ENABLED = "false"
 
 [env.production.ai]
 binding = "AI"

@@ -247,6 +247,18 @@ export const TOOLS: readonly Tool[] = [
     icon: 'merge',
   },
   {
+    id: 'office-to-pdf',
+    name: 'Office to PDF',
+    description: 'Word, Excel, slides to PDF',
+    href: '/tools/word-to-pdf',
+    category: 'pdf',
+    label: 'credits',
+    features: ['office'],
+    keywords: 'word excel powerpoint docx xlsx pptx convert document spreadsheet presentation',
+    icon: 'invoice',
+    pages: ['/tools/excel-to-pdf', '/tools/powerpoint-to-pdf'],
+  },
+  {
     id: 'image-to-pdf',
     name: 'Image to PDF',
     description: 'Images into one PDF',

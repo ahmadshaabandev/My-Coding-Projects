@@ -1,0 +1,67 @@
+---
+title: Convert Word to PDF (.docx to PDF)
+description: Convert a Word document (.docx) to PDF. LibreOffice converts it on our servers; the PDF comes straight back to you and nothing is stored.
+scripts: office-pdf
+feature: office
+---
+<main class="tool">
+
+<section class="section page-top tool-top">
+<div class="container">
+<div class="section-head">
+<p class="eyebrow">PDF tool</p>
+<h1>Word to PDF.</h1>
+<p>Choose a Word document (.docx) and download it as a PDF. Each file uses [[office.credits]] credit of your plan, the Free plan included, and only when the PDF is made. <strong>Nothing is stored:</strong> the file is converted and the PDF comes straight back to you.</p>
+</div>
+<form class="card card-pop local-form" id="office-form" data-type="docx" data-max-bytes="[[office.raw.maxBytes]]" data-credits="[[office.credits]]" novalidate>
+<div class="drop-zone">
+<input class="visually-hidden" id="office-file" type="file" accept=".docx">
+<label class="drop-label" for="office-file">
+<span class="drop-title">Choose a Word file</span>
+<span class="btn btn-secondary">Choose .docx file</span>
+<span class="hint">Up to [[office.maxMb]] MB and [[office.maxPages]] pages in the PDF. You need to be signed in.</span>
+</label>
+</div>
+<div class="local-actions">
+<p class="local-summary" id="office-chosen">No file chosen.</p>
+<button class="btn btn-primary" id="office-submit" type="submit" disabled>Convert to PDF</button>
+</div>
+<div class="alert alert-danger" id="office-error" role="alert" tabindex="-1" hidden></div>
+<div class="alert alert-ok local-result" id="office-result" hidden>
+<p id="office-result-text"></p>
+<a class="btn btn-secondary btn-sm" id="office-download" download="document.pdf">Download PDF</a>
+</div>
+<noscript><p class="alert alert-warn">This page needs JavaScript to send the file.</p></noscript>
+</form>
+<p class="visually-hidden" id="office-status" role="status" aria-live="polite"></p>
+</div>
+</section>
+
+<section class="section">
+<div class="container tool-about">
+<div class="section-head">
+<p class="eyebrow">About the tool</p>
+<h2>What it does, and what it does not.</h2>
+</div>
+<div class="tool-columns">
+<div class="prose">
+<h3>What it does</h3>
+<ul>
+<li>Converts Word documents (.docx) to PDF with LibreOffice, the open-source office suite, on our servers.</li>
+<li>Charges [[office.credits]] credit per file, from your plan's monthly images or a top-up, only after the PDF is made. A file that cannot be converted, or whose PDF would have more than [[office.maxPages]] pages, costs nothing.</li>
+<li>Keeps nothing: the file and the PDF are deleted when the conversion ends. We keep only a record that one file was converted and charged.</li>
+</ul>
+</div>
+<div class="prose">
+<h3>What it does not</h3>
+<ul>
+<li>It does not convert older .doc, .xls or .ppt files, or files protected by a password.</li>
+<li>It is not Microsoft Office: a document can look slightly different, mostly where it uses fonts we do not have. For Calibri, Cambria, Arial, Times New Roman and Courier New we use fonts of the same widths, so lines break in the same places; Aptos has no such font.</li>
+<li>One file at a time per account.</li>
+</ul>
+</div>
+</div>
+</div>
+</section>
+
+</main>

@@ -25,6 +25,8 @@ export const PRODUCTION_SWITCHES = {
   LINK_CARDS_ENABLED: 'true',
   CHARTS_ENABLED: 'true',
   AI_ENABLED: 'true',
+  // Office files to PDF (round 3, 2026-12-10): off in production until the owner approves it; no container there.
+  OFFICE_ENABLED: 'false',
 } as const satisfies Record<(typeof FEATURE_FLAGS)[keyof typeof FEATURE_FLAGS] | 'PDF_ENABLED', 'true' | 'false'>;
 
 /** The site features of "deploy:production", in the order its SITE_FEATURES lists them, with SITE_PDF=on. */
