@@ -142,7 +142,7 @@ describe('the game pages are AI pages, built only with "ai"', () => {
 
 describe('/docs/ai-images speaks of the game images too (review of round 1; each changed sentence not approved yet)', () => {
   for (const [name, site] of [['production', production], ['with free previews', withPreviews]] as const) {
-    it(`${name}: the kinds of picture, the game pages among the ways, the composition of an untitled game image, and what is kept`, () => {
+    it(`${name}: the kinds of picture, the game pages among the ways, the composition of a game icon and of an untitled game image, and what is kept`, () => {
       // text() leaves a space where a link ends: taken out before a comma or semicolon.
       const docs = text(mainOf(htmlOf(site, 'docs/ai-images.html'))).replace(/ ([,;])/g, '$1');
       expect(docs).not.toContain('three kinds of picture');
@@ -152,14 +152,18 @@ describe('/docs/ai-images speaks of the game images too (review of round 1; each
       const html = htmlOf(site, 'docs/ai-images.html');
       for (const path of Object.values(gameScript.PAGES)) expect(html, path).toContain(`href="${path}"`);
       expect(docs).toContain(
-        'It is asked for a calm, empty area where the text goes (for a game image without a title, for a picture that fills the whole image), and for no text, letters, numbers, logos, watermarks, people, faces, hands, bodies, documents, forms or screens.',
+        "It is asked for a calm, empty area where the text goes (for a game icon or a game image without a title, for a picture that fills the whole image: an icon’s text reads by a soft shadow behind it), and for no text, letters, numbers, logos, watermarks, people, faces, hands, bodies, documents, forms or screens.",
       );
       expect(docs).toContain('Full-size covers, headers, QR codes, game icons and game thumbnails: until you delete them');
     });
   }
 
-  it('what the sentences rest on: an untitled game image is asked for one scene that fills the frame, and a game image is kept like a cover', () => {
+  it('what the sentences rest on: a game icon and an untitled game image are asked for one scene that fills the frame, an icon\'s text has a soft shadow, and a game image is kept like a cover', () => {
     expect(AI.gamePrompt.full).toContain('the scene fills the whole frame');
+    for (const layout of ['left', 'center'] as const) expect(AI.gamePrompt.icon[layout], layout).toContain('one continuous scene fills the whole frame');
+    const compose = readFileSync(join(ROOT, 'src/ai/compose.ts'), 'utf8');
+    expect(compose).toContain("return size !== 'icon';");
+    expect(compose).toContain('hasScrim(input.size) ? {} : { textShadow: ICON_TEXT_SHADOW }');
     const service = readFileSync(join(ROOT, 'src/ai/service.ts'), 'utf8');
     expect(service).toContain('{ tool: size, scenes: resolveGameScenes(title), untitled: title === null,');
     expect(readFileSync(join(ROOT, 'src/ai/prompt.ts'), 'utf8')).toContain('if (spec.untitled) return AI.gamePrompt.full;');
