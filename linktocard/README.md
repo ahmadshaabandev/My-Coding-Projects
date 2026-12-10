@@ -28,7 +28,9 @@ on 2026-11-30 (step 1 (a)).
 - **On staging only, 2026-12-10: round 2 and Office to PDF** (staging Worker version
   `c223760d-d7ff-4ea5-ac44-bb7c2cd91531`, from commit `a27bde2`, branch `round2-office`): the Roblox clothing maker, the
   free blank templates, and Word, Excel and PowerPoint to PDF (a container on staging only; `OFFICE_ENABLED` is `"false"`
-  in production). Not in production; its new wording is NOT APPROVED.
+  in production). Not in production. On 2026-12-10 the owner approved its wording apart from the changes decided that
+  day (changelog, round 2 and Office to PDF, the notes "Owner decisions of 2026-12-10"); a sentence those changes reword
+  is NOT APPROVED unless it is in the owner's own words.
 - **Live in production since 2026-12-05: the next change** (Worker `linktocard-production`, version
   `38a8ce5e-bea8-4490-89e2-30afd05b9f6d` at 100%, deployed 2026-12-05 at 17:46 UTC with `npm run deploy:production` from
   a clean checkout of commit `29741cd`, which staging ran first (staging Worker version
@@ -1536,10 +1538,15 @@ it if it is wrong.
     `/docs/limits`, the OG image generator, the chart pages, `/docs/charts`, `/docs/email-images` and the email guide);
     the minimum age and privacy section 10 approved as written; the under-18 rule and the Roblox ID note in the owner's
     words; "draws only the background" now names a clothing template's pattern (D6); the comments name
-    `tests/node/roblox-clothing-site.test.ts` (D7). Theme words show (`src/ai/prompt.ts` `resolveClothingTheme`):
-    `AI_CLOTHING_MATERIALS` holds the fabrics (denim, leather, knit and new ones) that up to two patterns are printed on,
-    and two-word phrases match first, so "Urban Camo Denim" is a grey, black and white urban camouflage on denim. Every
-    changed sentence other than the owner's own words is NOT APPROVED yet.
+    `tests/node/roblox-clothing-site.test.ts` (D7). The owner's rule "theme words must show in the pattern ("denim" =
+    denim texture)" (`src/ai/prompt.ts` `resolveClothingTheme`): `AI_CLOTHING_MATERIALS` holds the fabrics (denim,
+    leather, knit and new ones); one fabric and up to two patterns of the theme's words show: the first material word
+    is the fabric, the first two different patterns the words name are printed on it, and two-word phrases match first,
+    so "Urban Camo Denim" is a grey, black and white urban camouflage on denim. A second material word and a third
+    pattern word are still dropped ("denim leather" is denim, "galaxy flames lava" is galaxy and flames;
+    `AI.clothingPrompt.maxPatterns` is 2). The owner approved all other wording of round 2 on 2026-12-10 ("All other
+    wording approved"); only the sentences this branch changed, other than those in the owner's own words, are NOT
+    APPROVED yet.
 
 - **2026-12-10: Office files to PDF (branch `office-pdf`, from `aad1858`, with production's `bc10ce3` merged in; not
   deployed: staging next, production only with the owner's OK).** Owner-approved scope (round 3): `.docx`, `.xlsx` and

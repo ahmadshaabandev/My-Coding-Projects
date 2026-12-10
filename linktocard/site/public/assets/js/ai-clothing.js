@@ -4,7 +4,8 @@
 // Signed in, the form sends POST /api/ai/clothing (src/ai/service.ts createClothingImage), the game images' paid path:
 // the clothing type is the request's tool in the live hold (shirt, pants), and a design costs one image's credits (GET
 // /api/config ai.credits_per_image). There is no free preview, no logo and no title on the image: the theme's words only
-// choose patterns on the server. Signed out, the button leads to the sign-in and back here.
+// choose patterns and a material of fixed tables on the server (AI_CLOTHING_PATTERNS, AI_CLOTHING_MATERIALS). Signed
+// out, the button leads to the sign-in and back here.
 //
 // The page runs on the game pages' machinery (ai-game.js, itself the cover page's from ai-tools.js), in the same order:
 // one lock over the paid button (pageLock), the record of a paid request in this history entry (pendingPaid) with the
