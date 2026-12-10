@@ -129,6 +129,10 @@ describe('office files to PDF: the site feature', () => {
   it('the production build: no trace of it', () => {
     for (const page of PAGES) expect(production.has(page), page).toBe(false);
     expect(production.has('assets/js/office-pdf.js')).toBe(false);
+    // Its CSS too: the pages' own stylesheet is not published, and the shared one names nothing of it.
+    expect(production.has('assets/css/office-pdf.css')).toBe(false);
+    expect(production.file('assets/css/site.css')).toBeDefined();
+    expect(production.file('assets/css/site.css')).not.toMatch(/office/i);
     expect(production.file('index.html')).not.toContain('office-to-pdf');
     for (const path of ['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf']) expect(production.file('sitemap.xml') ?? '', path).not.toContain(path);
     expect(production.file('privacy.html')).not.toMatch(/Office files|PowerPoint/);
@@ -141,6 +145,7 @@ describe('office files to PDF: the site feature', () => {
       const html = on.file(page);
       expect(html, page).toBeDefined();
       expect(html).toContain('/assets/js/office-pdf.js');
+      expect(html).toContain('<link rel="stylesheet" href="/assets/css/office-pdf.css?v=');
       expect(html).toContain(`data-max-bytes="${OFFICE.maxInputBytes}"`);
       expect(html).toContain(`data-credits="${OFFICE.creditsPerFile}"`);
       expect(html).toContain(`Up to ${OFFICE.maxInputBytes / (1024 * 1024)} MB and ${OFFICE.maxPages} pages in the PDF.`);
@@ -149,6 +154,9 @@ describe('office files to PDF: the site feature', () => {
     expect(on.file('tools/excel-to-pdf.html')).toContain('data-type="xlsx"');
     expect(on.file('tools/powerpoint-to-pdf.html')).toContain('data-type="pptx"');
     expect(on.has('assets/js/office-pdf.js')).toBe(true);
+    // The chosen file's long name wraps instead of widening the form: in the pages' own stylesheet, not in site.css.
+    expect(on.file('assets/css/office-pdf.css')).toMatch(/#office-chosen \{[^}]*overflow-wrap: anywhere;/);
+    expect(on.file('assets/css/site.css')).not.toMatch(/office/i);
     expect(on.file('index.html')).toContain('data-tool="office-to-pdf"');
     const sitemap = on.file('sitemap.xml') ?? '';
     for (const path of ['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf']) expect(sitemap).toContain(path);
@@ -158,6 +166,8 @@ describe('office files to PDF: the site feature', () => {
   it('without the feature: no trace', () => {
     for (const page of PAGES) expect(off.has(page)).toBe(false);
     expect(off.has('assets/js/office-pdf.js')).toBe(false);
+    expect(off.has('assets/css/office-pdf.css')).toBe(false);
+    expect(off.file('assets/css/site.css')).not.toMatch(/office/i);
     expect(off.file('index.html')).not.toContain('office-to-pdf');
     expect(off.file('sitemap.xml') ?? '').not.toContain('to-pdf"');
     expect(off.file('privacy.html')).not.toMatch(/Office files/);

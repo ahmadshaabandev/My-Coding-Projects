@@ -310,8 +310,8 @@ function loadConfig(file: string, env: Record<string, string | undefined>): Site
  * existed; tests/node/whop-site.test.ts checks that each deployment's build matches its
  * BILLING_PROVIDER in wrangler.toml.
  * office: office files to PDF (Worker switch OFFICE_ENABLED, src/office): the three tool pages /tools/word-to-pdf,
- * /tools/excel-to-pdf and /tools/powerpoint-to-pdf with their one page script, their home page tile and their privacy
- * text. Off in every deploy script until the owner approves it; a build without it has no trace of them.
+ * /tools/excel-to-pdf and /tools/powerpoint-to-pdf with their one page script and stylesheet, their home page tile and
+ * their privacy text. Off in every deploy script until the owner approves it; a build without it has no trace of them.
  */
 export const FEATURES = ['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office'] as const;
 export type Feature = (typeof FEATURES)[number];
@@ -362,8 +362,9 @@ export const LOCAL_PDF_BUNDLE = 'assets/js/vendor/pdf-local.js';
 /** site/public files that exist only for a feature (everything else is always copied). */
 const FEATURE_PUBLIC_FILES: Readonly<Record<string, Feature>> = {
   'assets/js/pdf-tools.js': 'pdf',
-  // The three office-to-PDF pages share one script.
+  // The three office-to-PDF pages share one script and one stylesheet.
   'assets/js/office-pdf.js': 'office',
+  'assets/css/office-pdf.css': 'office',
   // /tools/merge-pdf and /tools/image-to-pdf: they run in the browser and need no API, so they
   // have their own feature; what they say about the PDF toolkit API sits in toolkit blocks.
   'assets/js/local-files.js': 'localpdf',
