@@ -3,14 +3,16 @@
 // createClothingImage) runs on the game images' paid path: the one-use request_ref, the live hold with the clothing
 // type as its tool (src/ai/runs.ts), the credit hold of one image, the model (the clothing prompt: the patterns of the
 // theme's words, never the theme), the template's regions on a transparent 585 x 559 canvas, the store with its display
-// copy and one charge of AI.creditsPerImage. A theme that names a game, brand or character is refused before anything
-// runs.
+// copy and one charge of AI.creditsPerImage, with no mark on any plan (the owner's decision 1 of 2026-12-10). A theme
+// that names a game, brand or character is refused before anything runs.
 import { env } from 'cloudflare:workers';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { inTemplate } from '../src/ai/clothing-template';
+import { composeClothing } from '../src/ai/compose';
 import { mockAi } from '../src/ai/mock';
 import { blockedNameIn } from '../src/ai/names';
 import { AI, AI_CLOTHING } from '../src/config';
+import { assetBytes } from '../src/ai/storage';
 import { first } from '../src/db/client';
 import { rasterize } from '../src/render/engine';
 import type { Env } from '../src/types';
@@ -101,15 +103,34 @@ describe('a design is made and charged one credit, once', () => {
     expect(await runRows(user.id)).toEqual([]);
   });
 
-  it('the served PNG has the regions filled and every other pixel transparent, as Roblox expects', async () => {
-    const user = await account('pro');
-    const body = (await (await postClothing(user.cookie, design('pants', newRef()))).json()) as Json;
-    const { alpha } = await alphas(await bytesOf(await call(pathOf(body.url))));
-    for (let y = 0; y < 559; y++) {
-      for (let x = 0; x < 585; x++) {
-        const expected = inTemplate(x, y) ? 255 : 0;
-        if (alpha(x, y) !== expected) expect.fail(`pixel ${x},${y}: alpha ${alpha(x, y)}, expected ${expected}`);
+  for (const plan of ['free', 'pro'] as const) {
+    it(`${plan}: the served PNG has the regions filled and every other pixel transparent, as Roblox expects`, async () => {
+      const user = await account(plan, plan === 'free' ? 3 : 0);
+      const body = (await (await postClothing(user.cookie, design('pants', newRef()))).json()) as Json;
+      const { alpha } = await alphas(await bytesOf(await call(pathOf(body.url))));
+      for (let y = 0; y < 559; y++) {
+        for (let x = 0; x < 585; x++) {
+          const expected = inTemplate(x, y) ? 255 : 0;
+          if (alpha(x, y) !== expected) expect.fail(`pixel ${x},${y}: alpha ${alpha(x, y)}, expected ${expected}`);
+        }
       }
+    });
+  }
+
+  it('no mark on the Free plan (decision 1 of 2026-12-10): the PNG is exactly its own print cut into the regions, as on a paid plan', async () => {
+    for (const [plan, topup] of [['free', 3], ['starter', 0]] as const) {
+      const user = await account(plan, topup);
+      const body = (await (await postClothing(user.cookie, design('shirt', newRef(), { theme: 'lava camo' }))).json()) as Json;
+      const served = await bytesOf(await call(pathOf(body.url)));
+      const print = await first<{ r2_key: string; mime: 'image/png' | 'image/jpeg'; width: number; height: number }>(
+        env.DB,
+        "SELECT r2_key, mime, width, height FROM ai_assets WHERE kind = 'background' AND owner_id = ?1",
+        user.id,
+      );
+      const background = { bytes: await assetBytes(env.BUCKET, print!), mime: print!.mime, width: print!.width, height: print!.height };
+      // composeClothing draws nothing over the print (tests/ai-clothing-compose.test.ts): the same bytes, on every plan.
+      const plainDesign = await composeClothing({ type: 'shirt', background });
+      expect(served.length === plainDesign.bytes.length && served.every((byte, at) => byte === plainDesign.bytes[at]), plan).toBe(true);
     }
   });
 

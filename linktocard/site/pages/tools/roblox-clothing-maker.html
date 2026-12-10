@@ -18,9 +18,9 @@ noindex: no-ai-index
   patterns of a fixed table (AI_CLOTHING_PATTERNS in src/config.ts). No game logo, no official look. The form's only
   submit button is printed disabled, as on the game pages, until the script has looked for the record of a paid
   request; the theme, the form's only text field, is printed disabled too, until the script stops the form's own submit
-  (Safari 15 sends a form with one text field on Enter although its button is disabled: R1-PAGE-1). The intro says,
-  before the button, that a Free-plan design carries the plan's mark (src/ai/compose.ts composeClothing draws the
-  Free badge on the back of the torso): a user who pays for it knows it first.
+  (Safari 15 sends a form with one text field on Enter although its button is disabled: R1-PAGE-1). A design carries
+  no mark on any plan (the owner's decision 1 of 2026-12-10; src/ai/compose.ts composeClothing), so the page says
+  nothing of one.
 -->
 <main class="tool ai-tool" data-ai-tool="clothing">
 
@@ -29,7 +29,7 @@ noindex: no-ai-index
 <div class="section-head">
 <p class="eyebrow">[[ai.creditsPerImageText]] per design</p>
 <h1>Roblox clothing maker.</h1>
-<p>Choose a shirt or pants, a few theme words and up to [[ai.maxPaletteColors]] colours. An AI model draws an original pattern, and we fit it into the [[ai.clothingWidth]] &times; [[ai.clothingHeight]] classic clothing template, with the rest left transparent. Making a design needs an account and costs [[ai.creditsPerImageText]]. [[ai.paidByText]] On the [[plan.free.name]] plan a design carries a small [[site.host]] mark on the back of the torso.</p>
+<p>Choose a shirt or pants, a few theme words and up to [[ai.maxPaletteColors]] colours. An AI model draws an original pattern, and we fit it into the [[ai.clothingWidth]] &times; [[ai.clothingHeight]] classic clothing template, with the rest left transparent. Making a design needs an account and costs [[ai.creditsPerImageText]]. [[ai.paidByText]]</p>
 <p class="muted">Not affiliated with Roblox.</p>
 </div>
 <noscript><p class="alert alert-warn">This tool needs JavaScript: it sends your choices to our server and shows the image the server makes.</p></noscript>

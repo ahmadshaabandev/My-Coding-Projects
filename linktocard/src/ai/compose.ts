@@ -14,7 +14,7 @@
  * smaller width. Every failure is an ApiError (504 render_timeout, 500 render_failed); nothing is stored or charged for it.
  *
  * A Roblox clothing design (composeClothing) is not a cover: the model's print is cut into the regions of the classic
- * clothing template (src/ai/clothing-template.ts) on a transparent 585 x 559 canvas, with no text.
+ * clothing template (src/ai/clothing-template.ts) on a transparent 585 x 559 canvas, with no text and no mark.
  */
 import { AI, AI_CLOTHING, AI_COVER_SIZES, AI_GAME_SIZES, LIMITS, type AiClothingType, type AiCoverSize, type AiGameSize, type AiLayout } from '../config';
 import { base64Encode } from '../lib/crypto';
@@ -23,9 +23,9 @@ import { assetLoader, startBudget } from '../render';
 import { encodeRasterJpeg, encodeSvg, renderSvg, svgToPngAndRaster, type Raster, type VNode } from '../render/engine';
 import { fontStack } from '../render/fonts';
 import { assertSvgWithinLimits } from '../render/svg-check';
-import { stampWatermark, watermarkMarkup, watermarkMarkupIn } from '../render/watermark';
+import { stampWatermark, watermarkMarkup } from '../render/watermark';
 import type { RenderDeps } from '../types';
-import { MARK_REGION, TEMPLATE_REGIONS } from './clothing-template';
+import { TEMPLATE_REGIONS } from './clothing-template';
 
 export interface PixelImage {
   bytes: Uint8Array;
@@ -270,8 +270,6 @@ export interface ClothingInput {
   type: AiClothingType;
   /** The model's print (AI_CLOTHING.generate), scaled to cover the whole template and centred. */
   background: PixelImage;
-  /** 'free' on the Free plan (src/ai/service.ts planMark), drawn on the back of the torso; never 'preview'. */
-  mark: Exclude<CoverMark, 'preview'>;
   /** Also a JPEG display copy (AI.displayCopy), from the pixels of the same render, on CLOTHING_DISPLAY_BACKGROUND. */
   displayCopy?: boolean;
 }
@@ -282,12 +280,6 @@ export interface ClothingInput {
  * it: the PNG stays transparent outside the regions.
  */
 export const CLOTHING_DISPLAY_BACKGROUND = { r: 0xe5, g: 0xe7, b: 0xeb } as const;
-
-/**
- * The width the Free plan's badge is drawn for on a clothing design (watermarkMarkupIn): the badge of a 900-pixel-wide
- * card, so that its words stay readable on a template only 585 pixels wide, and it fits the 128 x 128 back of the torso.
- */
-export const CLOTHING_MARK_SCALE_WIDTH = 900;
 
 /** RGBA pixels with premultiplied alpha (resvg's), laid on an opaque colour: what a JPEG can hold. */
 export function flattenOn(raster: Raster, colour: { r: number; g: number; b: number }): Raster {
@@ -327,9 +319,8 @@ export function clothingSvg(background: PixelImage): string {
 
 /**
  * A Roblox shirt or pants template (AI_CLOTHING): a 585 x 559 PNG, transparent everywhere but the template's 18
- * regions, each filled with the part of the print that lies under it (clothingSvg). On the Free plan the plan's badge is
- * drawn on the back of the torso, inside its region, as every other image of that plan carries the mark: a mark in the
- * template's corner would never show on the avatar and would leave pixels there that Roblox does not expect. The same
+ * regions, each filled with the part of the print that lies under it (clothingSvg). No mark on any plan (the owner's
+ * decision 1 of 2026-12-10, "No mark on clothing"): nothing is drawn over the print, the Free plan's included. The same
  * layout for both types: `type` only names the design. Every failure is an ApiError (504 render_timeout, 500
  * render_failed); nothing is stored or charged for it.
  */
@@ -338,9 +329,7 @@ export async function composeClothing(input: ClothingInput): Promise<ComposedIma
   if (!(input.type in AI_CLOTHING.types)) throw new Error(`unknown clothing type ${String(input.type)}`);
   const budget = startBudget(LIMITS.renderTimeoutMs);
   try {
-    let svg = clothingSvg(input.background);
-    if (input.mark !== 'none') svg = stampWatermark(svg, await budget.race(watermarkMarkupIn(CLOTHING_MARK_SCALE_WIDTH, height, input.mark, MARK_REGION)));
-    budget.check();
+    const svg = clothingSvg(input.background);
     // Transparent: resvg paints no background, so every pixel outside the regions keeps alpha 0.
     const { png, raster } = await svgToPngAndRaster(svg, width, 'transparent');
     budget.check();

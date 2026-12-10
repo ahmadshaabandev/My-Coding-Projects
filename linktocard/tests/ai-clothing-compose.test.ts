@@ -1,9 +1,10 @@
 // A Roblox clothing design as Roblox expects it (round 2 of 2026-12-10; src/ai/compose.ts composeClothing): a PNG of
 // exactly 585 x 559 with an alpha channel, every pixel of the template's 18 regions (src/ai/clothing-template.ts) filled
-// with the print, every other pixel fully transparent; on the Free plan its mark inside the back of the torso; and a
-// JPEG display copy of the same pixels on a light grey. The regions are the layout Roblox documents.
+// with the print, every other pixel fully transparent; no mark on any plan (the owner's decision 1 of 2026-12-10: "No
+// mark on clothing"), so nothing is drawn over the print; and a JPEG display copy of the same pixels on a light grey. The
+// regions are the layout Roblox documents.
 import { describe, expect, it } from 'vitest';
-import { MARK_REGION, TEMPLATE_REGIONS, TEMPLATE_SIZE, inTemplate } from '../src/ai/clothing-template';
+import { TEMPLATE_REGIONS, TEMPLATE_SIZE, inTemplate } from '../src/ai/clothing-template';
 import { CLOTHING_DISPLAY_BACKGROUND, clothingSvg, composeClothing, type PixelImage } from '../src/ai/compose';
 import { AI_CLOTHING } from '../src/config';
 import { rasterize, type Raster } from '../src/render/engine';
@@ -83,7 +84,7 @@ describe('the template\'s regions are the layout Roblox documents', () => {
 describe('a composed design: exactly 585 x 559, the regions filled and the rest transparent', () => {
   for (const type of Object.keys(AI_CLOTHING.types) as (keyof typeof AI_CLOTHING.types)[]) {
     it(`${type}: an RGBA PNG; every region pixel opaque, every other pixel alpha 0`, async () => {
-      const design = await composeClothing({ type, background: await print(), mark: 'none', displayCopy: true });
+      const design = await composeClothing({ type, background: await print(), displayCopy: true });
       expect([design.width, design.height]).toEqual([585, 559]);
       expect(pngSize(design.bytes)).toEqual({ width: 585, height: 559 });
       expect(colourType(design.bytes)).toBe(6);
@@ -107,7 +108,7 @@ describe('a composed design: exactly 585 x 559, the regions filled and the rest 
   }
 
   it('the print is one picture laid over the whole canvas: a region shows the part of it at its own place', async () => {
-    const design = await composeClothing({ type: 'shirt', background: await print(), mark: 'none' });
+    const design = await composeClothing({ type: 'shirt', background: await print() });
     const raster = await pixels(design.bytes);
     // The test print's red grows from left to right: the torso's right side (x 165..228) is less red than its back (x 427..554).
     const red = (x: number, y: number) => raster.pixels[(y * raster.width + x) * 4]!;
@@ -125,25 +126,25 @@ describe('a composed design: exactly 585 x 559, the regions filled and the rest 
   });
 });
 
-describe('on the Free plan the mark is inside the back of the torso, and the rest stays as Roblox expects', () => {
-  it('the mark changes pixels of the torso\'s back only; outside the regions every pixel is still transparent', async () => {
-    const background = await print();
-    const plain = await pixels((await composeClothing({ type: 'pants', background, mark: 'none' })).bytes);
-    const marked = await pixels((await composeClothing({ type: 'pants', background, mark: 'free' })).bytes);
-    let changed = 0;
+describe('no mark on any plan: nothing is drawn over the print', () => {
+  it('every region pixel, the back of the torso included, is the print\'s own colour (its blue is 160 everywhere)', async () => {
+    // The test print's blue channel is 160 at every pixel, so any badge, text or shade laid over it would show there.
+    const design = await composeClothing({ type: 'pants', background: await print(), displayCopy: true });
+    const raster = await pixels(design.bytes);
+    const back = TEMPLATE_REGIONS.find((r) => r.part === 'torso' && r.face === 'back')!;
+    let checked = 0;
+    let inBack = 0;
     for (let y = 0; y < 559; y++) {
       for (let x = 0; x < 585; x++) {
-        const at = (y * 585 + x) * 4;
-        const differs = [0, 1, 2, 3].some((channel) => plain.pixels[at + channel] !== marked.pixels[at + channel]);
-        if (!differs) continue;
-        changed++;
-        const inMark = x >= MARK_REGION.x && x < MARK_REGION.x + MARK_REGION.width && y >= MARK_REGION.y && y < MARK_REGION.y + MARK_REGION.height;
-        expect(inMark, `${x},${y}`).toBe(true);
+        if (!inTemplate(x, y)) continue;
+        const blue = raster.pixels[(y * 585 + x) * 4 + 2]!;
+        if (Math.abs(blue - 160) > 2) expect.fail(`pixel ${x},${y}: blue ${blue}, not the print's 160`);
+        checked++;
+        if (x >= back.x && x < back.x + back.width && y >= back.y && y < back.y + back.height) inBack++;
       }
     }
-    expect(changed).toBeGreaterThan(200);
-    for (let y = 0; y < 559; y++) for (let x = 0; x < 585; x++) if (!inTemplate(x, y) && alpha(marked, x, y) !== 0) expect.fail(`${x},${y}`);
-    expect(MARK_REGION).toMatchObject({ part: 'torso', face: 'back' });
+    expect(checked).toBe(TEMPLATE_REGIONS.reduce((sum, r) => sum + r.width * r.height, 0));
+    expect(inBack).toBe(128 * 128);
   });
 
   it('the display background is a light grey', () => {

@@ -64,11 +64,11 @@ export const NOUNS = { shirt: 'shirt template', pants: 'pants template' };
 
 /**
  * The line over a made design: its size and how long it is kept, after `found` when it was found in the account (the
- * game pages' finalLine). On the Free plan the mark is on the back of the torso (src/ai/compose.ts composeClothing),
- * not in a corner of the image, so the line says where it is.
+ * game pages' finalLine). The same on every plan: a design carries no mark (src/ai/compose.ts composeClothing; the
+ * owner's decision 1 of 2026-12-10).
  */
-export function finalLine(image, found, freePlan) {
-  return `${found ? `${found} ` : ''}${image.width} × ${image.height} PNG. It is kept until you delete it in the dashboard.${freePlan ? ' On the Free plan it carries the plan’s mark on the back of the torso.' : ''}`;
+export function finalLine(image, found) {
+  return `${found ? `${found} ` : ''}${image.width} × ${image.height} PNG. It is kept until you delete it in the dashboard.`;
 }
 
 export async function start(main) {
@@ -146,7 +146,7 @@ export async function start(main) {
 
   /** A new request starts: a design shown with the found line keeps only its size and how long it is kept. */
   function newRequest() {
-    if (foundImage) $('ai-expires').textContent = finalLine(foundImage, null, account?.user?.plan === 'free');
+    if (foundImage) $('ai-expires').textContent = finalLine(foundImage, null);
     foundImage = null;
   }
 
@@ -181,7 +181,7 @@ export async function start(main) {
     shown = noun;
     resultTitle.textContent = `Your ${noun}`;
     frame.show(typeof image.preview_url === 'string' && image.preview_url !== '' ? image.preview_url : image.url, alt, image.width, image.height, { open: image.url });
-    $('ai-expires').textContent = finalLine(image, found, account?.user?.plan === 'free');
+    $('ai-expires').textContent = finalLine(image, found);
     foundImage = found ? image : null;
     $('ai-open').href = image.url;
     errorBox.hidden = true;

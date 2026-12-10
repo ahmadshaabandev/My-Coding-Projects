@@ -26,7 +26,8 @@
  * pay from their monthly allowance, then from top-ups; the Free plan only from top-ups
  * (AI.freePlanAllowance false: 402 ai_credits_required otherwise). Nothing is charged for a request
  * that was refused, flagged, unclean, failed or timed out. A Free account's images carry the Free
- * corner mark, like every Free render.
+ * corner mark, like every Free render, except a clothing design, which carries no mark on any plan (the owner's
+ * decision 1 of 2026-12-10).
  *
  * Before its first model call, a request that will charge an image holds the credit that will pay
  * for it (holdAiCredit), and the charge takes the held credit in one batch. With credits for one
@@ -1167,8 +1168,8 @@ export async function createClothingImage(env: Env, background: Background, user
  * A clothing design: the colours checked (the theme was read and its names checked by createClothingImage), the hold of
  * one image's credits, a new print drawn and checked (the clothing prompt, AI.clothingPrompt: the patterns of the theme's
  * words, resolveClothingPatterns, never the theme), cut into the template's regions (src/ai/compose.ts
- * composeClothing: 585 x 559, transparent outside them), stored as a cover (meta: tool, request_ref) with its display
- * copy, and charged once, AI.creditsPerImage.
+ * composeClothing: 585 x 559, transparent outside them, no mark on any plan), stored as a cover (meta: tool,
+ * request_ref) with its display copy, and charged once, AI.creditsPerImage.
  */
 async function paidClothing(
   env: Env,
@@ -1189,7 +1190,7 @@ async function paidClothing(
       { tool: type, patterns: resolveClothingPatterns(theme), scope: 'account', user, palette, ...AI_CLOTHING.generate, ttlMs: AI.backgroundTtlMs },
       now,
     );
-    const composed = await composeClothing({ type, background: bg.image, mark: planMark(user), displayCopy: true });
+    const composed = await composeClothing({ type, background: bg.image, displayCopy: true });
     const image = await storeAsset(
       env,
       {
