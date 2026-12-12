@@ -60,7 +60,8 @@ const FREE_MARK_LINE = 'On the Free plan it carries the plan’s mark on the bac
 const MARK_RULES = {
   termsFree: 'Free-plan images carry a small mark in one corner, except Roblox shirt and pants templates.',
   termsAi: 'AI images made on the Free plan carry its small mark, except Roblox shirt and pants templates.',
-  docs: 'On the Free plan, a full-size AI image carries the corner mark, like every image made on that plan, except a clothing template, which carries no mark.',
+  // Sentence #3 of the wording file, replaced by the owner's own words on 2026-12-12.
+  docs: 'On the Free plan, a full-size AI image carries the corner mark. A clothing template carries no mark.',
 } as const;
 /**
  * Review fix D6: "The model draws only the background." (Terms) and "In each, an AI model draws only the background."
@@ -398,7 +399,7 @@ describe('the Free plan\'s mark, wherever the site states it, leaves out the clo
   });
 
   it('no page says that every Free-plan image carries the mark, in a build with or without the AI tools', () => {
-    const everyImage = /like every (?:image made on (?:that|the \w+) plan|\w+-plan image)(?!, except a clothing template)/;
+    const everyImage = /like every (?:image made on (?:that|the \w+) plan|\w+-plan image)/;
     for (const [name, site] of [['production', production], ['before deploy 3', beforeDeploy3], ['plain', plain]] as const) {
       for (const page of site.pages) expect(text(page.html), `${name} ${page.outPath}`).not.toMatch(everyImage);
     }
