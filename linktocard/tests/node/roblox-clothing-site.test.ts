@@ -549,8 +549,8 @@ describe('the maker on the fake DOM', () => {
 
 describe('the dashboard names a clothing design by its type', () => {
   it('kindLabel', () => {
-    expect(dashboard.kindLabel({ kind: 'cover', tool: 'shirt' })).toBe('Shirt template');
-    expect(dashboard.kindLabel({ kind: 'cover', tool: 'pants' })).toBe('Pants template');
+    expect(dashboard.kindLabel({ kind: 'cover', tool: 'shirt' })).toBe('Roblox shirt');
+    expect(dashboard.kindLabel({ kind: 'cover', tool: 'pants' })).toBe('Roblox pants');
     expect(dashboard.kindLabel({ kind: 'cover', tool: 'icon' })).toBe('Icon');
     expect(dashboard.kindLabel({ kind: 'cover', tool: 'cover' })).toBe('Cover');
   });

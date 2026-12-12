@@ -1500,8 +1500,8 @@ it if it is wrong.
 - **2026-12-12: Home page tiles: "Roblox shirt" on phones, and Word, Excel and PowerPoint to PDF (branch `tiles-1212`,
   from `382e954`, the code production runs as `d3843dde`; not deployed).** The owner's report of 2026-12-12: "The website
   icon shows shirt template instead of roblox shirt. I care that roblox name shows. Also office to pdf includes only
-  word and not excel". Only `site/tools.catalog.ts` changes what the site prints (`site/tool-icons.ts` and
-  `scripts/build-site.ts`: comments only; no CSS, no page, no server code):
+  word and not excel". Only `site/tools.catalog.ts` and the dashboard's clothing labels change what the site prints (`site/tool-icons.ts`
+  and `scripts/build-site.ts`: comments only; no CSS, no page, no server code):
   - The tile of `/tools/roblox-shirt-template` showed "Shirt template" on phones (its `short` name; "Roblox shirt
     template" only on wide screens). Its phone name is now "Roblox shirt", the owner's words. Every Roblox tile says
     "Roblox" on phones too (`tests/node/home-tools.test.ts`).
@@ -1513,6 +1513,9 @@ it if it is wrong.
     them as its one exception), keep its search words for their own file type plus "office", and the chips' counts,
     the ItemList and the search follow from the catalogue. The descriptions ".docx file to PDF", ".xlsx workbook to
     PDF" and ".pptx slides to PDF" and the phone name "PowerPoint PDF" are NOT APPROVED yet.
+  - The dashboard's AI images tab named a clothing design "Shirt template" or "Pants template"; it now says "Roblox
+    shirt" or "Roblox pants" (`CLOTHING_LABELS` in `site/public/assets/js/dashboard/ai.js`). "Roblox pants" is NOT
+    APPROVED yet.
   - Tests: `tests/node/home-tools.test.ts`, `tests/node/office-site.test.ts`, `tests/node/production-site.test.ts`,
     `tests/node/roblox-clothing-site.test.ts`.
 
@@ -1540,7 +1543,7 @@ it if it is wrong.
     background: an RGBA PNG, every region pixel opaque, every other pixel alpha 0; on the Free plan the plan's badge is
     drawn inside the back of the torso (`src/render/watermark.ts` `watermarkMarkupIn`), not in the template's corner,
     which never shows on the avatar; the JPEG display copy is the same pixels on a light grey. Stored as kind `cover` with
-    `meta.tool` (no migration); the dashboard names it "Shirt template" or "Pants template".
+    `meta.tool` (no migration); the dashboard names it "Roblox shirt" or "Roblox pants" (until 2026-12-12: "Shirt template" or "Pants template").
   - Pages (site feature `ai`, `noindex: no-ai-index` like the other AI pages): `/tools/roblox-clothing-maker`
     (`site/public/assets/js/ai-clothing.js`, on the game pages' machinery and sentences) and `/tools/roblox-shirt-template`,
     the free page of blank templates: no script, no form, no paid call; two PNGs drawn by

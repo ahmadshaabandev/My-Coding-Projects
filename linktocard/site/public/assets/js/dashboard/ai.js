@@ -35,7 +35,7 @@ const KIND_LABELS = { cover: 'Cover', qr: 'QR code', logo: 'Logo', reference: 'R
 /** A game image is stored as a cover (no new kind without a migration) and named by its tool, the size it was made at. */
 const GAME_LABELS = { icon: 'Icon', thumbnail: 'Thumbnail' };
 /** A Roblox clothing design is stored as a cover too, and named by its tool, the type it was made as. */
-const CLOTHING_LABELS = { shirt: 'Shirt template', pants: 'Pants template' };
+const CLOTHING_LABELS = { shirt: 'Roblox shirt', pants: 'Roblox pants' };
 
 /** What a card calls its image: a game image by its size, a clothing design by its type (GET /api/ai/assets `tool`), else by its kind. */
 export function kindLabel(asset) {
