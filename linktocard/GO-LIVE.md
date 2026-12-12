@@ -2241,15 +2241,22 @@ Steps (engineer; staging first, Ahmad's OK for step 3):
    `data-session`, no preload and no `session.js`, and print "Make the cover" and "Make the QR code" (signed out, its
    buttons also read "Sign in to make the cover" and "Sign in to make the code").
 
-## 21. Office files to PDF (staging only; production only with the owner's OK)
+## 21. Office files to PDF (in production since 2026-12-12)
 
-**State: not in production. Built on branch `office-pdf` (from `aad1858`, with production's `bc10ce3` merged in); on
+**State: in production since 2026-12-12 as version `d3843dde-8888-4c31-b0d6-ec2fec058ea2` (deployed at 10:14 UTC
+with `npm run deploy:production` from a clean checkout of `a259a52`, tree identical to `b3b9858`; the owner: "Approved
+for production, Office ON"). That deploy created the class `OfficeConverter` and the container
+`linktocard-officeconverter-production`, so production can no longer roll back to `ebe42ca6-854b-4990-ac98-7e4bca58edf0`
+(the last version without the container) or any older version. Checked the same day: `check:deploy --checkout open
+--office on` (40 OK), cron `17 * * * *` unchanged, one `.docx` and one `.xlsx` converted on a Pro account (1 credit
+each, charged once) and one fake `.docx` refused (422, not charged). Staging runs `3eff4424-1033-4134-a641-8c360886987e`
+from `b3b9858`. History: built on branch `office-pdf` (from `aad1858`, with production's `bc10ce3` merged in); on
 staging since 2026-12-10 as version `c223760d-d7ff-4ea5-ac44-bb7c2cd91531` from `a27bde2` (branch `round2-office`, which
 merges `roblox-clothing` and `office-pdf`). That deploy created the class `OfficeConverter` and the container
 `linktocard-officeconverter-staging`, so staging can no longer roll back to `b6f53856` or older. Staging then ran version
 `7c6ed9c8-eaae-4e84-94c9-3ace0d30e18f` (100%, deployed 2026-12-10 at 23:25 UTC from commit `0b444f6`, branch
 `round2-fixes`: `r2fix-clothing` and `r2fix-office` merged into `8b456d6`, the owner's decisions of 2026-12-10, D1 to D5
-for this feature), and now runs version `0f89635d-dcce-4b24-aa3c-774fbac9dcc9` (100%, deployed 2026-12-10 at 23:41 UTC from
+for this feature), then version `0f89635d-dcce-4b24-aa3c-774fbac9dcc9` (100%, deployed 2026-12-10 at 23:41 UTC from
 commit `4f7ded1`, the same code with the last D6 sentences on /docs and /docs/ai-images), each built with
 `deploy:production`'s `SITE_*` variables plus `office` and deployed with
 `wrangler deploy --env staging`; it keeps the class, the `OFFICE` binding and the container ("no changes" to the
@@ -2262,8 +2269,8 @@ conversion; 25 MB per file and 100 pages per PDF (counted in the PDF; over 100 i
 answered directly and nothing is stored. The numbers are `OFFICE` in `src/config.ts`. Every new visible sentence of the
 feature (its three pages, its server messages, the Terms paragraph, the privacy rows, the counting rule) was approved by
 the owner on 2026-12-10, and so was the daily cap of 20 uncharged files; the pages' lead, the sign-in line and the
-daily-count lines were then reworded in the owner's words (D3 and D4 of that day). Production still waits for the
-owner's OK.
+daily-count lines were then reworded in the owner's words (D3 and D4 of that day). The owner approved production on
+2026-12-12.
 
 What it adds:
 

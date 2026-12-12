@@ -21,17 +21,24 @@ on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
-- **Live in production since 2026-12-10: game images, round 1** (Worker `linktocard-production`, version
+- **Live in production since 2026-12-12: round 2 and Office to PDF** (Worker `linktocard-production`, version
+  `d3843dde-8888-4c31-b0d6-ec2fec058ea2` at 100%, deployed 2026-12-12 at 10:14 UTC with `npm run deploy:production` from
+  a clean checkout of commit `a259a52` (tree identical to `b3b9858`, branch `ship-1212`, on staging first as
+  `3eff4424-1033-4134-a641-8c360886987e`); the owner: "Approved for production, Office ON"): the Roblox clothing maker,
+  the free blank templates, and Word, Excel and PowerPoint to PDF on the container `linktocard-officeconverter-production`.
+  That deploy created the class `OfficeConverter`, so no rollback reaches `ebe42ca6` or any older version: `ebe42ca6`
+  is the last production version without the container. The way back is `OFFICE_ENABLED = "false"` and a redeploy that
+  keeps the class (GO-LIVE section 21). Checked live the same day on a Pro account: one shirt, one `.docx` and one
+  `.xlsx`, 1 credit each, charged once (0 to 3 used), and one fake `.docx` refused (422) and not charged;
+  `check:deploy --checkout open --office on` passed (40 OK) and the cron is still `17 * * * *`.
+- **Live in production from 2026-12-10 to 2026-12-12: game images, round 1** (Worker `linktocard-production`, version
   `ebe42ca6-854b-4990-ac98-7e4bca58edf0` at 100%, deployed 2026-12-10 at 19:16 UTC with `npm run deploy:production` from
   a clean checkout of commit `bc10ce3`, which staging ran first; way back: version `38a8ce5e`; changelog, 2026-12-10
   "Game images, round 1"): the Roblox game icon and thumbnail maker and Fortnite island thumbnails.
-- **On staging only, 2026-12-10: round 2 and Office to PDF** (staging Worker version
-  `0f89635d-dcce-4b24-aa3c-774fbac9dcc9` at 100%, deployed 2026-12-10 at 23:41 UTC from commit `4f7ded1` on this
-  branch: the merge of `round2-fixes` (`r2fix-clothing` and `r2fix-office`, the owner's decisions of 2026-12-10) plus
-  the last D6 sentences; before: `7c6ed9c8` from `0b444f6`, and `c223760d` from `a27bde2`, branch `round2-office`): the Roblox clothing maker, the free blank templates, and
-  Word, Excel and PowerPoint to PDF (a container on staging only; `OFFICE_ENABLED` is `"false"` in production). Not in production; production waits for the owner's OK. The owner approved the wording of both on
-  2026-12-10, with the owner's changes (changelog, round 2 and Office to PDF, the notes "Owner decisions of 2026-12-10"
-  say where each is applied); a sentence changed since then in other words than the owner's is NOT APPROVED yet.
+- **Staging, 2026-12-10 to 2026-12-12: round 2 and Office to PDF** (staging versions `c223760d` from `a27bde2`,
+  `7c6ed9c8` from `0b444f6`, `0f89635d` from `4f7ded1`, then `3eff4424` from `b3b9858`, the commit production runs).
+  The owner approved the wording of both on 2026-12-10 and the sentences of the round 2 fixes on 2026-12-12, with
+  sentence #3 in the owner's words (changelog, the notes "Owner decisions of 2026-12-10").
 - **Live in production since 2026-12-05: the next change** (Worker `linktocard-production`, version
   `38a8ce5e-bea8-4490-89e2-30afd05b9f6d` at 100%, deployed 2026-12-05 at 17:46 UTC with `npm run deploy:production` from
   a clean checkout of commit `29741cd`, which staging ran first (staging Worker version
@@ -715,7 +722,7 @@ sentence on PDFs), the terms `updated.batch: 2026-12-04` (the Bulk preview claus
 deploy day of deploy 3, for drafts 16 to 19). `updated.whop`: terms 29, privacy 30 November; the refund policy has
 `updated.whop: 2026-11-29`. `legalUpdated` stays 2026-11-25. So every build of this branch (staging, production,
 production's Paddle build, the plain build) shows the privacy policy and the terms 12 December 2026; the refund policy
-shows 29 November 2026 with `whop`. Live production shows the terms and the privacy policy 1 December 2026 since deploy 3 (30 November 2026 with deploy 2).
+shows 29 November 2026 with `whop`. Live production shows the terms and the privacy policy 12 December 2026 since the ship of 2026-12-12 (4 December 2026 from the release of sections 14 to 17, 1 December 2026 with deploy 3, 30 November 2026 with deploy 2).
 
 `SITE_PDF` switches the PDF pages and blocks of the site (`feature: pdf` front matter,
 `<!-- feature:pdf -->` blocks): `on` builds them, `off` or unset leaves them out. Any other value
