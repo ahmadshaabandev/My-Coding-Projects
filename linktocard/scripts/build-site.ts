@@ -310,8 +310,8 @@ function loadConfig(file: string, env: Record<string, string | undefined>): Site
  * existed; tests/node/whop-site.test.ts checks that each deployment's build matches its
  * BILLING_PROVIDER in wrangler.toml.
  * office: office files to PDF (Worker switch OFFICE_ENABLED, src/office): the three tool pages /tools/word-to-pdf,
- * /tools/excel-to-pdf and /tools/powerpoint-to-pdf with their one page script and stylesheet, their home page tile and
- * their privacy text. In deploy:staging since 2026-12-10 and in deploy:production since the ship of 2026-12-12 (the
+ * /tools/excel-to-pdf and /tools/powerpoint-to-pdf with their one page script and stylesheet, their home page tiles (one
+ * per page since the owner's report of 2026-12-12) and their privacy text. In deploy:staging since 2026-12-10 and in deploy:production since the ship of 2026-12-12 (the
  * owner: "Approved for production, Office ON"); a build without it has no trace of them.
  */
 export const FEATURES = ['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office'] as const;

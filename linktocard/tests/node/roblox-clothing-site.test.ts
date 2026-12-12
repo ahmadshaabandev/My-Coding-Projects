@@ -187,6 +187,9 @@ describe('the clothing pages are AI pages, built only with "ai"', () => {
     expect(tile('roblox-clothing-maker')).not.toContain('data-free');
     expect(tile('roblox-shirt-template')).toContain('data-label="free"');
     expect(tile('roblox-shirt-template')).toContain('data-free');
+    // "Roblox" in the name on phones too (the owner's report of 2026-12-12: "I care that roblox name shows").
+    expect(tile('roblox-shirt-template')).toContain('<span class="tn-full">Roblox shirt template</span><span class="tn-short" aria-hidden="true">Roblox shirt</span>');
+    expect(tile('roblox-clothing-maker')).toContain('<span class="tn-short" aria-hidden="true">Roblox clothes</span>');
     const hub = text(mainOf(htmlOf(production, 'tools.html')));
     expect(hub).toContain(`Roblox templates Roblox shirt template Blank shirt and pants templates, ${AI_CLOTHING.template.width} × ${AI_CLOTHING.template.height} PNG, with each region labelled.`);
     expect(htmlOf(production, 'tools.html')).toContain('href="/tools/roblox-shirt-template"');

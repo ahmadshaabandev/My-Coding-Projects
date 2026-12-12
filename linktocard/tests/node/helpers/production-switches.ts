@@ -54,7 +54,8 @@ export const PRODUCTION_SITE_FEATURES = ['previews', 'localpdf', 'apidocs', 'who
 
 /**
  * The site feature the ship of 2026-12-12 adds to "deploy:production" (office files to PDF: its three tool pages, their
- * script and stylesheet, the home page tile and the feature's text), with the Worker switch OFFICE_ENABLED "true".
+ * script and stylesheet, the home page tiles (one per page since the owner's report of 2026-12-12) and the feature's
+ * text), with the Worker switch OFFICE_ENABLED "true".
  */
 export const OFFICE_SITE_FEATURES = ['office'] as const;
 /** The pages and files of the site feature office (tests/node/office-site.test.ts). */
