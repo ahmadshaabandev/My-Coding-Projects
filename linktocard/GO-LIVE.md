@@ -2276,7 +2276,9 @@ What it adds:
 
 - `POST /api/office/convert?type=docx|xlsx|pptx` (session cookie, same origin; `src/routes/office.ts`,
   `src/office/service.ts`), the pages `/tools/word-to-pdf`, `/tools/excel-to-pdf` and `/tools/powerpoint-to-pdf` with
-  one page script (`site/public/assets/js/office-pdf.js`), a home page tile, a Terms paragraph (section 6), two privacy
+  one page script (`site/public/assets/js/office-pdf.js`), home page tiles (one "Office to PDF" tile at the ship; one per
+  page, "Word to PDF", "Excel to PDF" and "PowerPoint to PDF", since the owner's report of 2026-12-12), a Terms
+  paragraph (section 6), two privacy
   rows and a counting rule (`/pricing`, `/docs/limits`), all inside `feature:office` blocks.
 - **New in `wrangler.toml`, for staging (and, since the commit of 2026-12-12, for production):** the variable `OFFICE_ENABLED`, the Durable Object binding `OFFICE`, the
   Durable Object class `OfficeConverter` (declared with `[env.staging.exports.OfficeConverter]`, SQLite storage, no

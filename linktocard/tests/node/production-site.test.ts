@@ -18,7 +18,8 @@
 //     indexed"), on staging since 2026-11-28 (tests/node/ai-site.test.ts), without free previews
 //     (SITE_AI_FREE_PREVIEWS=off: it goes out before the Turnstile keys, so every AI image needs an account and a credit);
 //   - the ship of 2026-12-12 ("Approved for production, Office ON", the owner): office files to PDF (office: its three
-//     tool pages, their script and stylesheet, the home page tile and the feature's text), on staging since 2026-12-10;
+//     tool pages, their script and stylesheet, the home page tiles (one per page since the owner's report of
+//     2026-12-12) and the feature's text), on staging since 2026-12-10;
 // with what those features add to old pages (the list is pinned below; the legal text in
 // tests/node/legal-pages.test.ts).
 // Nothing else may change: apart from the features of deploys 1, 2 and 3 and of the ship of 2026-12-12, every old page reads as before except the
@@ -576,8 +577,11 @@ describe('the production build', () => {
           'chart-images',
           // Round 2 of 2026-12-10: the free page of blank Roblox clothing templates, at the end of Images & previews.
           'roblox-shirt-template',
-          // The ship of 2026-12-12: office files to PDF, in PDF & documents.
-          'office-to-pdf',
+          // The ship of 2026-12-12: office files to PDF, in PDF & documents; a tile per file type since the owner's report
+          // of 2026-12-12 (one "Office to PDF" tile before).
+          'word-to-pdf',
+          'excel-to-pdf',
+          'powerpoint-to-pdf',
           'pdf-toolkit',
           'html-to-pdf',
           'invoice-generator',

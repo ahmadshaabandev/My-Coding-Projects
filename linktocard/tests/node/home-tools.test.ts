@@ -75,6 +75,9 @@ const GAME_TOOLS = ['roblox-thumbnail-maker', 'fortnite-thumbnail-maker'];
  */
 const CLOTHING_TOOL = 'roblox-clothing-maker';
 const TEMPLATE_TOOL = 'roblox-shirt-template';
+/** Office files to PDF: one tile per file type since the owner's report of 2026-12-12 (one "Office to PDF" tile before). */
+const OFFICE_TOOL_IDS = ['word-to-pdf', 'excel-to-pdf', 'powerpoint-to-pdf'];
+const OFFICE_TOOLS = OFFICE_TOOL_IDS.map((id) => TOOLS.find((tool) => tool.id === id)).filter((tool): tool is Tool => tool !== undefined);
 const launchedPage = (site: RenderedSite, entry: RenderedSite['pages'][number]): boolean => entry.indexed || (AI_TOOL_PAGES.includes(entry.url) && !site.settings['ai-index']);
 
 const page = (site: RenderedSite, outPath: string): string => {
@@ -163,8 +166,57 @@ describe('the tool catalogue', () => {
       expect(svg, id).not.toMatch(/href|url\(|<image|<text|<use|style=/);
       for (const name of svg.matchAll(/class="([^"]+)"/g)) expect((name[1] ?? '').split(' ').every((part) => ['a', 'af', 'k'].includes(part)), id).toBe(true);
     }
-    // One pictogram per tool: no two tools share one.
-    expect(new Set(TOOLS.map((tool) => tool.icon)).size).toBe(TOOLS.length);
+    // One pictogram per tool: no two tools share one, except the three office tiles (one converter, a tile per file
+    // type since the owner's report of 2026-12-12), which keep the pictogram of the one tile they replace.
+    const users = (icon: string): string[] => TOOLS.filter((tool) => tool.icon === icon).map((tool) => tool.id);
+    for (const icon of new Set(TOOLS.map((tool) => tool.icon))) {
+      expect(users(icon), icon).toEqual(icon === 'convert' ? OFFICE_TOOLS.map((tool) => tool.id) : [users(icon)[0]]);
+    }
+  });
+
+  it('says "Roblox" in the name of every Roblox tool, on phones too (the owner\'s report of 2026-12-12: "I care that roblox name shows")', () => {
+    const roblox = TOOLS.filter((tool) => /roblox/i.test(tool.name));
+    expect(roblox.map((tool) => tool.id)).toEqual([TEMPLATE_TOOL, 'roblox-thumbnail-maker', CLOTHING_TOOL]);
+    for (const tool of roblox) expect(tool.short ?? tool.name, tool.id).toMatch(/^Roblox /);
+    expect(TOOLS.find((tool) => tool.id === TEMPLATE_TOOL)).toMatchObject({ name: 'Roblox shirt template', short: 'Roblox shirt' });
+    for (const site of [staging, production]) {
+      const tile = tiles(home(site)).find((entry) => entry.id === TEMPLATE_TOOL);
+      expect(tile?.html).toContain('<span class="tool-name"><span class="tn-full">Roblox shirt template</span><span class="tn-short" aria-hidden="true">Roblox shirt</span></span>');
+      expect(tile?.html).not.toContain('Shirt template');
+    }
+  });
+
+  it('has one tile per office file type, where the one "Office to PDF" tile was (the owner\'s report of 2026-12-12: "office to pdf includes only word and not excel")', () => {
+    expect(OFFICE_TOOLS.map(({ id, name, href }) => ({ id, name, href }))).toEqual([
+      { id: 'word-to-pdf', name: 'Word to PDF', href: '/tools/word-to-pdf' },
+      { id: 'excel-to-pdf', name: 'Excel to PDF', href: '/tools/excel-to-pdf' },
+      { id: 'powerpoint-to-pdf', name: 'PowerPoint to PDF', href: '/tools/powerpoint-to-pdf' },
+    ]);
+    for (const tool of OFFICE_TOOLS) {
+      expect(tool, tool.id).toMatchObject({ category: 'pdf', label: 'credits', features: ['office'], icon: 'convert' });
+      expect(tool.pages, tool.id).toBeUndefined();
+      expect(tool.keywords.split(' '), tool.id).toContain('office');
+      // Each page is its own tile now, so each office page under /tools/ is the href of exactly one tool.
+      expect(TOOLS.filter((entry) => [entry.href, ...(entry.pages ?? [])].includes(tool.href)).map((entry) => entry.id), tool.id).toEqual([tool.id]);
+    }
+    expect(TOOLS.map((tool) => tool.id)).not.toContain('office-to-pdf');
+    expect(TOOLS.map((tool) => tool.name)).not.toContain('Office to PDF');
+    // In the PDF & documents column, right after Merge PDF, where the old tile stood.
+    const pdfColumn = TOOLS.filter((tool) => tool.category === 'pdf').map((tool) => tool.id);
+    expect(pdfColumn.slice(pdfColumn.indexOf('merge-pdf'), pdfColumn.indexOf('merge-pdf') + 5)).toEqual(['merge-pdf', ...OFFICE_TOOLS.map((tool) => tool.id), 'image-to-pdf']);
+    for (const [name, site] of [['staging', staging], ['production', production]] as Array<[string, RenderedSite]>) {
+      const html = home(site);
+      // Every tile that leads to an office page: one per page, in the PDF & documents column, in this order.
+      const printed = tiles(html).filter((tile) => (OFFICE_PAGES as readonly string[]).includes(`${toolPagePath(tile.href).slice(1)}.html`));
+      expect(printed.map(({ id, name: tileName, href, chip, label }) => ({ id, name: tileName, href, chip, label })), name).toEqual(
+        OFFICE_TOOLS.map((tool) => ({ id: tool.id, name: tool.name, href: tool.href, chip: 'pdf', label: TOOL_LABELS.credits.text })),
+      );
+      expect(stripTags(html), name).not.toContain('Office to PDF');
+      expect(html, name).not.toContain('office-to-pdf');
+      const items = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
+      const listed = (JSON.parse(items) as { itemListElement: Array<{ name: string; url: string }> }).itemListElement;
+      for (const tool of OFFICE_TOOLS) expect(listed.filter((item) => item.url === `${site.config.url}${tool.href}`).map((item) => item.name), `${name}: ${tool.id}`).toEqual([tool.name]);
+    }
   });
 });
 
@@ -403,7 +455,7 @@ describe('the home page of the production build', () => {
       'chart-images',
       TEMPLATE_TOOL,
       'merge-pdf',
-      'office-to-pdf',
+      ...OFFICE_TOOL_IDS,
       'image-to-pdf',
       'pdf-toolkit',
       'html-to-pdf',
@@ -463,7 +515,7 @@ describe('the home page of the production build', () => {
     // Deploy 1 turned on link-cards, chart-images and workflows; deploy 2 the PDF tools (HTML to PDF, the invoice and
     // certificate generators, behind "pdf" and PDF_ENABLED), bulk documents, the PDF toolkit and email images; deploy 3
     // the AI image tools.
-    expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'fortnite-thumbnail-maker', 'office-to-pdf', 'og-image-generator', CLOTHING_TOOL, TEMPLATE_TOOL, 'roblox-thumbnail-maker'].sort());
+    expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'fortnite-thumbnail-maker', ...OFFICE_TOOL_IDS, 'og-image-generator', CLOTHING_TOOL, TEMPLATE_TOOL, 'roblox-thumbnail-maker'].sort());
     const before = home(beforeDeploy3);
     for (const tool of off) {
       expect(before, tool.id).not.toContain(`data-tool="${tool.id}"`);
@@ -603,6 +655,16 @@ describe('tool-finder.js', () => {
     expect(found(finder, 'twitter')).toEqual(['og-checker', 'x-card-validator', 'card-builder']);
     expect(found(finder, 'a link’s look')).toEqual(found(finder, "a link's look"));
     expect(found(finder, 'zapier, make')).toEqual(['workflows']);
+    // Office files to PDF, a tile per file type (the owner's report of 2026-12-12): each finds its own.
+    expect(found(finder, 'office')).toEqual(OFFICE_TOOL_IDS);
+    expect(found(finder, 'office pdf', 'pdf')).toEqual(OFFICE_TOOL_IDS);
+    expect(found(finder, 'docx')).toEqual(['word-to-pdf']);
+    expect(found(finder, 'excel')).toEqual(['excel-to-pdf']);
+    expect(found(finder, 'xlsx')).toEqual(['excel-to-pdf']);
+    expect(found(finder, 'excel spreadsheet')).toEqual(['excel-to-pdf']);
+    expect(found(finder, 'pptx')).toEqual(['powerpoint-to-pdf']);
+    expect(found(finder, 'powerpoint presentation')).toEqual(['powerpoint-to-pdf']);
+    expect(found(finder, 'slides')).toEqual(['powerpoint-to-pdf']);
     expect(found(finder, 'no such tool')).toEqual([]);
     expect(found(finder, '')).toHaveLength(all.length);
   });

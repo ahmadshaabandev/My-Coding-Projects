@@ -39,7 +39,9 @@
  *               the short name, the description, the label and the column title are searched
  *               already.
  *   icon        A key of TOOL_ICONS (site/tool-icons.ts). Draw a new pictogram there when none
- *               fits: neutral shapes only, never another company's logo or mark.
+ *               fits: neutral shapes only, never another company's logo or mark. One pictogram per
+ *               tool; only the tiles of one tool opened on different file types share one (the
+ *               Word, Excel and PowerPoint to PDF tiles share "convert").
  *   pages       Optional. Other pages under /tools/ that are the same tool opened on another
  *               setting (the pie, bar and line pages of the chart maker). They get no tile of
  *               their own: the tool's tile stands for them.
@@ -237,7 +239,7 @@ export const TOOLS: readonly Tool[] = [
   {
     id: 'roblox-shirt-template',
     name: 'Roblox shirt template',
-    short: 'Shirt template',
+    short: 'Roblox shirt',
     description: 'Blank shirt and pants PNGs',
     href: '/tools/roblox-shirt-template',
     category: 'images',
@@ -259,17 +261,42 @@ export const TOOLS: readonly Tool[] = [
     keywords: 'combine join files order no upload',
     icon: 'merge',
   },
+  // Office files to PDF: a tile per file type since the owner's report of 2026-12-12 ("office to pdf includes only word
+  // and not excel"); one "Office to PDF" tile before, which linked to the Word page only. One converter, so the three
+  // share its pictogram.
   {
-    id: 'office-to-pdf',
-    name: 'Office to PDF',
-    description: 'Word, Excel, slides to PDF',
+    id: 'word-to-pdf',
+    name: 'Word to PDF',
+    description: '.docx file to PDF',
     href: '/tools/word-to-pdf',
     category: 'pdf',
     label: 'credits',
     features: ['office'],
-    keywords: 'word excel powerpoint docx xlsx pptx convert document spreadsheet presentation',
+    keywords: 'office word docx convert document',
     icon: 'convert',
-    pages: ['/tools/excel-to-pdf', '/tools/powerpoint-to-pdf'],
+  },
+  {
+    id: 'excel-to-pdf',
+    name: 'Excel to PDF',
+    description: '.xlsx workbook to PDF',
+    href: '/tools/excel-to-pdf',
+    category: 'pdf',
+    label: 'credits',
+    features: ['office'],
+    keywords: 'office excel xlsx convert spreadsheet',
+    icon: 'convert',
+  },
+  {
+    id: 'powerpoint-to-pdf',
+    name: 'PowerPoint to PDF',
+    short: 'PowerPoint PDF',
+    description: '.pptx slides to PDF',
+    href: '/tools/powerpoint-to-pdf',
+    category: 'pdf',
+    label: 'credits',
+    features: ['office'],
+    keywords: 'office powerpoint pptx convert presentation',
+    icon: 'convert',
   },
   {
     id: 'image-to-pdf',

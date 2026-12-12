@@ -1,5 +1,6 @@
 // Office files to PDF on the site (site feature "office", the owner's scope of round 3, 2026-12-10): the three tool
-// pages, their one page script, the home page tile, the sitemap and the privacy text are published only with the
+// pages, their one page script, the home page tiles (one per page since the owner's report of 2026-12-12), the
+// sitemap and the privacy text are published only with the
 // feature. Staging's deploy script turns it on, and since the ship of 2026-12-12 ("Approved for production, Office ON",
 // the owner) production's does too, with OFFICE_ENABLED "true" and the container declared for production as for staging
 // (GO-LIVE.md section 21), so production's build has all of it. The numbers on the pages come from OFFICE
@@ -22,6 +23,20 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
 const NOW = new Date('2026-12-10T12:00:00Z');
 const PAGES = ['tools/word-to-pdf.html', 'tools/excel-to-pdf.html', 'tools/powerpoint-to-pdf.html'];
+/**
+ * The home page tiles of the feature: one per page, named as the page, since the owner's report of 2026-12-12 ("office to
+ * pdf includes only word and not excel"); before it, one tile "Office to PDF" that linked to the Word page only.
+ */
+const TILES = [
+  { id: 'word-to-pdf', href: '/tools/word-to-pdf', name: 'Word to PDF' },
+  { id: 'excel-to-pdf', href: '/tools/excel-to-pdf', name: 'Excel to PDF' },
+  { id: 'powerpoint-to-pdf', href: '/tools/powerpoint-to-pdf', name: 'PowerPoint to PDF' },
+];
+/** The home page's office tiles, as [id, href, name] in grid order (the "Featured" column left out). */
+const officeTiles = (home: string): Array<{ id: string; href: string; name: string }> =>
+  [...home.replace(/<section class="tool-col" data-col="featured"[\s\S]*?<\/section>/, '').matchAll(/<a class="tool-tile" href="([^"]+)" data-tool="([^"]+)"[^>]*>[\s\S]*?<span class="tool-name">(?:<span class="tn-full">)?([^<]*)/g)]
+    .map((match) => ({ id: match[2] ?? '', href: match[1] ?? '', name: match[3] ?? '' }))
+    .filter((tile) => TILES.some((office) => office.href === tile.href || office.id === tile.id));
 
 function deployFeatures(script: 'deploy:staging' | 'deploy:production'): string {
   const command = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts[script] ?? '';
@@ -165,7 +180,8 @@ describe('office files to PDF: the site feature', () => {
     expect(production.file('assets/css/office-pdf.css')).toBe(on.file('assets/css/office-pdf.css'));
     // The shared stylesheet still names nothing of it.
     expect(production.file('assets/css/site.css')).not.toMatch(/office/i);
-    expect(production.file('index.html')).toContain('data-tool="office-to-pdf"');
+    expect(officeTiles(production.file('index.html') ?? '')).toEqual(TILES);
+    expect(production.file('index.html')).not.toMatch(/office-to-pdf|Office to PDF/);
     for (const path of ['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf']) expect(production.file('sitemap.xml') ?? '', path).toContain(path);
     expect(production.file('privacy.html')).toContain('Office files converted to PDF:');
     expect(production.file('terms.html')).toContain('<strong>Office files converted to PDF:</strong>');
@@ -189,7 +205,8 @@ describe('office files to PDF: the site feature', () => {
     // The chosen file's long name wraps instead of widening the form: in the pages' own stylesheet, not in site.css.
     expect(on.file('assets/css/office-pdf.css')).toMatch(/#office-chosen \{[^}]*overflow-wrap: anywhere;/);
     expect(on.file('assets/css/site.css')).not.toMatch(/office/i);
-    expect(on.file('index.html')).toContain('data-tool="office-to-pdf"');
+    expect(officeTiles(on.file('index.html') ?? '')).toEqual(TILES);
+    expect(on.file('index.html')).not.toMatch(/office-to-pdf|Office to PDF/);
     const sitemap = on.file('sitemap.xml') ?? '';
     for (const path of ['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf']) expect(sitemap).toContain(path);
     expect(on.file('privacy.html')).toContain('Office files converted to PDF:');
@@ -200,7 +217,8 @@ describe('office files to PDF: the site feature', () => {
     expect(off.has('assets/js/office-pdf.js')).toBe(false);
     expect(off.has('assets/css/office-pdf.css')).toBe(false);
     expect(off.file('assets/css/site.css')).not.toMatch(/office/i);
-    expect(off.file('index.html')).not.toContain('office-to-pdf');
+    expect(officeTiles(off.file('index.html') ?? '')).toEqual([]);
+    for (const tile of TILES) expect(off.file('index.html'), tile.id).not.toContain(tile.href);
     expect(off.file('sitemap.xml') ?? '').not.toContain('to-pdf"');
     expect(off.file('privacy.html')).not.toMatch(/Office files/);
   });

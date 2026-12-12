@@ -1497,6 +1497,25 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-12: Home page tiles: "Roblox shirt" on phones, and Word, Excel and PowerPoint to PDF (branch `tiles-1212`,
+  from `382e954`, the code production runs as `d3843dde`; not deployed).** The owner's report of 2026-12-12: "The website
+  icon shows shirt template instead of roblox shirt. I care that roblox name shows. Also office to pdf includes only
+  word and not excel". Only `site/tools.catalog.ts` changes what the site prints (`site/tool-icons.ts` and
+  `scripts/build-site.ts`: comments only; no CSS, no page, no server code):
+  - The tile of `/tools/roblox-shirt-template` showed "Shirt template" on phones (its `short` name; "Roblox shirt
+    template" only on wide screens). Its phone name is now "Roblox shirt", the owner's words. Every Roblox tile says
+    "Roblox" on phones too (`tests/node/home-tools.test.ts`).
+  - The one tile "Office to PDF" ("Word, Excel, slides to PDF") linked to `/tools/word-to-pdf` only; the Excel and
+    PowerPoint pages had no tile (its `pages`). It is replaced, in the same place of PDF & documents, by three tiles
+    named as their pages, each `credits` with the feature `office`: `word-to-pdf` "Word to PDF", `excel-to-pdf` "Excel
+    to PDF" and `powerpoint-to-pdf` "PowerPoint to PDF" (phone name "PowerPoint PDF": the catalogue's test allows 16
+    characters on phones). They share the old tile's pictogram `convert` (the rule "one pictogram per tool" now names
+    them as its one exception), keep its search words for their own file type plus "office", and the chips' counts,
+    the ItemList and the search follow from the catalogue. The descriptions ".docx file to PDF", ".xlsx workbook to
+    PDF" and ".pptx slides to PDF" and the phone name "PowerPoint PDF" are NOT APPROVED yet.
+  - Tests: `tests/node/home-tools.test.ts`, `tests/node/office-site.test.ts`, `tests/node/production-site.test.ts`,
+    `tests/node/roblox-clothing-site.test.ts`.
+
 - **2026-12-10: The Roblox clothing maker, round 2 (branch `roblox-clothing`, from `bc10ce3`, the code production runs as
   `ebe42ca6`; on staging since 2026-12-10 as `c223760d` from `a27bde2`, merged with Office to PDF, and as `7c6ed9c8`
   from `0b444f6` (branch `round2-fixes`) with the owner's decisions of that day; production only with the owner's
@@ -1581,7 +1600,8 @@ it if it is wrong.
     why (a Durable Object class blocks a rollback to versions from before it), how production would get it, and that its
     way back is the off switch and a redeploy.
   - Site feature `office` (in `deploy:staging`, not in `deploy:production`): the three tool pages with one page script
-    (`site/public/assets/js/office-pdf.js`), a home page tile (its own pictogram, `convert`), a Terms paragraph, two
+    (`site/public/assets/js/office-pdf.js`), a home page tile (its own pictogram, `convert`; since the owner's report of
+    2026-12-12 three tiles, one per page, sharing it: changelog, 2026-12-12 "Home page tiles"), a Terms paragraph, two
     privacy rows and a counting rule. The page never says "Nothing was charged" itself: only the server's error answers
     do, and a 200 whose PDF does not download whole says the credit was used.
   - Tests: `tests/office.test.ts` (Workers, the container mocked: one charge after success, nothing charged on a failure,
