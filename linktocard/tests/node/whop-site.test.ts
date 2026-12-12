@@ -63,13 +63,14 @@ const paddleProductionEnv = { ...productionEnv, SITE_FEATURES: (productionEnv.SI
 /**
  * The features staging published before production. Deploy 1 of the owner's rollout (2026-11-30) moved linkcards,
  * charts and integrations to production (DEPLOY_1), deploy 2 (2026-11-30) pdf, batch, toolkit and email (DEPLOY_2),
- * and deploy 3 (2026-12-01) ai (DEPLOY_3). Office files to PDF (office, round 3 of 2026-12-10) is staging-only until
- * the owner approves it (GO-LIVE.md section 21).
+ * deploy 3 (2026-12-01) ai (DEPLOY_3), and the ship of 2026-12-12 office files to PDF (office, round 3 of 2026-12-10,
+ * staging's only feature until then: SHIP_1212; GO-LIVE.md section 21). None is staging's only now.
  */
-const STAGING_ONLY: readonly Feature[] = ['office'];
+const STAGING_ONLY: readonly Feature[] = [];
 const DEPLOY_1 = ['linkcards', 'charts', 'integrations'] as const;
 const DEPLOY_2 = ['pdf', 'batch', 'toolkit', 'email'] as const;
 const DEPLOY_3 = ['ai'] as const;
+const SHIP_1212 = ['office'] as const;
 
 const page = (site: RenderedSite, outPath: string): string => {
   const found = site.pages.find((entry) => entry.outPath === outPath);
@@ -145,8 +146,8 @@ describe('which build names which provider', () => {
   it('is the "whop" site feature, published by deploy:staging and deploy:production', () => {
     expect(FEATURES).toContain('whop');
     expect(stagingEnv.SITE_FEATURES?.split(',')).toContain('whop');
-    expect(productionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off', SITE_AI_FREE_PREVIEWS: 'off' });
-    expect(paddleProductionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,linkcards,charts,integrations,pdf,batch,toolkit,email,ai', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off', SITE_AI_FREE_PREVIEWS: 'off' });
+    expect(productionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai,office', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off', SITE_AI_FREE_PREVIEWS: 'off' });
+    expect(paddleProductionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,linkcards,charts,integrations,pdf,batch,toolkit,email,ai,office', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off', SITE_AI_FREE_PREVIEWS: 'off' });
     expect(pkg.scripts['build:site']).not.toContain('SITE_FEATURES');
     expect(staging.features.whop).toBe(true);
     expect(production.features.whop).toBe(true);
@@ -420,12 +421,12 @@ const textFiles = (dir: string, prefix = ''): string[] =>
 const allFiles = (dir: string, prefix = ''): string[] =>
   readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? allFiles(join(dir, name), `${prefix}${name}/`) : [`${prefix}${name}`]));
 
-describe('the production build sells through Whop (GO-LIVE-WHOP.md step 4), with none of staging\'s other features but those of deploys 1, 2 and 3', () => {
-  it('has the Whop feature, the three features of deploy 1, the four of deploy 2 and the one of deploy 3, and keeps every staging-only feature off', () => {
+describe('the production build sells through Whop (GO-LIVE-WHOP.md step 4), with none of staging\'s other features but those of deploys 1, 2 and 3 and the ship of 2026-12-12', () => {
+  it('has the Whop feature, the three features of deploy 1, the four of deploy 2, the one of deploy 3 and office files to PDF (the ship of 2026-12-12), and keeps every staging-only feature off', () => {
     expect(production.features.whop).toBe(true);
     for (const feature of STAGING_ONLY) expect(production.features[feature], feature).toBe(false);
-    for (const feature of [...DEPLOY_1, ...DEPLOY_2, ...DEPLOY_3]) expect(production.features[feature], feature).toBe(true);
-    // With deploy 3, production publishes every feature staging does but office files to PDF (staging only, off switch).
+    for (const feature of [...DEPLOY_1, ...DEPLOY_2, ...DEPLOY_3, ...SHIP_1212]) expect(production.features[feature], feature).toBe(true);
+    // Since the ship of 2026-12-12, production publishes every feature staging does.
     expect(FEATURES.filter((feature) => staging.features[feature] && !production.features[feature])).toEqual([...STAGING_ONLY]);
     // "whop" adds no page: production publishes the pages of its Paddle build, no more and no fewer.
     expect(production.pages.map((entry) => entry.outPath).sort()).toEqual(paddleProduction.pages.map((entry) => entry.outPath).sort());

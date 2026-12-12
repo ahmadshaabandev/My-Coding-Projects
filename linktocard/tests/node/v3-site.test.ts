@@ -405,9 +405,10 @@ describe('README.md and GO-LIVE.md', () => {
     // Owner decision of 2026-11-27: production publishes the free pages and the API docs, no API feature;
     // since go-live on 2026-11-29 it sells through Whop (site feature "whop", GO-LIVE-WHOP.md step 4),
     // deploy 1 of the rollout (2026-11-30) adds cards from links, chart images and the integrations docs,
-    // deploy 2 PDFs, bulk documents, the toolkit and email images, and deploy 3 (2026-12-01) the AI image tools, indexed.
+    // deploy 2 PDFs, bulk documents, the toolkit and email images, deploy 3 (2026-12-01) the AI image tools, indexed,
+    // and the ship of 2026-12-12 office files to PDF.
     expect(JSON.parse(read('package.json')).scripts['deploy:production']).toContain(
-      'SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off',
+      'SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai,office SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off',
     );
   });
 

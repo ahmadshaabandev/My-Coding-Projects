@@ -511,10 +511,11 @@ describe('deploy scripts and the command line', () => {
     // SITE_AI_FREE_PREVIEWS=off (no Turnstile keys in production yet, so no free AI preview), all three set by the
     // script itself so that a value left exported in the shell changes nothing.
     // The deploy 3 guard ran before it until deploy 3 was live; the commit that recorded deploy 3 took it out.
-    // Office files to PDF (office, round 3 of 2026-12-10) is not in it: OFFICE_ENABLED is "false" and production has no
-    // container (GO-LIVE.md section 21).
+    // The ship of 2026-12-12 ("Approved for production, Office ON", the owner) adds office files to PDF (office, round 3
+    // of 2026-12-10), whose Worker switch OFFICE_ENABLED is "true" there, with its container (GO-LIVE.md section 21);
+    // the rest of the script is unchanged.
     expect(pkg.scripts['deploy:production']).toBe(
-      'npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off npm run build:site && wrangler deploy --env production',
+      'npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai,office SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off npm run build:site && wrangler deploy --env production',
     );
     // check:golive comes first, before the build.
     expect(pkg.scripts['deploy:production']!.startsWith('npm run check:golive && ')).toBe(true);

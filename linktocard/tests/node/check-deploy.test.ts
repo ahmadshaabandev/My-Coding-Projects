@@ -5,7 +5,11 @@
 //     checkout is open, and an unsigned POST /api/webhooks/whop answers 401 (WHOP_WEBHOOK_SECRET is set).
 //     With checkout open and the webhook answering 503 (the secret missing), a buyer would be charged on
 //     Whop and never get the plan: the check fails;
-//   - a Paddle deployment is checked as before, and its Whop webhook is not called.
+//   - a Paddle deployment is checked as before, and its Whop webhook is not called;
+//   - office files to PDF (OFFICE_ENABLED): it prints whether the switch is on, read from one signed-out
+//     POST /api/office/convert (401 while on, 503 while off; no file is sent, nothing is converted or charged), and
+//     `--office on|off` makes that a check, with the three tool pages answering 200 (on) or 404 (off). Production runs
+//     it with `--office on` since the ship of 2026-12-12 (GO-LIVE.md section 21).
 // Nothing here reaches the network: the fake answers everything, and the script gets no API key.
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -33,6 +37,8 @@ interface Deployment {
   checkoutOpen: boolean;
   whopBlock: boolean;
   webhook: 401 | 503;
+  /** OFFICE_ENABLED and the site feature office: on (pages 200, signed-out convert 401) or off (pages 404, convert 503). */
+  office?: 'on' | 'off';
 }
 
 /** The four states of the two Whop secrets on a Worker built before checkout needed the webhook secret too. */
@@ -55,6 +61,8 @@ const png = (width: number, height: number): Buffer => {
 
 let deployment: Deployment = BOTH;
 let webhookCalls = 0;
+let officeCalls: string[] = [];
+const OFFICE_PAGES = ['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf'];
 const rendered = new Set<string>();
 let server: Server;
 let base = '';
@@ -72,6 +80,14 @@ function answer(request: IncomingMessage, response: ServerResponse): void {
       ? json(401, { error: { code: 'unauthorized', message: 'Invalid Whop signature.' } })
       : json(503, { error: { code: 'not_configured', message: 'Whop webhooks are not configured.' } });
   }
+  if (url.pathname === '/api/office/convert') {
+    officeCalls.push(`${request.method} ${url.search} ${request.headers['x-file-type'] ?? ''} ${request.headers.cookie ?? ''}`.trim());
+    // The Worker reads the switch first (503), then the session (401): the script sends no cookie.
+    return deployment.office === 'on'
+      ? json(401, { error: { code: 'unauthorized', message: 'Sign in to continue.' } })
+      : json(503, { error: { code: 'not_configured', message: 'Office files to PDF are not enabled yet.' } });
+  }
+  if (OFFICE_PAGES.includes(url.pathname) && deployment.office !== 'on') return send(404, 'text/html', '<p>Not found</p>');
   if (url.pathname === '/api/config') {
     const whop = deployment.provider === 'whop';
     return json(200, {
@@ -110,6 +126,7 @@ afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 function run(state: Deployment, args: string[] = []): Promise<{ code: number; out: string }> {
   deployment = state;
   webhookCalls = 0;
+  officeCalls = [];
   rendered.clear();
   const env = { ...process.env };
   for (const name of ['LTC_API_KEY', 'LTC_SITE_ID', 'LTC_SITE_SECRET']) delete env[name];
@@ -186,12 +203,52 @@ describe('check:deploy on a Paddle deployment', () => {
   });
 });
 
+describe('check:deploy and office files to PDF', () => {
+  it('`--office on` passes where the switch is on and the three pages are published, and says so', async () => {
+    const { code, out } = await run({ ...BOTH, office: 'on' }, ['--checkout', 'open', '--office', 'on']);
+    expect(failures(out)).toEqual([]);
+    expect(code).toBe(0);
+    expect(out).toContain('office: on\n');
+    expect(out).toContain('ok   POST /api/office/convert signed out -> 401 "Sign in to continue." (OFFICE_ENABLED is "true")');
+    for (const path of OFFICE_PAGES) expect(out).toContain(`ok   GET ${path} -> 200 html, no cookie`);
+    // One signed-out request with the page's type header and no file: nothing is converted or charged.
+    expect(officeCalls).toEqual(['POST ?type=docx docx']);
+  });
+
+  it('`--office on` fails where the switch is off (503) and the pages are missing (404)', async () => {
+    const { code, out } = await run({ ...BOTH, office: 'off' }, ['--office=on']);
+    expect(code).toBe(1);
+    expect(out).toContain('office: off\n');
+    expect(failures(out)).toEqual([
+      expect.stringMatching(/^FAIL POST \/api\/office\/convert signed out -> 401 "Sign in to continue\." \(OFFICE_ENABLED is "true"\)  \[503 /),
+      ...OFFICE_PAGES.map((path) => expect.stringMatching(new RegExp(`^FAIL GET ${path} -> 200 html, no cookie  \\[404 `))),
+    ]);
+  });
+
+  it('`--office off` passes where it is off and fails where it is on; without the option the state is only printed', async () => {
+    const off = await run({ ...BOTH, office: 'off' }, ['--office', 'off']);
+    expect(failures(off.out)).toEqual([]);
+    expect(off.code).toBe(0);
+    expect(off.out).toContain('ok   POST /api/office/convert -> 503 "Office files to PDF are not enabled yet." (OFFICE_ENABLED is not "true")');
+    for (const path of OFFICE_PAGES) expect(off.out).toContain(`ok   GET ${path} -> 404`);
+    const on = await run({ ...BOTH, office: 'on' }, ['--office', 'off']);
+    expect(on.code).toBe(1);
+    expect(failures(on.out)[0]).toMatch(/^FAIL POST \/api\/office\/convert -> 503/);
+    for (const office of ['on', 'off'] as const) {
+      const plain = await run({ ...BOTH, office });
+      expect(failures(plain.out)).toEqual([]);
+      expect(plain.code).toBe(0);
+      expect(plain.out).toContain(`office: ${office}\n`);
+    }
+  });
+});
+
 describe('check:deploy arguments', () => {
-  it('refuses an unknown --checkout value, a second URL or no URL', async () => {
-    for (const args of [['--checkout', 'maybe'], ['--checkout'], ['https://example.invalid']]) {
+  it('refuses an unknown --checkout or --office value, a second URL or no URL', async () => {
+    for (const args of [['--checkout', 'maybe'], ['--checkout'], ['--office', 'yes'], ['--office'], ['https://example.invalid']]) {
       const { code, out } = await run(BOTH, args);
       expect(code, args.join(' ')).toBe(2);
-      expect(out).toContain('usage: npm run check:deploy -- <base-url> [--checkout open|closed]');
+      expect(out).toContain('usage: npm run check:deploy -- <base-url> [--checkout open|closed] [--office on|off]');
     }
     const none = await new Promise<number>((resolve) => execFile(process.execPath, [SCRIPT], (error) => resolve(error && typeof error.code === 'number' ? error.code : 0)));
     expect(none).toBe(2);

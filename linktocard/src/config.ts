@@ -584,7 +584,7 @@ export const CHARTS = {
 /**
  * Office files to PDF (src/office, POST /api/office/convert with the session): Word, Excel and PowerPoint files
  * converted by LibreOffice in Gotenberg, on a Cloudflare Container (the OfficeConverter Durable Object class, with
- * Gotenberg's "-libreoffice" image: wrangler.toml [[env.staging.containers]]). The owner's scope of round 3 (2026-12-10): 1 credit per file, paid from any plan's
+ * Gotenberg's "-libreoffice" image: wrangler.toml [[env.staging.containers]] and [[env.production.containers]]). The owner's scope of round 3 (2026-12-10): 1 credit per file, paid from any plan's
  * monthly images (the Free plan's included) and from top-ups; 25 MB per file; 100 pages per PDF, counted in the PDF,
  * a PDF over that refused and not charged; the PDF answered directly and nothing stored.
  */

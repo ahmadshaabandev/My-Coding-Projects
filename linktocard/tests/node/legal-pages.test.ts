@@ -87,7 +87,7 @@ import { FEATURES, applyFeatureBlocks, renderSite, siteFeatures, type RenderedSi
 import { PDF } from '../../src/config';
 import siteConfig from '../../site/site.config.json';
 import { AI } from '../../src/config';
-import { DEPLOY_1_BUILD_ENV, DEPLOY_2_BUILD_ENV, DEPLOY_2_SITE_FEATURES, DEPLOY_3_SITE_FEATURES } from './helpers/production-switches';
+import { DEPLOY_1_BUILD_ENV, DEPLOY_2_BUILD_ENV, DEPLOY_2_SITE_FEATURES, DEPLOY_3_SITE_FEATURES, OFFICE_SITE_FEATURES } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-27T12:00:00Z');
@@ -142,6 +142,17 @@ const paddleProductionEnv = (): Record<string, string> => {
 /** The page's Markdown source as production's Paddle build reads it: production's text outside the whop feature's blocks. */
 const paddleProductionSource = (page: LegalPage): string =>
   applyFeatureBlocks(read(`site/content/${page}.md`), siteFeatures(paddleProductionEnv()), `site/content/${page}.md`);
+/**
+ * Production's Paddle build before the ship of 2026-12-12 (office files to PDF): deploy:production without "whop" and
+ * without "office", the text production printed from deploy 3 to round 2 of 2026-12-10.
+ */
+const paddleBeforeOfficeEnv = (): Record<string, string> => {
+  const env = paddleProductionEnv();
+  return { ...env, SITE_FEATURES: (env.SITE_FEATURES ?? '').split(',').filter((feature) => !(OFFICE_SITE_FEATURES as readonly string[]).includes(feature)).join(',') };
+};
+/** The page's Markdown source as that build reads it. */
+const paddleBeforeOfficeSource = (page: LegalPage): string =>
+  applyFeatureBlocks(read(`site/content/${page}.md`), siteFeatures(paddleBeforeOfficeEnv()), `site/content/${page}.md`);
 /** Production's Paddle build as deploy 1 left it (DEPLOY_1_BUILD_ENV without "whop"): before deploy 2's four features. */
 const deploy1PaddleEnv = (): Record<string, string> => ({
   SITE_FEATURES: DEPLOY_1_BUILD_ENV.SITE_FEATURES.split(',').filter((feature) => feature !== 'whop').join(','),
@@ -446,6 +457,25 @@ const AI_PRIVACY_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly
 ];
 
 /** The lines with each swap's `now` lines, which must be there once in a row, put back to its `before` lines. */
+/**
+ * Office files to PDF (round 3 of 2026-12-10; its wording approved by the owner that day), in production since the ship of
+ * 2026-12-12: the feature:office paragraph of section 6 of the terms, and the two rows of the privacy policy.
+ */
+const OFFICE_TERMS: ReadonlyArray<readonly string[]> = [
+  [
+    '**Office files converted to PDF:** each Word, Excel or PowerPoint file converted to PDF on our tool pages counts as [[office.creditsImages]], whatever its number of pages, from your monthly allowance or a top-up, and only once its PDF is made. A file that cannot be converted, or whose PDF would have more than [[office.maxPages]] pages, counts nothing; after [[office.maxUnchargedPerDay]] such files in one day (UTC), your account can convert no more files until the day ends. The PDF is not stored: it is sent to you once, and a PDF whose download does not reach you, for example because the connection broke, still counts.',
+    '',
+  ],
+];
+const OFFICE_PRIVACY: ReadonlyArray<readonly string[]> = [
+  [
+    "| **Office files you convert to PDF**: the Word, Excel or PowerPoint file you upload, the PDF made from it, a record of each file converted and charged, and a count per day of your account's files that were not converted or whose PDF was refused | You upload them on the [Word to PDF](/tools/word-to-pdf), [Excel to PDF](/tools/excel-to-pdf) or [PowerPoint to PDF](/tools/powerpoint-to-pdf) page. |",
+  ],
+  [
+    "- **Office files converted to PDF:** not stored. The file is processed on our servers only while it is converted, and the PDF goes straight back to your browser; neither is kept. We keep a record that one file was converted and charged (when, which account, whether the credit came from your plan's monthly images or a top-up and in which billing period, the file type and the PDF's size; not the file, its name or its content) for [[office.ledgerDays]] days, and a count of your account's files that were not converted or whose PDF was refused on the current day (UTC) until the end of that day. The daily clean-up then deletes both, normally within a day.",
+  ],
+];
+
 function withSwapsUndone(lines: readonly string[], swaps: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }>, label: string): string[] {
   let rest = [...lines];
   for (const { now, before } of swaps) {
@@ -618,8 +648,9 @@ describe('the Terms of Service', () => {
   it('are, in production since deploy 3 outside the whop feature\'s blocks, that text plus exactly the AI text (section 4b and its lines), with the approved draft 9', () => {
     // Deploy 3 (prepared 2026-11-30) adds the feature "ai" to production: its blocks of the terms, and its line in place
     // of the feature:no-ai line. Nothing else changes.
-    for (const feature of DEPLOY_3_SITE_FEATURES) expect(siteFeatures(paddleProductionEnv())[feature], feature).toBe(true);
-    const lines = paddleProductionSource('terms').split('\n');
+    // Production's text from deploy 3 to the ship of 2026-12-12, which adds the office paragraph (the next test).
+    for (const feature of DEPLOY_3_SITE_FEATURES) expect(siteFeatures(paddleBeforeOfficeEnv())[feature], feature).toBe(true);
+    const lines = paddleBeforeOfficeSource('terms').split('\n');
     const before = withoutBlocks(withSwapsUndone(lines, AI_TERMS_SWAPS, 'terms'), AI_TERMS, 'terms');
     expect(before.join('\n')).toBe(deploy2PaddleSource('terms'));
     // Draft 9, word for word, once, as its own paragraph right after the QR caveat and before the paragraph on refusals.
@@ -637,6 +668,16 @@ describe('the Terms of Service', () => {
     expect(deploy2).toContain('no video or GIF output, and no AI or face generation.');
     // The Whop build adds only the whop feature's text to it, as before.
     expect(productionSource('terms')).not.toBe(paddleProductionSource('terms'));
+  });
+
+  it('are, in production since the ship of 2026-12-12 outside the whop feature\'s blocks, that text plus exactly the office paragraph of section 6', () => {
+    // "Approved for production, Office ON" (the owner, 2026-12-12): the feature:office block of the terms, approved by the
+    // owner on 2026-12-10 with the rest of the feature's wording, is now part of production's text. Nothing else changes.
+    for (const feature of OFFICE_SITE_FEATURES) expect(siteFeatures(paddleProductionEnv())[feature], feature).toBe(true);
+    for (const feature of OFFICE_SITE_FEATURES) expect(siteFeatures(paddleBeforeOfficeEnv())[feature], feature).toBe(false);
+    const lines = paddleProductionSource('terms').split('\n');
+    expect(withoutBlocks(lines, OFFICE_TERMS, 'terms').join('\n')).toBe(paddleBeforeOfficeSource('terms'));
+    expect(text(mainOf(html(production, 'terms.html')))).toContain('Office files converted to PDF: each Word, Excel or PowerPoint file converted to PDF on our tool pages counts as 1 image');
   });
 
   it('carry the counterfeit rule in every build, and the suspension on report and "other files" with PDFs only (in production since deploy 2)', () => {
@@ -759,7 +800,8 @@ describe('"Last updated"', () => {
       expect(site.features.ai).toBe(true);
       for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), page).toEqual([dates[page]]);
     }
-    expect([production.features.office, staging.features.office]).toEqual([false, true]);
+    // Production prints the office-to-PDF text too since the ship of 2026-12-12.
+    expect([production.features.office, staging.features.office]).toEqual([true, true]);
     // The chart and cards-from-links text of the privacy policy (features "charts" and "linkcards", in production
     // since deploy 1) is dated 30 November 2026 (`updated.charts`, `updated.linkcards`), and the AI text (`updated.ai`)
     // 1 December 2026 since drafts 16 to 19 (deploy 3), so a build with it shows 1 December on both pages. Since
@@ -1060,8 +1102,9 @@ describe('"Last updated"', () => {
   });
 
   it('of the privacy policy covers, since deploy 3, exactly the AI text added to production, with the approved draft 8', () => {
-    for (const feature of DEPLOY_3_SITE_FEATURES) expect(siteFeatures(paddleProductionEnv())[feature], feature).toBe(true);
-    const lines = paddleProductionSource('privacy').split('\n');
+    // Production's text from deploy 3 to the ship of 2026-12-12, which adds the two office rows (the next test).
+    for (const feature of DEPLOY_3_SITE_FEATURES) expect(siteFeatures(paddleBeforeOfficeEnv())[feature], feature).toBe(true);
+    const lines = paddleBeforeOfficeSource('privacy').split('\n');
     const before = withoutBlocks(withSwapsUndone(lines, AI_PRIVACY_SWAPS, 'privacy'), AI_PRIVACY, 'privacy');
     expect(before.join('\n')).toBe(deploy2PaddleSource('privacy'));
     // Draft 8, word for word, once each, in place of the line it replaces, between the backgrounds and the free counts.
@@ -1085,6 +1128,15 @@ describe('"Last updated"', () => {
     // Web Risk stays out of production's privacy policy (SITE_WEB_RISK=off): three outside companies, no Google.
     expect(visible).toContain('We use three outside companies.');
     expect(visible).not.toMatch(/Google|Web Risk/);
+  });
+
+  it('of the privacy policy covers, since the ship of 2026-12-12, exactly the office text added to production: its two rows', () => {
+    for (const feature of OFFICE_SITE_FEATURES) expect(siteFeatures(paddleProductionEnv())[feature], feature).toBe(true);
+    const lines = paddleProductionSource('privacy').split('\n');
+    expect(withoutBlocks(lines, OFFICE_PRIVACY, 'privacy').join('\n')).toBe(paddleBeforeOfficeSource('privacy'));
+    const visible = text(mainOf(html(production, 'privacy.html')));
+    expect(visible).toContain('Office files converted to PDF: not stored.');
+    expect(visible).toContain('Office files you convert to PDF : the Word, Excel or PowerPoint file you upload');
   });
 });
 
