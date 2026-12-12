@@ -1525,10 +1525,11 @@ it if it is wrong.
     approved by the owner on 2026-12-12.
   - Tests: `tests/node/home-tools.test.ts`, `tests/node/office-site.test.ts`, `tests/node/production-site.test.ts`,
     `tests/node/roblox-clothing-site.test.ts`.
-  - **Then a Roblox pants template tile** (branch `pants-1212`, from `fc0d1ef`; not deployed: production's `bfb62c43`
+  - **Then a Roblox pants tile** (branch `pants-1212`, from `fc0d1ef`; not deployed: production's `bfb62c43`
     does not have it). The owner, 2026-12-12, after seeing that longer phone names get cut: "make separate tab for roblox
     pants, and keep powerpoint pdf", then "let both tabs point to same page that have shirts and pants". The tile name
-    is "Roblox pants template" (phone name "Roblox pants"): `roblox-pants-template` in `site/tools.catalog.ts`, right
+    is "Roblox pants", the owner's words, on every screen (no phone name: it fits from 321 px wide up, and in the
+    three-column layout): `roblox-pants-template` in `site/tools.catalog.ts`, right
     after the shirt tile in Images & previews, `free` with the feature `ai`, linking to
     `/tools/roblox-shirt-template#pants`, the same page as the shirt tile, opened at its pants template (the page's one
     change: `id="pants"` on the pants figure). It keeps the shirt tile's description "Blank shirt and pants PNGs" (the
@@ -1539,11 +1540,9 @@ it if it is wrong.
     more). The ItemList lists each page once (`toolItemListHtml()` in `scripts/tools-site.ts`: no two ListItems share a
     url), so the template page stays one ListItem, "Roblox shirt template". No CSS, no new icon, no server code. Tests:
     `tests/node/home-tools.test.ts`, `tests/node/production-site.test.ts`, `tests/node/roblox-clothing-site.test.ts`.
-    The full name "Roblox pants template" is NOT APPROVED yet (the owner's words were "roblox pants"; the phone name
-    "Roblox pants" is the string approved on 2026-12-12 for the dashboard). Known, with no fix without a CSS change: at
-    704-705 px wide (the narrowest three-column width) the full name is cut to "Roblox pants templ…", as "Roblox
-    clothing maker" and "Roblox thumbnail maker" already are there, and below 321 px the phone name is cut, as the shirt
-    tile's is below 309 px.
+    "Roblox pants" is the owner's wording (approved on 2026-12-12 for the dashboard label too); a first draft named it
+    "Roblox pants template", which was cut at 704-705 px wide and was not the owner's words. Below 321 px the name is
+    cut, as the shirt tile's is below 309 px.
 
 - **2026-12-10: The Roblox clothing maker, round 2 (branch `roblox-clothing`, from `bc10ce3`, the code production runs as
   `ebe42ca6`; on staging since 2026-12-10 as `c223760d` from `a27bde2`, merged with Office to PDF, and as `7c6ed9c8`

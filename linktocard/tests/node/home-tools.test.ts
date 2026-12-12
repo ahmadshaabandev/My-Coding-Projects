@@ -197,13 +197,14 @@ describe('the tool catalogue', () => {
     expect(roblox.map((tool) => tool.id)).toEqual([TEMPLATE_TOOL, PANTS_TOOL, 'roblox-thumbnail-maker', CLOTHING_TOOL]);
     for (const tool of roblox) expect(tool.short ?? tool.name, tool.id).toMatch(/^Roblox /);
     expect(TOOLS.find((tool) => tool.id === TEMPLATE_TOOL)).toMatchObject({ name: 'Roblox shirt template', short: 'Roblox shirt' });
-    expect(TOOLS.find((tool) => tool.id === PANTS_TOOL)).toMatchObject({ name: 'Roblox pants template', short: 'Roblox pants' });
+    expect(TOOLS.find((tool) => tool.id === PANTS_TOOL)).toMatchObject({ name: 'Roblox pants' });
+    expect(TOOLS.find((tool) => tool.id === PANTS_TOOL)?.short).toBeUndefined();
     for (const site of [staging, production]) {
       const tile = tiles(home(site)).find((entry) => entry.id === TEMPLATE_TOOL);
       expect(tile?.html).toContain('<span class="tool-name"><span class="tn-full">Roblox shirt template</span><span class="tn-short" aria-hidden="true">Roblox shirt</span></span>');
       expect(tile?.html).not.toContain('Shirt template');
       const pants = tiles(home(site)).find((entry) => entry.id === PANTS_TOOL);
-      expect(pants?.html).toContain('<span class="tool-name"><span class="tn-full">Roblox pants template</span><span class="tn-short" aria-hidden="true">Roblox pants</span></span>');
+      expect(pants?.html).toContain('<span class="tool-name">Roblox pants</span>');
       expect(pants?.html).not.toContain('Pants template');
     }
   });
@@ -229,8 +230,7 @@ describe('the tool catalogue', () => {
     // templates); its own name, phone name, anchor and search words.
     expect(pants).toEqual({
       id: PANTS_TOOL,
-      name: 'Roblox pants template',
-      short: 'Roblox pants',
+      name: 'Roblox pants',
       description: shirt?.description,
       href: `${TWO_TILE_PAGE}#pants`,
       category: 'images',
@@ -249,7 +249,7 @@ describe('the tool catalogue', () => {
       expect(tile?.html, name).toMatch(
         /^<a class="tool-tile" href="\/tools\/roblox-shirt-template#pants" data-tool="roblox-pants-template" data-chip="images" data-free data-search="[^"]*">/,
       );
-      expect(tile?.html, name).toContain('<span class="tool-name"><span class="tn-full">Roblox pants template</span><span class="tn-short" aria-hidden="true">Roblox pants</span></span>');
+      expect(tile?.html, name).toContain('<span class="tool-name">Roblox pants</span>');
       expect(tile?.html, name).toContain('<span class="tool-desc">Blank shirt and pants PNGs</span>');
       expect(tile, name).toMatchObject({ label: TOOL_LABELS.free.text, free: true });
       // The same pictogram as the shirt tile: no new icon.
@@ -1084,7 +1084,7 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
       // Every tool of the catalogue but the Roblox pants template, whose page the shirt template's ListItem names.
       expect(itemList(home(staging)).itemListElement).toHaveLength(TOOLS.length - 1);
       const catalogueNames = TOOL_CATEGORIES.flatMap((category) => TOOLS.filter((tool) => tool.category === category.id)).map((tool) => tool.name);
-      expect(itemList(home(staging)).itemListElement.map((item) => item.name)).toEqual(catalogueNames.filter((toolName) => toolName !== 'Roblox pants template'));
+      expect(itemList(home(staging)).itemListElement.map((item) => item.name)).toEqual(catalogueNames.filter((toolName) => toolName !== 'Roblox pants'));
       expect(itemList(home(staging)).itemListElement.filter((item) => item.url.endsWith(TWO_TILE_PAGE)).map((item) => item.name)).toEqual(['Roblox shirt template']);
     });
 
@@ -1109,7 +1109,7 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
         { position: 2, name: 'Roblox clothing maker', url: 'https://linktocard.com/tools/roblox-clothing-maker' },
       ]);
       // The pants tile alone names its page by its own name.
-      expect(of([PANTS_TOOL])).toEqual([{ position: 1, name: 'Roblox pants template', url: shirt.url }]);
+      expect(of([PANTS_TOOL])).toEqual([{ position: 1, name: 'Roblox pants', url: shirt.url }]);
     });
 
     it('escapes "<", ">" and "&", so no value can close the script element', () => {

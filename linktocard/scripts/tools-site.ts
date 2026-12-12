@@ -201,7 +201,7 @@ export const scriptSafeJson = (value: unknown): string =>
  * the order of the grid, each page once, with the absolute URL of its page (site URL + the tile's href
  * without its fragment or query, so the canonical address of the page: the share card builder's tile goes
  * to /tools/share-card-builder#playground, its ListItem to /tools/share-card-builder). A page with two
- * tiles is listed once, by the first of them in the grid: the Roblox pants template's tile goes to
+ * tiles is listed once, by the first of them in the grid: the Roblox pants tile goes to
  * /tools/roblox-shirt-template#pants, the page the shirt template's ListItem already names, so no two
  * ListItems share a url. A data block (type application/ld+json) is not executed, so the
  * Content-Security-Policy's script-src does not apply.

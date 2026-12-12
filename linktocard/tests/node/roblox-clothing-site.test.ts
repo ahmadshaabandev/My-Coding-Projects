@@ -197,7 +197,7 @@ describe('the clothing pages are AI pages, built only with "ai"', () => {
     expect(column('images').indexOf('data-tool="roblox-pants-template"')).toBeGreaterThan(column('images').indexOf('data-tool="roblox-shirt-template"'));
     expect(tile('roblox-pants-template')).toContain('data-label="free"');
     expect(tile('roblox-pants-template')).toContain('data-free');
-    expect(tile('roblox-pants-template')).toContain('<span class="tn-full">Roblox pants template</span><span class="tn-short" aria-hidden="true">Roblox pants</span>');
+    expect(tile('roblox-pants-template')).toContain('<span class="tool-name">Roblox pants</span>');
     expect(htmlOf(production, TEMPLATE)).toMatch(/<figure class="ai-example" id="pants">\n<img src="\/assets\/img\/roblox\/pants-template\.png" /);
     const hub = text(mainOf(htmlOf(production, 'tools.html')));
     expect(hub).toContain(`Roblox templates Roblox shirt template Blank shirt and pants templates, ${AI_CLOTHING.template.width} × ${AI_CLOTHING.template.height} PNG, with each region labelled.`);

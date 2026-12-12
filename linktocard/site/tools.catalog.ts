@@ -59,7 +59,7 @@
  *     tool-finder.js hides it while a search or a chip filter is active.
  *   - The ItemList structured data of the home page ([[> tool-itemlist]]) lists the printed tiles
  *     in the order of the grid, each page once (the featured one is not listed twice, and a second
- *     tile of a page, the Roblox pants template's, is not listed).
+ *     tile of a page, the Roblox pants tile's, is not listed).
  *   - tests/node/home-tools.test.ts checks every entry: each page under /tools/ has exactly one
  *     tile (its href, or one of its `pages`), except /tools/roblox-shirt-template, which has two
  *     (shirt, and pants at #pants: the owner's choice of 2026-12-12), each href resolves (an
@@ -257,8 +257,7 @@ export const TOOLS: readonly Tool[] = [
   // it shares the shirt tile's description (the page has both) and pictogram ("no new icons").
   {
     id: 'roblox-pants-template',
-    name: 'Roblox pants template',
-    short: 'Roblox pants',
+    name: 'Roblox pants',
     description: 'Blank shirt and pants PNGs',
     href: '/tools/roblox-shirt-template#pants',
     category: 'images',
