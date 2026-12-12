@@ -21,7 +21,12 @@ on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
-- **Live in production since 2026-12-12: the home tiles change** (version `bfb62c43-51db-4453-83e9-1f9bab6eeef6` at
+- **Live in production since 2026-12-12: the Roblox pants tile** (version `af044845-434d-428d-bdf9-8329beab335d` at
+  100%, deployed 2026-12-12 with `npm run deploy:production` from a clean checkout of commit `338537e`, on staging first
+  as `2ea282f9-87fe-4a42-8aac-19f01aa992b8`; way back: `wrangler rollback` to `bfb62c43`): a "Roblox pants" tile next to
+  "Roblox shirt", opening the same template page at its pants (changelog, 2026-12-12 "Home page tiles").
+  `check:deploy --checkout open --office on`: 40 OK; Office stays ON; the cron is still `17 * * * *`.
+- **Live in production from 2026-12-12: the home tiles change** (version `bfb62c43-51db-4453-83e9-1f9bab6eeef6` at
   100%, deployed 2026-12-12 with `npm run deploy:production` from a clean checkout of commit `b2d1c09`, on staging first
   as `25e6e0cf-534c-4bfc-ac71-55ff4506f042`; way back: `wrangler rollback` to `d3843dde`, which has the Office class):
   "Roblox shirt" on phones, Word, Excel and PowerPoint to PDF as three tiles, and "Roblox shirt" / "Roblox pants" in the
@@ -1525,8 +1530,8 @@ it if it is wrong.
     approved by the owner on 2026-12-12.
   - Tests: `tests/node/home-tools.test.ts`, `tests/node/office-site.test.ts`, `tests/node/production-site.test.ts`,
     `tests/node/roblox-clothing-site.test.ts`.
-  - **Then a Roblox pants tile** (branch `pants-1212`, from `fc0d1ef`; not deployed: production's `bfb62c43`
-    does not have it). The owner, 2026-12-12, after seeing that longer phone names get cut: "make separate tab for roblox
+  - **Then a Roblox pants tile** (branch `pants-1212`, from `fc0d1ef`; live in production since 2026-12-12 as `af044845`
+    from `338537e`). The owner, 2026-12-12, after seeing that longer phone names get cut: "make separate tab for roblox
     pants, and keep powerpoint pdf", then "let both tabs point to same page that have shirts and pants". The tile name
     is "Roblox pants", the owner's words, on every screen (no phone name: it fits from 321 px wide up, and in the
     three-column layout): `roblox-pants-template` in `site/tools.catalog.ts`, right
