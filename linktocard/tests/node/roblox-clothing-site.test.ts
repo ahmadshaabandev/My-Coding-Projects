@@ -13,7 +13,7 @@
 //     on clothing"), and the line over a made design is the same on the Free plan;
 //   - the Terms carry the minimum age of 13 and the rule for buying under 18 in every build, the privacy policy's
 //     section 10 matches them, and the AI paragraph names the clothing templates in a build with "ai"; /docs/ai-images
-//     names them (each such sentence NOT APPROVED yet);
+//     names them (each such sentence approved by the owner on 2026-12-12; the "What counts" line in the owner's words);
 //   - the maker's script drives the form on the fake DOM: the labels, the body it sends to POST /api/ai/clothing with a
 //     request_ref, the made design in its frame, the same line on the Free plan, and a refused theme;
 //   - the dashboard names a design by its type.
@@ -55,8 +55,8 @@ const FREE_MARK_LINE = 'On the Free plan it carries the plan’s mark on the bac
  */
 /**
  * The Free plan's mark rule where the site states it, with the clothing templates left out (decision 1 of 2026-12-10:
- * "Update the Terms so the Free-plan mark rule excludes clothing templates"). NOT APPROVED yet: the owner approved the
- * direction, not these words.
+ * "Update the Terms so the Free-plan mark rule excludes clothing templates"). Approved by the owner on 2026-12-12: the two
+ * Terms sentences as written, and the /docs/ai-images line (sentence #3 of the wording file) in the owner's own words.
  */
 const MARK_RULES = {
   termsFree: 'Free-plan images carry a small mark in one corner, except Roblox shirt and pants templates.',
@@ -67,7 +67,7 @@ const MARK_RULES = {
 /**
  * Review fix D6: "The model draws only the background." (Terms) and "In each, an AI model draws only the background."
  * (/docs/ai-images) were not true of a clothing template, whose whole pattern the model draws (src/ai/compose.ts
- * composeClothing cuts it into the regions and adds nothing). NOT APPROVED yet.
+ * composeClothing cuts it into the regions and adds nothing). Approved by the owner on 2026-12-12.
  */
 const DRAWS = {
   terms: 'The model draws only the background, or the pattern of a Roblox shirt or pants template.',
@@ -348,7 +348,7 @@ describe('the maker page', () => {
 
 /* ------------------------------------------------------------------ legal and docs */
 
-describe('the Terms and /docs/ai-images (each new sentence NOT APPROVED yet)', () => {
+describe('the Terms and /docs/ai-images (their new sentences approved by the owner on 2026-12-10 and 2026-12-12)', () => {
   it('section 3 has the rule for buying under 18 in every build, once, after "old enough to enter into a contract"', () => {
     for (const [name, site] of [['production', production], ['before deploy 3', beforeDeploy3], ['plain', plain]] as const) {
       const terms = text(mainOf(htmlOf(site, 'terms.html')));
@@ -380,7 +380,7 @@ describe('the Terms and /docs/ai-images (each new sentence NOT APPROVED yet)', (
     expect(text(mainOf(htmlOf(plain, 'terms.html')))).not.toContain('Roblox');
   });
 
-  it('what the model draws: the background, or the whole pattern of a clothing template (review fix D6; NOT APPROVED yet)', () => {
+  it('what the model draws: the background, or the whole pattern of a clothing template (review fix D6; approved by the owner on 2026-12-12)', () => {
     const terms = text(mainOf(htmlOf(production, 'terms.html')));
     expect(terms).toContain(`(section 4b). ${DRAWS.terms} Your text, your logo and the QR code are drawn by the service`);
     expect(terms).not.toContain('The model draws only the background.');
@@ -406,7 +406,7 @@ describe('the Terms and /docs/ai-images (each new sentence NOT APPROVED yet)', (
   });
 });
 
-describe('the Free plan\'s mark, wherever the site states it, leaves out the clothing templates (decision 1 of 2026-12-10; each changed sentence NOT APPROVED yet)', () => {
+describe('the Free plan\'s mark, wherever the site states it, leaves out the clothing templates (decision 1 of 2026-12-10; each changed sentence approved by the owner on 2026-12-12)', () => {
   it('the Terms: section 6\'s Free line and the AI paragraph name the exception where the AI tools are built, and only there', () => {
     const terms = text(mainOf(htmlOf(production, 'terms.html')));
     expect(terms.split(MARK_RULES.termsFree)).toHaveLength(2);

@@ -1548,8 +1548,10 @@ it if it is wrong.
     so "Urban Camo Denim" is a grey, black and white urban camouflage on denim. A second material word and a third
     pattern word are still dropped ("denim leather" is denim, "galaxy flames lava" is galaxy and flames;
     `AI.clothingPrompt.maxPatterns` is 2). The owner approved all other wording of round 2 on 2026-12-10 ("All other
-    wording approved"); only the sentences this branch changed, other than those in the owner's own words, are NOT
-    APPROVED yet.
+    wording approved"); the sentences this branch changed, other than those in the owner's own words, were approved by
+    the owner on 2026-12-12 ("The 10 sentences are approved, except #3"), and #3, the `/docs/ai-images` "What counts"
+    line, is now the owner's own sentence: "On the Free plan, a full-size AI image carries the corner mark. A clothing
+    template carries no mark."
 
 - **2026-12-10: Office files to PDF (branch `office-pdf`, from `aad1858`, with production's `bc10ce3` merged in; not
   deployed: staging next, production only with the owner's OK).** Owner-approved scope (round 3): `.docx`, `.xlsx` and

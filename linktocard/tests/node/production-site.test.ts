@@ -134,7 +134,8 @@ const GAME_PAGES: Readonly<Record<string, Feature>> = {
 const GAME_FILES = ['assets/js/ai-game.js'];
 /**
  * Round 2 of 2026-12-10 (the Roblox clothing maker, branch roblox-clothing; owner-approved scope, not deployed, its
- * sentences not approved yet): the maker and its free page of blank templates, both of "ai", built, indexed and in
+ * sentences approved by the owner on 2026-12-10, and those of its fixes on 2026-12-12): the maker and its free page of
+ * blank templates, both of "ai", built, indexed and in
  * sitemap.xml as the game pages, with the maker's script and the two template PNGs.
  */
 const CLOTHING_PAGES: Readonly<Record<string, Feature>> = {
