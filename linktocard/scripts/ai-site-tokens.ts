@@ -179,6 +179,9 @@ export function aiSiteTokens(): Record<string, string> {
     // ai.creditsPerImageText, like every other AI image.
     'ai.clothingWidth': String(AI.clothing.template.width),
     'ai.clothingHeight': String(AI.clothing.template.height),
+    // The maker's hint under the theme (the owner's words of 2026-12-12): how many patterns resolveClothingTheme
+    // (src/ai/prompt.ts) takes from a theme, besides its one fabric.
+    'ai.clothingMaxPatternsText': plural(AI.clothingPrompt.maxPatterns, 'pattern'),
     'ai.paidByText': paidByText(),
     'ai.uploadNeedsText': uploadNeedsText(),
     'ai.freePreviewsPerDay': String(AI.freePreviewsPerIpPerDay),

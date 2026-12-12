@@ -26,6 +26,7 @@ import { TEMPLATE_REGIONS, inTemplate } from '../../src/ai/clothing-template';
 import { AI, AI_CLOTHING } from '../../src/config';
 import { drawTemplate, TEMPLATE_FILES, TEMPLATE_TYPES } from '../../scripts/draw-roblox-templates';
 import { renderSite, type RenderedSite } from '../../scripts/build-site';
+import { aiSiteTokens } from '../../scripts/ai-site-tokens';
 import { type FakeElement, type FetchAnswer, FakePage, settle } from './helpers/fake-dom';
 import { DEPLOY_2_BUILD_ENV, PRODUCTION_BUILD_ENV } from './helpers/production-switches';
 
@@ -72,6 +73,12 @@ const DRAWS = {
   terms: 'The model draws only the background, or the pattern of a Roblox shirt or pants template.',
   docs: 'In each, an AI model draws only the background, or the pattern of a clothing template.',
 } as const;
+/**
+ * The owner's hint of 2026-12-12 under the maker's theme field ("Theme limit OK. Add one hint under the theme field: "Up to
+ * 1 fabric and 2 patterns are taken from your theme.""): what resolveClothingTheme (src/ai/prompt.ts) keeps of a theme,
+ * one material and at most AI.clothingPrompt.maxPatterns patterns.
+ */
+const THEME_TAKES = 'Up to 1 fabric and 2 patterns are taken from your theme.';
 const MINIMUM_AGE = 'You must be at least 13 years old to use the service, or older if the law of your country requires it.';
 const CHILDREN = 'The service is not meant for children under 13, and we do not knowingly collect personal data from them. If you believe a child under 13 has given us personal data, email us and we will delete it.';
 
@@ -315,6 +322,20 @@ describe('the maker page', () => {
     const { resolveClothingTheme } = await import('../../src/ai/prompt');
     expect(resolveClothingTheme('camo galaxy flames')).toEqual({ material: null, patterns: ['camo', 'galaxy'] });
     for (const word of ['camo', 'galaxy', 'flames']) expect(resolveClothingTheme(word).patterns, word).toHaveLength(1);
+  });
+
+  it("has the owner's hint of 2026-12-12 under the theme, with the numbers of the code: one fabric and AI.clothingPrompt.maxPatterns patterns", async () => {
+    expect(main).toContain(`<span class="hint" id="ai-theme-hint">Optional. Words like camo, galaxy or flames choose the pattern. Some names of games, brands and characters are refused.</span><span class="hint" id="ai-theme-takes">${THEME_TAKES}</span></label>`);
+    expect(main).toMatch(/<input class="input" name="theme"[^>]* aria-describedby="ai-theme-hint ai-theme-takes"[^>]*>/);
+    expect(text(main).split(THEME_TAKES)).toHaveLength(2);
+    // The number of patterns is a token of AI.clothingPrompt.maxPatterns; the sentence is the owner's, so a change of
+    // that number fails here first.
+    expect(aiSiteTokens()['ai.clothingMaxPatternsText']).toBe(`${AI.clothingPrompt.maxPatterns} patterns`);
+    expect(THEME_TAKES).toBe(`Up to 1 fabric and ${AI.clothingPrompt.maxPatterns} patterns are taken from your theme.`);
+    // One fabric: a theme keeps its first material word only (ClothingTheme.material is one value or none).
+    const { resolveClothingTheme } = await import('../../src/ai/prompt');
+    expect(resolveClothingTheme('denim leather knit camo galaxy flames')).toEqual({ material: 'denim', patterns: ['camo', 'galaxy', 'flames'].slice(0, AI.clothingPrompt.maxPatterns) });
+    expect(resolveClothingTheme('velvet silk')).toEqual({ material: 'velvet', patterns: [] });
   });
 
   it('prints its button and its theme disabled (the script enables them), with the type as radios', () => {
