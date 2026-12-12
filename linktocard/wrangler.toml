@@ -1,0 +1,484 @@
+# Link To Card - one Worker serves the static site (Workers Static Assets) and the API.
+#
+#   top level        local development (wrangler dev) and the test suite
+#   [env.staging]    https://linktocard-staging.<your-subdomain>.workers.dev  (Paddle sandbox)
+#   [env.production] https://linktocard.com                                   (Whop live)
+#
+# Bindings and [vars] are NOT inherited by environments - every environment repeats them.
+# Secrets are never in this file: see README.md "Secrets" (wrangler secret put ... --env <env>).
+
+name = "linktocard"
+main = "src/index.ts"
+compatibility_date = "2026-11-19"
+
+# Hard per-request CPU ceiling (enforced on Cloudflare's network only). A normal render
+# uses 100-400 ms; this stops a pathological template from burning CPU time.
+[limits]
+cpu_ms = 10000
+
+# Every hour at minute 17: the PDF budget alarm (src/pdf/alarm.ts). The daily housekeeping (src/lib/cleanup.ts:
+# expired sessions, sign-in tokens, cached images) and the Whop period-end retries run only on the 03:17 UTC run
+# (src/index.ts scheduled(), DAILY_JOBS_UTC_HOUR in src/config.ts).
+[triggers]
+crons = ["17 * * * *"]
+
+# Static site. Requests that do not match run_worker_first are served straight from
+# assets, never invoke the Worker, and are not billed.
+[assets]
+directory = "./site/dist"
+binding = "ASSETS"
+html_handling = "auto-trailing-slash"   # /terms -> site/dist/terms.html, HTTP 200, no redirect
+not_found_handling = "404-page"
+run_worker_first = ["/v1/*", "/api/*", "/auth/*", "/webhooks/*", "/i/*", "/playground/*", "/v/*", "/healthz"]
+
+# .wasm is imported as a precompiled WebAssembly.Module (workerd forbids compiling
+# WebAssembly from bytes at runtime); fonts are imported as ArrayBuffer.
+[[rules]]
+type = "CompiledWasm"
+globs = ["**/*.wasm"]
+fallthrough = true
+
+[[rules]]
+type = "Data"
+globs = ["**/*.woff", "**/*.woff2", "**/*.ttf", "**/*.otf"]
+fallthrough = true
+
+# ---------------------------------------------------------------- local development
+[vars]
+ENVIRONMENT = "development"
+CHECKOUT_ENABLED = "true"
+APP_URL = "http://localhost:8787"
+SUPPORT_EMAIL = "support@linktocard.com"
+MAIL_FROM = "Link To Card <login@linktocard.com>"
+PADDLE_ENV = "sandbox"
+PADDLE_CLIENT_TOKEN = ""
+PADDLE_PRICE_STARTER = ""
+PADDLE_PRICE_PRO = ""
+PADDLE_PRICE_TOPUP = ""
+# Billing provider for new checkouts: exactly "whop" selects Whop, anything else Paddle. "paddle" here, so
+# local development matches the default `npm run build:site` (Paddle wording). Stored subscriptions are
+# served by the provider their id belongs to (mem_ Whop, sub_ Paddle), whatever this says.
+BILLING_PROVIDER = "paddle"
+# Whop (src/billing/whop.ts): empty here, so a Whop checkout stays closed locally. "sandbox" keeps any
+# local Whop test on sandbox.whop.com (no real money); the secrets WHOP_API_KEY and WHOP_WEBHOOK_SECRET
+# go in .dev.vars.
+WHOP_ENVIRONMENT = "sandbox"
+WHOP_COMPANY_ID = ""
+WHOP_PLAN_STARTER = ""
+WHOP_PLAN_PRO = ""
+WHOP_PLAN_TOPUP = ""
+# PDF documents: on, but without a BROWSER binding here the PDF routes answer 503 not_configured
+# (tests inject a mock binding). Browser Run is bound for staging and production only.
+PDF_ENABLED = "true"
+# Build v3 kill switches (src/lib/features.ts): "true" turns each tool on. Off in production.
+EMAIL_FIELDS_ENABLED = "true"
+BATCH_ENABLED = "true"
+PDF_TOOLKIT_ENABLED = "true"
+LINK_CARDS_ENABLED = "true"
+# Chart images (src/charts): "true" turns the chart routes on. Off in production.
+CHARTS_ENABLED = "true"
+# AI images (src/ai): "true" turns every AI route on. Locally and in tests the "mock" provider draws
+# a gradient and calls no model, so nothing is billed (src/ai/provider.ts).
+AI_ENABLED = "true"
+AI_PROVIDER = "mock"
+# Office files to PDF (src/office): "true" turns POST /api/office/convert on. Without an OFFICE binding (none here:
+# a container needs Docker under `wrangler dev`) the route answers 503 not_configured; tests inject a mock.
+OFFICE_ENABLED = "true"
+
+# Workers AI (src/ai). Unused while AI_PROVIDER is "mock" or AI_ENABLED is not "true".
+[ai]
+binding = "AI"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "linktocard-dev"
+database_id = "00000000-0000-0000-0000-000000000000"   # local only, never deployed
+migrations_dir = "src/db/migrations"
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "linktocard-dev"
+
+# Rate limiters. Keep limit/period in sync with RATE_LIMITS in src/config.ts
+# (tests/node/forbidden-deps.test.ts fails if they drift). period must be 10 or 60.
+[[ratelimits]]
+name = "RL_IP"
+namespace_id = "1001"
+simple = { limit = 300, period = 60 }
+
+[[ratelimits]]
+name = "RL_KEY"
+namespace_id = "1002"
+simple = { limit = 120, period = 60 }
+
+[[ratelimits]]
+name = "RL_AUTH"
+namespace_id = "1003"
+simple = { limit = 5, period = 60 }
+
+[[ratelimits]]
+name = "RL_PLAYGROUND"
+namespace_id = "1004"
+simple = { limit = 30, period = 60 }
+
+[[ratelimits]]
+name = "RL_PREVIEW"
+namespace_id = "1005"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "RL_PDF_KEY"
+namespace_id = "1006"
+simple = { limit = 20, period = 10 }
+
+[[ratelimits]]
+name = "RL_PDF_FREE"
+namespace_id = "1007"
+simple = { limit = 10, period = 60 }
+
+[[ratelimits]]
+name = "RL_TOOLS_PDF"
+namespace_id = "1008"
+simple = { limit = 3, period = 60 }
+
+[[ratelimits]]
+name = "RL_PDF_TOOLS"
+namespace_id = "1009"
+simple = { limit = 30, period = 60 }
+
+[[ratelimits]]
+name = "RL_AI_LIST"
+namespace_id = "1010"
+simple = { limit = 30, period = 60 }
+
+# Bulk documents (POST /v1/batches): this Worker produces and consumes its own queue. The
+# consumer numbers are BATCH in src/config.ts (tests/node/wrangler-v3.test.ts compares them).
+# Each environment's queue must exist before its first deploy: npx wrangler queues create <name>.
+[[queues.producers]]
+binding = "BATCH_QUEUE"
+queue = "linktocard-batch-dev"
+
+[[queues.consumers]]
+queue = "linktocard-batch-dev"
+max_batch_size = 5
+max_batch_timeout = 2
+max_retries = 5
+max_concurrency = 5
+retry_delay = 30
+
+# ---------------------------------------------------------------- staging (Paddle sandbox)
+[env.staging]
+workers_dev = true
+# No extra public URL per deployed version.
+preview_urls = false
+
+[env.staging.triggers]
+crons = ["17 * * * *"]
+
+[env.staging.vars]
+ENVIRONMENT = "staging"
+CHECKOUT_ENABLED = "true"
+APP_URL = "https://linktocard-staging.names-on-base.workers.dev"
+SUPPORT_EMAIL = "support@linktocard.com"
+MAIL_FROM = "Link To Card <login@linktocard.com>"
+PADDLE_ENV = "sandbox"
+# Paddle SANDBOX (created through the API on 2026-11-22; see scripts/seed-paddle-sandbox.md).
+PADDLE_CLIENT_TOKEN = "test_ac634185fbf78142dae68f30158"
+PADDLE_PRICE_STARTER = "pri_01m82bzchs8tna3fz949myr8fm"
+PADDLE_PRICE_PRO = "pri_01m82bzcsrnsf4143bxmahcqpx"
+PADDLE_PRICE_TOPUP = "pri_01m82bzd1t7wfsswxz18b9e81z"
+# Staging sells through Whop (the Paddle sandbox values above stay in place for a switch back to "paddle").
+BILLING_PROVIDER = "whop"
+# WHOP_ENVIRONMENT "production" with the owner's LIVE Whop business and plan ids (the ids the owner gave are
+# production ids). Read before testing:
+#   (a) once WHOP_API_KEY is set on staging, a staging checkout charges REAL money;
+#   (b) for tests without money, create a sandbox business at https://sandbox.whop.com with the same three
+#       plans, an API key and a webhook for this URL, set WHOP_ENVIRONMENT = "sandbox" and replace the
+#       company and the three plan ids below with the sandbox ones (and the two secrets with sandbox ones);
+#   (c) a webhook registered for the staging URL in the LIVE Whop business also receives production
+#       purchases later: delete it (or move staging to the sandbox) before production goes live.
+WHOP_ENVIRONMENT = "production"
+WHOP_COMPANY_ID = "biz_kZgTcCliAOoJkw"
+WHOP_PLAN_STARTER = "plan_Lk1MvNFGloloP"
+WHOP_PLAN_PRO = "plan_dMDlc8AjTqZVy"
+WHOP_PLAN_TOPUP = "plan_CtgYCRCoxCUgw"
+PDF_ENABLED = "true"
+# Build v3 kill switches (src/lib/features.ts): "true" turns each tool on. Off in production.
+EMAIL_FIELDS_ENABLED = "true"
+BATCH_ENABLED = "true"
+PDF_TOOLKIT_ENABLED = "true"
+LINK_CARDS_ENABLED = "true"
+# Chart images (src/charts): "true" turns the chart routes on. Off in production.
+CHARTS_ENABLED = "true"
+# AI images (src/ai): on. Production turns them on with deploy 3 of the owner's rollout (prepared, not deployed).
+AI_ENABLED = "true"
+AI_PROVIDER = "workers-ai"
+# Staging's own Workers AI budgets, lower than production's defaults (AI.dailyNeuronBudget 200,000 and
+# AI.freeDailyNeuronBudget 20,000 in src/config.ts): staging is public on workers.dev with always-pass
+# Turnstile keys and shares the account's Workers AI bill. About $0.22 a day at most (Ahmad, 2026-11-30).
+AI_DAILY_NEURON_BUDGET = "20000"
+AI_FREE_DAILY_NEURON_BUDGET = "2000"
+# Turnstile on staging uses Cloudflare's documented always-pass TEST keys (site key here, the matching test
+# secret set with `wrangler secret put TURNSTILE_SECRET_KEY --env staging`). Production needs a real widget: GO-LIVE-AI.md.
+TURNSTILE_SITE_KEY = "1x00000000000000000000AA"
+# Office files to PDF (src/office): on, with the container below. In production too since 2026-12-12 (the owner:
+# "Approved for production, Office ON").
+OFFICE_ENABLED = "true"
+
+[env.staging.ai]
+binding = "AI"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "linktocard-staging"
+database_id = "dbc5950c-ce11-4308-b9ee-4cb1d54bd5d6"
+migrations_dir = "src/db/migrations"
+
+[[env.staging.r2_buckets]]
+binding = "BUCKET"
+bucket_name = "linktocard-staging"
+
+[[env.staging.ratelimits]]
+name = "RL_IP"
+namespace_id = "2001"
+simple = { limit = 300, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_KEY"
+namespace_id = "2002"
+simple = { limit = 120, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_AUTH"
+namespace_id = "2003"
+simple = { limit = 5, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_PLAYGROUND"
+namespace_id = "2004"
+simple = { limit = 30, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_PREVIEW"
+namespace_id = "2005"
+simple = { limit = 60, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_PDF_KEY"
+namespace_id = "2006"
+simple = { limit = 20, period = 10 }
+
+[[env.staging.ratelimits]]
+name = "RL_PDF_FREE"
+namespace_id = "2007"
+simple = { limit = 10, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_TOOLS_PDF"
+namespace_id = "2008"
+simple = { limit = 3, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_PDF_TOOLS"
+namespace_id = "2009"
+simple = { limit = 30, period = 60 }
+
+[[env.staging.ratelimits]]
+name = "RL_AI_LIST"
+namespace_id = "2010"
+simple = { limit = 30, period = 60 }
+
+[[env.staging.queues.producers]]
+binding = "BATCH_QUEUE"
+queue = "linktocard-batch-staging"
+
+[[env.staging.queues.consumers]]
+queue = "linktocard-batch-staging"
+max_batch_size = 5
+max_batch_timeout = 2
+max_retries = 5
+max_concurrency = 5
+retry_delay = 30
+
+# Cloudflare Browser Run renders PDF documents (quickAction('pdf', ...)). Not at the top level:
+# the test pool and `wrangler dev` must start without a network connection.
+[env.staging.browser]
+binding = "BROWSER"
+
+# Office files to PDF (src/office): the OfficeConverter Durable Object class, each instance with its own container
+# running Gotenberg's LibreOffice-only image (no Chromium), pulled by Cloudflare from Docker Hub at deploy time: no
+# Docker build. The tag is pinned (9.13.0 was published 2026-12-08); tests/node/office-site.test.ts checks that it is
+# a pinned "-libreoffice" tag. The image already has the metric-compatible fonts Carlito, Caladea and Liberation.
+# Production has the same three tables since 2026-12-12: a Durable Object class, once deployed, cannot be rolled back
+# across (GO-LIVE.md section 21). max_instances is OFFICE.instances in src/config.ts.
+# The class is declared through `exports` (no [[migrations]] entry; the two cannot be mixed).
+[[env.staging.containers]]
+class_name = "OfficeConverter"
+image = "docker.io/gotenberg/gotenberg:9.13.0-libreoffice"
+instance_type = "standard-1"
+max_instances = 3
+
+[[env.staging.durable_objects.bindings]]
+name = "OFFICE"
+class_name = "OfficeConverter"
+
+[env.staging.exports.OfficeConverter]
+type = "durable-object"
+storage = "sqlite"
+
+# ---------------------------------------------------------------- production (Whop live)
+[env.production]
+workers_dev = false
+preview_urls = false
+routes = [{ pattern = "linktocard.com", custom_domain = true }]
+
+[env.production.triggers]
+crons = ["17 * * * *"]
+
+[env.production.vars]
+ENVIRONMENT = "production"
+# Checkout is open: production sells through Whop (BILLING_PROVIDER below, GO-LIVE-WHOP.md). "false"
+# closes it again ("Coming soon"), stage A of a switch back.
+CHECKOUT_ENABLED = "true"
+APP_URL = "https://linktocard.com"
+SUPPORT_EMAIL = "support@linktocard.com"
+MAIL_FROM = "Link To Card <login@linktocard.com>"
+PADDLE_ENV = "production"
+# Paddle LIVE (created through the API on 2026-11-23, same catalog as the sandbox). Kept for a switch
+# back to "paddle"; Paddle's live checkout waits for Paddle to approve linktocard.com.
+PADDLE_CLIENT_TOKEN = "live_af7ed7091e4363c559f5abbf6fc"
+PADDLE_PRICE_STARTER = "pri_01m84q5rxc7p4wemzgrmca6fg8"
+PADDLE_PRICE_PRO = "pri_01m84q5s5x5bwwdkj1rca0dc5d"
+PADDLE_PRICE_TOPUP = "pri_01m84q5se0b8mmt14heam77enr"
+# Production sells through Whop since the owner said "Whop approved, go live" (GO-LIVE-WHOP.md, 2026-11-29).
+# The Paddle values above stay for a switch back (GO-LIVE-WHOP.md, "If something is wrong").
+BILLING_PROVIDER = "whop"
+WHOP_ENVIRONMENT = "production"
+WHOP_COMPANY_ID = "biz_kZgTcCliAOoJkw"
+WHOP_PLAN_STARTER = "plan_Lk1MvNFGloloP"
+WHOP_PLAN_PRO = "plan_dMDlc8AjTqZVy"
+WHOP_PLAN_TOPUP = "plan_CtgYCRCoxCUgw"
+# PDF documents are on: deploy 2 of the owner's rollout (2026-11-30). The API, HTML to PDF and the invoice
+# and certificate generators share this switch; the free tools' hourly and daily caps per network and the
+# brake on free browser time are PDF in src/config.ts. "false" stops every PDF endpoint (503).
+PDF_ENABLED = "true"
+# Build v3 kill switches (src/lib/features.ts). Cards from links are on: deploy 1 of the owner's rollout
+# ("Approved: turn on all 12 staging tools in production, in three deploys", 2026-11-30). Open fields for
+# email images, bulk documents and the PDF toolkit are on: deploy 2 of the same rollout (2026-11-30).
+EMAIL_FIELDS_ENABLED = "true"
+BATCH_ENABLED = "true"
+PDF_TOOLKIT_ENABLED = "true"
+LINK_CARDS_ENABLED = "true"
+# Chart images are on: deploy 1 of the same rollout (2026-11-30).
+CHARTS_ENABLED = "true"
+# AI images are on: deploy 3 of the owner's rollout (the OG image generator, bulk blog covers and AI QR code art;
+# "Deploy 3: numbers approved (Workers AI, 1 credit per image, Free plan images don't pay, 3 previews per IP per day,
+# $2.20 daily global cap, 100 per account per day).", 2026-11-30). Migration 0009_ai.sql must be applied to this
+# database BEFORE the deploy that turns this on (GO-LIVE.md section 12): the AI routes need its tables. The caps are AI
+# in src/config.ts: AI_DAILY_NEURON_BUDGET and AI_FREE_DAILY_NEURON_BUDGET are left unset here, so the defaults
+# AI.dailyNeuronBudget 200,000 and AI.freeDailyNeuronBudget 20,000 estimated neurons a day apply (503 ai_busy until
+# 00:00 UTC above them). Free previews need Turnstile: without TURNSTILE_SITE_KEY here and the TURNSTILE_SECRET_KEY
+# secret they answer 503 not_configured (src/ai/limits.ts); paid images with credits do not need it. "false" stops
+# every new AI image (503); stored ones stay online (GO-LIVE-AI.md, "Fast off").
+AI_ENABLED = "true"
+AI_PROVIDER = "workers-ai"
+# Office files to PDF (src/office): on, with the container below ("Approved for production, Office ON", the owner,
+# 2026-12-12; GO-LIVE.md section 21). "false" stops POST /api/office/convert (503 not_configured) before any container
+# call; keep the container, the binding and the class declaration below when switching it off (no rollback across them).
+OFFICE_ENABLED = "true"
+
+[env.production.ai]
+binding = "AI"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "linktocard-production"
+database_id = "e56cf6cc-487d-4eff-94e0-bfd5a33fa72a"
+migrations_dir = "src/db/migrations"
+
+[[env.production.r2_buckets]]
+binding = "BUCKET"
+bucket_name = "linktocard-production"
+
+[[env.production.ratelimits]]
+name = "RL_IP"
+namespace_id = "3001"
+simple = { limit = 300, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_KEY"
+namespace_id = "3002"
+simple = { limit = 120, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_AUTH"
+namespace_id = "3003"
+simple = { limit = 5, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_PLAYGROUND"
+namespace_id = "3004"
+simple = { limit = 30, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_PREVIEW"
+namespace_id = "3005"
+simple = { limit = 60, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_PDF_KEY"
+namespace_id = "3006"
+simple = { limit = 20, period = 10 }
+
+[[env.production.ratelimits]]
+name = "RL_PDF_FREE"
+namespace_id = "3007"
+simple = { limit = 10, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_TOOLS_PDF"
+namespace_id = "3008"
+simple = { limit = 3, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_PDF_TOOLS"
+namespace_id = "3009"
+simple = { limit = 30, period = 60 }
+
+[[env.production.ratelimits]]
+name = "RL_AI_LIST"
+namespace_id = "3010"
+simple = { limit = 30, period = 60 }
+
+[[env.production.queues.producers]]
+binding = "BATCH_QUEUE"
+queue = "linktocard-batch-production"
+
+[[env.production.queues.consumers]]
+queue = "linktocard-batch-production"
+max_batch_size = 5
+max_batch_timeout = 2
+max_retries = 5
+max_concurrency = 5
+retry_delay = 30
+
+[env.production.browser]
+binding = "BROWSER"
+
+# Office files to PDF (src/office): the three tables of staging, with production's names (GO-LIVE.md section 21, "How
+# production would get it later", step 2): the same pinned image, instance type and max_instances (OFFICE.instances).
+# The class is declared through `exports` (no [[migrations]] entry). Once deployed, no rollback reaches a version from
+# before it: the way back is OFFICE_ENABLED = "false" and a redeploy that keeps these tables.
+[[env.production.containers]]
+class_name = "OfficeConverter"
+image = "docker.io/gotenberg/gotenberg:9.13.0-libreoffice"
+instance_type = "standard-1"
+max_instances = 3
+
+[[env.production.durable_objects.bindings]]
+name = "OFFICE"
+class_name = "OfficeConverter"
+
+[env.production.exports.OfficeConverter]
+type = "durable-object"
+storage = "sqlite"

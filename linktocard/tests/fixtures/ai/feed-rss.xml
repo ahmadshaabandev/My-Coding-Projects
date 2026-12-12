@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A small RSS 2.0 feed: CDATA, escaped HTML, entities, an item without a title, a guid link. -->
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
+  <channel>
+    <title>Green &amp; Quiet Gardens</title>
+    <link>https://garden.example.com/</link>
+    <atom:link href="https://garden.example.com/feed.xml" rel="self" type="application/rss+xml"/>
+    <description>Notes from a small garden.</description>
+    <item>
+      <title><![CDATA[Ten ways to plan a garden]]></title>
+      <link>https://garden.example.com/posts/ten-ways</link>
+      <description>&lt;p&gt;Start with the light: &lt;strong&gt;where&lt;/strong&gt; the sun falls &amp;amp; for how long.&lt;/p&gt;</description>
+      <media:title>Not this one</media:title>
+    </item>
+    <item>
+      <title>Tomatoes &#8211; when to pick them</title>
+      <guid isPermaLink="true">https://garden.example.com/posts/tomatoes</guid>
+      <description><![CDATA[<p>Pick them when they <em>give</em> a little.</p><script>alert(1)</script>]]></description>
+    </item>
+    <item>
+      <description>An item without a title is left out.</description>
+      <link>https://garden.example.com/posts/untitled</link>
+    </item>
+    <item>
+      <title>Compost in winter</title>
+      <link>javascript:alert(1)</link>
+    </item>
+    <!-- <item><title>A commented-out item</title></item> -->
+  </channel>
+</rss>

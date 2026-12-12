@@ -1,0 +1,143 @@
+---
+title: Link To Card - Share cards, image[[> tool-pdf-word]] and automation tools
+description: Free and paid tools for share cards, link previews[[> tool-pdfs-word]]<!-- feature:ai -->, AI images<!-- /feature:ai --> and automation: check how a link looks when shared, make images<!-- feature:pdf --> and PDFs<!-- /feature:pdf --> from HTML and CSS, and use the API.
+scripts: pricing, tool-finder
+image: /assets/img/og-home.png
+---
+<!--
+  The home page is a neutral hub for every tool this build publishes (owner's spec of 2026-11-30). The
+  first screen is the tool grid: the one h1, the search box, the filter chips, the legend, the "Featured"
+  column and one column per group of tools (TOOL_CATEGORIES in site/tools.catalog.ts). The chips,
+  the grid, its ItemList structured data and the labels are printed by scripts/tools-site.ts from
+  site/tools.catalog.ts (the tool-chips, tool-grid, tool-itemlist and tool-label partials): to add a tool,
+  add an entry there, not here. The featured tool is "featuredTool" in site/site.config.json.
+  site/public/assets/js/tool-finder.js switches the search box and the chips on and hides the "Featured"
+  column while a filter is active; without JavaScript they stay off and every tile is visible. It also
+  forwards the old anchors of the share card builder (/#playground, /#meta-tag, /#how-it-works,
+  /#templates) to /tools/share-card-builder, where those sections now are.
+  Under the grid: pricing, "What counts as an image?", the general FAQ and the contact band.
+  The h1, the title and the description name only what the build publishes: PDFs where a tile of the PDF &
+  documents group is printed (the tool-pdf-word and tool-pdfs-word partials), images and PDFs "from HTML and
+  CSS" only with "pdf", AI images only with "ai" (feature blocks).
+-->
+<main>
+
+<section class="tools" id="tools">
+<div class="tools-inner">
+<div class="tools-top">
+<h1>Free and paid tools for images[[> tool-pdfs-word]] and automation</h1>
+<div class="tools-search" role="search">
+<label class="visually-hidden" for="tool-q">Search the tools</label>
+<svg class="tools-search-ico" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+<input class="input" id="tool-q" type="text" inputmode="search" enterkeyhint="search" placeholder="Search tools" autocomplete="off" autocapitalize="off" spellcheck="false" aria-controls="tool-grid" aria-keyshortcuts="/" disabled>
+<kbd class="tools-key" aria-hidden="true">/</kbd>
+</div>
+[[> tool-chips]]
+<p class="tools-legend tools-legend-wide">[[> tool-label-free]] No account, no cost. [[> tool-label-credits]] Needs an account and uses the images of your plan: [[plan.free.name]] includes [[plan.free.images]] a month<!-- feature:ai -->[[> ai-credits-note]]<!-- /feature:ai -->. [[> tool-label-both]] A free page, plus an API that uses credits.</p>
+<p class="tools-legend tools-legend-narrow">[[> tool-label-free]] no account &middot; [[> tool-label-credits]] credits, [[plan.free.images]] a month on [[plan.free.name]]<!-- feature:ai -->[[> ai-credits-note]]<!-- /feature:ai --> &middot; [[> tool-label-both]] both</p>
+</div>
+[[> tool-grid]]
+[[> tool-itemlist]]
+<p class="visually-hidden" id="tool-status" role="status"></p>
+<div class="tools-empty" id="tool-empty" hidden>
+<p>No tool matches that. Try another word.</p>
+<button class="btn btn-secondary btn-sm" type="button" id="tool-reset">Show every tool</button>
+</div>
+</div>
+</section>
+
+<section class="section section-alt" id="pricing">
+<div class="container">
+<div class="section-head">
+<p class="eyebrow">Pricing</p>
+<h2>What does it cost?</h2>
+<!-- feature:no-whop -->
+<p>Each plan is a fixed monthly price for a set number of rendered images. There is no metered billing and no overage. Prices are in USD and exclude tax. Paddle, our reseller and Merchant of Record, adds any applicable sales tax or VAT at checkout.</p>
+<!-- /feature:no-whop -->
+<!-- feature:whop -->
+<p>Each plan is a fixed monthly price for a set number of rendered images. There is no metered billing and no overage. Prices are in USD and exclude tax. Any sales tax or VAT that Whop calculates for your location is added at checkout, and you see the total before you pay.</p>
+<!-- /feature:whop -->
+</div>
+<!-- feature:whop -->
+<p class="alert alert-warn" id="checkout-notice" role="alert" hidden></p>
+<!-- /feature:whop -->
+[[> pricing-table]]
+<p class="section-foot">Busy month? On [[topup.plans]], a [[topup.price]] top-up adds [[topup.images]] images. You buy it yourself; nothing is ever billed automatically. [[topup.keepsPlanShort]] [[> topup-closed-note]] <a href="/pricing">Full pricing, top-ups and limits</a></p>
+</div>
+</section>
+
+<section class="section" id="counting">
+<div class="container">
+<div class="section-head">
+<p class="eyebrow">Fair counting</p>
+<h2>What counts as an image?</h2>
+<p>The rules are short, and they are the same ones the billing code enforces.</p>
+</div>
+[[> counting-rules]]
+</div>
+</section>
+
+<section class="section section-alt" id="faq">
+<div class="container faq-grid">
+<div class="section-head">
+<p class="eyebrow">FAQ</p>
+<h2>Honest answers.</h2>
+<p>About limits, billing, refunds and support.</p>
+</div>
+<div class="faq">
+<details class="faq-item">
+<summary>What happens when I reach my limit?</summary>
+<div>
+<p>New renders stop and the API answers HTTP 402 until your next billing period. Images that are already rendered and still cached keep being served.</p>
+<p>On [[topup.plans]], you can buy a top-up of [[topup.images]] images for [[topup.price]], or change plan. [[topup.keepsPlanShort]] Nothing is ever charged automatically beyond your subscription. [[> topup-closed-note]]</p>
+</div>
+</details>
+<details class="faq-item">
+<summary>How does the cache work, and when is an image counted again?</summary>
+<div>
+<p>A rendered image is stored for [[plan.free.cacheDays]] days on [[plan.free.name]], [[plan.starter.cacheDays]] days on [[plan.starter.name]] and [[plan.pro.cacheDays]] days on [[plan.pro.name]]. While it is stored, requests for the same URL are served from cache and are not counted.</p>
+<p>After that, the next request renders the image again and counts as one image. A different URL, for example a new title or another size, is a different image.</p>
+</div>
+</details>
+<details class="faq-item">
+<summary>Can I get a refund?</summary>
+<div>
+<!-- feature:no-whop -->
+<p>Yes. Payments are handled by Paddle, and you can ask for a refund within 30 days of a payment. The <a href="/refund">refund policy</a> has the details.</p>
+<!-- /feature:no-whop -->
+<!-- feature:whop -->
+<p>Yes. You can ask us for a refund within 30 days of a payment; payments are processed by Whop, which returns the money once we approve. The <a href="/refund">refund policy</a> has the details.</p>
+<!-- /feature:whop -->
+</div>
+</details>
+<details class="faq-item">
+<summary>Who runs this?</summary>
+<div>
+<p>A solo developer. There is no sales team and no support desk in between: when you write, the person who built the product answers.</p>
+</div>
+</details>
+<details class="faq-item">
+<summary>Where do I get help?</summary>
+<div>
+<p>Start with the <a href="/docs">docs</a>. If you are stuck, email <a href="mailto:[[site.supportEmail]]">[[site.supportEmail]]</a> or use the <a href="/contact">contact form</a>.</p>
+<p>If a link already shows the wrong preview, paste it into the free <a href="/tools/og-checker">Open Graph checker</a>: it reads the page's tags, tests the image and says what to fix.</p>
+</div>
+</details>
+</div>
+</div>
+</section>
+
+<section class="section cta-band" id="contact">
+<div class="container cta">
+<div>
+<h2>Questions before you start?</h2>
+<p>Email <a href="mailto:[[site.supportEmail]]">[[site.supportEmail]]</a> or use the <a href="/contact">contact page</a>. The person who built the product answers.</p>
+</div>
+<div class="cluster">
+<a class="btn btn-primary" href="/login">Start free</a>
+<a class="btn btn-secondary" href="/contact">Contact</a>
+</div>
+</div>
+</section>
+
+</main>

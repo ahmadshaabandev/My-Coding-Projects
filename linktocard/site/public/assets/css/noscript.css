@@ -1,0 +1,5 @@
+/*
+ * Loaded only without JavaScript (<noscript> in site/layouts/base.html, after site.css). session.js never runs then,
+ * so the header's "Sign in" and "Start free" show at once instead of after site.css's 3-second wait for the session.
+ */
+html[data-session="pending"] .site-header a[href="/login"] { visibility: visible; }

@@ -1,0 +1,472 @@
+{
+  "run_started": "2026-11-28T13:10:10.220Z",
+  "finals": [
+    {
+      "n": 1,
+      "page": "dev blog post",
+      "request": {
+        "method": "POST",
+        "path": "/v1/ai/covers",
+        "body": {
+          "title": "Shipping a zero-downtime Postgres migration in 40 lines of SQL",
+          "description": "How we moved two billion rows to a new schema without locking a table, and the three mistakes we made first.",
+          "site_name": "Tidewater Engineering",
+          "style": "geometric",
+          "palette": [
+            "#0f172a",
+            "#38bdf8",
+            "#a3e635"
+          ],
+          "motif": "circuits",
+          "layout": "left"
+        }
+      },
+      "status": 200,
+      "wall_ms": 11559,
+      "started": "2026-11-28T13:10:10.220Z",
+      "response_headers": {
+        "cache-control": "no-store",
+        "cf-ray": "a6199c7c98e1d90d-IAD",
+        "content-type": "application/json"
+      },
+      "response": {
+        "id": "73a22dcb0d6be1ce69f86d763cfe70e88be47a85c9368b5c2cc63aa01bfe7ef6",
+        "url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/73a22dcb0d6be1ce69f86d763cfe70e88be47a85c9368b5c2cc63aa01bfe7ef6.png",
+        "width": 1200,
+        "height": 630,
+        "size": "cover",
+        "background_id": "35102c717a5ac8844071d31ab23c9149a932579885cbc9e810501b78cc48fd25",
+        "credits_used": 1,
+        "meta_tags": "<meta property=\"og:image\" content=\"https://linktocard-staging.names-on-base.workers.dev/i/ai/73a22dcb0d6be1ce69f86d763cfe70e88be47a85c9368b5c2cc63aa01bfe7ef6.png\">\n<meta property=\"og:image:width\" content=\"1200\">\n<meta property=\"og:image:height\" content=\"630\">\n<meta property=\"og:image:alt\" content=\"Shipping a zero-downtime Postgres migration in 40 lines of SQL\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n<meta name=\"twitter:image\" content=\"https://linktocard-staging.names-on-base.workers.dev/i/ai/73a22dcb0d6be1ce69f86d763cfe70e88be47a85c9368b5c2cc63aa01bfe7ef6.png\">",
+        "created_at": "2026-11-28T13:10:10.959Z",
+        "usage": {
+          "plan": "pro",
+          "period_start": "2026-11-01T00:00:00.000Z",
+          "period_end": "2026-12-01T00:00:00.000Z",
+          "limit": 10000,
+          "used": 1,
+          "remaining": 9999,
+          "topup_remaining": 0,
+          "total_remaining": 9999,
+          "cache_days": 90,
+          "watermark": false
+        }
+      },
+      "download": {
+        "status": 200,
+        "ms": 342,
+        "bytes": 638186,
+        "size": {
+          "width": 1200,
+          "height": 630
+        },
+        "headers": {
+          "cache-control": "public, max-age=86400",
+          "cf-ray": "a6199cc2392ad90d-IAD",
+          "content-length": "638186",
+          "content-type": "image/png",
+          "etag": "\"73a22dcb0d6be1ce69f86d763cfe70e88be47a85c9368b5c2cc63aa01bfe7ef6\"",
+          "x-ltc-cache": "hit"
+        }
+      }
+    },
+    {
+      "n": 2,
+      "page": "cooking newsletter",
+      "request": {
+        "method": "POST",
+        "path": "/v1/ai/covers",
+        "body": {
+          "title": "Sunday Soup Club: smoky white bean and kale stew",
+          "description": "One pot, forty minutes, and a charred-lemon trick that makes the leftovers better on Monday.",
+          "site_name": "The Brothpot",
+          "style": "watercolor",
+          "palette": [
+            "#b45309",
+            "#fde68a",
+            "#65a30d"
+          ],
+          "motif": "leaves",
+          "layout": "center"
+        }
+      },
+      "status": 200,
+      "wall_ms": 10979,
+      "started": "2026-11-28T13:10:37.760Z",
+      "response_headers": {
+        "cache-control": "no-store",
+        "cf-ray": "a6199d289a0cd42d-IAD",
+        "content-type": "application/json"
+      },
+      "response": {
+        "id": "a6cba1d64e223a21a1bcb39b844d01f69db2b464b41032d5746c2ca5375520c3",
+        "url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/a6cba1d64e223a21a1bcb39b844d01f69db2b464b41032d5746c2ca5375520c3.png",
+        "width": 1200,
+        "height": 630,
+        "size": "cover",
+        "background_id": "8b88c95edd1e902cbb586ee953052b1f11c473a980f2ac46c0ebd2e79ed40f65",
+        "credits_used": 1,
+        "meta_tags": "<meta property=\"og:image\" content=\"https://linktocard-staging.names-on-base.workers.dev/i/ai/a6cba1d64e223a21a1bcb39b844d01f69db2b464b41032d5746c2ca5375520c3.png\">\n<meta property=\"og:image:width\" content=\"1200\">\n<meta property=\"og:image:height\" content=\"630\">\n<meta property=\"og:image:alt\" content=\"Sunday Soup Club: smoky white bean and kale stew\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n<meta name=\"twitter:image\" content=\"https://linktocard-staging.names-on-base.workers.dev/i/ai/a6cba1d64e223a21a1bcb39b844d01f69db2b464b41032d5746c2ca5375520c3.png\">",
+        "created_at": "2026-11-28T13:10:38.514Z",
+        "usage": {
+          "plan": "pro",
+          "period_start": "2026-11-01T00:00:00.000Z",
+          "period_end": "2026-12-01T00:00:00.000Z",
+          "limit": 10000,
+          "used": 2,
+          "remaining": 9998,
+          "topup_remaining": 0,
+          "total_remaining": 9998,
+          "cache_days": 90,
+          "watermark": false
+        }
+      },
+      "download": {
+        "status": 200,
+        "ms": 254,
+        "bytes": 1139521,
+        "size": {
+          "width": 1200,
+          "height": 630
+        },
+        "headers": {
+          "cache-control": "public, max-age=86400",
+          "cf-ray": "a6199d6abf02d42d-IAD",
+          "content-length": "1139521",
+          "content-type": "image/png",
+          "etag": "\"a6cba1d64e223a21a1bcb39b844d01f69db2b464b41032d5746c2ca5375520c3\"",
+          "x-ltc-cache": "hit"
+        }
+      }
+    },
+    {
+      "n": 3,
+      "page": "SaaS changelog",
+      "request": {
+        "method": "POST",
+        "path": "/v1/ai/covers",
+        "body": {
+          "title": "What's new in Ledgerline 4.2: scheduled exports and audit trails",
+          "description": "Export any report on a schedule, see who changed what and when, and search across workspaces twice as fast.",
+          "site_name": "Ledgerline",
+          "style": "bold-flat",
+          "palette": [
+            "#4f46e5",
+            "#f472b6",
+            "#f8fafc"
+          ],
+          "motif": "prisms",
+          "layout": "left"
+        }
+      },
+      "status": 200,
+      "wall_ms": 10186,
+      "started": "2026-11-28T13:10:48.997Z",
+      "response_headers": {
+        "cache-control": "no-store",
+        "cf-ray": "a6199d6e79de23ad-IAD",
+        "content-type": "application/json"
+      },
+      "response": {
+        "id": "e1e0897a09e8927b7fdca64b3f360539f20ab55404f629812439b07f4d699b27",
+        "url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/e1e0897a09e8927b7fdca64b3f360539f20ab55404f629812439b07f4d699b27.png",
+        "width": 1200,
+        "height": 630,
+        "size": "cover",
+        "background_id": "97b2c4a11b8ebdec4cccbd2bae3e20f3bc355c6c9a05ec0152bd9bfefb2254a0",
+        "credits_used": 1,
+        "meta_tags": "<meta property=\"og:image\" content=\"https://linktocard-staging.names-on-base.workers.dev/i/ai/e1e0897a09e8927b7fdca64b3f360539f20ab55404f629812439b07f4d699b27.png\">\n<meta property=\"og:image:width\" content=\"1200\">\n<meta property=\"og:image:height\" content=\"630\">\n<meta property=\"og:image:alt\" content=\"What's new in Ledgerline 4.2: scheduled exports and audit trails\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n<meta name=\"twitter:image\" content=\"https://linktocard-staging.names-on-base.workers.dev/i/ai/e1e0897a09e8927b7fdca64b3f360539f20ab55404f629812439b07f4d699b27.png\">",
+        "created_at": "2026-11-28T13:10:49.654Z",
+        "usage": {
+          "plan": "pro",
+          "period_start": "2026-11-01T00:00:00.000Z",
+          "period_end": "2026-12-01T00:00:00.000Z",
+          "limit": 10000,
+          "used": 3,
+          "remaining": 9997,
+          "topup_remaining": 0,
+          "total_remaining": 9997,
+          "cache_days": 90,
+          "watermark": false
+        }
+      },
+      "download": {
+        "status": 200,
+        "ms": 875,
+        "bytes": 638615,
+        "size": {
+          "width": 1200,
+          "height": 630
+        },
+        "headers": {
+          "cache-control": "public, max-age=86400",
+          "cf-ray": "a6199dae1b4c9807-IAD",
+          "content-length": "638615",
+          "content-type": "image/png",
+          "etag": "\"e1e0897a09e8927b7fdca64b3f360539f20ab55404f629812439b07f4d699b27\"",
+          "x-ltc-cache": "hit"
+        }
+      }
+    },
+    {
+      "n": 4,
+      "page": "travel guide",
+      "request": {
+        "method": "POST",
+        "path": "/v1/ai/covers",
+        "body": {
+          "title": "Three slow days in Porto: tiles, tascas and the Douro at dusk",
+          "description": "A walking itinerary for first-timers: where to eat, when to cross the bridge, and which viewpoint to skip.",
+          "site_name": "Wayfarer Notes",
+          "style": "photo-texture",
+          "palette": [
+            "#1e3a8a",
+            "#f59e0b",
+            "#fef3c7"
+          ],
+          "motif": "tiles",
+          "layout": "left"
+        }
+      },
+      "status": 200,
+      "wall_ms": 12047,
+      "started": "2026-11-28T13:11:00.059Z",
+      "response_headers": {
+        "cache-control": "no-store",
+        "cf-ray": "a6199db17b1623ad-IAD",
+        "content-type": "application/json"
+      },
+      "response": {
+        "id": "d19ff78ac053ac69125e31ebf415c7c7fa419262bc5c75a9a6a473aa51bdda1f",
+        "url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/d19ff78ac053ac69125e31ebf415c7c7fa419262bc5c75a9a6a473aa51bdda1f.png",
+        "width": 1200,
+        "height": 630,
+        "size": "cover",
+        "background_id": "56dc1da7c51ee53c3695132ccdf9f764b86f2b13bd60c03a781e9cb4bd146de5",
+        "credits_used": 1,
+        "meta_tags": "<meta property=\"og:image\" content=\"https://linktocard-staging.names-on-base.workers.dev/i/ai/d19ff78ac053ac69125e31ebf415c7c7fa419262bc5c75a9a6a473aa51bdda1f.png\">\n<meta property=\"og:image:width\" content=\"1200\">\n<meta property=\"og:image:height\" content=\"630\">\n<meta property=\"og:image:alt\" content=\"Three slow days in Porto: tiles, tascas and the Douro at dusk\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n<meta name=\"twitter:image\" content=\"https://linktocard-staging.names-on-base.workers.dev/i/ai/d19ff78ac053ac69125e31ebf415c7c7fa419262bc5c75a9a6a473aa51bdda1f.png\">",
+        "created_at": "2026-11-28T13:11:00.103Z",
+        "usage": {
+          "plan": "pro",
+          "period_start": "2026-11-01T00:00:00.000Z",
+          "period_end": "2026-12-01T00:00:00.000Z",
+          "limit": 10000,
+          "used": 4,
+          "remaining": 9996,
+          "topup_remaining": 0,
+          "total_remaining": 9996,
+          "cache_days": 90,
+          "watermark": false
+        }
+      },
+      "download": {
+        "status": 200,
+        "ms": 1011,
+        "bytes": 1148177,
+        "size": {
+          "width": 1200,
+          "height": 630
+        },
+        "headers": {
+          "cache-control": "public, max-age=86400",
+          "cf-ray": "a6199dfefb119d25-IAD",
+          "content-length": "1148177",
+          "content-type": "image/png",
+          "etag": "\"d19ff78ac053ac69125e31ebf415c7c7fa419262bc5c75a9a6a473aa51bdda1f\"",
+          "x-ltc-cache": "hit"
+        }
+      }
+    },
+    {
+      "n": 5,
+      "page": "nonprofit event",
+      "request": {
+        "method": "POST",
+        "path": "/v1/ai/covers",
+        "body": {
+          "title": "Riverbank Cleanup Day: join 300 neighbours on 18 April",
+          "description": "Gloves, bags and coffee provided. Bring a friend; every kilo of litter we lift is logged for the city council.",
+          "site_name": "Friends of the Millrace",
+          "style": "paper-cut",
+          "palette": [
+            "#166534",
+            "#86efac",
+            "#0ea5e9"
+          ],
+          "motif": "waves",
+          "layout": "center"
+        }
+      },
+      "status": 200,
+      "wall_ms": 9135,
+      "started": "2026-11-28T13:11:13.118Z",
+      "response_headers": {
+        "cache-control": "no-store",
+        "cf-ray": "a6199e031b9a23ad-IAD",
+        "content-type": "application/json"
+      },
+      "response": {
+        "id": "4864333f4ae0ee23149ab080b4af2d8328cdecba69d1a4f34fd39ce90c0ef51f",
+        "url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/4864333f4ae0ee23149ab080b4af2d8328cdecba69d1a4f34fd39ce90c0ef51f.png",
+        "width": 1200,
+        "height": 630,
+        "size": "cover",
+        "background_id": "68425bc32e9f7f0dcfc5731a07d35d48cf496298630c13af3c5ffaded2a138f3",
+        "credits_used": 1,
+        "meta_tags": "<meta property=\"og:image\" content=\"https://linktocard-staging.names-on-base.workers.dev/i/ai/4864333f4ae0ee23149ab080b4af2d8328cdecba69d1a4f34fd39ce90c0ef51f.png\">\n<meta property=\"og:image:width\" content=\"1200\">\n<meta property=\"og:image:height\" content=\"630\">\n<meta property=\"og:image:alt\" content=\"Riverbank Cleanup Day: join 300 neighbours on 18 April\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n<meta name=\"twitter:image\" content=\"https://linktocard-staging.names-on-base.workers.dev/i/ai/4864333f4ae0ee23149ab080b4af2d8328cdecba69d1a4f34fd39ce90c0ef51f.png\">",
+        "created_at": "2026-11-28T13:11:13.190Z",
+        "usage": {
+          "plan": "pro",
+          "period_start": "2026-11-01T00:00:00.000Z",
+          "period_end": "2026-12-01T00:00:00.000Z",
+          "limit": 10000,
+          "used": 5,
+          "remaining": 9995,
+          "topup_remaining": 0,
+          "total_remaining": 9995,
+          "cache_days": 90,
+          "watermark": false
+        }
+      },
+      "download": {
+        "status": 200,
+        "ms": 1252,
+        "bytes": 865063,
+        "size": {
+          "width": 1200,
+          "height": 630
+        },
+        "headers": {
+          "cache-control": "public, max-age=86400",
+          "cf-ray": "a6199e3e5c666529-IAD",
+          "content-length": "865063",
+          "content-type": "image/png",
+          "etag": "\"4864333f4ae0ee23149ab080b4af2d8328cdecba69d1a4f34fd39ce90c0ef51f\"",
+          "x-ltc-cache": "hit"
+        }
+      }
+    }
+  ],
+  "preview": {
+    "request": {
+      "method": "POST",
+      "path": "/api/tools/ai/cover-preview",
+      "headers": {
+        "origin": "same as site",
+        "content-type": "application/json"
+      },
+      "body": {
+        "url": "https://quietbyte.example/posts/handmade-static-sites",
+        "title": "Why I went back to hand-written static sites",
+        "description": "No build step, no framework, one stylesheet: what a year of plain HTML taught me about speed and upkeep.",
+        "site_name": "Quietbyte",
+        "style": "neon-night",
+        "palette": [
+          "#7c3aed",
+          "#22d3ee"
+        ],
+        "motif": "stars",
+        "layout": "left",
+        "turnstile_token": "(test token: any string passes on staging)"
+      }
+    },
+    "status": 200,
+    "wall_ms": 8888,
+    "started": "2026-11-28T13:11:23.506Z",
+    "response_headers": {
+      "cache-control": "no-store",
+      "cf-ray": "a6199e440c6e23ad-IAD",
+      "content-type": "application/json"
+    },
+    "response": {
+      "preview_id": "00a2328341416369b13f827fee89a7deadfcaefeba756af2cd4fbf7bb8bdce5b",
+      "image_url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/00a2328341416369b13f827fee89a7deadfcaefeba756af2cd4fbf7bb8bdce5b.png",
+      "width": 600,
+      "height": 315,
+      "expires_at": "2026-11-29T13:11:23.548Z",
+      "background_id": "58016199ffd7864e832cfacce3f7b66f80717d4f8a263a0fa4c05bc4232b1120",
+      "style": "neon-night",
+      "motif": "stars",
+      "layout": "left"
+    },
+    "download": {
+      "status": 200,
+      "ms": 796,
+      "bytes": 200150,
+      "size": {
+        "width": 600,
+        "height": 315
+      },
+      "headers": {
+        "cache-control": "public, max-age=86390",
+        "cf-ray": "a6199e7d9c788121-IAD",
+        "content-length": "200150",
+        "content-type": "image/png",
+        "etag": "\"00a2328341416369b13f827fee89a7deadfcaefeba756af2cd4fbf7bb8bdce5b\"",
+        "x-ltc-cache": "hit"
+      }
+    }
+  },
+  "from_preview": {
+    "request": {
+      "method": "POST",
+      "path": "/v1/ai/covers",
+      "body": {
+        "background_id": "58016199ffd7864e832cfacce3f7b66f80717d4f8a263a0fa4c05bc4232b1120",
+        "title": "Why I went back to hand-written static sites",
+        "description": "No build step, no framework, one stylesheet: what a year of plain HTML taught me about speed and upkeep.",
+        "site_name": "Quietbyte",
+        "layout": "left"
+      }
+    },
+    "status": 200,
+    "wall_ms": 1041,
+    "started": "2026-11-28T13:11:33.190Z",
+    "response_headers": {
+      "cache-control": "no-store",
+      "cf-ray": "a6199e8089e923ad-IAD",
+      "content-type": "application/json"
+    },
+    "response": {
+      "id": "dc37ae5273ff063035163eee862f93c1da231992fc0663f884d34e463a62baa6",
+      "url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/dc37ae5273ff063035163eee862f93c1da231992fc0663f884d34e463a62baa6.png",
+      "width": 1200,
+      "height": 630,
+      "size": "cover",
+      "background_id": "58016199ffd7864e832cfacce3f7b66f80717d4f8a263a0fa4c05bc4232b1120",
+      "credits_used": 1,
+      "meta_tags": "<meta property=\"og:image\" content=\"https://linktocard-staging.names-on-base.workers.dev/i/ai/dc37ae5273ff063035163eee862f93c1da231992fc0663f884d34e463a62baa6.png\">\n<meta property=\"og:image:width\" content=\"1200\">\n<meta property=\"og:image:height\" content=\"630\">\n<meta property=\"og:image:alt\" content=\"Why I went back to hand-written static sites\">\n<meta name=\"twitter:card\" content=\"summary_large_image\">\n<meta name=\"twitter:image\" content=\"https://linktocard-staging.names-on-base.workers.dev/i/ai/dc37ae5273ff063035163eee862f93c1da231992fc0663f884d34e463a62baa6.png\">",
+      "created_at": "2026-11-28T13:11:33.221Z",
+      "usage": {
+        "plan": "pro",
+        "period_start": "2026-11-01T00:00:00.000Z",
+        "period_end": "2026-12-01T00:00:00.000Z",
+        "limit": 10000,
+        "used": 6,
+        "remaining": 9994,
+        "topup_remaining": 0,
+        "total_remaining": 9994,
+        "cache_days": 90,
+        "watermark": false
+      }
+    },
+    "download": {
+      "status": 200,
+      "ms": 214,
+      "bytes": 626843,
+      "size": {
+        "width": 1200,
+        "height": 630
+      },
+      "headers": {
+        "cache-control": "public, max-age=86400",
+        "cf-ray": "a6199e870c058121-IAD",
+        "content-length": "626843",
+        "content-type": "image/png",
+        "etag": "\"dc37ae5273ff063035163eee862f93c1da231992fc0663f884d34e463a62baa6\"",
+        "x-ltc-cache": "hit"
+      }
+    }
+  },
+  "run_finished": "2026-11-28T13:11:34.447Z"
+}
