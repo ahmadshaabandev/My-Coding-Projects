@@ -2249,8 +2249,9 @@ for production, Office ON"). That deploy created the class `OfficeConverter` and
 `linktocard-officeconverter-production`, so production can no longer roll back to `ebe42ca6-854b-4990-ac98-7e4bca58edf0`
 (the last version without the container) or any older version. Checked the same day: `check:deploy --checkout open
 --office on` (40 OK), cron `17 * * * *` unchanged, one `.docx` and one `.xlsx` converted on a Pro account (1 credit
-each, charged once) and one fake `.docx` refused (422, not charged). Staging runs `3eff4424-1033-4134-a641-8c360886987e`
-from `b3b9858`. History: built on branch `office-pdf` (from `aad1858`, with production's `bc10ce3` merged in); on
+each, charged once) and one fake `.docx` refused (422, not charged). Production then took the home tiles change as
+`bfb62c43-51db-4453-83e9-1f9bab6eeef6` from `b2d1c09` (same class and container, "no changes"; staging
+`25e6e0cf-534c-4bfc-ac71-55ff4506f042`); a rollback can still reach `d3843dde`. History: built on branch `office-pdf` (from `aad1858`, with production's `bc10ce3` merged in); on
 staging since 2026-12-10 as version `c223760d-d7ff-4ea5-ac44-bb7c2cd91531` from `a27bde2` (branch `round2-office`, which
 merges `roblox-clothing` and `office-pdf`). That deploy created the class `OfficeConverter` and the container
 `linktocard-officeconverter-staging`, so staging can no longer roll back to `b6f53856` or older. Staging then ran version

@@ -21,6 +21,12 @@ on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
+- **Live in production since 2026-12-12: the home tiles change** (version `bfb62c43-51db-4453-83e9-1f9bab6eeef6` at
+  100%, deployed 2026-12-12 with `npm run deploy:production` from a clean checkout of commit `b2d1c09`, on staging first
+  as `25e6e0cf-534c-4bfc-ac71-55ff4506f042`; way back: `wrangler rollback` to `d3843dde`, which has the Office class):
+  "Roblox shirt" on phones, Word, Excel and PowerPoint to PDF as three tiles, and "Roblox shirt" / "Roblox pants" in the
+  dashboard (changelog, 2026-12-12 "Home page tiles"). `check:deploy --checkout open --office on`: 40 OK; Office stays
+  ON; the cron is still `17 * * * *`.
 - **Live in production since 2026-12-12: round 2 and Office to PDF** (Worker `linktocard-production`, version
   `d3843dde-8888-4c31-b0d6-ec2fec058ea2` at 100%, deployed 2026-12-12 at 10:14 UTC with `npm run deploy:production` from
   a clean checkout of commit `a259a52` (tree identical to `b3b9858`, branch `ship-1212`, on staging first as
@@ -1498,7 +1504,7 @@ it if it is wrong.
 ## Changelog
 
 - **2026-12-12: Home page tiles: "Roblox shirt" on phones, and Word, Excel and PowerPoint to PDF (branch `tiles-1212`,
-  from `382e954`, the code production runs as `d3843dde`; not deployed).** The owner's report of 2026-12-12: "The website
+  from `382e954`; live in production since 2026-12-12 as `bfb62c43` from `b2d1c09`).** The owner's report of 2026-12-12: "The website
   icon shows shirt template instead of roblox shirt. I care that roblox name shows. Also office to pdf includes only
   word and not excel". Only `site/tools.catalog.ts` and the dashboard's clothing labels change what the site prints (`site/tool-icons.ts`
   and `scripts/build-site.ts`: comments only; no CSS, no page, no server code):
