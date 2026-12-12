@@ -7,7 +7,7 @@
  *                             site/site.config.json), then one column per group that has a tile,
  *                             one tile per tool
  *   [[> tool-itemlist]]       schema.org ItemList structured data (JSON-LD) of the printed tiles,
- *                             in the order of the grid, each tool once
+ *                             in the order of the grid, each page once
  *   [[> tool-label-<id>]]     a label exactly as a tile prints it, for the legend (free, credits, both)
  *   [[> tool-pdf-word]]       ", PDF" when the build prints a tile of the PDF & documents group, else
  *                             nothing (the home page's title)
@@ -198,23 +198,29 @@ export const scriptSafeJson = (value: unknown): string =>
 
 /**
  * The schema.org ItemList of the home page, as a JSON-LD data block: one ListItem per printed tile, in
- * the order of the grid, each tool once, with the absolute URL of its page (site URL + the tile's href
+ * the order of the grid, each page once, with the absolute URL of its page (site URL + the tile's href
  * without its fragment or query, so the canonical address of the page: the share card builder's tile goes
- * to /tools/share-card-builder#playground, its ListItem to /tools/share-card-builder). A data block
- * (type application/ld+json) is not executed, so the Content-Security-Policy's script-src does not apply.
+ * to /tools/share-card-builder#playground, its ListItem to /tools/share-card-builder). A page with two
+ * tiles is listed once, by the first of them in the grid: the Roblox pants tile goes to
+ * /tools/roblox-shirt-template#pants, the page the shirt template's ListItem already names, so no two
+ * ListItems share a url. A data block (type application/ld+json) is not executed, so the
+ * Content-Security-Policy's script-src does not apply.
  */
 export function toolItemListHtml(tools: readonly Tool[], siteUrl: string, siteName: string): string {
   const origin = new URL(siteUrl).origin;
+  const listed = new Set<string>();
+  const items: Array<{ name: string; url: string }> = [];
+  for (const tool of gridOrder(tools)) {
+    const url = new URL(toolPagePath(tool.href), `${origin}/`).href;
+    if (listed.has(url)) continue;
+    listed.add(url);
+    items.push({ name: tool.name, url });
+  }
   const data = {
     '@context': 'https://schema.org',
     '@type': 'ItemList',
     name: `${siteName} tools`,
-    itemListElement: gridOrder(tools).map((tool, index) => ({
-      '@type': 'ListItem',
-      position: index + 1,
-      name: tool.name,
-      url: new URL(toolPagePath(tool.href), `${origin}/`).href,
-    })),
+    itemListElement: items.map((item, index) => ({ '@type': 'ListItem', position: index + 1, name: item.name, url: item.url })),
   };
   const json = scriptSafeJson(data);
   // The partial is expanded like any other: a "[[" would read as a token.

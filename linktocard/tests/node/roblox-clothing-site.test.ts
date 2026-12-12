@@ -190,6 +190,15 @@ describe('the clothing pages are AI pages, built only with "ai"', () => {
     // "Roblox" in the name on phones too (the owner's report of 2026-12-12: "I care that roblox name shows").
     expect(tile('roblox-shirt-template')).toContain('<span class="tn-full">Roblox shirt template</span><span class="tn-short" aria-hidden="true">Roblox shirt</span>');
     expect(tile('roblox-clothing-maker')).toContain('<span class="tn-short" aria-hidden="true">Roblox clothes</span>');
+    // A second tile of the free page, right after the shirt template's, opening it at the pants template (the owner,
+    // 2026-12-12: "make separate tab for roblox pants, and keep powerpoint pdf", then "let both tabs point to same page
+    // that have shirts and pants").
+    expect(column('images')).toContain('href="/tools/roblox-shirt-template#pants" data-tool="roblox-pants-template" data-chip="images"');
+    expect(column('images').indexOf('data-tool="roblox-pants-template"')).toBeGreaterThan(column('images').indexOf('data-tool="roblox-shirt-template"'));
+    expect(tile('roblox-pants-template')).toContain('data-label="free"');
+    expect(tile('roblox-pants-template')).toContain('data-free');
+    expect(tile('roblox-pants-template')).toContain('<span class="tool-name">Roblox pants</span>');
+    expect(htmlOf(production, TEMPLATE)).toMatch(/<figure class="ai-example" id="pants">\n<img src="\/assets\/img\/roblox\/pants-template\.png" /);
     const hub = text(mainOf(htmlOf(production, 'tools.html')));
     expect(hub).toContain(`Roblox templates Roblox shirt template Blank shirt and pants templates, ${AI_CLOTHING.template.width} × ${AI_CLOTHING.template.height} PNG, with each region labelled.`);
     expect(htmlOf(production, 'tools.html')).toContain('href="/tools/roblox-shirt-template"');
