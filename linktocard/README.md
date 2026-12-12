@@ -1500,7 +1500,8 @@ it if it is wrong.
 - **2026-12-12: Home page tiles: "Roblox shirt" on phones, and Word, Excel and PowerPoint to PDF (branch `tiles-1212`,
   from `382e954`, the code production runs as `d3843dde`; not deployed).** The owner's report of 2026-12-12: "The website
   icon shows shirt template instead of roblox shirt. I care that roblox name shows. Also office to pdf includes only
-  word and not excel". Only `site/tools.catalog.ts` changes on the site (no CSS, no page, no server code):
+  word and not excel". Only `site/tools.catalog.ts` changes what the site prints (`site/tool-icons.ts` and
+  `scripts/build-site.ts`: comments only; no CSS, no page, no server code):
   - The tile of `/tools/roblox-shirt-template` showed "Shirt template" on phones (its `short` name; "Roblox shirt
     template" only on wide screens). Its phone name is now "Roblox shirt", the owner's words. Every Roblox tile says
     "Roblox" on phones too (`tests/node/home-tools.test.ts`).
