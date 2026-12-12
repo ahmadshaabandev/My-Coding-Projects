@@ -69,7 +69,7 @@ import { paddleWebhookRouter } from './routes/webhooks/paddle';
 import { whopWebhookRouter } from './routes/webhooks/whop';
 import type { AiBatchQueueMessage, AppEnv, BatchQueueMessage, Env } from './types';
 
-/** The Durable Object class whose container converts office files to PDF (wrangler.toml [env.staging.exports]). */
+/** The Durable Object class whose container converts office files to PDF (wrangler.toml [env.staging.exports], [env.production.exports]). */
 export { OfficeConverter } from './office/container';
 
 /** The router. Requests enter through the default export below, which the tests call too. */

@@ -15,7 +15,9 @@ noindex: no-ai-index
   answer, the image frame and its display copy). Every number comes from AI through the ai tokens
   (scripts/ai-site-tokens.ts). The server refuses a theme that names a game, brand or character (AI.blockedNames); the
   hint under the theme says that some are. The theme is never drawn and never sent to the model: its words only pick
-  patterns and a material of fixed tables (AI_CLOTHING_PATTERNS and AI_CLOTHING_MATERIALS in src/config.ts). No game
+  patterns and a material of fixed tables (AI_CLOTHING_PATTERNS and AI_CLOTHING_MATERIALS in src/config.ts). The second
+  hint, the owner's words of 2026-12-12, says how many: one fabric and AI.clothingPrompt.maxPatterns patterns
+  (resolveClothingTheme in src/ai/prompt.ts; tests/node/roblox-clothing-site.test.ts pins both numbers). No game
   logo, no official look. The form's only submit button is printed disabled, as on the game pages, until the script has
   looked for the record of a paid request; the theme, the form's only text field, is printed disabled too, until the
   script stops the form's own submit (Safari 15 sends a form with one text field on Enter although its button is
@@ -42,7 +44,7 @@ noindex: no-ai-index
 <label><input type="radio" name="clothing" value="shirt" checked autocomplete="off"> Shirt</label>
 <label><input type="radio" name="clothing" value="pants" autocomplete="off"> Pants</label>
 </fieldset>
-<label class="field field-wide"><span class="label">Theme</span><input class="input" name="theme" maxlength="[[ai.raw.maxThemeChars]]" autocomplete="off" aria-describedby="ai-theme-hint" disabled><span class="hint" id="ai-theme-hint">Optional. Words like camo, galaxy or flames choose the pattern. Some names of games, brands and characters are refused.</span></label>
+<label class="field field-wide"><span class="label">Theme</span><input class="input" name="theme" maxlength="[[ai.raw.maxThemeChars]]" autocomplete="off" aria-describedby="ai-theme-hint ai-theme-takes" disabled><span class="hint" id="ai-theme-hint">Optional. Words like camo, galaxy or flames choose the pattern. Some names of games, brands and characters are refused.</span><span class="hint" id="ai-theme-takes">Up to 1 fabric and [[ai.clothingMaxPatternsText]] are taken from your theme.</span></label>
 </div>
 <div class="ai-fields">
 <fieldset class="field ai-palette">

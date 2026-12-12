@@ -38,8 +38,9 @@ function deployEnv(script: 'deploy:staging' | 'deploy:production'): Record<strin
 }
 
 const build = (env: Record<string, string>): RenderedSite => renderSite({ env, now: NOW });
-// Staging's build without the features only staging publishes (office files to PDF: STAGING_ONLY_SITE_FEATURES), so
-// that its terms and privacy policy compare with production's; tests/node/office-site.test.ts tests the office text.
+// Staging's build without the features only staging publishes (STAGING_ONLY_SITE_FEATURES: none since the ship of
+// 2026-12-12, which put office files to PDF in production), so that its terms and privacy policy compare with
+// production's; tests/node/office-site.test.ts tests the office text.
 const stagingEnv = stagingAsProduction(deployEnv('deploy:staging'));
 const productionEnv = deployEnv('deploy:production');
 const staging = build(stagingEnv);

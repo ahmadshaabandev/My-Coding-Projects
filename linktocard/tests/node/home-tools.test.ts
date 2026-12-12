@@ -14,7 +14,7 @@ import { FEATURES, isDeployBuild, renderSite, type Feature, type RenderedSite } 
 import { DEFAULT_FEATURED_TOOL, featuredTool, featuredToolFor, publishedTools, scriptSafeJson, toolItemListHtml, toolPagePath } from '../../scripts/tools-site';
 import { TOOL_ICONS } from '../../site/tool-icons';
 import { TOOLS, TOOL_CATEGORIES, TOOL_CHIPS, TOOL_LABELS, type Tool } from '../../site/tools.catalog';
-import { STAGING_ONLY_PAGES, STAGING_ONLY_TOOLS } from './helpers/production-switches';
+import { OFFICE_PAGES, OFFICE_SITE_FEATURES, STAGING_ONLY_TOOLS } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-28T12:00:00Z');
@@ -35,8 +35,15 @@ function deployEnv(script: 'deploy:staging' | 'deploy:production'): Record<strin
 const build = (env: Record<string, string>): RenderedSite => renderSite({ env, now: NOW });
 const staging = build(deployEnv('deploy:staging'));
 const production = build(deployEnv('deploy:production'));
-/** Production as deploy 2 of the rollout left it (Worker 269d8f7f): deploy:production without "ai" and its setting. */
-const beforeDeploy3Features = (): string => deployEnv('deploy:production').SITE_FEATURES!.split(',').filter((feature) => feature !== 'ai').join(',');
+/**
+ * Production as deploy 2 of the rollout left it (Worker 269d8f7f): deploy:production without "ai" and its setting, and
+ * without office files to PDF (in production since the ship of 2026-12-12).
+ */
+const beforeDeploy3Features = (): string =>
+  deployEnv('deploy:production')
+    .SITE_FEATURES!.split(',')
+    .filter((feature) => feature !== 'ai' && !(OFFICE_SITE_FEATURES as readonly string[]).includes(feature))
+    .join(',');
 const beforeDeploy3 = build({ SITE_FEATURES: beforeDeploy3Features(), SITE_PDF: deployEnv('deploy:production').SITE_PDF! });
 const plain = build({});
 /** The four builds of the owner's spec of 2026-11-30, by the names of the before/after build folders. */
@@ -345,8 +352,9 @@ describe('the home page of the production build', () => {
   it('is built with the features of package.json "deploy:production"', () => {
     // "whop" (GO-LIVE-WHOP.md step 4) changes the pricing cards' billing lines, not the tool grid. Deploy 1 of the
     // rollout (2026-11-30) adds linkcards, charts and integrations; deploy 2 (2026-11-30) pdf, batch, toolkit and email;
-    // deploy 3 (2026-12-01) ai, with SITE_AI_INDEX=on and SITE_AI_FREE_PREVIEWS=off: every feature.
-    expect(featuresOf(production)).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop']);
+    // deploy 3 (2026-12-01) ai, with SITE_AI_INDEX=on and SITE_AI_FREE_PREVIEWS=off; the ship of 2026-12-12 office:
+    // every feature.
+    expect(featuresOf(production)).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office']);
     expect(featuresOf(beforeDeploy3)).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'whop']);
     expect(production.settings).toEqual({ 'ai-index': true, webrisk: false, 'ai-free-previews': false });
     expect(staging.settings['ai-free-previews']).toBe(true);
@@ -362,9 +370,9 @@ describe('the home page of the production build', () => {
       expect(label(production, id)?.search, id).not.toContain('free');
       expect(label(staging, id), id).toMatchObject({ label: TOOL_LABELS.both.text, shortLabel: TOOL_LABELS.both.short, free: true });
     }
-    // Every other tile is labelled as on staging, so "Free only" counts three tools fewer.
-    // Staging's office tile (staging only, STAGING_ONLY_TOOLS) is left out: production does not publish it.
-    const others = (site: RenderedSite): Tile[] => tiles(home(site)).filter((tile) => !AI_TOOLS.includes(tile.id) && !(STAGING_ONLY_TOOLS as readonly string[]).includes(tile.id));
+    // Every other tile is labelled as on staging, so "Free only" counts three tools fewer. A tile only staging publishes
+    // (STAGING_ONLY_TOOLS; none since the ship of 2026-12-12) is left out.
+    const others = (site: RenderedSite): Tile[] => tiles(home(site)).filter((tile) => !AI_TOOLS.includes(tile.id) && !STAGING_ONLY_TOOLS.includes(tile.id));
     expect(others(production).map((tile) => [tile.id, tile.label, tile.free])).toEqual(others(staging).map((tile) => [tile.id, tile.label, tile.free]));
     const freeCount = (site: RenderedSite): number => Number(/data-filter="free"[^>]*>Free only <span class="tool-chip-n">(\d+)/.exec(home(site))?.[1]);
     expect(freeCount(production)).toBe(tiles(home(production)).filter((tile) => tile.free).length);
@@ -378,10 +386,10 @@ describe('the home page of the production build', () => {
     expect(home(beforeDeploy3)).not.toContain('not for AI images');
   });
 
-  it('lists every tool of staging since deploy 3, the three AI image tools in the AI images column', () => {
-    // But the tool that only staging publishes (office files to PDF, off in production: STAGING_ONLY_TOOLS).
-    expect(ids(production)).toEqual(ids(staging).filter((id) => !(STAGING_ONLY_TOOLS as readonly string[]).includes(id)));
-    expect(ids(staging).filter((id) => (STAGING_ONLY_TOOLS as readonly string[]).includes(id))).toEqual([...STAGING_ONLY_TOOLS]);
+  it('lists every tool of staging since deploy 3, the three AI image tools in the AI images column, and office files to PDF since the ship of 2026-12-12', () => {
+    // Every tool staging lists: none is staging's only since office files to PDF went to production (STAGING_ONLY_TOOLS).
+    expect(STAGING_ONLY_TOOLS).toEqual([]);
+    expect(ids(production)).toEqual(ids(staging));
     expect(ids(production)).toEqual([
       'og-checker',
       'x-card-validator',
@@ -395,6 +403,7 @@ describe('the home page of the production build', () => {
       'chart-images',
       TEMPLATE_TOOL,
       'merge-pdf',
+      'office-to-pdf',
       'image-to-pdf',
       'pdf-toolkit',
       'html-to-pdf',
@@ -443,9 +452,9 @@ describe('the home page of the production build', () => {
     expect(before.slice(before.indexOf('<main'), before.indexOf('</main>'))).not.toMatch(/\bAI\b/);
   });
 
-  it('has no tile for a tool whose feature is off: since deploy 3 only office files to PDF (its off switch); as deploy 2 left it, the AI image tools too', () => {
+  it('has no tile for a tool whose feature is off: none since the ship of 2026-12-12 (office files to PDF, off until then); as deploy 2 left it, the AI image tools and office files to PDF', () => {
     const offNow = TOOLS.filter((tool) => !tool.features.every((feature) => production.features[feature]));
-    expect(offNow.map((tool) => tool.id)).toEqual([...STAGING_ONLY_TOOLS]);
+    expect(offNow.map((tool) => tool.id)).toEqual([]);
     for (const tool of offNow) {
       expect(home(production), tool.id).not.toContain(`data-tool="${tool.id}"`);
       for (const href of [tool.href, ...(tool.pages ?? [])]) expect(home(production), tool.id).not.toContain(`href="${href}"`);
@@ -459,9 +468,8 @@ describe('the home page of the production build', () => {
     for (const tool of off) {
       expect(before, tool.id).not.toContain(`data-tool="${tool.id}"`);
       expect(before.slice(before.indexOf('id="tool-grid"'), before.indexOf('id="tool-status"')), tool.id).not.toContain(`href="${tool.href}"`);
-      // Production has every tool of deploy 3 but the staging-only one, which staging's home page has.
-      if ((STAGING_ONLY_TOOLS as readonly string[]).includes(tool.id)) expect(home(staging), tool.id).toContain(`data-tool="${tool.id}"`);
-      else expect(html, tool.id).toContain(`data-tool="${tool.id}"`);
+      // Production has every tool of deploy 3, and office files to PDF since the ship of 2026-12-12.
+      expect(html, tool.id).toContain(`data-tool="${tool.id}"`);
     }
     // Since deploy 2, no docs page of production carries the "not switched on yet" notice: every docs page it builds
     // is launched (indexed, no notice), deploy 1's, deploy 2's and deploy 3's alike (/docs/ai-images: SITE_AI_INDEX=on).
@@ -1120,7 +1128,7 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
         for (const [outPath, pinned] of Object.entries(pins)) expect(meta(page(site, outPath)), `${name}: ${outPath}`).toEqual(pinned);
         const now = site.pages.filter((entry) => entry.outPath.startsWith('tools/') || entry.outPath === 'tools.html').map((entry) => entry.outPath);
         const games = site.features.ai ? [...GAME_TOOLS, CLOTHING_TOOL, TEMPLATE_TOOL].map((id) => `tools/${id}.html`) : [];
-        const office = site.features.office ? [...STAGING_ONLY_PAGES] : [];
+        const office = site.features.office ? [...OFFICE_PAGES] : [];
         expect(now.filter((outPath) => !(outPath in pins)).sort(), name).toEqual(['tools/share-card-builder.html', ...games, ...office].sort());
       }
     });

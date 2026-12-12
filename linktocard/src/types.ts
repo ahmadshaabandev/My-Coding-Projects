@@ -118,7 +118,8 @@ export interface Env extends Partial<Record<RateLimitName, RateLimitBinding>> {
   OFFICE_ENABLED?: string;
   /**
    * The OfficeConverter Durable Object class, whose container runs Gotenberg (src/office/container.ts). Declared for
-   * staging only (wrangler.toml), so the test pool and `wrangler dev` start without Docker; tests inject a mock.
+   * staging and production only (wrangler.toml), so the test pool and `wrangler dev` start without Docker; tests inject
+   * a mock.
    */
   OFFICE?: DurableObjectNamespace;
   /** Producer binding of the bulk-documents queue; the consumer is this Worker's queue() handler. */

@@ -2,7 +2,7 @@
 // Post-deploy check against a live deployment (staging or production).
 //
 //   npm run check:deploy -- https://linktocard-staging.<subdomain>.workers.dev
-//   npm run check:deploy -- https://linktocard.com --checkout open
+//   npm run check:deploy -- https://linktocard.com --checkout open --office on
 //
 // Without credentials it checks the public site, the headers and the playground
 // renderer (5 real renders, which are not counted against any account). The seller sentence on
@@ -14,25 +14,41 @@
 // unsigned POST to /api/webhooks/whop: 401 means WHOP_WEBHOOK_SECRET is set (the delivery is
 // refused, nothing is recorded), 503 that it is missing, so a purchase would not reach the account.
 // With checkout open only 401 passes. GET /api/config may be up to 5 minutes old: run it again
-// before reading a checkout failure as real. The Worker's version id is not visible from outside:
-// it is the "Current Version ID" of the deploy, or `npx wrangler deployments status` (the last entry of `deployments list`).
+// before reading a checkout failure as real.
+// Office files to PDF (OFFICE_ENABLED, src/routes/office.ts): one signed-out POST /api/office/convert?type=docx with no
+// file reads the switch, which the Worker checks before the session: 401 "Sign in to continue." while it is on, 503
+// not_configured while it is off (nothing is read, converted or charged). It prints which, and `--office on` or
+// `--office off` makes that a check, with the three tool pages answering 200 (on) or 404 (off). Production runs with
+// `--office on` since 2026-12-12 (GO-LIVE.md section 21). Whether the OFFICE binding and its container answer needs a
+// signed-in conversion (GO-LIVE.md section 21, step 4).
+// The Worker's version id and its cron triggers are not visible from outside: the version is the "Current Version ID"
+// of the deploy, or `npx wrangler deployments status` (the last entry of `deployments list`); the deploy's output lists
+// the cron ("schedule: 17 * * * *").
 // Optional, for the full check (values from the dashboard of a test account):
 //   LTC_API_KEY=ltc_...                 POST /v1/images, caching and /v1/usage (4 images counted)
 //   LTC_SITE_ID=s_... LTC_SITE_SECRET=ltcs_...   a signed URL, its cache, 304 and a forged signature
 // Nothing secret is printed. Exits non-zero on the first run with any failure.
 import { createHmac } from 'node:crypto'
 
-const USAGE = 'usage: npm run check:deploy -- <base-url> [--checkout open|closed]'
+const USAGE = 'usage: npm run check:deploy -- <base-url> [--checkout open|closed] [--office on|off]'
 const positional = []
 let expectCheckout = null
+let expectOffice = null
 for (let i = 2; i < process.argv.length; i++) {
   const arg = process.argv[i]
   if (arg === '--checkout') expectCheckout = process.argv[++i] ?? ''
   else if (arg.startsWith('--checkout=')) expectCheckout = arg.slice('--checkout='.length)
+  else if (arg === '--office') expectOffice = process.argv[++i] ?? ''
+  else if (arg.startsWith('--office=')) expectOffice = arg.slice('--office='.length)
   else positional.push(arg)
 }
 const base = (positional[0] ?? '').replace(/\/+$/, '')
-if (!/^https?:\/\//.test(base) || positional.length > 1 || (expectCheckout !== null && !['open', 'closed'].includes(expectCheckout))) {
+if (
+  !/^https?:\/\//.test(base) ||
+  positional.length > 1 ||
+  (expectCheckout !== null && !['open', 'closed'].includes(expectCheckout)) ||
+  (expectOffice !== null && !['on', 'off'].includes(expectOffice))
+) {
   console.error(USAGE)
   process.exit(2)
 }
@@ -91,6 +107,27 @@ if (provider === 'whop') {
     check('POST /api/webhooks/whop unsigned -> 401 "Invalid Whop signature." (the secret is set: purchases reach their accounts)', secretSet, `${hook.response.status} ${hookText.slice(0, 120)}`)
   } else {
     check('POST /api/webhooks/whop unsigned -> 401 (secret set) or 503 (not configured)', secretSet || missing, `${hook.response.status} ${hookText.slice(0, 120)}`)
+  }
+}
+
+// 0c. Office files to PDF: the switch, read from a signed-out request that carries no file, and its three pages.
+const officeAnswer = await get('/api/office/convert?type=docx', { method: 'POST', headers: { 'x-file-type': 'docx', 'content-type': 'application/octet-stream' }, body: '' })
+const officeText = officeAnswer.body.toString()
+const officeOn = officeAnswer.response.status === 401 && officeText.includes('Sign in to continue.')
+const officeOff = officeAnswer.response.status === 503 && officeText.includes('Office files to PDF are not enabled yet.')
+console.log(`office: ${officeOn ? 'on' : officeOff ? 'off' : `unexpected answer ${officeAnswer.response.status}`}`)
+const OFFICE_PAGES = ['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf']
+if (expectOffice === 'on') {
+  check('POST /api/office/convert signed out -> 401 "Sign in to continue." (OFFICE_ENABLED is "true")', officeOn, `${officeAnswer.response.status} ${officeText.slice(0, 120)}`)
+  for (const path of OFFICE_PAGES) {
+    const r = await get(path)
+    check(`GET ${path} -> 200 html, no cookie`, r.response.status === 200 && (r.h('content-type') ?? '').includes('text/html') && !r.h('set-cookie'), `${r.response.status} ${r.ms}ms`)
+  }
+} else if (expectOffice === 'off') {
+  check('POST /api/office/convert -> 503 "Office files to PDF are not enabled yet." (OFFICE_ENABLED is not "true")', officeOff, `${officeAnswer.response.status} ${officeText.slice(0, 120)}`)
+  for (const path of OFFICE_PAGES) {
+    const r = await get(path)
+    check(`GET ${path} -> 404`, r.response.status === 404, `${r.response.status} ${r.ms}ms`)
   }
 }
 

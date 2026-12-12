@@ -2,7 +2,7 @@
 title: Privacy Policy
 description: What personal data [[site.name]] collects, why, who processes it, how long it is kept and how to ask for it to be corrected or deleted.
 layout: legal
-updated: 2026-12-01
+updated: 2026-12-12
 updated.charts: 2026-11-30
 updated.linkcards: 2026-11-30
 updated.pdf: 2026-12-04
@@ -10,7 +10,7 @@ updated.batch: 2026-11-30
 updated.toolkit: 2026-11-30
 updated.email: 2026-11-30
 updated.ai: 2026-12-04
-updated.office: 2026-12-10
+updated.office: 2026-12-12
 updated.whop: 2026-11-30
 ---
 

@@ -17,15 +17,18 @@
 //     generator, bulk blog covers, AI QR code art and /docs/ai-images), indexed (SITE_AI_INDEX=on: "AI pages may be
 //     indexed"), on staging since 2026-11-28 (tests/node/ai-site.test.ts), without free previews
 //     (SITE_AI_FREE_PREVIEWS=off: it goes out before the Turnstile keys, so every AI image needs an account and a credit);
+//   - the ship of 2026-12-12 ("Approved for production, Office ON", the owner): office files to PDF (office: its three
+//     tool pages, their script and stylesheet, the home page tile and the feature's text), on staging since 2026-12-10;
 // with what those features add to old pages (the list is pinned below; the legal text in
 // tests/node/legal-pages.test.ts).
-// Nothing else may change: apart from the features of deploys 1, 2 and 3, every old page reads as before except the
+// Nothing else may change: apart from the features of deploys 1, 2 and 3 and of the ship of 2026-12-12, every old page reads as before except the
 // footer's tool links and the pricing page's two free-tool lines, and no link is broken. With deploy 3 production
 // publishes every site feature, so it is the staging site, page for page, as staging prints it without free AI previews,
 // but for the four AI pages, which it lets search engines index; no page of it offers a free AI preview. The production Worker switches (wrangler.toml) are checked to be off for every API
 // whose site feature is off, and on for every API whose site feature is on. Production as deploy 1 left it
 // (DEPLOY_1_BUILD_ENV) is built too, for what deploy 2 changes, and as deploy 2 left it (DEPLOY_2_BUILD_ENV), for
-// what deploy 3 changes: before deploy 3 the AI image tools left no trace (no page said they were available).
+// what deploy 3 changes: before deploy 3 the AI image tools left no trace (no page said they were available). Production
+// as it was before the ship of 2026-12-12 (BEFORE_OFFICE_BUILD_ENV) is built for what office files to PDF change.
 // Builds go to temp directories, so site/dist is left alone.
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,7 +38,21 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AI, PDF } from '../../src/config';
 import { aiSiteTokens } from '../../scripts/ai-site-tokens';
 import { FEATURES, FOOTER_ASSET, LOCAL_PDF_BUNDLE, buildSite, type Feature, type RenderedSite } from '../../scripts/build-site';
-import { DEPLOY_1_BUILD_ENV, DEPLOY_2_BUILD_ENV, DEPLOY_2_SITE_FEATURES, DEPLOY_3_SITE_FEATURES, PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES, STAGING_ONLY_PAGES, STAGING_ONLY_SITE_FEATURES, stagingAsProduction } from './helpers/production-switches';
+import {
+  BEFORE_OFFICE_BUILD_ENV,
+  DEPLOY_1_BUILD_ENV,
+  DEPLOY_2_BUILD_ENV,
+  DEPLOY_2_SITE_FEATURES,
+  DEPLOY_3_SITE_FEATURES,
+  OFFICE_FILES,
+  OFFICE_PAGES,
+  OFFICE_SITE_FEATURES,
+  PRODUCTION_BUILD_ENV,
+  PRODUCTION_SWITCHES,
+  STAGING_ONLY_PAGES,
+  STAGING_ONLY_SITE_FEATURES,
+  stagingAsProduction,
+} from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-27T12:00:00Z');
@@ -117,7 +134,8 @@ const GAME_PAGES: Readonly<Record<string, Feature>> = {
 const GAME_FILES = ['assets/js/ai-game.js'];
 /**
  * Round 2 of 2026-12-10 (the Roblox clothing maker, branch roblox-clothing; owner-approved scope, not deployed, its
- * sentences not approved yet): the maker and its free page of blank templates, both of "ai", built, indexed and in
+ * sentences approved by the owner on 2026-12-10, and those of its fixes on 2026-12-12): the maker and its free page of
+ * blank templates, both of "ai", built, indexed and in
  * sitemap.xml as the game pages, with the maker's script and the two template PNGs.
  */
 const CLOTHING_PAGES: Readonly<Record<string, Feature>> = {
@@ -127,7 +145,7 @@ const CLOTHING_PAGES: Readonly<Record<string, Feature>> = {
 const CLOTHING_FILES = ['assets/js/ai-clothing.js', 'assets/img/roblox/shirt-template.png', 'assets/img/roblox/pants-template.png'];
 /** The pages of "ai" in production's build now: deploy 3's, round 1's and round 2's. */
 const AI_PAGES_NOW: Readonly<Record<string, Feature>> = { ...DEPLOY_3_PAGES, ...GAME_PAGES, ...CLOTHING_PAGES };
-const APPROVED = [...FREE_PAGES, ...Object.keys(DEPLOY_1_PAGES), ...Object.keys(DEPLOY_2_PAGES), ...Object.keys(AI_PAGES_NOW)].sort();
+const APPROVED = [...FREE_PAGES, ...Object.keys(DEPLOY_1_PAGES), ...Object.keys(DEPLOY_2_PAGES), ...Object.keys(AI_PAGES_NOW), ...OFFICE_PAGES].sort();
 /** Files deploy 2 adds besides its pages: the free PDF tools' script and the dashboard's Bulk documents tab. */
 const DEPLOY_2_FILES = ['assets/js/pdf-tools.js', 'assets/css/dashboard-bulk.css', 'assets/js/dashboard/bulk.js', 'assets/js/dashboard/bulk-helpers.js', 'assets/js/dashboard/csv.js'];
 /** Files deploy 3 adds besides its pages: the AI tools' scripts and stylesheet, the dashboard's AI images tab, and the example images. */
@@ -206,6 +224,13 @@ const DEPLOY_3_CHANGED_PRODUCTION_PAGES = [
   'tools/x-card-validator.html',
   'tools.html',
 ].sort();
+
+/**
+ * The old pages (every build has them) that office files to PDF change (the ship of 2026-12-12): the home page's tile, the
+ * Terms paragraph, the privacy rows, and the counting rule of site/partials/counting-rules.html (/pricing, /docs/api and
+ * /docs/limits).
+ */
+const OFFICE_CHANGED_OLD_PAGES = ['docs/api.html', 'docs/limits.html', 'index.html', 'pricing.html', 'privacy.html', 'terms.html'];
 
 /** Files the free pages need, and the chart maker's two of deploy 1: the non-page files production adds before deploy 2. */
 const FREE_PAGE_FILES = [
@@ -374,9 +399,11 @@ let old: Built;
 let oldDeploy1: Built;
 let oldDeploys: Built;
 let oldDeploys3: Built;
+let oldShip1212: Built;
 let beforeDeploy1: Built;
 let beforeDeploy2: Built;
 let beforeDeploy3: Built;
+let beforeShip1212: Built;
 let oldPaddle: Built;
 let staging: Built;
 let stagingWithoutFreePreviews: Built;
@@ -390,17 +417,27 @@ beforeAll(() => {
   oldDeploys = build('old-production-deploys-1-2', { SITE_FEATURES: ['whop', ...DEPLOY_1_FEATURES, ...DEPLOY_2_SITE_FEATURES].join(','), SITE_PDF: 'on' });
   // ... and with those of deploys 1, 2 and 3 (the AI pages indexed, as production builds them).
   oldDeploys3 = build('old-production-deploys-1-3', { SITE_FEATURES: ['whop', ...DEPLOY_1_FEATURES, ...DEPLOY_2_SITE_FEATURES, ...DEPLOY_3_SITE_FEATURES].join(','), SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_AI_FREE_PREVIEWS: 'off' });
+  // ... and with office files to PDF too (the ship of 2026-12-12).
+  oldShip1212 = build('old-production-ship-1212', {
+    SITE_FEATURES: ['whop', ...DEPLOY_1_FEATURES, ...DEPLOY_2_SITE_FEATURES, ...DEPLOY_3_SITE_FEATURES, ...OFFICE_SITE_FEATURES].join(','),
+    SITE_PDF: 'on',
+    SITE_AI_INDEX: 'on',
+    SITE_AI_FREE_PREVIEWS: 'off',
+  });
   // Production as it was deployed before deploy 1 (the production Worker of 2026-11-30, README.md "Status, stated plainly").
   beforeDeploy1 = build('production-before-deploy-1', { SITE_FEATURES: 'previews,localpdf,apidocs,whop', SITE_PDF: 'off' });
   // Production as deploy 1 left it (Worker a94fefcc, 2026-11-30): what deploy 2 changes.
   beforeDeploy2 = build('production-before-deploy-2', { ...DEPLOY_1_BUILD_ENV });
   // Production as deploy 2 left it (Worker 269d8f7f, 2026-11-30): what deploy 3 changes, and the way back from it.
   beforeDeploy3 = build('production-before-deploy-3', { ...DEPLOY_2_BUILD_ENV });
+  // Production before the ship of 2026-12-12 (deploy 3's build, rounds 1 and 2 of 2026-12-10 included): what office
+  // files to PDF change, and the build of its way back (OFFICE_ENABLED "false" and office out of deploy:production).
+  beforeShip1212 = build('production-before-ship-1212', { ...BEFORE_OFFICE_BUILD_ENV });
   // The old production site as it was live before go-live, every feature off. The switched-off-tool phrases are
   // looked for against it, so that the Whop text (in `old` too) earns no exemption: it is checked like new text.
   oldPaddle = build('old-production-paddle', { SITE_FEATURES: '', SITE_PDF: 'off' });
   staging = build('staging', buildEnv('deploy:staging'));
-  // Staging without the features only staging publishes (office files to PDF, off in production: STAGING_ONLY_SITE_FEATURES).
+  // Staging without the features only staging publishes (STAGING_ONLY_SITE_FEATURES: none since the ship of 2026-12-12).
   stagingShared = build('staging-as-production', stagingAsProduction(buildEnv('deploy:staging')));
   // ... and as it would print without free AI previews: production's wording, page for page.
   stagingWithoutFreePreviews = build('staging-without-free-previews', stagingAsProduction({ ...buildEnv('deploy:staging'), SITE_AI_FREE_PREVIEWS: 'off' }));
@@ -414,17 +451,20 @@ const html = (built: Built, outPath: string): string => {
 };
 
 describe('the production build', () => {
-  it('is built with previews, localpdf, apidocs and whop, plus deploy 1\'s linkcards, charts and integrations, deploy 2\'s pdf, batch, toolkit and email and deploy 3\'s ai with SITE_AI_INDEX=on: every feature', () => {
+  it('is built with previews, localpdf, apidocs and whop, plus deploy 1\'s linkcards, charts and integrations, deploy 2\'s pdf, batch, toolkit and email, deploy 3\'s ai with SITE_AI_INDEX=on and the ship of 2026-12-12\'s office: every feature', () => {
     expect(buildEnv('deploy:production')).toEqual(PRODUCTION_BUILD_ENV);
-    expect(PRODUCTION_BUILD_ENV).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off', SITE_AI_FREE_PREVIEWS: 'off' });
+    expect(PRODUCTION_BUILD_ENV).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai,office', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off', SITE_AI_FREE_PREVIEWS: 'off' });
+    expect(BEFORE_OFFICE_BUILD_ENV).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off', SITE_AI_FREE_PREVIEWS: 'off' });
     expect(DEPLOY_2_BUILD_ENV).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email', SITE_PDF: 'on' });
     expect(DEPLOY_1_BUILD_ENV).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations', SITE_PDF: 'off' });
     const on = FEATURES.filter((feature) => production.site.features[feature]);
-    expect(on).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop']);
+    expect(on).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office']);
     // Deploy 3 adds the AI images, and lets search engines index their pages ("AI pages may be indexed"); Web Risk stays
-    // off, and so do free AI previews (no Turnstile keys yet). Office files to PDF (round 3, 2026-12-10) is staging's
-    // only: its off switch keeps it out of production until the owner approves it (GO-LIVE.md section 21).
-    expect(FEATURES.filter((feature) => !production.site.features[feature])).toEqual([...STAGING_ONLY_SITE_FEATURES]);
+    // off, and so do free AI previews (no Turnstile keys yet). Office files to PDF (round 3, 2026-12-10) was staging's
+    // only until the ship of 2026-12-12 put it in production (GO-LIVE.md section 21).
+    expect(STAGING_ONLY_SITE_FEATURES).toEqual([]);
+    expect(FEATURES.filter((feature) => !production.site.features[feature])).toEqual([]);
+    expect(FEATURES.filter((feature) => !beforeShip1212.site.features[feature])).toEqual(['office']);
     expect(production.site.settings).toEqual({ 'ai-index': true, webrisk: false, 'ai-free-previews': false });
     expect(staging.site.settings['ai-free-previews']).toBe(true);
     expect(FEATURES.filter((feature) => !beforeDeploy3.site.features[feature])).toEqual(['ai', 'office']);
@@ -454,9 +494,12 @@ describe('the production build', () => {
     const added = pagesOf(production).filter((page) => !pagesOf(old).includes(page));
     expect(added).toEqual(APPROVED);
     expect(pagesOf(old).filter((page) => !pagesOf(production).includes(page))).toEqual([]);
-    expect(pagesOf(production)).toHaveLength(pagesOf(old).length + 30 + Object.keys(GAME_PAGES).length + Object.keys(CLOTHING_PAGES).length);
-    // Deploy 3 adds exactly four pages to production as deploy 2 left it, and round 1 of 2026-12-10 the two game pages.
-    expect(pagesOf(production).filter((page) => !pagesOf(beforeDeploy3).includes(page))).toEqual(Object.keys(AI_PAGES_NOW).sort());
+    expect(pagesOf(production)).toHaveLength(pagesOf(old).length + 30 + Object.keys(GAME_PAGES).length + Object.keys(CLOTHING_PAGES).length + OFFICE_PAGES.length);
+    // Deploy 3 adds exactly four pages to production as deploy 2 left it, and round 1 of 2026-12-10 the two game pages;
+    // the ship of 2026-12-12 the three office pages.
+    expect(pagesOf(production).filter((page) => !pagesOf(beforeDeploy3).includes(page))).toEqual([...Object.keys(AI_PAGES_NOW), ...OFFICE_PAGES].sort());
+    expect(pagesOf(production).filter((page) => !pagesOf(beforeShip1212).includes(page))).toEqual([...OFFICE_PAGES]);
+    expect(pagesOf(beforeShip1212).filter((page) => !pagesOf(production).includes(page))).toEqual([]);
     expect(pagesOf(beforeDeploy3).filter((page) => !pagesOf(production).includes(page))).toEqual([]);
     // Deploy 2 added exactly eight pages to production as deploy 1 left it (its three docs pages were there, with their notice).
     expect(pagesOf(beforeDeploy3).filter((page) => !pagesOf(beforeDeploy2).includes(page))).toEqual(Object.keys(DEPLOY_2_PAGES).filter((page) => !(page in API_DOCS)).sort());
@@ -469,9 +512,13 @@ describe('the production build', () => {
     expect(pagesOf(beforeDeploy1).filter((page) => !pagesOf(production).includes(page))).toEqual([]);
     // The same holds for every published file: the approved pages, the scripts the free tools load, and the files of deploys 2 and 3.
     const addedFiles = production.files.filter((file) => !old.files.includes(file));
-    expect(addedFiles.sort()).toEqual([...APPROVED, ...FREE_PAGE_FILES, ...DEPLOY_2_FILES, ...DEPLOY_3_FILES, ...GAME_FILES, ...CLOTHING_FILES].sort());
+    expect(addedFiles.sort()).toEqual([...APPROVED, ...FREE_PAGE_FILES, ...DEPLOY_2_FILES, ...DEPLOY_3_FILES, ...GAME_FILES, ...CLOTHING_FILES, ...OFFICE_FILES].sort());
     expect(old.files.filter((file) => !production.files.includes(file))).toEqual([]);
-    expect(production.files.filter((file) => !beforeDeploy3.files.includes(file)).sort()).toEqual([...Object.keys(AI_PAGES_NOW), ...DEPLOY_3_FILES, ...GAME_FILES, ...CLOTHING_FILES].sort());
+    expect(production.files.filter((file) => !beforeDeploy3.files.includes(file)).sort()).toEqual(
+      [...Object.keys(AI_PAGES_NOW), ...DEPLOY_3_FILES, ...GAME_FILES, ...CLOTHING_FILES, ...OFFICE_PAGES, ...OFFICE_FILES].sort(),
+    );
+    expect(production.files.filter((file) => !beforeShip1212.files.includes(file)).sort()).toEqual([...OFFICE_PAGES, ...OFFICE_FILES].sort());
+    expect(beforeShip1212.files.filter((file) => !production.files.includes(file))).toEqual([]);
     expect(beforeDeploy3.files.filter((file) => !production.files.includes(file))).toEqual([]);
     expect(beforeDeploy3.files.filter((file) => !beforeDeploy2.files.includes(file)).sort()).toEqual(
       [...Object.keys(DEPLOY_2_PAGES).filter((page) => !(page in API_DOCS)), ...DEPLOY_2_FILES].sort(),
@@ -479,7 +526,7 @@ describe('the production build', () => {
     expect(beforeDeploy2.files.filter((file) => !beforeDeploy3.files.includes(file))).toEqual([]);
   });
 
-  it('changes no old page beyond the features of deploys 1, 2 and 3, except the footer\'s tool links, the pricing page\'s free-tool lines and the home page\'s tool grid', () => {
+  it('changes no old page beyond the features of deploys 1, 2 and 3 and the ship of 2026-12-12, except the footer\'s tool links, the pricing page\'s free-tool lines and the home page\'s tool grid', () => {
     const freeToolLines = [
       '<p class="section-foot">The same goes for the one-app link preview checkers among the <a href="/tools">free tools</a>.</p>\n',
       '<p class="section-foot">The free <a href="/tools/merge-pdf">Merge PDF</a> and <a href="/tools/image-to-pdf">Image to PDF</a> tools run in your browser: no account, the files are not uploaded, and nothing is counted.</p>\n',
@@ -494,8 +541,9 @@ describe('the production build', () => {
           page = page.replace(line, '');
         }
       }
-      // Compared with the old site plus the features of deploys 1, 2 and 3: what those add to old pages is pinned in the next tests.
-      let before = withoutFooter(html(oldDeploys3, outPath));
+      // Compared with the old site plus the features of deploys 1, 2 and 3 and of the ship of 2026-12-12: what those add to
+      // old pages is pinned in the next tests.
+      let before = withoutFooter(html(oldShip1212, outPath));
       if (outPath === 'index.html') {
         // The home page lists the tools of its build: its description, the chips' counts and the tiles follow the
         // features (tests/node/home-tools.test.ts says which tiles). Everything else on it is the same, byte for byte.
@@ -528,6 +576,8 @@ describe('the production build', () => {
           'chart-images',
           // Round 2 of 2026-12-10: the free page of blank Roblox clothing templates, at the end of Images & previews.
           'roblox-shirt-template',
+          // The ship of 2026-12-12: office files to PDF, in PDF & documents.
+          'office-to-pdf',
           'pdf-toolkit',
           'html-to-pdf',
           'invoice-generator',
@@ -568,8 +618,9 @@ describe('the production build', () => {
         expect(footer, `${outPath}: ${line}`).toContain(line);
         footer = footer.replace(line, '');
       }
-      expect(footer, outPath).toBe(footerOf(html(oldDeploys3, outPath)));
-      // Deploy 3 adds nothing to the footer.
+      expect(footer, outPath).toBe(footerOf(html(oldShip1212, outPath)));
+      // Office files to PDF (the ship of 2026-12-12) add nothing to the footer, nor does deploy 3.
+      expect(footerOf(html(oldShip1212, outPath)), outPath).toBe(footerOf(html(oldDeploys3, outPath)));
       expect(footerOf(html(oldDeploys3, outPath)), outPath).toBe(footerOf(html(oldDeploys, outPath)));
       // Deploy 1 adds nothing to the footer; deploy 2 (pdf) names the Open Graph checker and links the three free PDF tools.
       expect(footerOf(html(oldDeploy1, outPath)), outPath).toBe(footerOf(html(old, outPath)));
@@ -582,7 +633,8 @@ describe('the production build', () => {
     }
     expect(changed).toEqual([]);
     for (const file of ['openapi.yaml', 'robots.txt', '_headers', '_redirects']) {
-      expect(readFileSync(join(production.dir, file), 'utf8'), file).toBe(readFileSync(join(oldDeploys3.dir, file), 'utf8'));
+      expect(readFileSync(join(production.dir, file), 'utf8'), file).toBe(readFileSync(join(oldShip1212.dir, file), 'utf8'));
+      expect(readFileSync(join(oldShip1212.dir, file), 'utf8'), file).toBe(readFileSync(join(oldDeploys3.dir, file), 'utf8'));
     }
     for (const file of ['robots.txt', '_headers', '_redirects']) {
       expect(readFileSync(join(production.dir, file), 'utf8'), file).toBe(readFileSync(join(old.dir, file), 'utf8'));
@@ -674,7 +726,7 @@ describe('the production build', () => {
     const changed = pagesOf(old).filter((outPath) => withoutFooter(html(oldDeploys, outPath)) !== withoutFooter(html(oldDeploys3, outPath)));
     expect(changed).toEqual(DEPLOY_3_CHANGED_OLD_PAGES);
     const paths = (built: Built): string[] => [...readFileSync(join(built.dir, 'openapi.yaml'), 'utf8').matchAll(/^ {2}(\/[^:\s]+):$/gm)].map((match) => match[1]!);
-    expect(paths(production).filter((path) => !paths(beforeDeploy3).includes(path)).sort()).toEqual(
+    expect(paths(beforeShip1212).filter((path) => !paths(beforeDeploy3).includes(path)).sort()).toEqual(
       [
         '/v1/ai/covers',
         '/v1/ai/qr',
@@ -688,17 +740,29 @@ describe('the production build', () => {
         '/v1/ai/cover/{site_id}.png',
       ].sort(),
     );
-    expect(paths(beforeDeploy3).filter((path) => !paths(production).includes(path))).toEqual([]);
-    // Production as deploy 2 left it, page for page: what deploy 3 changes outside its own four pages.
-    expect(pagesOf(beforeDeploy3).filter((outPath) => html(beforeDeploy3, outPath) !== html(production, outPath))).toEqual(DEPLOY_3_CHANGED_PRODUCTION_PAGES);
+    expect(paths(beforeDeploy3).filter((path) => !paths(beforeShip1212).includes(path))).toEqual([]);
+    // Production as deploy 2 left it, page for page: what deploy 3 changes outside its own four pages (production before
+    // the ship of 2026-12-12, whose office files to PDF are the next test's).
+    expect(pagesOf(beforeDeploy3).filter((outPath) => html(beforeDeploy3, outPath) !== html(beforeShip1212, outPath))).toEqual(DEPLOY_3_CHANGED_PRODUCTION_PAGES);
   });
 
-  it('is, with deploy 3, the staging site page for page without free previews, but for the four AI pages, which it lets search engines index, and staging\'s office pages', () => {
-    // Staging also publishes office files to PDF (staging only): its three pages, their one script and their one
-    // stylesheet are all it adds.
-    expect(pagesOf(staging).filter((outPath) => !pagesOf(stagingShared).includes(outPath))).toEqual([...STAGING_ONLY_PAGES]);
-    expect(staging.files.filter((file) => !stagingShared.files.includes(file))).toEqual(['assets/css/office-pdf.css', 'assets/js/office-pdf.js', ...STAGING_ONLY_PAGES].sort());
-    expect(stagingShared.files.filter((file) => !staging.files.includes(file))).toEqual([]);
+  it('changes, with the ship of 2026-12-12 (office files to PDF), exactly these old pages, adds its three pages and two files, and leaves the OpenAPI file as it was', () => {
+    // The office text in pages every build has: the home page's tile, the Terms paragraph (section 6), the privacy rows
+    // and the counting rule of /pricing, /docs/api and /docs/limits (tests/node/office-site.test.ts and legal-pages.test.ts).
+    const changed = pagesOf(old).filter((outPath) => withoutFooter(html(oldDeploys3, outPath)) !== withoutFooter(html(oldShip1212, outPath)));
+    expect(changed).toEqual(OFFICE_CHANGED_OLD_PAGES);
+    // Production before it, page for page: the same pages, and the same OpenAPI file.
+    expect(pagesOf(beforeShip1212).filter((outPath) => html(beforeShip1212, outPath) !== html(production, outPath))).toEqual(OFFICE_CHANGED_OLD_PAGES);
+    expect(readFileSync(join(production.dir, 'openapi.yaml'), 'utf8')).toBe(readFileSync(join(beforeShip1212.dir, 'openapi.yaml'), 'utf8'));
+  });
+
+  it('is, with deploy 3, the staging site page for page without free previews, but for the four AI pages, which it lets search engines index; since the ship of 2026-12-12 with the office pages too', () => {
+    // Staging publishes nothing production does not (office files to PDF, staging's only from 2026-12-10, went to
+    // production on 2026-12-12).
+    expect(STAGING_ONLY_PAGES).toEqual([]);
+    expect(pagesOf(staging)).toEqual(pagesOf(stagingShared));
+    expect(staging.files).toEqual(stagingShared.files);
+    for (const outPath of OFFICE_PAGES) expect(pagesOf(production), outPath).toContain(outPath);
     expect(pagesOf(production)).toEqual(pagesOf(stagingShared));
     expect(production.files).toEqual(stagingShared.files);
     const robots = '<meta name="robots" content="noindex">\n';
@@ -725,19 +789,21 @@ describe('the production build', () => {
     const urls = (built: Built): string[] => [...built.site.sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]!);
     const url = (page: string): string => `${production.site.config.url}/${page.replace(/\.html$/, '')}`;
     const added = urls(production).filter((entry) => !urls(old).includes(entry));
-    expect(added.sort()).toEqual([...FREE_PAGES, ...Object.keys(DEPLOY_1_PAGES), ...Object.keys(DEPLOY_2_PAGES), ...Object.keys(AI_PAGES_NOW)].map(url).sort());
+    expect(added.sort()).toEqual([...FREE_PAGES, ...Object.keys(DEPLOY_1_PAGES), ...Object.keys(DEPLOY_2_PAGES), ...Object.keys(AI_PAGES_NOW), ...OFFICE_PAGES].map(url).sort());
     expect(urls(old).filter((entry) => !urls(production).includes(entry))).toEqual([]);
     for (const page of Object.keys(API_DOCS)) {
       expect(urls(production), page).toContain(url(page));
       expect(urls(beforeDeploy2), page).not.toContain(url(page));
     }
     // What deploy 1 added to the sitemap of production as it was deployed before, what deploy 2 added to deploy 1's,
-    // and what deploy 3 adds to deploy 2's: its four pages, indexed (SITE_AI_INDEX=on).
+    // what deploy 3 adds to deploy 2's (its four pages, indexed: SITE_AI_INDEX=on), and what the ship of 2026-12-12 adds:
+    // the three office pages.
     expect(urls(beforeDeploy2).filter((entry) => !urls(beforeDeploy1).includes(entry)).sort()).toEqual(Object.keys(DEPLOY_1_PAGES).map(url).sort());
     expect(urls(beforeDeploy3).filter((entry) => !urls(beforeDeploy2).includes(entry)).sort()).toEqual(Object.keys(DEPLOY_2_PAGES).map(url).sort());
     expect(urls(beforeDeploy2).filter((entry) => !urls(beforeDeploy3).includes(entry))).toEqual([]);
-    expect(urls(production).filter((entry) => !urls(beforeDeploy3).includes(entry)).sort()).toEqual(Object.keys(AI_PAGES_NOW).map(url).sort());
+    expect(urls(production).filter((entry) => !urls(beforeDeploy3).includes(entry)).sort()).toEqual([...Object.keys(AI_PAGES_NOW), ...OFFICE_PAGES].map(url).sort());
     expect(urls(beforeDeploy3).filter((entry) => !urls(production).includes(entry))).toEqual([]);
+    expect(urls(production).filter((entry) => !urls(beforeShip1212).includes(entry)).sort()).toEqual(OFFICE_PAGES.map(url).sort());
   });
 
   it('has no broken internal link or anchor', () => {
@@ -770,11 +836,11 @@ describe('the production build', () => {
 
   it('has, with deploy 3, no switched-off tool and no page with a notice; its home page and docs link the AI image tools', () => {
     expect([...production.html]).toHaveLength(
-      pagesOf(old).length + FREE_PAGES.length + Object.keys(DEPLOY_1_PAGES).length + Object.keys(DEPLOY_2_PAGES).length + Object.keys(AI_PAGES_NOW).length,
+      pagesOf(old).length + FREE_PAGES.length + Object.keys(DEPLOY_1_PAGES).length + Object.keys(DEPLOY_2_PAGES).length + Object.keys(AI_PAGES_NOW).length + OFFICE_PAGES.length,
     );
-    // Every API whose site feature production publishes is on (the switches test above), and it publishes every feature
-    // but office files to PDF, whose switch is off (its pages are not built, its route answers 503 not_configured).
-    expect(Object.entries(PRODUCTION_SWITCHES).filter(([, value]) => value !== 'true')).toEqual([['OFFICE_ENABLED', 'false']]);
+    // Every API whose site feature production publishes is on (the switches test above), and since the ship of
+    // 2026-12-12 it publishes every feature, office files to PDF included: every switch is on.
+    expect(Object.entries(PRODUCTION_SWITCHES).filter(([, value]) => value !== 'true')).toEqual([]);
     for (const [outPath, page] of production.html) expect(page, outPath).not.toContain('id="not-switched-on"');
     // The pages of the AI image tools are linked: the home page's tiles and the docs navigation. The hub of free tools
     // does not list them while they have no free preview (SITE_AI_FREE_PREVIEWS=off), but staging's does.

@@ -221,7 +221,8 @@ AI_FREE_DAILY_NEURON_BUDGET = "2000"
 # Turnstile on staging uses Cloudflare's documented always-pass TEST keys (site key here, the matching test
 # secret set with `wrangler secret put TURNSTILE_SECRET_KEY --env staging`). Production needs a real widget: GO-LIVE-AI.md.
 TURNSTILE_SITE_KEY = "1x00000000000000000000AA"
-# Office files to PDF (src/office): on, with the container below. Not in production until the owner approves it.
+# Office files to PDF (src/office): on, with the container below. In production too since 2026-12-12 (the owner:
+# "Approved for production, Office ON").
 OFFICE_ENABLED = "true"
 
 [env.staging.ai]
@@ -308,8 +309,8 @@ binding = "BROWSER"
 # running Gotenberg's LibreOffice-only image (no Chromium), pulled by Cloudflare from Docker Hub at deploy time: no
 # Docker build. The tag is pinned (9.13.0 was published 2026-12-08); tests/node/office-site.test.ts checks that it is
 # a pinned "-libreoffice" tag. The image already has the metric-compatible fonts Carlito, Caladea and Liberation.
-# Staging only: a Durable Object class, once deployed, cannot be rolled back across (GO-LIVE.md section 21).
-# max_instances is OFFICE.instances in src/config.ts.
+# Production has the same three tables since 2026-12-12: a Durable Object class, once deployed, cannot be rolled back
+# across (GO-LIVE.md section 21). max_instances is OFFICE.instances in src/config.ts.
 # The class is declared through `exports` (no [[migrations]] entry; the two cannot be mixed).
 [[env.staging.containers]]
 class_name = "OfficeConverter"
@@ -381,9 +382,10 @@ CHARTS_ENABLED = "true"
 # every new AI image (503); stored ones stay online (GO-LIVE-AI.md, "Fast off").
 AI_ENABLED = "true"
 AI_PROVIDER = "workers-ai"
-# Office files to PDF (src/office): off. No container, Durable Object or binding in production until the owner
-# approves it (round 3, 2026-12-10); with "true" and no OFFICE binding the route would answer 503 not_configured.
-OFFICE_ENABLED = "false"
+# Office files to PDF (src/office): on, with the container below ("Approved for production, Office ON", the owner,
+# 2026-12-12; GO-LIVE.md section 21). "false" stops POST /api/office/convert (503 not_configured) before any container
+# call; keep the container, the binding and the class declaration below when switching it off (no rollback across them).
+OFFICE_ENABLED = "true"
 
 [env.production.ai]
 binding = "AI"
@@ -462,3 +464,21 @@ retry_delay = 30
 
 [env.production.browser]
 binding = "BROWSER"
+
+# Office files to PDF (src/office): the three tables of staging, with production's names (GO-LIVE.md section 21, "How
+# production would get it later", step 2): the same pinned image, instance type and max_instances (OFFICE.instances).
+# The class is declared through `exports` (no [[migrations]] entry). Once deployed, no rollback reaches a version from
+# before it: the way back is OFFICE_ENABLED = "false" and a redeploy that keeps these tables.
+[[env.production.containers]]
+class_name = "OfficeConverter"
+image = "docker.io/gotenberg/gotenberg:9.13.0-libreoffice"
+instance_type = "standard-1"
+max_instances = 3
+
+[[env.production.durable_objects.bindings]]
+name = "OFFICE"
+class_name = "OfficeConverter"
+
+[env.production.exports.OfficeConverter]
+type = "durable-object"
+storage = "sqlite"

@@ -13,7 +13,7 @@
 //     on clothing"), and the line over a made design is the same on the Free plan;
 //   - the Terms carry the minimum age of 13 and the rule for buying under 18 in every build, the privacy policy's
 //     section 10 matches them, and the AI paragraph names the clothing templates in a build with "ai"; /docs/ai-images
-//     names them (each such sentence NOT APPROVED yet);
+//     names them (each such sentence approved by the owner on 2026-12-12; the "What counts" line in the owner's words);
 //   - the maker's script drives the form on the fake DOM: the labels, the body it sends to POST /api/ai/clothing with a
 //     request_ref, the made design in its frame, the same line on the Free plan, and a refused theme;
 //   - the dashboard names a design by its type.
@@ -26,6 +26,7 @@ import { TEMPLATE_REGIONS, inTemplate } from '../../src/ai/clothing-template';
 import { AI, AI_CLOTHING } from '../../src/config';
 import { drawTemplate, TEMPLATE_FILES, TEMPLATE_TYPES } from '../../scripts/draw-roblox-templates';
 import { renderSite, type RenderedSite } from '../../scripts/build-site';
+import { aiSiteTokens } from '../../scripts/ai-site-tokens';
 import { type FakeElement, type FetchAnswer, FakePage, settle } from './helpers/fake-dom';
 import { DEPLOY_2_BUILD_ENV, PRODUCTION_BUILD_ENV } from './helpers/production-switches';
 
@@ -54,23 +55,30 @@ const FREE_MARK_LINE = 'On the Free plan it carries the plan’s mark on the bac
  */
 /**
  * The Free plan's mark rule where the site states it, with the clothing templates left out (decision 1 of 2026-12-10:
- * "Update the Terms so the Free-plan mark rule excludes clothing templates"). NOT APPROVED yet: the owner approved the
- * direction, not these words.
+ * "Update the Terms so the Free-plan mark rule excludes clothing templates"). Approved by the owner on 2026-12-12: the two
+ * Terms sentences as written, and the /docs/ai-images line (sentence #3 of the wording file) in the owner's own words.
  */
 const MARK_RULES = {
   termsFree: 'Free-plan images carry a small mark in one corner, except Roblox shirt and pants templates.',
   termsAi: 'AI images made on the Free plan carry its small mark, except Roblox shirt and pants templates.',
-  docs: 'On the Free plan, a full-size AI image carries the corner mark, like every image made on that plan, except a clothing template, which carries no mark.',
+  // Sentence #3 of the wording file, replaced by the owner's own words on 2026-12-12.
+  docs: 'On the Free plan, a full-size AI image carries the corner mark. A clothing template carries no mark.',
 } as const;
 /**
  * Review fix D6: "The model draws only the background." (Terms) and "In each, an AI model draws only the background."
  * (/docs/ai-images) were not true of a clothing template, whose whole pattern the model draws (src/ai/compose.ts
- * composeClothing cuts it into the regions and adds nothing). NOT APPROVED yet.
+ * composeClothing cuts it into the regions and adds nothing). Approved by the owner on 2026-12-12.
  */
 const DRAWS = {
   terms: 'The model draws only the background, or the pattern of a Roblox shirt or pants template.',
   docs: 'In each, an AI model draws only the background, or the pattern of a clothing template.',
 } as const;
+/**
+ * The owner's hint of 2026-12-12 under the maker's theme field ("Theme limit OK. Add one hint under the theme field: "Up to
+ * 1 fabric and 2 patterns are taken from your theme.""): what resolveClothingTheme (src/ai/prompt.ts) keeps of a theme,
+ * one material and at most AI.clothingPrompt.maxPatterns patterns.
+ */
+const THEME_TAKES = 'Up to 1 fabric and 2 patterns are taken from your theme.';
 const MINIMUM_AGE = 'You must be at least 13 years old to use the service, or older if the law of your country requires it.';
 const CHILDREN = 'The service is not meant for children under 13, and we do not knowingly collect personal data from them. If you believe a child under 13 has given us personal data, email us and we will delete it.';
 
@@ -316,6 +324,20 @@ describe('the maker page', () => {
     for (const word of ['camo', 'galaxy', 'flames']) expect(resolveClothingTheme(word).patterns, word).toHaveLength(1);
   });
 
+  it("has the owner's hint of 2026-12-12 under the theme, with the numbers of the code: one fabric and AI.clothingPrompt.maxPatterns patterns", async () => {
+    expect(main).toContain(`<span class="hint" id="ai-theme-hint">Optional. Words like camo, galaxy or flames choose the pattern. Some names of games, brands and characters are refused.</span><span class="hint" id="ai-theme-takes">${THEME_TAKES}</span></label>`);
+    expect(main).toMatch(/<input class="input" name="theme"[^>]* aria-describedby="ai-theme-hint ai-theme-takes"[^>]*>/);
+    expect(text(main).split(THEME_TAKES)).toHaveLength(2);
+    // The number of patterns is a token of AI.clothingPrompt.maxPatterns; the sentence is the owner's, so a change of
+    // that number fails here first.
+    expect(aiSiteTokens()['ai.clothingMaxPatternsText']).toBe(`${AI.clothingPrompt.maxPatterns} patterns`);
+    expect(THEME_TAKES).toBe(`Up to 1 fabric and ${AI.clothingPrompt.maxPatterns} patterns are taken from your theme.`);
+    // One fabric: a theme keeps its first material word only (ClothingTheme.material is one value or none).
+    const { resolveClothingTheme } = await import('../../src/ai/prompt');
+    expect(resolveClothingTheme('denim leather knit camo galaxy flames')).toEqual({ material: 'denim', patterns: ['camo', 'galaxy', 'flames'].slice(0, AI.clothingPrompt.maxPatterns) });
+    expect(resolveClothingTheme('velvet silk')).toEqual({ material: 'velvet', patterns: [] });
+  });
+
   it('prints its button and its theme disabled (the script enables them), with the type as radios', () => {
     expect(main).toMatch(/<button class="btn btn-primary" id="ai-submit" type="submit" disabled autocomplete="off">Make one \(1 credit\)<\/button>/);
     expect(main).toMatch(/<input class="input" name="theme"[^>]* disabled>/);
@@ -326,7 +348,7 @@ describe('the maker page', () => {
 
 /* ------------------------------------------------------------------ legal and docs */
 
-describe('the Terms and /docs/ai-images (each new sentence NOT APPROVED yet)', () => {
+describe('the Terms and /docs/ai-images (their new sentences approved by the owner on 2026-12-10 and 2026-12-12)', () => {
   it('section 3 has the rule for buying under 18 in every build, once, after "old enough to enter into a contract"', () => {
     for (const [name, site] of [['production', production], ['before deploy 3', beforeDeploy3], ['plain', plain]] as const) {
       const terms = text(mainOf(htmlOf(site, 'terms.html')));
@@ -358,7 +380,7 @@ describe('the Terms and /docs/ai-images (each new sentence NOT APPROVED yet)', (
     expect(text(mainOf(htmlOf(plain, 'terms.html')))).not.toContain('Roblox');
   });
 
-  it('what the model draws: the background, or the whole pattern of a clothing template (review fix D6; NOT APPROVED yet)', () => {
+  it('what the model draws: the background, or the whole pattern of a clothing template (review fix D6; approved by the owner on 2026-12-12)', () => {
     const terms = text(mainOf(htmlOf(production, 'terms.html')));
     expect(terms).toContain(`(section 4b). ${DRAWS.terms} Your text, your logo and the QR code are drawn by the service`);
     expect(terms).not.toContain('The model draws only the background.');
@@ -384,7 +406,7 @@ describe('the Terms and /docs/ai-images (each new sentence NOT APPROVED yet)', (
   });
 });
 
-describe('the Free plan\'s mark, wherever the site states it, leaves out the clothing templates (decision 1 of 2026-12-10; each changed sentence NOT APPROVED yet)', () => {
+describe('the Free plan\'s mark, wherever the site states it, leaves out the clothing templates (decision 1 of 2026-12-10; each changed sentence approved by the owner on 2026-12-12)', () => {
   it('the Terms: section 6\'s Free line and the AI paragraph name the exception where the AI tools are built, and only there', () => {
     const terms = text(mainOf(htmlOf(production, 'terms.html')));
     expect(terms.split(MARK_RULES.termsFree)).toHaveLength(2);
@@ -398,7 +420,7 @@ describe('the Free plan\'s mark, wherever the site states it, leaves out the clo
   });
 
   it('no page says that every Free-plan image carries the mark, in a build with or without the AI tools', () => {
-    const everyImage = /like every (?:image made on (?:that|the \w+) plan|\w+-plan image)(?!, except a clothing template)/;
+    const everyImage = /like every (?:image made on (?:that|the \w+) plan|\w+-plan image)/;
     for (const [name, site] of [['production', production], ['before deploy 3', beforeDeploy3], ['plain', plain]] as const) {
       for (const page of site.pages) expect(text(page.html), `${name} ${page.outPath}`).not.toMatch(everyImage);
     }

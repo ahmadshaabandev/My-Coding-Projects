@@ -1,8 +1,9 @@
 // Office files to PDF on the site (site feature "office", the owner's scope of round 3, 2026-12-10): the three tool
 // pages, their one page script, the home page tile, the sitemap and the privacy text are published only with the
-// feature. Staging's deploy script turns it on; production's does not (its off switch: OFFICE_ENABLED "false", no
-// container, GO-LIVE.md section 21), so production's build has no trace of it. The numbers on the pages come from
-// OFFICE (src/config.ts); the page script's helpers are checked here as Node imports them.
+// feature. Staging's deploy script turns it on, and since the ship of 2026-12-12 ("Approved for production, Office ON",
+// the owner) production's does too, with OFFICE_ENABLED "true" and the container declared for production as for staging
+// (GO-LIVE.md section 21), so production's build has all of it. The numbers on the pages come from OFFICE
+// (src/config.ts); the page script's helpers are checked here as Node imports them.
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -49,34 +50,48 @@ function environmentOf(toml: string, name: 'staging' | 'production'): string {
 }
 
 describe('office files to PDF: the site feature', () => {
-  it('the off switch: production\'s deploy script does not publish it and its Worker switch is off; staging has both on', () => {
-    expect(deployFeatures('deploy:production').split(',')).not.toContain('office');
+  it('the switch: production\'s and staging\'s deploy scripts publish it and both Worker switches are on (the owner, 2026-12-12)', () => {
+    expect(deployFeatures('deploy:production').split(',')).toContain('office');
     expect(deployFeatures('deploy:staging').split(',')).toContain('office');
-    expect(PRODUCTION_SWITCHES.OFFICE_ENABLED).toBe('false');
+    expect(PRODUCTION_SWITCHES.OFFICE_ENABLED).toBe('true');
     const toml = read('wrangler.toml');
-    expect(environmentOf(toml, 'production')).toMatch(/^OFFICE_ENABLED = "false"$/m);
+    expect(environmentOf(toml, 'production')).toMatch(/^OFFICE_ENABLED = "true"$/m);
     expect(environmentOf(toml, 'staging')).toMatch(/^OFFICE_ENABLED = "true"$/m);
   });
 
-  it('the way back: the container and its Durable Object are in staging only, never in production or at the top level', () => {
+  it('the container and its Durable Object: the same three tables in staging and in production, with each one\'s names; never at the top level, and no [[migrations]]', () => {
     const toml = read('wrangler.toml');
-    const production = environmentOf(toml, 'production');
-    const staging = environmentOf(toml, 'staging');
-    // A Durable Object class, once deployed, blocks a rollback to a version from before it (GO-LIVE.md section 21).
-    for (const pattern of [/containers/, /durable_objects/, /exports/, /OfficeConverter/, /migrations\]/]) expect(production, String(pattern)).not.toMatch(pattern);
     const top = toml.slice(0, toml.search(/^\[env\./m));
     for (const pattern of [/^\[\[containers\]\]/m, /^\[\[durable_objects/m, /^\[exports/m, /^\[\[migrations\]\]/m]) expect(top, String(pattern)).not.toMatch(pattern);
-    expect(staging).toContain('[[env.staging.containers]]\nclass_name = "OfficeConverter"\n');
-    expect(staging).toContain('[[env.staging.durable_objects.bindings]]\nname = "OFFICE"\nclass_name = "OfficeConverter"\n');
-    // Gotenberg's LibreOffice-only image (no Chromium, no headless browser), pulled with a pinned version.
-    expect(staging).toMatch(/^image = "docker\.io\/gotenberg\/gotenberg:\d+\.\d+\.\d+-libreoffice"$/m);
-    expect(staging).toMatch(new RegExp(`^max_instances = ${OFFICE.instances}$`, 'm'));
+    for (const name of ['staging', 'production'] as const) {
+      const section = environmentOf(toml, name);
+      // Gotenberg's LibreOffice-only image (no Chromium, no headless browser), pulled with a pinned version; the same
+      // image, instance type and number of instances (OFFICE.instances) in both.
+      expect(section, name).toContain(
+        `[[env.${name}.containers]]\nclass_name = "OfficeConverter"\nimage = "docker.io/gotenberg/gotenberg:9.13.0-libreoffice"\ninstance_type = "standard-1"\nmax_instances = ${OFFICE.instances}\n`,
+      );
+      expect(section, name).toMatch(/^image = "docker\.io\/gotenberg\/gotenberg:\d+\.\d+\.\d+-libreoffice"$/m);
+      expect(section, name).toContain(`[[env.${name}.durable_objects.bindings]]\nname = "OFFICE"\nclass_name = "OfficeConverter"\n`);
+      // The class through `exports` (SQLite storage): no [[migrations]] entry, as the two cannot be mixed.
+      expect(section, name).toContain(`[env.${name}.exports.OfficeConverter]\ntype = "durable-object"\nstorage = "sqlite"\n`);
+      // Nothing else of it in the environment's tables (its comments aside), and no [[migrations]] table.
+      const tables = section.split('\n').filter((line) => !line.startsWith('#')).join('\n');
+      expect(tables, name).not.toMatch(/migrations\]/);
+      expect(tables.match(/OfficeConverter/g), name).toHaveLength(3);
+    }
     // GO-LIVE.md says how production would get it, and that its way back is the off switch and a redeploy.
     const goLive = read('GO-LIVE.md');
     const section = goLive.slice(goLive.search(/^## \d+[a-z]?\. Office files to PDF/m));
     expect(section.startsWith('## ')).toBe(true);
     expect(section).toContain('**How production would get it later**');
     expect(section).toContain('**The way back once it is in production: the off switch and a redeploy, not a rollback.**');
+    // It no longer says that production has none of it.
+    expect(section).not.toContain('**Production gets none of it:**');
+    // Its production check runs check:deploy with `--office on` (without it the script only prints the switch, so it
+    // would pass with Office off) and reads the cron from the deploy's output, which check:deploy cannot see.
+    const steps = section.slice(section.indexOf('**How production would get it later**'), section.indexOf('**The way back once it is in production')).replace(/\s+/g, ' ');
+    expect(steps).toContain('`NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open --office on`');
+    expect(steps).toContain('`schedule: 17 * * * *`');
   });
 
   it('GO-LIVE.md section 21: once staging has the class, every staging deploy keeps it or deletes it, round 2 included', () => {
@@ -139,18 +154,22 @@ describe('office files to PDF: the site feature', () => {
     expect(OFFICE.startTimeoutMs).toBeLessThanOrEqual(60_000);
   });
 
-  it('the production build: no trace of it', () => {
-    for (const page of PAGES) expect(production.has(page), page).toBe(false);
-    expect(production.has('assets/js/office-pdf.js')).toBe(false);
-    // Its CSS too: the pages' own stylesheet is not published, and the shared one names nothing of it.
-    expect(production.has('assets/css/office-pdf.css')).toBe(false);
-    expect(production.file('assets/css/site.css')).toBeDefined();
+  it('the production build: all of it since the ship of 2026-12-12, the pages, the script, the stylesheet, the tile, the sitemap and the feature\'s text', () => {
+    for (const page of PAGES) {
+      const html = production.file(page);
+      expect(html, page).toBeDefined();
+      expect(html, page).toContain('/assets/js/office-pdf.js');
+      expect(html, page).toContain(`data-credits="${OFFICE.creditsPerFile}"`);
+    }
+    expect(production.file('assets/js/office-pdf.js')).toBe(on.file('assets/js/office-pdf.js'));
+    expect(production.file('assets/css/office-pdf.css')).toBe(on.file('assets/css/office-pdf.css'));
+    // The shared stylesheet still names nothing of it.
     expect(production.file('assets/css/site.css')).not.toMatch(/office/i);
-    expect(production.file('index.html')).not.toContain('office-to-pdf');
-    for (const path of ['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf']) expect(production.file('sitemap.xml') ?? '', path).not.toContain(path);
-    expect(production.file('privacy.html')).not.toMatch(/Office files|PowerPoint/);
-    expect(production.file('terms.html')).not.toMatch(/Office files converted to PDF|PowerPoint/);
-    for (const path of ['pricing.html', 'docs/limits.html']) expect(production.file(path) ?? '', path).not.toMatch(/office file|PowerPoint/i);
+    expect(production.file('index.html')).toContain('data-tool="office-to-pdf"');
+    for (const path of ['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf']) expect(production.file('sitemap.xml') ?? '', path).toContain(path);
+    expect(production.file('privacy.html')).toContain('Office files converted to PDF:');
+    expect(production.file('terms.html')).toContain('<strong>Office files converted to PDF:</strong>');
+    for (const path of ['pricing.html', 'docs/limits.html']) expect(production.file(path) ?? '', path).toContain(`An office file converted to PDF counts ${OFFICE.creditsPerFile} image`);
   });
 
   it('with the feature: three pages, one shared script, the tile, the sitemap and the privacy text', () => {

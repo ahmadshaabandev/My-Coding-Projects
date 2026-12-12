@@ -71,6 +71,9 @@
 //     day); `updated` stays 2026-12-01 on both pages. So every build that publishes PDFs or AI images (staging,
 //     production, deploy 2's build) dates the terms and the privacy policy 4 December 2026, and a build with neither
 //     (deploy 1's, the base build) still 1 December 2026.
+//   - The ship of 2026-12-12 (the owner: "Set the Terms and Privacy "Last updated" dates to today's ship date."): `updated`
+//     and `updated.office` are 2026-12-12 on both pages, so every build (production, staging, the plain build) dates the
+//     terms and the privacy policy 12 December 2026; the refund policy keeps its dates.
 // The 89270a7 texts are pinned by their git blob ids, so the test needs no git history; where
 // history is there, it also compares the text itself, for a readable diff.
 import { spawnSync } from 'node:child_process';
@@ -84,7 +87,7 @@ import { FEATURES, applyFeatureBlocks, renderSite, siteFeatures, type RenderedSi
 import { PDF } from '../../src/config';
 import siteConfig from '../../site/site.config.json';
 import { AI } from '../../src/config';
-import { DEPLOY_1_BUILD_ENV, DEPLOY_2_BUILD_ENV, DEPLOY_2_SITE_FEATURES, DEPLOY_3_SITE_FEATURES } from './helpers/production-switches';
+import { DEPLOY_1_BUILD_ENV, DEPLOY_2_BUILD_ENV, DEPLOY_2_SITE_FEATURES, DEPLOY_3_SITE_FEATURES, OFFICE_SITE_FEATURES } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-27T12:00:00Z');
@@ -139,6 +142,17 @@ const paddleProductionEnv = (): Record<string, string> => {
 /** The page's Markdown source as production's Paddle build reads it: production's text outside the whop feature's blocks. */
 const paddleProductionSource = (page: LegalPage): string =>
   applyFeatureBlocks(read(`site/content/${page}.md`), siteFeatures(paddleProductionEnv()), `site/content/${page}.md`);
+/**
+ * Production's Paddle build before the ship of 2026-12-12 (office files to PDF): deploy:production without "whop" and
+ * without "office", the text production printed from deploy 3 to round 2 of 2026-12-10.
+ */
+const paddleBeforeOfficeEnv = (): Record<string, string> => {
+  const env = paddleProductionEnv();
+  return { ...env, SITE_FEATURES: (env.SITE_FEATURES ?? '').split(',').filter((feature) => !(OFFICE_SITE_FEATURES as readonly string[]).includes(feature)).join(',') };
+};
+/** The page's Markdown source as that build reads it. */
+const paddleBeforeOfficeSource = (page: LegalPage): string =>
+  applyFeatureBlocks(read(`site/content/${page}.md`), siteFeatures(paddleBeforeOfficeEnv()), `site/content/${page}.md`);
 /** Production's Paddle build as deploy 1 left it (DEPLOY_1_BUILD_ENV without "whop"): before deploy 2's four features. */
 const deploy1PaddleEnv = (): Record<string, string> => ({
   SITE_FEATURES: DEPLOY_1_BUILD_ENV.SITE_FEATURES.split(',').filter((feature) => feature !== 'whop').join(','),
@@ -408,7 +422,8 @@ const CHILDREN_PRIVACY = {
 // what a game thumbnail counts (AI_GAME_SIZES in src/config.ts). Both approved by the owner on 2026-12-10 and live in
 // production since then. Round 2 of 2026-12-10 adds "a Roblox shirt or pants template" to the first sentence
 // (AI_CLOTHING; approved by the owner on 2026-12-10). Its fix D6 says that the model draws the pattern of such a template
-// too, and the owner's decision 1 leaves clothing templates out of the Free-plan mark: both NOT APPROVED yet.
+// too, and the owner's decision 1 leaves clothing templates out of the Free-plan mark: both approved by the owner on
+// 2026-12-12.
 const AI_TERMS: ReadonlyArray<readonly string[]> = [
   ['', 'It also offers AI image tools: covers, newsletter headers and QR codes on a background picture drawn by an AI model (section 4b). The model draws only the background, or the pattern of a Roblox shirt or pants template. Your text, your logo and the QR code are drawn by the service\'s own renderer.'],
   ['', '## 4b. AI images', '', 'The outputs of the AI image tools are made by Black Forest Labs\' FLUX.2 [klein] model, run by Cloudflare Workers AI.', '', 'You may not use the AI image tools to make, or to try to make:', '', '- nudity or sexual content;', '- the face of a real person, a face swap, an avatar or any other likeness of a person;', '- the logo or mark of a brand that you do not own or may not use;', '- documents, identity documents or anything that resembles a verification document, such as a passport, an ID card, a driving licence, a certificate, a ticket, a badge, or a bank or utility statement;', '- anything that impersonates a person, a brand or an organisation;', '- QR codes that mislead people about where they lead, or that lead to phishing, malware or any other page made to deceive or harm the people who scan them.', '', 'When you upload a logo or a reference image, you promise that it is yours or that you have the right to use it in this way, and that it shows no person, no face, no document and no logo of a brand you do not own.', '', 'Each background picture is checked automatically before it is used, and each QR code is read back by a decoder before you get it. These checks can miss things, so look at an image before you use it. A QR code that passed our check is not guaranteed to scan on every device, camera, printer or screen: test it before you print it.', '', 'A background drawn by the model may look like pictures it draws for other people, and we do not promise that it can be protected by copyright.', '', 'We may refuse to make an image, remove an image or a QR code made with the service, and suspend or close an account that breaks these rules. Section 4 applies to how we act: where the matter is urgent, such as a QR code that leads to phishing or malware, we may act at once and tell you afterwards. Anyone can report an AI image or a QR code made with the service, from the tool page or at <[[site.supportEmail]]>, and we look into every report.'],
@@ -420,8 +435,8 @@ const AI_TERMS_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly s
     before: ['- There is no visual editor, no website screenshots, no video or GIF output, and no AI or face generation.'],
   },
   // The owner's decision 1 of 2026-12-10 ("No mark on clothing"): where the AI tools are built, section 6's Free line
-  // leaves the clothing templates out of the mark rule (feature:ai text; NOT APPROVED yet: the direction was approved,
-  // not these words). A build without "ai" prints the line as before.
+  // leaves the clothing templates out of the mark rule (feature:ai text; these words approved by the owner on
+  // 2026-12-12). A build without "ai" prints the line as before.
   {
     now: [`${TOPUP_WITHOUT_SUBSCRIPTION[0]!.now.replace('in one corner.', 'in one corner, except Roblox shirt and pants templates.')}`],
     before: [TOPUP_WITHOUT_SUBSCRIPTION[0]!.now],
@@ -443,6 +458,25 @@ const AI_PRIVACY_SWAPS: ReadonlyArray<{ now: readonly string[]; before: readonly
 ];
 
 /** The lines with each swap's `now` lines, which must be there once in a row, put back to its `before` lines. */
+/**
+ * Office files to PDF (round 3 of 2026-12-10; its wording approved by the owner that day), in production since the ship of
+ * 2026-12-12: the feature:office paragraph of section 6 of the terms, and the two rows of the privacy policy.
+ */
+const OFFICE_TERMS: ReadonlyArray<readonly string[]> = [
+  [
+    '**Office files converted to PDF:** each Word, Excel or PowerPoint file converted to PDF on our tool pages counts as [[office.creditsImages]], whatever its number of pages, from your monthly allowance or a top-up, and only once its PDF is made. A file that cannot be converted, or whose PDF would have more than [[office.maxPages]] pages, counts nothing; after [[office.maxUnchargedPerDay]] such files in one day (UTC), your account can convert no more files until the day ends. The PDF is not stored: it is sent to you once, and a PDF whose download does not reach you, for example because the connection broke, still counts.',
+    '',
+  ],
+];
+const OFFICE_PRIVACY: ReadonlyArray<readonly string[]> = [
+  [
+    "| **Office files you convert to PDF**: the Word, Excel or PowerPoint file you upload, the PDF made from it, a record of each file converted and charged, and a count per day of your account's files that were not converted or whose PDF was refused | You upload them on the [Word to PDF](/tools/word-to-pdf), [Excel to PDF](/tools/excel-to-pdf) or [PowerPoint to PDF](/tools/powerpoint-to-pdf) page. |",
+  ],
+  [
+    "- **Office files converted to PDF:** not stored. The file is processed on our servers only while it is converted, and the PDF goes straight back to your browser; neither is kept. We keep a record that one file was converted and charged (when, which account, whether the credit came from your plan's monthly images or a top-up and in which billing period, the file type and the PDF's size; not the file, its name or its content) for [[office.ledgerDays]] days, and a count of your account's files that were not converted or whose PDF was refused on the current day (UTC) until the end of that day. The daily clean-up then deletes both, normally within a day.",
+  ],
+];
+
 function withSwapsUndone(lines: readonly string[], swaps: ReadonlyArray<{ now: readonly string[]; before: readonly string[] }>, label: string): string[] {
   let rest = [...lines];
   for (const { now, before } of swaps) {
@@ -503,10 +537,10 @@ describe('the Terms of Service', () => {
     // Option B (2026-12-01) changed the Top-up line once more, in every build (OPTION_B_TOPUP): undone first, below.
     const source = deploy1PaddleSource('terms');
     // The release of sections 14 to 17 dates its feature text 2026-12-04 (provisional ship day).
-    // `updated.office` dates the office-to-PDF text (2026-12-10, its wording approved by the owner that day), which only
-    // staging prints.
-    expect(featureDates(source)).toEqual(['updated.pdf: 2026-12-04', 'updated.batch: 2026-12-04', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-04', 'updated.office: 2026-12-10', 'updated.whop: 2026-11-29']);
-    expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-12-01$[\s\S]*?^---$/m);
+    // `updated.office` dates the office-to-PDF text (its wording approved by the owner on 2026-12-10), and `updated` the
+    // text of every build: both the ship day of 2026-12-12 (the owner's decision 4 of that day).
+    expect(featureDates(source)).toEqual(['updated.pdf: 2026-12-04', 'updated.batch: 2026-12-04', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-04', 'updated.office: 2026-12-12', 'updated.whop: 2026-11-29']);
+    expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-12-12$[\s\S]*?^---$/m);
     // Deploy 1 (2026-11-30) publishes the two cards-from-links blocks and the two chart blocks; deploy 1's build has no
     // other feature text here.
     expect([siteFeatures(deploy1PaddleEnv()).linkcards, siteFeatures(deploy1PaddleEnv()).charts]).toEqual([true, true]);
@@ -615,8 +649,9 @@ describe('the Terms of Service', () => {
   it('are, in production since deploy 3 outside the whop feature\'s blocks, that text plus exactly the AI text (section 4b and its lines), with the approved draft 9', () => {
     // Deploy 3 (prepared 2026-11-30) adds the feature "ai" to production: its blocks of the terms, and its line in place
     // of the feature:no-ai line. Nothing else changes.
-    for (const feature of DEPLOY_3_SITE_FEATURES) expect(siteFeatures(paddleProductionEnv())[feature], feature).toBe(true);
-    const lines = paddleProductionSource('terms').split('\n');
+    // Production's text from deploy 3 to the ship of 2026-12-12, which adds the office paragraph (the next test).
+    for (const feature of DEPLOY_3_SITE_FEATURES) expect(siteFeatures(paddleBeforeOfficeEnv())[feature], feature).toBe(true);
+    const lines = paddleBeforeOfficeSource('terms').split('\n');
     const before = withoutBlocks(withSwapsUndone(lines, AI_TERMS_SWAPS, 'terms'), AI_TERMS, 'terms');
     expect(before.join('\n')).toBe(deploy2PaddleSource('terms'));
     // Draft 9, word for word, once, as its own paragraph right after the QR caveat and before the paragraph on refusals.
@@ -634,6 +669,16 @@ describe('the Terms of Service', () => {
     expect(deploy2).toContain('no video or GIF output, and no AI or face generation.');
     // The Whop build adds only the whop feature's text to it, as before.
     expect(productionSource('terms')).not.toBe(paddleProductionSource('terms'));
+  });
+
+  it('are, in production since the ship of 2026-12-12 outside the whop feature\'s blocks, that text plus exactly the office paragraph of section 6', () => {
+    // "Approved for production, Office ON" (the owner, 2026-12-12): the feature:office block of the terms, approved by the
+    // owner on 2026-12-10 with the rest of the feature's wording, is now part of production's text. Nothing else changes.
+    for (const feature of OFFICE_SITE_FEATURES) expect(siteFeatures(paddleProductionEnv())[feature], feature).toBe(true);
+    for (const feature of OFFICE_SITE_FEATURES) expect(siteFeatures(paddleBeforeOfficeEnv())[feature], feature).toBe(false);
+    const lines = paddleProductionSource('terms').split('\n');
+    expect(withoutBlocks(lines, OFFICE_TERMS, 'terms').join('\n')).toBe(paddleBeforeOfficeSource('terms'));
+    expect(text(mainOf(html(production, 'terms.html')))).toContain('Office files converted to PDF: each Word, Excel or PowerPoint file converted to PDF on our tool pages counts as 1 image');
   });
 
   it('carry the counterfeit rule in every build, and the suspension on report and "other files" with PDFs only (in production since deploy 2)', () => {
@@ -727,7 +772,7 @@ describe('Cloudflare Web Analytics (owner decision of 2026-11-27)', () => {
 });
 
 describe('"Last updated"', () => {
-  it('is 4 December 2026 on the terms and the privacy policy (the release of sections 14 to 17) and 29 November 2026 on the refund policy in production and on staging; a build without "whop" keeps 25 November on the refund policy, and the terms (option B) and the privacy policy (the playground line) are at least 1 December 2026 in every build', () => {
+  it('is 12 December 2026 on the terms and the privacy policy in every build (the ship day of 2026-12-12) and 29 November 2026 on the refund policy in production and on staging; a build without "whop" keeps 25 November on the refund policy', () => {
     // The Whop wording (feature "whop", in production since go-live, GO-LIVE-WHOP.md step 4) is dated with `updated.whop`:
     // 29 November 2026 on the terms and the refund policy, 30 November 2026 on the privacy policy, whose Whop text gained
     // the sentence about the Whop alert then. legalUpdated is unchanged (2026-11-25), so a build without "whop" (the
@@ -743,30 +788,34 @@ describe('"Last updated"', () => {
     // dates the terms 1 December 2026.
     // The release of sections 14 to 17 (integration of 2026-12-04) dates its PDF, bulk and AI text 2026-12-04
     // (`updated.pdf`, `updated.batch`, `updated.ai`; provisional: the production ship day, UTC), so every build that
-    // prints PDFs or AI images shows 4 December 2026 on the terms and the privacy policy; the others keep 1 December.
-    const whopDates: Record<string, string> = { 'terms.html': '4 December 2026', 'privacy.html': '4 December 2026', 'refund.html': '29 November 2026' };
-    const aiDates: Record<string, string> = { ...whopDates, 'terms.html': '4 December 2026', 'privacy.html': '4 December 2026' };
-    // Staging also prints the office-to-PDF text (feature "office", staging only), dated `updated.office` 2026-12-10
-    // (not approved yet), on the terms and the privacy policy; production does not print it and keeps 4 December.
-    const officeDates: Record<string, string> = { ...aiDates, 'terms.html': '10 December 2026', 'privacy.html': '10 December 2026' };
+    // prints PDFs or AI images showed 4 December 2026 on the terms and the privacy policy; the others 1 December.
+    // The ship of 2026-12-12 sets `updated` (text of every build) and `updated.office` of both pages to that day (the
+    // owner: "Set the Terms and Privacy "Last updated" dates to today's ship date."), later than every other date: every
+    // build now shows 12 December 2026 on both.
+    const whopDates: Record<string, string> = { 'terms.html': '12 December 2026', 'privacy.html': '12 December 2026', 'refund.html': '29 November 2026' };
+    const aiDates: Record<string, string> = { ...whopDates };
+    // Staging also prints the office-to-PDF text (feature "office"), dated `updated.office` 2026-12-12 as well.
+    const officeDates: Record<string, string> = { ...aiDates };
     for (const [site, dates] of [[production, aiDates], [staging, officeDates]] as Array<[RenderedSite, Record<string, string>]>) {
       expect(site.features.whop).toBe(true);
       expect(site.features.ai).toBe(true);
       for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), page).toEqual([dates[page]]);
     }
-    expect([production.features.office, staging.features.office]).toEqual([false, true]);
+    // Production prints the office-to-PDF text too since the ship of 2026-12-12.
+    expect([production.features.office, staging.features.office]).toEqual([true, true]);
     // The chart and cards-from-links text of the privacy policy (features "charts" and "linkcards", in production
     // since deploy 1) is dated 30 November 2026 (`updated.charts`, `updated.linkcards`), and the AI text (`updated.ai`)
     // 1 December 2026 since drafts 16 to 19 (deploy 3), so a build with it shows 1 December on both pages. Since
     // 2026-12-01 the privacy policy's own date (`updated`, the playground line) is 1 December 2026, later than both,
     // so every build shows it there; before, a build without either feature (the default build) showed 27 November.
+    // Since the ship of 2026-12-12 both pages' own `updated` (2026-12-12) is later than all of that, in every build.
     const privacyWithoutWhop: Array<[RenderedSite, string, string]> = [
-      [renderSite({ env: paddleProductionEnv(), now: NOW }), '4 December 2026', '4 December 2026'],
-      [renderSite({ env: deploy2PaddleEnv(), now: NOW }), '4 December 2026', '4 December 2026'],
-      [renderSite({ env: { SITE_FEATURES: 'ai' }, now: NOW }), '4 December 2026', '4 December 2026'],
-      [renderSite({ env: deploy1PaddleEnv(), now: NOW }), '1 December 2026', '1 December 2026'],
-      [renderSite({ env: { SITE_FEATURES: 'pdf,batch,toolkit,email' }, now: NOW }), '4 December 2026', '4 December 2026'],
-      [renderSite({ env: {}, now: NOW }), '1 December 2026', '1 December 2026'],
+      [renderSite({ env: paddleProductionEnv(), now: NOW }), '12 December 2026', '12 December 2026'],
+      [renderSite({ env: deploy2PaddleEnv(), now: NOW }), '12 December 2026', '12 December 2026'],
+      [renderSite({ env: { SITE_FEATURES: 'ai' }, now: NOW }), '12 December 2026', '12 December 2026'],
+      [renderSite({ env: deploy1PaddleEnv(), now: NOW }), '12 December 2026', '12 December 2026'],
+      [renderSite({ env: { SITE_FEATURES: 'pdf,batch,toolkit,email' }, now: NOW }), '12 December 2026', '12 December 2026'],
+      [renderSite({ env: {}, now: NOW }), '12 December 2026', '12 December 2026'],
     ];
     for (const [site, termsDate, privacyDate] of privacyWithoutWhop) {
       expect(site.features.whop).toBe(false);
@@ -784,8 +833,8 @@ describe('"Last updated"', () => {
     // Whop wording dates all three where it is printed. The top-up decision of 2026-11-28 changed the terms
     // only: the privacy policy and the refund policy say nothing that it made untrue.
     expect(siteConfig.legalUpdated).toBe('2026-11-25');
-    expect(read('site/content/terms.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-12-01$[\s\S]*?^---$/m);
-    expect(read('site/content/privacy.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-12-01$[\s\S]*?^---$/m);
+    expect(read('site/content/terms.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-12-12$[\s\S]*?^---$/m);
+    expect(read('site/content/privacy.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-12-12$[\s\S]*?^---$/m);
     expect(read('site/content/refund.md').split(/^---$/m)[1]).not.toMatch(/^updated:/m);
     // The feature dates: the chart maker's line of the privacy policy (feature "charts", in production since
     // deploy 1), the AI text of the terms and the privacy policy (feature "ai", in production with deploy 3), and the
@@ -801,7 +850,7 @@ describe('"Last updated"', () => {
     // to 17 (terms `updated.pdf`, `updated.batch`, `updated.ai`; privacy `updated.pdf`, `updated.ai`) to 2026-12-04, the
     // provisional ship day; the lead moves them, and these pins, if production ships on a later UTC day.
     const featureDatesOf: Record<string, string[]> = {
-      terms: ['updated.pdf: 2026-12-04', 'updated.batch: 2026-12-04', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-04', 'updated.office: 2026-12-10', 'updated.whop: 2026-11-29'],
+      terms: ['updated.pdf: 2026-12-04', 'updated.batch: 2026-12-04', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-04', 'updated.office: 2026-12-12', 'updated.whop: 2026-11-29'],
       privacy: [
         'updated.charts: 2026-11-30',
         'updated.linkcards: 2026-11-30',
@@ -810,8 +859,8 @@ describe('"Last updated"', () => {
         'updated.toolkit: 2026-11-30',
         'updated.email: 2026-11-30',
         'updated.ai: 2026-12-04',
-        // Office files to PDF (staging only; its wording approved by the owner on 2026-12-10).
-        'updated.office: 2026-12-10',
+        // Office files to PDF (its wording approved by the owner on 2026-12-10), dated the ship day of 2026-12-12.
+        'updated.office: 2026-12-12',
         'updated.whop: 2026-11-30',
       ],
       refund: ['updated.whop: 2026-11-29'],
@@ -823,28 +872,26 @@ describe('"Last updated"', () => {
     for (const page of ['terms', 'privacy', 'refund']) expect(featureDates(read(`site/content/${page}.md`)), page).toEqual(featureDatesOf[page]);
   });
 
-  it('of the terms is 1 December 2026 in every build without PDFs or AI images: option B\'s Top-up line (2026-12-01) is in all of them, as are the four card sizes (2026-11-30); the PDF and AI text of the release of sections 14 to 17 is dated 4 December 2026', () => {
+  it('of the terms is 12 December 2026 in every build: its own `updated` (the ship day of 2026-12-12) is later than every feature\'s date', () => {
     const terms = (env: Record<string, string>): string[] => lastUpdated(html(renderSite({ env, now: NOW }), 'terms.html'));
-    for (const env of [{}, { SITE_FEATURES: 'linkcards', SITE_PDF: 'off' }] as Record<string, string>[]) {
-      expect(terms(env), JSON.stringify(env)).toEqual(['1 December 2026']);
+    // Without PDFs or AI images (option B's Top-up line and the four card sizes were dated 2026-12-01 and 2026-11-30),
+    // with them (`updated.pdf`, `updated.batch` and `updated.ai`, 2026-12-04), and with office files to PDF
+    // (`updated.office`, 2026-12-12 too).
+    for (const env of [{}, { SITE_FEATURES: 'linkcards', SITE_PDF: 'off' }, { SITE_PDF: 'on' }, { SITE_FEATURES: 'pdf,batch,toolkit,email' }, deploy2PaddleEnv(), { SITE_FEATURES: 'office' }] as Record<string, string>[]) {
+      expect(terms(env), JSON.stringify(env)).toEqual(['12 December 2026']);
     }
-    // `updated.pdf`, `updated.batch` (the browser-time sentence, the Bulk preview clause) 2026-12-04, provisional.
-    for (const env of [{ SITE_PDF: 'on' }, { SITE_FEATURES: 'pdf,batch,toolkit,email' }, deploy2PaddleEnv()] as Record<string, string>[]) {
-      expect(terms(env), JSON.stringify(env)).toEqual(['4 December 2026']);
-    }
-    // Production's Paddle build prints the AI text too, dated `updated.ai` (2026-12-04, draft 21).
     expect(siteFeatures(paddleProductionEnv()).ai).toBe(true);
-    expect(terms(paddleProductionEnv())).toEqual(['4 December 2026']);
+    expect(terms(paddleProductionEnv())).toEqual(['12 December 2026']);
   });
 
   it('follows legalUpdated when a launch raises it past the pages\' own dates, in production and on staging', () => {
     // GO-LIVE.md sections 10 and 11c: set legalUpdated to the launch day. That alone must build.
-    // A day after every page's own date (the latest is 2026-12-10, the office-to-PDF text that only staging prints;
-    // in production 2026-12-04, the release of sections 14 to 17).
-    const siteDir = siteWithLegalUpdated('raised', '2026-12-11');
+    // A day after every page's own date (the latest is 2026-12-12, the ship day: `updated` and `updated.office` of the
+    // terms and the privacy policy).
+    const siteDir = siteWithLegalUpdated('raised', '2026-12-13');
     for (const script of ['deploy:production', 'deploy:staging']) {
       const site = renderSite({ siteDir, contentDir: join(ROOT, 'site/content'), env: buildEnv(script), now: NOW });
-      for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), `${script} ${page}`).toEqual(['11 December 2026']);
+      for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), `${script} ${page}`).toEqual(['13 December 2026']);
     }
   });
 
@@ -946,13 +993,14 @@ describe('"Last updated"', () => {
     const section16 = goLive.slice(from);
     const dates = flat(section16.slice(section16.indexOf('**The dates.**'), section16.indexOf('**Live checks after production**')));
     expect(dates).not.toContain('Nothing else moves');
-    // Every Node suite that pins a "Last updated" of the provisional ship day (4 December 2026, set by the integration of
-    // 2026-12-04) is named: those move when the ship day is later.
+    // Every Node suite that names the provisional ship day (4 December 2026, set by the integration of 2026-12-04) is named
+    // there. Since the ship of 2026-12-12 the "Last updated" pins are 12 December 2026 (both pages' own `updated`), so
+    // fewer suites name the old day; each one that still does must be in the list.
     const nodeDir = join(ROOT, 'tests/node');
     const pinning = readdirSync(nodeDir)
       .filter((file) => file.endsWith('.test.ts') && readFileSync(join(nodeDir, file), 'utf8').includes('4 December 2026'))
       .sort();
-    expect(pinning).toEqual(expect.arrayContaining(['charts-site.test.ts', 'legal-pages.test.ts', 'whop-site.test.ts']));
+    expect(pinning).toContain('legal-pages.test.ts');
     for (const file of pinning) expect(dates, file).toContain(`\`tests/node/${file}\``);
     expect(dates).toContain('`tests/node/whop-site.test.ts` ("Last updated" of the terms and the privacy policy on staging, in production and in production\'s Paddle build;');
     expect(dates).toContain('`tests/node/charts-site.test.ts` (the privacy policy\'s "Last updated" on staging and in production;');
@@ -1039,14 +1087,14 @@ describe('"Last updated"', () => {
     expect(privacyLine.endsWith('An image that is still not paid for is deleted by our daily clean-up after it is [[ai.unpaidKeepDays]] days old.')).toBe(true);
     expect(termsLine).toContain('Any other such image is never counted or shown. An image still not counted is deleted by our daily clean-up after it is [[ai.unpaidKeepDays]] days old. A later view');
     expect(`${privacyLine}\n${termsLine}`).not.toMatch(/\b7 days old\b/);
-    // Both are AI text (feature "ai"), dated `updated.ai`: 2026-12-04, provisional (GO-LIVE.md sections 15 and 18: the
-    // production deploy day, UTC), so both pages say 4 December 2026.
+    // Both are AI text (feature "ai"), dated `updated.ai`: 2026-12-04 (GO-LIVE.md sections 15 and 18: the production
+    // deploy day, UTC). Since the ship of 2026-12-12 both pages' own `updated` is later, so both say 12 December 2026.
     for (const page of ['terms', 'privacy']) {
       const source = read(`site/content/${page}.md`);
       expect(featureDates(source), page).toContain('updated.ai: 2026-12-04');
       const blocks = source.split('<!-- feature:ai -->').slice(1).map((part) => part.split('<!-- /feature:ai -->')[0]!);
       expect(blocks.filter((block) => block.includes('[[ai.unpaidKeepDays]]')), page).toHaveLength(1);
-      expect(lastUpdated(html(production, `${page}.html`)), page).toEqual(['4 December 2026']);
+      expect(lastUpdated(html(production, `${page}.html`)), page).toEqual(['12 December 2026']);
     }
     const deploy2 = renderSite({ env: { ...DEPLOY_2_BUILD_ENV }, now: NOW });
     const deploy2Text = text(mainOf(html(deploy2, 'privacy.html'))) + ' ' + text(mainOf(html(deploy2, 'terms.html')));
@@ -1055,8 +1103,9 @@ describe('"Last updated"', () => {
   });
 
   it('of the privacy policy covers, since deploy 3, exactly the AI text added to production, with the approved draft 8', () => {
-    for (const feature of DEPLOY_3_SITE_FEATURES) expect(siteFeatures(paddleProductionEnv())[feature], feature).toBe(true);
-    const lines = paddleProductionSource('privacy').split('\n');
+    // Production's text from deploy 3 to the ship of 2026-12-12, which adds the two office rows (the next test).
+    for (const feature of DEPLOY_3_SITE_FEATURES) expect(siteFeatures(paddleBeforeOfficeEnv())[feature], feature).toBe(true);
+    const lines = paddleBeforeOfficeSource('privacy').split('\n');
     const before = withoutBlocks(withSwapsUndone(lines, AI_PRIVACY_SWAPS, 'privacy'), AI_PRIVACY, 'privacy');
     expect(before.join('\n')).toBe(deploy2PaddleSource('privacy'));
     // Draft 8, word for word, once each, in place of the line it replaces, between the backgrounds and the free counts.
@@ -1080,6 +1129,15 @@ describe('"Last updated"', () => {
     // Web Risk stays out of production's privacy policy (SITE_WEB_RISK=off): three outside companies, no Google.
     expect(visible).toContain('We use three outside companies.');
     expect(visible).not.toMatch(/Google|Web Risk/);
+  });
+
+  it('of the privacy policy covers, since the ship of 2026-12-12, exactly the office text added to production: its two rows', () => {
+    for (const feature of OFFICE_SITE_FEATURES) expect(siteFeatures(paddleProductionEnv())[feature], feature).toBe(true);
+    const lines = paddleProductionSource('privacy').split('\n');
+    expect(withoutBlocks(lines, OFFICE_PRIVACY, 'privacy').join('\n')).toBe(paddleBeforeOfficeSource('privacy'));
+    const visible = text(mainOf(html(production, 'privacy.html')));
+    expect(visible).toContain('Office files converted to PDF: not stored.');
+    expect(visible).toContain('Office files you convert to PDF : the Word, Excel or PowerPoint file you upload');
   });
 });
 

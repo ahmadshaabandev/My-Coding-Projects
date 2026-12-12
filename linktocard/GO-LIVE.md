@@ -2271,7 +2271,7 @@ What it adds:
   `src/office/service.ts`), the pages `/tools/word-to-pdf`, `/tools/excel-to-pdf` and `/tools/powerpoint-to-pdf` with
   one page script (`site/public/assets/js/office-pdf.js`), a home page tile, a Terms paragraph (section 6), two privacy
   rows and a counting rule (`/pricing`, `/docs/limits`), all inside `feature:office` blocks.
-- **New in `wrangler.toml`, for staging only:** the variable `OFFICE_ENABLED`, the Durable Object binding `OFFICE`, the
+- **New in `wrangler.toml`, for staging (and, since the commit of 2026-12-12, for production):** the variable `OFFICE_ENABLED`, the Durable Object binding `OFFICE`, the
   Durable Object class `OfficeConverter` (declared with `[env.staging.exports.OfficeConverter]`, SQLite storage, no
   `[[migrations]]` entry; the class stores nothing), and the container `[[env.staging.containers]]` (wrangler names it
   `linktocard-officeconverter-staging`): image `docker.io/gotenberg/gotenberg:9.13.0-libreoffice` (Gotenberg's
@@ -2282,10 +2282,14 @@ What it adds:
   each container without internet access and passes Gotenberg's settings as environment variables
   (`GOTENBERG_ENV` in `src/office/container.ts`); a container sleeps after 3 minutes without a request
   (`OFFICE.sleepAfterMs`). No secret, no migration, no new cron.
-- **Production gets none of it:** `[env.production.vars]` sets `OFFICE_ENABLED = "false"`, production has no container,
-  no Durable Object binding and no class declaration, and `deploy:production` does not build the site feature `office`
-  (`deploy:staging` does). `tests/node/office-site.test.ts` checks all three, and
-  `wrangler deploy --dry-run --env production` lists no Durable Object and no container.
+- **Production gets the same, in the code since 2026-12-12** ("Approved for production, Office ON", the owner): step 2
+  below is done in `wrangler.toml` and `package.json`. `[env.production.vars]` sets `OFFICE_ENABLED = "true"`;
+  `[[env.production.containers]]` (the same image, instance type `standard-1` and at most 3 instances),
+  `[[env.production.durable_objects.bindings]]` (`OFFICE`) and `[env.production.exports.OfficeConverter]` are staging's
+  three tables with production's names (no `[[migrations]]` entry); and `deploy:production` builds the site feature
+  `office`, as `deploy:staging` does. `tests/node/office-site.test.ts` checks all of it, and
+  `wrangler deploy --dry-run --env production` lists `env.OFFICE (OfficeConverter)` as a Durable Object and the
+  container. Staging keeps its own tables unchanged.
 - The Cloudflare API token needs **Account / Containers (Edit)** to deploy the container. Checked with a read call on
   2026-12-10: `wrangler containers list` answered "No containers found." and
   `GET /accounts/{account}/containers/applications` answered HTTP 200 with an empty list.
@@ -2322,7 +2326,10 @@ from a checkout of a production commit without it.
    `STAGING_ONLY_*` in `tests/node/helpers/production-switches.ts`.
 3. `npm test`, `npm run typecheck`, `wrangler deploy --dry-run --env production` (it must list the `OFFICE` Durable
    Object and the container), staging first, then `npm run deploy:production` from a clean checkout of that commit.
-4. Check: one `.docx`, one `.xlsx` and one `.pptx` converted on production, each charged once (dashboard usage), and
+4. Check: `NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open --office on` must end
+   with `check:deploy OK (https://linktocard.com)` (without `--office on` it only prints the switch and passes with
+   Office off); the deploy's output must still list the cron (`schedule: 17 * * * *`), which check:deploy cannot see.
+   Then one `.docx`, one `.xlsx` and one `.pptx` converted on production, each charged once (dashboard usage), and
    one refused file (not a ZIP file) charged nothing.
 
 **The way back once it is in production: the off switch and a redeploy, not a rollback.**

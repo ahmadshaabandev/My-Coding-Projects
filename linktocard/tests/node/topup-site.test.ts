@@ -71,8 +71,8 @@ const KEEPS_PLAN_PDF_BULK = `A top-up adds images: it is not a subscription and 
 const KEEPS_PLAN_NO_PDF = `A top-up adds images: it is not a subscription and it does not change your plan. On ${PLANS.free.name}, what you make with top-up images still carries the watermark, and the plan's cache time, fonts and other limits stay the same.`;
 /**
  * The owner's decision 1 of 2026-12-10 ("No mark on clothing"): a Roblox shirt or pants template, made with top-up images
- * on the Free plan, has no watermark, so a build with the AI tools says so after "still carries the watermark". NOT
- * APPROVED yet: the owner approved the direction, not these words.
+ * on the Free plan, has no watermark, so a build with the AI tools says so after "still carries the watermark". These
+ * words approved by the owner on 2026-12-12.
  */
 const CLOTHING_EXCEPTION = ' (a Roblox shirt or pants template has none)';
 const withClothing = (sentence: string): string => sentence.replace('still carries the watermark,', `still carries the watermark${CLOTHING_EXCEPTION},`);
@@ -80,7 +80,7 @@ const keepsPlan = (site: RenderedSite): string => {
   const sentence = site.features.pdf ? (site.features.batch ? KEEPS_PLAN_PDF_BULK : KEEPS_PLAN_PDF) : KEEPS_PLAN_NO_PDF;
   return site.features.ai ? withClothing(sentence) : sentence;
 };
-/** Section 6's Free line of the Terms; with the AI tools, its mark rule leaves out the clothing templates (decision 1, NOT APPROVED yet). */
+/** Section 6's Free line of the Terms; with the AI tools, its mark rule leaves out the clothing templates (decision 1; approved by the owner on 2026-12-12). */
 const freeLine = (site: RenderedSite): string =>
   `Free: ${formatCount(PLANS.free.monthlyImages)} images per month. Free-plan images carry a small mark in one corner${site.features.ai ? ', except Roblox shirt and pants templates' : ''}. When the monthly allowance and any top-up you bought are used up, new images are not rendered until the next month: it is a hard stop, and nothing is charged automatically.`;
 /** The top-up line of a plan card: the price, the note that shows only while checkout is closed, and on a marked plan that the mark stays. */
