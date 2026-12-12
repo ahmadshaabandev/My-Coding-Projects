@@ -87,6 +87,11 @@ describe('office files to PDF: the site feature', () => {
     expect(section).toContain('**The way back once it is in production: the off switch and a redeploy, not a rollback.**');
     // It no longer says that production has none of it.
     expect(section).not.toContain('**Production gets none of it:**');
+    // Its production check runs check:deploy with `--office on` (without it the script only prints the switch, so it
+    // would pass with Office off) and reads the cron from the deploy's output, which check:deploy cannot see.
+    const steps = section.slice(section.indexOf('**How production would get it later**'), section.indexOf('**The way back once it is in production')).replace(/\s+/g, ' ');
+    expect(steps).toContain('`NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open --office on`');
+    expect(steps).toContain('`schedule: 17 * * * *`');
   });
 
   it('GO-LIVE.md section 21: once staging has the class, every staging deploy keeps it or deletes it, round 2 included', () => {

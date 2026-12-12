@@ -2326,7 +2326,10 @@ from a checkout of a production commit without it.
    `STAGING_ONLY_*` in `tests/node/helpers/production-switches.ts`.
 3. `npm test`, `npm run typecheck`, `wrangler deploy --dry-run --env production` (it must list the `OFFICE` Durable
    Object and the container), staging first, then `npm run deploy:production` from a clean checkout of that commit.
-4. Check: one `.docx`, one `.xlsx` and one `.pptx` converted on production, each charged once (dashboard usage), and
+4. Check: `NODE_USE_ENV_PROXY=1 npm run check:deploy -- https://linktocard.com --checkout open --office on` must end
+   with `check:deploy OK (https://linktocard.com)` (without `--office on` it only prints the switch and passes with
+   Office off); the deploy's output must still list the cron (`schedule: 17 * * * *`), which check:deploy cannot see.
+   Then one `.docx`, one `.xlsx` and one `.pptx` converted on production, each charged once (dashboard usage), and
    one refused file (not a ZIP file) charged nothing.
 
 **The way back once it is in production: the off switch and a redeploy, not a rollback.**
