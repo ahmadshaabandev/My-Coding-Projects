@@ -10,7 +10,8 @@ noindex: no-ai-index
   it links to). No script, no form, no call to our server: two static PNGs drawn by scripts/draw-roblox-templates.ts
   from the layout in src/ai/clothing-template.ts (Roblox's documented classic clothing template), not copied from
   Roblox's files, each region labelled and the rest transparent. tests/node/roblox-clothing-site.test.ts holds the
-  files to that layout and the page to no paid call. The sizes in the list are the layout's.
+  files to that layout and the page to no paid call. The sizes in the list are the layout's. The pants figure's id
+  is the anchor #pants that the home page's "Roblox pants template" tile opens (site/tools.catalog.ts, 2026-12-12).
 -->
 <main class="tool ai-tool">
 
@@ -28,7 +29,7 @@ noindex: no-ai-index
 <img src="/assets/img/roblox/shirt-template.png" width="[[ai.clothingWidth]]" height="[[ai.clothingHeight]]" alt="Blank Roblox shirt template with the torso and both arms labelled">
 <figcaption><a class="btn btn-primary" href="/assets/img/roblox/shirt-template.png" download="roblox-shirt-template.png">Download the shirt template</a></figcaption>
 </figure>
-<figure class="ai-example">
+<figure class="ai-example" id="pants">
 <img src="/assets/img/roblox/pants-template.png" width="[[ai.clothingWidth]]" height="[[ai.clothingHeight]]" alt="Blank Roblox pants template with the torso and both legs labelled">
 <figcaption><a class="btn btn-primary" href="/assets/img/roblox/pants-template.png" download="roblox-pants-template.png">Download the pants template</a></figcaption>
 </figure>

@@ -75,6 +75,20 @@ const GAME_TOOLS = ['roblox-thumbnail-maker', 'fortnite-thumbnail-maker'];
  */
 const CLOTHING_TOOL = 'roblox-clothing-maker';
 const TEMPLATE_TOOL = 'roblox-shirt-template';
+/**
+ * The Roblox pants template tile (the owner, 2026-12-12: "make separate tab for roblox pants, and keep powerpoint pdf",
+ * then "let both tabs point to same page that have shirts and pants"): a second tile of the free template page, right
+ * after the shirt template's, opening that page at its pants template (#pants).
+ */
+const PANTS_TOOL = 'roblox-pants-template';
+/** The one page under /tools/ with two tiles: the free template page, which has the shirt and the pants templates. */
+const TWO_TILE_PAGE = '/tools/roblox-shirt-template';
+/** The tiles a page under /tools/ must have: exactly one, its own, except the free template page (shirt and pants). */
+const expectTilesOfPage = (printed: Tile[], url: string, message: string): void => {
+  const found = printed.filter((tile) => tilePages(tile).includes(url)).map((tile) => tile.id);
+  if (url === TWO_TILE_PAGE) expect(found, message).toEqual([TEMPLATE_TOOL, PANTS_TOOL]);
+  else expect(found, message).toHaveLength(1);
+};
 /** Office files to PDF: one tile per file type since the owner's report of 2026-12-12 (one "Office to PDF" tile before). */
 const OFFICE_TOOL_IDS = ['word-to-pdf', 'excel-to-pdf', 'powerpoint-to-pdf'];
 const OFFICE_TOOLS = OFFICE_TOOL_IDS.map((id) => TOOLS.find((tool) => tool.id === id)).filter((tool): tool is Tool => tool !== undefined);
@@ -167,22 +181,84 @@ describe('the tool catalogue', () => {
       for (const name of svg.matchAll(/class="([^"]+)"/g)) expect((name[1] ?? '').split(' ').every((part) => ['a', 'af', 'k'].includes(part)), id).toBe(true);
     }
     // One pictogram per tool: no two tools share one, except the three office tiles (one converter, a tile per file
-    // type since the owner's report of 2026-12-12), which keep the pictogram of the one tile they replace.
+    // type since the owner's report of 2026-12-12), which keep the pictogram of the one tile they replace, and the two
+    // tiles of the free Roblox template page (shirt and pants, the owner's choice of 2026-12-12: "let both tabs point to
+    // same page that have shirts and pants"; "no new icons").
+    const SHARED: Record<string, string[]> = { convert: OFFICE_TOOLS.map((tool) => tool.id), 'shirt-template': [TEMPLATE_TOOL, PANTS_TOOL] };
     const users = (icon: string): string[] => TOOLS.filter((tool) => tool.icon === icon).map((tool) => tool.id);
     for (const icon of new Set(TOOLS.map((tool) => tool.icon))) {
-      expect(users(icon), icon).toEqual(icon === 'convert' ? OFFICE_TOOLS.map((tool) => tool.id) : [users(icon)[0]]);
+      expect(users(icon), icon).toEqual(SHARED[icon] ?? [users(icon)[0]]);
     }
+    for (const [icon, tools] of Object.entries(SHARED)) expect(users(icon), icon).toEqual(tools);
   });
 
   it('says "Roblox" in the name of every Roblox tool, on phones too (the owner\'s report of 2026-12-12: "I care that roblox name shows")', () => {
     const roblox = TOOLS.filter((tool) => /roblox/i.test(tool.name));
-    expect(roblox.map((tool) => tool.id)).toEqual([TEMPLATE_TOOL, 'roblox-thumbnail-maker', CLOTHING_TOOL]);
+    expect(roblox.map((tool) => tool.id)).toEqual([TEMPLATE_TOOL, PANTS_TOOL, 'roblox-thumbnail-maker', CLOTHING_TOOL]);
     for (const tool of roblox) expect(tool.short ?? tool.name, tool.id).toMatch(/^Roblox /);
     expect(TOOLS.find((tool) => tool.id === TEMPLATE_TOOL)).toMatchObject({ name: 'Roblox shirt template', short: 'Roblox shirt' });
+    expect(TOOLS.find((tool) => tool.id === PANTS_TOOL)).toMatchObject({ name: 'Roblox pants template', short: 'Roblox pants' });
     for (const site of [staging, production]) {
       const tile = tiles(home(site)).find((entry) => entry.id === TEMPLATE_TOOL);
       expect(tile?.html).toContain('<span class="tool-name"><span class="tn-full">Roblox shirt template</span><span class="tn-short" aria-hidden="true">Roblox shirt</span></span>');
       expect(tile?.html).not.toContain('Shirt template');
+      const pants = tiles(home(site)).find((entry) => entry.id === PANTS_TOOL);
+      expect(pants?.html).toContain('<span class="tool-name"><span class="tn-full">Roblox pants template</span><span class="tn-short" aria-hidden="true">Roblox pants</span></span>');
+      expect(pants?.html).not.toContain('Pants template');
+    }
+  });
+
+  it('has a Roblox pants template tile that opens the shirt template\'s page at its pants (the owner, 2026-12-12: "make separate tab for roblox pants, and keep powerpoint pdf", then "let both tabs point to same page that have shirts and pants")', () => {
+    const shirt = TOOLS.find((tool) => tool.id === TEMPLATE_TOOL);
+    const pants = TOOLS.find((tool) => tool.id === PANTS_TOOL);
+    // The shirt tile and "PowerPoint PDF" as the owner approved them on 2026-12-12, unchanged.
+    expect(shirt).toEqual({
+      id: TEMPLATE_TOOL,
+      name: 'Roblox shirt template',
+      short: 'Roblox shirt',
+      description: 'Blank shirt and pants PNGs',
+      href: TWO_TILE_PAGE,
+      category: 'images',
+      label: 'free',
+      features: ['ai'],
+      keywords: 'roblox template shirt pants clothing 585x559 png blank download avatar classic',
+      icon: 'shirt-template',
+    });
+    expect(TOOLS.find((tool) => tool.id === 'powerpoint-to-pdf')).toMatchObject({ name: 'PowerPoint to PDF', short: 'PowerPoint PDF' });
+    // Same page, same column, label, feature, pictogram and description as the shirt tile (the page has both
+    // templates); its own name, phone name, anchor and search words.
+    expect(pants).toEqual({
+      id: PANTS_TOOL,
+      name: 'Roblox pants template',
+      short: 'Roblox pants',
+      description: shirt?.description,
+      href: `${TWO_TILE_PAGE}#pants`,
+      category: 'images',
+      label: 'free',
+      features: ['ai'],
+      keywords: 'roblox pants template trousers legs clothing 585x559 png blank download avatar classic',
+      icon: 'shirt-template',
+    });
+    // Right after the shirt tile, at the end of Images & previews.
+    const images = TOOLS.filter((tool) => tool.category === 'images').map((tool) => tool.id);
+    expect(images.slice(-2)).toEqual([TEMPLATE_TOOL, PANTS_TOOL]);
+    for (const [name, site] of [['staging', staging], ['production', production]] as Array<[string, RenderedSite]>) {
+      const printed = tiles(home(site));
+      expect(printed.map((tile) => tile.id).indexOf(PANTS_TOOL), name).toBe(printed.map((tile) => tile.id).indexOf(TEMPLATE_TOOL) + 1);
+      const tile = printed.find((entry) => entry.id === PANTS_TOOL);
+      expect(tile?.html, name).toMatch(
+        /^<a class="tool-tile" href="\/tools\/roblox-shirt-template#pants" data-tool="roblox-pants-template" data-chip="images" data-free data-search="[^"]*">/,
+      );
+      expect(tile?.html, name).toContain('<span class="tool-name"><span class="tn-full">Roblox pants template</span><span class="tn-short" aria-hidden="true">Roblox pants</span></span>');
+      expect(tile?.html, name).toContain('<span class="tool-desc">Blank shirt and pants PNGs</span>');
+      expect(tile, name).toMatchObject({ label: TOOL_LABELS.free.text, free: true });
+      // The same pictogram as the shirt tile: no new icon.
+      const icon = (html: string | undefined): string => /<svg class="tool-ico"[^>]*>([\s\S]*?)<\/svg>/.exec(html ?? '')?.[1] ?? '';
+      expect(icon(tile?.html), name).toBe(TOOL_ICONS['shirt-template']);
+      expect(icon(tile?.html), name).toBe(icon(printed.find((entry) => entry.id === TEMPLATE_TOOL)?.html));
+      // The anchor is the pants template's figure on the page.
+      expect(page(site, 'tools/roblox-shirt-template.html'), name).toMatch(/<figure class="ai-example" id="pants">\n<img src="\/assets\/img\/roblox\/pants-template\.png" /);
+      expect(page(site, 'tools/roblox-shirt-template.html').match(/ id="pants"/g), name).toHaveLength(1);
     }
   });
 
@@ -233,10 +309,11 @@ describe('the home page with every feature of the staging build', () => {
     }
   });
 
-  it('has exactly one tile for every built page under /tools/', () => {
+  it('has exactly one tile for every built page under /tools/, and two for the free Roblox template page (shirt and pants)', () => {
     const toolPages = staging.pages.filter((entry) => entry.url.startsWith('/tools/')).map((entry) => entry.url);
     expect(toolPages.length).toBeGreaterThanOrEqual(11);
-    for (const url of toolPages) expect(all.filter((tile) => tilePages(tile).includes(url)), url).toHaveLength(1);
+    expect(toolPages).toContain(TWO_TILE_PAGE);
+    for (const url of toolPages) expectTilesOfPage(all, url, url);
   });
 
   it('prints each tile as one link with an icon, a name, a one-line description and a label from the allowed set', () => {
@@ -347,13 +424,11 @@ describe('every build', () => {
     }
   });
 
-  it('has a tile for a tool exactly when its features are on, and one tile for every built /tools/ page', () => {
+  it('has a tile for a tool exactly when its features are on, and one tile for every built /tools/ page (two for the free Roblox template page)', () => {
     for (const [name, site] of builds) {
       const expected = TOOLS.filter((tool) => tool.features.every((feature) => site.features[feature])).map((tool) => tool.id);
       expect(ids(site).sort(), name).toEqual(expected.sort());
-      for (const entry of site.pages.filter((built) => built.url.startsWith('/tools/'))) {
-        expect(tiles(home(site)).filter((tile) => tilePages(tile).includes(entry.url)), `${name}: ${entry.url}`).toHaveLength(1);
-      }
+      for (const entry of site.pages.filter((built) => built.url.startsWith('/tools/'))) expectTilesOfPage(tiles(home(site)), entry.url, `${name}: ${entry.url}`);
     }
   });
 
@@ -454,6 +529,7 @@ describe('the home page of the production build', () => {
       'email-images',
       'chart-images',
       TEMPLATE_TOOL,
+      PANTS_TOOL,
       'merge-pdf',
       ...OFFICE_TOOL_IDS,
       'image-to-pdf',
@@ -515,7 +591,7 @@ describe('the home page of the production build', () => {
     // Deploy 1 turned on link-cards, chart-images and workflows; deploy 2 the PDF tools (HTML to PDF, the invoice and
     // certificate generators, behind "pdf" and PDF_ENABLED), bulk documents, the PDF toolkit and email images; deploy 3
     // the AI image tools.
-    expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'fortnite-thumbnail-maker', ...OFFICE_TOOL_IDS, 'og-image-generator', CLOTHING_TOOL, TEMPLATE_TOOL, 'roblox-thumbnail-maker'].sort());
+    expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'fortnite-thumbnail-maker', ...OFFICE_TOOL_IDS, 'og-image-generator', CLOTHING_TOOL, TEMPLATE_TOOL, PANTS_TOOL, 'roblox-thumbnail-maker'].sort());
     const before = home(beforeDeploy3);
     for (const tool of off) {
       expect(before, tool.id).not.toContain(`data-tool="${tool.id}"`);
@@ -665,6 +741,14 @@ describe('tool-finder.js', () => {
     expect(found(finder, 'pptx')).toEqual(['powerpoint-to-pdf']);
     expect(found(finder, 'powerpoint presentation')).toEqual(['powerpoint-to-pdf']);
     expect(found(finder, 'slides')).toEqual(['powerpoint-to-pdf']);
+    // The Roblox pants template (the owner's choice of 2026-12-12): "pants" finds it, beside the shirt template (whose
+    // page has both) and the clothing maker; its own words find it alone.
+    expect(found(finder, 'pants')).toEqual([TEMPLATE_TOOL, PANTS_TOOL, CLOTHING_TOOL]);
+    expect(found(finder, 'roblox pants')).toEqual([TEMPLATE_TOOL, PANTS_TOOL, CLOTHING_TOOL]);
+    expect(found(finder, 'pants template', 'images')).toEqual([TEMPLATE_TOOL, PANTS_TOOL]);
+    expect(found(finder, 'roblox pants template')).toEqual([TEMPLATE_TOOL, PANTS_TOOL, CLOTHING_TOOL]);
+    expect(found(finder, 'trousers')).toEqual([PANTS_TOOL]);
+    expect(found(finder, 'pants', 'all', true)).toEqual([TEMPLATE_TOOL, PANTS_TOOL]);
     expect(found(finder, 'no such tool')).toEqual([]);
     expect(found(finder, '')).toHaveLength(all.length);
   });
@@ -972,7 +1056,7 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
   });
 
   describe('the ItemList structured data', () => {
-    it('lists exactly the tiles of the grid, in order, each tool once, with absolute URLs', () => {
+    it('lists exactly the tiles of the grid, in order, each page once, with absolute URLs', () => {
       for (const [name, site] of [...VARIANTS, ['ai', build({ SITE_FEATURES: 'ai' })] as [string, RenderedSite]]) {
         const html = home(site);
         const list = itemList(html);
@@ -980,10 +1064,15 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
         expect(list['@type'], name).toBe('ItemList');
         expect(list.name, name).toBe('Link To Card tools');
         const grid = tiles(html);
+        // Each page once (a ListItem's url names the page: no two the same). The one page with two tiles is the free
+        // Roblox template page, listed by the first of them (the shirt template); the pants tile's #pants is the same page.
+        const firstOfPage = grid.filter((tile, index) => grid.findIndex((other) => toolPagePath(other.href) === toolPagePath(tile.href)) === index);
+        expect(grid.filter((tile) => !firstOfPage.includes(tile)).map((tile) => tile.id), name).toEqual(site.features.ai ? [PANTS_TOOL] : []);
         expect(list.itemListElement, name).toEqual(
-          grid.map((tile, index) => ({ '@type': 'ListItem', position: index + 1, name: TOOLS.find((tool) => tool.id === tile.id)?.name, url: `${site.config.url}${toolPagePath(tile.href)}` })),
+          firstOfPage.map((tile, index) => ({ '@type': 'ListItem', position: index + 1, name: TOOLS.find((tool) => tool.id === tile.id)?.name, url: `${site.config.url}${toolPagePath(tile.href)}` })),
         );
-        expect(new Set(list.itemListElement.map((item) => item.url)).size, name).toBe(grid.length);
+        expect(new Set(list.itemListElement.map((item) => item.url)).size, name).toBe(list.itemListElement.length);
+        expect(list.itemListElement.length, name).toBe(grid.length - (site.features.ai ? 1 : 0));
         for (const item of list.itemListElement) {
           expect(new URL(item.url).origin, name).toBe(site.config.url);
           // Each url is the canonical address of the page it names: no fragment, no query.
@@ -992,7 +1081,11 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
           expect(page(site, `${path.slice(1)}.html`), `${name}: ${path}`).toContain(`<link rel="canonical" href="${item.url}">`);
         }
       }
-      expect(itemList(home(staging)).itemListElement).toHaveLength(TOOLS.length);
+      // Every tool of the catalogue but the Roblox pants template, whose page the shirt template's ListItem names.
+      expect(itemList(home(staging)).itemListElement).toHaveLength(TOOLS.length - 1);
+      const catalogueNames = TOOL_CATEGORIES.flatMap((category) => TOOLS.filter((tool) => tool.category === category.id)).map((tool) => tool.name);
+      expect(itemList(home(staging)).itemListElement.map((item) => item.name)).toEqual(catalogueNames.filter((toolName) => toolName !== 'Roblox pants template'));
+      expect(itemList(home(staging)).itemListElement.filter((item) => item.url.endsWith(TWO_TILE_PAGE)).map((item) => item.name)).toEqual(['Roblox shirt template']);
     });
 
     it('names the share card builder by its page address, while its tile still opens the playground', () => {
@@ -1003,6 +1096,20 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
         expect(tiles(html).find((tile) => tile.id === 'card-builder')?.href, name).toBe('/tools/share-card-builder#playground');
       }
       expect(itemList(home(beforeDeploy3)).itemListElement.find((entry) => entry.url.endsWith('/tools/share-card-builder'))?.url).toBe('https://linktocard.com/tools/share-card-builder');
+    });
+
+    it('lists a page with two tiles once, by the first of them in the grid (the Roblox shirt and pants templates)', () => {
+      const of = (ids: string[]): Array<{ position: number; name: string; url: string }> =>
+        (JSON.parse(toolItemListHtml(ids.map((id) => TOOLS.find((tool) => tool.id === id)!), 'https://linktocard.com', 'Link To Card').slice('<script type="application/ld+json">'.length, -'</script>'.length)) as {
+          itemListElement: Array<{ position: number; name: string; url: string }>;
+        }).itemListElement.map(({ position, name, url }) => ({ position, name, url }));
+      const shirt = { name: 'Roblox shirt template', url: `https://linktocard.com${TWO_TILE_PAGE}` };
+      expect(of([TEMPLATE_TOOL, PANTS_TOOL, CLOTHING_TOOL])).toEqual([
+        { position: 1, ...shirt },
+        { position: 2, name: 'Roblox clothing maker', url: 'https://linktocard.com/tools/roblox-clothing-maker' },
+      ]);
+      // The pants tile alone names its page by its own name.
+      expect(of([PANTS_TOOL])).toEqual([{ position: 1, name: 'Roblox pants template', url: shirt.url }]);
     });
 
     it('escapes "<", ">" and "&", so no value can close the script element', () => {
@@ -1131,7 +1238,7 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
     it('prints no AI tile, no AI images group and no AI images chip in production as deploy 2 left it, and all three on staging', () => {
       for (const [name, site] of [['prod-now', beforeDeploy3], ['default', plain]] as Array<[string, RenderedSite]>) {
         const html = home(site);
-        for (const id of [...AI_TOOLS, ...GAME_TOOLS, CLOTHING_TOOL, TEMPLATE_TOOL]) expect(html, `${name}: ${id}`).not.toContain(`data-tool="${id}"`);
+        for (const id of [...AI_TOOLS, ...GAME_TOOLS, CLOTHING_TOOL, TEMPLATE_TOOL, PANTS_TOOL]) expect(html, `${name}: ${id}`).not.toContain(`data-tool="${id}"`);
         expect(html, name).not.toContain('data-col="ai"');
         expect(html, name).not.toContain('data-filter="ai"');
         expect(itemList(html).itemListElement.map((item) => item.url).filter((link) => AI_TOOLS.some((id) => link.endsWith(`/tools/${id}`))), name).toEqual([]);

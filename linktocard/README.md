@@ -1525,6 +1525,20 @@ it if it is wrong.
     approved by the owner on 2026-12-12.
   - Tests: `tests/node/home-tools.test.ts`, `tests/node/office-site.test.ts`, `tests/node/production-site.test.ts`,
     `tests/node/roblox-clothing-site.test.ts`.
+  - **Then a Roblox pants template tile** (branch `pants-1212`, from `fc0d1ef`; not deployed: production's `bfb62c43`
+    does not have it). The owner, 2026-12-12, after seeing that longer phone names get cut: "make separate tab for roblox
+    pants, and keep powerpoint pdf", then "let both tabs point to same page that have shirts and pants". The tile name
+    is "Roblox pants template" (phone name "Roblox pants"): `roblox-pants-template` in `site/tools.catalog.ts`, right
+    after the shirt tile in Images & previews, `free` with the feature `ai`, linking to
+    `/tools/roblox-shirt-template#pants`, the same page as the shirt tile, opened at its pants template (the page's one
+    change: `id="pants"` on the pants figure). It keeps the shirt tile's description "Blank shirt and pants PNGs" (the
+    page has both) and its pictogram `shirt-template` (no new icon: the rule "one pictogram per tool" names the two
+    template tiles as its second exception), with search words of its own ("pants", "trousers", "legs"). The shirt
+    tile and "PowerPoint PDF" are unchanged. The rule "one tile per page under `/tools/`" names the template page as its
+    one page with two tiles; the chips' counts follow from the catalogue (Images & previews 12, All 31, Free only one
+    more). The ItemList lists each page once (`toolItemListHtml()` in `scripts/tools-site.ts`: no two ListItems share a
+    url), so the template page stays one ListItem, "Roblox shirt template". No CSS, no new icon, no server code. Tests:
+    `tests/node/home-tools.test.ts`, `tests/node/production-site.test.ts`, `tests/node/roblox-clothing-site.test.ts`.
 
 - **2026-12-10: The Roblox clothing maker, round 2 (branch `roblox-clothing`, from `bc10ce3`, the code production runs as
   `ebe42ca6`; on staging since 2026-12-10 as `c223760d` from `a27bde2`, merged with Office to PDF, and as `7c6ed9c8`

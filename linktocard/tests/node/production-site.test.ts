@@ -575,8 +575,11 @@ describe('the production build', () => {
           'link-cards',
           'email-images',
           'chart-images',
-          // Round 2 of 2026-12-10: the free page of blank Roblox clothing templates, at the end of Images & previews.
+          // Round 2 of 2026-12-10: the free page of blank Roblox clothing templates, at the end of Images & previews; since
+          // the owner's choice of 2026-12-12 ("let both tabs point to same page that have shirts and pants") a second tile
+          // of it, the Roblox pants template (#pants).
           'roblox-shirt-template',
+          'roblox-pants-template',
           // The ship of 2026-12-12: office files to PDF, in PDF & documents; a tile per file type since the owner's report
           // of 2026-12-12 (one "Office to PDF" tile before).
           'word-to-pdf',
@@ -1119,8 +1122,9 @@ describe('free AI previews in production (SITE_AI_FREE_PREVIEWS=off, review SITE
     }
     // Counted on the groups' tiles: the "Featured" column repeats one of them.
     expect(freeCount(home)).toBe((home.replace(/<section class="tool-col" data-col="featured"[\s\S]*?<\/section>/, '').match(/<a class="tool-tile"[^>]* data-free /g) ?? []).length);
-    // Round 2 of 2026-12-10 adds one free tile with "ai": the blank Roblox clothing templates.
-    expect(freeCount(home)).toBe(freeCount(html(beforeDeploy3, 'index.html')) + 1);
+    // Round 2 of 2026-12-10 adds one free tile with "ai": the blank Roblox clothing templates; the owner's choice of
+    // 2026-12-12 a second one, the Roblox pants template (the same page, at #pants).
+    expect(freeCount(home)).toBe(freeCount(html(beforeDeploy3, 'index.html')) + 2);
     expect(freeCount(html(staging, 'index.html'))).toBe(freeCount(home) + 3);
   });
 

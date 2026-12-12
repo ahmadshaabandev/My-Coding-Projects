@@ -41,7 +41,8 @@
  *   icon        A key of TOOL_ICONS (site/tool-icons.ts). Draw a new pictogram there when none
  *               fits: neutral shapes only, never another company's logo or mark. One pictogram per
  *               tool; only the tiles of one tool opened on different file types share one (the
- *               Word, Excel and PowerPoint to PDF tiles share "convert").
+ *               Word, Excel and PowerPoint to PDF tiles share "convert"), and the two tiles of the
+ *               free Roblox template page (shirt and pants) share "shirt-template".
  *   pages       Optional. Other pages under /tools/ that are the same tool opened on another
  *               setting (the pie, bar and line pages of the chart maker). They get no tile of
  *               their own: the tool's tile stands for them.
@@ -57,9 +58,12 @@
  *     "featuredTool"); that tile also stays in its own column. It is not counted on any chip, and
  *     tool-finder.js hides it while a search or a chip filter is active.
  *   - The ItemList structured data of the home page ([[> tool-itemlist]]) lists the printed tiles
- *     in the order of the grid, each tool once (the featured one is not listed twice).
+ *     in the order of the grid, each page once (the featured one is not listed twice, and a second
+ *     tile of a page, the Roblox pants template's, is not listed).
  *   - tests/node/home-tools.test.ts checks every entry: each page under /tools/ has exactly one
- *     tile (its href, or one of its `pages`), each href resolves, the labels come from TOOL_LABELS.
+ *     tile (its href, or one of its `pages`), except /tools/roblox-shirt-template, which has two
+ *     (shirt, and pants at #pants: the owner's choice of 2026-12-12), each href resolves (an
+ *     anchor to an id of its page), the labels come from TOOL_LABELS.
  */
 import type { Feature, Setting } from '../scripts/build-site';
 import type { ToolIconId } from './tool-icons';
@@ -246,6 +250,21 @@ export const TOOLS: readonly Tool[] = [
     label: 'free',
     features: ['ai'],
     keywords: 'roblox template shirt pants clothing 585x559 png blank download avatar classic',
+    icon: 'shirt-template',
+  },
+  // The owner's choice of 2026-12-12: "make separate tab for roblox pants, and keep powerpoint pdf", then "let both tabs
+  // point to same page that have shirts and pants". A second tile of the same free page, opened at its pants template;
+  // it shares the shirt tile's description (the page has both) and pictogram ("no new icons").
+  {
+    id: 'roblox-pants-template',
+    name: 'Roblox pants template',
+    short: 'Roblox pants',
+    description: 'Blank shirt and pants PNGs',
+    href: '/tools/roblox-shirt-template#pants',
+    category: 'images',
+    label: 'free',
+    features: ['ai'],
+    keywords: 'roblox pants template trousers legs clothing 585x559 png blank download avatar classic',
     icon: 'shirt-template',
   },
 
