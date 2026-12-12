@@ -71,6 +71,9 @@
 //     day); `updated` stays 2026-12-01 on both pages. So every build that publishes PDFs or AI images (staging,
 //     production, deploy 2's build) dates the terms and the privacy policy 4 December 2026, and a build with neither
 //     (deploy 1's, the base build) still 1 December 2026.
+//   - The ship of 2026-12-12 (the owner: "Set the Terms and Privacy "Last updated" dates to today's ship date."): `updated`
+//     and `updated.office` are 2026-12-12 on both pages, so every build (production, staging, the plain build) dates the
+//     terms and the privacy policy 12 December 2026; the refund policy keeps its dates.
 // The 89270a7 texts are pinned by their git blob ids, so the test needs no git history; where
 // history is there, it also compares the text itself, for a readable diff.
 import { spawnSync } from 'node:child_process';
@@ -503,10 +506,10 @@ describe('the Terms of Service', () => {
     // Option B (2026-12-01) changed the Top-up line once more, in every build (OPTION_B_TOPUP): undone first, below.
     const source = deploy1PaddleSource('terms');
     // The release of sections 14 to 17 dates its feature text 2026-12-04 (provisional ship day).
-    // `updated.office` dates the office-to-PDF text (2026-12-10, its wording approved by the owner that day), which only
-    // staging prints.
-    expect(featureDates(source)).toEqual(['updated.pdf: 2026-12-04', 'updated.batch: 2026-12-04', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-04', 'updated.office: 2026-12-10', 'updated.whop: 2026-11-29']);
-    expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-12-01$[\s\S]*?^---$/m);
+    // `updated.office` dates the office-to-PDF text (its wording approved by the owner on 2026-12-10), and `updated` the
+    // text of every build: both the ship day of 2026-12-12 (the owner's decision 4 of that day).
+    expect(featureDates(source)).toEqual(['updated.pdf: 2026-12-04', 'updated.batch: 2026-12-04', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-04', 'updated.office: 2026-12-12', 'updated.whop: 2026-11-29']);
+    expect(source).toMatch(/^---\n[\s\S]*?^updated: 2026-12-12$[\s\S]*?^---$/m);
     // Deploy 1 (2026-11-30) publishes the two cards-from-links blocks and the two chart blocks; deploy 1's build has no
     // other feature text here.
     expect([siteFeatures(deploy1PaddleEnv()).linkcards, siteFeatures(deploy1PaddleEnv()).charts]).toEqual([true, true]);
@@ -727,7 +730,7 @@ describe('Cloudflare Web Analytics (owner decision of 2026-11-27)', () => {
 });
 
 describe('"Last updated"', () => {
-  it('is 4 December 2026 on the terms and the privacy policy (the release of sections 14 to 17) and 29 November 2026 on the refund policy in production and on staging; a build without "whop" keeps 25 November on the refund policy, and the terms (option B) and the privacy policy (the playground line) are at least 1 December 2026 in every build', () => {
+  it('is 12 December 2026 on the terms and the privacy policy in every build (the ship day of 2026-12-12) and 29 November 2026 on the refund policy in production and on staging; a build without "whop" keeps 25 November on the refund policy', () => {
     // The Whop wording (feature "whop", in production since go-live, GO-LIVE-WHOP.md step 4) is dated with `updated.whop`:
     // 29 November 2026 on the terms and the refund policy, 30 November 2026 on the privacy policy, whose Whop text gained
     // the sentence about the Whop alert then. legalUpdated is unchanged (2026-11-25), so a build without "whop" (the
@@ -743,12 +746,14 @@ describe('"Last updated"', () => {
     // dates the terms 1 December 2026.
     // The release of sections 14 to 17 (integration of 2026-12-04) dates its PDF, bulk and AI text 2026-12-04
     // (`updated.pdf`, `updated.batch`, `updated.ai`; provisional: the production ship day, UTC), so every build that
-    // prints PDFs or AI images shows 4 December 2026 on the terms and the privacy policy; the others keep 1 December.
-    const whopDates: Record<string, string> = { 'terms.html': '4 December 2026', 'privacy.html': '4 December 2026', 'refund.html': '29 November 2026' };
-    const aiDates: Record<string, string> = { ...whopDates, 'terms.html': '4 December 2026', 'privacy.html': '4 December 2026' };
-    // Staging also prints the office-to-PDF text (feature "office", staging only), dated `updated.office` 2026-12-10
-    // (not approved yet), on the terms and the privacy policy; production does not print it and keeps 4 December.
-    const officeDates: Record<string, string> = { ...aiDates, 'terms.html': '10 December 2026', 'privacy.html': '10 December 2026' };
+    // prints PDFs or AI images showed 4 December 2026 on the terms and the privacy policy; the others 1 December.
+    // The ship of 2026-12-12 sets `updated` (text of every build) and `updated.office` of both pages to that day (the
+    // owner: "Set the Terms and Privacy "Last updated" dates to today's ship date."), later than every other date: every
+    // build now shows 12 December 2026 on both.
+    const whopDates: Record<string, string> = { 'terms.html': '12 December 2026', 'privacy.html': '12 December 2026', 'refund.html': '29 November 2026' };
+    const aiDates: Record<string, string> = { ...whopDates };
+    // Staging also prints the office-to-PDF text (feature "office"), dated `updated.office` 2026-12-12 as well.
+    const officeDates: Record<string, string> = { ...aiDates };
     for (const [site, dates] of [[production, aiDates], [staging, officeDates]] as Array<[RenderedSite, Record<string, string>]>) {
       expect(site.features.whop).toBe(true);
       expect(site.features.ai).toBe(true);
@@ -760,13 +765,14 @@ describe('"Last updated"', () => {
     // 1 December 2026 since drafts 16 to 19 (deploy 3), so a build with it shows 1 December on both pages. Since
     // 2026-12-01 the privacy policy's own date (`updated`, the playground line) is 1 December 2026, later than both,
     // so every build shows it there; before, a build without either feature (the default build) showed 27 November.
+    // Since the ship of 2026-12-12 both pages' own `updated` (2026-12-12) is later than all of that, in every build.
     const privacyWithoutWhop: Array<[RenderedSite, string, string]> = [
-      [renderSite({ env: paddleProductionEnv(), now: NOW }), '4 December 2026', '4 December 2026'],
-      [renderSite({ env: deploy2PaddleEnv(), now: NOW }), '4 December 2026', '4 December 2026'],
-      [renderSite({ env: { SITE_FEATURES: 'ai' }, now: NOW }), '4 December 2026', '4 December 2026'],
-      [renderSite({ env: deploy1PaddleEnv(), now: NOW }), '1 December 2026', '1 December 2026'],
-      [renderSite({ env: { SITE_FEATURES: 'pdf,batch,toolkit,email' }, now: NOW }), '4 December 2026', '4 December 2026'],
-      [renderSite({ env: {}, now: NOW }), '1 December 2026', '1 December 2026'],
+      [renderSite({ env: paddleProductionEnv(), now: NOW }), '12 December 2026', '12 December 2026'],
+      [renderSite({ env: deploy2PaddleEnv(), now: NOW }), '12 December 2026', '12 December 2026'],
+      [renderSite({ env: { SITE_FEATURES: 'ai' }, now: NOW }), '12 December 2026', '12 December 2026'],
+      [renderSite({ env: deploy1PaddleEnv(), now: NOW }), '12 December 2026', '12 December 2026'],
+      [renderSite({ env: { SITE_FEATURES: 'pdf,batch,toolkit,email' }, now: NOW }), '12 December 2026', '12 December 2026'],
+      [renderSite({ env: {}, now: NOW }), '12 December 2026', '12 December 2026'],
     ];
     for (const [site, termsDate, privacyDate] of privacyWithoutWhop) {
       expect(site.features.whop).toBe(false);
@@ -784,8 +790,8 @@ describe('"Last updated"', () => {
     // Whop wording dates all three where it is printed. The top-up decision of 2026-11-28 changed the terms
     // only: the privacy policy and the refund policy say nothing that it made untrue.
     expect(siteConfig.legalUpdated).toBe('2026-11-25');
-    expect(read('site/content/terms.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-12-01$[\s\S]*?^---$/m);
-    expect(read('site/content/privacy.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-12-01$[\s\S]*?^---$/m);
+    expect(read('site/content/terms.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-12-12$[\s\S]*?^---$/m);
+    expect(read('site/content/privacy.md')).toMatch(/^---\n[\s\S]*?^updated: 2026-12-12$[\s\S]*?^---$/m);
     expect(read('site/content/refund.md').split(/^---$/m)[1]).not.toMatch(/^updated:/m);
     // The feature dates: the chart maker's line of the privacy policy (feature "charts", in production since
     // deploy 1), the AI text of the terms and the privacy policy (feature "ai", in production with deploy 3), and the
@@ -801,7 +807,7 @@ describe('"Last updated"', () => {
     // to 17 (terms `updated.pdf`, `updated.batch`, `updated.ai`; privacy `updated.pdf`, `updated.ai`) to 2026-12-04, the
     // provisional ship day; the lead moves them, and these pins, if production ships on a later UTC day.
     const featureDatesOf: Record<string, string[]> = {
-      terms: ['updated.pdf: 2026-12-04', 'updated.batch: 2026-12-04', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-04', 'updated.office: 2026-12-10', 'updated.whop: 2026-11-29'],
+      terms: ['updated.pdf: 2026-12-04', 'updated.batch: 2026-12-04', 'updated.toolkit: 2026-11-30', 'updated.email: 2026-11-30', 'updated.ai: 2026-12-04', 'updated.office: 2026-12-12', 'updated.whop: 2026-11-29'],
       privacy: [
         'updated.charts: 2026-11-30',
         'updated.linkcards: 2026-11-30',
@@ -810,8 +816,8 @@ describe('"Last updated"', () => {
         'updated.toolkit: 2026-11-30',
         'updated.email: 2026-11-30',
         'updated.ai: 2026-12-04',
-        // Office files to PDF (staging only; its wording approved by the owner on 2026-12-10).
-        'updated.office: 2026-12-10',
+        // Office files to PDF (its wording approved by the owner on 2026-12-10), dated the ship day of 2026-12-12.
+        'updated.office: 2026-12-12',
         'updated.whop: 2026-11-30',
       ],
       refund: ['updated.whop: 2026-11-29'],
@@ -823,28 +829,26 @@ describe('"Last updated"', () => {
     for (const page of ['terms', 'privacy', 'refund']) expect(featureDates(read(`site/content/${page}.md`)), page).toEqual(featureDatesOf[page]);
   });
 
-  it('of the terms is 1 December 2026 in every build without PDFs or AI images: option B\'s Top-up line (2026-12-01) is in all of them, as are the four card sizes (2026-11-30); the PDF and AI text of the release of sections 14 to 17 is dated 4 December 2026', () => {
+  it('of the terms is 12 December 2026 in every build: its own `updated` (the ship day of 2026-12-12) is later than every feature\'s date', () => {
     const terms = (env: Record<string, string>): string[] => lastUpdated(html(renderSite({ env, now: NOW }), 'terms.html'));
-    for (const env of [{}, { SITE_FEATURES: 'linkcards', SITE_PDF: 'off' }] as Record<string, string>[]) {
-      expect(terms(env), JSON.stringify(env)).toEqual(['1 December 2026']);
+    // Without PDFs or AI images (option B's Top-up line and the four card sizes were dated 2026-12-01 and 2026-11-30),
+    // with them (`updated.pdf`, `updated.batch` and `updated.ai`, 2026-12-04), and with office files to PDF
+    // (`updated.office`, 2026-12-12 too).
+    for (const env of [{}, { SITE_FEATURES: 'linkcards', SITE_PDF: 'off' }, { SITE_PDF: 'on' }, { SITE_FEATURES: 'pdf,batch,toolkit,email' }, deploy2PaddleEnv(), { SITE_FEATURES: 'office' }] as Record<string, string>[]) {
+      expect(terms(env), JSON.stringify(env)).toEqual(['12 December 2026']);
     }
-    // `updated.pdf`, `updated.batch` (the browser-time sentence, the Bulk preview clause) 2026-12-04, provisional.
-    for (const env of [{ SITE_PDF: 'on' }, { SITE_FEATURES: 'pdf,batch,toolkit,email' }, deploy2PaddleEnv()] as Record<string, string>[]) {
-      expect(terms(env), JSON.stringify(env)).toEqual(['4 December 2026']);
-    }
-    // Production's Paddle build prints the AI text too, dated `updated.ai` (2026-12-04, draft 21).
     expect(siteFeatures(paddleProductionEnv()).ai).toBe(true);
-    expect(terms(paddleProductionEnv())).toEqual(['4 December 2026']);
+    expect(terms(paddleProductionEnv())).toEqual(['12 December 2026']);
   });
 
   it('follows legalUpdated when a launch raises it past the pages\' own dates, in production and on staging', () => {
     // GO-LIVE.md sections 10 and 11c: set legalUpdated to the launch day. That alone must build.
-    // A day after every page's own date (the latest is 2026-12-10, the office-to-PDF text that only staging prints;
-    // in production 2026-12-04, the release of sections 14 to 17).
-    const siteDir = siteWithLegalUpdated('raised', '2026-12-11');
+    // A day after every page's own date (the latest is 2026-12-12, the ship day: `updated` and `updated.office` of the
+    // terms and the privacy policy).
+    const siteDir = siteWithLegalUpdated('raised', '2026-12-13');
     for (const script of ['deploy:production', 'deploy:staging']) {
       const site = renderSite({ siteDir, contentDir: join(ROOT, 'site/content'), env: buildEnv(script), now: NOW });
-      for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), `${script} ${page}`).toEqual(['11 December 2026']);
+      for (const page of ['terms.html', 'privacy.html', 'refund.html']) expect(lastUpdated(html(site, page)), `${script} ${page}`).toEqual(['13 December 2026']);
     }
   });
 
@@ -946,13 +950,14 @@ describe('"Last updated"', () => {
     const section16 = goLive.slice(from);
     const dates = flat(section16.slice(section16.indexOf('**The dates.**'), section16.indexOf('**Live checks after production**')));
     expect(dates).not.toContain('Nothing else moves');
-    // Every Node suite that pins a "Last updated" of the provisional ship day (4 December 2026, set by the integration of
-    // 2026-12-04) is named: those move when the ship day is later.
+    // Every Node suite that names the provisional ship day (4 December 2026, set by the integration of 2026-12-04) is named
+    // there. Since the ship of 2026-12-12 the "Last updated" pins are 12 December 2026 (both pages' own `updated`), so
+    // fewer suites name the old day; each one that still does must be in the list.
     const nodeDir = join(ROOT, 'tests/node');
     const pinning = readdirSync(nodeDir)
       .filter((file) => file.endsWith('.test.ts') && readFileSync(join(nodeDir, file), 'utf8').includes('4 December 2026'))
       .sort();
-    expect(pinning).toEqual(expect.arrayContaining(['charts-site.test.ts', 'legal-pages.test.ts', 'whop-site.test.ts']));
+    expect(pinning).toContain('legal-pages.test.ts');
     for (const file of pinning) expect(dates, file).toContain(`\`tests/node/${file}\``);
     expect(dates).toContain('`tests/node/whop-site.test.ts` ("Last updated" of the terms and the privacy policy on staging, in production and in production\'s Paddle build;');
     expect(dates).toContain('`tests/node/charts-site.test.ts` (the privacy policy\'s "Last updated" on staging and in production;');
@@ -1039,14 +1044,14 @@ describe('"Last updated"', () => {
     expect(privacyLine.endsWith('An image that is still not paid for is deleted by our daily clean-up after it is [[ai.unpaidKeepDays]] days old.')).toBe(true);
     expect(termsLine).toContain('Any other such image is never counted or shown. An image still not counted is deleted by our daily clean-up after it is [[ai.unpaidKeepDays]] days old. A later view');
     expect(`${privacyLine}\n${termsLine}`).not.toMatch(/\b7 days old\b/);
-    // Both are AI text (feature "ai"), dated `updated.ai`: 2026-12-04, provisional (GO-LIVE.md sections 15 and 18: the
-    // production deploy day, UTC), so both pages say 4 December 2026.
+    // Both are AI text (feature "ai"), dated `updated.ai`: 2026-12-04 (GO-LIVE.md sections 15 and 18: the production
+    // deploy day, UTC). Since the ship of 2026-12-12 both pages' own `updated` is later, so both say 12 December 2026.
     for (const page of ['terms', 'privacy']) {
       const source = read(`site/content/${page}.md`);
       expect(featureDates(source), page).toContain('updated.ai: 2026-12-04');
       const blocks = source.split('<!-- feature:ai -->').slice(1).map((part) => part.split('<!-- /feature:ai -->')[0]!);
       expect(blocks.filter((block) => block.includes('[[ai.unpaidKeepDays]]')), page).toHaveLength(1);
-      expect(lastUpdated(html(production, `${page}.html`)), page).toEqual(['4 December 2026']);
+      expect(lastUpdated(html(production, `${page}.html`)), page).toEqual(['12 December 2026']);
     }
     const deploy2 = renderSite({ env: { ...DEPLOY_2_BUILD_ENV }, now: NOW });
     const deploy2Text = text(mainOf(html(deploy2, 'privacy.html'))) + ' ' + text(mainOf(html(deploy2, 'terms.html')));

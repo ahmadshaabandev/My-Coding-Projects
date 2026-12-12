@@ -361,17 +361,18 @@ describe('the staging site names Whop, in words that are true of Whop', () => {
     // option B's Top-up line of the terms (approved on 2026-12-01, `updated` and `updated.pdf`) dates the terms 1 December
     // 2026 in every build. The release of GO-LIVE.md sections 14 to 17 dates its PDF, bulk and AI text 2026-12-04
     // (`updated.pdf`, `updated.batch`, `updated.ai`; provisional, the production ship day): staging, production and
-    // production's Paddle build print it, so they show 4 December 2026 on the terms and the privacy policy; the plain
-    // build has none of those features.
+    // production's Paddle build print it, so they showed 4 December 2026 on the terms and the privacy policy, and the
+    // plain build 1 December 2026. The ship of 2026-12-12 sets both pages' own `updated` (and `updated.office`) to that
+    // day: every build shows 12 December 2026 on both.
     expect((JSON.parse(read('site/site.config.json')) as { legalUpdated: string }).legalUpdated).toBe('2026-11-25');
     const dates = [
       // file, updated.whop, printed with whop (staging, production), production's Paddle build, plain build
-      ['terms', '2026-11-29', '4 December 2026', '4 December 2026', '1 December 2026'],
-      ['privacy', '2026-11-30', '4 December 2026', '4 December 2026', '1 December 2026'],
+      ['terms', '2026-11-29', '12 December 2026', '12 December 2026', '12 December 2026'],
+      ['privacy', '2026-11-30', '12 December 2026', '12 December 2026', '12 December 2026'],
       ['refund', '2026-11-29', '29 November 2026', '25 November 2026', '25 November 2026'],
     ] as const;
-    // Staging also prints the office-to-PDF text (feature "office", staging only), dated `updated.office` 2026-12-10.
-    const stagingDates: Record<string, string> = { terms: '10 December 2026', privacy: '10 December 2026' };
+    // Staging also prints the office-to-PDF text (feature "office"), dated `updated.office` 2026-12-12, the same day.
+    const stagingDates: Record<string, string> = { terms: '12 December 2026', privacy: '12 December 2026' };
     for (const [file, iso, withWhop, paddle, plainDate] of dates) {
       expect(read(`site/content/${file}.md`).split(/^---$/m)[1], file).toMatch(new RegExp(`^updated\\.whop: ${iso}$`, 'm'));
       expect(text(mainOf(page(staging, `${file}.html`))), file).toContain(`Last updated: ${stagingDates[file] ?? withWhop}`);

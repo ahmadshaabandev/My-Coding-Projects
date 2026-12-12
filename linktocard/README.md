@@ -702,9 +702,10 @@ build prints, `updated.<feature>: YYYY-MM-DD` (`updated.batch`, `updated.no-pdf`
 a build with that feature switch prints. A legal page shows the latest of `legalUpdated` and the
 dates that apply to the build, so raising `legalUpdated` at a launch dates every legal page by
 itself. A date that is not a real day, an unknown feature, or the key on a page that is not
-`layout: legal` stops the build. Today `terms.md` has `updated: 2026-12-01` (option B's Top-up line, "images;" in every
-build, live since option B) and `privacy.md` `updated: 2026-12-01` (the playground line approved on 2026-12-01, the
-deploy day of deploy 3), with `updated.charts` and `updated.linkcards` 2026-11-30 (deploy 1); both have
+`layout: legal` stops the build. Today `terms.md` has `updated: 2026-12-12` and `updated.office: 2026-12-12`, and so has
+`privacy.md`: the ship day of 2026-12-12 (the owner: "Set the Terms and Privacy "Last updated" dates to today's ship
+date."; `updated` was 2026-12-01 on both before, for option B's Top-up line and the playground line, and `updated.office`
+2026-12-10). The privacy policy has `updated.charts` and `updated.linkcards` 2026-11-30 (deploy 1); both have
 `updated.toolkit` and `updated.email` 2026-11-30, and the privacy policy `updated.batch` 2026-11-30, for the text deploy 2
 publishes. The one release of GO-LIVE.md sections 14 to 17 dates its legal text 2026-12-04, the provisional ship day
 (set by the integration of 2026-12-04; GO-LIVE.md section 18 moves every one of these keys to the production day, UTC,
@@ -712,10 +713,9 @@ if it is later): the terms `updated.pdf: 2026-12-04` (the browser-time sentence;
 sentence on PDFs), the terms `updated.batch: 2026-12-04` (the Bulk preview clause) and the privacy policy `updated.pdf: 2026-12-04`
 (the "Records of PDF renders" row), and `updated.ai: 2026-12-04` on both pages (drafts 20 and 21; 2026-12-01 before, the
 deploy day of deploy 3, for drafts 16 to 19). `updated.whop`: terms 29, privacy 30 November; the refund policy has
-`updated.whop: 2026-11-29`. `legalUpdated` stays 2026-11-25. So every build of this branch that prints PDFs, bulk
-documents or AI images (staging, production, production's Paddle build, deploy 2's build) shows the privacy policy and
-the terms 4 December 2026, a build with none of them 1 December 2026; the refund policy shows 29 November 2026 with
-`whop`. Live production shows the terms and the privacy policy 1 December 2026 since deploy 3 (30 November 2026 with deploy 2).
+`updated.whop: 2026-11-29`. `legalUpdated` stays 2026-11-25. So every build of this branch (staging, production,
+production's Paddle build, the plain build) shows the privacy policy and the terms 12 December 2026; the refund policy
+shows 29 November 2026 with `whop`. Live production shows the terms and the privacy policy 1 December 2026 since deploy 3 (30 November 2026 with deploy 2).
 
 `SITE_PDF` switches the PDF pages and blocks of the site (`feature: pdf` front matter,
 `<!-- feature:pdf -->` blocks): `on` builds them, `off` or unset leaves them out. Any other value

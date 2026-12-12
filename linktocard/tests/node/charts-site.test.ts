@@ -190,7 +190,7 @@ describe('the charts feature in each build', () => {
     expect(off).not.toContain(CHARTS.rateLimitScopes.RL_PLAYGROUND);
   });
 
-  it('states the chart maker in the privacy policy with the feature, dated 30 November 2026 since deploy 1 (1 December 2026 since the playground line; 4 December 2026 on staging and in production with the release of sections 14 to 17)', () => {
+  it('states the chart maker in the privacy policy with the feature, dated 30 November 2026 since deploy 1 (12 December 2026 in every build since the ship of 2026-12-12)', () => {
     const sentence = 'Free chart maker : the chart you enter (its type, labels, numbers and titles), which our server uses only to draw the image and send it straight back to your browser; neither the chart nor the image is stored';
     // The chart text gained the owner's approved draft (the charge record of an API or signed chart) on
     // 2026-11-30, so `updated.charts` is that day, the same as the Whop wording's date of the privacy policy. Staging
@@ -199,16 +199,17 @@ describe('the charts feature in each build', () => {
     // privacy policy's playground line (no feature's text, approved that day) dated it 1 December 2026 in every build.
     // The release of GO-LIVE.md sections 14 to 17 dates its PDF and AI text 2026-12-04 (`updated.pdf`, `updated.ai`;
     // provisional, the production ship day), which staging and production print; the chart maker alone has neither.
+    // The ship of 2026-12-12 sets the privacy policy's own `updated` to that day, later than all of these in every build.
     expect(read('site/content/privacy.md').split(/^---$/m)[1]).toMatch(/^updated\.charts: 2026-11-30$/m);
     for (const site of [staging, production]) {
       expect(text(page(site, 'privacy.html'))).toContain(sentence);
-      expect(text(page(site, 'privacy.html'))).toContain('Last updated: 4 December 2026');
+      expect(text(page(site, 'privacy.html'))).toContain('Last updated: 12 December 2026');
     }
     expect(text(page(chartsOnly, 'privacy.html'))).toContain(sentence);
-    expect(text(page(chartsOnly, 'privacy.html'))).toContain('Last updated: 1 December 2026');
+    expect(text(page(chartsOnly, 'privacy.html'))).toContain('Last updated: 12 December 2026');
     expect(text(page(productionWithoutCharts, 'privacy.html'))).not.toContain('chart');
     // The chart maker's date counts with the feature (tests/node/legal-pages.test.ts); the privacy policy's own date,
-    // 2026-12-01, is later in every build.
+    // 2026-12-12, is later in every build.
     expect(read('site/content/privacy.md')).toMatch(/^updated\.charts: 2026-11-30$/m);
   });
 });
