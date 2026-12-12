@@ -1512,10 +1512,11 @@ it if it is wrong.
     characters on phones). They share the old tile's pictogram `convert` (the rule "one pictogram per tool" now names
     them as its one exception), keep its search words for their own file type plus "office", and the chips' counts,
     the ItemList and the search follow from the catalogue. The descriptions ".docx file to PDF", ".xlsx workbook to
-    PDF" and ".pptx slides to PDF" and the phone name "PowerPoint PDF" are NOT APPROVED yet.
+    PDF" and ".pptx slides to PDF" and the phone name "PowerPoint PDF" were approved by the owner on 2026-12-12, with
+    the shared pictogram ("Shared Office icon is fine for now, no new icons").
   - The dashboard's AI images tab named a clothing design "Shirt template" or "Pants template"; it now says "Roblox
-    shirt" or "Roblox pants" (`CLOTHING_LABELS` in `site/public/assets/js/dashboard/ai.js`). "Roblox pants" is NOT
-    APPROVED yet.
+    shirt" or "Roblox pants" (`CLOTHING_LABELS` in `site/public/assets/js/dashboard/ai.js`). "Roblox pants" was
+    approved by the owner on 2026-12-12.
   - Tests: `tests/node/home-tools.test.ts`, `tests/node/office-site.test.ts`, `tests/node/production-site.test.ts`,
     `tests/node/roblox-clothing-site.test.ts`.
 
