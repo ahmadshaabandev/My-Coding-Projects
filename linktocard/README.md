@@ -1539,6 +1539,11 @@ it if it is wrong.
     more). The ItemList lists each page once (`toolItemListHtml()` in `scripts/tools-site.ts`: no two ListItems share a
     url), so the template page stays one ListItem, "Roblox shirt template". No CSS, no new icon, no server code. Tests:
     `tests/node/home-tools.test.ts`, `tests/node/production-site.test.ts`, `tests/node/roblox-clothing-site.test.ts`.
+    The full name "Roblox pants template" is NOT APPROVED yet (the owner's words were "roblox pants"; the phone name
+    "Roblox pants" is the string approved on 2026-12-12 for the dashboard). Known, with no fix without a CSS change: at
+    704-705 px wide (the narrowest three-column width) the full name is cut to "Roblox pants templ…", as "Roblox
+    clothing maker" and "Roblox thumbnail maker" already are there, and below 321 px the phone name is cut, as the shirt
+    tile's is below 309 px.
 
 - **2026-12-10: The Roblox clothing maker, round 2 (branch `roblox-clothing`, from `bc10ce3`, the code production runs as
   `ebe42ca6`; on staging since 2026-12-10 as `c223760d` from `a27bde2`, merged with Office to PDF, and as `7c6ed9c8`
