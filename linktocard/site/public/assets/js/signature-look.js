@@ -1,32 +1,237 @@
-// /tools/email-signature-generator: the preview document and the look check (draw two versions of a
-// signature in this browser and compare them).
+// /tools/email-signature-generator: the preview document and the rendered look check (draw two versions of a
+// signature in this browser and compare where everything is and how it looks).
 //
-// STUB written by the scaffold (step 0 of the build): it exports every name of the module's interface, so
-// that the site builds and the other modules can import those names before lane 2b has written them.
-// Constants are empty values of the right kind; every function throws. Lane 2b overwrites this file.
+// Build spec 5.2 (the preview) and 5.5 (layer 2 of the look check), 7.3 (reports/email-signature-tool/spec.md);
+// carried over from the prototype SIG/scripts/final/look2.mjs. previewDocument and compare are pure and run in Node
+// tests. snapshot needs a rendered document; mountPreview, frameContentSize and renderSnapshot need a page.
+//
+// Every frame made here is sandboxed with "allow-same-origin" and nothing else, set before srcdoc and before the frame
+// is attached: no script can run in it, and this page can still measure it. The HTML put into a frame is always the
+// preview form of the sanitiser or the builder (every href "#", no remote address), so a frame makes no request.
 
-const NOT_BUILT = 'signature: not built yet';
+const LIGHT = '#ffffff';
+const DARK = '#121212';
 
-export function previewDocument() {
-  throw new Error(NOT_BUILT);
+/**
+ * The srcdoc of a preview frame (5.2): a fixed document around the preview string. `background` is one of the two
+ * preview backgrounds ('#121212' or 'dark' gives the dark one, anything else the light one). `snapshotMode` puts
+ * overflow:hidden on the root, for the look check's frames only, so a scrollbar in one frame cannot shift widths.
+ */
+export function previewDocument(previewHtml, background, snapshotMode = false) {
+  const colour = background === DARK || background === 'dark' ? DARK : LIGHT;
+  const root = snapshotMode ? '<html style="overflow:hidden">' : '<html>';
+  const body = `<body style="margin:12px;background:${colour};font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#222222">`;
+  return `<!doctype html>${root}<head><meta charset="utf-8"></head>${body}${previewHtml == null ? '' : String(previewHtml)}</body></html>`;
 }
 
-export function compare() {
-  throw new Error(NOT_BUILT);
+/* ------------------------------------------------------------------ snapshot (needs a rendered document) */
+
+const LEAF = 'td,th,p,li,div,h1,h2,h3,h4,h5,h6,blockquote,pre';
+/** Runs of these are one space; U+00A0 is not folded: it is a visible space that does not collapse. */
+const SPACE = /[ \t\r\n\f]+/g;
+const rect = (r) => [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)];
+const clear = (colour) => colour === 'transparent' || /^rgba\(\s*\d+,\s*\d+,\s*\d+,\s*0\s*\)$/.test(colour);
+
+/**
+ * What the look check compares (5.5, layer 2), read from a rendered document: the visible text; the text runs with
+ * their styles; where each run starts; the box of every leaf block, picture and filled or bordered element; the size
+ * of the body. Snapshot: { text, runs, starts, blocks, images, boxes, size }.
+ */
+export function snapshot(doc) {
+  const body = doc.body;
+  const win = doc.defaultView;
+  const text = body.innerText.replace(SPACE, ' ').trim();
+  const leaves = Array.from(body.querySelectorAll(LEAF));
+  const blocks = leaves.filter((el) => !el.querySelector(LEAF)).map((el) => [el.tagName.toLowerCase()].concat(rect(el.getBoundingClientRect())));
+  const images = Array.from(body.querySelectorAll('img')).map((el) => rect(el.getBoundingClientRect()));
+  const boxes = [];
+  for (const el of Array.from(body.querySelectorAll('*'))) {
+    const cs = win.getComputedStyle(el);
+    const widths = [cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth];
+    const bordered = widths.some((width) => parseFloat(width) > 0);
+    if (clear(cs.backgroundColor) && !bordered) continue;
+    const border = bordered
+      ? [widths.join(' '), [cs.borderTopStyle, cs.borderRightStyle, cs.borderBottomStyle, cs.borderLeftStyle].join(' '), [cs.borderTopColor, cs.borderRightColor, cs.borderBottomColor, cs.borderLeftColor].join(' ')].join('/')
+      : 'none';
+    boxes.push([el.tagName.toLowerCase(), rect(el.getBoundingClientRect()), clear(cs.backgroundColor) ? 'none' : cs.backgroundColor, border]);
+  }
+  const runs = [];
+  const starts = [];
+  const walker = doc.createTreeWalker(body, 4); // NodeFilter.SHOW_TEXT
+  let node;
+  while ((node = walker.nextNode())) {
+    const words = node.data.replace(SPACE, '');
+    if (words === '') continue;
+    const parent = node.parentElement;
+    if (!parent) continue;
+    const cs = win.getComputedStyle(parent);
+    if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+    const block = parent.closest(LEAF) || body;
+    const blockStyle = win.getComputedStyle(block);
+    let background = 'none';
+    for (let el = parent; el; el = el.parentElement) {
+      const colour = win.getComputedStyle(el).backgroundColor;
+      if (!clear(colour)) {
+        background = colour;
+        break;
+      }
+      if (el === body) break;
+    }
+    const lines = new Set();
+    for (let el = parent; el; el = el.parentElement) {
+      for (const line of win.getComputedStyle(el).textDecorationLine.split(' ')) if (line !== 'none') lines.add(line);
+      if (el === block || el === body) break;
+    }
+    const key = [leaves.indexOf(block), cs.color, cs.fontFamily, cs.fontSize, cs.fontWeight, cs.fontStyle, cs.fontVariantCaps, Array.from(lines).sort().join(' ') || 'none', background, blockStyle.textAlign].join('|');
+    const last = runs[runs.length - 1];
+    if (last && last[0] === key) {
+      last[1] += words;
+      continue;
+    }
+    const range = doc.createRange();
+    range.selectNodeContents(node);
+    const first = Array.from(range.getClientRects()).find((r) => r.width > 0) || range.getBoundingClientRect();
+    runs.push([key, words]);
+    starts.push([Math.round(first.left), Math.round(first.top)]);
+  }
+  return { text, runs, starts, blocks, images, boxes, size: [body.scrollWidth, body.scrollHeight] };
 }
 
-export function snapshot() {
-  throw new Error(NOT_BUILT);
+/* ------------------------------------------------------------------ compare (pure) */
+
+/**
+ * The differences between two snapshots (5.5): text (with the first place that differs), style, text-position,
+ * image-count, image-box, block-count, block-box, box-count, box, size. Positions and sizes may differ by up to
+ * `tolerancePx` (lookTolerancePx, 1). An empty list: no difference found.
+ */
+export function compare(a, b, tolerancePx = 1) {
+  const tol = typeof tolerancePx === 'number' && tolerancePx >= 0 ? tolerancePx : 1;
+  const diffs = [];
+  const near = (p, q) => Array.isArray(p) && Array.isArray(q) && p.length === q.length && p.every((v, i) => (typeof v === 'number' ? Math.abs(v - q[i]) <= tol : v === q[i]));
+  if (a.text !== b.text) {
+    let at = 0;
+    while (at < a.text.length && a.text[at] === b.text[at]) at += 1;
+    diffs.push({ kind: 'text', at, before: a.text.slice(Math.max(0, at - 12), at + 12), after: b.text.slice(Math.max(0, at - 12), at + 12) });
+  }
+  if (JSON.stringify(a.runs) !== JSON.stringify(b.runs)) diffs.push({ kind: 'style', before: a.runs.length, after: b.runs.length });
+  else {
+    let moved = 0;
+    let worstPx = 0;
+    a.starts.forEach((p, i) => {
+      const q = b.starts[i];
+      if (!near(p, q)) {
+        moved += 1;
+        worstPx = Math.max(worstPx, q ? Math.max(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1])) : 0);
+      }
+    });
+    if (moved) diffs.push({ kind: 'text-position', moved, worstPx });
+  }
+  if (a.images.length !== b.images.length) diffs.push({ kind: 'image-count', before: a.images.length, after: b.images.length });
+  else a.images.forEach((r, i) => {
+    if (!near(r, b.images[i])) diffs.push({ kind: 'image-box', index: i, before: r, after: b.images[i] });
+  });
+  if (a.blocks.length !== b.blocks.length) diffs.push({ kind: 'block-count', before: a.blocks.length, after: b.blocks.length });
+  else {
+    let moved = 0;
+    let worstPx = 0;
+    a.blocks.forEach((r, i) => {
+      const q = b.blocks[i];
+      if (!near(r, q)) {
+        moved += 1;
+        worstPx = Math.max(worstPx, ...r.slice(1).map((v, j) => Math.abs(v - q[j + 1])));
+      }
+    });
+    if (moved) diffs.push({ kind: 'block-box', moved, worstPx });
+  }
+  if (a.boxes.length !== b.boxes.length) diffs.push({ kind: 'box-count', before: a.boxes.length, after: b.boxes.length });
+  else {
+    let changed = 0;
+    a.boxes.forEach((x, i) => {
+      const y = b.boxes[i];
+      if (x[0] !== y[0] || !near(x[1], y[1]) || x[2] !== y[2] || x[3] !== y[3]) changed += 1;
+    });
+    if (changed) diffs.push({ kind: 'box', changed });
+  }
+  if (!near(a.size, b.size)) diffs.push({ kind: 'size', before: a.size, after: b.size });
+  return diffs;
 }
 
-export function mountPreview() {
-  throw new Error(NOT_BUILT);
+/* ------------------------------------------------------------------ frames (need a page) */
+
+/** A frame element, sandboxed before anything else is set on it. */
+function sandboxedFrame(doc) {
+  const frame = doc.createElement('iframe');
+  frame.setAttribute('sandbox', 'allow-same-origin');
+  return frame;
 }
 
-export function frameContentSize() {
-  throw new Error(NOT_BUILT);
+/**
+ * The visible preview (5.2): a sandboxed frame with a title and tabindex="-1", srcdoc set after the sandbox and before
+ * the frame is attached; it replaces the container's children. Returns the frame.
+ */
+export function mountPreview(container, srcdoc, title) {
+  const doc = container.ownerDocument || document;
+  const frame = sandboxedFrame(doc);
+  frame.setAttribute('title', String(title == null ? '' : title));
+  frame.setAttribute('tabindex', '-1');
+  frame.srcdoc = String(srcdoc == null ? '' : srcdoc);
+  container.replaceChildren(frame);
+  return frame;
 }
 
-export async function renderSnapshot() {
-  throw new Error(NOT_BUILT);
+/**
+ * The size of what a frame shows: the width the document scrolls to and the height of its root element (the body
+ * with its margins), which, unlike scrollHeight, does not grow with the frame. { width: 0, height: 0 } before load.
+ */
+export function frameContentSize(frame) {
+  const doc = frame && frame.contentDocument;
+  const root = doc && doc.documentElement;
+  if (!root) return { width: 0, height: 0 };
+  return { width: Math.ceil(root.scrollWidth), height: Math.ceil(root.getBoundingClientRect().height) };
+}
+
+/**
+ * Layer 2 of the look check for one version (5.5): a hidden sandboxed frame `widthPx` wide, off screen with
+ * visibility:hidden (display:none has no layout), the snapshot form of the preview document, a snapshot after load,
+ * then the frame is removed. Rejects when the frame does not load or the snapshot throws within `timeoutMs`.
+ */
+export function renderSnapshot(previewHtml, widthPx, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const doc = document;
+    const frame = sandboxedFrame(doc);
+    frame.setAttribute('aria-hidden', 'true');
+    frame.setAttribute('tabindex', '-1');
+    frame.setAttribute('width', String(widthPx));
+    frame.setAttribute('height', '100');
+    frame.style.position = 'absolute';
+    frame.style.left = '-10000px';
+    frame.style.top = '0';
+    frame.style.border = '0';
+    frame.style.visibility = 'hidden';
+    let settled = false;
+    let timer = 0;
+    const finish = (settle, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      frame.remove();
+      settle(value);
+    };
+    timer = setTimeout(() => {
+      const error = new Error('signature look check: the frame did not load in time');
+      error.code = 'look-timeout';
+      finish(reject, error);
+    }, timeoutMs);
+    frame.addEventListener('load', () => {
+      try {
+        const inner = frame.contentDocument;
+        if (!inner || !inner.body) throw new Error('signature look check: the frame has no document');
+        finish(resolve, snapshot(inner));
+      } catch (error) {
+        finish(reject, error);
+      }
+    }, { once: true });
+    frame.srcdoc = previewDocument(previewHtml, LIGHT, true);
+    doc.body.append(frame);
+  });
 }
