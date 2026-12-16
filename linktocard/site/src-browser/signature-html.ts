@@ -1497,6 +1497,23 @@ function sameAttrs(a: ReadonlyArray<[string, string]>, b: ReadonlyArray<[string,
   return key(a) === key(b);
 }
 
+/** Properties that style only the letters: two neighbour spans that set nothing else draw as one span. */
+const TEXT_ONLY = words('color font font-family font-size font-style font-variant font-weight line-height text-decoration text-decoration-color text-decoration-line text-decoration-style');
+const MSO_BOX = /padding|margin|border|width|height|highlight|shading|pattern|position|element|tab/;
+
+/**
+ * Two neighbour spans with the same attributes are joined only when the span can have no box of its own (padding,
+ * margin, border, inline-block width, background, letter spacing...): a class could bring one from the style block,
+ * so only style, lang and dir are allowed, with text-only properties.
+ */
+function mergeableSpan(attrs: ReadonlyArray<[string, string]>): boolean {
+  return attrs.every(([name, value]) => {
+    if (name === 'lang' || name === 'dir') return true;
+    if (name !== 'style') return false;
+    return declsOf(value).every(([property]) => TEXT_ONLY.has(property) || (property.startsWith('mso-') && !MSO_BOX.test(property)));
+  });
+}
+
 function spansStep(tree: SNode[]): { tree: SNode[]; changed: number } {
   let changed = 0;
   let again = true;
@@ -1512,7 +1529,7 @@ function spansStep(tree: SNode[]): { tree: SNode[]; changed: number } {
           continue;
         }
         const prev = out[out.length - 1];
-        if (node.name === 'span' && prev !== undefined && prev.t === 'el' && prev.name === 'span' && sameAttrs(prev.attrs, node.attrs)) {
+        if (node.name === 'span' && prev !== undefined && prev.t === 'el' && prev.name === 'span' && sameAttrs(prev.attrs, node.attrs) && mergeableSpan(node.attrs)) {
           for (const child of node.children) appendNode(prev.children, child);
           changed += 1;
           again = true;

@@ -202,12 +202,80 @@ export function telHref(value, limits) {
   return 'tel:' + (text.charAt(0) === '+' ? '+' : '') + digits;
 }
 
-/** The host and path of an address, without the scheme and without a final "/" (the website link's words). */
+/** One "xn--" label of a host back in its own letters (RFC 3492); throws on a label that is not valid Punycode. */
+function punycodeLabel(encoded) {
+  const base = 36;
+  const tMin = 1;
+  const tMax = 26;
+  let n = 128;
+  let i = 0;
+  let bias = 72;
+  const delimiter = encoded.lastIndexOf('-');
+  const output = delimiter > 0 ? Array.from(encoded.slice(0, delimiter)) : [];
+  let at = delimiter > 0 ? delimiter + 1 : 0;
+  while (at < encoded.length) {
+    const old = i;
+    let w = 1;
+    for (let k = base; ; k += base) {
+      if (at >= encoded.length) throw new RangeError('punycode');
+      const c = encoded.charCodeAt(at++);
+      const digit = c >= 48 && c < 58 ? c - 22 : c >= 65 && c < 91 ? c - 65 : c >= 97 && c < 123 ? c - 97 : base;
+      if (digit >= base) throw new RangeError('punycode');
+      i += digit * w;
+      const t = k <= bias ? tMin : k >= bias + tMax ? tMax : k - bias;
+      if (digit < t) break;
+      w *= base - t;
+    }
+    const length = output.length + 1;
+    let delta = old === 0 ? Math.floor((i - old) / 700) : (i - old) >> 1;
+    delta += Math.floor(delta / length);
+    let k = 0;
+    while (delta > ((base - tMin) * tMax) >> 1) {
+      delta = Math.floor(delta / (base - tMin));
+      k += base;
+    }
+    bias = Math.floor(k + ((base - tMin + 1) * delta) / (delta + 38));
+    n += Math.floor(i / length);
+    i %= length;
+    if (n > 0x10ffff) throw new RangeError('punycode');
+    output.splice(i, 0, String.fromCodePoint(n));
+    i += 1;
+  }
+  return output.join('');
+}
+
+/** A host as people write it: every "xn--" label in its own letters (the URL keeps the encoded form). */
+function readableHost(host) {
+  try {
+    return host
+      .split('.')
+      .map((label) => (/^xn--/i.test(label) ? punycodeLabel(label.slice(4)) : label))
+      .join('.');
+  } catch {
+    return host;
+  }
+}
+
+/** A path with its %-escapes read, unless that would show a space, a control character or a broken escape. */
+function readablePath(path) {
+  try {
+    const decoded = decodeURI(path);
+    return /[\s\u0000-\u001f\u007f-\u009f]/.test(decoded) ? path : decoded;
+  } catch {
+    return path;
+  }
+}
+
+/**
+ * The host and path of an address, without the scheme and without a final "/" (the website link's words); an
+ * international host and path are shown in their own letters, not as "xn--" and %-escapes.
+ */
 export function websiteLabel(href) {
   const text = href == null ? '' : String(href);
   try {
     const url = new URL(text);
-    return (url.host + url.pathname).replace(/\/$/, '');
+    const port = url.port ? `:${url.port}` : '';
+    return (readableHost(url.hostname) + port + readablePath(url.pathname)).replace(/\/$/, '');
   } catch {
     return text.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/\/$/, '');
   }
@@ -554,20 +622,25 @@ export function buildPreview(data, options, previewSrc) {
   return assemble({ ...data, image }, options, true);
 }
 
-/** The plain-text version of 3.10: one line per part, no "-- " line, no picture line. '' without a name. */
-export function buildPlainText(data) {
+/**
+ * The plain-text version of 3.10: one line per part, no "-- " line, no picture line. '' without a name. With the
+ * options of the signature, the parts its layout leaves out (compact: the extra line, the address, the call to
+ * action) are left out here too.
+ */
+export function buildPlainText(data, options) {
   if (!data || !str(data.name)) return '';
+  const compact = Boolean(options) && settings(options).template === 'compact';
   const number = (p) => (p && str(p.text) ? (str(p.label) ? `${p.label} ${p.text}` : p.text) : '');
   const out = [
     data.name,
     [str(data.title), str(data.company)].filter(Boolean).join(', '),
-    str(data.extra),
+    compact ? '' : str(data.extra),
     [number(data.phone), number(data.mobile), data.email ? str(data.email.text) : ''].filter(Boolean).join(' | '),
     data.website ? str(data.website.href) : '',
-    str(data.address).split('\n').filter(Boolean).join(', '),
+    compact ? '' : str(data.address).split('\n').filter(Boolean).join(', '),
   ];
   for (const s of Array.isArray(data.social) ? data.social : []) if (s && str(s.name) && str(s.href)) out.push(`${s.name}: ${s.href}`);
-  if (data.cta && str(data.cta.text) && str(data.cta.href)) out.push(`${data.cta.text}: ${data.cta.href}`);
+  if (!compact && data.cta && str(data.cta.text) && str(data.cta.href)) out.push(`${data.cta.text}: ${data.cta.href}`);
   const text = out.filter(Boolean).join('\n');
   const disclaimer = str(data.disclaimer);
   return disclaimer ? `${text}\n\n${disclaimer}` : text;

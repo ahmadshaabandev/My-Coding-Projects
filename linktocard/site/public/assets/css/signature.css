@@ -3,9 +3,12 @@
  * `styles: signature`), so a build without the feature "signature" carries none of it. Layout only, with the tokens
  * of site.css; every component is an existing class (build spec section 6).
  *
- * Wide screens (60rem and wider): the form's fieldsets on the left, the preview, the meter and the buttons on the
- * right, sticky (the same few rules as .chart-form, which belongs to another feature's stylesheet). Phones: one
- * column in source order: mail app and details, then the preview and the buttons, then the other fieldsets.
+ * Wide screens (60rem and wider): the form's fieldsets on the left, the preview, the meter's headline and bar and
+ * the buttons on the right, sticky (the same few rules as .chart-form, which belongs to another feature's
+ * stylesheet). The meter's long parts (#sig-meter-more: facts, Over a year, size guide, limits) come after the
+ * fieldsets in the left column, so the sticky column stays short enough to stay on screen. Phones: one column in
+ * source order: mail app and details, then the preview and the buttons, then the other fieldsets, then the meter's
+ * long parts.
  * The preview paper is the one place with literal colours: it stands for a mail window, not for the site.
  */
 .sig-form { display: grid; gap: var(--space-6); }
@@ -49,4 +52,6 @@
 
 @media (max-width: 30rem) {
   .sig-actions > .btn { width: 100%; }
+  /* The two tabs share a phone's width and wrap their words, instead of the second one running off the screen. */
+  .sig-tabs > .tab { flex: 0 1 auto; min-width: 0; }
 }

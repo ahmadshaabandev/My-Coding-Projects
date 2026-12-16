@@ -6,7 +6,7 @@ the build spec `reports/email-signature-tool/spec.md` (version 1, final) at the 
 step (this file, `tests/node/signature-invariants.test.ts`, the README and GO-LIVE.md section 22). It is published
 only by the site feature `signature`, which `deploy:staging` builds and `deploy:production` does not. Staging after
 the review; production only with the owner's OK, after the wording is approved (every visitor-facing sentence is a
-draft, **NOT APPROVED**) and after the manual checks of section 7 below (GO-LIVE.md section 22 is the checklist).
+draft, **NOT APPROVED**) and after the manual checks of section 9 below (GO-LIVE.md section 22 is the checklist).
 
 In this file `SIG` means `reports/email-signature-tool/` at the repository root (the spec's research notes, wording
 and prototypes). A few evidence files the spec names (`SIG/competitor-shots/`, `SIG/competitor-outputs/`) stayed in

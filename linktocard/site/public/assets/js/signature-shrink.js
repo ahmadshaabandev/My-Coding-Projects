@@ -35,6 +35,20 @@ const utf8Bytes = (text) => new TextEncoder().encode(text).length;
 /** The file extension written for a picture type (only PNG and JPEG are ever written; the others keep theirs). */
 const EXTENSIONS = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/webp': 'webp' };
 
+const SAME_TYPE = { 'image/png': /^png$/i, 'image/jpeg': /^(jpg|jpeg|jpe|jfif)$/i, 'image/gif': /^gif$/i, 'image/bmp': /^bmp$/i, 'image/webp': /^webp$/i };
+
+/**
+ * The name of a picture's file: the chosen file's own name when its extension already says the type, so that a copy
+ * of "logo.jpeg" or "IMAGE.PNG" takes the old file's place under the name the HTML uses (5.1); else the stem with the
+ * extension of the type.
+ */
+function fileNameOf(stem, chosenName, mime) {
+  const last = chosenName == null ? '' : String(chosenName).split(/[\\/]/).pop() || '';
+  const dot = last.lastIndexOf('.');
+  if (dot > 0 && SAME_TYPE[mime] && SAME_TYPE[mime].test(last.slice(dot + 1))) return last;
+  return `${stem}.${EXTENSIONS[mime] || 'png'}`;
+}
+
 /** "image001.PNG" -> "image001"; a path keeps only its last part. */
 function baseName(name) {
   const last = String(name == null ? '' : name).split(/[\\/]/).pop() || '';
@@ -88,6 +102,19 @@ function fillPictures(model, files) {
   return model;
 }
 
+/**
+ * The plain text of a tree for "Copy plain text", the text/plain part of "Copy the signature" and the meter: textOf
+ * without the picture mark (U+FFFC) that only the look check uses, and without the lines that held nothing else.
+ */
+export function plainTextOf(engine, tree) {
+  return engine
+    .textOf(tree)
+    .split('\n')
+    .map((line) => line.replace(/\uFFFC/g, '').replace(/ +/g, ' ').replace(/^ | $/g, ''))
+    .filter((line) => line !== '')
+    .join('\n');
+}
+
 /** True when the cleaned tree holds an element or a visible character (5.1: W-S7 otherwise). */
 function hasContent(engine, tree) {
   const anyElement = (nodes) => nodes.some((node) => node.t === 'el');
@@ -130,7 +157,7 @@ export async function analyse(html, deps) {
       hiddenBytes: office ? office.bytes : 0,
       baselineHtml: engine.serialize(sanitized),
       baselinePreview: engine.serialize(sanitized, { preview: true, placeholderImages }),
-      baselineText: engine.textOf(sanitized.tree),
+      baselineText: plainTextOf(engine, sanitized.tree),
       placeholderImages,
     };
   } catch {
@@ -184,8 +211,9 @@ function pictureOf(image, index, files) {
   const mime = sniffed ? sniffed.mime : decoded ? decoded.mime : null;
   // 5.1: a chosen file's copy is named after the chosen file, with the extension of its type.
   const stem = isData ? `signature-picture-${index + 1}` : baseName(chosen.name) || `picture-${index + 1}`;
-  const entry = { imageIndex: index, name: `${stem}.${EXTENSIONS[mime] || 'png'}`, mime, before: bytes.length, after: bytes.length, bytes: null, replaced: false, notes: [] };
-  return { bytes, stem, entry };
+  const chosenName = isData ? null : chosen.name;
+  const entry = { imageIndex: index, name: fileNameOf(stem, chosenName, mime), mime, before: bytes.length, after: bytes.length, bytes: null, replaced: false, notes: [] };
+  return { bytes, stem, chosenName, entry };
 }
 
 /** Each picture whose bytes the page has, as it is (the list when the images step does not run or is thrown away). */
@@ -200,11 +228,12 @@ function listPictures(model, files) {
 
 /**
  * 5.5 `images`: the displayed size of picture `index`. A data: picture: its box in the baseline snapshot when there is
- * one; otherwise (and for every other picture) its integer pixel width and height attributes, when the inline style
+ * one and the previews do not draw it as the placeholder; otherwise (and for every other picture) its integer pixel width and height attributes, when the inline style
  * does not give other values. null: not known, so the picture is saved again at its own size (W-S69).
  */
-function displayedSize(image, index, baselineSnapshot) {
-  if (image.kind === 'data' && baselineSnapshot && Array.isArray(baselineSnapshot.images) && baselineSnapshot.images[index]) {
+function displayedSize(image, index, baselineSnapshot, placeholders) {
+  // A picture the previews draw as the grey placeholder has the placeholder's box there, not its own.
+  if (image.kind === 'data' && placeholders.indexOf(index) === -1 && baselineSnapshot && Array.isArray(baselineSnapshot.images) && baselineSnapshot.images[index]) {
     const box = baselineSnapshot.images[index];
     if (box[2] >= 1 && box[3] >= 1) return { width: box[2], height: box[3] };
   }
@@ -224,7 +253,7 @@ function displayedSize(image, index, baselineSnapshot) {
  * is not written again are left as they are; a refusal of optimiseImage too, with its code among the notes.
  * -> { pictures, tree, tried } where tried counts the pictures for which a new file was made.
  */
-async function pictureStep(tree, model, choices, deps, baselineSnapshot) {
+async function pictureStep(tree, model, choices, deps, baselineSnapshot, placeholders) {
   const { engine, limits } = deps;
   const pictures = [];
   let result = tree;
@@ -233,9 +262,9 @@ async function pictureStep(tree, model, choices, deps, baselineSnapshot) {
     const image = model.images[index];
     const found = pictureOf(image, index, choices.files);
     if (!found) continue;
-    const { bytes, stem, entry } = found;
+    const { bytes, stem, chosenName, entry } = found;
     pictures.push(entry);
-    const size = displayedSize(image, index, baselineSnapshot);
+    const size = displayedSize(image, index, baselineSnapshot, placeholders);
     if (!size) entry.notes.push('own-size');
     const options = {
       displayWidth: size ? size.width : null,
@@ -265,7 +294,7 @@ async function pictureStep(tree, model, choices, deps, baselineSnapshot) {
     } else {
       entry.bytes = made.bytes;
     }
-    entry.name = `${stem}.${EXTENSIONS[mime]}`;
+    entry.name = fileNameOf(stem, chosenName, mime);
     entry.mime = mime;
     entry.after = made.bytes.length;
   }
@@ -354,7 +383,7 @@ export async function shrink(analysis, choices, deps) {
             sizes = null;
           }
         }
-        const done = await pictureStep(current, analysis.model, picked, deps, sizes);
+        const done = await pictureStep(current, analysis.model, picked, deps, sizes, placeholderImages);
         pictures = done.pictures;
         const downloads = pictures.some((picture) => picture.bytes !== null);
         let replaced = pictures.some((picture) => picture.replaced);
@@ -409,7 +438,7 @@ export async function shrink(analysis, choices, deps) {
       image.pixelHeight = sniffed ? sniffed.height : null;
       image.frames = sniffed ? sniffed.frames : null;
     }
-    return { ok: true, sanitized: current, html: engine.serialize(current), previewHtml: previewOf(current), text: engine.textOf(current.tree), model, steps, pictures };
+    return { ok: true, sanitized: current, html: engine.serialize(current), previewHtml: previewOf(current), text: plainTextOf(engine, current.tree), model, steps, pictures };
   } catch {
     return { ok: false, error: 'failed' };
   }

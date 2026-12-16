@@ -104,6 +104,16 @@ describe('signature-meter: measure (4.1, 4.5)', () => {
     expect(twice.htmlWire).toBe(meter.qpBytes((withPicture + withPicture).split(uri).join('')));
   });
 
+  it('takes a data: URI out of a pasted source that spells it differently from dataUris (wrapped base64, mixed case)', () => {
+    const payload = 'QUJD'.repeat(60);
+    const uri = `data:image/png;base64,${payload}`;
+    const wrapped = `Data:Image/PNG;Base64,${payload.slice(0, 76)}\r\n${payload.slice(76, 152)}\n ${payload.slice(152)}`;
+    const source = `<p><img src="${wrapped}" width="60" alt="a"><img src=${uri} alt="b"><img src="data:image/gif;base64,R0lG" alt="c"></p>`;
+    const m = meter.measure({ html: source, text: '', dataUris: [uri, uri], hiddenBytes: 0, images: [] }, limits);
+    // Both pictures leave the HTML; a data: URI that is not one of dataUris stays.
+    expect(m.htmlWire).toBe(meter.qpBytes('<p><img src="" width="60" alt="a"><img src= alt="b"><img src="data:image/gif;base64,R0lG" alt="c"></p>'));
+  });
+
   it('SHRINK cid:, relative or remote without the file: counted as not measured and left out of the sums', () => {
     const m = meter.measure({ html, text, dataUris: [], hiddenBytes: 0, images: [{ bytes: null, kind: 'embedded' }, { bytes: null, kind: 'either' }] }, limits);
     expect(m).toMatchObject({ imageBytes: 0, unmeasuredImages: 2, picturesInside: 0, picturesMaybe: 0, minPerEmail: base, maxPerEmail: base, mode: 'either' });

@@ -15,6 +15,8 @@ import type * as EngineModule from '../../site/src-browser/signature-html';
 import * as pipeline from '../../site/public/assets/js/signature-shrink.js';
 // @ts-expect-error - a plain browser module without types
 import * as images from '../../site/public/assets/js/signature-images.js';
+// @ts-expect-error - a plain browser module without types
+import * as meter from '../../site/public/assets/js/signature-meter.js';
 
 type Engine = typeof EngineModule;
 type Step = { step: string; applied: boolean; savedChars: number; reason: string | null; diffs: Array<{ kind: string; [key: string]: unknown }> };
@@ -141,7 +143,7 @@ describe('analyse (5.1 to 5.3)', () => {
     expect(a.input).toEqual({ chars: SIG.length, bytes: Buffer.byteLength(SIG) });
     expect(a.baselineHtml).toBe(engine.serialize(a.sanitized));
     expect(a.baselinePreview).toBe(engine.serialize(a.sanitized, { preview: true, placeholderImages: [] }));
-    expect(a.baselineText).toBe(engine.textOf(a.sanitized.tree));
+    expect(a.baselineText).toBe(pipeline.plainTextOf(engine, a.sanitized.tree));
     expect(a.weights.reduce((sum, row) => sum + row.bytes, 0)).toBe(Buffer.byteLength(SIG));
     expect(a.hiddenBytes).toBe(0);
     expect(a.model.images).toHaveLength(1);
@@ -154,6 +156,18 @@ describe('analyse (5.1 to 5.3)', () => {
     const office = engine.weigh(word, LIMITS).find((row) => row.id === 'office')!.bytes;
     expect(office).toBeGreaterThan(0);
     expect(a.hiddenBytes).toBe(office);
+  });
+
+  it('the "before" figure of the page counts a wrapped, mixed-case data: picture of the pasted source once (base64-photo fixture)', async () => {
+    const source = readFileSync(join(ROOT, 'tests/node/fixtures/signature/html/base64-photo.html'), 'utf8');
+    const a = (await analyse(source)) as Analysis & { model: EngineModule.SigModel; baselineText: string };
+    expect(a.model.dataUris.some((uri) => source.includes(uri))).toBe(true);
+    expect(a.model.dataUris.every((uri) => source.includes(uri))).toBe(false);
+    // As the page measures "before" (signature.js renderResult): the raw source with the model's data: URIs.
+    const m = meter.measure({ html: source, text: '', dataUris: a.model.dataUris, hiddenBytes: 0, images: [] }, LIMITS);
+    const bare = source.replace(/src="[Dd]ata:[^"]*"/g, 'src=""');
+    expect(bare).not.toMatch(/base64/i);
+    expect(m.htmlWire).toBe(meter.qpBytes(bare));
   });
 
   it('fills the picture fields: a data: picture from its own bytes, another from the file chosen for it', async () => {
@@ -201,8 +215,16 @@ describe('shrink: the steps and the look check (5.5)', () => {
     expect(residue.savedChars + colours.savedChars).toBe(before.length - result.html.length);
     expect(result.html).not.toContain('orphans');
     expect(result.html).toContain('#111111');
-    expect(result.text).toBe(engine.textOf(result.sanitized.tree));
+    expect(result.text).toBe(pipeline.plainTextOf(engine, result.sanitized.tree));
     expect(result.previewHtml).toBe(engine.serialize(result.sanitized, { preview: true, placeholderImages: [] }));
+  });
+
+  it('the plain text to copy has no picture mark (U+FFFC) and no line left empty by a picture', async () => {
+    const html = '<table><tr><td><img src="https://example.com/logo.png" width="80" height="20" alt="ACME"></td><td>Sam Doe<br>Director <img src="cid:x@y" alt="i"> Sales</td></tr></table>';
+    const { analysis, result } = await run(html, { steps: {} });
+    expect(engine.textOf(result.sanitized.tree)).toContain('\uFFFC');
+    expect(result.text).toBe('Sam Doe\nDirector Sales');
+    expect((analysis as Analysis & { baselineText: string }).baselineText).toBe('Sam Doe\nDirector Sales');
   });
 
   it('a step that changes something but saves nothing has reason no-saving; one with nothing to do, not-applicable', async () => {
@@ -326,9 +348,33 @@ describe('shrink: the images step (5.4, 5.5)', () => {
     expect(stepOf(result, 'images')).toMatchObject({ applied: true, savedChars: 0, reason: null });
     expect(result.html).toBe(analysis.baselineHtml);
     expect(result.pictures).toHaveLength(1);
-    expect(result.pictures[0]).toMatchObject({ imageIndex: 0, name: 'image001.png', mime: 'image/png', after: smaller.length, replaced: false });
+    expect(result.pictures[0]).toMatchObject({ imageIndex: 0, name: 'image001.PNG', mime: 'image/png', after: smaller.length, replaced: false });
     expect(Buffer.from(result.pictures[0]!.bytes!).equals(Buffer.from(smaller))).toBe(true);
     expect(result.model.images[0]).toMatchObject({ kind: 'cid', bytes: smaller.length, pixelWidth: 8, pixelHeight: 8 });
+  });
+
+  it('the copy keeps the chosen file\'s own name when its extension already says the type (logo.jpeg stays logo.jpeg)', async () => {
+    const html = '<p><img src="sig_files/logo.jpeg" width="30" height="10" alt="l"></p>';
+    const names = async (name: string): Promise<string> => {
+      const fake = fakeOptimise(() => made(SMALL_JPEG.subarray(0, SMALL_JPEG.length), 'image/jpeg', ['resized']));
+      const bigger = new Uint8Array(SMALL_JPEG.length + 500);
+      bigger.set(SMALL_JPEG);
+      const { result } = await run(html, { steps: { images: true }, files: { 0: { bytes: bigger, name } } }, { optimiseImage: fake.fn });
+      return result.pictures[0]!.name;
+    };
+    expect(await names('logo.jpeg')).toBe('logo.jpeg');
+    expect(await names('C:\\fakepath\\IMG.JPG')).toBe('IMG.JPG');
+    expect(await names('logo.png')).toBe('logo.jpg');
+  });
+
+  it('a data: picture the previews draw as the placeholder is not saved at the placeholder\'s size', async () => {
+    const webpAsPng = `data:image/png;base64,${Buffer.from('RIFF\u0000\u0000\u0000\u0000WEBPVP8 not really').toString('base64')}`;
+    const fake = fakeOptimise((bytes) => made(bytes, 'image/png', []));
+    const renderSnapshot = async () => ({ text: '', runs: [], starts: [], blocks: [], images: [[12, 12, 1, 1]], boxes: [], size: [600, 50] });
+    const { analysis, result } = await run(`<p><img src="${webpAsPng}" alt="Logo"></p>`, { steps: { images: true } }, { optimiseImage: fake.fn, renderSnapshot });
+    expect((analysis as Analysis & { placeholderImages: number[] }).placeholderImages).toEqual([0]);
+    expect(fake.calls[0]!.options).toMatchObject({ displayWidth: null, displayHeight: null });
+    expect(result.pictures[0]!.notes).toContain('own-size');
   });
 
   it('an optimiseImage that reports animated-kept (or type-kept) leaves the picture alone', async () => {
@@ -378,7 +424,7 @@ describe('shrink: the images step (5.4, 5.5)', () => {
     expect(stepOf(result, 'images')).toMatchObject({ applied: false, reason: 'not-applicable' });
     expect(result.pictures.map((picture) => [picture.imageIndex, picture.name, picture.before, picture.after, picture.bytes, picture.replaced])).toEqual([
       [0, 'signature-picture-1.png', PHOTO.length, PHOTO.length, null, false],
-      [1, 'image001.png', FILES[1].bytes.length, FILES[1].bytes.length, null, false],
+      [1, 'image001.PNG', FILES[1].bytes.length, FILES[1].bytes.length, null, false],
       [2, 'logo.png', FILES[2].bytes.length, FILES[2].bytes.length, null, false],
       [3, 'image002.png', FILES[3].bytes.length, FILES[3].bytes.length, null, false],
     ]);

@@ -78,6 +78,23 @@ const need = (site: RenderedSite, outPath: string): string => {
   if (html === undefined) throw new Error(`${outPath} is not built`);
   return html;
 };
+
+describe('internal links of a build with the tool and without previews', () => {
+  it('every internal link of SITE_FEATURES=signature leads to a built page or file (the hub /tools exists only with previews)', () => {
+    const exists = (path: string): boolean => path === '/' || on.files.includes(path.slice(1)) || on.files.includes(`${path.slice(1)}.html`) || on.files.includes(`${path.slice(1)}/index.html`);
+    const broken: string[] = [];
+    for (const built of on.site.pages) {
+      for (const match of built.html.matchAll(/\s(?:href|src)="(\/[^"#?]*)[^"]*"/g)) {
+        const path = match[1] ?? '';
+        if (/^\/(v1|api|auth|playground|webhooks|i)\//.test(path)) continue;
+        if (!exists(path)) broken.push(`${built.outPath} -> ${path}`);
+      }
+    }
+    expect(broken).toEqual([]);
+    expect(need(on.site, PAGE)).not.toContain('href="/tools"');
+    expect(need(hub, PAGE)).toContain('<a class="btn btn-primary" href="/tools">See all tools</a>');
+  });
+});
 const unescape = (text: string): string => text.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 /** The home page's grid without its "Featured" column, which repeats one tile. */
 const grid = (home: string): string => home.replace(/<section class="tool-col" data-col="featured"[\s\S]*?<\/section>/, '');
@@ -378,10 +395,12 @@ describe('the email signature tool: what the page and the modules hand each othe
     const all = [...html.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1] ?? '');
     expect(all.filter((id, index) => all.indexOf(id) !== index)).toEqual([]);
     // The page's own source follows the rules every page file does: no inline script, style or handler, no frame, and
-    // no feature marker in a comment (the build would stop on a stray one).
+    // no feature marker in a comment but the one feature:previews block around the link to the hub (/tools is built
+    // only with previews; the build would stop on a stray marker).
     const source = read(`site/pages/${PAGE}`);
     expect(source).not.toMatch(/<script\b|<style\b|<iframe\b|\son[a-z]+\s*=|<[a-z][^>]*\sstyle\s*=/i);
-    expect(source).not.toMatch(/<!--[^>]*feature:/);
+    expect(source.match(/<!--[^>]*feature:[^>]*-->/g)).toEqual(['<!-- feature:previews -->', '<!-- /feature:previews -->']);
+    expect(source.split('<!-- feature:previews -->')[1]!.split('<!-- /feature:previews -->')[0]).toContain('href="/tools"');
     expect(source).toMatch(/^---\ntitle: [^\n]+\ndescription: [^\n]+\nscripts: signature\nstyles: signature\nfeature: signature\n---\n/);
   });
 

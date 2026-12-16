@@ -174,8 +174,8 @@ How to read it:
 | W-M36 | note for pictures that may stay links | For linked pictures these picture sizes are about loading time, not about storage. |
 | W-M39 | summary of the limits block | Limits of mail services |
 | W-M40 | Gmail limit | **VERIFY AT SOURCE BEFORE PUBLISHING** (open https://support.google.com/mail/answer/8395 and do manual check 1). Wording until verified: "Gmail is reported to accept signatures of up to [[signature.gmailChars]] characters, counting the HTML code. This one has {chars}. We have not confirmed the figure at Google's own help pages. Gmail may re-write a pasted signature, so the number Gmail counts can differ from ours." Wording once verified: "Gmail's help says a signature can have up to [[signature.gmailChars]] characters. This one has {chars}. Gmail may re-write a pasted signature, so the number Gmail counts can differ from ours." (add what counts only if Google's page says it). |
-| W-M41 | Microsoft 365 limit (shown as information, not as a warning) | Microsoft's documentation for Exchange Online says a disclaimer that an administrator adds to every email with a company-wide rule (Microsoft calls it a mail flow rule) can be at most [[signature.exchangeChars]] characters, including the HTML tags. This signature has {chars}. This matters only if your company's administrator adds the signature to every email. It is not a limit of Outlook's own signature box; we did not find a published limit for that. (Read on 2026-12-15 at learn.microsoft.com, "Mail flow rule actions in Exchange Online"; re-check on the ship day.) |
-| W-M42 | hand copy warning | Copy with the buttons. If you select the preview and copy it by hand, your browser adds its own styling and the signature gets larger (40% to 50% larger in our two tests in Chrome). |
+| W-M41 | Microsoft 365 limit (shown as information, not as a warning) | Microsoft's documentation for Exchange Online says a disclaimer that an administrator adds to every email with a company-wide rule (Microsoft calls it a mail flow rule) can be at most [[signature.exchangeChars]] characters, including the HTML tags. This signature has {chars}. This matters only if your company's administrator adds the signature to every email. It is not a limit of Outlook's own signature box; we did not find a published limit for that. (Read on 2026-12-15 at learn.microsoft.com, "Mail flow rule actions in Exchange Online".) |
+| W-M42 | hand copy warning | Copy with the buttons. If you select the preview and copy it by hand, your browser adds its own styling and the signature gets larger (38% and 51% larger in our two tests in Chrome). |
 
 ## 4. Actions and their messages
 
@@ -438,9 +438,20 @@ reject. "In the code" says whether the page shows the draft at the finishing com
 | W-S59d | a reason in W-S50, for a layer-1 difference of kind `images` | a picture's address type or its size in the code would change | lane 2b | no: as W-S59c |
 | W-S78 | picture row in SHRINK, when `optimiseImage` refused the picture (notes `decode-failed`, `encode-failed`, `not-image`, `too-large`, `too-many-pixels`); drafted by lane 2b as "W-S70", renumbered because lane 3's W-S70 is in the code | This picture could not be made smaller in this browser. It was left as it is. | lane 2b | no: the row shows no line for a refused picture yet |
 | W-S79 | picture row in SHRINK, note `output-too-large` together with `own-size`; drafted by lane 2b as "W-S71", renumbered for the same reason | This picture is too large to be saved again at its own size here. It was left as it is. | lane 2b | no: as W-S78 |
+| W-M41 (changed) | the same row as above, after review finding PAG-6: the internal to-do "re-check on the ship day" was shown to visitors; it is taken out of the sentence (the ship-day check stays in GO-LIVE.md section 22, row 16) | ... (Read on 2026-12-15 at learn.microsoft.com, "Mail flow rule actions in Exchange Online".) | fixer | yes (`signature-messages.js`) |
+| W-M42 (changed) | the same row as above, after review finding PAG-7: "40% to 50%" did not contain either measured value (+38% and +51%, research/client-rules.md); the two measured values are given instead | Copy with the buttons. If you select the preview and copy it by hand, your browser adds its own styling and the signature gets larger (38% and 51% larger in our two tests in Chrome). | fixer | yes (the page file) |
+| W-M43 | hint at the top of "Over a year" (BUILD and SHRINK) when a number there is outside its range, or emails per day are given without days; the year line is left out then (finding PAG-11). The maxima are tokens from `src/config.ts` | For the year figures, type up to {maxEmails} emails a day, up to {maxDays} days a year and a mailbox size up to {maxGb} GB. | fixer | yes (`signature-messages.js`) |
+| W-S77b | the fix line of a finding that more than one step removes (W-S77 joined several step names into one quoted "step"; finding PAG-8) | The steps below remove this: {steps}. | fixer | yes (`signature-messages.js`) |
 
 Notes for the owner, not added as drafts:
 - W-B33b reads "1 links: about ... characters of HTML." when one link is filled in. A singular form needs your
   decision.
+- The same holds for every count finding at n = 1, the most common case (review finding PAG-8): "1 pictures have no
+  text for when they do not show.", "1 styles write a colour ...", "1 tracking pictures were found" (W-LT1), and the
+  counts of W-M16 and W-S34. Singular forms need your decision; the drafts are unchanged until then.
+- W-B29 reads "This is not a X address." for the X box; "an X address" or "This is not an address on X." needs your
+  decision.
+- W-L9 lists element names, so a Word signature reads "The signature contained link." (the `<link>` element). A
+  wording for element names (for example "parts of the type: link") needs your decision.
 - The page's hint under the social link boxes is W-B18 followed by a sentence that is not in this file: You can leave
   out "https://". Approve it with W-B18 or have it taken out.

@@ -18,7 +18,7 @@ feature: signature
 <noscript><p class="alert alert-warn">This page needs JavaScript: it builds and measures the signature in your browser. Without JavaScript nothing here works.</p></noscript>
 
 <div id="sig-app" data-config="[[signature.raw.config]]">
-<div class="tabs" role="tablist">
+<div class="tabs sig-tabs" role="tablist">
 <button class="tab" id="sig-tab-build" type="button" role="tab" aria-selected="true" aria-controls="sig-panel-build">Build a signature</button>
 <button class="tab" id="sig-tab-shrink" type="button" role="tab" aria-selected="false" aria-controls="sig-panel-shrink" tabindex="-1">Shrink a signature you have</button>
 </div>
@@ -76,27 +76,9 @@ feature: signature
 <p class="hint" id="sig-preview-note" hidden></p>
 
 <div class="stack" id="sig-meter" hidden>
-<h2>Size</h2>
 <p id="sig-meter-headline"></p>
-<progress class="meter" id="sig-meter-bar" max="100" value="0"></progress>
+<progress class="meter" id="sig-meter-bar" max="100" value="0" aria-labelledby="sig-meter-headline"></progress>
 <p class="hint" id="sig-meter-gmail" hidden></p>
-<dl class="facts" id="sig-meter-facts"></dl>
-<p class="hint">A byte is the unit file sizes are counted in. 1 KB is 1,024 bytes.</p>
-<fieldset class="pdf-group">
-<legend>Over a year</legend>
-<div class="pdf-grid">
-<div class="field"><label class="label" for="sig-f-emails_per_day">Emails you send per day</label><input class="input" id="sig-f-emails_per_day" name="emails_per_day" type="number" inputmode="numeric" min="1" max="[[signature.raw.maxEmailsPerDay]]" step="1"></div>
-<div class="field"><label class="label" for="sig-f-days_per_year">Days per year you send email</label><input class="input" id="sig-f-days_per_year" name="days_per_year" type="number" inputmode="numeric" min="1" max="[[signature.raw.maxDaysPerYear]]" step="1" value="[[signature.raw.defaultDaysPerYear]]" aria-describedby="sig-h-days_per_year"><p class="hint" id="sig-h-days_per_year">[[signature.daysPerYear]] is our starting assumption for working days. Change it to fit you.</p></div>
-<div class="field field-wide"><label class="label" for="sig-f-mailbox_gb">Your mailbox size in GB (optional)</label><input class="input" id="sig-f-mailbox_gb" name="mailbox_gb" type="number" inputmode="numeric" min="1" max="[[signature.raw.maxMailboxGb]]" step="1"></div>
-</div>
-</fieldset>
-<div class="stack" id="sig-meter-year"></div>
-<h3>Our size guide.</h3>
-<p class="hint">These are our own recommendations, not rules of a mail service. The picture figures come from pictures we measured. The two HTML figures are round numbers we chose; they match two limits listed below.</p>
-<ul class="checklist" id="sig-meter-budget"></ul>
-<details id="sig-meter-limits">
-<summary>Limits of mail services</summary>
-</details>
 </div>
 
 <div class="alert alert-info stack" id="sig-steps" hidden>
@@ -115,10 +97,10 @@ feature: signature
 <button class="btn btn-secondary" id="sig-copy-text" type="button" disabled>Copy as plain text</button>
 <button class="btn btn-secondary" id="sig-download-htm" type="button" disabled>Download as a file (.htm)</button>
 </div>
-<p class="hint">"Copy the signature" is for pasting into your mail app's signature box. "Copy the HTML" is the code itself, for mail apps that ask for it.</p>
 <p class="hint" id="sig-action-note">Type your name first.</p>
 <div class="alert alert-danger" id="sig-error" role="alert" tabindex="-1" hidden></div>
-<p class="hint">Copy with the buttons. If you select the preview and copy it by hand, your browser adds its own styling and the signature gets larger (40% to 50% larger in our two tests in Chrome).</p>
+<p class="hint">"Copy the signature" is for pasting into your mail app's signature box. "Copy the HTML" is the code itself, for mail apps that ask for it.</p>
+<p class="hint">Copy with the buttons. If you select the preview and copy it by hand, your browser adds its own styling and the signature gets larger (38% and 51% larger in our two tests in Chrome).</p>
 <p class="hint">The signature has no link to us, no "made with" line and no tracking picture.</p>
 </div>
 
@@ -300,6 +282,27 @@ feature: signature
 </div>
 </fieldset>
 </div>
+
+<div class="stack" id="sig-meter-more" hidden>
+<h2>Size</h2>
+<dl class="facts" id="sig-meter-facts"></dl>
+<p class="hint">A byte is the unit file sizes are counted in. 1 KB is 1,024 bytes.</p>
+<fieldset class="pdf-group">
+<legend>Over a year</legend>
+<div class="pdf-grid">
+<div class="field"><label class="label" for="sig-f-emails_per_day">Emails you send per day</label><input class="input" id="sig-f-emails_per_day" name="emails_per_day" type="number" inputmode="numeric" min="1" max="[[signature.raw.maxEmailsPerDay]]" step="1"></div>
+<div class="field"><label class="label" for="sig-f-days_per_year">Days per year you send email</label><input class="input" id="sig-f-days_per_year" name="days_per_year" type="number" inputmode="numeric" min="1" max="[[signature.raw.maxDaysPerYear]]" step="1" value="[[signature.raw.defaultDaysPerYear]]" aria-describedby="sig-h-days_per_year"><p class="hint" id="sig-h-days_per_year">[[signature.daysPerYear]] is our starting assumption for working days. Change it to fit you.</p></div>
+<div class="field field-wide"><label class="label" for="sig-f-mailbox_gb">Your mailbox size in GB (optional)</label><input class="input" id="sig-f-mailbox_gb" name="mailbox_gb" type="number" inputmode="numeric" min="1" max="[[signature.raw.maxMailboxGb]]" step="1"></div>
+</div>
+</fieldset>
+<div class="stack" id="sig-meter-year"></div>
+<h3>Our size guide.</h3>
+<p class="hint">These are our own recommendations, not rules of a mail service. The picture figures come from pictures we measured. The two HTML figures are round numbers we chose; they match two limits listed below.</p>
+<ul class="checklist" id="sig-meter-budget"></ul>
+<details id="sig-meter-limits">
+<summary>Limits of mail services</summary>
+</details>
+</div>
 </form>
 
 <div class="tool-block" id="sig-guide">
@@ -368,8 +371,8 @@ feature: signature
 <label class="check" data-step="spans"><input type="checkbox" name="opt_spans" checked> Remove empty wrappers around text.</label>
 <label class="check" data-step="classes"><input type="checkbox" name="opt_classes" checked> Remove class names that no style uses.</label>
 <div class="stack" data-step="images">
-<label class="check"><input type="checkbox" name="opt_images" checked> Make the pictures smaller: resize each to the size it is shown at, and save it again as a PNG with fewer colours or as a JPEG, whichever suits the picture. Look at the two pictures side by side before you use the result.</label>
-<div class="segmented" role="radiogroup" aria-describedby="sig-h-shrink-scale">
+<label class="check" id="sig-l-opt_images"><input type="checkbox" name="opt_images" checked> Make the pictures smaller: resize each to the size it is shown at, and save it again as a PNG with fewer colours or as a JPEG, whichever suits the picture. Look at the two pictures side by side before you use the result.</label>
+<div class="segmented" role="radiogroup" aria-labelledby="sig-l-opt_images" aria-describedby="sig-h-shrink-scale">
 <label><input type="radio" name="shrink_scale" value="2" checked><span>Sharp on all screens (twice the size the picture is shown at)</span></label>
 <label><input type="radio" name="shrink_scale" value="1"><span>Smallest (the size it is shown at)</span></label>
 </div>
@@ -487,11 +490,13 @@ feature: signature
 </div>
 </section>
 
+<!-- feature:previews -->
 <section class="section cta-band">
 <div class="container cta">
 <div><h2>More free tools.</h2></div>
 <div class="cluster"><a class="btn btn-primary" href="/tools">See all tools</a></div>
 </div>
 </section>
+<!-- /feature:previews -->
 
 </main>

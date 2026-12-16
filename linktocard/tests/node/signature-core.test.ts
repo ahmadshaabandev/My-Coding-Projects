@@ -6,7 +6,7 @@
 // say. Limits come from SIGNATURE (src/config.ts), or from a limits object the test writes where a list must decide.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { domainToUnicode, fileURLToPath } from 'node:url';
 import { type ChildNode, Element, isTag } from 'domhandler';
 import { parseDocument } from 'htmlparser2';
 import { describe, expect, it } from 'vitest';
@@ -423,6 +423,13 @@ describe('signature-core: the checks of what was typed (3.9)', () => {
     expect(core.websiteLabel('http://example.com:8080/x')).toBe('example.com:8080/x');
     expect(core.websiteLabel('https://example.com/page?ref=1#top')).toBe('example.com/page');
     expect(core.websiteLabel('https://Example.com/A%20B')).toBe('example.com/A%20B');
+    // An international host and path in their own letters; the link keeps the encoded address.
+    for (const host of ['xn--e1afmkfd.xn--p1ai', 'www.xn--mnchen-3ya.de', 'xn--fsqu00a.xn--0zwm56d', 'xn--bcher-kva.example', 'xn--i-7iq.ws']) {
+      expect(core.websiteLabel(`https://${host}/`), host).toBe(domainToUnicode(host));
+    }
+    expect(core.websiteLabel('https://example.com/%C3%BCber-uns/')).toBe('example.com/über-uns');
+    expect(core.websiteLabel('https://xn--zz.example/%E0%A4%A')).toBe('xn--zz.example/%E0%A4%A');
+    expect(core.websiteLabel('http://xn--mnchen-3ya.de:8080/x')).toBe('münchen.de:8080/x');
   });
 
   it('socialHostOk accepts the network\'s hosts and their subdomains only', () => {
@@ -606,6 +613,15 @@ describe('signature-core: plain text and the .htm file (3.10)', () => {
       'TikTok: https://tiktok.com/@alexexample', 'WhatsApp: https://wa.me/15550100', 'Blog: https://blog.example.com/', 'Book a call: https://example.com/call',
       '', 'This email is for the person it is addressed to.', 'Example Co, registered in Springfield.',
     ].join('\n'));
+    // The compact layout leaves out the extra line, the address and the call to action: so does its plain text.
+    const compactHtml = core.buildSignature(data, { ...OPTIONS, template: 'compact' });
+    const compactText = core.buildPlainText(data, { ...OPTIONS, template: 'compact' });
+    for (const part of ['Mon to Fri, 9 to 5', '1 Example Street', 'Book a call']) {
+      expect(compactHtml, part).not.toContain(part);
+      expect(compactText, part).not.toContain(part);
+    }
+    expect(compactText).toContain('LinkedIn: https://linkedin.com/in/alex-example');
+    expect(core.buildPlainText(data, { ...OPTIONS, template: 'side' })).toBe(core.buildPlainText(data));
     expect(core.buildPlainText({ name: 'Alex Example' })).toBe('Alex Example');
     expect(core.buildPlainText({ name: '' })).toBe('');
     expect(core.buildPlainText(SMALL)).not.toMatch(/^-- |logo|Put your picture/m);

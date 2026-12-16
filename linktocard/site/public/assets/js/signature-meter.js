@@ -64,6 +64,15 @@ export function dataUriBytes(uri) {
   return Math.max(0, Math.floor((payload.length * 3) / 4) - padding);
 }
 
+const DATA_RUN = /data:[^"'<>]*/gi;
+const DATA_IMAGE = /^data:image\/(png|jpeg|jpg|gif|bmp);base64,([A-Za-z0-9+/]+={0,2})$/i;
+
+/** A data: picture URI in the form the sanitiser writes (control characters and spaces out, type lowercase), else null. */
+function canonicalDataUri(raw) {
+  const found = DATA_IMAGE.exec(raw.replace(/[\u0000-\u001f\u007f]/g, '').trim().replace(/ /g, ''));
+  return found ? `data:image/${found[1].toLowerCase()};base64,${found[2]}` : null;
+}
+
 /** How SHRINK counts a picture by how it is referred to (4.1): inside each email, or the mail app decides. */
 export function meterKind(sourceKind) {
   return sourceKind === 'data' || sourceKind === 'cid' || sourceKind === 'relative' ? 'embedded' : 'either';
@@ -87,6 +96,16 @@ export function measure(input, limits) {
   uris.sort((a, b) => b.length - a.length);
   let bare = html;
   for (const uri of uris) bare = bare.split(uri).join('');
+  // A pasted source may spell the same URI differently (line breaks or spaces in the base64, `Data:Image/PNG;Base64`):
+  // each data: run is put in the form the sanitiser writes and taken out too when that form is one of `dataUris`.
+  if (uris.length > 0) {
+    const wanted = new Set(uris);
+    bare = bare.replace(DATA_RUN, (run) => {
+      if (wanted.has(canonicalDataUri(run))) return '';
+      const token = run.split(/\s/)[0];
+      return wanted.has(canonicalDataUri(token)) ? run.slice(token.length) : run;
+    });
+  }
   const htmlWire = qpBytes(bare);
   const textWire = qpBytes(text);
   const base = htmlWire + textWire;

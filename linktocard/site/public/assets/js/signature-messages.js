@@ -90,7 +90,8 @@ export const MESSAGES = Object.freeze({
   'W-M36': 'For linked pictures these picture sizes are about loading time, not about storage.',
   'W-M39': 'Limits of mail services',
   'W-M40': "Gmail is reported to accept signatures of up to {gmailChars} characters, counting the HTML code. This one has {chars}. We have not confirmed the figure at Google's own help pages. Gmail may re-write a pasted signature, so the number Gmail counts can differ from ours.",
-  'W-M41': 'Microsoft\'s documentation for Exchange Online says a disclaimer that an administrator adds to every email with a company-wide rule (Microsoft calls it a mail flow rule) can be at most {exchangeChars} characters, including the HTML tags. This signature has {chars}. This matters only if your company\'s administrator adds the signature to every email. It is not a limit of Outlook\'s own signature box; we did not find a published limit for that. (Read on 2026-12-15 at learn.microsoft.com, "Mail flow rule actions in Exchange Online"; re-check on the ship day.)',
+  'W-M41': 'Microsoft\'s documentation for Exchange Online says a disclaimer that an administrator adds to every email with a company-wide rule (Microsoft calls it a mail flow rule) can be at most {exchangeChars} characters, including the HTML tags. This signature has {chars}. This matters only if your company\'s administrator adds the signature to every email. It is not a limit of Outlook\'s own signature box; we did not find a published limit for that. (Read on 2026-12-15 at learn.microsoft.com, "Mail flow rule actions in Exchange Online".)',
+  'W-M43': 'For the year figures, type up to {maxEmails} emails a day, up to {maxDays} days a year and a mailbox size up to {maxGb} GB.', // added: a year number out of range
 
   // Actions
   'W-A3': 'Copied: {chars} characters. Now paste it into your mail app.',
@@ -148,6 +149,7 @@ export const MESSAGES = Object.freeze({
   'W-S75': 'Unused class names', // added: classes
   'W-S76': 'Smaller pictures', // added: images
   'W-S77': 'The step "{steps}" below removes this.', // added: the fix line of a finding
+  'W-S77b': 'The steps below remove this: {steps}.', // added: the fix line of a finding that several steps remove
   // SHRINK: the result
   'W-S60': 'This signature uses picture files that sit next to it. Download it as a file and keep it with those pictures. Copying it would leave the pictures behind.',
   'W-S61': 'What you gave: {before}. The result: {after}. That is {saved} less ({percent}%).',

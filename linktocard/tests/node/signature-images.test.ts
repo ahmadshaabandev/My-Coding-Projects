@@ -293,6 +293,10 @@ describe('planImage (5.4 step 3)', () => {
     expect(plan({ naturalWidth: 1000, naturalHeight: 1000, displayWidth: 1000 })).toMatchObject({ tooLarge: false });
     expect(plan({ naturalWidth: 1001, naturalHeight: 1000, displayWidth: 1001 })).toMatchObject({ tooLarge: true });
     expect(plan({ naturalWidth: 300, naturalHeight: 30000, displayWidth: 240, scale: 2 })).toMatchObject({ tooLarge: true });
+    // A very tall picture: the pixels fit, but the display height (7,200 at a width of 240) could not be kept.
+    expect(plan({ naturalWidth: 100, naturalHeight: 3000, displayWidth: 240 })).toMatchObject({ pixelWidth: 100, pixelHeight: 3000, displayHeight: 7200, tooLarge: true });
+    expect(plan({ naturalWidth: 200, naturalHeight: 4000, displayWidth: 240, scale: 2 })).toMatchObject({ displayHeight: 4800, tooLarge: true });
+    expect(plan({ naturalWidth: 100, naturalHeight: 1700, displayWidth: 240 })).toMatchObject({ displayHeight: 4080, tooLarge: false });
     expect(() => plan({ naturalWidth: 0, naturalHeight: 10, displayWidth: 10 })).toThrow(RangeError);
   });
 });
@@ -329,7 +333,17 @@ describe('chooseCandidates (5.4 step 6)', () => {
 
   it('a photo-like picture with alpha gives PNG with all colours only, and JPEG only with flatten', () => {
     expect(choose({ distinctColours: 4097, hasAlpha: true })).toEqual([{ type: 'png', colours: 0, flatten: false }]);
-    expect(choose({ distinctColours: 4097, hasAlpha: true }, { flatten: true })).toEqual([{ type: 'png', colours: 0, flatten: false }, { type: 'jpeg', colours: 0, flatten: true }]);
+    expect(choose({ distinctColours: 4097, hasAlpha: true }, { flatten: true })).toEqual([{ type: 'png', colours: 0, flatten: true }, { type: 'jpeg', colours: 0, flatten: true }]);
+  });
+
+  it('with flatten and alpha, a flat logo\'s PNGs are drawn on white too (W-B44), also under keepMime; without alpha nothing changes', () => {
+    expect(choose({ distinctColours: 3, hasAlpha: true }, { flatten: true, fewColours: true })).toEqual([
+      { type: 'png', colours: 256, flatten: true }, { type: 'png', colours: 0, flatten: true }, { type: 'png', colours: 64, flatten: true },
+    ]);
+    expect(choose({ distinctColours: 3, hasAlpha: true }, { flatten: true, keepMime: true }).every((c) => c.type === 'png' && c.flatten)).toBe(true);
+    expect(choose({ distinctColours: 4097, hasAlpha: true }, { flatten: true, keepMime: true })).toEqual([{ type: 'png', colours: 0, flatten: true }]);
+    expect(choose({ distinctColours: 3, hasAlpha: true }).every((c) => !c.flatten)).toBe(true);
+    expect(choose({ distinctColours: 3, hasAlpha: false }, { flatten: true }).every((c) => !c.flatten)).toBe(true);
   });
 
   it('with keepMime: a PNG gives only PNG, a JPEG only JPEG, a GIF, BMP or WebP nothing', () => {

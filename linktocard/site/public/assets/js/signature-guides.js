@@ -132,6 +132,19 @@ const has = (object, key) => typeof key === 'string' && Object.prototype.hasOwnP
 const fill = (text, values) => text.replace(/\{([A-Za-z0-9]+)\}/g, (whole, key) => (values && has(values, key) && values[key] != null ? String(values[key]) : whole));
 
 /**
+ * The paste steps with the picture steps right after the step that pastes, so that the picture is added before the
+ * signature is saved and before the test email (the steps are numbered); at the end when no step pastes.
+ */
+function withPicture(paste, picture) {
+  let at = -1;
+  paste.forEach((step, i) => {
+    if (/\bpaste\b/i.test(step)) at = i;
+  });
+  if (at === -1) return paste.concat(picture);
+  return paste.slice(0, at + 1).concat(picture, paste.slice(at + 1));
+}
+
+/**
  * The guide for a mail app (an unknown one counts as 'any'): { title, steps, notes }. The general steps unless the
  * mail app is in limits.verifiedGuides; the picture steps only when the picture is added in the mail app
  * (`delivery` 'mailapp'). `values` fills a step's placeholders ({w}: the picture's width in pixels).
@@ -143,13 +156,13 @@ export function guideFor(mailApp, delivery, limits, values) {
   let steps;
   let notes;
   if (verified) {
-    steps = guide.paste.concat(delivery === 'mailapp' ? guide.picture : []);
+    steps = withPicture(guide.paste, delivery === 'mailapp' ? guide.picture : []);
     notes = guide.source.concat(guide.notes);
   } else if (app === 'iphone') {
     steps = G0B.slice();
     notes = [];
   } else {
-    steps = G0.concat(delivery === 'mailapp' ? [G0_PICTURE] : []);
+    steps = withPicture(G0, delivery === 'mailapp' ? [G0_PICTURE] : []);
     notes = [];
   }
   notes.push(G14);

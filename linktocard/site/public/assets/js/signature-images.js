@@ -259,7 +259,7 @@ const positiveInt = (value) => (typeof value === 'number' && Number.isFinite(val
  * displayHeight defaults to max(1, round(displayWidth * naturalHeight / naturalWidth)); displayWidth null means the
  * picture's own size. The pixel size is the display size times `scale`, made smaller in proportion where that would
  * enlarge the picture in either direction: never larger than the picture. tooLarge: above maxOutputPixels or
- * maxOutputSidePx.
+ * maxOutputSidePx, or a display side above maxOutputSidePx.
  */
 export function planImage(input, limits) {
   const naturalWidth = positiveInt(input && input.naturalWidth);
@@ -271,7 +271,8 @@ export function planImage(input, limits) {
   const factor = Math.min(1, naturalWidth / (displayWidth * scale), naturalHeight / (displayHeight * scale));
   const pixelWidth = Math.min(naturalWidth, Math.max(1, Math.round(displayWidth * scale * factor)));
   const pixelHeight = Math.min(naturalHeight, Math.max(1, Math.round(displayHeight * scale * factor)));
-  const tooLarge = pixelWidth * pixelHeight > limits.maxOutputPixels || pixelWidth > limits.maxOutputSidePx || pixelHeight > limits.maxOutputSidePx;
+  // A display side above maxOutputSidePx is refused too: the signature could not keep that height (a very tall picture).
+  const tooLarge = pixelWidth * pixelHeight > limits.maxOutputPixels || pixelWidth > limits.maxOutputSidePx || pixelHeight > limits.maxOutputSidePx || displayWidth > limits.maxOutputSidePx || displayHeight > limits.maxOutputSidePx;
   return { displayWidth, displayHeight, pixelWidth, pixelHeight, resized: pixelWidth !== naturalWidth || pixelHeight !== naturalHeight, tooLarge };
 }
 
@@ -307,24 +308,27 @@ export function analysePixels(rgba, limit) {
  * - photo-like with alpha: PNG with all colours; a JPEG on white only when flatten is asked.
  * - keepMime (the file goes back under its old name): only the original's type; PNG as above (a photo-like PNG with
  *   all colours), JPEG for a JPEG, and [] for GIF, BMP and WebP, which are not written again.
+ * With flatten asked and a picture with alpha, every PNG is drawn on white too (the white box of 3.8 item 6 and
+ * W-B44, also for a flat logo): no candidate keeps see-through pixels.
  */
 export function chooseCandidates(facts, options, limits) {
   const flat = facts.distinctColours <= limits.flatColourLimit;
   const opts = options || {};
+  const white = Boolean(opts.flatten && facts.hasAlpha);
   const pngFlat = () => {
-    const list = [{ type: 'png', colours: limits.pngColours, flatten: false }];
-    if (facts.distinctColours <= 256) list.push({ type: 'png', colours: 0, flatten: false });
-    if (opts.fewColours) list.push({ type: 'png', colours: limits.pngFewColours, flatten: false });
+    const list = [{ type: 'png', colours: limits.pngColours, flatten: white }];
+    if (facts.distinctColours <= 256) list.push({ type: 'png', colours: 0, flatten: white });
+    if (opts.fewColours) list.push({ type: 'png', colours: limits.pngFewColours, flatten: white });
     return list;
   };
   if (opts.keepMime) {
-    if (facts.originalMime === PNG) return flat ? pngFlat() : [{ type: 'png', colours: 0, flatten: false }];
+    if (facts.originalMime === PNG) return flat ? pngFlat() : [{ type: 'png', colours: 0, flatten: white }];
     if (facts.originalMime === JPEG) return [{ type: 'jpeg', colours: 0, flatten: Boolean(facts.hasAlpha) }];
     return [];
   }
   if (flat) return pngFlat();
   if (!facts.hasAlpha) return [{ type: 'jpeg', colours: 0, flatten: false }];
-  const list = [{ type: 'png', colours: 0, flatten: false }];
+  const list = [{ type: 'png', colours: 0, flatten: white }];
   if (opts.flatten) list.push({ type: 'jpeg', colours: 0, flatten: true });
   return list;
 }
@@ -606,7 +610,8 @@ export async function optimiseImage(bytes, options, limits) {
     const notes = [];
     if (sniffed.frames > 1) notes.push('first-frame-only');
     // Step 8: the original, without its metadata, when it is already small enough and smaller than every candidate.
-    if (!plan.resized && sniffed.frames === 1 && mayKeepOriginal(sniffed)) {
+    // Not when the picture was put on white: the original still has its see-through pixels.
+    if (!best.flatten && !plan.resized && sniffed.frames === 1 && mayKeepOriginal(sniffed)) {
       const stripped = sniffed.mime === JPEG ? stripJpegMetadata(input, { keepProfile: true }) : stripPngMetadata(input);
       if (stripped && stripped.length < best.bytes.length) {
         notes.push('kept-original');

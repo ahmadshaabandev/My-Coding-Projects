@@ -254,12 +254,21 @@ export function start(deps = {}) {
     }
     return out;
   }
+  /** True when a number for the year is typed but outside its range, or emails per day are given without days. */
+  function yearOutOfRange(perDay, days, gb) {
+    const outside = (n, max) => n !== null && !(n >= 1 && n <= max);
+    return outside(perDay, limits.maxEmailsPerDay) || outside(days, limits.maxDaysPerYear) || outside(gb, limits.maxMailboxGb) || (perDay !== null && days === null);
+  }
   function renderYear(box, m, perDay, days, gb) {
     const lines = yearLines(m, perDay, days, gb).map((line) => {
       const p = para(line);
       p.append(' ', tag(message('W-M9')));
       return p;
     });
+    // A number outside its range gives no year line: the page says why instead of leaving the line out silently.
+    if (yearOutOfRange(perDay, days, gb)) {
+      lines.unshift(para(message('W-M43', { maxEmails: count(limits.maxEmailsPerDay), maxDays: count(limits.maxDaysPerYear), maxGb: count(limits.maxMailboxGb) }), 'hint'));
+    }
     box.replaceChildren(
       ...lines,
       para(message('W-M23'), 'hint'),
@@ -327,7 +336,7 @@ export function start(deps = {}) {
     delivery: $('sig-delivery'), deliveryNote: $('sig-delivery-note'), scale2: $('sig-scale2'), iphoneNote: $('sig-iphone-note'),
     socialTotal: $('sig-social-total'), colourNote: $('sig-colour-note'),
     preview: $('sig-preview'), previewEmpty: $('sig-preview-empty'), previewNote: $('sig-preview-note'),
-    meter: $('sig-meter'), bar: $('sig-meter-bar'), headline: $('sig-meter-headline'), gmail: $('sig-meter-gmail'), facts: $('sig-meter-facts'),
+    meter: $('sig-meter'), meterMore: $('sig-meter-more'), bar: $('sig-meter-bar'), headline: $('sig-meter-headline'), gmail: $('sig-meter-gmail'), facts: $('sig-meter-facts'),
     year: $('sig-meter-year'), budget: $('sig-meter-budget'), limits: $('sig-meter-limits'),
     steps: $('sig-steps'), stepsDownload: $('sig-steps-download'),
     copyRendered: $('sig-copy-rendered'), copyHtml: $('sig-copy-html'), copyText: $('sig-copy-text'), downloadHtm: $('sig-download-htm'),
@@ -433,7 +442,10 @@ export function start(deps = {}) {
     const span = ui.delivery.querySelector(`label[data-delivery="${delivery}"] span`);
     return span ? span.textContent : delivery;
   }
-  /** Shows the choices a mail app offers; a choice that is no longer offered is switched to the default (W-B79). */
+  /**
+   * Shows the choices a mail app offers; a choice that is no longer offered is switched to the default (W-B79).
+   * Returns the W-B79 sentence when it was said ('' otherwise), for the status line under the buttons too.
+   */
   function applyMailApp(app, announceSwitch) {
     const choices = d.core.deliveryChoices(app, limits);
     for (const label of ui.delivery.querySelectorAll('label[data-delivery]')) label.hidden = choices.offered.indexOf(label.getAttribute('data-delivery')) === -1;
@@ -445,8 +457,10 @@ export function start(deps = {}) {
       if (announceSwitch) {
         const text = message('W-B79', { choice: deliveryLabel(choices.fallback), mailApp: optionText(controlOf(form, 'mail_app'), app) });
         announce(text);
+        return text;
       }
     }
+    return '';
   }
   function renderDeliveryNote(delivery) {
     for (const block of ui.deliveryNote.querySelectorAll('[data-delivery]')) block.hidden = block.getAttribute('data-delivery') !== delivery;
@@ -615,8 +629,9 @@ export function start(deps = {}) {
 
   function update(kind) {
     const app = value(form, 'mail_app');
+    let switched = '';
     if (app !== state.mailApp) {
-      applyMailApp(app, state.mailApp !== null);
+      switched = applyMailApp(app, state.mailApp !== null);
       state.mailApp = app;
       state.statusText = '';
     }
@@ -629,11 +644,13 @@ export function start(deps = {}) {
     const norm = d.core.normalizeFields(collect(), limits);
     state.norm = norm;
     const html = d.core.buildSignature(norm.data, norm.options);
-    const text = d.core.buildPlainText(norm.data);
+    const text = d.core.buildPlainText(norm.data, norm.options);
     if (html !== state.html) {
       state.widthPx = null;
       state.statusText = '';
     }
+    // W-B79 is shown under the buttons as well as announced: the visitor sees why the picture choice changed.
+    if (switched) state.statusText = switched;
     state.html = html;
     state.text = text;
     state.pictureShown = Boolean(norm.data.image) && (html.indexOf('<img') !== -1 || html.indexOf(d.core.PICTURE_MARKER) !== -1);
@@ -669,9 +686,11 @@ export function start(deps = {}) {
   function renderBuildMeter() {
     if (!state.html) {
       ui.meter.hidden = true;
+      ui.meterMore.hidden = true;
       return;
     }
     ui.meter.hidden = false;
+    ui.meterMore.hidden = false;
     const pic = buildPicture();
     const html = state.html;
     const inline = pic && pic.delivery === 'inline' && picture.dataUri && html.indexOf(picture.dataUri) !== -1;
@@ -830,7 +849,7 @@ export function start(deps = {}) {
   }
   function downloadHtm() {
     const file = d.core.htmDocument(state.html);
-    d.clipboard.download(file, 'text/html', 'signature.htm');
+    d.clipboard.download(file, 'text/html;charset=utf-8', 'email-signature.htm');
     setStatus(message('W-A10', { bytes: size(d.meter.utf8Bytes(file)) }));
   }
 
@@ -931,6 +950,8 @@ export function start(deps = {}) {
   ui.imageRemove.addEventListener('click', () => {
     removePicture();
     update('picture');
+    // The button is gone with its row: the focus goes to the file input of the drop zone, not to the page.
+    ui.imageInput.focus();
   });
   ui.imageDownload.addEventListener('click', downloadPicture);
   ui.stepsDownload.addEventListener('click', downloadPicture);
@@ -956,6 +977,9 @@ export function start(deps = {}) {
     guide: para(message('W-M30'), 'hint'), budget: el('ul', 'checklist'), limits: el('details'), limitsBody: el('div', 'stack'),
   };
   sm.limits.append(el('summary', '', message('W-M39')), sm.limitsBody);
+  // The bar is named by the headline it belongs to (6.4).
+  sm.headline.setAttribute('id', 'sig-shrink-meter-headline');
+  sm.bar.setAttribute('aria-labelledby', 'sig-shrink-meter-headline');
   su.meter.append(sm.headline, sm.bar, sm.facts, sm.year, sm.guide, sm.budget, sm.limits);
 
   const ss = { run: 0, stepRun: 0, source: '', analysis: null, result: null, files: {}, removed: {}, timer: null, widthPx: null };
@@ -967,6 +991,8 @@ export function start(deps = {}) {
   }
   function failShrink(id) {
     su.report.hidden = true;
+    // "Read: N characters" belonged to the input that was refused or replaced: it goes with the report.
+    su.notice.hidden = true;
     showAlert(su.error, refusal(id));
   }
   async function engine() {
@@ -1086,10 +1112,15 @@ export function start(deps = {}) {
     const lines = [];
     if (analysis.hiddenBytes > 0) lines.push(message('W-S32', { bytes: size(analysis.hiddenBytes) }));
     const dropped = report.dropped || {};
-    const names = Object.keys(dropped).filter((name) => name.indexOf(':') === -1 && name !== 'xml' && name !== 'area' && name !== 'map');
+    // A style block whose rules were kept is written back as one: it was not removed.
+    const styleKept = analysis.model.hasStyleBlock === true;
+    const names = Object.keys(dropped).filter((name) => name.indexOf(':') === -1 && name !== 'xml' && name !== 'area' && name !== 'map' && !(name === 'style' && styleKept));
     if (names.length > 0) lines.push(message('W-S33', { list: names.join(', ') }));
     if (report.backgroundsDropped > 0) lines.push(message('W-S31'));
-    if (report.rulesDropped > 0) lines.push(message('W-S34', { n: count(report.rulesDropped) }));
+    // Every at-rule (@media, @font-face, ...) is a style rule that could not be kept (5.2 safeCss).
+    const atRules = report.atRules || {};
+    const rulesLost = (report.rulesDropped || 0) + Object.keys(atRules).reduce((sum, name) => sum + (Number(atRules[name]) || 0), 0);
+    if (rulesLost > 0) lines.push(message('W-S34', { n: count(rulesLost) }));
     const lost = Array.isArray(report.lostText) ? report.lostText : [];
     if (lost.length > 0) lines.push(message('W-S36', { text: lost.join(' / ') }));
     const links = Array.isArray(report.linksDropped) ? report.linksDropped : [];
@@ -1109,7 +1140,8 @@ export function start(deps = {}) {
     const text = message(id, { n: count(finding.count), chars: count(finding.count), list: finding.sample || '', hosts: finding.sample || '' });
     const { li, body } = checkItem(status ? `cl-${status}` : '', status === 'fail' ? '✕' : status === 'warn' ? '!' : 'i', text);
     const fixes = String(finding.fix || '').split(' ').filter((step) => CODE_IDS.step[step]);
-    if (fixes.length > 0) body.append(para(message('W-S77', { steps: fixes.map((step) => message(CODE_IDS.step[step])).join(', ') }), 'cl-fix'));
+    if (fixes.length === 1) body.append(para(message('W-S77', { steps: message(CODE_IDS.step[fixes[0]]) }), 'cl-fix'));
+    else if (fixes.length > 1) body.append(para(message('W-S77b', { steps: fixes.map((step) => message(CODE_IDS.step[step])).join(', ') }), 'cl-fix'));
     return li;
   }
   function stepApplies(step, model) {
@@ -1146,17 +1178,25 @@ export function start(deps = {}) {
 
   /* ---------------- pictures of SHRINK (5.1, 5.3 block 3) */
 
+  /**
+   * "Choose the file": a real button (it shows the keyboard focus like every .btn) that opens a file input kept out
+   * of sight and out of the tab order. Returns both, for the row's buttons.
+   */
   function chooseButton(onFile) {
-    const label = el('label', 'btn btn-secondary btn-sm');
     const input = el('input', 'visually-hidden');
     input.setAttribute('type', 'file');
     input.setAttribute('accept', PICTURE_ACCEPT);
+    input.setAttribute('tabindex', '-1');
+    input.setAttribute('aria-hidden', 'true');
     input.addEventListener('change', () => {
       const files = input.files;
       if (files && files.length > 0) onFile(files[0]);
+      input.value = '';
     });
-    label.append(input, message('W-S26'));
-    return label;
+    const button = el('button', 'btn btn-secondary btn-sm', message('W-S26'));
+    button.setAttribute('type', 'button');
+    button.addEventListener('click', () => input.click());
+    return [button, input];
   }
   function downloadButton(bytes, mime, name) {
     const button = el('button', 'btn btn-secondary btn-sm', message('W-B42'));
@@ -1233,7 +1273,7 @@ export function start(deps = {}) {
           buttons.push(downloadButton(entry.bytes, entry.mime, entry.name));
         }
       }
-      if (image.kind !== 'data' && typeof image.bytes !== 'number') buttons.push(chooseButton((file) => readPictureFile(index, file)));
+      if (image.kind !== 'data' && typeof image.bytes !== 'number') buttons.push(...chooseButton((file) => readPictureFile(index, file)));
       return pictureRow(image.kind === 'data' ? image.mime || 'data:' : image.src, lines, buttons);
     });
     const removed = Array.isArray(model.report.imagesRemoved) ? model.report.imagesRemoved : [];
@@ -1252,7 +1292,7 @@ export function start(deps = {}) {
         }));
         buttons.push(downloadButton(r.bytes, r.mime, made.name));
       }
-      buttons.push(chooseButton((file) => readRemovedFile(index, image, file)));
+      buttons.push(...chooseButton((file) => readRemovedFile(index, image, file)));
       rows.push(pictureRow(image.name, lines, buttons));
     });
     su.images.replaceChildren(...rows);
@@ -1325,6 +1365,8 @@ export function start(deps = {}) {
     if (inBefore > 0) lines.push(message('W-S64', { before: size(inBefore), after: size(inAfter) }));
     if (linkedSmaller) lines.push(message('W-M17'));
     su.result.replaceChildren(...lines.map((line) => para(line)));
+    // The result is said to a screen reader too: it comes after a paste or a file without a page change.
+    announce(lines[0]);
     su.code.textContent = result.html;
 
     const separate = result.model.images.some((image) => image.kind === 'cid' || image.kind === 'relative');
@@ -1391,7 +1433,7 @@ export function start(deps = {}) {
     const result = ss.result;
     if (!result) return;
     const file = d.core.htmDocument(result.html);
-    d.clipboard.download(file, 'text/html', 'signature.htm');
+    d.clipboard.download(file, 'text/html;charset=utf-8', 'email-signature.htm');
     shrinkStatus(message('W-A10', { bytes: size(d.meter.utf8Bytes(file)) }));
   });
 
@@ -1413,7 +1455,10 @@ export function start(deps = {}) {
   });
   su.file.addEventListener('change', () => {
     const files = su.file.files;
-    readShrinkFile(files && files.length > 0 ? files[0] : null);
+    const file = files && files.length > 0 ? files[0] : null;
+    // Emptied once read, so that choosing the same file again (after a change to it) reads it again.
+    su.file.value = '';
+    readShrinkFile(file);
   });
   su.drop.addEventListener('dragover', (event) => {
     if (typeof event.preventDefault === 'function') event.preventDefault();

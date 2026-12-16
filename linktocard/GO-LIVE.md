@@ -2392,7 +2392,8 @@ Then check on staging: `/tools/email-signature-generator` answers 200, the tile 
 2. In `tests/node/helpers/production-switches.ts`, empty `STAGING_ONLY_SITE_FEATURES`, `STAGING_ONLY_TOOLS` and
    `STAGING_ONLY_PAGES`, and add `signature` to `PRODUCTION_SITE_FEATURES`. Move the pins that say production has no
    signature tool to say it has it: `signature-site`, `production-site`, `home-tools`, `site-features`, `whop-site` and
-   `preview-pages-draft` (the tests the scaffold moved), each in `tests/node/`.
+   `preview-pages-draft` (the tests the scaffold moved), each in `tests/node/`, and `v3-site`, which pins the whole
+   `SITE_FEATURES` list of `deploy:production` as one string.
 3. Apply the approved wording in the tool's files (owner decision 1 of the proposal) and record the approval in the
    README changelog. If the owner approves the Terms and Privacy drafts W-X1 and W-X2 (decision 9), add them inside
    `feature:signature` blocks with `updated.signature` set to the ship day.

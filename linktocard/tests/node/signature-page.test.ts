@@ -233,7 +233,8 @@ describe('the page file', () => {
   it('holds no script, handler, inline style, frame or anything from another origin', () => {
     expect(PAGE_SOURCE).not.toMatch(/<script\b|<style\b|<iframe\b|\son[a-z]+\s*=|<[a-z][^>]*\sstyle\s*=/i);
     expect(PAGE_SOURCE).not.toMatch(/\s(?:src|href|action|srcset|poster)="(?:https?:)?\/\//i);
-    expect(PAGE_SOURCE).not.toMatch(/<!--[^>]*feature:/);
+    // The only feature block is feature:previews around the link to the hub, which exists only with previews.
+    expect(PAGE_SOURCE.match(/<!--[^>]*feature:[^>]*-->/g)).toEqual(['<!-- feature:previews -->', '<!-- /feature:previews -->']);
     // No literal [[ other than tokens.
     expect(PAGE_SOURCE.replace(/\[\[signature\.[A-Za-z.]+\]\]/g, '')).not.toContain('[[');
   });
@@ -256,7 +257,7 @@ describe('the page file', () => {
     // The sentences that report a measured example (or define a unit) keep their numbers: W-M27, W-M42, W-B33, W-D7, W-F3, W-F5.
     const MEASURED = [
       '1 KB is 1,024 bytes.', // W-M27
-      '(40% to 50% larger in our two tests in Chrome)', // W-M42
+      '(38% and 51% larger in our two tests in Chrome)', // W-M42
       'A name in a box adds about 400 to 580 characters of HTML; a name as a word adds about 200.', // W-B33
       'which takes about 37% more room than the file', // W-D7
       'in our test, a 2.0 MB test picture used as it was would add about 2.8 MB to every email, and a copy made at twice the size it was shown at was under 6 KB.', // W-D7
@@ -339,14 +340,18 @@ describe('the wording', () => {
     expect(SIGNATURE.verifiedGuides).not.toContain('gmail');
     expect(gmail.title).toBe('Gmail');
     expect(gmail.steps[0]).toBe('Copy the signature with the button above.');
-    expect(gmail.steps.at(-1)).toMatch(/^If you chose to add the picture in your mail app/);
+    // The picture step comes right after the paste, before "Save." and the test email (the steps are numbered).
+    expect(gmail.steps).toHaveLength(5);
+    expect(gmail.steps[2]).toMatch(/^If you chose to add the picture in your mail app/);
+    expect(gmail.steps.slice(3)).toEqual(['Save.', 'Send yourself an email to check it.']);
     expect(gmail.steps.join(' ')).not.toContain('See all settings');
     expect(guides.guideFor('gmail', 'hosted', SIGNATURE).steps).toHaveLength(4);
     const thunderbird = guides.guideFor('thunderbird', 'inline', SIGNATURE);
     expect(thunderbird.steps).toEqual(guides.GUIDES.thunderbird!.paste);
     expect(thunderbird.notes[0]).toMatch(/^A picture that is linked from your website/);
     const verifiedGmail = guides.guideFor('gmail', 'mailapp', { ...SIGNATURE, verifiedGuides: ['gmail'] });
-    expect(verifiedGmail.steps).toEqual([...guides.GUIDES.gmail!.paste, ...guides.GUIDES.gmail!.picture]);
+    const gmailPaste = guides.GUIDES.gmail!.paste;
+    expect(verifiedGmail.steps).toEqual([...gmailPaste.slice(0, 3), ...guides.GUIDES.gmail!.picture, ...gmailPaste.slice(3)]);
     const iphone = guides.guideFor('iphone', 'mailapp', SIGNATURE);
     expect(iphone.steps[0]).toBe('Set the signature up in a mail app on a computer first, with its picture.');
     expect(iphone.steps).toHaveLength(4);
@@ -367,6 +372,7 @@ describe('BUILD, driven on the fake page', () => {
     expect(o.$('sig-action-note').textContent).toBe(say('W-A8'));
     expect(o.$('sig-preview-empty').hidden).toBe(false);
     expect(o.$('sig-meter').hidden).toBe(true);
+    expect(o.$('sig-meter-more').hidden).toBe(true);
     expect(o.$('sig-tab-build').getAttribute('aria-selected')).toBe('true');
     expect(o.$('sig-panel-shrink').hidden).toBe(true);
     // A submit of either form is cancelled.
@@ -376,6 +382,13 @@ describe('BUILD, driven on the fake page', () => {
     expect(cancelled).toHaveBeenCalledTimes(2);
   });
 
+  it('the .htm download is email-signature.htm, typed text/html;charset=utf-8 (3.10)', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace', 'input');
+    await o.$('sig-download-htm').click();
+    expect(o.fakes.clipboard.download).toHaveBeenCalledWith(core.htmDocument(expected({ name: 'Ada Lovelace' }).html), 'text/html;charset=utf-8', 'email-signature.htm');
+  });
+
   it('typing a name fills the HTML block with the builder\'s output, the meter at once and the preview after the pause', async () => {
     const o = open();
     await o.set('name', 'Ada Lovelace', 'input');
@@ -383,6 +396,7 @@ describe('BUILD, driven on the fake page', () => {
     expect(o.$('sig-source-code').textContent).toBe(want.html);
     expect(o.$('sig-plain-code').textContent).toBe(want.text);
     expect(o.$('sig-meter').hidden).toBe(false);
+    expect(o.$('sig-meter-more').hidden).toBe(false);
     expect(o.$('sig-meter-headline').textContent).toBe(say('W-M2', { chars: meter.formatCount(want.html.length), htmlBytes: meter.formatBytes(meter.utf8Bytes(want.html)) }));
     expect(o.fakes.look.mountPreview).not.toHaveBeenCalled();
     await o.flush();
@@ -461,12 +475,14 @@ describe('BUILD, driven on the fake page', () => {
     expect(o.$('sig-copy-rendered').disabled).toBe(true);
     expect(o.$('sig-copy-html').disabled).toBe(false);
     expect(o.$('sig-action-note').textContent).toContain(say('W-A12'));
+    expect(o.$('sig-action-note').textContent).toContain(say('W-B79', { choice: "Inside the signature's code (Thunderbird)", mailApp: 'Thunderbird' }));
     expect(o.$('sig-guide-title').textContent).toBe('Thunderbird');
     expect(o.$('sig-guide-steps').children[0]!.textContent).toBe('Open "Account Settings" and select your account.');
     // Back to Gmail: the default choice again, said once more.
     await o.set('mail_app', 'gmail');
     expect(o.form.querySelector('input[name="image_delivery"][value="mailapp"]')!.checked).toBe(true);
     expect(o.$('sig-status').textContent).toBe(say('W-B79', { choice: 'I add it in my mail app', mailApp: 'Gmail' }));
+    expect(o.$('sig-action-note').textContent).toBe(say('W-B79', { choice: 'I add it in my mail app', mailApp: 'Gmail' }));
     expect(o.$('sig-meter-gmail').hidden).toBe(false);
   });
 
@@ -537,6 +553,10 @@ describe('BUILD, driven on the fake page', () => {
     expect(o.$('sig-error').hidden).toBe(false);
     expect(o.$('sig-error').textContent).toBe(say('W-A6'));
     expect(o.fake.activeElement).toBe(o.$('sig-error'));
+    // "Remove the picture" hides its own row: the focus goes to the drop zone's file input, not to the page.
+    await o.$('sig-image-remove').click();
+    expect(o.$('sig-image-result').hidden).toBe(true);
+    expect(o.fake.activeElement).toBe(o.$('sig-image-input'));
   });
 
   it('a picture this page cannot use is refused with its message', async () => {
@@ -575,8 +595,18 @@ describe('BUILD, driven on the fake page', () => {
     expect(o.$('sig-meter-year').textContent).not.toContain('GB mailbox');
     await o.set('mailbox_gb', '15', 'input');
     expect(o.$('sig-meter-year').textContent).toMatch(/That is about [\d.]+% of a 15 GB mailbox\./);
+    const range = say('W-M43', { maxEmails: meter.formatCount(SIGNATURE.maxEmailsPerDay), maxDays: meter.formatCount(SIGNATURE.maxDaysPerYear), maxGb: meter.formatCount(SIGNATURE.maxMailboxGb) });
+    expect(o.$('sig-meter-year').textContent).not.toContain(range);
     await o.set('emails_per_day', String(SIGNATURE.maxEmailsPerDay + 1), 'input');
-    expect(o.$('sig-meter-year').textContent).not.toContain('emails a day');
+    expect(o.$('sig-meter-year').textContent).not.toContain('At 1');
+    // The line does not vanish silently: the page says which numbers it needs.
+    expect(o.$('sig-meter-year').textContent).toContain(range);
+    await o.set('emails_per_day', '20', 'input');
+    await o.set('days_per_year', '', 'input');
+    expect(o.$('sig-meter-year').textContent).toContain(range);
+    await o.set('days_per_year', String(SIGNATURE.maxDaysPerYear), 'input');
+    expect(o.$('sig-meter-year').textContent).not.toContain(range);
+    expect(o.$('sig-meter-year').textContent).toContain('At 20 emails a day');
   });
 
   it('the tabs follow the ARIA pattern: click, arrow keys, Home and End, with a roving tabindex', async () => {
@@ -630,6 +660,10 @@ describe('SHRINK with a fake engine', () => {
     expect(o.$('sig-shrink-steps').textContent).toContain(say('W-S52', { step: say('W-S72') }));
     expect(o.$('sig-shrink-result').textContent).toContain('What you gave: 1.3 KB. The result: ');
     expect(o.$('sig-shrink-result').textContent).toContain('Added to each email, before: about ');
+    // The result line is said in the status region too, and the result's bar is named by its headline.
+    expect(o.$('sig-status').textContent).toBe(o.$('sig-shrink-result').children[0]!.textContent);
+    expect(o.$('sig-shrink-meter-headline')).toBeTruthy();
+    expect(o.$('sig-shrink-meter').querySelector('progress')!.getAttribute('aria-labelledby')).toBe('sig-shrink-meter-headline');
     // Only the steps that can do something here are offered.
     expect(o.$('sig-shrink-options').querySelector('[data-step="whitespace"]')!.hidden).toBe(false);
     expect(o.$('sig-shrink-options').querySelector('[data-step="editor-css"]')!.hidden).toBe(true);
@@ -671,6 +705,36 @@ describe('SHRINK with a fake engine', () => {
     expect(o.$('sig-shrink-cleanup').textContent).toContain(say('W-S32', { bytes: '40.0 KB' }));
   });
 
+  it('a style block whose rules were kept is not listed as removed (W-S33); dropped at-rules count as style rules not kept (W-S34)', async () => {
+    const kept = report({ dropped: { script: 1, style: 1 }, atRules: { media: 2, 'font-face': 1 }, rulesDropped: 1 });
+    const o = open({
+      shrink: {
+        loadEngine: vi.fn(async () => ENGINE),
+        analyse: vi.fn(async () => analysis({ model: model({ hasStyleBlock: true, styleRules: 1, report: kept, savings: { copyResidueChars: 0, editorCssChars: 0, whitespaceChars: 12, emptyWrappers: 1, rgbColours: 1 } }) })),
+        shrink: vi.fn(async () => shrinkResult()),
+      },
+    });
+    await paste(o, '<p>x</p>', 'x');
+    const cleanup = o.$('sig-shrink-cleanup').textContent;
+    expect(cleanup).toContain(say('W-S33', { list: 'script' }));
+    expect(cleanup).toContain(say('W-S34', { n: '4' }));
+    // A finding that several steps remove names them as several steps (W-S77b), one step as one (W-S77).
+    const findings = o.$('sig-shrink-findings').textContent;
+    expect(findings).toContain(say('W-S77b', { steps: [say('W-S73'), say('W-S74'), say('W-S72')].join(', ') }));
+    expect(findings).not.toContain('The step "');
+    // With no rule kept, the style block was removed.
+    const gone = open({
+      shrink: {
+        loadEngine: vi.fn(async () => ENGINE),
+        analyse: vi.fn(async () => analysis({ model: model({ report: report({ dropped: { script: 1, style: 1 }, atRules: { media: 1 } }) }) })),
+        shrink: vi.fn(async () => shrinkResult()),
+      },
+    });
+    await paste(gone, '<p>x</p>', 'x');
+    expect(gone.$('sig-shrink-cleanup').textContent).toContain(say('W-S33', { list: 'script, style' }));
+    expect(gone.$('sig-shrink-cleanup').textContent).toContain(say('W-S34', { n: '1' }));
+  });
+
   it('a refusal shows its message: too complex (W-S13), too large (W-S5), nothing in it (W-S7)', async () => {
     const answers = [{ ok: false, error: 'too-complex' }, { ok: false, error: 'too-large' }, { ok: false, error: 'empty' }];
     const o = open({ shrink: { loadEngine: vi.fn(async () => ENGINE), analyse: vi.fn(async () => answers.shift()), shrink: vi.fn(async () => shrinkResult()) } });
@@ -704,6 +768,17 @@ describe('SHRINK with a fake engine', () => {
     await input.fire('change');
     await idle();
     expect(o.$('sig-shrink-error').textContent).toBe(say('W-S6'));
+    expect(input.value).toBe('');
+    // A refusal after a signature was read hides that signature's "Read: N characters" with its report.
+    await paste(o, '<p>a</p>', 'a');
+    expect(o.$('sig-shrink-notice').hidden).toBe(false);
+    Object.assign(input, { files: [{ name: 'photo.jpg', size: 10, bytes: new Uint8Array([0xff, 0xd8, 0xff]) }] });
+    await input.fire('change');
+    await idle();
+    expect(o.$('sig-shrink-error').textContent).toBe(say('W-S6'));
+    expect(o.$('sig-shrink-notice').hidden).toBe(true);
+    expect(o.$('sig-shrink-report').hidden).toBe(true);
+    o.fakes.shrink.analyse.mockClear();
     o.$('sig-shrink-input').value = '<p>typed</p>';
     await o.$('sig-shrink-input').fire('input');
     expect(o.fakes.shrink.analyse).not.toHaveBeenCalled();

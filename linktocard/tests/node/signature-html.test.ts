@@ -717,6 +717,14 @@ describe('the six tree steps', () => {
     expect(tracking.html).not.toMatch(/<span>/);
     const merged = step('<p><span style="color:red">a</span><span style="color:red">b</span> <span style="color:red">c</span><font>d</font></p>', 'spans');
     expect(merged.html).toBe('<p><span style="color:red">ab</span> <span style="color:red">c</span>d</p>');
+    // A span that can have a box of its own keeps its neighbour: joining them would close the gap between the two.
+    for (const style of ['padding:0 10px', 'margin-right:20px', 'display:inline-block;width:150px', 'border:1px solid #000000', 'background-color:#eeeeee', 'letter-spacing:2px', 'color:red;mso-padding-alt:0 4px']) {
+      const kept = `<table><tr><td width="400"><span style="${style}">Phone</span><span style="${style}">Email</span></td></tr></table>`;
+      expect(step(kept, 'spans').html, style).toBe(cleaned(kept));
+    }
+    const classed = '<style>.c{padding:0 10px}</style><p><span class="c">a</span><span class="c">b</span></p>';
+    expect(step(classed, 'spans').html).toBe(cleaned(classed));
+    expect(step('<p><span style="font-family:Arial;mso-ansi-language:EN-US" lang="EN-US">a</span><span style="font-family:Arial;mso-ansi-language:EN-US" lang="EN-US">b</span></p>', 'spans').html).toBe('<p><span style="font-family:Arial;mso-ansi-language:EN-US" lang="EN-US">ab</span></p>');
   });
 
   it('classes: removes a class no kept rule selects, all of them without a style block', () => {
