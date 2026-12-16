@@ -57,6 +57,11 @@ const FIELDS: Record<string, string> = {
   address: '1 Example Street\nSpringfield', map_url: 'maps.example.com/?q=1', social_linkedin: 'linkedin.com/in/alex-example', social_x: 'x.com/alexexample',
   social_github: 'github.com/alexexample', social_custom_label: 'Blog', social_custom_url: 'blog.example.com', cta_text: 'Book a call', cta_url: 'example.com/call',
   disclaimer: 'This email is for the person it is addressed to.\nExample Co, registered in Springfield.',
+  // Round 2: every new field, the logos, the website entry and flags (spec-round2.md 1.3, 1.7, 1.8).
+  social_facebook: 'facebook.com/alexexample', social_youtube: 'youtube.com/@alexexample', social_whatsapp: '+961 3 123 456', whatsapp_show: 'both',
+  social_telegram: '@alex_example', social_threads: 'threads.net/@alexexample', social_discord: 'discord.gg/example', social_website: 'on',
+  fax: '+1 555 0199', booking: 'cal.example.com/alex', flags: 'on', flag_phone: 'us', flag_whatsapp: 'lb', flag_place: 'address', flag_place_country: 'us',
+  font: 'segoe', name_font: 'trebuchet', name_weight: 'regular',
 };
 const PICTURES: Record<string, null | Record<string, unknown>> = {
   none: null,
@@ -67,7 +72,7 @@ const PICTURES: Record<string, null | Record<string, unknown>> = {
 
 /** What the page shows for a signature it is given: analyse(), then lint() over its model and measurement (5.3). */
 async function findings(html: string): Promise<{ findings: Finding[]; editorCssChars: number; editorCssChanged: number }> {
-  const analysis = await pipeline.analyse(html, { engine, limits: LIMITS, pictureMarker: core.PICTURE_MARKER, files: {} });
+  const analysis = await pipeline.analyse(html, { engine, limits: LIMITS, pictureMarker: core.PICTURE_MARKER, files: {}, iconHosts: ['linktocard.com'] });
   expect(analysis.ok).toBe(true);
   const model = analysis.model as EngineModule.SigModel;
   const measurement = meter.measure({
@@ -98,15 +103,16 @@ describe('signature tool: its own signatures, read back by SHRINK (5.3, 5.5)', (
   it('gives no L30 and no warning or error on buildSignature output, for all five layouts', async () => {
     let checked = 0;
     for (const template of core.TEMPLATES as string[]) {
-      for (const socialStyle of ['text', 'boxes']) {
+      for (const socialStyle of ['text', 'boxes', 'icons']) {
         for (const cta of ['link', 'button']) {
           for (const [delivery, picture] of Object.entries(PICTURES)) {
+            for (const marks of ['none', 'labels', 'icons']) {
             const mailApp = delivery === 'inline' ? 'thunderbird' : 'any';
-            const { data, options, errors } = core.normalizeFields({ ...FIELDS, mail_app: mailApp, template, social_style: socialStyle, cta_style: cta, image: picture }, LIMITS);
+            const { data, options, errors } = core.normalizeFields({ ...FIELDS, mail_app: mailApp, template, social_style: socialStyle, contact_marks: marks, cta_style: cta, image: picture }, LIMITS);
             expect(errors).toEqual([]);
             const html = core.buildSignature(data, options);
             expect(html).toContain('mso-table-lspace:0pt');
-            const where = `${template} ${socialStyle} ${cta} ${delivery}`;
+            const where = `${template} ${socialStyle} ${cta} ${delivery} ${marks}`;
             const result = await findings(html);
             expect(result.findings.filter((f) => f.rule === 'L30'), where).toEqual([]);
             expect([result.editorCssChars, result.editorCssChanged], where).toEqual([0, 0]);
@@ -115,11 +121,12 @@ describe('signature tool: its own signatures, read back by SHRINK (5.3, 5.5)', (
             const serious = result.findings.filter((f) => f.severity !== 'info').map((f) => f.rule);
             expect(serious, where).toEqual(allowed);
             checked += 1;
+            }
           }
         }
       }
     }
-    expect(checked).toBe(5 * 2 * 2 * 4);
+    expect(checked).toBe(5 * 3 * 2 * 4 * 3);
   });
 
   it('still gives L30 on a pasted signature that really holds hidden Word or Outlook data', async () => {
@@ -131,5 +138,12 @@ describe('signature tool: its own signatures, read back by SHRINK (5.3, 5.5)', (
     const l30 = result.findings.filter((f) => f.rule === 'L30');
     expect(l30.length).toBeGreaterThan(0);
     expect(l30.every((f) => f.count > 0)).toBe(true);
+    // L30 counts what the editor-css step removes, round 2's removals included (spec-round2.md 1.14 items 1 to 4):
+    // editorCssChars is the length the step saves, and the step now drops the rules that match nothing.
+    const sanitized = engine.sanitize(html, LIMITS, { pictureMarker: core.PICTURE_MARKER });
+    const reduced = engine.serialize(engine.reduce(sanitized, 'editor-css').result);
+    expect(result.editorCssChars).toBe(engine.serialize(sanitized).length - reduced.length);
+    expect(reduced).not.toMatch(/MsoChpDefault|li\.MsoNormal|span\.MsoHyperlink|page:WordSection1|mso-bidi-font-family/);
+    expect(l30[0]!.count).toBeGreaterThanOrEqual(result.editorCssChars);
   });
 });

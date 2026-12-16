@@ -51,7 +51,7 @@ const cleaned = (html: string): string => engine.serialize(clean(html));
 
 const KEPT_TAGS = new Set('table thead tbody tfoot tr td th caption colgroup col div p span a img br hr b strong i em u s strike sub sup small big font center h1 h2 h3 h4 h5 h6 ul ol li blockquote pre'.split(' '));
 const GLOBAL_ATTRS = new Set('style width height border cellpadding cellspacing colspan rowspan align valign dir nowrap bgcolor role class lang title'.split(' '));
-const OWN_ATTRS: Record<string, string[]> = { a: ['href', 'target'], img: ['src', 'alt'], font: ['color', 'face', 'size'] };
+const OWN_ATTRS: Record<string, string[]> = { a: ['href', 'target', 'rel'], img: ['src', 'alt'], font: ['color', 'face', 'size'] };
 const PREVIEW_ATTRS = new Set(['tabindex']);
 
 /** Every tag and attribute name of `html` (parsed again) is on the allow-list; returns the elements for more checks. */
@@ -147,8 +147,8 @@ describe('the bundle (assets/js/vendor/signature-html.js)', () => {
     expect(built.code).not.toMatch(/(^|[;}\s])import\s*[{*"'\w]/m);
   });
 
-  it('is under 90 KB and the same bytes on every build', async () => {
-    expect(Buffer.byteLength(built.code)).toBeLessThan(90 * 1024);
+  it('is under 96 KB (90 KB until round 2 added linkedTextOf, rel and the Word clean-up, spec-round2.md 3.5) and the same bytes on every build', async () => {
+    expect(Buffer.byteLength(built.code)).toBeLessThan(96 * 1024);
     expect((await bundleBrowserCode(BUNDLE)).code).toBe(built.code);
   });
 
@@ -318,7 +318,7 @@ describe('the sanitiser, on malicious input', () => {
     ];
     for (const [href, written] of kept) {
       const { s, out } = checkSafe(`<a href="${href}" target="_BLANK">x</a>`);
-      expect(out, href).toBe(`<a href="${written.replace(/&/g, '&amp;')}" target="_blank">x</a>`);
+      expect(out, href).toBe(`<a href="${written.replace(/&/g, '&amp;')}" target="_blank" rel="noopener">x</a>`);
       expect(s.report.linksDropped).toEqual([]);
     }
   });
@@ -504,6 +504,25 @@ describe('the sanitiser, on malicious input', () => {
 
 /* ------------------------------------------------------------------ the preview form */
 
+describe('rel on links (spec-round2.md 1.13)', () => {
+  it('keeps only noopener, noreferrer and nofollow, each once, in written order, and gives every new-tab link noopener', () => {
+    const cases: Array<[string, string]> = [
+      ['<a href="https://x.example/" target="_blank" rel="NOFOLLOW ugc noopener">x</a>', '<a href="https://x.example/" target="_blank" rel="nofollow noopener">x</a>'],
+      ['<a href="https://x.example/" target="_blank">x</a>', '<a href="https://x.example/" target="_blank" rel="noopener">x</a>'],
+      ['<a href="https://x.example/" target="_blank" rel="noreferrer">x</a>', '<a href="https://x.example/" target="_blank" rel="noreferrer noopener">x</a>'],
+      ['<a href="https://x.example/" rel="ugc">x</a>', '<a href="https://x.example/">x</a>'],
+      ['<a href="https://x.example/" rel="nofollow  nofollow\tNoReferrer">x</a>', '<a href="https://x.example/" rel="nofollow noreferrer">x</a>'],
+      ['<a rel="noopener" href="https://x.example/" target="_blank" style="color:red">x</a>', '<a rel="noopener" href="https://x.example/" target="_blank" style="color:red">x</a>'],
+      ['<a href="https://x.example/" target="_self" rel="opener">x</a>', '<a href="https://x.example/">x</a>'],
+      ['<a href="https://x.example/" target="_blank" rel="noopener noopener">x</a>', '<a href="https://x.example/" target="_blank" rel="noopener">x</a>'],
+      ['<span rel="noopener">x</span>', '<span>x</span>'],
+    ];
+    for (const [input, written] of cases) expect(checkSafe(input).out, input).toBe(written);
+    // weigh counts a kept rel as markup, not as a removed attribute.
+    expect(engine.weigh('<a href="https://x.example/" rel="noopener">x</a>', LIMITS).find((row) => row.id === 'attributes')!.bytes).toBe(0);
+  });
+});
+
 describe('the preview form', () => {
   it('makes no request and cannot navigate: href "#", no target, tabindex="-1", only data: sources', () => {
     for (const name of FIXTURE_NAMES) {
@@ -512,6 +531,7 @@ describe('the preview form', () => {
         if (element.name === 'a') {
           expect(element.attribs.tabindex, name).toBe('-1');
           expect(element.attribs.target, name).toBeUndefined();
+          expect(element.attribs.rel, name).toBeUndefined();
           if (element.attribs.href !== undefined) expect(element.attribs.href, name).toBe('#');
         }
         if (element.name === 'img') expect(element.attribs.src, name).toMatch(/^data:image\//);
@@ -676,6 +696,57 @@ describe('the six tree steps', () => {
     expect(latin.html).toBe('<p><span style="color:red">Alex</span></p>');
   });
 
+  it('editor-css (spec-round2.md 1.14): the Word fixture after the clean-up and every step keeps only what gives it its look', () => {
+    // Before: what the clean-up and every step left in round 1 (the string of 1.14 "Still there, fixture").
+    const before = '<style>p.MsoNormal, li.MsoNormal, div.MsoNormal{margin:0;margin-bottom:0;font-size:11pt;font-family:"Calibri",sans-serif}a:link, span.MsoHyperlink{color:#0563C1;text-decoration:underline;text-underline:single}.MsoChpDefault{font-family:"Calibri",sans-serif}div.WordSection1{page:WordSection1}</style><div class="WordSection1"><p class="MsoNormal"><b><span style="font-size:12pt;color:#1F3864">Alex Example</span></b></p><p class="MsoNormal"><span style="font-size:10pt;mso-bidi-font-family:Calibri">Sales Manager<span style="mso-spacerun:yes">&nbsp;&nbsp; </span>|<span style="mso-spacerun:yes">&nbsp; </span>Example Ltd</span></p><p class="MsoNormal" style="tab-stops:72pt"><span style="font-size:10pt">Phone:<span style="mso-tab-count:1"> </span>+1 555 0100</span></p><p class="MsoNormal"><span style="font-size:10pt"><a href="mailto:alex@example.com"><span style="color:#0563C1">alex@example.com</span></a></span></p><p class="MsoNormal"><img width="64" height="64" src="Example_files/image001.png"></p><p class="MsoNormal">&nbsp;</p></div>';
+    const after = '<style>p.MsoNormal{margin:0;margin-bottom:0;font-size:11pt;font-family:"Calibri",sans-serif}a:link{color:#0563C1;text-decoration:underline;text-underline:single}</style><div><p class="MsoNormal"><b><span style="font-size:12pt;color:#1F3864">Alex Example</span></b></p><p class="MsoNormal"><span style="font-size:10pt">Sales Manager<span style="mso-spacerun:yes">&nbsp;&nbsp; </span>|<span style="mso-spacerun:yes">&nbsp; </span>Example Ltd</span></p><p class="MsoNormal" style="tab-stops:72pt"><span style="font-size:10pt">Phone:<span style="mso-tab-count:1"> </span>+1 555 0100</span></p><p class="MsoNormal"><span style="font-size:10pt"><a href="mailto:alex@example.com"><span style="color:#0563C1">alex@example.com</span></a></span></p><p class="MsoNormal"><img width="64" height="64" src="Example_files/image001.png"></p><p class="MsoNormal">&nbsp;</p></div>';
+    const run = (steps: readonly string[]): string => {
+      let s = clean(fixture('word-signature.htm'));
+      for (const option of steps) {
+        const reduced = engine.reduce(s, option as EngineModule.ReduceOption);
+        if (!reduced.applicable || reduced.changed === 0) continue;
+        expect(engine.sameContent(s, reduced.result), option).toEqual([]);
+        s = reduced.result;
+      }
+      return engine.serialize(s);
+    };
+    const others = ['copy-residue', 'colours', 'whitespace', 'spans', 'classes'];
+    expect(run(['editor-css', ...others])).toBe(after);
+    // Without the editor-css step the style block keeps every rule and the div its class.
+    expect(run(others)).toMatch(/^<style>p\.MsoNormal, li\.MsoNormal, div\.MsoNormal\{[^]*div\.WordSection1\{page:WordSection1\}<\/style><div class="WordSection1">/);
+    // What went: dead selectors (li and div MsoNormal, span.MsoHyperlink, .MsoChpDefault), the page rule, mso-bidi-font-family, the class.
+    for (const gone of ['li.MsoNormal', 'div.MsoNormal', 'span.MsoHyperlink', '.MsoChpDefault', 'div.WordSection1', 'page:', 'mso-bidi-font-family', 'class="WordSection1"']) {
+      expect(before, gone).toContain(gone);
+      expect(after, gone).not.toContain(gone);
+    }
+    // What stays: rules that style kept parts, the spaces Word holds, tab stops, the blank line.
+    for (const kept of ['p.MsoNormal{margin:0', 'a:link{color:#0563C1', 'text-underline:single', 'mso-spacerun:yes', 'tab-stops:72pt', 'mso-tab-count:1', '<p class="MsoNormal">&nbsp;</p>']) expect(after, kept).toContain(kept);
+  });
+
+  it('editor-css: spelling and grammar marks and page always go; the fonts of other scripts only from Latin text; Word\'s font alias when font-family names it', () => {
+    const marks = step('<style>span.SpellE{mso-spl-e:yes}span.GramE{mso-gram-e:yes}</style><p><span class="SpellE" style="mso-spl-e:yes">Alx</span> <span class="GramE">is</span></p><div style="page:WordSection1;color:red">x</div>', 'editor-css');
+    expect(marks.html).toBe('<p><span class="SpellE">Alx</span> <span class="GramE">is</span></p><div style="color:red">x</div>');
+    const latin = step('<p style="mso-bidi-font-family:Arial;mso-fareast-font-family:Calibri;mso-bidi-font-size:11pt;mso-bidi-font-weight:bold;mso-bidi-font-style:italic;color:red">Alex Example</p>', 'editor-css');
+    expect(latin.html).toBe('<p style="color:red">Alex Example</p>');
+    expect(latin.changed).toBe(5);
+    const arabic = '<p style="mso-bidi-font-family:Arial;mso-fareast-font-family:Calibri;color:red">\u0623\u0644\u064a\u0643\u0633</p>';
+    expect(step(arabic, 'editor-css').html).toBe(arabic);
+    const alias = step('<p style="font-family:&quot;Calibri&quot;,sans-serif;mso-ascii-font-family:Calibri;mso-hansi-font-family:&quot;calibri&quot;">a</p><p style="font-family:Arial;mso-ascii-font-family:Calibri;mso-hansi-font-family:Calibri">b</p>', 'editor-css');
+    expect(alias.html).toBe('<p style="font-family:&quot;Calibri&quot;,sans-serif">a</p><p style="font-family:Arial;mso-ascii-font-family:Calibri;mso-hansi-font-family:Calibri">b</p>');
+    expect(alias.changed).toBe(2);
+  });
+
+  it('editor-css: removes the selectors that match no element; keeps other selector forms and rules that match', () => {
+    const dead = step('<style>p.MsoNormal, li.MsoNormal, div.MsoNormal{margin:0}td.x:hover{color:red}.Unused{color:blue}table td{color:green}a[href]{color:red}h1{color:red}</style><p class="msonormal">a</p>', 'editor-css');
+    expect(dead.html).toBe('<style>p.MsoNormal{margin:0}table td{color:green}a[href]{color:red}h1{color:red}</style><p class="msonormal">a</p>');
+    expect(dead.changed).toBe(4);
+    // A rule whose every selector is alive is written as it was; a class that two classes need on one element.
+    const alive = step('<style>p.a.b{color:red}p.a.c{color:blue}</style><p class="b a">x</p>', 'editor-css');
+    expect(alive.html).toBe('<style>p.a.b{color:red}</style><p class="b a">x</p>');
+    expect(step('<style>.a, .b{color:red}</style><p class="a">x</p>', 'editor-css').html).toBe('<style>.a{color:red}</style><p class="a">x</p>');
+    expect(step('<style>[title="a,b"], .gone{color:red}</style><p title="a,b">x</p>', 'editor-css').changed).toBe(0);
+  });
+
   it('copy-residue: drops exactly the declarations a browser adds to a copy', () => {
     const tracking = step(fixture('tracking-copy.html'), 'copy-residue');
     expect(tracking.changed).toBe(8);
@@ -739,6 +810,27 @@ describe('the six tree steps', () => {
 
   it('every step on every fixture keeps the text, the links and the pictures', () => {
     for (const name of FIXTURE_NAMES) for (const option of ['editor-css', 'copy-residue', 'colours', 'whitespace', 'spans', 'classes'] as const) step(fixture(name), option);
+  });
+
+  it('linkedTextOf writes each link with its address, as BUILD does (spec-round2.md 1.12)', () => {
+    const text = (html: string): string => engine.linkedTextOf(clean(html).tree);
+    // The owner's case: three word links joined by separators give three lines.
+    const sep = '<span style="color:#767676">&nbsp;|&nbsp;</span>';
+    expect(text(`<p>Alex Example</p><p><a href="https://www.linkedin.com/in/alex">LinkedIn</a>${sep}<a href="https://x.com/alex">X</a>${sep}<a href="https://instagram.com/alex">Instagram</a></p>`))
+      .toBe('Alex Example\nLinkedIn: https://www.linkedin.com/in/alex\nX: https://x.com/alex\nInstagram: https://instagram.com/alex');
+    // A link whose text is its address is written once; mailto: and tel: give the address and the number.
+    expect(text('<p><a href="https://www.example.com/">example.com</a></p>')).toBe('https://www.example.com/');
+    expect(text('<p><a href="https://example.com/team/">HTTPS://Example.com/team</a></p>')).toBe('https://example.com/team/');
+    expect(text('<p><a href="mailto:alex%2Bsig@example.com?subject=Hi">alex+sig@example.com</a></p>')).toBe('alex+sig@example.com');
+    expect(text('<p><a href="mailto:alex@example.com">Email me</a></p>')).toBe('Email me: alex@example.com');
+    expect(text('<p>T <a href="tel:+15550100">+1 555 0100</a> | <a href="tel:+15550101">Call my mobile</a></p>')).toBe('T +1 555 0100\nCall my mobile: +15550101');
+    // A picture link gives the alt texts of its pictures; one without words and alt text gives the address in place.
+    expect(text('<p><a href="https://x.com/alex"><img src="https://linktocard.com/i/s1/x-000000-36.png" width="36" height="36" alt="X"></a> <a href="https://example.com/"><img src="https://example.com/a.png" width="9" height="9"></a></p>'))
+      .toBe('X: https://x.com/alex\nhttps://example.com/');
+    // Separators at the edge of a line are trimmed, lines of separators dropped; a URL's own final "/" stays.
+    expect(text('<p>Alex \u2014 <a href="https://x.com/alex">X</a> \u00b7 </p><p>|</p><p>see https://example.com/</p>')).toBe('Alex\nX: https://x.com/alex\nsee https://example.com/');
+    // The look check's text is not changed.
+    expect(engine.textOf(clean(`<p><a href="https://x.com/alex">X</a>${sep}<a href="https://y.example/">Y</a></p>`).tree)).toBe('X\u00a0|\u00a0Y');
   });
 
   it('sameContent reports a collapsed run of U+00A0, a changed link and a lost picture', () => {

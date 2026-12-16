@@ -64,6 +64,21 @@ describe('compare (5.5)', () => {
     expect(look.compare(baseSnapshot(), merged, TOL)).toEqual([{ kind: 'style', before: 3, after: 2 }]);
   });
 
+  it('style: two outputs that differ only in their font stack (spec-round2.md 1.15) differ in the families Chromium reports', () => {
+    // The run keys of a font change: Chromium reports the computed font-family list of each stack.
+    const arial = copy(baseSnapshot());
+    const georgia = copy(baseSnapshot());
+    georgia.runs = georgia.runs.map(([key, text]) => [key.replace('Arial, sans-serif', 'Georgia, "Times New Roman", serif'), text]);
+    expect(kinds(look.compare(arial, georgia, TOL))).toEqual(['style']);
+    // Only the name's font or weight changes: still a style difference.
+    const name = copy(baseSnapshot());
+    name.runs[0]![0] = name.runs[0]![0].replace('Arial, sans-serif', '"Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif');
+    expect(kinds(look.compare(arial, name, TOL))).toEqual(['style']);
+    const regular = copy(baseSnapshot());
+    regular.runs[0]![0] = regular.runs[0]![0].replace('|700|', '|400|');
+    expect(kinds(look.compare(arial, regular, TOL))).toEqual(['style']);
+  });
+
   it('text-position: how many runs moved and by how much at most (checked only when the runs are the same)', () => {
     const b = copy(baseSnapshot());
     b.starts[1] = [125, 12];

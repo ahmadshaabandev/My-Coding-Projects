@@ -1,27 +1,40 @@
 // /tools/email-signature-generator: the pure core of the tool (clean and check what was typed, build the
 // signature's HTML, its preview and its plain text, check the colours). No DOM, no network, no storage.
 //
-// Build spec sections 3 and 7.2 (reports/email-signature-tool/spec.md). Every limit comes from the `limits`
-// argument, the SIGNATURE object of src/config.ts that the page receives through the signature.raw.config token;
-// no limit is written here. The output has no line, link or picture of Link To Card (owner decision of
-// 2026-12-16): what the visitor typed is all it holds.
+// Build spec sections 3 and 7.2 (reports/email-signature-tool/spec.md) and the round 2 addendum
+// (reports/email-signature-tool/spec-round2.md, which wins where they differ). Every limit comes from the `limits`
+// argument, the SIGNATURE object of src/config.ts that the page receives through the signature.raw.config token; the
+// icon, logo and flag sizes come from ICON_DATA (signature-icon-data.js, generated from the same config); no limit is
+// written here. The output has no line or link of Link To Card (owner decision of 2026-12-16): what the visitor typed
+// is all it holds, plus, when the visitor adds them, the addresses of icon, logo and flag pictures on our domain
+// (spec-round2.md 1.1), which name only the icon, its colour and size, or a country.
 //
 // What the builder writes is fixed by this file: tag names, attribute names and style values come from the
 // fragments below, colours are checked against #rrggbb, fonts and sizes are chosen by id from fixed tables, and
 // picture sizes are positive integers. Visitor text goes through escapeText, visitor values in attributes
 // through escapeAttr, and every link address has passed safeUrl, emailAddress or telHref first.
 
+import { ICON_DATA } from './signature-icon-data.js';
+
 export const TEMPLATES = Object.freeze(['side', 'stacked', 'divider', 'bar', 'compact']);
 export const MAIL_APPS = Object.freeze(['any', 'gmail', 'outlook-classic', 'outlook-new', 'outlook-mac', 'apple-mail', 'iphone', 'thunderbird']);
 
-/** The six web-safe font stacks (3.4), by the id the form sends. */
+/**
+ * The ten font stacks (spec-round2.md 1.9), by the id the form sends, in the order of the form. Each is written
+ * inline on every text cell. Every stack but Helvetica's starts with a font Windows has, so that Outlook for Windows
+ * (classic) does not fall back to Times New Roman; no web font, no font link.
+ */
 export const FONTS = Object.freeze({
   arial: 'Arial,Helvetica,sans-serif',
+  helvetica: 'Helvetica,Arial,sans-serif',
   verdana: 'Verdana,Geneva,sans-serif',
   tahoma: 'Tahoma,Geneva,sans-serif',
   trebuchet: "'Trebuchet MS',Arial,sans-serif",
   georgia: "Georgia,'Times New Roman',serif",
+  times: "'Times New Roman',Times,serif",
   courier: "'Courier New',Courier,monospace",
+  segoe: "'Segoe UI',Arial,sans-serif",
+  system: "'Segoe UI',system-ui,-apple-system,Roboto,Arial,sans-serif",
 });
 
 /** font-size and line-height in pixels (3.4). */
@@ -36,24 +49,61 @@ export const ACCENTS = Object.freeze([
   Object.freeze({ id: 'violet', hex: '#7c3aed' }),
 ]);
 
-/** The networks of the form, in the order their links are written (3.1); the "other" link comes after them. */
+const network = (id, name, hosts, logo) => Object.freeze({ id, name, hosts: Object.freeze(hosts), logo });
+
+/**
+ * The networks of the form, in the order their links are written (3.1, spec-round2.md 1.3); the website entry and the
+ * "other" link come after them. `logo` is the glyph of the logo row, or null: that network is a word in the logo row
+ * (its rules restrict its logo). Turning one into a logo is this line plus a glyph in the icon catalogue.
+ */
 export const SOCIAL_NETWORKS = Object.freeze([
-  Object.freeze({ id: 'linkedin', name: 'LinkedIn', hosts: Object.freeze(['linkedin.com']) }),
-  Object.freeze({ id: 'x', name: 'X', hosts: Object.freeze(['x.com', 'twitter.com']) }),
-  Object.freeze({ id: 'facebook', name: 'Facebook', hosts: Object.freeze(['facebook.com', 'fb.com']) }),
-  Object.freeze({ id: 'instagram', name: 'Instagram', hosts: Object.freeze(['instagram.com']) }),
-  Object.freeze({ id: 'youtube', name: 'YouTube', hosts: Object.freeze(['youtube.com', 'youtu.be']) }),
-  Object.freeze({ id: 'github', name: 'GitHub', hosts: Object.freeze(['github.com']) }),
-  Object.freeze({ id: 'tiktok', name: 'TikTok', hosts: Object.freeze(['tiktok.com']) }),
-  Object.freeze({ id: 'whatsapp', name: 'WhatsApp', hosts: Object.freeze(['wa.me', 'whatsapp.com']) }),
+  network('linkedin', 'LinkedIn', ['linkedin.com'], null),
+  network('x', 'X', ['x.com', 'twitter.com'], 'x'),
+  network('facebook', 'Facebook', ['facebook.com', 'fb.com'], 'facebook'),
+  network('instagram', 'Instagram', ['instagram.com'], 'instagram'),
+  network('youtube', 'YouTube', ['youtube.com', 'youtu.be'], null),
+  network('github', 'GitHub', ['github.com'], 'github'),
+  network('tiktok', 'TikTok', ['tiktok.com'], 'tiktok'),
+  network('whatsapp', 'WhatsApp', ['wa.me', 'whatsapp.com'], 'whatsapp'),
+  network('telegram', 'Telegram', ['t.me', 'telegram.me'], 'telegram'),
+  network('pinterest', 'Pinterest', ['pinterest.com', 'pin.it', 'pinterest.ca', 'pinterest.co.uk', 'pinterest.com.au', 'pinterest.de', 'pinterest.fr', 'pinterest.es', 'pinterest.it', 'pinterest.jp', 'pinterest.com.mx'], 'pinterest'),
+  network('snapchat', 'Snapchat', ['snapchat.com'], null),
+  network('threads', 'Threads', ['threads.com', 'threads.net'], 'threads'),
+  network('discord', 'Discord', ['discord.com', 'discord.gg'], null),
 ]);
 
 export const BOXES_PER_ROW = 3;
+/** At most this many logos (or words) in one row of the logo row: 7 x 42 px plus the gaps is 420 px. */
+export const ICONS_PER_ROW = 7;
+/** The grey of "Grey" for icons and logos (the default colour of the smaller lines). */
+export const ICON_GREY = '#767676';
+/** Where icon and flag addresses point when the page's own origin is not one we serve the tool from. */
+export const DEFAULT_ICON_BASE = 'https://linktocard.com';
+
+/** The contact lines, in the order they are written (spec-round2.md 1.7), and their icon, word and short label. */
+export const CONTACT_LINES = Object.freeze(['company', 'phone', 'mobile', 'whatsapp', 'fax', 'email', 'website', 'booking', 'address']);
+export const CONTACT_GLYPHS = Object.freeze({ company: 'office', phone: 'phone', mobile: 'mobile', whatsapp: 'chat', fax: 'fax', email: 'email', website: 'web', booking: 'calendar', address: 'pin' });
+/** W-I5: the alt text of each contact icon and the word before each line of the plain text. */
+export const CONTACT_WORDS = Object.freeze({ company: 'Company', phone: 'Phone', mobile: 'Mobile', whatsapp: 'WhatsApp', fax: 'Fax', email: 'Email', website: 'Website', booking: 'Booking', address: 'Address' });
+/** W-I6: the short labels (no letter for two lines; the company has none). */
+export const CONTACT_LABELS = Object.freeze({ company: '', phone: 'T:', mobile: 'M:', whatsapp: 'WA:', fax: 'F:', email: 'E:', website: 'W:', booking: 'B:', address: 'A:' });
+export const CONTACT_MARKS = Object.freeze(['none', 'labels', 'icons']);
+export const ICON_COLOURS = Object.freeze(['brand', 'accent', 'grey', 'black', 'white', 'custom']);
+export const ICON_SIZES = Object.freeze(['small', 'medium', 'large']);
+const WHATSAPP_SHOW = ['social', 'line', 'both'];
+const NAME_WEIGHTS = ['bold', 'regular'];
+const FLAG_PLACES = ['none', 'name', 'address'];
 
 /** The words the signature holds where the visitor adds the picture in the mail app (wording W-B41). */
 export const PICTURE_MARKER = '[Put your picture here]';
 
-export const DEFAULT_OPTIONS = Object.freeze({ template: 'side', font: 'arial', size: 'medium', accent: '#2563eb', text: '#666666', muted: '#767676', socialStyle: 'text' });
+const ALL_MARKS = Object.freeze(Object.fromEntries(CONTACT_LINES.map((line) => [line, true])));
+
+export const DEFAULT_OPTIONS = Object.freeze({
+  template: 'side', font: 'arial', nameFont: 'same', nameWeight: 'bold', size: 'medium', accent: '#2563eb', text: '#666666', muted: '#767676',
+  socialStyle: 'text', iconSize: 'medium', iconColour: 'brand', iconHex: '#2563eb', contactMarks: 'none', marks: ALL_MARKS,
+  whatsappShow: 'social', iconBase: DEFAULT_ICON_BASE,
+});
 
 /** "Fill in an example": fictional values, keyed by the form's name attributes. */
 export const EXAMPLE_FIELDS = Object.freeze({
@@ -69,7 +119,13 @@ export const EXAMPLE_FIELDS = Object.freeze({
 const LIGHT_BACKGROUND = '#ffffff';
 const DARK_BACKGROUND = '#121212';
 const HEX = /^#[0-9a-f]{6}$/i;
-const SOCIAL_STYLES = ['text', 'boxes'];
+const SOCIAL_STYLES = ['text', 'boxes', 'icons'];
+
+/** The CSS sizes of the pictures, smallest first, as the generated data module has them (spec-round2.md 1.5). */
+const sizesOf = (bytes) => Object.keys(bytes).map(Number).sort((a, b) => a - b);
+const CONTACT_PX = sizesOf(ICON_DATA.glyphs.phone.bytes);
+const LOGO_PX = sizesOf(ICON_DATA.glyphs.link.bytes);
+const FLAG_PX = sizesOf(ICON_DATA.flags[Object.keys(ICON_DATA.flags)[0]].bytes);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Text
@@ -294,6 +350,118 @@ export function socialHostOk(id, href) {
   return network.hosts.some((name) => host === name || host.endsWith('.' + name));
 }
 
+/**
+ * A WhatsApp number typed as a phone number, as its wa.me address (spec-round2.md 1.7): "+1 555 0101" and
+ * "001 555 0101" become "https://wa.me/15550101". The number needs its country code ("+" or "00" first), holds only
+ * digits, spaces and ( ) . / -, has no "(0)", and has telMinDigits to telMaxDigits digits after the "+" or "00".
+ */
+export function whatsappHref(value, limits) {
+  const text = cleanText(value);
+  if (!/^(?:\+|00)[\d\s()./-]+$/.test(text) || text.indexOf('(0)') !== -1) return null;
+  const digits = text.replace(/^00/, '').replace(/\D/g, '');
+  if (digits.length < limits.telMinDigits || digits.length > limits.telMaxDigits) return null;
+  return 'https://wa.me/' + digits;
+}
+
+/** A Telegram username, typed with or without "@", as its t.me address; null when it is not a username (5 to 32
+ * letters, digits and underscores, starting with a letter). */
+export function telegramHref(value) {
+  const text = cleanText(value).replace(/^@/, '');
+  return /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(text) ? 'https://t.me/' + text : null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Icon, logo and flag pictures (spec-round2.md 1.1, 2.1)
+
+/** The file names of src/signature/icon-catalog.ts ICON_FILE_PATTERN (the glyph id is 1 to 16 characters: X's is "x"). */
+const ICON_PATH = /^\/i\/([a-z0-9]+)\/([a-z][a-z0-9]{0,15})-([0-9a-f]{6})-([0-9]{2})\.png$/;
+const FLAG_PATH = /^\/assets\/signature-flags\/([a-z0-9]+)\/([a-z]{2}(?:-[a-z]{2})?)-([0-9]{2})\.png$/;
+
+const glyphOf = (id) => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(ICON_DATA.glyphs, id) ? ICON_DATA.glyphs[id] : null);
+const flagOf = (cc) => (typeof cc === 'string' && Object.prototype.hasOwnProperty.call(ICON_DATA.flags, cc) ? ICON_DATA.flags[cc] : null);
+const bare = (hex) => String(hex == null ? '' : hex).replace(/^#/, '').toLowerCase();
+
+/** Whether the icon route hands out this glyph in this colour ('rrggbb'): any colour, its brand or a variant. */
+function colourAllowed(glyph, hex) {
+  return glyph.anyColour || hex === glyph.brand || Object.keys(glyph.variants).some((key) => glyph.variants[key] === hex);
+}
+
+/** ICONSRC of 2.1: `{base}/i/s1/{glyph}-{rrggbb}-{px}.png`; the hex with or without "#", written in lower case without it. */
+export function iconSrc(base, glyph, hex, px) {
+  return `${base}/i/${ICON_DATA.iconSet}/${glyph}-${bare(hex)}-${px}.png`;
+}
+
+/** FLAGSRC of 2.1: `{base}/assets/signature-flags/v1/{cc}-{width}.png`. */
+export function flagSrc(base, cc, width) {
+  return `${base}/assets/signature-flags/${ICON_DATA.flagSet}/${cc}-${width}.png`;
+}
+
+/**
+ * The origin the signature's pictures point at: the page's own origin when it is https:// + host (+ port), or
+ * http://localhost or http://127.0.0.1 (+ port) for `npm run dev`; DEFAULT_ICON_BASE otherwise.
+ */
+export function iconBase(origin) {
+  const text = typeof origin === 'string' ? origin.trim().toLowerCase() : '';
+  if (/^https:\/\/[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*(?::\d{1,5})?$/.test(text)) return text;
+  if (/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(text)) return text;
+  return DEFAULT_ICON_BASE;
+}
+
+/**
+ * One of our icon or flag pictures, recognised by its host (one of `hosts`, compared with the URL's host and port)
+ * and its path, with the exact bytes of its file; null for any other address. The query string is ignored, as the
+ * icon route ignores it. An icon in a colour the route does not hand out for that glyph is not ours (it does not load).
+ */
+export function ourPicture(src, hosts) {
+  let url;
+  try {
+    url = new URL(String(src));
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  const allowed = (Array.isArray(hosts) ? hosts : []).map((host) => String(host).toLowerCase());
+  if (allowed.indexOf(url.host.toLowerCase()) === -1) return null;
+  const icon = ICON_PATH.exec(url.pathname);
+  if (icon && icon[1] === ICON_DATA.iconSet) {
+    const glyph = glyphOf(icon[2]);
+    const px = Number(icon[4]);
+    if (!glyph || !Object.prototype.hasOwnProperty.call(glyph.bytes, px) || !colourAllowed(glyph, icon[3])) return null;
+    return { type: 'icon', glyph: icon[2], hex: icon[3], px, bytes: glyph.bytes[px] };
+  }
+  const flag = FLAG_PATH.exec(url.pathname);
+  if (flag && flag[1] === ICON_DATA.flagSet) {
+    const entry = flagOf(flag[2]);
+    const width = Number(flag[3]);
+    if (!entry || !Object.prototype.hasOwnProperty.call(entry.bytes, width)) return null;
+    return { type: 'flag', cc: flag[2], width, bytes: entry.bytes[width] };
+  }
+  return null;
+}
+
+/**
+ * The country of a phone number from its calling code (spec-round2.md 1.8): the digits after a leading "+" or "00";
+ * the longest prefix of 1 to 3 digits that is a calling code wins (the codes are prefix-free). `countries` has more
+ * than one entry for a shared code (+1, +7, +44 ...): the visitor chooses. null without "+" or "00", or for a code
+ * that is no country's (+800 ...). Area codes are never used.
+ */
+export function detectCountry(number) {
+  const text = cleanText(number);
+  const found = /^(?:\+|00)\s*(\d[\d\s()./-]*)$/.exec(text);
+  if (!found) return null;
+  const digits = found[1].replace(/\D/g, '');
+  for (let length = Math.min(3, digits.length); length >= 1; length -= 1) {
+    const code = digits.slice(0, length);
+    if (Object.prototype.hasOwnProperty.call(ICON_DATA.callingCodes, code)) return { code, countries: [...ICON_DATA.callingCodes[code]] };
+  }
+  return null;
+}
+
+/** Every flag's country, in the order of the picker (English names, sorted). */
+export function flagCountries() {
+  return Object.keys(ICON_DATA.flags).map((cc) => ({ cc, name: ICON_DATA.flags[cc].name }));
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The picture's delivery (3.7) and how the meter counts it (4.1)
 
@@ -318,6 +486,7 @@ export function pictureKind(delivery, mailApp, limits) {
   return 'either';
 }
 
+
 // ---------------------------------------------------------------------------------------------------------------
 // The form
 
@@ -328,14 +497,27 @@ const hexOr = (value, fallback) => (typeof value === 'string' && HEX.test(value)
 /** Options with every value checked: an unknown id or a colour that is not #rrggbb falls back to the default. */
 function settings(options) {
   const o = options && typeof options === 'object' ? options : {};
+  const accent = hexOr(o.accent, DEFAULT_OPTIONS.accent);
+  const given = o.marks && typeof o.marks === 'object' ? o.marks : {};
+  const marks = {};
+  for (const line of CONTACT_LINES) marks[line] = !(has(given, line) && given[line] === false);
   return {
     template: oneOf(o.template, TEMPLATES, DEFAULT_OPTIONS.template),
     font: has(FONTS, o.font) ? o.font : DEFAULT_OPTIONS.font,
+    nameFont: has(FONTS, o.nameFont) ? o.nameFont : DEFAULT_OPTIONS.nameFont,
+    nameWeight: oneOf(o.nameWeight, NAME_WEIGHTS, DEFAULT_OPTIONS.nameWeight),
     size: has(SIZES, o.size) ? o.size : DEFAULT_OPTIONS.size,
-    accent: hexOr(o.accent, DEFAULT_OPTIONS.accent),
+    accent,
     text: hexOr(o.text, DEFAULT_OPTIONS.text),
     muted: hexOr(o.muted, DEFAULT_OPTIONS.muted),
     socialStyle: oneOf(o.socialStyle, SOCIAL_STYLES, DEFAULT_OPTIONS.socialStyle),
+    iconSize: oneOf(o.iconSize, ICON_SIZES, DEFAULT_OPTIONS.iconSize),
+    iconColour: oneOf(o.iconColour, ICON_COLOURS, DEFAULT_OPTIONS.iconColour),
+    iconHex: hexOr(o.iconHex, accent),
+    contactMarks: oneOf(o.contactMarks, CONTACT_MARKS, DEFAULT_OPTIONS.contactMarks),
+    marks,
+    whatsappShow: oneOf(o.whatsappShow, WHATSAPP_SHOW, DEFAULT_OPTIONS.whatsappShow),
+    iconBase: iconBase(o.iconBase),
   };
 }
 
@@ -347,11 +529,27 @@ function clampInt(value, min, max, fallback) {
 }
 
 const INLINE_URI = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
+/** A value typed into the WhatsApp box that is a phone number, not an address: digits and the signs of a number only. */
+const NUMBER_LIKE = /^[+\d\s()./-]+$/;
+/** A value typed into the Telegram box that is a username, not an address: no dot, slash or colon. */
+const USERNAME_LIKE = /^@?[A-Za-z0-9_]+$/;
+
+/** "+" and the digits of a https://wa.me/<digits> address, or '' for any other WhatsApp address. */
+function waNumber(href, limits) {
+  try {
+    const url = new URL(href);
+    const found = /^\/(\d+)\/?$/.exec(url.pathname);
+    if (url.hostname !== 'wa.me' || !found || found[1].length < limits.telMinDigits || found[1].length > limits.telMaxDigits) return '';
+    return '+' + found[1];
+  } catch {
+    return '';
+  }
+}
 
 /**
- * The form's raw strings (keyed by the name attributes of 3.1) and the picture made by the page, checked and
- * cleaned: { data, options, errors, notes } (7.2). A field that fails is left out and gets an error; the rest is
- * still used. Only `name` is required.
+ * The form's raw strings (keyed by the name attributes of 3.1 and spec-round2.md 3.4) and the picture made by the
+ * page, checked and cleaned: { data, options, errors, notes } (7.2). A field that fails is left out and gets an
+ * error; the rest is still used. Only `name` is required. Checkboxes arrive as 'on' or 'off'.
  */
 export function normalizeFields(fields, limits) {
   const f = fields && typeof fields === 'object' ? fields : {};
@@ -394,6 +592,9 @@ export function normalizeFields(fields, limits) {
   };
   const phone = phoneNumber('phone', 'phone_label');
   const mobile = phoneNumber('mobile', 'mobile_label');
+  // A fax number is shown as typed and never linked.
+  const faxText = text('fax', limits.maxPhoneChars);
+  const fax = faxText ? { label: '', text: faxText, href: null } : null;
 
   let email = null;
   const emailTyped = cleanText(raw('email'));
@@ -404,6 +605,8 @@ export function normalizeFields(fields, limits) {
 
   const websiteHref = address('website');
   const website = websiteHref ? { href: websiteHref, label: websiteLabel(websiteHref) } : null;
+  const bookingHref = address('booking');
+  const booking = bookingHref ? { href: bookingHref, label: websiteLabel(bookingHref) } : null;
 
   const addressLines = text('address', limits.maxAddressChars, true).split('\n').filter((line) => line !== '');
   if (addressLines.length > limits.maxAddressLines) {
@@ -413,14 +616,34 @@ export function normalizeFields(fields, limits) {
   const street = addressLines.join('\n');
   const mapHref = address('map_url');
 
+  // The WhatsApp box takes a wa.me link or a number; `whatsapp_show` says whether it goes to the social links, to a
+  // contact line, or to both (the number is typed once).
+  const whatsappShow = oneOf(raw('whatsapp_show'), WHATSAPP_SHOW, 'social');
+  let whatsapp = null;
   const social = [];
-  for (const network of SOCIAL_NETWORKS) {
-    const key = 'social_' + network.id;
-    const href = address(key);
-    if (!href) continue;
-    if (socialHostOk(network.id, href)) social.push({ id: network.id, name: network.name, href });
-    else fail(key, 'wrong-network');
+  for (const item of SOCIAL_NETWORKS) {
+    const key = 'social_' + item.id;
+    const value = cleanText(raw(key));
+    let href = null;
+    if (item.id === 'whatsapp' && value !== '' && NUMBER_LIKE.test(value)) {
+      if (codePoints(value) > limits.maxPhoneChars) fail(key, 'too-long');
+      else href = whatsappHref(value, limits) || fail(key, 'bad-whatsapp');
+      if (href && whatsappShow !== 'social') whatsapp = { text: value, href };
+    } else if (item.id === 'telegram' && value !== '' && USERNAME_LIKE.test(value)) {
+      href = telegramHref(value) || fail(key, 'bad-telegram');
+    } else {
+      href = address(key);
+      if (href && !socialHostOk(item.id, href)) href = fail(key, 'wrong-network');
+      if (href && item.id === 'whatsapp' && whatsappShow !== 'social') {
+        const number = waNumber(href, limits);
+        if (number) whatsapp = { text: number, href };
+        else notes.push({ field: key, code: 'whatsapp-no-number' });
+      }
+    }
+    if (!href || (item.id === 'whatsapp' && whatsappShow === 'line')) continue;
+    social.push({ id: item.id, name: item.name, href });
   }
+  if (raw('social_website') === 'on' && website) social.push({ id: 'website', name: CONTACT_WORDS.website, href: website.href });
   const customLabel = text('social_custom_label', limits.maxCustomLabelChars);
   const customHref = address('social_custom_url');
   if (customLabel && customHref) social.push({ id: 'custom', name: customLabel, href: customHref });
@@ -441,15 +664,49 @@ export function normalizeFields(fields, limits) {
     fail(key, 'bad-colour');
     return fallback;
   };
+  const accent = colour('accent', DEFAULT_OPTIONS.accent);
+  const textColour = colour('text_colour', DEFAULT_OPTIONS.text);
+  const mutedColour = colour('muted_colour', DEFAULT_OPTIONS.muted);
+  const iconColour = oneOf(raw('icon_colour'), ICON_COLOURS, DEFAULT_OPTIONS.iconColour);
+  // "Your own" colour is checked only when it is the chosen one (the box is hidden otherwise).
+  const iconHex = iconColour === 'custom' ? colour('icon_hex', accent) : accent;
+  const marks = {};
+  for (const line of CONTACT_LINES) marks[line] = raw('mark_' + line) !== 'off';
   const options = settings({
     template: raw('template'),
     font: raw('font'),
+    nameFont: raw('name_font'),
+    nameWeight: raw('name_weight'),
     size: raw('size'),
-    accent: colour('accent', DEFAULT_OPTIONS.accent),
-    text: colour('text_colour', DEFAULT_OPTIONS.text),
-    muted: colour('muted_colour', DEFAULT_OPTIONS.muted),
+    accent,
+    text: textColour,
+    muted: mutedColour,
     socialStyle: raw('social_style'),
+    iconSize: raw('social_icon_size'),
+    iconColour,
+    iconHex,
+    contactMarks: raw('contact_marks'),
+    marks,
+    whatsappShow,
+    iconBase: raw('icon_base'),
   });
+
+  // Flags: one before each phone number only with the `flags` box ticked; one more after the name or before the
+  // address. A value that is not a country of the flag list is ignored.
+  const country = (key) => {
+    const cc = raw(key).trim();
+    return flagOf(cc) ? cc : null;
+  };
+  const flagsOn = raw('flags') === 'on';
+  const flagPlace = oneOf(raw('flag_place'), FLAG_PLACES, 'none');
+  const flags = {
+    phone: flagsOn && phone ? country('flag_phone') : null,
+    mobile: flagsOn && mobile ? country('flag_mobile') : null,
+    whatsapp: flagsOn && whatsapp ? country('flag_whatsapp') : null,
+    fax: flagsOn && fax ? country('flag_fax') : null,
+    address: flagPlace === 'address' && street ? country('flag_place_country') : null,
+    name: flagPlace === 'name' ? country('flag_place_country') : null,
+  };
 
   let image = null;
   const picture = f.image;
@@ -480,9 +737,9 @@ export function normalizeFields(fields, limits) {
 
   return {
     data: {
-      name, title, company, extra, phone, mobile, email, website,
+      name, title, company, extra, phone, mobile, whatsapp, fax, email, website, booking,
       address: street, mapUrl: street ? mapHref : null,
-      social: social.slice(0, limits.maxSocialLinks), cta, disclaimer, image,
+      social: social.slice(0, limits.maxSocialLinks), cta, disclaimer, image, flags,
     },
     options,
     errors,
@@ -491,7 +748,53 @@ export function normalizeFields(fields, limits) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// The signature (3.2, 3.3) and its preview (3.7)
+// Colours of icons and logos (spec-round2.md 1.4)
+
+/** The colour a choice asks for: the main colour, grey, black, white or the visitor's own. */
+function requestedColour(o) {
+  if (o.iconColour === 'grey') return ICON_GREY;
+  if (o.iconColour === 'black') return '#000000';
+  if (o.iconColour === 'white') return '#ffffff';
+  if (o.iconColour === 'custom') return o.iconHex;
+  return o.accent;
+}
+
+/** resolveIconColour on options that settings() has already checked. */
+function resolveColour(id, o) {
+  const glyph = glyphOf(id);
+  if (!glyph || glyph.kind !== 'social') return { hex: requestedColour(o), kept: false };
+  const brand = '#' + glyph.brand;
+  if (o.iconColour === 'brand') return { hex: brand, kept: false };
+  const wanted = requestedColour(o);
+  const variant = o.iconColour === 'black' || o.iconColour === 'white' ? glyph.variants[o.iconColour] : undefined;
+  const hex = glyph.anyColour ? wanted : variant ? '#' + variant : brand;
+  return { hex, kept: !(glyph.anyColour || variant || brand === wanted) };
+}
+
+/**
+ * The colour a glyph is drawn in, as '#rrggbb'. Contact icons and our link icon: "Brand colours" is the main colour,
+ * any other choice that colour. A network's logo: its brand colour, unless its rules allow the chosen one (any colour,
+ * or an official black or white version); `kept` is true when a choice other than "Brand colours" is not honoured.
+ */
+export function resolveIconColour(glyph, options) {
+  return resolveColour(glyph, settings(options));
+}
+
+/** The names of the networks whose logos stay in their own colours although another colour is chosen (W-I32), in the
+ * order of the links; [] when no logo row is written. */
+export function officialColourNetworks(data, options) {
+  const o = settings(options);
+  if (!data || o.template === 'compact' || o.socialStyle !== 'icons' || o.iconColour === 'brand') return [];
+  const names = [];
+  for (const item of Array.isArray(data.social) ? data.social : []) {
+    const known = item && SOCIAL_NETWORKS.find((n) => n.id === item.id);
+    if (known && known.logo && resolveColour(known.logo, o).kept && names.indexOf(known.name) === -1) names.push(known.name);
+  }
+  return names;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The signature (3.2, 3.3, spec-round2.md 2) and its preview (3.7)
 
 const TABLE = '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt">';
 const LINKABLE = /^(?:https?:\/\/|mailto:|tel:)/i;
@@ -504,44 +807,145 @@ const lines = (list) => list.filter(Boolean).join('<br>');
 const multilineHtml = (value) => escapeText(value).replace(/\n/g, '<br>');
 const positive = (value) => (typeof value === 'number' && Number.isFinite(value) && value >= 1 ? Math.round(value) : null);
 
-function assemble(data, options, preview) {
+/**
+ * The signature or its preview. `pictures`, when given, receives { src, bytes, type } for every icon, logo and flag
+ * picture in the order they are written (signaturePictures).
+ */
+function assemble(data, options, preview, pictures) {
   const d = data;
   const o = settings(options);
   const [fs, lh] = SIZES[o.size];
   const stack = FONTS[o.font];
   const compact = o.template === 'compact';
+  const base = preview ? '' : o.iconBase;
+  const sizeIndex = ICON_SIZES.indexOf(o.size);
 
-  /** LINK of 3.2. target="_blank" only for http and https; the preview: href "#", no target, tabindex="-1". An
-   * address that is not http, https, mailto or tel is never written: the words stay, without a link. */
+  /** The attributes that open a link: the address and, for http and https, target="_blank" rel="noopener"; the
+   * preview: href "#", no target, no rel, tabindex="-1". */
+  const opening = (target) => (preview ? '<a href="#" tabindex="-1"' : `<a href="${escapeAttr(target)}"${HTTP.test(target) ? ' target="_blank" rel="noopener"' : ''}`);
+  /** LINK of 3.2. An address that is not http, https, mailto or tel is never written: the words stay, without a link. */
   const link = (href, label, colour, underline) => {
     const target = str(href);
     if (!LINKABLE.test(target)) return escapeText(label);
     const style = `color:${colour};text-decoration:${underline ? 'underline' : 'none'}`;
-    const open = preview ? '<a href="#" tabindex="-1"' : `<a href="${escapeAttr(target)}"${HTTP.test(target) ? ' target="_blank"' : ''}`;
-    return `${open} style="${style}"><span style="${style}">${escapeText(label)}</span></a>`;
+    return `${opening(target)} style="${style}"><span style="${style}">${escapeText(label)}</span></a>`;
+  };
+  /** WRAP of 2.1: a picture inside a link, or the picture alone when there is no address to link to. */
+  const wrap = (href, inner) => {
+    const target = str(href);
+    return LINKABLE.test(target) ? `${opening(target)} style="text-decoration:none">${inner}</a>` : inner;
+  };
+  const altStyle = `font-family:${stack};font-size:12px;line-height:14px;color:${o.muted}`;
+  const picture = (src, bytes, type) => {
+    if (pictures) pictures.push({ src, bytes, type });
+    return escapeAttr(src);
+  };
+  /** ICONIMG(ICONSRC(glyph, hex, n), n, alt) of 2.1. */
+  const iconImg = (glyph, hex, n, alt) => {
+    const src = picture(iconSrc(base, glyph, hex, n), glyphOf(glyph).bytes[n], 'icon');
+    return `<img src="${src}" width="${n}" height="${n}" alt="${escapeAttr(alt)}" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:${n}px;height:${n}px;${altStyle}">`;
+  };
+  /** FLAGIMG (before a number or the address) and NAMEFLAG (after the name, inline) of 2.1. */
+  const flagImg = (cc, inline) => {
+    const w = inline ? FLAG_PX[FLAG_PX.length - 1] : FLAG_PX[0];
+    const h = (w * 3) / 4;
+    const src = picture(flagSrc(base, cc, w), flagOf(cc).bytes[w], 'flag');
+    const display = inline ? '' : 'display:block;';
+    const align = inline ? 'vertical-align:middle;' : '';
+    return `<img src="${src}" width="${w}" height="${h}" alt="${escapeAttr(flagOf(cc).name)}" border="0" style="${display}border:0;outline:none;text-decoration:none;width:${w}px;height:${h}px;${align}${altStyle}">`;
   };
   const FS = `font-family:${stack};font-size:${fs}px;line-height:${lh}px;mso-line-height-rule:exactly;color:${o.text}`;
   const sep = `<span style="color:${o.muted}">&nbsp;|&nbsp;</span>`;
   const muted = (value) => (value ? `<span style="color:${o.muted}">${escapeText(value)}</span>` : '');
   const spacer = (n, h) => `<tr><td${n > 1 ? ` colspan="${n}"` : ''} height="${h}" style="height:${h}px;font-size:1px;line-height:1px">&nbsp;</td></tr>`;
   const gap = '<td width="6" style="width:6px;font-size:1px;line-height:1px">&nbsp;</td>';
+  const flags = d.flags && typeof d.flags === 'object' && !compact ? d.flags : {};
+  const flagFor = (key) => (flagOf(flags[key]) ? flags[key] : null);
 
-  const name = `<span style="font-size:${fs + 2}px;font-weight:bold;color:${o.accent}">${escapeText(d.name)}</span>`;
-  const title = str(d.title);
-  const company = str(d.company);
-  const role = muted([title, company].filter(Boolean).join(', '));
-  const extra = compact ? '' : muted(str(d.extra));
-  const number = (p) => {
-    if (!p || !str(p.text)) return '';
-    const label = str(p.label) ? `<span style="color:${o.muted}">${escapeText(p.label)}&nbsp;</span>` : '';
-    return label + link(p.href, p.text, o.text, false);
-  };
-  const phone = number(d.phone);
-  const mobile = number(d.mobile);
-  const email = d.email && str(d.email.text) ? link(d.email.href, d.email.text, o.text, false) : '';
-  const web = d.website && str(d.website.href) ? link(d.website.href, str(d.website.label) || d.website.href, o.accent, true) : '';
+  // The name (2.4): version 1's span with the same font and bold; the name's own stack when it has another font.
+  const nameFamily = o.nameFont !== 'same' && o.nameFont !== o.font ? `font-family:${FONTS[o.nameFont]};` : '';
+  const name = `<span style="${nameFamily}font-size:${fs + 2}px;font-weight:${o.nameWeight === 'regular' ? 'normal' : 'bold'};color:${o.accent}">${escapeText(d.name)}</span>`;
+  const nameFlag = flagFor('name');
+  const namex = nameFlag ? `${name}&nbsp;${flagImg(nameFlag, true)}` : name;
+
+  // The contact lines and what each holds (spec-round2.md 1.7, 2.3).
+  const filled = (p) => Boolean(p && str(p.text));
   const street = compact ? '' : str(d.address);
-  const addr = street ? (d.mapUrl ? link(d.mapUrl, street.replace(/\n/g, ', '), o.text, false) : multilineHtml(street)) : '';
+  const company = str(d.company);
+  const present = {
+    company: company !== '',
+    phone: filled(d.phone),
+    mobile: filled(d.mobile),
+    whatsapp: filled(d.whatsapp),
+    fax: filled(d.fax),
+    email: Boolean(d.email && str(d.email.text)),
+    website: Boolean(d.website && str(d.website.href)),
+    booking: !compact && Boolean(d.booking && str(d.booking.href)),
+    address: street !== '',
+  };
+  const hrefOf = {
+    company: null, phone: d.phone && d.phone.href, mobile: d.mobile && d.mobile.href, whatsapp: d.whatsapp && d.whatsapp.href,
+    fax: null, email: d.email && d.email.href, website: d.website && d.website.href, booking: d.booking && d.booking.href,
+    address: street && d.mapUrl ? d.mapUrl : null,
+  };
+  const label = (value) => `<span style="color:${o.muted}">${escapeText(value)}&nbsp;</span>`;
+  const typedLabel = (line) => (line === 'phone' || line === 'mobile') && d[line] ? str(d[line].label) : '';
+  const shortLabel = (line) => typedLabel(line) || CONTACT_LABELS[line];
+  const mode = compact && o.contactMarks === 'icons' ? 'none' : o.contactMarks;
+  /** In labels mode with the line's mark on, the short label (a typed phone label replaces it) comes first; otherwise
+   * a typed phone label is written before the number, as in version 1. */
+  const labelled = (line) => mode === 'labels' && o.marks[line];
+  const body = {
+    company: () => muted(company),
+    phone: () => link(d.phone.href, d.phone.text, o.text, false),
+    mobile: () => link(d.mobile.href, d.mobile.text, o.text, false),
+    whatsapp: () => link(d.whatsapp.href, d.whatsapp.text, o.text, false),
+    fax: () => escapeText(d.fax.text),
+    email: () => link(d.email.href, d.email.text, o.text, false),
+    website: () => link(d.website.href, str(d.website.label) || d.website.href, o.accent, true),
+    booking: () => link(d.booking.href, str(d.booking.label) || websiteLabel(d.booking.href), o.accent, true),
+    address: () => (d.mapUrl ? link(d.mapUrl, street.replace(/\n/g, ', '), o.text, false) : multilineHtml(street)),
+  };
+  /** A line written inline (LBL, PHONE' ... of 2.4). */
+  const inline = (line) => {
+    if (!present[line]) return '';
+    if (labelled(line)) return (shortLabel(line) ? label(shortLabel(line)) : '') + body[line]();
+    return (typedLabel(line) ? label(typedLabel(line)) : '') + body[line]();
+  };
+
+  const contactFlags = ['phone', 'mobile', 'whatsapp', 'fax', 'address'].filter((line) => present[line] && flagFor(line));
+  const anyLine = CONTACT_LINES.some((line) => line !== 'company' && present[line]);
+  const companyRow = !compact && mode === 'icons' && o.marks.company && present.company;
+  // A table only when it has a row: otherwise the lines are written as in version 1.
+  const details = !compact && (mode === 'icons' || contactFlags.length > 0) && (anyLine || companyRow);
+
+  /** DETAILS of 2.3: one row per line, a mark cell (icons or labels mode), a flag cell (when a row has a flag). */
+  let detailRows = '';
+  if (details) {
+    const ip = CONTACT_PX[sizeIndex];
+    const iconHex = resolveColour(CONTACT_GLYPHS.phone, o).hex;
+    for (const line of CONTACT_LINES) {
+      if (!present[line] || (line === 'company' && !companyRow)) continue;
+      let mark = '';
+      if (mode === 'icons' && o.marks[line]) {
+        mark = `<td width="${ip + 6}" valign="middle" style="width:${ip + 6}px;padding:0;vertical-align:middle;font-size:1px;line-height:1px">${wrap(hrefOf[line], iconImg(CONTACT_GLYPHS[line], iconHex, ip, CONTACT_WORDS[line]))}</td>`;
+      } else if (labelled(line) && shortLabel(line)) {
+        mark = `<td valign="middle" style="padding:0 6px 0 0;vertical-align:middle;font-family:${stack};font-size:${fs}px;line-height:${lh}px;mso-line-height-rule:exactly;color:${o.muted}">${escapeText(shortLabel(line))}</td>`;
+      } else if (mode !== 'none') {
+        mark = '<td style="padding:0;font-size:1px;line-height:1px">&nbsp;</td>';
+      }
+      const cc = line !== 'company' ? flagFor(line) : null;
+      const flag = cc ? `<td width="22" valign="middle" style="width:22px;padding:0;vertical-align:middle;font-size:1px;line-height:1px">${wrap(hrefOf[line], flagImg(cc, false))}</td>` : '';
+      const span = contactFlags.length > 0 && !cc ? ' colspan="2"' : '';
+      const content = (labelled(line) || !typedLabel(line) ? '' : label(typedLabel(line))) + body[line]();
+      detailRows += `<tr>${mark}${flag}<td${span} valign="middle" style="padding:0;vertical-align:middle;${FS}">${content}</td></tr>`;
+    }
+  }
+  const detailsTable = details ? `${TABLE}${detailRows}</table>` : '';
+
+  const title = str(d.title);
+  const role = muted([title, companyRow ? '' : company].filter(Boolean).join(', '));
+  const extra = compact ? '' : muted(str(d.extra));
   const social = Array.isArray(d.social) ? d.social.filter((s) => s && str(s.name)) : [];
   const style = compact ? 'text' : o.socialStyle;
   const socialText = style === 'text' ? social.map((s) => link(s.href, s.name, o.accent, false)).join(sep) : '';
@@ -559,6 +963,26 @@ function assemble(data, options, preview) {
       after += `${TABLE}${spacer(row.length * 2 - 1, i === 0 ? 8 : 6)}<tr>${row.join(gap)}</tr></table>`;
     }
   }
+  if (style === 'icons') {
+    // LOGOS of 2.2: a logo per network that has one, our link icon for the website and the other link, a word for
+    // the networks whose rules restrict their logo.
+    const s = LOGO_PX[ICON_SIZES.indexOf(o.iconSize)];
+    const g = s / 2;
+    const cells = social.map((item) => {
+      const known = SOCIAL_NETWORKS.find((n) => n.id === item.id);
+      const glyph = known ? known.logo : item.id === 'website' || item.id === 'custom' ? 'link' : null;
+      if (glyph) {
+        const img = iconImg(glyph, resolveColour(glyph, o).hex, s, item.name);
+        return `<td width="${s}" height="${s}" valign="middle" style="width:${s}px;height:${s}px;padding:0;vertical-align:middle;font-size:1px;line-height:1px">${wrap(item.href, img)}</td>`;
+      }
+      return `<td height="${s}" valign="middle" style="height:${s}px;padding:0;vertical-align:middle;${FS}">${link(item.href, item.name, o.accent, false)}</td>`;
+    });
+    const gapIcons = `<td width="${g}" style="width:${g}px;font-size:1px;line-height:1px">&nbsp;</td>`;
+    for (let i = 0; i < cells.length; i += ICONS_PER_ROW) {
+      const row = cells.slice(i, i + ICONS_PER_ROW);
+      after += `${TABLE}${spacer(row.length * 2 - 1, i === 0 ? 8 : g)}<tr>${row.join(gapIcons)}</tr></table>`;
+    }
+  }
 
   let img = '';
   if (d.image && !compact) {
@@ -566,19 +990,26 @@ function assemble(data, options, preview) {
     const height = positive(d.image.height);
     const src = str(d.image.src);
     if (width && height && (preview ? PREVIEW_SRC : SIGNATURE_SRC).test(src)) {
-      const tag = `<img src="${escapeAttr(src)}" width="${width}" height="${height}" alt="${escapeAttr(str(d.image.alt))}" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:${width}px;height:${height}px;font-family:${stack};font-size:12px;line-height:14px;color:${o.muted}">`;
-      const target = str(d.image.linkHref);
-      if (!LINKABLE.test(target)) img = tag;
-      else if (preview) img = `<a href="#" tabindex="-1" style="text-decoration:none">${tag}</a>`;
-      else img = `<a href="${escapeAttr(target)}"${HTTP.test(target) ? ' target="_blank"' : ''} style="text-decoration:none">${tag}</a>`;
+      const tag = `<img src="${escapeAttr(src)}" width="${width}" height="${height}" alt="${escapeAttr(str(d.image.alt))}" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:${width}px;height:${height}px;${altStyle}">`;
+      img = wrap(d.image.linkHref, tag);
     } else {
       // No line-height here and none on the cell: Word's engine can clip a picture put on an exact-height line.
       img = `<span style="font-family:${stack};font-size:11px;color:${o.muted}">${escapeText(PICTURE_MARKER)}</span>`;
     }
   }
 
-  const contact = [phone, mobile, email].filter(Boolean).join(sep);
-  const main = lines([name, role, extra, contact, web, addr, socialText, ctaLink]) + after;
+  const phone = inline('phone');
+  const mobile = inline('mobile');
+  const whatsapp = inline('whatsapp');
+  const fax = inline('fax');
+  const email = inline('email');
+  const web = inline('website');
+  const book = inline('booking');
+  const addr = inline('address');
+  const contact = [phone, mobile, whatsapp, fax, email].filter(Boolean).join(sep);
+  const main = details
+    ? lines([namex, role, extra]) + detailsTable + lines([socialText, ctaLink]) + after
+    : lines([namex, role, extra, contact, web, book, addr, socialText, ctaLink]) + after;
   const imageCell = (padding) => (img ? `<td valign="top" style="padding:${padding};vertical-align:top">${img}</td>` : '');
   let rows = '';
   let cols = 1;
@@ -589,15 +1020,15 @@ function assemble(data, options, preview) {
     rows = `${img ? `<tr><td style="padding:0 0 8px 0">${img}</td></tr>` : ''}<tr><td style="padding:0;${FS}">${main}</td></tr>`;
   } else if (o.template === 'divider') {
     cols = img ? 3 : 2;
-    const left = lines([name, muted(title), muted(company), extra]);
-    const right = lines([phone, mobile, email, web, addr, socialText, ctaLink]) + after;
+    const left = lines([namex, muted(title), companyRow ? '' : muted(company), extra]);
+    const right = (details ? detailsTable + lines([socialText, ctaLink]) : lines([phone, mobile, whatsapp, fax, email, web, book, addr, socialText, ctaLink])) + after;
     rows = `<tr>${imageCell('0 12px 0 0')}<td valign="top" style="padding:0 12px 0 0;vertical-align:top;${FS}">${left}</td><td valign="top" style="padding:0 0 0 12px;vertical-align:top;border-left:2px solid ${o.accent};${FS}">${right}</td></tr>`;
   } else if (o.template === 'bar') {
     cols = img ? 3 : 2;
     rows = `<tr><td width="4" bgcolor="${o.accent}" style="width:4px;background-color:${o.accent};font-size:1px;line-height:1px">&nbsp;</td><td valign="top" style="padding:0 0 0 12px;vertical-align:top;${FS}">${main}</td>${imageCell('0 0 0 16px')}</tr>`;
   } else {
     const first = [name, role].filter(Boolean).join(sep);
-    const second = [phone, mobile, email, web].filter(Boolean).join(sep);
+    const second = [phone, mobile, whatsapp, fax, email, web].filter(Boolean).join(sep);
     rows = `<tr><td style="padding:0;${FS}">${lines([first, second, socialText])}</td></tr>`;
   }
   const disclaimer = str(d.disclaimer);
@@ -610,36 +1041,60 @@ function assemble(data, options, preview) {
 /** The HTML fragment of 3.3, on one line; '' without a name. The picture is written only with an https or a PNG or
  * JPEG data: source; otherwise the marker stands in its place. */
 export function buildSignature(data, options) {
-  return data && str(data.name) ? assemble(data, options, false) : '';
+  return data && str(data.name) ? assemble(data, options, false, null) : '';
 }
 
-/** The preview of 3.7: the same fragment with every href "#", no target and tabindex="-1" on every link, and the
- * picture from `previewSrc` (a blob: URL or a PNG or JPEG data: URI; otherwise the marker). '' without a name. */
+/** The preview of 3.7: the same fragment with every href "#", no target and tabindex="-1" on every link, the
+ * picture from `previewSrc` (a blob: URL or a PNG or JPEG data: URI; otherwise the marker), and the icons, logos and
+ * flags from this site's own paths (root-relative: no request to another origin). '' without a name. */
 export function buildPreview(data, options, previewSrc) {
   if (!data || !str(data.name)) return '';
   const usable = typeof previewSrc === 'string' && PREVIEW_SRC.test(previewSrc);
   const image = data.image ? { ...data.image, src: usable ? previewSrc : null } : null;
-  return assemble({ ...data, image }, options, true);
+  return assemble({ ...data, image }, options, true, null);
 }
 
 /**
- * The plain-text version of 3.10: one line per part, no "-- " line, no picture line. '' without a name. With the
- * options of the signature, the parts its layout leaves out (compact: the extra line, the address, the call to
- * action) are left out here too.
+ * The icon, logo and flag pictures of the signature, each different address once, in the order buildSignature writes
+ * them, with the exact bytes of its file (the same for every colour): what the meter counts (spec-round2.md 1.15).
+ */
+export function signaturePictures(data, options) {
+  if (!data || !str(data.name)) return [];
+  const found = [];
+  assemble(data, options, false, found);
+  const seen = new Set();
+  return found.filter((item) => {
+    if (seen.has(item.src)) return false;
+    seen.add(item.src);
+    return true;
+  });
+}
+
+/**
+ * The plain-text version (spec-round2.md 1.12, replacing 3.10): one line per part, each contact line after its word
+ * ("Phone: ..."), then one "Name: address" line per social link (the website entry is left out: its line is already
+ * there), no "-- " line, no picture, flag or symbol. '' without a name. With the options of the signature, the parts its
+ * layout leaves out (compact: the extra line, the booking link, the address, the call to action) are left out too.
  */
 export function buildPlainText(data, options) {
   if (!data || !str(data.name)) return '';
   const compact = Boolean(options) && settings(options).template === 'compact';
-  const number = (p) => (p && str(p.text) ? (str(p.label) ? `${p.label} ${p.text}` : p.text) : '');
+  const word = (line, value) => (value ? `${CONTACT_WORDS[line]}: ${value}` : '');
+  const field = (part, key) => (part && typeof part === 'object' ? str(part[key]) : '');
   const out = [
     data.name,
     [str(data.title), str(data.company)].filter(Boolean).join(', '),
     compact ? '' : str(data.extra),
-    [number(data.phone), number(data.mobile), data.email ? str(data.email.text) : ''].filter(Boolean).join(' | '),
-    data.website ? str(data.website.href) : '',
-    compact ? '' : str(data.address).split('\n').filter(Boolean).join(', '),
+    word('phone', field(data.phone, 'text')),
+    word('mobile', field(data.mobile, 'text')),
+    word('whatsapp', field(data.whatsapp, 'text')),
+    word('fax', field(data.fax, 'text')),
+    word('email', field(data.email, 'text')),
+    word('website', field(data.website, 'href')),
+    compact ? '' : word('booking', field(data.booking, 'href')),
+    compact ? '' : word('address', str(data.address).split('\n').filter(Boolean).join(', ')),
   ];
-  for (const s of Array.isArray(data.social) ? data.social : []) if (s && str(s.name) && str(s.href)) out.push(`${s.name}: ${s.href}`);
+  for (const s of Array.isArray(data.social) ? data.social : []) if (s && s.id !== 'website' && str(s.name) && str(s.href)) out.push(`${s.name}: ${s.href}`);
   if (!compact && data.cta && str(data.cta.text) && str(data.cta.href)) out.push(`${data.cta.text}: ${data.cta.href}`);
   const text = out.filter(Boolean).join('\n');
   const disclaimer = str(data.disclaimer);
@@ -652,7 +1107,7 @@ export function htmDocument(fragment) {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Colours (3.4)
+// Colours (3.4, spec-round2.md 1.4 and 1.10)
 
 function luminance(hex) {
   const n = parseInt(hex.slice(1), 16);
@@ -671,7 +1126,10 @@ export function contrastRatio(hexA, hexB) {
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-/** Our check of the three colours: on the light and on the dark preview background, against the two thresholds. */
+/**
+ * Our check of the three text colours: on the light (#ffffff) and on the dark (#121212) preview background, against
+ * contrastLightMin and contrastDarkMin (both 4.5 since round 2; no text colour reaches 4.5 on both).
+ */
 export function colourChecks(options, limits) {
   const o = settings(options);
   return ['text', 'muted', 'accent'].map((role) => {
@@ -680,4 +1138,16 @@ export function colourChecks(options, limits) {
     const onDark = contrastRatio(hex, DARK_BACKGROUND);
     return { role, hex, onLight, onDark, ok: onLight >= limits.contrastLightMin && onDark >= limits.contrastDarkMin };
   });
+}
+
+/**
+ * Our check of the colour the contact icons and our link icon are drawn in (non-text contrast, WCAG 1.4.11) on the
+ * two preview backgrounds, against iconContrastMin. Logos in their brand colours are not checked: their colour is not
+ * the visitor's to change.
+ */
+export function iconColourCheck(options, limits) {
+  const hex = resolveColour('link', settings(options)).hex;
+  const onLight = contrastRatio(hex, LIGHT_BACKGROUND);
+  const onDark = contrastRatio(hex, DARK_BACKGROUND);
+  return { hex, onLight, onDark, ok: onLight >= limits.iconContrastMin && onDark >= limits.iconContrastMin };
 }

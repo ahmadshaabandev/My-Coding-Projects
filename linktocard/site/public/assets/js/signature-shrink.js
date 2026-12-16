@@ -14,6 +14,7 @@
 
 import { compare } from './signature-look.js';
 import { bytesToDataUri, dataUriToBytes, sniffImage } from './signature-images.js';
+import { ourPicture } from './signature-core.js';
 
 /** The HTML engine, relative to this module. */
 export const HTML_ENGINE_URL = './vendor/signature-html.js';
@@ -103,12 +104,34 @@ function fillPictures(model, files) {
 }
 
 /**
- * The plain text of a tree for "Copy plain text", the text/plain part of "Copy the signature" and the meter: textOf
- * without the picture mark (U+FFFC) that only the look check uses, and without the lines that held nothing else.
+ * Our own icon, logo and flag pictures in `model` (spec-round2.md 1.15), recognised by host (`iconHosts`: the page's
+ * host and linktocard.com) and path: each gets `ours` ('icon' or 'flag'), the exact bytes of its file and its pixel size
+ * (the files are twice the size they are shown at), so that the meter measures them. Nothing else changes.
+ */
+function fillOurs(model, iconHosts) {
+  const hosts = Array.isArray(iconHosts) ? iconHosts : [];
+  if (hosts.length === 0) return model;
+  for (const image of model.images) {
+    if (image.kind !== 'remote') continue;
+    const found = ourPicture(image.src, hosts);
+    if (!found) continue;
+    image.ours = found.type;
+    image.bytes = found.bytes;
+    image.pixelWidth = 2 * (found.type === 'icon' ? found.px : found.width);
+    image.pixelHeight = 2 * (found.type === 'icon' ? found.px : (found.width * 3) / 4);
+    image.frames = 1;
+  }
+  return model;
+}
+
+/**
+ * The plain text of a tree for "Copy plain text", the text/plain part of "Copy the signature" and the meter: the
+ * bundle's linkedTextOf (the text with each link's address, as BUILD writes it, spec-round2.md 1.12) without the lines
+ * that held nothing else.
  */
 export function plainTextOf(engine, tree) {
   return engine
-    .textOf(tree)
+    .linkedTextOf(tree)
     .split('\n')
     .map((line) => line.replace(/\uFFFC/g, '').replace(/ +/g, ' ').replace(/^ | $/g, ''))
     .filter((line) => line !== '')
@@ -124,11 +147,12 @@ function hasContent(engine, tree) {
 /* ------------------------------------------------------------------ analyse */
 
 /**
- * Reads and cleans a signature (5.1 to 5.3). deps: { engine, limits, pictureMarker, files }. Never throws.
+ * Reads and cleans a signature (5.1 to 5.3). deps: { engine, limits, pictureMarker, files, iconHosts }. Never throws.
  * -> { ok: false, error: 'too-large' | 'too-complex' | 'empty' | 'failed' }
  *  | { ok: true, input: { chars, bytes }, sanitized, model, weights, hiddenBytes, baselineHtml, baselinePreview,
- *      baselineText, placeholderImages }
- * model.images[i].bytes, pixelWidth, pixelHeight and frames are filled here. hiddenBytes is the 'office' row of weights.
+ *      baselineText, placeholderImages, iconHosts }
+ * model.images[i].bytes, pixelWidth, pixelHeight and frames are filled here (our own icons and flags from their known
+ * files, with `ours`). hiddenBytes is the 'office' row of weights.
  * placeholderImages: the data: pictures the previews show as the grey placeholder (shrink uses the same list).
  */
 export async function analyse(html, deps) {
@@ -144,7 +168,8 @@ export async function analyse(html, deps) {
       return { ok: false, error: error && error.code === 'too-complex' ? 'too-complex' : 'failed' };
     }
     if (!hasContent(engine, sanitized.tree)) return { ok: false, error: 'empty' };
-    const model = fillPictures(engine.inspect(sanitized, limits), deps.files);
+    const iconHosts = Array.isArray(deps.iconHosts) ? deps.iconHosts : [];
+    const model = fillOurs(fillPictures(engine.inspect(sanitized, limits), deps.files), iconHosts);
     const weights = engine.weigh(source, limits);
     const office = weights.find((row) => row.id === 'office');
     const placeholderImages = placeholdersOf(model.images, limits);
@@ -159,6 +184,7 @@ export async function analyse(html, deps) {
       baselinePreview: engine.serialize(sanitized, { preview: true, placeholderImages }),
       baselineText: plainTextOf(engine, sanitized.tree),
       placeholderImages,
+      iconHosts,
     };
   } catch {
     return { ok: false, error: 'failed' };
@@ -428,7 +454,7 @@ export async function shrink(analysis, choices, deps) {
     // Every picture whose bytes the page has is listed, also when the images step did not run.
     if (pictures === null) pictures = listPictures(analysis.model, files);
     // The result's model: a picture with a smaller file to download is measured as that file (it takes the old one's place).
-    const model = fillPictures(engine.inspect(current, limits), files);
+    const model = fillOurs(fillPictures(engine.inspect(current, limits), files), analysis.iconHosts);
     for (const picture of pictures) {
       const image = model.images[picture.imageIndex];
       if (!image || picture.bytes === null) continue;

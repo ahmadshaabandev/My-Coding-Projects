@@ -1,6 +1,7 @@
 // Email signature tool, lane 1 (build spec 8.2): the pure core of site/public/assets/js/signature-core.js, imported as
 // Node imports it. The builder's five layouts equal the stored strings of tests/node/fixtures/signature/core/ (copied byte
-// for byte from the spec's measured prototype outputs, made from the fictional data SMALL and FULL below); the structure
+// for byte from the spec's measured prototype outputs, made from the fictional data SMALL and FULL below; round 2 added
+// rel="noopener" after every target="_blank", and the logo row and contact table of icons.html and details.html); the structure
 // rules hold on every layout and option combination; hostile field values never reach the output as markup; and the
 // checks of what was typed, the picture choices, the preview, the plain text and the colour checks behave as 3.1 to 3.10
 // say. Limits come from SIGNATURE (src/config.ts), or from a limits object the test writes where a list must decide.
@@ -34,20 +35,56 @@ const SMALL = {
 };
 const FULL = { ...SMALL, address: '1 Example Street, Springfield', social: SOC, cta: { text: 'Book a call', href: 'https://example.com/call', style: 'button' }, disclaimer: 'This email is for the person it is addressed to.' };
 const OPTIONS = { template: 'side', font: 'arial', size: 'medium', accent: '#2563eb', text: '#666666', muted: '#767676', socialStyle: 'text' };
+const MARKS_ON = { company: true, phone: true, mobile: true, whatsapp: true, fax: true, email: true, website: true, booking: true, address: true };
+/** Every option of round 2 at its default (spec-round2.md 3.4). */
+const DEFAULTS = {
+  ...OPTIONS, nameFont: 'same', nameWeight: 'bold', iconSize: 'medium', iconColour: 'brand', iconHex: '#2563eb', contactMarks: 'none',
+  marks: MARKS_ON, whatsappShow: 'social', iconBase: 'https://linktocard.com',
+};
+const NO_FLAGS = { phone: null, mobile: null, whatsapp: null, fax: null, address: null, name: null };
+/** Flags before the phone, mobile and fax numbers and before the address (fictional numbers, real countries). */
+const FLAG_FIELDS: Record<string, string> = { flags: 'on', flag_phone: 'us', flag_mobile: 'ca', flag_fax: 'us', flag_place: 'address', flag_place_country: 'us' };
 const TEMPLATES = ['side', 'stacked', 'divider', 'bar', 'compact'] as const;
 const SEP = '<span style="color:#767676">&nbsp;|&nbsp;</span>';
 const MARKER = '[Put your picture here]';
 const PNG_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
-/** Every field of the form filled with fictional values (nine social links, so that boxes take three rows). */
+/** Every field of the form filled with fictional values (fourteen social links, so that boxes take five rows). */
 const ALL_FIELDS: Record<string, string> = {
   mail_app: 'any', name: 'Alex Example', title: 'Sales Manager', company: 'Example Co', extra: 'Mon to Fri, 9 to 5',
   phone_label: 'T', phone: '+1 555 0100', mobile_label: 'M', mobile: '+1 555 0101', email: 'alex@example.com', website: 'example.com',
   address: '1 Example Street\nSpringfield', map_url: 'maps.example.com/?q=1', social_linkedin: 'linkedin.com/in/alex-example', social_x: 'x.com/alexexample',
   social_facebook: 'facebook.com/alexexample', social_instagram: 'instagram.com/alexexample', social_youtube: 'youtube.com/@alexexample',
   social_github: 'github.com/alexexample', social_tiktok: 'tiktok.com/@alexexample', social_whatsapp: 'wa.me/15550100',
+  social_telegram: 't.me/alexexample', social_pinterest: 'pinterest.com/alexexample', social_snapchat: 'snapchat.com/add/alexexample',
+  social_threads: 'threads.net/@alexexample', social_discord: 'discord.gg/example', fax: '+1 555 0199', booking: 'cal.example.com/alex',
   social_custom_label: 'Blog', social_custom_url: 'blog.example.com', cta_text: 'Book a call', cta_url: 'example.com/call', cta_style: 'link',
   disclaimer: 'This email is for the person it is addressed to.\nExample Co, registered in Springfield.', social_style: 'text', template: 'side',
+};
+
+/** icons.html: the logo row in brand colours, medium, two rows (7 + 5): every logo, the words, the website and other link. */
+const LOGO_ROW = [
+  { id: 'linkedin', name: 'LinkedIn', href: 'https://www.linkedin.com/in/alex-example' }, { id: 'x', name: 'X', href: 'https://x.com/alexexample' },
+  { id: 'facebook', name: 'Facebook', href: 'https://facebook.com/alexexample' }, { id: 'instagram', name: 'Instagram', href: 'https://instagram.com/alexexample' },
+  { id: 'youtube', name: 'YouTube', href: 'https://youtube.com/@alexexample' }, { id: 'github', name: 'GitHub', href: 'https://github.com/alexexample' },
+  { id: 'tiktok', name: 'TikTok', href: 'https://tiktok.com/@alexexample' }, { id: 'whatsapp', name: 'WhatsApp', href: 'https://wa.me/15550100' },
+  { id: 'telegram', name: 'Telegram', href: 'https://t.me/alexexample' }, { id: 'pinterest', name: 'Pinterest', href: 'https://pinterest.com/alexexample' },
+  { id: 'threads', name: 'Threads', href: 'https://threads.net/@alexexample' }, { id: 'website', name: 'Website', href: 'https://example.com/' },
+];
+const ICON_DATA_SET = { ...SMALL, social: LOGO_ROW };
+const ICON_OPTIONS = { ...OPTIONS, socialStyle: 'icons' };
+/** details.html: the contact table in icons mode with flags, a name font, a colour of their own and the logo row. */
+const DETAIL_DATA = {
+  ...FULL, image: null, cta: null, extra: 'Mon to Fri, 9 to 5',
+  phone: { label: 'Office', text: '+961 1 234 567', href: 'tel:+9611234567' }, mobile: { label: '', text: '+1 555 0101', href: 'tel:+15550101' },
+  whatsapp: { text: '+961 3 123 456', href: 'https://wa.me/9613123456' }, fax: { label: '', text: '+961 1 234 568', href: null },
+  booking: { href: 'https://cal.example.com/alex', label: 'cal.example.com/alex' }, address: '1 Example Street\nSpringfield', mapUrl: 'https://maps.example.com/?q=1',
+  social: [LOGO_ROW[0], LOGO_ROW[1], LOGO_ROW[3], LOGO_ROW[5]],
+  flags: { phone: 'lb', mobile: null, whatsapp: 'lb', fax: null, address: 'lb', name: 'lb' },
+};
+const DETAIL_OPTIONS = {
+  ...OPTIONS, font: 'verdana', nameFont: 'georgia', nameWeight: 'regular', accent: '#0f766e', socialStyle: 'icons', iconColour: 'custom', iconHex: '#0f766e',
+  contactMarks: 'icons', marks: { ...MARKS_ON, fax: false },
 };
 
 type Picture = null | { delivery: 'hosted' | 'mailapp' | 'inline'; url: string; dataUri: string; width: number; height: number; alt: string };
@@ -59,7 +96,9 @@ const PICTURES: Record<string, Picture> = {
 };
 
 const TAGS = new Set(['table', 'tr', 'td', 'a', 'img', 'span', 'br']);
-const ATTRS = new Set(['role', 'cellpadding', 'cellspacing', 'border', 'style', 'valign', 'width', 'height', 'bgcolor', 'colspan', 'href', 'target', 'src', 'alt']);
+const ATTRS = new Set(['role', 'cellpadding', 'cellspacing', 'border', 'style', 'valign', 'width', 'height', 'bgcolor', 'colspan', 'href', 'target', 'rel', 'src', 'alt']);
+/** Our icon, logo and flag pictures: absolute on linktocard.com in a signature, root-relative in the preview. */
+const OUR_PICTURE = /^(?:https:\/\/linktocard\.com)?\/(?:i\/s1\/[a-z][a-z0-9]{0,15}-[0-9a-f]{6}-\d{2}|assets\/signature-flags\/v1\/[a-z]{2}(?:-[a-z]{2})?-\d{2})\.png$/;
 
 function allElements(nodes: ChildNode[], out: Element[] = [], others: string[] = []): { elements: Element[]; others: string[] } {
   for (const node of nodes) {
@@ -101,7 +140,8 @@ function structureProblems(html: string, preview = false): string[] {
       if (element.attribs.border !== '0') problems.push('img without border="0"');
       if (style.width !== `${width}px` || style.height !== `${height}px`) problems.push('img style sizes differ');
       const src = element.attribs.src ?? '';
-      if (preview ? !/^(?:blob:|data:image\/(?:png|jpeg);base64,)/.test(src) : !/^(?:https:\/\/|data:image\/(?:png|jpeg);base64,)/.test(src)) problems.push(`img src ${src.slice(0, 40)}`);
+      const ours = OUR_PICTURE.test(src) && (preview ? src.startsWith('/') : src.startsWith('https://'));
+      if (!ours && (preview ? !/^(?:blob:|data:image\/(?:png|jpeg);base64,)/.test(src) : !/^(?:https:\/\/|data:image\/(?:png|jpeg);base64,)/.test(src))) problems.push(`img src ${src.slice(0, 40)}`);
     }
     if (element.name === 'a') {
       const href = element.attribs.href ?? '';
@@ -109,10 +149,15 @@ function structureProblems(html: string, preview = false): string[] {
         if (href !== '#') problems.push(`preview href ${href}`);
         if (element.attribs.tabindex !== '-1') problems.push('preview link without tabindex="-1"');
         if (element.attribs.target !== undefined) problems.push('preview link with a target');
+        if (element.attribs.rel !== undefined) problems.push('preview link with a rel');
       } else {
         if (!/^(?:https?:|mailto:|tel:)/.test(href)) problems.push(`href ${href}`);
         if (element.attribs.target !== undefined && (element.attribs.target !== '_blank' || !/^https?:/.test(href))) problems.push(`target on ${href}`);
         if (/^https?:/.test(href) && element.attribs.target !== '_blank') problems.push(`no target on ${href}`);
+        // spec-round2.md 1.13: every link that opens a new tab has rel="noopener", right after target, and no other.
+        if ((element.attribs.target === undefined) !== (element.attribs.rel === undefined) || (element.attribs.rel !== undefined && element.attribs.rel !== 'noopener')) problems.push(`rel on ${href}`);
+        const names = Object.keys(element.attribs);
+        if (element.attribs.rel !== undefined && names.indexOf('rel') !== names.indexOf('target') + 1) problems.push(`rel not after target on ${href}`);
       }
       const kids = element.children.filter(isTag);
       if (kids.length === 1 && kids[0]!.name === 'img') {
@@ -138,32 +183,62 @@ function structureProblems(html: string, preview = false): string[] {
 const markupOnly = (html: string): string => html.replace(/"[^"]*"/g, '""').replace(/>[^<]*</g, '><');
 
 describe('signature-core: the constants (7.2)', () => {
-  it('lists the layouts, mail apps, fonts, sizes, accents and networks of the spec', () => {
+  it('lists the layouts, mail apps, fonts, sizes, accents and networks of the spec', async () => {
     expect([...core.TEMPLATES]).toEqual([...TEMPLATES]);
     expect([...core.MAIL_APPS]).toEqual(['any', 'gmail', 'outlook-classic', 'outlook-new', 'outlook-mac', 'apple-mail', 'iphone', 'thunderbird']);
     // Every mail app of the form is in exactly one of the config's two picture lists.
     expect([...SIGNATURE.mailAppPictureApps, ...SIGNATURE.inlinePictureApps].sort()).toEqual([...core.MAIL_APPS].sort());
-    expect(core.FONTS).toEqual({
-      arial: 'Arial,Helvetica,sans-serif', verdana: 'Verdana,Geneva,sans-serif', tahoma: 'Tahoma,Geneva,sans-serif',
-      trebuchet: "'Trebuchet MS',Arial,sans-serif", georgia: "Georgia,'Times New Roman',serif", courier: "'Courier New',Courier,monospace",
-    });
+    // spec-round2.md 1.9: the ten stacks, exactly, in the order of the form.
+    expect(Object.entries(core.FONTS)).toEqual([
+      ['arial', 'Arial,Helvetica,sans-serif'], ['helvetica', 'Helvetica,Arial,sans-serif'], ['verdana', 'Verdana,Geneva,sans-serif'],
+      ['tahoma', 'Tahoma,Geneva,sans-serif'], ['trebuchet', "'Trebuchet MS',Arial,sans-serif"], ['georgia', "Georgia,'Times New Roman',serif"],
+      ['times', "'Times New Roman',Times,serif"], ['courier', "'Courier New',Courier,monospace"], ['segoe', "'Segoe UI',Arial,sans-serif"],
+      ['system', "'Segoe UI',system-ui,-apple-system,Roboto,Arial,sans-serif"],
+    ]);
+    // Every stack but Helvetica's starts with a font Windows has (Outlook classic must not fall back to Times New Roman).
+    const windows = new Set(['Arial', 'Verdana', 'Tahoma', "'Trebuchet MS'", 'Georgia', "'Times New Roman'", "'Courier New'", "'Segoe UI'"]);
+    for (const [id, stack] of Object.entries(core.FONTS) as Array<[string, string]>) {
+      if (id !== 'helvetica') expect(windows.has(stack.split(',')[0]!), id).toBe(true);
+      expect(stack, id).toMatch(/,(?:sans-serif|serif|monospace)$/);
+    }
     expect(core.SIZES).toEqual({ small: [12, 16], medium: [13, 18], large: [14, 20] });
     expect(core.ACCENTS).toEqual([
       { id: 'blue', hex: '#2563eb' }, { id: 'teal', hex: '#0f766e' }, { id: 'green', hex: '#15803d' },
       { id: 'amber', hex: '#b45309' }, { id: 'orange', hex: '#c2410c' }, { id: 'violet', hex: '#7c3aed' },
     ]);
-    expect(core.SOCIAL_NETWORKS.map((n: { id: string; name: string; hosts: string[] }) => [n.id, n.name, [...n.hosts]])).toEqual([
-      ['linkedin', 'LinkedIn', ['linkedin.com']], ['x', 'X', ['x.com', 'twitter.com']], ['facebook', 'Facebook', ['facebook.com', 'fb.com']],
-      ['instagram', 'Instagram', ['instagram.com']], ['youtube', 'YouTube', ['youtube.com', 'youtu.be']], ['github', 'GitHub', ['github.com']],
-      ['tiktok', 'TikTok', ['tiktok.com']], ['whatsapp', 'WhatsApp', ['wa.me', 'whatsapp.com']],
+    // spec-round2.md 1.3: version 1's eight, then the five new ones; `logo` is the glyph, null for a word in the logo row.
+    expect(core.SOCIAL_NETWORKS.map((n: { id: string; name: string; hosts: string[]; logo: string | null }) => [n.id, n.name, [...n.hosts], n.logo])).toEqual([
+      ['linkedin', 'LinkedIn', ['linkedin.com'], null], ['x', 'X', ['x.com', 'twitter.com'], 'x'], ['facebook', 'Facebook', ['facebook.com', 'fb.com'], 'facebook'],
+      ['instagram', 'Instagram', ['instagram.com'], 'instagram'], ['youtube', 'YouTube', ['youtube.com', 'youtu.be'], null], ['github', 'GitHub', ['github.com'], 'github'],
+      ['tiktok', 'TikTok', ['tiktok.com'], 'tiktok'], ['whatsapp', 'WhatsApp', ['wa.me', 'whatsapp.com'], 'whatsapp'],
+      ['telegram', 'Telegram', ['t.me', 'telegram.me'], 'telegram'],
+      ['pinterest', 'Pinterest', ['pinterest.com', 'pin.it', 'pinterest.ca', 'pinterest.co.uk', 'pinterest.com.au', 'pinterest.de', 'pinterest.fr', 'pinterest.es', 'pinterest.it', 'pinterest.jp', 'pinterest.com.mx'], 'pinterest'],
+      ['snapchat', 'Snapchat', ['snapchat.com'], null], ['threads', 'Threads', ['threads.com', 'threads.net'], 'threads'], ['discord', 'Discord', ['discord.com', 'discord.gg'], null],
     ]);
-    // Eight networks and the one "other" link: no filled box is ever dropped.
-    expect(core.SOCIAL_NETWORKS.length + 1).toBe(SIGNATURE.maxSocialLinks);
+    // Thirteen networks, the website entry and the one "other" link: no filled box is ever dropped.
+    expect(core.SOCIAL_NETWORKS.length + 2).toBe(SIGNATURE.maxSocialLinks);
     expect(core.BOXES_PER_ROW).toBe(3);
+    expect(core.ICONS_PER_ROW).toBe(7);
+    expect(core.ICON_GREY).toBe('#767676');
+    expect(core.DEFAULT_ICON_BASE).toBe('https://linktocard.com');
+    expect([...core.CONTACT_LINES]).toEqual(['company', 'phone', 'mobile', 'whatsapp', 'fax', 'email', 'website', 'booking', 'address']);
+    expect(core.CONTACT_GLYPHS).toEqual({ company: 'office', phone: 'phone', mobile: 'mobile', whatsapp: 'chat', fax: 'fax', email: 'email', website: 'web', booking: 'calendar', address: 'pin' });
+    expect(core.CONTACT_WORDS).toEqual({ company: 'Company', phone: 'Phone', mobile: 'Mobile', whatsapp: 'WhatsApp', fax: 'Fax', email: 'Email', website: 'Website', booking: 'Booking', address: 'Address' });
+    expect(core.CONTACT_LABELS).toEqual({ company: '', phone: 'T:', mobile: 'M:', whatsapp: 'WA:', fax: 'F:', email: 'E:', website: 'W:', booking: 'B:', address: 'A:' });
+    // No letter is used for two lines.
+    const labels = Object.values(core.CONTACT_LABELS as Record<string, string>).filter(Boolean);
+    expect(new Set(labels).size).toBe(labels.length);
+    expect([...core.CONTACT_MARKS]).toEqual(['none', 'labels', 'icons']);
+    expect([...core.ICON_COLOURS]).toEqual(['brand', 'accent', 'grey', 'black', 'white', 'custom']);
+    expect([...core.ICON_SIZES]).toEqual(['small', 'medium', 'large']);
+    // Every glyph the builder names is in the generated data module, with its sizes from SIGNATURE.
+    const glyphs = (await import('../../site/public/assets/js/signature-icon-data.js' as string)).ICON_DATA.glyphs as Record<string, { kind: string; bytes: Record<number, number> }>;
+    for (const glyph of Object.values(core.CONTACT_GLYPHS as Record<string, string>)) expect(Object.keys(glyphs[glyph]!.bytes).map(Number), glyph).toEqual([...SIGNATURE.contactIconPx]);
+    for (const n of core.SOCIAL_NETWORKS as Array<{ logo: string | null }>) if (n.logo) expect(Object.keys(glyphs[n.logo]!.bytes).map(Number), n.logo).toEqual([...SIGNATURE.socialIconPx]);
     expect(core.PICTURE_MARKER).toBe(MARKER);
-    expect(core.DEFAULT_OPTIONS).toEqual(OPTIONS);
+    expect(core.DEFAULT_OPTIONS).toEqual(DEFAULTS);
     expect(core.EXAMPLE_FIELDS).toEqual({ name: 'Alex Example', title: 'Sales Manager', company: 'Example Co', phone: '+1 555 0100', email: 'alex@example.com', website: 'example.com' });
-    expect(Object.isFrozen(core.TEMPLATES) && Object.isFrozen(core.DEFAULT_OPTIONS) && Object.isFrozen(core.SOCIAL_NETWORKS[0].hosts)).toBe(true);
+    expect(Object.isFrozen(core.TEMPLATES) && Object.isFrozen(core.DEFAULT_OPTIONS) && Object.isFrozen(core.SOCIAL_NETWORKS[0].hosts) && Object.isFrozen(core.DEFAULT_OPTIONS.marks)).toBe(true);
   });
 });
 
@@ -172,16 +247,25 @@ describe('signature-core: the builder (3.2, 3.3)', () => {
     for (const template of TEMPLATES) {
       expect(core.buildSignature(SMALL, { ...OPTIONS, template }), `${template}.small.html`).toBe(fixture(`${template}.small.html`));
       expect(core.buildSignature(FULL, { ...OPTIONS, template, socialStyle: 'boxes' }), `${template}.boxes.html`).toBe(fixture(`${template}.boxes.html`));
+      // spec-round2.md 2.4: with the defaults of every new option, the output is version 1's (plus rel).
+      expect(core.buildSignature(SMALL, { ...DEFAULTS, template }), template).toBe(fixture(`${template}.small.html`));
     }
+    expect(core.buildSignature(ICON_DATA_SET, ICON_OPTIONS), 'icons.html').toBe(fixture('icons.html'));
+    expect(core.buildSignature(DETAIL_DATA, DETAIL_OPTIONS), 'details.html').toBe(fixture('details.html'));
   });
 
   it('has the measured sizes of 3.3', () => {
     const sizes = Object.fromEntries(TEMPLATES.map((template) => [template, [core.buildSignature(SMALL, { ...OPTIONS, template }).length, core.buildSignature(FULL, { ...OPTIONS, template, socialStyle: 'boxes' }).length]]));
-    expect(sizes).toEqual({ side: [1798, 3647], stacked: [1742, 3579], divider: [2008, 3857], bar: [1923, 3772], compact: [1438, 1859] });
+    // Version 1's measurements, plus 15 characters (` rel="noopener"`) for each link that opens a new tab (spec-round2.md 1.13).
+    const REL = 15;
+    expect(sizes).toEqual({
+      side: [1798 + 4 * REL, 3647 + 6 * REL], stacked: [1742 + 4 * REL, 3579 + 6 * REL], divider: [2008 + 4 * REL, 3857 + 6 * REL],
+      bar: [1923 + 4 * REL, 3772 + 6 * REL], compact: [1438 + 3 * REL, 1859 + 4 * REL],
+    });
     const labelled = { ...SMALL, phone: { ...SMALL.phone, label: 'T' }, mobile: { label: 'M', text: '+1 555 0101', href: 'tel:+15550101' }, extra: 'Mon to Fri, 9 to 5' };
-    expect(core.buildSignature(labelled, OPTIONS)).toHaveLength(2125);
-    expect(core.buildSignature({ ...SMALL, image: { ...SMALL.image, src: null } }, OPTIONS)).toHaveLength(1562);
-    expect(core.buildSignature({ ...SMALL, social: [] }, OPTIONS)).toHaveLength(1412);
+    expect(core.buildSignature(labelled, OPTIONS)).toHaveLength(2125 + 4 * REL);
+    expect(core.buildSignature({ ...SMALL, image: { ...SMALL.image, src: null } }, OPTIONS)).toHaveLength(1562 + 3 * REL);
+    expect(core.buildSignature({ ...SMALL, social: [] }, OPTIONS)).toHaveLength(1412 + 2 * REL);
   });
 
   it('writes nothing without a name, and no line, link or picture of Link To Card (owner decision of 2026-12-16)', () => {
@@ -198,6 +282,7 @@ describe('signature-core: the builder (3.2, 3.3)', () => {
     // A field and its partner (the other link's words and address, the call to action's words and address) go together.
     const PARTNER: Record<string, string> = { social_custom_label: 'social_custom_url', cta_text: 'cta_url' };
     const keys = Object.keys(ALL_FIELDS).filter((key) => !['mail_app', 'name', 'template', 'social_style', 'cta_style', 'disclaimer', 'social_custom_url', 'cta_url'].includes(key));
+    expect(keys.length).toBeLessThan(31);
     const masks = new Set<number>([0, (1 << keys.length) - 1, ...keys.map((_, i) => 1 << i), ...keys.map((_, i) => ((1 << keys.length) - 1) ^ (1 << i))]);
     for (let seed = 7, n = 0; n < 150; n += 1) {
       seed = (seed * 1103515245 + 12345) % 2147483648;
@@ -212,13 +297,13 @@ describe('signature-core: the builder (3.2, 3.3)', () => {
         if (PARTNER[key]) fields[PARTNER[key]!] = ALL_FIELDS[PARTNER[key]!];
       });
       for (const template of TEMPLATES) {
-        for (const socialStyle of ['text', 'boxes']) {
+        for (const [socialStyle, marks] of [['text', 'none'], ['boxes', 'labels'], ['icons', 'icons'], ['icons', 'none'], ['text', 'labels']]) {
           for (const cta of ['link', 'button']) {
             for (const picture of [PICTURES.none, PICTURES.mailapp]) {
-              const { data, options, errors } = core.normalizeFields({ ...fields, template, social_style: socialStyle, cta_style: cta, image: picture }, limits);
+              const { data, options, errors } = core.normalizeFields({ ...fields, template, social_style: socialStyle, contact_marks: marks, cta_style: cta, image: picture }, limits);
               expect(errors).toEqual([]);
               const html = core.buildSignature(data, options);
-              const where = `${template} ${socialStyle} ${cta} ${Object.keys(fields).join(',')}`;
+              const where = `${template} ${socialStyle} ${marks} ${cta} ${Object.keys(fields).join(',')}`;
               expect(html, where).toMatch(/^<table [^]*<\/table>$/);
               expect(html, where).not.toMatch(/<span[^>]*><\/span>|<br><br>|<td[^>]*><br>|<br><\/td>|<br><table/);
               for (const edge of [`${SEP}<br>`, `<br>${SEP}`, `${SEP}</td>`, `${SEP}<table`, `${SEP}${SEP}`]) expect(html.includes(edge), `${where}: ${edge}`).toBe(false);
@@ -230,18 +315,20 @@ describe('signature-core: the builder (3.2, 3.3)', () => {
         }
       }
     }
-    expect(built).toBeGreaterThan(5000);
+    expect(built).toBeGreaterThan(10000);
   });
 
-  it('obeys the structure rules on every layout, social style, call to action and picture delivery, and so does the preview', () => {
+  it('obeys the structure rules on every layout, social style, call to action, picture delivery, contact marks and flags, and so does the preview', () => {
     for (const template of TEMPLATES) {
-      for (const socialStyle of ['text', 'boxes']) {
+      for (const socialStyle of ['text', 'boxes', 'icons']) {
         for (const cta of ['link', 'button']) {
           for (const [delivery, picture] of Object.entries(PICTURES)) {
+            for (const marks of ['none', 'labels', 'icons']) {
             const mailApp = delivery === 'inline' ? 'thunderbird' : 'any';
-            const { data, options, errors } = core.normalizeFields({ ...ALL_FIELDS, mail_app: mailApp, template, social_style: socialStyle, cta_style: cta, image: picture }, limits);
+            const flags = marks === 'labels' ? FLAG_FIELDS : {};
+            const { data, options, errors } = core.normalizeFields({ ...ALL_FIELDS, ...flags, mail_app: mailApp, template, social_style: socialStyle, contact_marks: marks, cta_style: cta, image: picture }, limits);
             expect(errors).toEqual([]);
-            const where = `${template} ${socialStyle} ${cta} ${delivery}`;
+            const where = `${template} ${socialStyle} ${cta} ${delivery} ${marks}`;
             const html = core.buildSignature(data, options);
             expect(structureProblems(html), where).toEqual([]);
             const preview = core.buildPreview(data, options, 'blob:https://x.example/1');
@@ -252,19 +339,21 @@ describe('signature-core: the builder (3.2, 3.3)', () => {
               if (delivery === 'hosted') expect(html).toContain('src="https://example.com/logo-128.png"');
               if (delivery === 'inline') expect(html).toContain(`src="${PNG_URI}"`);
             }
+            }
           }
         }
       }
     }
   });
 
-  it('puts three names in boxes to a row: nine links take three rows', () => {
+  it('puts three names in boxes to a row: fourteen links take five rows', () => {
     const { data, options } = core.normalizeFields({ ...ALL_FIELDS, social_style: 'boxes' }, limits);
-    expect(data.social).toHaveLength(9);
+    expect(data.social).toHaveLength(14);
     const html = core.buildSignature(data, options);
-    expect(html.match(/border:1px solid #2563eb/g)).toHaveLength(9);
+    expect(html.match(/border:1px solid #2563eb/g)).toHaveLength(14);
     expect(html.match(/<tr><td colspan="5" height="8"/g)).toHaveLength(1);
-    expect(html.match(/<tr><td colspan="5" height="6"/g)).toHaveLength(2);
+    expect(html.match(/<tr><td colspan="5" height="6"/g)).toHaveLength(3);
+    expect(html.match(/<tr><td colspan="3" height="6"/g)).toHaveLength(1);
     // compact always writes the links as words, without picture, address, extra line or call to action.
     const compact = core.buildSignature(data, { ...options, template: 'compact' });
     expect(compact).not.toMatch(/border:1px solid|<img|1 Example Street|Mon to Fri|Book a call/);
@@ -272,12 +361,17 @@ describe('signature-core: the builder (3.2, 3.3)', () => {
   });
 
   it('chooses fonts, sizes and colours from its own tables: unknown values fall back to the defaults', () => {
-    const html = core.buildSignature(SMALL, { template: 'nope', font: 'comic', size: 'huge', accent: 'red', text: 'expression(alert(1))', muted: '#ABCDEF', socialStyle: 'icons' });
+    const html = core.buildSignature(SMALL, {
+      template: 'nope', font: 'comic', size: 'huge', accent: 'red', text: 'expression(alert(1))', muted: '#ABCDEF', socialStyle: 'logos', nameFont: '__proto__',
+      nameWeight: 'heavy', iconSize: 'huge', iconColour: 'pink', iconHex: 'red', contactMarks: 'emoji', marks: 'all', iconBase: 'javascript:alert(1)',
+    });
     expect(html).toBe(core.buildSignature(SMALL, { ...OPTIONS, muted: '#abcdef' }));
     expect(core.buildSignature(SMALL, { ...OPTIONS, font: 'georgia', size: 'large' })).toContain("font-family:Georgia,'Times New Roman',serif;font-size:14px;line-height:20px");
   });
 
   it('writes the picture only with an https or a PNG or JPEG data: source and whole-number sizes, else the marker', () => {
+    // The picture link opens a new tab with rel="noopener" (spec-round2.md 1.13).
+    expect(core.buildSignature(SMALL, OPTIONS)).toContain('<a href="https://example.com/" target="_blank" rel="noopener" style="text-decoration:none"><img');
     for (const src of ['http://example.com/a.png', 'blob:https://x.example/1', 'data:image/svg+xml;base64,PHN2Zz4=', 'javascript:alert(1)', '//evil.example/a.png', null]) {
       const html = core.buildSignature({ ...SMALL, image: { ...SMALL.image, src } }, OPTIONS);
       expect(html, String(src)).not.toContain('<img');
@@ -299,8 +393,11 @@ describe('signature-core: hostile field values (3.9, 8.2)', () => {
     'a\u202Eb\u2066c\u200Bd\uFEFFe\u202Af', String.fromCharCode(0xd800), '</td></tr></table><script>', '&#x3C;script&#x3E;',
     'alex@example.com\nbcc@evil.example', '+1 555 CALL NOW',
   ];
-  const TEXT_FIELDS = ['name', 'title', 'company', 'extra', 'phone_label', 'phone', 'mobile_label', 'mobile', 'email', 'address', 'social_custom_label', 'cta_text', 'disclaimer'];
-  const URL_FIELDS = ['website', 'map_url', 'social_linkedin', 'social_x', 'social_facebook', 'social_instagram', 'social_youtube', 'social_github', 'social_tiktok', 'social_whatsapp', 'social_custom_url', 'cta_url'];
+  const TEXT_FIELDS = ['name', 'title', 'company', 'extra', 'phone_label', 'phone', 'mobile_label', 'mobile', 'fax', 'email', 'address', 'social_custom_label', 'cta_text', 'disclaimer'];
+  const URL_FIELDS = ['website', 'booking', 'map_url', 'social_linkedin', 'social_x', 'social_facebook', 'social_instagram', 'social_youtube', 'social_github', 'social_tiktok',
+    'social_whatsapp', 'social_telegram', 'social_pinterest', 'social_snapchat', 'social_threads', 'social_discord', 'social_custom_url', 'cta_url'];
+  // Option and flag fields that pick from a list: a hostile value falls back to the default or is ignored.
+  const CHOICE_FIELDS = ['font', 'name_font', 'name_weight', 'social_icon_size', 'icon_colour', 'icon_hex', 'contact_marks', 'flag_phone', 'flag_place', 'flag_place_country', 'icon_base', 'whatsapp_show'];
 
   function check(html: string, where: string, preview = false): void {
     expect(html, where).not.toMatch(/<script/i);
@@ -310,7 +407,7 @@ describe('signature-core: hostile field values (3.9, 8.2)', () => {
     for (const element of elements) {
       for (const name of Object.keys(element.attribs)) expect(name, where).not.toMatch(/^on/i);
       if (element.attribs.href !== undefined) expect(element.attribs.href, where).toMatch(preview ? /^#$/ : /^(?:https?:|mailto:|tel:)/);
-      if (element.attribs.src !== undefined) expect(element.attribs.src, where).toMatch(preview ? /^blob:|^data:image\/(?:png|jpeg);base64,/ : /^https:|^data:image\/(?:png|jpeg);base64,/);
+      if (element.attribs.src !== undefined && !OUR_PICTURE.test(element.attribs.src)) expect(element.attribs.src, where).toMatch(preview ? /^blob:|^data:image\/(?:png|jpeg);base64,/ : /^https:|^data:image\/(?:png|jpeg);base64,/);
     }
     if (html) expect(structureProblems(html, preview), where).toEqual([]);
   }
@@ -319,13 +416,14 @@ describe('signature-core: hostile field values (3.9, 8.2)', () => {
     for (const value of HOSTILE) {
       const cases: Array<Record<string, unknown>> = [];
       for (const key of [...TEXT_FIELDS, ...URL_FIELDS]) cases.push({ ...ALL_FIELDS, [key]: value });
+      for (const key of CHOICE_FIELDS) cases.push({ ...ALL_FIELDS, ...FLAG_FIELDS, contact_marks: 'icons', icon_colour: 'custom', flag_place: 'name', [key]: value });
       cases.push(Object.fromEntries(Object.keys(ALL_FIELDS).map((key) => [key, value])));
       cases.push({ ...ALL_FIELDS, image: { delivery: 'hosted', url: value, dataUri: value, width: value, height: value, alt: value } });
       cases.push({ ...ALL_FIELDS, mail_app: 'thunderbird', image: { delivery: 'inline', url: value, dataUri: value, width: 64, height: 64, alt: value } });
       for (const fields of cases) {
         for (const template of TEMPLATES) {
-          for (const socialStyle of ['text', 'boxes']) {
-            const { data, options } = core.normalizeFields({ ...fields, template, social_style: socialStyle }, limits);
+          for (const socialStyle of ['text', 'boxes', 'icons']) {
+            const { data, options } = core.normalizeFields({ contact_marks: 'icons', ...fields, template, social_style: socialStyle }, limits);
             const where = `${template} ${socialStyle} ${JSON.stringify(value).slice(0, 40)}`;
             check(core.buildSignature(data, options), where);
             check(core.buildPreview(data, options, value), `preview ${where}`, true);
@@ -341,10 +439,20 @@ describe('signature-core: hostile field values (3.9, 8.2)', () => {
       ...FULL,
       website: { href: 'javascript:alert(1)', label: '<b>x</b>' },
       email: { text: 'a@b.co', href: 'data:text/html,x' },
-      social: [{ id: 'x', name: '"><script>', href: 'vbscript:msgbox(1)' }],
+      social: [{ id: 'x', name: '"><script>', href: 'vbscript:msgbox(1)' }, { id: 'website', name: '"><b>', href: 'javascript:x' }, { id: '__proto__', name: 'P', href: 'https://example.com/' }],
       image: { src: 'javascript:alert(1)', width: 64, height: 64, alt: '"onload="x', linkHref: 'javascript:alert(1)' },
+      booking: { href: 'javascript:alert(1)', label: '<i>' }, fax: { label: '', text: '<script>', href: null }, whatsapp: { text: '"><', href: 'data:x' },
+      flags: { phone: '__proto__', mobile: 'constructor', whatsapp: 'xx', fax: '../a', address: '"><', name: 'toString' },
     };
-    for (const template of TEMPLATES) check(core.buildSignature(data, { ...OPTIONS, template }), template);
+    for (const template of TEMPLATES) {
+      for (const socialStyle of ['text', 'boxes', 'icons']) {
+        for (const contactMarks of ['none', 'labels', 'icons']) {
+          const html = core.buildSignature(data, { ...OPTIONS, template, socialStyle, contactMarks });
+          check(html, `${template} ${socialStyle} ${contactMarks}`);
+          expect(html).not.toMatch(/signature-flags/);
+        }
+      }
+    }
   });
 });
 
@@ -453,12 +561,12 @@ describe('signature-core: normalizeFields (3.1, 7.2)', () => {
     const example = core.normalizeFields(core.EXAMPLE_FIELDS, limits);
     expect(example.errors).toEqual([]);
     expect(example.notes).toEqual([]);
-    expect(example.options).toEqual(OPTIONS);
+    expect(example.options).toEqual(DEFAULTS);
     expect(example.data).toEqual({
       name: 'Alex Example', title: 'Sales Manager', company: 'Example Co', extra: '',
-      phone: { label: '', text: '+1 555 0100', href: 'tel:+15550100' }, mobile: null,
-      email: { text: 'alex@example.com', href: 'mailto:alex@example.com' }, website: { href: 'https://example.com/', label: 'example.com' },
-      address: '', mapUrl: null, social: [], cta: null, disclaimer: '', image: null,
+      phone: { label: '', text: '+1 555 0100', href: 'tel:+15550100' }, mobile: null, whatsapp: null, fax: null,
+      email: { text: 'alex@example.com', href: 'mailto:alex@example.com' }, website: { href: 'https://example.com/', label: 'example.com' }, booking: null,
+      address: '', mapUrl: null, social: [], cta: null, disclaimer: '', image: null, flags: NO_FLAGS,
     });
     expect(core.buildSignature(example.data, example.options)).toBe(core.buildSignature({ ...SMALL, social: [], image: null }, OPTIONS));
   });
@@ -493,8 +601,14 @@ describe('signature-core: normalizeFields (3.1, 7.2)', () => {
   it('writes social links in the order of the form, the "other" link last, each only on its own network', () => {
     const { data, errors } = core.normalizeFields({ ...ALL_FIELDS, social_x: 'https://www.linkedin.com/in/x' }, limits);
     expect(errors).toEqual([{ field: 'social_x', code: 'wrong-network' }]);
-    expect(data.social.map((s: { id: string }) => s.id)).toEqual(['linkedin', 'facebook', 'instagram', 'youtube', 'github', 'tiktok', 'whatsapp', 'custom']);
-    expect(data.social[7]).toEqual({ id: 'custom', name: 'Blog', href: 'https://blog.example.com/' });
+    expect(data.social.map((s: { id: string }) => s.id)).toEqual(['linkedin', 'facebook', 'instagram', 'youtube', 'github', 'tiktok', 'whatsapp', 'telegram', 'pinterest', 'snapchat', 'threads', 'discord', 'custom']);
+    expect(data.social[12]).toEqual({ id: 'custom', name: 'Blog', href: 'https://blog.example.com/' });
+    // The website entry (W-I21) comes before the other link, with the website typed once.
+    const withSite = core.normalizeFields({ ...ALL_FIELDS, social_website: 'on' }, limits).data.social.map((s: { id: string; name: string; href: string }) => [s.id, s.name, s.href]);
+    expect(withSite.slice(-2)).toEqual([['website', 'Website', 'https://example.com/'], ['custom', 'Blog', 'https://blog.example.com/']]);
+    expect(withSite).toHaveLength(SIGNATURE.maxSocialLinks);
+    expect(core.normalizeFields({ ...ALL_FIELDS, website: '', social_website: 'on' }, limits).data.social.some((s: { id: string }) => s.id === 'website')).toBe(false);
+    expect(core.normalizeFields({ ...ALL_FIELDS, social_website: 'off' }, limits).data.social.some((s: { id: string }) => s.id === 'website')).toBe(false);
     const fewer = core.normalizeFields(ALL_FIELDS, { ...limits, maxSocialLinks: 2 });
     expect(fewer.data.social.map((s: { id: string }) => s.id)).toEqual(['linkedin', 'x']);
   });
@@ -511,9 +625,23 @@ describe('signature-core: normalizeFields (3.1, 7.2)', () => {
 
   it('checks the options: an unknown id falls back to the default, colours are #rrggbb in lower case', () => {
     const { options, errors } = core.normalizeFields({ name: 'A', template: 'bar', font: 'courier', size: 'small', social_style: 'boxes', accent: '#0F766E', text_colour: '', muted_colour: '#12345' }, limits);
-    expect(options).toEqual({ template: 'bar', font: 'courier', size: 'small', accent: '#0f766e', text: '#666666', muted: '#767676', socialStyle: 'boxes' });
+    expect(options).toEqual({ ...DEFAULTS, template: 'bar', font: 'courier', size: 'small', accent: '#0f766e', iconHex: '#0f766e', socialStyle: 'boxes' });
     expect(errors).toEqual([{ field: 'muted_colour', code: 'bad-colour' }]);
-    expect(core.normalizeFields({ name: 'A', template: 'fancy', font: 'constructor', size: '__proto__' }, limits).options).toEqual(OPTIONS);
+    expect(core.normalizeFields({ name: 'A', template: 'fancy', font: 'constructor', size: '__proto__' }, limits).options).toEqual(DEFAULTS);
+    // Round 2's options (spec-round2.md 3.4), from the form's names.
+    const round2 = core.normalizeFields({
+      name: 'A', font: 'verdana', name_font: 'georgia', name_weight: 'regular', social_style: 'icons', social_icon_size: 'large', icon_colour: 'custom',
+      icon_hex: '#0F766E', contact_marks: 'icons', mark_fax: 'off', mark_email: 'on', whatsapp_show: 'both', icon_base: 'https://staging.example.workers.dev',
+    }, limits);
+    expect(round2.errors).toEqual([]);
+    expect(round2.options).toEqual({
+      ...DEFAULTS, font: 'verdana', nameFont: 'georgia', nameWeight: 'regular', socialStyle: 'icons', iconSize: 'large', iconColour: 'custom', iconHex: '#0f766e',
+      contactMarks: 'icons', marks: { ...MARKS_ON, fax: false }, whatsappShow: 'both', iconBase: 'https://staging.example.workers.dev',
+    });
+    // "Your own" colour is checked only when it is chosen.
+    expect(core.normalizeFields({ name: 'A', icon_colour: 'custom', icon_hex: 'teal' }, limits).errors).toEqual([{ field: 'icon_hex', code: 'bad-colour' }]);
+    expect(core.normalizeFields({ name: 'A', icon_colour: 'grey', icon_hex: 'teal' }, limits).errors).toEqual([]);
+    expect(core.normalizeFields({ name: 'A', name_font: 'nope', name_weight: 'light' }, limits).options).toMatchObject({ nameFont: 'same', nameWeight: 'bold' });
   });
 
   it('turns the picture into SigData.image as its delivery says (3.7)', () => {
@@ -599,24 +727,30 @@ describe('signature-core: the preview (3.7)', () => {
 
 describe('signature-core: plain text and the .htm file (3.10)', () => {
   it('writes one line per part, the disclaimer after an empty line, and no picture or "-- " line', () => {
-    expect(core.buildPlainText(SMALL)).toBe(['Alex Example', 'Sales Manager, Example Co', '+1 555 0100 | alex@example.com', 'https://example.com/', 'LinkedIn: https://www.linkedin.com/in/alex-example', 'X: https://x.com/alexexample'].join('\n'));
+    // spec-round2.md 1.12: each contact line after its word (W-I5), no symbol, no flag.
+    expect(core.buildPlainText(SMALL)).toBe(['Alex Example', 'Sales Manager, Example Co', 'Phone: +1 555 0100', 'Email: alex@example.com', 'Website: https://example.com/', 'LinkedIn: https://www.linkedin.com/in/alex-example', 'X: https://x.com/alexexample'].join('\n'));
     expect(core.buildPlainText(FULL)).toBe([
-      'Alex Example', 'Sales Manager, Example Co', '+1 555 0100 | alex@example.com', 'https://example.com/', '1 Example Street, Springfield',
+      'Alex Example', 'Sales Manager, Example Co', 'Phone: +1 555 0100', 'Email: alex@example.com', 'Website: https://example.com/', 'Address: 1 Example Street, Springfield',
       'LinkedIn: https://www.linkedin.com/in/alex-example', 'X: https://x.com/alexexample', 'GitHub: https://github.com/alexexample', 'Book a call: https://example.com/call',
       '', 'This email is for the person it is addressed to.',
     ].join('\n'));
-    const { data } = core.normalizeFields(ALL_FIELDS, limits);
+    const { data } = core.normalizeFields({ ...ALL_FIELDS, social_website: 'on', whatsapp_show: 'both', flags: 'on', flag_phone: 'us', flag_place: 'name', flag_place_country: 'us' }, limits);
+    // Typed phone labels are not used (the words are); the website entry of the social row is left out.
     expect(core.buildPlainText(data)).toBe([
-      'Alex Example', 'Sales Manager, Example Co', 'Mon to Fri, 9 to 5', 'T +1 555 0100 | M +1 555 0101 | alex@example.com', 'https://example.com/',
-      '1 Example Street, Springfield', 'LinkedIn: https://linkedin.com/in/alex-example', 'X: https://x.com/alexexample', 'Facebook: https://facebook.com/alexexample',
+      'Alex Example', 'Sales Manager, Example Co', 'Mon to Fri, 9 to 5', 'Phone: +1 555 0100', 'Mobile: +1 555 0101', 'WhatsApp: +15550100', 'Fax: +1 555 0199',
+      'Email: alex@example.com', 'Website: https://example.com/', 'Booking: https://cal.example.com/alex', 'Address: 1 Example Street, Springfield',
+      'LinkedIn: https://linkedin.com/in/alex-example', 'X: https://x.com/alexexample', 'Facebook: https://facebook.com/alexexample',
       'Instagram: https://instagram.com/alexexample', 'YouTube: https://youtube.com/@alexexample', 'GitHub: https://github.com/alexexample',
-      'TikTok: https://tiktok.com/@alexexample', 'WhatsApp: https://wa.me/15550100', 'Blog: https://blog.example.com/', 'Book a call: https://example.com/call',
+      'TikTok: https://tiktok.com/@alexexample', 'WhatsApp: https://wa.me/15550100', 'Telegram: https://t.me/alexexample', 'Pinterest: https://pinterest.com/alexexample',
+      'Snapchat: https://snapchat.com/add/alexexample', 'Threads: https://threads.net/@alexexample', 'Discord: https://discord.gg/example',
+      'Blog: https://blog.example.com/', 'Book a call: https://example.com/call',
       '', 'This email is for the person it is addressed to.', 'Example Co, registered in Springfield.',
     ].join('\n'));
-    // The compact layout leaves out the extra line, the address and the call to action: so does its plain text.
+    expect(core.buildPlainText(data)).not.toMatch(/United States|flag|T:|M:/);
+    // The compact layout leaves out the extra line, the booking link, the address and the call to action: so does its plain text.
     const compactHtml = core.buildSignature(data, { ...OPTIONS, template: 'compact' });
     const compactText = core.buildPlainText(data, { ...OPTIONS, template: 'compact' });
-    for (const part of ['Mon to Fri, 9 to 5', '1 Example Street', 'Book a call']) {
+    for (const part of ['Mon to Fri, 9 to 5', '1 Example Street', 'Book a call', 'cal.example.com']) {
       expect(compactHtml, part).not.toContain(part);
       expect(compactText, part).not.toContain(part);
     }
@@ -648,13 +782,446 @@ describe('signature-core: colours (3.4)', () => {
     expect(core.contrastRatio('red', '#ffffff')).toBeNaN();
   });
 
-  it('colourChecks checks text, muted and accent against our two thresholds', () => {
+  it('colourChecks checks text, muted and accent against our two thresholds: 4.5 on #ffffff and 4.5 on #121212 (spec-round2.md 1.10)', () => {
+    expect([limits.contrastLightMin, limits.contrastDarkMin]).toEqual([4.5, 4.5]);
+    // The defaults pass on white and therefore warn on dark: no text colour reaches 4.5 on both.
     const checks = core.colourChecks(OPTIONS, limits);
-    expect(checks.map((c: { role: string; hex: string; ok: boolean }) => [c.role, c.hex, c.ok])).toEqual([['text', '#666666', true], ['muted', '#767676', true], ['accent', '#2563eb', true]]);
+    expect(checks.map((c: { role: string; hex: string; ok: boolean }) => [c.role, c.hex, c.ok])).toEqual([['text', '#666666', false], ['muted', '#767676', false], ['accent', '#2563eb', false]]);
+    for (const check of checks) expect(check.onLight, check.role).toBeGreaterThanOrEqual(limits.contrastLightMin);
+    // The owner's measurements: about 3.3 and 4.1 on dark warn; 4.5 passes on dark but fails on white.
+    const one = (text: string) => core.colourChecks({ ...OPTIONS, text }, limits)[0] as { onLight: number; onDark: number; ok: boolean };
+    expect([two(one('#676767').onDark), one('#676767').ok]).toEqual(['3.31', false]);
+    expect([two(one('#767676').onDark), one('#767676').ok]).toEqual(['4.12', false]);
+    expect([two(one('#7d7d7d').onDark), two(one('#7d7d7d').onLight), one('#7d7d7d').ok]).toEqual(['4.55', '4.12', false]);
+    expect(one('#7d7d7d').onDark).toBeGreaterThanOrEqual(limits.contrastDarkMin);
+    expect(one('#7d7d7d').onLight).toBeLessThan(limits.contrastLightMin);
+    // No grey passes both: white needs relative luminance at most 0.183, #121212 at least 0.202.
+    for (let v = 0; v < 256; v += 1) {
+      const hex = `#${v.toString(16).padStart(2, '0').repeat(3)}`;
+      expect(core.colourChecks({ ...OPTIONS, text: hex }, limits)[0].ok, hex).toBe(false);
+    }
     expect(two(checks[0].onLight)).toBe('5.74');
     expect(two(checks[0].onDark)).toBe('3.26');
+    expect(core.colourChecks({ ...OPTIONS, text: '#333333' }, { ...limits, contrastDarkMin: 3 })[0].ok).toBe(false);
     const pale = core.colourChecks({ ...OPTIONS, text: '#999999', muted: '#222222', accent: '#ffff00' }, limits);
     expect(pale.map((c: { ok: boolean }) => c.ok)).toEqual([false, false, false]);
     expect(core.colourChecks({ ...OPTIONS, text: '#333333' }, { ...limits, contrastDarkMin: 1 })[0].ok).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Round 2 (reports/email-signature-tool/spec-round2.md)
+
+const TABLE_OPEN = '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt">';
+const ARIAL = 'font-family:Arial,Helvetica,sans-serif';
+const ALT = `${ARIAL};font-size:12px;line-height:14px;color:#767676`;
+const imgTag = (src: string, n: number, alt: string, h = n) => `<img src="${src}" width="${n}" height="${h}" alt="${alt}" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:${n}px;height:${h}px;${ALT}">`;
+
+describe('signature-core round 2: fonts and the name (1.9, 2.4)', () => {
+  it('writes the name in version 1\'s span by default, normal weight for "regular", and the name\'s own stack for another font', () => {
+    const name = (options: Record<string, unknown>) => /<span style="[^"]*">Alex Example<\/span>/.exec(core.buildSignature(SMALL, { ...OPTIONS, ...options }))![0];
+    expect(name({})).toBe('<span style="font-size:15px;font-weight:bold;color:#2563eb">Alex Example</span>');
+    expect(name({ nameWeight: 'regular' })).toBe('<span style="font-size:15px;font-weight:normal;color:#2563eb">Alex Example</span>');
+    expect(name({ nameFont: 'georgia' })).toBe('<span style="font-family:Georgia,\'Times New Roman\',serif;font-size:15px;font-weight:bold;color:#2563eb">Alex Example</span>');
+    expect(name({ nameFont: 'times', nameWeight: 'regular', size: 'large' })).toBe('<span style="font-family:\'Times New Roman\',Times,serif;font-size:16px;font-weight:normal;color:#2563eb">Alex Example</span>');
+    // The same font as the text is not written twice.
+    expect(name({ nameFont: 'arial' })).toBe(name({}));
+  });
+
+  it('writes the chosen stack inline on every text cell, box, word cell and picture, and no web font', () => {
+    /** Every visible text and every picture, with the font-family it inherits from the nearest element that sets one. */
+    const families = (html: string): Array<[string, string]> => {
+      const found: Array<[string, string]> = [];
+      const walk = (nodes: ChildNode[], family: string): void => {
+        for (const node of nodes) {
+          if (node.type === 'text') {
+            const text = (node as unknown as { data: string }).data;
+            if (text.replace(/[\s\u00a0]/g, '') !== '') found.push([text, family]);
+          } else if (isTag(node)) {
+            const own = styleOf(node)['font-family'] ?? family;
+            if (node.name === 'img') found.push([`<img ${node.attribs.alt}>`, own]);
+            walk(node.children, own);
+          }
+        }
+      };
+      walk(parseDocument(html).children, '');
+      return found;
+    };
+    for (const font of Object.keys(core.FONTS)) {
+      const stack = core.FONTS[font] as string;
+      for (const options of <Array<Record<string, unknown>>>[{ ...OPTIONS, font }, { ...DETAIL_OPTIONS, font }, { ...OPTIONS, font, socialStyle: 'boxes', template: 'divider', contactMarks: 'labels' }]) {
+        const html = core.buildSignature({ ...DETAIL_DATA, cta: { text: 'Book a call', href: 'https://example.com/call', style: 'button' } }, options) as string;
+        for (const [text, family] of families(html)) {
+          const expected = text === 'Alex Example' && options.nameFont === 'georgia' && font !== 'georgia' ? core.FONTS.georgia : stack;
+          expect(family, `${font}: ${text}`).toBe(expected);
+        }
+        expect(html).not.toMatch(/@font-face|@import|<link|fonts\.googleapis|mso-font-alt/i);
+      }
+    }
+  });
+
+  it('a font change changes the HTML the meter measures (13 of spec-round2.md 1.15)', async () => {
+    const meter = await import('../../site/public/assets/js/signature-meter.js' as string);
+    const size = (options: Record<string, unknown>) => meter.measure({ html: core.buildSignature(FULL, options), text: core.buildPlainText(FULL, options), images: [] }, limits);
+    const arial = size(OPTIONS);
+    const georgia = size({ ...OPTIONS, font: 'georgia' });
+    expect(georgia.chars).toBeGreaterThan(arial.chars);
+    expect(georgia.htmlBytes).not.toBe(arial.htmlBytes);
+    expect(size({ ...OPTIONS, nameFont: 'courier' }).chars - arial.chars).toBe(`font-family:${core.FONTS.courier};`.length);
+  });
+});
+
+describe('signature-core round 2: networks and what is typed into them (1.3, 1.7)', () => {
+  it('socialHostOk takes every new host and its subdomains, and refuses a look-alike of each', () => {
+    const good: Array<[string, string]> = [
+      ['telegram', 'https://t.me/alex'], ['telegram', 'https://telegram.me/alex'], ['snapchat', 'https://www.snapchat.com/add/alex'],
+      ['threads', 'https://www.threads.net/@alex'], ['threads', 'https://threads.com/@alex'], ['discord', 'https://discord.gg/x'], ['discord', 'https://discord.com/invite/x'],
+    ];
+    for (const host of ['pinterest.com', 'pin.it', 'pinterest.ca', 'pinterest.co.uk', 'pinterest.com.au', 'pinterest.de', 'pinterest.fr', 'pinterest.es', 'pinterest.it', 'pinterest.jp', 'pinterest.com.mx']) {
+      good.push(['pinterest', `https://${host}/alex`], ['pinterest', `https://www.${host}/alex`]);
+    }
+    for (const [id, href] of good) expect(core.socialHostOk(id, href), `${id} ${href}`).toBe(true);
+    const bad: Array<[string, string]> = [
+      ['telegram', 'https://t.me.evil.com/alex'], ['telegram', 'https://evilt.me/alex'], ['pinterest', 'https://pinterest.com.evil.net/alex'],
+      ['pinterest', 'https://pinterest.co/alex'], ['threads', 'https://threads.net.example/@alex'], ['discord', 'https://discord.gg.example/x'],
+      ['snapchat', 'https://snapchat.com.example/add/alex'], ['telegram', 'https://x.com/alex'],
+    ];
+    for (const [id, href] of bad) expect(core.socialHostOk(id, href), `${id} ${href}`).toBe(false);
+  });
+
+  it('whatsappHref turns a number with its country code into a wa.me address of digits only', () => {
+    expect(core.whatsappHref('+1 555 0101', limits)).toBe('https://wa.me/15550101');
+    expect(core.whatsappHref('00961 1 234 567', limits)).toBe('https://wa.me/9611234567');
+    expect(core.whatsappHref('+44 20-7946.0000', limits)).toBe('https://wa.me/442079460000');
+    expect(core.whatsappHref('+1 (555) 0101', limits)).toBe('https://wa.me/15550101');
+    for (const refused of ['555 0101', '15550101', '+44 (0)20 7946 0000', '+1234', '+1234567890123456', '+1 555 CALL', 'wa.me/15550101', '', '++1 555 0101']) {
+      expect(core.whatsappHref(refused, limits), refused).toBeNull();
+    }
+  });
+
+  it('telegramHref turns @name or name into a t.me address, by Telegram\'s username rule', () => {
+    expect(core.telegramHref('@alex_example')).toBe('https://t.me/alex_example');
+    expect(core.telegramHref('alex_example')).toBe('https://t.me/alex_example');
+    expect(core.telegramHref(' @Alex5 ')).toBe('https://t.me/Alex5');
+    for (const refused of ['@abc', 'abcd', '1alex', '_alex', '@alex-example', 'alex example', `a${'b'.repeat(32)}`, '@', '']) expect(core.telegramHref(refused), refused).toBeNull();
+    expect(core.telegramHref(`a${'b'.repeat(31)}`)).toBe(`https://t.me/a${'b'.repeat(31)}`);
+  });
+
+  it('normalizeFields: a WhatsApp number and a Telegram name become links; what cannot be one gets its own error', () => {
+    const typed = core.normalizeFields({ name: 'A', social_whatsapp: '+1 555 0101', social_telegram: '@alex_example' }, limits);
+    expect(typed.errors).toEqual([]);
+    expect(typed.data.social).toEqual([
+      { id: 'whatsapp', name: 'WhatsApp', href: 'https://wa.me/15550101' }, { id: 'telegram', name: 'Telegram', href: 'https://t.me/alex_example' },
+    ]);
+    expect(typed.data.whatsapp).toBeNull();
+    const wrong = core.normalizeFields({ name: 'A', social_whatsapp: '555 0101', social_telegram: '@abc', social_pinterest: 'pinterest.com.evil.net/a' }, limits);
+    expect(wrong.errors).toEqual([
+      { field: 'social_whatsapp', code: 'bad-whatsapp' }, { field: 'social_telegram', code: 'bad-telegram' }, { field: 'social_pinterest', code: 'wrong-network' },
+    ]);
+    expect(wrong.data.social).toEqual([]);
+    // Links still work as in version 1, with https:// added.
+    const linked = core.normalizeFields({ name: 'A', social_whatsapp: 'wa.me/15550101', social_telegram: 't.me/alex_example' }, limits);
+    expect(linked.data.social.map((s: { href: string }) => s.href)).toEqual(['https://wa.me/15550101', 'https://t.me/alex_example']);
+    expect(core.normalizeFields({ name: 'A', social_whatsapp: `+1 ${'5'.repeat(SIGNATURE.maxPhoneChars)}` }, limits).errors).toEqual([{ field: 'social_whatsapp', code: 'too-long' }]);
+  });
+
+  it('whatsapp_show: the social links (default), a contact line, or both; the number is typed once', () => {
+    const at = (show: string, value: string) => core.normalizeFields({ name: 'A', social_whatsapp: value, whatsapp_show: show }, limits);
+    expect(at('social', '+1 555 0101').data.whatsapp).toBeNull();
+    expect(at('line', '+1 555 0101').data).toMatchObject({ whatsapp: { text: '+1 555 0101', href: 'https://wa.me/15550101' }, social: [] });
+    expect(at('both', '+1 555 0101').data.social).toEqual([{ id: 'whatsapp', name: 'WhatsApp', href: 'https://wa.me/15550101' }]);
+    expect(at('both', '+1 555 0101').data.whatsapp).toEqual({ text: '+1 555 0101', href: 'https://wa.me/15550101' });
+    // A wa.me link gives "+" and its digits; another WhatsApp address gives no line and a note.
+    expect(at('line', 'https://wa.me/15550101').data.whatsapp).toEqual({ text: '+15550101', href: 'https://wa.me/15550101' });
+    const channel = at('both', 'https://whatsapp.com/channel/abc');
+    expect(channel.data.whatsapp).toBeNull();
+    expect(channel.notes).toEqual([{ field: 'social_whatsapp', code: 'whatsapp-no-number' }]);
+    expect(channel.data.social).toHaveLength(1);
+    expect(at('social', 'https://whatsapp.com/channel/abc').notes).toEqual([]);
+    expect(at('nonsense', '+1 555 0101').options.whatsappShow).toBe('social');
+  });
+
+  it('fax and booking: the fax as typed and never linked, the booking link checked like the website', () => {
+    const { data, errors } = core.normalizeFields({ name: 'A', fax: ' +1 555 0199 ', booking: 'cal.example.com/alex' }, limits);
+    expect(errors).toEqual([]);
+    expect(data.fax).toEqual({ label: '', text: '+1 555 0199', href: null });
+    expect(data.booking).toEqual({ href: 'https://cal.example.com/alex', label: 'cal.example.com/alex' });
+    expect(core.normalizeFields({ name: 'A', fax: 'x'.repeat(SIGNATURE.maxPhoneChars + 1), booking: 'javascript:alert(1)' }, limits).errors).toEqual([
+      { field: 'fax', code: 'too-long' }, { field: 'booking', code: 'bad-url' },
+    ]);
+    expect(core.normalizeFields({ name: 'A', booking: `example.com/${'a'.repeat(SIGNATURE.maxUrlChars)}` }, limits).errors).toEqual([{ field: 'booking', code: 'too-long' }]);
+  });
+
+  it('flags: before each number only with the box ticked, one more after the name or before the address; unknown countries ignored', () => {
+    const base = { name: 'A', phone: '+961 1 234 567', mobile: '+1 555 0101', fax: '+1 555 0199', social_whatsapp: '+961 3 123 456', whatsapp_show: 'line', address: '1 Example Street' };
+    const all = { ...base, flag_phone: 'lb', flag_mobile: 'us', flag_whatsapp: 'lb', flag_fax: 'sh-ac', flag_place: 'address', flag_place_country: 'lb' };
+    expect(core.normalizeFields(all, limits).data.flags).toEqual({ phone: null, mobile: null, whatsapp: null, fax: null, address: 'lb', name: null });
+    expect(core.normalizeFields({ ...all, flags: 'on' }, limits).data.flags).toEqual({ phone: 'lb', mobile: 'us', whatsapp: 'lb', fax: 'sh-ac', address: 'lb', name: null });
+    expect(core.normalizeFields({ ...all, flags: 'on', flag_place: 'name' }, limits).data.flags.name).toBe('lb');
+    for (const bad of ['LB', 'xx', '__proto__', 'constructor', '../lb', '']) {
+      expect(core.normalizeFields({ ...all, flags: 'on', flag_phone: bad, flag_place_country: bad }, limits).data.flags, bad).toMatchObject({ phone: null, address: null });
+    }
+    // A flag for a number that is not there is dropped.
+    expect(core.normalizeFields({ name: 'A', flags: 'on', flag_phone: 'lb', flag_place: 'address', flag_place_country: 'lb' }, limits).data.flags).toEqual(NO_FLAGS);
+  });
+
+  it('cuts the social links at maxSocialLinks (15: thirteen networks, the website and the other link)', () => {
+    expect(SIGNATURE.maxSocialLinks).toBe(15);
+    const { data } = core.normalizeFields({ ...ALL_FIELDS, social_website: 'on' }, { ...limits, maxSocialLinks: 3 });
+    expect(data.social.map((s: { id: string }) => s.id)).toEqual(['linkedin', 'x', 'facebook']);
+  });
+});
+
+describe('signature-core round 2: contact lines, markers, flags and the logo row (2.2 to 2.4)', () => {
+  it('writes the example of 2.2 exactly: X, LinkedIn as a word, the website as our link icon, medium, brand colours', () => {
+    const data = { name: 'Alex', social: [{ id: 'x', name: 'X', href: 'https://x.com/alex' }, { id: 'linkedin', name: 'LinkedIn', href: 'https://www.linkedin.com/in/alex' }, { id: 'website', name: 'Website', href: 'https://example.com/' }] };
+    const expected = `${TABLE_OPEN}<tr><td colspan="5" height="8" style="height:8px;font-size:1px;line-height:1px">&nbsp;</td></tr><tr><td width="36" height="36" valign="middle" style="width:36px;height:36px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="https://x.com/alex" target="_blank" rel="noopener" style="text-decoration:none"><img src="https://linktocard.com/i/s1/x-000000-36.png" width="36" height="36" alt="X" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:36px;height:36px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td><td width="18" style="width:18px;font-size:1px;line-height:1px">&nbsp;</td><td height="36" valign="middle" style="height:36px;padding:0;vertical-align:middle;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;mso-line-height-rule:exactly;color:#666666"><a href="https://www.linkedin.com/in/alex" target="_blank" rel="noopener" style="color:#2563eb;text-decoration:none"><span style="color:#2563eb;text-decoration:none">LinkedIn</span></a></td><td width="18" style="width:18px;font-size:1px;line-height:1px">&nbsp;</td><td width="36" height="36" valign="middle" style="width:36px;height:36px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="https://example.com/" target="_blank" rel="noopener" style="text-decoration:none"><img src="https://linktocard.com/i/s1/link-2563eb-36.png" width="36" height="36" alt="Website" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:36px;height:36px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td></tr></table>`;
+    const html = core.buildSignature(data, { ...OPTIONS, socialStyle: 'icons' });
+    expect(html).toBe(`${TABLE_OPEN}<tr><td valign="top" style="padding:0;vertical-align:top;${ARIAL};font-size:13px;line-height:18px;mso-line-height-rule:exactly;color:#666666"><span style="font-size:15px;font-weight:bold;color:#2563eb">Alex</span>${expected}</td></tr></table>`);
+  });
+
+  it('writes the example row of 2.3 exactly: icons mode, medium, teal, a Lebanese flag before the phone number', () => {
+    const data = { name: 'Alex', phone: { label: '', text: '+961 1 234 567', href: 'tel:+9611234567' }, flags: { phone: 'lb' } };
+    const row = `<tr><td width="22" valign="middle" style="width:22px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="tel:+9611234567" style="text-decoration:none"><img src="https://linktocard.com/i/s1/phone-0f766e-16.png" width="16" height="16" alt="Phone" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:16px;height:16px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td><td width="22" valign="middle" style="width:22px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="tel:+9611234567" style="text-decoration:none"><img src="https://linktocard.com/assets/signature-flags/v1/lb-16.png" width="16" height="12" alt="Lebanon" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:16px;height:12px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td><td valign="middle" style="padding:0;vertical-align:middle;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;mso-line-height-rule:exactly;color:#666666"><a href="tel:+9611234567" style="color:#666666;text-decoration:none"><span style="color:#666666;text-decoration:none">+961 1 234 567</span></a></td></tr>`;
+    const teal = { ...OPTIONS, accent: '#0f766e', contactMarks: 'icons' };
+    expect(core.buildSignature(data, teal)).toBe(`${TABLE_OPEN}<tr><td valign="top" style="padding:0;vertical-align:top;${ARIAL};font-size:13px;line-height:18px;mso-line-height-rule:exactly;color:#666666"><span style="font-size:15px;font-weight:bold;color:#0f766e">Alex</span>${TABLE_OPEN}${row}</table></td></tr></table>`);
+    // "Your own" teal with another main colour gives the same icon.
+    expect(core.buildSignature(data, { ...teal, accent: '#2563eb', iconColour: 'custom', iconHex: '#0F766E' })).toContain('phone-0f766e-16.png');
+  });
+
+  it('colspan="2" on the text cell of every row without a flag when another row has one; no flag cell at all otherwise', () => {
+    const data = { ...SMALL, image: null, social: [], flags: { phone: 'us' } };
+    const html = core.buildSignature(data, { ...OPTIONS, contactMarks: 'icons' }) as string;
+    const rows = html.split('<tr>').filter((row) => row.includes('alt="Phone"') || row.includes('alt="Email"') || row.includes('alt="Website"'));
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toContain('alt="United States of America"');
+    expect(rows[0]).not.toContain('colspan');
+    expect(rows[1]).toContain('<td colspan="2" valign="middle"');
+    expect(rows[2]).toContain('<td colspan="2" valign="middle"');
+    const plain = core.buildSignature({ ...data, flags: {} }, { ...OPTIONS, contactMarks: 'icons' }) as string;
+    expect(plain).not.toMatch(/colspan="2"|signature-flags/);
+  });
+
+  it('the company is a row with the office icon only in icons mode with its mark on; it leaves the role line then', () => {
+    const data = { ...SMALL, image: null, social: [] };
+    const icons = core.buildSignature(data, { ...OPTIONS, contactMarks: 'icons' }) as string;
+    expect(icons).toContain('<span style="color:#767676">Sales Manager</span>');
+    expect(icons).toContain('alt="Company"');
+    expect(icons).toContain(`office-2563eb-16.png`);
+    const off = core.buildSignature(data, { ...OPTIONS, contactMarks: 'icons', marks: { ...MARKS_ON, company: false } }) as string;
+    expect(off).toContain('<span style="color:#767676">Sales Manager, Example Co</span>');
+    expect(off).not.toContain('alt="Company"');
+    const labels = core.buildSignature(data, { ...OPTIONS, contactMarks: 'labels' }) as string;
+    expect(labels).toContain('<span style="color:#767676">Sales Manager, Example Co</span>');
+    // The divider layout writes the company on the left, unless it is a row.
+    const left = (contactMarks: string) => (core.buildSignature(data, { ...OPTIONS, template: 'divider', contactMarks }) as string).split('border-left')[0]!;
+    expect(left('icons')).not.toContain('Example Co');
+    expect(left('labels')).toContain('<span style="color:#767676">Example Co</span>');
+  });
+
+  it('labels mode writes the short labels (a typed phone label replaces T:); icons and none modes write a typed label as version 1 does', () => {
+    const data = { ...SMALL, image: null, social: [], phone: { label: 'Office', text: '+1 555 0100', href: 'tel:+15550100' }, mobile: { label: '', text: '+1 555 0101', href: 'tel:+15550101' } };
+    const lbl = (text: string) => `<span style="color:#767676">${text}&nbsp;</span>`;
+    const labels = core.buildSignature(data, { ...OPTIONS, contactMarks: 'labels' }) as string;
+    expect(labels).toContain(`<br>${lbl('Office')}<a href="tel:+15550100"`);
+    expect(labels).toContain(`${SEP}${lbl('M:')}<a href="tel:+15550101"`);
+    expect(labels).toContain(`${SEP}${lbl('E:')}<a href="mailto:alex@example.com"`);
+    expect(labels).toContain(`<br>${lbl('W:')}<a href="https://example.com/"`);
+    // A line whose mark is off is written as in version 1 (its typed label stays).
+    const off = core.buildSignature(data, { ...OPTIONS, contactMarks: 'labels', marks: { ...MARKS_ON, phone: false, email: false } }) as string;
+    expect(off).toContain(`<br>${lbl('Office')}<a href="tel:+15550100"`);
+    expect(off).toContain(`${SEP}<a href="mailto:alex@example.com"`);
+    const none = core.buildSignature(data, OPTIONS) as string;
+    expect(none).toContain(`<br>${lbl('Office')}<a href="tel:+15550100"`);
+    expect(none).toContain(`${SEP}<a href="tel:+15550101"`);
+    const icons = core.buildSignature(data, { ...OPTIONS, contactMarks: 'icons' }) as string;
+    expect(icons).toContain(`alt="Phone" border="0"`);
+    expect(icons).toMatch(/alt="Phone"[^]*?<td valign="middle" style="padding:0;vertical-align:middle;[^"]*">.*?Office&nbsp;<\/span><a href="tel:\+15550100"/);
+    // In a contact table, labels mode puts the label in a cell of its own.
+    const table = core.buildSignature({ ...data, flags: { mobile: 'us' } }, { ...OPTIONS, contactMarks: 'labels' }) as string;
+    expect(table).toContain(`<td valign="middle" style="padding:0 6px 0 0;vertical-align:middle;${ARIAL};font-size:13px;line-height:18px;mso-line-height-rule:exactly;color:#767676">Office</td>`);
+    expect(table).toContain('color:#767676">M:</td><td width="22"');
+  });
+
+  it('a flag alone makes the contact table; the compact layout never writes icons, flags or the booking link', () => {
+    const data = { ...DETAIL_DATA };
+    const flagOnly = core.buildSignature(data, { ...OPTIONS, socialStyle: 'text' }) as string;
+    expect(flagOnly).toContain('lb-16.png');
+    expect(flagOnly).not.toMatch(/\/i\/s1\//);
+    expect(flagOnly.match(/<table /g)).toHaveLength(2);
+    for (const contactMarks of ['none', 'labels', 'icons']) {
+      for (const socialStyle of ['text', 'boxes', 'icons']) {
+        const compact = core.buildSignature(data, { ...DETAIL_OPTIONS, template: 'compact', contactMarks, socialStyle }) as string;
+        expect(compact, `${contactMarks} ${socialStyle}`).not.toMatch(/<img|cal\.example\.com|Springfield|<table [^]*<table /);
+        expect(compact).toContain('>+961 3 123 456</span></a>');
+        if (contactMarks === 'labels') expect(compact).toContain('<span style="color:#767676">WA:&nbsp;</span>');
+      }
+    }
+  });
+
+  it('the name flag (20 x 15, inline after the name) and the address flag (16 x 12, before the address)', () => {
+    const html = fixture('details.html');
+    expect(html).toContain('Alex Example</span>&nbsp;<img src="https://linktocard.com/assets/signature-flags/v1/lb-20.png" width="20" height="15" alt="Lebanon" border="0" style="border:0;outline:none;text-decoration:none;width:20px;height:15px;vertical-align:middle;font-family:Verdana,Geneva,sans-serif;font-size:12px;line-height:14px;color:#767676">');
+    expect(html).toMatch(/alt="Address"[^]*?<a href="https:\/\/maps\.example\.com\/\?q=1" target="_blank" rel="noopener" style="text-decoration:none"><img src="https:\/\/linktocard\.com\/assets\/signature-flags\/v1\/lb-16\.png" width="16" height="12" alt="Lebanon"/);
+    expect(html).not.toContain('fax-0f766e');
+  });
+
+  it('puts at most seven items in a logo row, with half the logo size between them and below the first row', () => {
+    const html = fixture('icons.html');
+    expect(html.match(/<tr><td colspan="13" height="8"/g)).toHaveLength(1);
+    expect(html.match(/<tr><td colspan="9" height="18"/g)).toHaveLength(1);
+    // SMALL's own picture and ten logos (twelve links, two of them words).
+    expect(html.match(/<img /g)).toHaveLength(1 + 10);
+    expect(html.match(/<td width="18" style="width:18px;font-size:1px;line-height:1px">&nbsp;<\/td>/g)).toHaveLength(6 + 4);
+    for (const [size, px] of [['small', 30], ['medium', 36], ['large', 42]] as const) {
+      const sized = core.buildSignature(ICON_DATA_SET, { ...ICON_OPTIONS, iconSize: size }) as string;
+      expect(sized).toContain(`<img src="https://linktocard.com/i/s1/x-000000-${px}.png" width="${px}" height="${px}" alt="X"`);
+      expect(sized).toContain(`<td width="${px / 2}" style="width:${px / 2}px;font-size:1px;line-height:1px">&nbsp;</td>`);
+    }
+    // Words in the logo row: LinkedIn and YouTube (and Snapchat and Discord), never a picture.
+    expect(html).toContain('>LinkedIn</span></a></td>');
+    expect(html).toContain('>YouTube</span></a></td>');
+    expect(html).not.toMatch(/linkedin-|youtube-|snapchat-|discord-/);
+  });
+
+  it('detectCountry: one country for its own code, the list for a shared one, null without a country code', () => {
+    expect(core.detectCountry('+961 1 234 567')).toEqual({ code: '961', countries: ['lb'] });
+    expect(core.detectCountry('00961 1 234 567')).toEqual({ code: '961', countries: ['lb'] });
+    const one = core.detectCountry('+1 555 0101');
+    expect(one.code).toBe('1');
+    expect(one.countries).toHaveLength(25);
+    expect(one.countries[0]).toBe('us');
+    expect(core.detectCountry('+44 20 7946 0000')).toEqual({ code: '44', countries: ['gb', 'gg', 'im', 'je'] });
+    expect(core.detectCountry('+7 495 000 00 00').countries).toEqual(['ru', 'kz']);
+    for (const none of ['+800 1234', '555', '555 0101', '', '+', 'tel:+1555', '+1 CALL']) expect(core.detectCountry(none), none).toBeNull();
+    const list = core.flagCountries() as Array<{ cc: string; name: string }>;
+    expect(list.length).toBe(252);
+    expect(list.find((item) => item.cc === 'lb')).toEqual({ cc: 'lb', name: 'Lebanon' });
+    expect([...list.map((item) => item.name)]).toEqual([...list.map((item) => item.name)].sort(new Intl.Collator('en').compare));
+  });
+});
+
+describe('signature-core round 2: colours of icons and logos (1.4)', () => {
+  // Per glyph, the colour drawn for Brand, Main (#2563eb), Grey, Black, White, Your own (#c2410c); "*" when kept in
+  // the official colour although another was chosen (spec-round2.md 1.3 and 1.4).
+  const TABLE: Record<string, string[]> = {
+    x: ['000000', '000000*', '000000*', '000000', 'ffffff', '000000*'],
+    facebook: ['0866ff', '0866ff*', '0866ff*', '0866ff*', '0866ff*', '0866ff*'],
+    instagram: ['ff0069', '2563eb', '767676', '000000', 'ffffff', 'c2410c'],
+    github: ['181717', '181717*', '181717*', '181717', 'ffffff', '181717*'],
+    tiktok: ['000000', '000000*', '000000*', '000000', 'ffffff', '000000*'],
+    whatsapp: ['25d366', '25d366*', '25d366*', '25d366*', '25d366*', '25d366*'],
+    telegram: ['26a5e4', '26a5e4*', '26a5e4*', '26a5e4*', '26a5e4*', '26a5e4*'],
+    pinterest: ['e60023', 'e60023*', 'e60023*', '000000', 'e60023*', 'e60023*'],
+    threads: ['000000', '000000*', '000000*', '000000', '000000*', '000000*'],
+    link: ['2563eb', '2563eb', '767676', '000000', 'ffffff', 'c2410c'],
+    phone: ['2563eb', '2563eb', '767676', '000000', 'ffffff', 'c2410c'],
+    pin: ['2563eb', '2563eb', '767676', '000000', 'ffffff', 'c2410c'],
+  };
+  it('resolveIconColour gives every network every choice as its rules allow', () => {
+    const logos = (core.SOCIAL_NETWORKS as Array<{ logo: string | null }>).map((n) => n.logo).filter(Boolean);
+    expect(logos.every((logo) => logo! in TABLE)).toBe(true);
+    for (const [glyph, row] of Object.entries(TABLE)) {
+      (core.ICON_COLOURS as string[]).forEach((iconColour, i) => {
+        const got = core.resolveIconColour(glyph, { ...OPTIONS, iconColour, iconHex: '#c2410c' }) as { hex: string; kept: boolean };
+        expect(`${got.hex.slice(1)}${got.kept ? '*' : ''}`, `${glyph} ${iconColour}`).toBe(row[i]);
+      });
+    }
+    // A choice equal to the brand colour is honoured: X in "Your own" black, Pinterest in its own red.
+    expect(core.resolveIconColour('x', { iconColour: 'custom', iconHex: '#000000' })).toEqual({ hex: '#000000', kept: false });
+    expect(core.resolveIconColour('pinterest', { iconColour: 'custom', iconHex: '#E60023' })).toEqual({ hex: '#e60023', kept: false });
+  });
+
+  it('every colour the builder writes for a logo is one the icon route hands out (brand, a variant or any colour)', async () => {
+    const glyphs = (await import('../../site/public/assets/js/signature-icon-data.js' as string)).ICON_DATA.glyphs as Record<string, { anyColour: boolean; brand: string | null; variants: Record<string, string> }>;
+    for (const iconColour of core.ICON_COLOURS as string[]) {
+      for (const iconHex of ['#c2410c', '#000000', '#ffffff']) {
+        for (const src of core.signaturePictures(ICON_DATA_SET, { ...ICON_OPTIONS, iconColour, iconHex }).map((p: { src: string }) => p.src) as string[]) {
+          const [, glyph, hex] = /\/i\/s1\/([a-z0-9]+)-([0-9a-f]{6})-\d+\.png$/.exec(src)!;
+          const g = glyphs[glyph!]!;
+          expect(g.anyColour || hex === g.brand || Object.values(g.variants).includes(hex!), src).toBe(true);
+        }
+      }
+    }
+  });
+
+  it('officialColourNetworks names the logos kept in their own colours (W-I32), in the order of the links', () => {
+    expect(core.officialColourNetworks(ICON_DATA_SET, ICON_OPTIONS)).toEqual([]);
+    expect(core.officialColourNetworks(ICON_DATA_SET, { ...ICON_OPTIONS, iconColour: 'grey' })).toEqual(['X', 'Facebook', 'GitHub', 'TikTok', 'WhatsApp', 'Telegram', 'Pinterest', 'Threads']);
+    expect(core.officialColourNetworks(ICON_DATA_SET, { ...ICON_OPTIONS, iconColour: 'black' })).toEqual(['Facebook', 'WhatsApp', 'Telegram']);
+    expect(core.officialColourNetworks(ICON_DATA_SET, { ...ICON_OPTIONS, iconColour: 'white' })).toEqual(['Facebook', 'WhatsApp', 'Telegram', 'Pinterest', 'Threads']);
+    // No logo row, no note: words, boxes and the compact layout.
+    expect(core.officialColourNetworks(ICON_DATA_SET, { ...OPTIONS, iconColour: 'grey' })).toEqual([]);
+    expect(core.officialColourNetworks(ICON_DATA_SET, { ...ICON_OPTIONS, template: 'compact', iconColour: 'grey' })).toEqual([]);
+    expect(core.officialColourNetworks({ ...ICON_DATA_SET, social: [LOGO_ROW[3]] }, { ...ICON_OPTIONS, iconColour: 'grey' })).toEqual([]);
+  });
+
+  it('iconColourCheck checks the contact icons\' colour against 3:1 on white and on #121212', () => {
+    const check = (iconHex: string) => core.iconColourCheck({ ...OPTIONS, iconColour: 'custom', iconHex }, limits) as { hex: string; onLight: number; onDark: number; ok: boolean };
+    expect(SIGNATURE.iconContrastMin).toBe(3);
+    expect(check('#ffffff')).toMatchObject({ hex: '#ffffff', onLight: 1, ok: false });
+    const black = check('#000000');
+    expect([black.onLight, black.onDark.toFixed(2), black.ok]).toEqual([21, '1.12', false]);
+    const grey = check('#767676');
+    expect([grey.onLight.toFixed(2), grey.onDark.toFixed(2), grey.ok]).toEqual(['4.54', '4.12', true]);
+    // Brand colours: the contact icons take the main colour.
+    expect(core.iconColourCheck(OPTIONS, limits).hex).toBe('#2563eb');
+  });
+});
+
+describe('signature-core round 2: the pictures and their addresses (1.1, 1.15, 2.1)', () => {
+  it('iconSrc, flagSrc and iconBase write the addresses of 2.1 from the page\'s own origin', () => {
+    expect(core.iconSrc('https://linktocard.com', 'phone', '#0F766E', 16)).toBe('https://linktocard.com/i/s1/phone-0f766e-16.png');
+    expect(core.iconSrc('', 'x', '000000', 36)).toBe('/i/s1/x-000000-36.png');
+    expect(core.flagSrc('https://linktocard.com', 'sh-ac', 20)).toBe('https://linktocard.com/assets/signature-flags/v1/sh-ac-20.png');
+    for (const [origin, base] of [
+      ['https://linktocard.com', 'https://linktocard.com'], ['https://staging.example.workers.dev', 'https://staging.example.workers.dev'],
+      ['http://localhost:8787', 'http://localhost:8787'], ['http://127.0.0.1:8787', 'http://127.0.0.1:8787'], ['HTTPS://LinkToCard.com', 'https://linktocard.com'],
+      ['http://example.com', 'https://linktocard.com'], ['https://linktocard.com/', 'https://linktocard.com'], ['null', 'https://linktocard.com'],
+      ['file://', 'https://linktocard.com'], ['https://a"b.example', 'https://linktocard.com'], ['', 'https://linktocard.com'],
+    ]) expect(core.iconBase(origin), origin).toBe(base);
+    const staging = core.normalizeFields({ ...ALL_FIELDS, social_style: 'icons', icon_base: 'https://staging.example.workers.dev' }, limits);
+    expect(core.buildSignature(staging.data, staging.options)).toContain('src="https://staging.example.workers.dev/i/s1/x-000000-36.png"');
+  });
+
+  it('signaturePictures lists each different picture once, in the order the signature has them, with its file\'s bytes', async () => {
+    const data = (await import('../../site/public/assets/js/signature-icon-data.js' as string)).ICON_DATA;
+    const list = core.signaturePictures(DETAIL_DATA, DETAIL_OPTIONS) as Array<{ src: string; bytes: number; type: string }>;
+    const html = core.buildSignature(DETAIL_DATA, DETAIL_OPTIONS) as string;
+    const written = [...html.matchAll(/<img src="(https:\/\/linktocard\.com\/[^"]+)"/g)].map((m) => m[1]);
+    expect(list.map((p) => p.src)).toEqual([...new Set(written)]);
+    expect(written.length).toBeGreaterThan(list.length);
+    expect(list[0]).toEqual({ src: 'https://linktocard.com/assets/signature-flags/v1/lb-20.png', bytes: data.flags.lb.bytes[20], type: 'flag' });
+    expect(list.find((p) => p.src.endsWith('/phone-0f766e-16.png'))).toEqual({ src: 'https://linktocard.com/i/s1/phone-0f766e-16.png', bytes: data.glyphs.phone.bytes[16], type: 'icon' });
+    expect(list.filter((p) => p.src.endsWith('/lb-16.png'))).toHaveLength(1);
+    expect(core.signaturePictures(SMALL, OPTIONS)).toEqual([]);
+    expect(core.signaturePictures({ ...SMALL, name: '' }, ICON_OPTIONS)).toEqual([]);
+  });
+
+  it('ourPicture recognises our icons and flags by host and path, with their bytes; nothing else', async () => {
+    const data = (await import('../../site/public/assets/js/signature-icon-data.js' as string)).ICON_DATA;
+    const hosts = ['linktocard.com', 'localhost:8787'];
+    expect(core.ourPicture('https://linktocard.com/i/s1/phone-0f766e-16.png', hosts)).toEqual({ type: 'icon', glyph: 'phone', hex: '0f766e', px: 16, bytes: data.glyphs.phone.bytes[16] });
+    expect(core.ourPicture('https://linktocard.com/i/s1/x-ffffff-42.png?v=1', hosts)).toEqual({ type: 'icon', glyph: 'x', hex: 'ffffff', px: 42, bytes: data.glyphs.x.bytes[42] });
+    expect(core.ourPicture('http://localhost:8787/assets/signature-flags/v1/lb-16.png', hosts)).toEqual({ type: 'flag', cc: 'lb', width: 16, bytes: data.flags.lb.bytes[16] });
+    for (const other of [
+      'https://evil.example/i/s1/phone-0f766e-16.png', 'https://linktocard.com.evil.example/i/s1/phone-0f766e-16.png', 'https://localhost/i/s1/phone-0f766e-16.png',
+      'https://linktocard.com/i/s1/phone-0f766e-36.png', 'https://linktocard.com/i/s1/facebook-000000-36.png', 'https://linktocard.com/i/s1/nope-0f766e-16.png',
+      'https://linktocard.com/i/s2/phone-0f766e-16.png', 'https://linktocard.com/i/s1/phone-0F766E-16.png', 'https://linktocard.com/assets/signature-flags/v1/xx-16.png',
+      'https://linktocard.com/assets/signature-flags/v1/lb-24.png', 'https://linktocard.com/assets/signature-flags/v2/lb-16.png', '/i/s1/phone-0f766e-16.png', 'data:image/png;base64,AA==',
+    ]) expect(core.ourPicture(other, hosts), other).toBeNull();
+    // Every picture the builder writes is recognised.
+    for (const p of core.signaturePictures(DETAIL_DATA, DETAIL_OPTIONS) as Array<{ src: string; bytes: number }>) expect(core.ourPicture(p.src, ['linktocard.com']).bytes).toBe(p.bytes);
+  });
+
+  it('the preview loads the same pictures from this site\'s own paths (root-relative), never from another origin', () => {
+    const preview = core.buildPreview(DETAIL_DATA, DETAIL_OPTIONS, null) as string;
+    const srcs = [...preview.matchAll(/src="([^"]*)"/g)].map((m) => m[1]!);
+    expect(srcs.length).toBeGreaterThan(10);
+    for (const src of srcs) expect(src, src).toMatch(/^\/(?:i\/s1|assets\/signature-flags\/v1)\//);
+    expect(preview).not.toMatch(/https?:|target=|rel=/);
+    expect(structureProblems(preview, true)).toEqual([]);
+    expect(structureProblems(core.buildSignature(DETAIL_DATA, DETAIL_OPTIONS))).toEqual([]);
+    expect(structureProblems(fixture('icons.html'))).toEqual([]);
   });
 });

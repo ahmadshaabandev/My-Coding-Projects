@@ -176,7 +176,9 @@ export function band(value, good, heavy) {
  * The rows of the size guide that apply (4.3, 4.5), in its order: the HTML; one row per picture and one for all
  * pictures together; what pictures inside each email add (only when pictures may be inside, and only as a figure
  * when every picture is measured); the displayed width. A value that is not measured has value and band null, never
- * "good". extra: { widthPx: number | null, perImageBytes: Array<number | null> }.
+ * "good". extra: { widthPx: number | null, perImageBytes: Array<number | null>, iconBytes?: number }.
+ * `iconBytes` is the sum of the icon, logo and flag pictures (spec-round2.md 1.15): it counts in "all pictures"
+ * without a row of its own, and it makes the "all pictures" and per-email rows appear without another picture.
  */
 export function budget(measurement, extra, limits) {
   const m = measurement && typeof measurement === 'object' ? measurement : {};
@@ -184,12 +186,13 @@ export function budget(measurement, extra, limits) {
   const chars = isBytes(m.chars) ? m.chars : 0;
   const rows = [{ id: 'html', index: null, value: chars, band: band(chars, limits.htmlGoodChars, limits.htmlHeavyChars) }];
   const pictures = Array.isArray(e.perImageBytes) ? e.perImageBytes : [];
+  const iconBytes = isBytes(e.iconBytes) ? e.iconBytes : 0;
   pictures.forEach((bytes, index) => {
     const known = isBytes(bytes);
     rows.push({ id: 'image', index, value: known ? bytes : null, band: known ? band(bytes, limits.imageGoodBytes, limits.imageHeavyBytes) : null });
   });
-  if (pictures.length > 0) {
-    const total = pictures.every(isBytes) ? pictures.reduce((sum, bytes) => sum + bytes, 0) : null;
+  if (pictures.length > 0 || iconBytes > 0) {
+    const total = pictures.every(isBytes) ? pictures.reduce((sum, bytes) => sum + bytes, iconBytes) : null;
     rows.push({ id: 'images', index: null, value: total, band: total === null ? null : band(total, limits.imagesGoodBytes, limits.imagesHeavyBytes) });
     if ((m.mode === 'embedded' || m.mode === 'either') && isBytes(m.maxPerEmail)) {
       const measured = total !== null && !(m.unmeasuredImages > 0);
