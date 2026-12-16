@@ -1,0 +1,277 @@
+// The preview document and the rendered look check of the email signature tool (spec 5.2, 5.5, 8.4, lane 2b):
+// site/public/assets/js/signature-look.js, imported as Node imports it.
+//
+// compare and previewDocument are pure and tested on hand-made snapshots. snapshot needs a rendered document, so it and
+// the drawing part of renderSnapshot run only in a browser and are not executed here; mountPreview and the frame
+// handling of renderSnapshot (sandbox first, removal, the time limit) are tested with a small fake document that records
+// what is done to the frame.
+import { afterEach, describe, expect, it } from 'vitest';
+import { SIGNATURE } from '../../src/config';
+// @ts-expect-error - a plain browser module without types
+import * as look from '../../site/public/assets/js/signature-look.js';
+
+type Snapshot = {
+  text: string;
+  runs: Array<[string, string]>;
+  starts: Array<[number, number]>;
+  blocks: Array<[string, number, number, number, number]>;
+  images: Array<[number, number, number, number]>;
+  boxes: Array<[string, [number, number, number, number], string, string]>;
+  size: [number, number];
+};
+type Diff = { kind: string; [key: string]: unknown };
+
+const TOL = SIGNATURE.lookTolerancePx;
+
+/** A snapshot of a small two-cell signature, as snapshot() returns it. */
+function baseSnapshot(): Snapshot {
+  return {
+    text: 'Alex Example Sales Manager, Example Co',
+    runs: [
+      ['1|rgb(17, 17, 17)|Arial, sans-serif|13px|700|normal|normal|none|none|start', 'Alex'],
+      ['1|rgb(37, 99, 235)|Arial, sans-serif|13px|400|normal|normal|none|none|start', 'Example'],
+      ['1|rgb(51, 51, 51)|Arial, sans-serif|13px|400|normal|normal|none|none|start', 'SalesManager,ExampleCo'],
+    ],
+    starts: [[88, 12], [121, 12], [88, 27]],
+    blocks: [['td', 12, 12, 76, 64], ['td', 88, 12, 150, 64]],
+    images: [[12, 12, 64, 64]],
+    boxes: [['td', [88, 12, 150, 64], 'none', '0px 0px 0px 2px/none none none solid/rgb(0, 0, 0) rgb(0, 0, 0) rgb(0, 0, 0) rgb(37, 99, 235)']],
+    size: [576, 88],
+  };
+}
+const copy = (s: Snapshot): Snapshot => JSON.parse(JSON.stringify(s)) as Snapshot;
+const kinds = (diffs: Diff[]): string[] => diffs.map((diff) => diff.kind);
+
+describe('compare (5.5)', () => {
+  it('finds no difference between a snapshot and its copy', () => {
+    expect(look.compare(baseSnapshot(), copy(baseSnapshot()), TOL)).toEqual([]);
+  });
+
+  it('text: says where the text first differs', () => {
+    const b = copy(baseSnapshot());
+    b.text = 'AlexExample Sales Manager, Example Co';
+    const diffs = look.compare(baseSnapshot(), b, TOL) as Diff[];
+    expect(diffs).toEqual([{ kind: 'text', at: 4, before: 'Alex Example Sal', after: 'AlexExample Sale' }]);
+  });
+
+  it('style: a run with another colour, font, weight, decoration or background', () => {
+    const b = copy(baseSnapshot());
+    b.runs[1]![0] = b.runs[1]![0].replace('rgb(37, 99, 235)', 'rgb(37, 99, 234)');
+    expect(kinds(look.compare(baseSnapshot(), b, TOL))).toEqual(['style']);
+    const merged = copy(baseSnapshot());
+    merged.runs.splice(1, 1);
+    merged.starts.splice(1, 1);
+    expect(look.compare(baseSnapshot(), merged, TOL)).toEqual([{ kind: 'style', before: 3, after: 2 }]);
+  });
+
+  it('text-position: how many runs moved and by how much at most (checked only when the runs are the same)', () => {
+    const b = copy(baseSnapshot());
+    b.starts[1] = [125, 12];
+    b.starts[2] = [88, 30];
+    expect(look.compare(baseSnapshot(), b, TOL)).toEqual([{ kind: 'text-position', moved: 2, worstPx: 4 }]);
+    b.runs[0]![0] = b.runs[0]![0].replace('700', '400');
+    expect(kinds(look.compare(baseSnapshot(), b, TOL))).toEqual(['style']);
+  });
+
+  it('image-count and image-box', () => {
+    const fewer = copy(baseSnapshot());
+    fewer.images = [];
+    expect(look.compare(baseSnapshot(), fewer, TOL)).toEqual([{ kind: 'image-count', before: 1, after: 0 }]);
+    const larger = copy(baseSnapshot());
+    larger.images[0] = [12, 12, 128, 128];
+    expect(look.compare(baseSnapshot(), larger, TOL)).toEqual([{ kind: 'image-box', index: 0, before: [12, 12, 64, 64], after: [12, 12, 128, 128] }]);
+  });
+
+  it('block-count and block-box', () => {
+    const fewer = copy(baseSnapshot());
+    fewer.blocks.pop();
+    expect(look.compare(baseSnapshot(), fewer, TOL)).toEqual([{ kind: 'block-count', before: 2, after: 1 }]);
+    const wider = copy(baseSnapshot());
+    wider.blocks[1] = ['td', 88, 12, 165, 64];
+    expect(look.compare(baseSnapshot(), wider, TOL)).toEqual([{ kind: 'block-box', moved: 1, worstPx: 15 }]);
+    const otherTag = copy(baseSnapshot());
+    otherTag.blocks[0] = ['div', 12, 12, 76, 64];
+    expect(kinds(look.compare(baseSnapshot(), otherTag, TOL))).toEqual(['block-box']);
+  });
+
+  it('box-count and box: a lost fill, another border colour', () => {
+    const lost = copy(baseSnapshot());
+    lost.boxes = [];
+    expect(look.compare(baseSnapshot(), lost, TOL)).toEqual([{ kind: 'box-count', before: 1, after: 0 }]);
+    const recoloured = copy(baseSnapshot());
+    recoloured.boxes[0]![3] = recoloured.boxes[0]![3].replace('rgb(37, 99, 235)', 'rgb(220, 38, 38)');
+    expect(look.compare(baseSnapshot(), recoloured, TOL)).toEqual([{ kind: 'box', changed: 1 }]);
+    const filled = copy(baseSnapshot());
+    filled.boxes[0]![2] = 'rgb(255, 255, 255)';
+    expect(kinds(look.compare(baseSnapshot(), filled, TOL))).toEqual(['box']);
+  });
+
+  it('size', () => {
+    const b = copy(baseSnapshot());
+    b.size = [576, 103];
+    expect(look.compare(baseSnapshot(), b, TOL)).toEqual([{ kind: 'size', before: [576, 88], after: [576, 103] }]);
+  });
+
+  it('the tolerance edge: 1 px passes, 2 px fails, for every position and size', () => {
+    const moved = (px: number): Snapshot => {
+      const b = copy(baseSnapshot());
+      b.starts = b.starts.map(([x, y]) => [x + px, y]);
+      b.blocks = b.blocks.map(([tag, x, y, w, h]) => [tag, x, y, w + px, h]);
+      b.images = b.images.map(([x, y, w, h]) => [x, y + px, w, h]);
+      b.boxes = b.boxes.map(([tag, [x, y, w, h], bg, border]) => [tag, [x, y, w, h + px], bg, border]);
+      b.size = [b.size[0], b.size[1] + px];
+      return b;
+    };
+    expect(look.compare(baseSnapshot(), moved(1), TOL)).toEqual([]);
+    expect(look.compare(baseSnapshot(), moved(-1), TOL)).toEqual([]);
+    expect(kinds(look.compare(baseSnapshot(), moved(2), TOL))).toEqual(['text-position', 'image-box', 'block-box', 'box', 'size']);
+    expect(TOL).toBe(1);
+  });
+
+  it('reports every kind at once when everything differs', () => {
+    const b: Snapshot = { text: 'x', runs: [], starts: [], blocks: [], images: [], boxes: [], size: [10, 10] };
+    expect(kinds(look.compare(baseSnapshot(), b, TOL))).toEqual(['text', 'style', 'image-count', 'block-count', 'box-count', 'size']);
+  });
+});
+
+describe('previewDocument (5.2)', () => {
+  it('is the fixed document around the preview string; overflow:hidden on the root only in the snapshot form', () => {
+    const visible = look.previewDocument('<p>Hi</p>', '#ffffff') as string;
+    expect(visible).toBe('<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:12px;background:#ffffff;font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#222222"><p>Hi</p></body></html>');
+    const snap = look.previewDocument('<p>Hi</p>', '#ffffff', true) as string;
+    expect(snap.startsWith('<!doctype html><html style="overflow:hidden"><head>')).toBe(true);
+    expect(visible).not.toContain('overflow');
+  });
+
+  it('the background is one of the two colours, whatever is passed', () => {
+    expect(look.previewDocument('', '#121212')).toContain('background:#121212;');
+    for (const other of ['#ffffff', 'red', 'url(https://example.com/x.png)', undefined, '#121212;color:red']) {
+      const doc = look.previewDocument('', other) as string;
+      expect(doc, String(other)).toContain('background:#ffffff;');
+      expect(doc).not.toContain('example.com');
+    }
+  });
+});
+
+/* ------------------------------------------------------------------ frames, with a fake document */
+
+type Call = [string, ...unknown[]];
+/** A frame element that records attribute and property changes in `calls`. */
+function fakeFrame(calls: Call[]) {
+  const attributes: Record<string, string> = {};
+  const listeners: Record<string, Array<() => void>> = {};
+  const style: Record<string, string> = {};
+  const frame = {
+    tagName: 'IFRAME',
+    style,
+    contentDocument: null as unknown,
+    setAttribute(name: string, value: string) {
+      calls.push(['setAttribute', name, value]);
+      attributes[name] = value;
+    },
+    getAttribute: (name: string) => attributes[name] ?? null,
+    set srcdoc(value: string) {
+      calls.push(['srcdoc', value]);
+      attributes.srcdoc = value;
+    },
+    get srcdoc() {
+      return attributes.srcdoc ?? '';
+    },
+    addEventListener(type: string, fn: () => void) {
+      (listeners[type] ??= []).push(fn);
+    },
+    fire(type: string) {
+      for (const fn of listeners[type] ?? []) fn();
+    },
+    remove() {
+      calls.push(['remove']);
+    },
+  };
+  return frame;
+}
+function fakeDocument(calls: Call[]) {
+  const frames: Array<ReturnType<typeof fakeFrame>> = [];
+  const doc = {
+    frames,
+    createElement(tag: string) {
+      calls.push(['createElement', tag]);
+      const frame = fakeFrame(calls);
+      frames.push(frame);
+      return frame;
+    },
+    body: { append: (node: unknown) => calls.push(['append', node === frames[frames.length - 1]]) },
+  };
+  return doc;
+}
+const order = (calls: Call[]) => calls.map((call) => (call[0] === 'setAttribute' ? `${call[0]}:${String(call[1])}` : call[0]));
+
+describe('mountPreview (5.2)', () => {
+  it('sets sandbox to allow-same-origin before srcdoc and before the frame is attached; title and tabindex too', () => {
+    const calls: Call[] = [];
+    const doc = fakeDocument(calls);
+    const container = {
+      ownerDocument: doc,
+      replaceChildren: (...nodes: unknown[]) => calls.push(['replaceChildren', nodes.length === 1 && nodes[0] === doc.frames[0]]),
+    };
+    const frame = look.mountPreview(container, '<!doctype html><p>x</p>', 'Preview of your signature');
+    expect(frame).toBe(doc.frames[0]);
+    const steps = order(calls);
+    expect(steps[0]).toBe('createElement');
+    expect(steps[1]).toBe('setAttribute:sandbox');
+    expect(calls[1]).toEqual(['setAttribute', 'sandbox', 'allow-same-origin']);
+    expect(steps.indexOf('setAttribute:sandbox')).toBeLessThan(steps.indexOf('srcdoc'));
+    expect(steps.indexOf('srcdoc')).toBeLessThan(steps.indexOf('replaceChildren'));
+    expect(calls[calls.length - 1]).toEqual(['replaceChildren', true]);
+    expect(frame.getAttribute('title')).toBe('Preview of your signature');
+    expect(frame.getAttribute('tabindex')).toBe('-1');
+    expect(frame.srcdoc).toBe('<!doctype html><p>x</p>');
+  });
+});
+
+describe('frameContentSize', () => {
+  it('reads the scroll width and the height of the root element; 0 x 0 before the frame has a document', () => {
+    expect(look.frameContentSize({ contentDocument: null })).toEqual({ width: 0, height: 0 });
+    expect(look.frameContentSize(null)).toEqual({ width: 0, height: 0 });
+    const root = { scrollWidth: 412.2, getBoundingClientRect: () => ({ height: 96.4 }) };
+    expect(look.frameContentSize({ contentDocument: { documentElement: root } })).toEqual({ width: 413, height: 97 });
+  });
+});
+
+describe('renderSnapshot: the frame handling (the snapshot itself needs a browser)', () => {
+  const saved = (globalThis as { document?: unknown }).document;
+  afterEach(() => {
+    (globalThis as { document?: unknown }).document = saved;
+  });
+
+  it('a hidden sandboxed frame, sandbox before srcdoc before attaching; rejects with look-timeout and removes the frame', async () => {
+    const calls: Call[] = [];
+    const doc = fakeDocument(calls);
+    (globalThis as { document?: unknown }).document = doc;
+    const error = await look.renderSnapshot('<p>x</p>', SIGNATURE.lookFrameWidthPx, 20).then(
+      () => null,
+      (e: { code?: string }) => e,
+    );
+    expect(error?.code).toBe('look-timeout');
+    const steps = order(calls);
+    expect(calls[1]).toEqual(['setAttribute', 'sandbox', 'allow-same-origin']);
+    expect(steps.indexOf('setAttribute:sandbox')).toBeLessThan(steps.indexOf('srcdoc'));
+    expect(steps.indexOf('srcdoc')).toBeLessThan(steps.indexOf('append'));
+    expect(steps[steps.length - 1]).toBe('remove');
+    const frame = doc.frames[0]!;
+    expect(frame.getAttribute('width')).toBe('600');
+    expect(frame.style.visibility).toBe('hidden');
+    expect(frame.style.position).toBe('absolute');
+    expect(frame.style.left).toBe('-10000px');
+    expect(frame.srcdoc).toBe(look.previewDocument('<p>x</p>', '#ffffff', true));
+  });
+
+  it('rejects and removes the frame when the loaded frame has no document', async () => {
+    const calls: Call[] = [];
+    const doc = fakeDocument(calls);
+    (globalThis as { document?: unknown }).document = doc;
+    const pending = look.renderSnapshot('<p>x</p>', 600, 5000);
+    doc.frames[0]!.fire('load');
+    await expect(pending).rejects.toThrow(/no document/);
+    expect(order(calls).filter((step) => step === 'remove')).toHaveLength(1);
+  });
+});
