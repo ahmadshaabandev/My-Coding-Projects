@@ -423,8 +423,9 @@ const FEATURE_PUBLIC_FILES: Readonly<Record<string, Feature>> = {
   'assets/img/ai/qr-tools.jpg': 'ai',
   'assets/img/ai/qr-pricing.jpg': 'ai',
   'assets/img/ai/qr-docs.jpg': 'ai',
-  // The email signature tool (/tools/email-signature-generator): its page script and the modules it imports, its
-  // stylesheet and its two browser bundles. Thirteen files; none is in a build without the feature.
+  // The email signature tool (/tools/email-signature-generator): its page script and the modules it imports (the
+  // generated icon data among them), its stylesheet, its two browser bundles and the licences of its icons and flags.
+  // Fifteen files, and its flags (FEATURE_PUBLIC_PREFIXES); none is in a build without the feature.
   'assets/js/signature.js': 'signature',
   'assets/js/signature-core.js': 'signature',
   'assets/js/signature-meter.js': 'signature',
@@ -435,10 +436,24 @@ const FEATURE_PUBLIC_FILES: Readonly<Record<string, Feature>> = {
   'assets/js/signature-clipboard.js': 'signature',
   'assets/js/signature-guides.js': 'signature',
   'assets/js/signature-messages.js': 'signature',
+  'assets/js/signature-icon-data.js': 'signature',
   'assets/css/signature.css': 'signature',
   [SIGNATURE_HTML_BUNDLE]: 'signature',
   [SIGNATURE_PNG_BUNDLE]: 'signature',
+  'assets/signature-licences.txt': 'signature',
 };
+
+/** site/public folders that exist only for a feature: every file under the prefix, unless FEATURE_PUBLIC_FILES names it. */
+const FEATURE_PUBLIC_PREFIXES: ReadonlyArray<[string, Feature]> = [
+  // The flags of the email signature tool (scripts/build-signature-icons.ts): 2x PNGs that sent emails point at, so a
+  // file under a version folder never changes once published (spec-round2.md 1.1).
+  ['assets/signature-flags/', 'signature'],
+];
+
+/** The feature a site/public file is published with, or undefined when every build publishes it. */
+export function publicFileFeature(file: string): Feature | undefined {
+  return FEATURE_PUBLIC_FILES[file] ?? FEATURE_PUBLIC_PREFIXES.find(([prefix]) => file.startsWith(prefix))?.[1];
+}
 
 /**
  * Which features this build publishes: the names in SITE_FEATURES ("pdf,toolkit"), and "pdf"
@@ -1695,13 +1710,15 @@ export const hasScriptBlocks = (file: string): boolean => file.startsWith('asset
 
 /**
  * A site/public file (path relative to site/public) as a build with these switches publishes it: a browser
- * script with its feature blocks applied (see the header of this file), anything else as it is. A script
- * without blocks comes back as the very same bytes.
+ * script with its feature blocks applied (see the header of this file), _headers with its "# feature:x" blocks
+ * applied (the rules of a feature's own files), anything else as it is. A file without blocks comes back as the
+ * very same bytes.
  */
 export function publishedPublicFile(file: string, data: Buffer, switches: Readonly<Partial<SiteSwitches>>, source: string = `site/public/${file}`): Buffer {
-  if (!hasScriptBlocks(file)) return data;
+  const syntax = file === '_headers' ? 'yaml' : hasScriptBlocks(file) ? 'js' : null;
+  if (syntax === null) return data;
   const text = data.toString('utf8');
-  const published = applyFeatureBlocks(text, switches, source, 'js');
+  const published = applyFeatureBlocks(text, switches, source, syntax);
   return published === text ? data : Buffer.from(published, 'utf8');
 }
 
@@ -1745,7 +1762,7 @@ export function buildSite(options: BuildOptions = {}): RenderedSite & { outDir: 
   if (site.footer !== null) emit(FOOTER_ASSET, site.footer);
 
   for (const file of walk(publicDir)) {
-    const feature = FEATURE_PUBLIC_FILES[file];
+    const feature = publicFileFeature(file);
     if (feature !== undefined && !site.features[feature]) continue;
     const data = readFileSync(join(publicDir, file));
     emit(file, TOKENIZED_PUBLIC_FILES.has(file) ? expand(data.toString('utf8'), ctx, display(join(publicDir, file)), 'text') : publish(file, data));

@@ -18,6 +18,8 @@ const NAMES: Record<FeatureName, string> = {
   charts: 'Chart images are',
   ai: 'AI images are',
   office: 'Office files to PDF are',
+  // Never shown: the icon route calls next() when it is off, so it answers like any unknown image.
+  signatureicons: 'Signature icons are',
 };
 
 /** 503 not_configured: what a switched-off feature answers. */

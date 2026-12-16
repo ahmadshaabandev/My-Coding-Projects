@@ -18,7 +18,8 @@
  * 4f7ded1" (the owner, 2026-12-12). The ship of 2026-12-12 sets OFFICE_ENABLED to "true", declares the OfficeConverter
  * class, its OFFICE binding and its container for production (GO-LIVE.md section 21) and adds the site feature office.
  */
-import { FEATURE_FLAGS } from '../../../src/config';
+import { readFileSync } from 'node:fs';
+import { FEATURE_FLAGS, SIGNATURE } from '../../../src/config';
 
 /** Every kill switch of FEATURE_FLAGS, and PDF_ENABLED, as [env.production.vars] sets it. */
 export const PRODUCTION_SWITCHES = {
@@ -31,12 +32,15 @@ export const PRODUCTION_SWITCHES = {
   AI_ENABLED: 'true',
   // Office files to PDF (round 3, 2026-12-10): on in production with its container since the ship of 2026-12-12.
   OFFICE_ENABLED: 'true',
+  // The email signature tool's icon route (round 2, 2026-12-16): staging only, like the tool's page.
+  SIGNATURE_ICONS_ENABLED: 'false',
 } as const satisfies Record<(typeof FEATURE_FLAGS)[keyof typeof FEATURE_FLAGS] | 'PDF_ENABLED', 'true' | 'false'>;
 
 /**
  * What "deploy:staging" publishes and "deploy:production" does not: the site features, the tools of
  * site/tools.catalog.ts behind them and their pages. Since 2026-12-16 the free email signature tool (site feature
- * "signature": one tile, one page, in the browser, no Worker switch), until the owner approves it for production.
+ * "signature": one tile, one page, in the browser; since its round 2 the Worker switch SIGNATURE_ICONS_ENABLED of
+ * its icon route, "false" above), until the owner approves it for production.
  * There was none from the ship of 2026-12-12, which put office files to PDF (staging's only one from 2026-12-10) in
  * production, until then. A test that compares staging with production leaves these out of staging
  * (stagingAsProduction), so a feature published on staging first goes here until production gets it.
@@ -46,14 +50,16 @@ export const STAGING_ONLY_TOOLS: readonly string[] = ['email-signature'];
 export const STAGING_ONLY_PAGES: readonly string[] = ['tools/email-signature-generator.html'];
 
 /**
- * The files of the site feature signature (tests/node/signature-site.test.ts), its page aside: the page script and the
- * nine modules it imports, the stylesheet, and the two browser bundles scripts/build-browser-bundles.mts writes.
+ * The files of the site feature signature (tests/node/signature-site.test.ts), its page and its flags aside: the page
+ * script and the ten modules it imports (the icon data that scripts/build-signature-icons.ts writes among them), the
+ * stylesheet, the two browser bundles scripts/build-browser-bundles.mts writes, and the licences of its icons and flags.
  */
 export const SIGNATURE_FILES = [
   'assets/css/signature.css',
   'assets/js/signature-clipboard.js',
   'assets/js/signature-core.js',
   'assets/js/signature-guides.js',
+  'assets/js/signature-icon-data.js',
   'assets/js/signature-images.js',
   'assets/js/signature-lint.js',
   'assets/js/signature-look.js',
@@ -63,7 +69,17 @@ export const SIGNATURE_FILES = [
   'assets/js/signature.js',
   'assets/js/vendor/signature-html.js',
   'assets/js/vendor/signature-png.js',
+  'assets/signature-licences.txt',
 ] as const;
+
+/**
+ * The flags of the site feature signature (spec-round2.md 1.8): one 2x PNG per country and flag width, sorted. The
+ * countries are those of scripts/signature-icons/flags.json, which are ICON_DATA.flags (tests/node/signature-icons.test.ts).
+ */
+const FLAG_COUNTRIES = Object.keys(JSON.parse(readFileSync(new URL('../../../scripts/signature-icons/flags.json', import.meta.url), 'utf8')) as Record<string, string>);
+export const SIGNATURE_FLAG_FILES: readonly string[] = FLAG_COUNTRIES
+  .flatMap((cc) => SIGNATURE.flagPx.map((width) => `assets/signature-flags/v1/${cc}-${width}.png`))
+  .sort();
 
 /** A build's settings without the staging-only features: staging's build as production would publish it. */
 export function stagingAsProduction(env: Readonly<Record<string, string>>): Record<string, string> {

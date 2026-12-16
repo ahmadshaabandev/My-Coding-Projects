@@ -672,6 +672,9 @@ export const FEATURE_FLAGS = {
   charts: 'CHARTS_ENABLED',
   ai: 'AI_ENABLED',
   office: 'OFFICE_ENABLED',
+  // The email signature tool's icon route, GET /i/s1/{glyph}-{rrggbb}-{px}.png (src/signature, spec-round2.md 1.1).
+  // Off, it answers like any unknown image. Once a signature made in production points at it, it must stay on.
+  signatureicons: 'SIGNATURE_ICONS_ENABLED',
 } as const;
 export type FeatureName = keyof typeof FEATURE_FLAGS;
 
@@ -749,6 +752,11 @@ export const SIGNATURE = {
   mimeHeaderBytes: 330, defaultDaysPerYear: 230, maxEmailsPerDay: 1000, maxDaysPerYear: 366, maxMailboxGb: 1000,
   // the look check and the preview
   lookTolerancePx: 1, lookFrameWidthPx: 600, lookTimeoutMs: 5000, maxPreviewHeightPx: 1200,
+  // round 2: icons, logos and flags (spec-round2.md 1.5); sizes in CSS px, files are 2x
+  contactIconPx: [14, 16, 18],   // small, medium, large text
+  socialIconPx: [30, 36, 42],    // logo size small, medium, large (Instagram's minimum is 29)
+  flagPx: [16, 20],              // flag widths: before numbers and the address, after the name (height = 3/4)
+  iconContrastMin: 3,            // our check for icon colours (WCAG 1.4.11, graphics)
 } as const;
 
 /*

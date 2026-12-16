@@ -1,8 +1,10 @@
 // The email signature tool on the site (site feature "signature", 2026-12-16): one page, /tools/email-signature-generator,
-// with its page script, the nine modules that script imports, its stylesheet and its two browser bundles; one home page
-// tile; in a build that also has "previews", one entry on the tool hub; the sitemap. All of it is published only with
-// the feature, so a build without it has no trace of the tool. Staging's deploy script turns it on; production's does
-// not, until the owner approves it (tests/node/helpers/production-switches.ts STAGING_ONLY_*).
+// with its page script, the ten modules that script imports, its stylesheet, its two browser bundles, and since round 2
+// the licences of its icons and its flags; one home page tile; in a build that also has "previews", one entry on the tool
+// hub; the sitemap; the cache rule of its flags in _headers. All of it is published only with the feature, so a build
+// without it has no trace of the tool. Staging's deploy script turns it on; production's does not, until the owner
+// approves it (tests/node/helpers/production-switches.ts STAGING_ONLY_*). Its icon route has the Worker switch
+// SIGNATURE_ICONS_ENABLED, on for development and staging, off in production.
 //
 // This is the scaffold's test (step 0 of the build). It holds while the modules are stubs and when the tool is
 // finished: it checks where the tool is published, that the page carries the limits of SIGNATURE (src/config.ts) and
@@ -14,13 +16,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { formatCount } from '../../src/billing/plans';
-import { SIGNATURE } from '../../src/config';
+import { FEATURE_FLAGS, SIGNATURE } from '../../src/config';
 import { BROWSER_BUNDLES, buildBrowserBundles } from '../../scripts/build-browser-bundles.mts';
 import { FEATURES, SIGNATURE_HTML_BUNDLE, SIGNATURE_PNG_BUNDLE, buildSite, listTokens, renderSite, type RenderedSite } from '../../scripts/build-site';
 import { signatureSiteTokens } from '../../scripts/signature-site-tokens';
 import { TOOL_ICONS } from '../../site/tool-icons';
 import { TOOLS, TOOL_LABELS } from '../../site/tools.catalog';
-import { PRODUCTION_BUILD_ENV, SIGNATURE_FILES, STAGING_ONLY_PAGES, STAGING_ONLY_SITE_FEATURES, STAGING_ONLY_TOOLS } from './helpers/production-switches';
+import { PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES, SIGNATURE_FILES, SIGNATURE_FLAG_FILES, STAGING_ONLY_PAGES, STAGING_ONLY_SITE_FEATURES, STAGING_ONLY_TOOLS } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
@@ -183,6 +185,7 @@ const PAGE_SCRIPT_EXPORTS: Record<string, readonly string[]> = {
   'signature-clipboard.js': ['copyRich', 'copyPlain', 'download'],
   'signature-guides.js': ['GUIDES', 'guideFor'],
   'signature-messages.js': ['MESSAGES', 'message'],
+  'signature-icon-data.js': ['ICON_DATA'],
 };
 const BUNDLE_EXPORTS: Record<string, readonly string[]> = {
   'site/src-browser/signature-html.ts': [
@@ -195,7 +198,7 @@ const BUNDLE_EXPORTS: Record<string, readonly string[]> = {
 const load = async (path: string): Promise<Record<string, unknown>> => (await import(join(ROOT, path))) as Record<string, unknown>;
 
 describe('the email signature tool: the site feature', () => {
-  it('the switch: the last feature, in staging\'s deploy script and not in production\'s; no Worker switch, no route', () => {
+  it('the switch: the last feature, in staging\'s deploy script and not in production\'s; the icon route\'s Worker switch is on in development and staging, off in production', () => {
     expect(FEATURES[FEATURES.length - 1]).toBe('signature');
     expect(deployEnv('deploy:staging').SITE_FEATURES).toBe(FEATURES.join(','));
     expect(deployEnv('deploy:production').SITE_FEATURES?.split(',')).not.toContain('signature');
@@ -203,20 +206,38 @@ describe('the email signature tool: the site feature', () => {
     expect(STAGING_ONLY_SITE_FEATURES).toEqual(['signature']);
     expect(STAGING_ONLY_TOOLS).toEqual([TOOL_ID]);
     expect(STAGING_ONLY_PAGES).toEqual([PAGE]);
-    // It runs in the browser: wrangler.toml and the Worker's routes know nothing of it.
-    expect(read('wrangler.toml')).not.toMatch(/signature[-_ ]?(generator|tool)|SIGNATURE_ENABLED/i);
+    // It runs in the browser; since round 2 (spec-round2.md 1.1) the Worker serves its icons, /i/s1/..., behind one
+    // switch: "true" in development and staging, "false" in production (one line each).
+    expect(FEATURE_FLAGS.signatureicons).toBe('SIGNATURE_ICONS_ENABLED');
+    expect(PRODUCTION_SWITCHES.SIGNATURE_ICONS_ENABLED).toBe('false');
+    const toml = read('wrangler.toml');
+    const stagingAt = toml.search(/^\[env\.staging\]/m);
+    const productionAt = toml.search(/^\[env\.production\]/m);
+    const valuesIn = (section: string): string[] => [...section.matchAll(/^SIGNATURE_ICONS_ENABLED = "([^"]*)"$/gm)].map((match) => match[1]!);
+    expect(valuesIn(toml.slice(0, stagingAt)), 'development').toEqual(['true']);
+    expect(valuesIn(toml.slice(stagingAt, productionAt)), 'staging').toEqual(['true']);
+    expect(valuesIn(toml.slice(productionAt)), 'production').toEqual(['false']);
+    // No other switch for it: the page itself needs none.
+    expect(toml).not.toMatch(/signature[-_ ]?(generator|tool)|SIGNATURE_ENABLED/i);
     expect(read('src/config.ts')).not.toMatch(/SIGNATURE_ENABLED/);
     // The feature depends on no other one: it builds alone.
     expect(on.site.features.signature).toBe(true);
     expect(FEATURES.filter((feature) => on.site.features[feature])).toEqual(['signature']);
   });
 
-  it('with the feature: the page, its thirteen files, the tile and the sitemap', () => {
+  it('with the feature: the page, its fifteen files, its flags, the tile, the sitemap and the flags\' cache rule', () => {
     expect(on.files).toContain(PAGE);
-    expect(SIGNATURE_FILES).toHaveLength(13);
+    expect(SIGNATURE_FILES).toHaveLength(15);
     for (const file of SIGNATURE_FILES) expect(on.files, file).toContain(file);
-    // Exactly these: the feature adds the page and the thirteen files to the plain build, and nothing else.
-    expect(on.files.filter((file) => !off.files.includes(file)).sort()).toEqual([...SIGNATURE_FILES, PAGE].sort());
+    // 252 flags in two widths (spec-round2.md 1.8), published as they are in site/public.
+    expect(SIGNATURE_FLAG_FILES).toHaveLength(504);
+    for (const file of SIGNATURE_FLAG_FILES) expect(on.files, file).toContain(file);
+    expect(readFileSync(join(temp, 'on', 'assets/signature-flags/v1/lb-16.png')).equals(readFileSync(join(ROOT, 'site/public/assets/signature-flags/v1/lb-16.png')))).toBe(true);
+    // Exactly these: the feature adds the page, the fifteen files and the flags to the plain build, and nothing else.
+    expect(on.files.filter((file) => !off.files.includes(file)).sort()).toEqual([...SIGNATURE_FILES, ...SIGNATURE_FLAG_FILES, PAGE].sort());
+    // _headers keeps the flags for a year (a v1 file never changes); the feature's markers are not published.
+    expect(on.file('_headers')).toMatch(/^\/assets\/signature-flags\/\*\n {2}Cache-Control: public, max-age=31536000, immutable$/m);
+    expect(on.file('_headers')).not.toContain('feature:');
     expect(off.files.filter((file) => !on.files.includes(file))).toEqual([]);
     expect([...SIGNATURE_FILES]).toEqual(expect.arrayContaining([SIGNATURE_HTML_BUNDLE, SIGNATURE_PNG_BUNDLE]));
     // The two bundles are the ones scripts/build-browser-bundles.mts writes, published as built.
@@ -275,8 +296,11 @@ describe('the email signature tool: the site feature', () => {
     expect(off.site.features.signature).toBe(false);
     expect(off.files).not.toContain(PAGE);
     for (const file of SIGNATURE_FILES) expect(off.files, file).not.toContain(file);
-    // No file of the build is named after it (the docs speak of HMAC signatures; no file is named so).
+    // No file of the build is named after it (the docs speak of HMAC signatures; no file is named so): no flag, no
+    // licence file, no icon data; and _headers has no rule of it.
     expect(off.files.filter((file) => /signature/i.test(file))).toEqual([]);
+    expect(off.files.filter((file) => file.startsWith('assets/signature-flags/'))).toEqual([]);
+    expect(off.file('_headers')).not.toMatch(/signature/i);
     expect(tile(need(off.site, 'index.html'))).toBeUndefined();
     expect(off.site.sitemap).not.toContain('signature');
     for (const site of [off.site, previewsOnly, production]) {

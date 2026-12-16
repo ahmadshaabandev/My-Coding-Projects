@@ -51,6 +51,7 @@ import {
   PRODUCTION_BUILD_ENV,
   PRODUCTION_SWITCHES,
   SIGNATURE_FILES,
+  SIGNATURE_FLAG_FILES,
   STAGING_ONLY_PAGES,
   STAGING_ONLY_SITE_FEATURES,
   stagingAsProduction,
@@ -256,6 +257,8 @@ const API_SWITCHES: Readonly<Record<string, string>> = {
   charts: 'CHARTS_ENABLED',
   ai: 'AI_ENABLED',
   office: 'OFFICE_ENABLED',
+  // The email signature tool runs in the browser; its icon route (round 2, 2026-12-16) is the Worker part.
+  signature: 'SIGNATURE_ICONS_ENABLED',
 };
 
 /**
@@ -767,12 +770,13 @@ describe('the production build', () => {
 
   it('is, with deploy 3, the staging site page for page without free previews, but for the four AI pages, which it lets search engines index; since the ship of 2026-12-12 with the office pages too', () => {
     // Staging publishes one thing production does not: the free email signature tool (site feature "signature",
-    // 2026-12-16), its page and its thirteen files. Office files to PDF, staging's only from 2026-12-10, went to
-    // production on 2026-12-12. Everything else is compared on staging's build without it (stagingShared).
+    // 2026-12-16), its page, its fifteen files and its 504 flags. Office files to PDF, staging's only from 2026-12-10,
+    // went to production on 2026-12-12. Everything else is compared on staging's build without it (stagingShared).
     expect(STAGING_ONLY_PAGES).toEqual(['tools/email-signature-generator.html']);
-    expect(SIGNATURE_FILES).toHaveLength(13);
+    expect(SIGNATURE_FILES).toHaveLength(15);
+    expect(SIGNATURE_FLAG_FILES).toHaveLength(504);
     expect(pagesOf(staging)).toEqual([...pagesOf(stagingShared), ...STAGING_ONLY_PAGES].sort());
-    expect(staging.files).toEqual([...stagingShared.files, ...SIGNATURE_FILES, ...STAGING_ONLY_PAGES].sort());
+    expect(staging.files).toEqual([...stagingShared.files, ...SIGNATURE_FILES, ...SIGNATURE_FLAG_FILES, ...STAGING_ONLY_PAGES].sort());
     for (const outPath of OFFICE_PAGES) expect(pagesOf(production), outPath).toContain(outPath);
     expect(pagesOf(production)).toEqual(pagesOf(stagingShared));
     expect(production.files).toEqual(stagingShared.files);
@@ -850,8 +854,9 @@ describe('the production build', () => {
       pagesOf(old).length + FREE_PAGES.length + Object.keys(DEPLOY_1_PAGES).length + Object.keys(DEPLOY_2_PAGES).length + Object.keys(AI_PAGES_NOW).length + OFFICE_PAGES.length,
     );
     // Every API whose site feature production publishes is on (the switches test above), and since the ship of
-    // 2026-12-12 it publishes every feature, office files to PDF included: every switch is on.
-    expect(Object.entries(PRODUCTION_SWITCHES).filter(([, value]) => value !== 'true')).toEqual([]);
+    // 2026-12-12 it publishes every feature, office files to PDF included: every switch is on, but the icon route of
+    // the email signature tool (round 2, 2026-12-16), whose site feature is staging's only.
+    expect(Object.entries(PRODUCTION_SWITCHES).filter(([, value]) => value !== 'true')).toEqual([['SIGNATURE_ICONS_ENABLED', 'false']]);
     for (const [outPath, page] of production.html) expect(page, outPath).not.toContain('id="not-switched-on"');
     // The pages of the AI image tools are linked: the home page's tiles and the docs navigation. The hub of free tools
     // does not list them while they have no free preview (SITE_AI_FREE_PREVIEWS=off), but staging's does.

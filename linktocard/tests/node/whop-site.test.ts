@@ -811,12 +811,16 @@ describe('the Content-Security-Policy', () => {
   const CSP =
     "Content-Security-Policy: default-src 'self'; script-src 'self' https://cdn.paddle.com https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://*.paddle.com; img-src 'self' data: blob: https://*.paddle.com; font-src 'self'; connect-src 'self' https://*.paddle.com https://cloudflareinsights.com; frame-src https://*.paddle.com https://challenges.cloudflare.com; form-action 'self' mailto:; base-uri 'self'; object-src 'none'; frame-ancestors 'none'";
 
-  it('is unchanged, names no Whop host, and every build publishes site/public/_headers as it is', () => {
+  it('is unchanged, names no Whop host, and every build publishes site/public/_headers as it is, but for its feature blocks', () => {
     const headers = read('site/public/_headers');
     expect(headers.split('\n').map((line) => line.trim()).filter((line) => line.startsWith('Content-Security-Policy:'))).toEqual([CSP]);
     expect(headers).not.toMatch(/whop/i);
-    for (const name of ['production', 'production-paddle', 'default', 'staging']) {
-      expect(readFileSync(join(temp, name, '_headers'), 'utf8'), name).toBe(headers);
+    // Since round 2 of the email signature tool (2026-12-16) _headers has one "# feature:signature" block, the cache
+    // rule of its flags: only staging's build has the tool. The policy is the same in every build.
+    for (const [name, signature] of [['production', false], ['production-paddle', false], ['default', false], ['staging', true]] as const) {
+      const published = readFileSync(join(temp, name, '_headers'), 'utf8');
+      expect(published, name).toBe(applyFeatureBlocks(headers, { signature }, '_headers', 'yaml'));
+      expect(published.split('\n').map((line) => line.trim()).filter((line) => line.startsWith('Content-Security-Policy:')), name).toEqual([CSP]);
     }
   });
 });

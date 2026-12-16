@@ -84,6 +84,9 @@ AI_PROVIDER = "mock"
 # Office files to PDF (src/office): "true" turns POST /api/office/convert on. Without an OFFICE binding (none here:
 # a container needs Docker under `wrangler dev`) the route answers 503 not_configured; tests inject a mock.
 OFFICE_ENABLED = "true"
+# Email signature icons (src/signature): "true" serves GET /i/s1/{glyph}-{rrggbb}-{px}.png; anything else and those
+# URLs answer like any unknown image (spec-round2.md 1.1).
+SIGNATURE_ICONS_ENABLED = "true"
 
 # Workers AI (src/ai). Unused while AI_PROVIDER is "mock" or AI_ENABLED is not "true".
 [ai]
@@ -224,6 +227,9 @@ TURNSTILE_SITE_KEY = "1x00000000000000000000AA"
 # Office files to PDF (src/office): on, with the container below. In production too since 2026-12-12 (the owner:
 # "Approved for production, Office ON").
 OFFICE_ENABLED = "true"
+# Email signature icons (src/signature): on for staging, where the email signature page is published; a signature made
+# here points at this host's /i/s1/ files.
+SIGNATURE_ICONS_ENABLED = "true"
 
 [env.staging.ai]
 binding = "AI"
@@ -386,6 +392,9 @@ AI_PROVIDER = "workers-ai"
 # 2026-12-12; GO-LIVE.md section 21). "false" stops POST /api/office/convert (503 not_configured) before any container
 # call; keep the container, the binding and the class declaration below when switching it off (no rollback across them).
 OFFICE_ENABLED = "true"
+# Email signature icons (src/signature): off until the owner approves the page for production. Once a signature made
+# in production points at /i/s1/, this must stay "true" for ever (GO-LIVE.md section 22).
+SIGNATURE_ICONS_ENABLED = "false"
 
 [env.production.ai]
 binding = "AI"

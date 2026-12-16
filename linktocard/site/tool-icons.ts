@@ -9,7 +9,10 @@
  *   k   filled with the tile's surface, so the shape covers what lies under it
  *
  * They are our own drawings of neutral things (a card, a speech bubble, a page, a plug). No
- * icon here is, or may imitate, the logo or mark of another company or app.
+ * icon here is, or may imitate, the logo or mark of another company or app. The email signature
+ * tool's network logos (scripts/signature-icons) are another matter: they are the networks' own
+ * marks, unmodified, used only in the logo row of a signature to link to a visitor's own profiles
+ * (reports/email-signature-tool/spec-round2.md 6.1).
  */
 export const TOOL_ICONS = {
   /** A card under a magnifier: the Open Graph checker. */

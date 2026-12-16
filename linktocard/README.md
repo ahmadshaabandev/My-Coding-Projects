@@ -657,6 +657,7 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | `AI_ENABLED` | `"true"` turns every AI image route on (`/api/tools/ai/*`, `/api/ai/*`, `/v1/ai/*`). Anything else: only new generations stop. Every route that generates, checks, uploads, starts or resumes work, or creates or changes a preset answers 503 `not_configured`; reading, deleting and downloading what was made keeps working, as do batch cancel and the QR report form, and a signed cover URL of a stored, paid cover is still served (GO-LIVE-AI.md, "Fast off"). `"true"` locally and on staging; in production `"true"` since deploy 3 of the rollout (2026-12-01, Worker `5584884f-60cf-4910-99d3-51617b908a95`; GO-LIVE.md section 12). `AI_PROVIDER` picks `workers-ai` (the `[ai]` binding) or `mock` (local and tests). `AI_DAILY_NEURON_BUDGET` and `AI_FREE_DAILY_NEURON_BUDGET` (optional) override the daily spend caps of `AI` in `src/config.ts`: staging sets 20,000 and 2,000; production sets neither, so the approved 200,000 and 20,000 apply. The free previews need both Turnstile values (`TURNSTILE_SITE_KEY` and the secret `TURNSTILE_SECRET_KEY`): without either, each answers 503 `not_configured` and `/api/config` says `"free_previews": false`; in production, Cloudflare's test values count as none. A database without the tables of `0009_ai.sql` makes every AI route answer 503 `not_configured`, before any model call. The secret `WEB_RISK_API_KEY` (optional) adds Google Web Risk to the QR link check |
 | `TURNSTILE_SITE_KEY` | The public site key of a Turnstile widget, read by the pages that show the check (`/api/config` and every `verification_required` answer carry it). Staging: Cloudflare's always-pass test key. Production: none yet ("Turnstile" below), so the free AI previews of deploy 3 are refused there until it and the secret are set. Never a test key in production: `check:golive` refuses one under `[env.production.vars]`, and the Worker counts Cloudflare's test values as none there |
 | `OFFICE_ENABLED` | `"true"` turns office files to PDF on (`POST /api/office/convert`, `src/routes/office.ts`); it also needs the `OFFICE` Durable Object binding, whose class `OfficeConverter` runs the converter's container. Anything else: the route answers 503 `not_configured` before any container call. `"true"` locally (no binding there, so 503 `not_configured`) and on staging (with the container); `"false"` in production, which has no container, binding or class declaration (GO-LIVE.md section 21: the way back once it is in production is this switch and a redeploy, not a rollback) |
+| `SIGNATURE_ICONS_ENABLED` | `"true"` serves the email signature tool's icons, `GET /i/s1/{glyph}-{rrggbb}-{px}.png` (`src/signature`; spec `reports/email-signature-tool/spec-round2.md` 1.1). Anything else: those URLs answer exactly like any unknown image, with no word about the tool. `"true"` locally and on staging, `"false"` in production until the owner approves the tool there. Once a signature made in production points at `/i/s1/`, it must stay `"true"` for ever (GO-LIVE.md section 22) |
 | `CHARTS_ENABLED` | `"true"` turns the chart routes on: signed chart URLs (`GET /v1/chart/...`), `POST /v1/charts` and the free chart maker's endpoint (`POST /api/tools/chart`). Off: they answer 503 `not_configured`; a chart that is already stored keeps being served from `/i/...`. `"true"` locally, on staging and, since deploy 1 of the rollout (2026-11-30), on production |
 
 While a value the selected provider needs is empty (any Paddle variable; for Whop `WHOP_API_KEY` or a
@@ -5207,6 +5208,21 @@ What that means in practice:
 - Email signature tool, two browser bundles built by esbuild (MIT): `signature-html.js` with htmlparser2 (MIT),
   domhandler, entities and domelementtype (BSD-2-Clause each); `signature-png.js` with @pdf-lib/upng (MIT) and pako
   (MIT AND Zlib). Their licence texts travel at the top of each file.
+- Email signature tool, its pictures (round 2, 2026-12-16; staging only; sources and brand rules in
+  `scripts/signature-icons/SOURCES.md`). The served licence file is `/assets/signature-licences.txt`
+  (`site/public/assets/signature-licences.txt`, published only with the site feature `signature`); the vendored
+  notices sit beside the drawings in `scripts/signature-icons/`.
+  - Network logos: drawn from [Simple Icons](https://simpleicons.org) 16.41.0, CC0-1.0, so no attribution is owed for
+    the drawings. CC0 licenses no trademark: the logos stay their owners' marks, and each network's brand rules decide
+    where and in which colours we may show them (`src/signature/icon-catalog.ts`; brand pages listed in `SOURCES.md`).
+  - Contact icons: Google's Material Symbols (Rounded, weight 400) from `@material-symbols/svg-400` 0.51.0,
+    Apache-2.0. The licence text travels in the served licence file, which also says that we rasterised and
+    recoloured them.
+  - Flags: [flag-icons](https://github.com/lipis/flag-icons) 7.8.0, MIT; its copyright and permission notice is in the
+    served licence file.
+  - Calling codes (which flag a "+<code>" number gets): from the metadata of libphonenumber-js 1.13.18 (MIT), whose
+    data comes from Google's libphonenumber (Apache-2.0); both notices are in the served licence file.
+  - Rasterised by `scripts/build-signature-icons.ts` with resvg-wasm (above); no package was added for them.
 - Emoji graphics: [Twemoji](https://github.com/jdecked/twemoji), CC-BY 4.0. The site
   footer carries the attribution.
 - Satori and resvg-wasm are MPL-2.0. jSquash is Apache-2.0. Hono, htmlparser2, harfbuzzjs

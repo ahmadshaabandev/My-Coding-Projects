@@ -285,9 +285,9 @@ describe('the page file', () => {
 
 /* ================================================================== the scripts */
 
-const SCRIPTS = ['signature.js', 'signature-core.js', 'signature-meter.js', 'signature-lint.js', 'signature-images.js', 'signature-look.js', 'signature-shrink.js', 'signature-clipboard.js', 'signature-guides.js', 'signature-messages.js'];
+const SCRIPTS = ['signature.js', 'signature-core.js', 'signature-meter.js', 'signature-lint.js', 'signature-images.js', 'signature-look.js', 'signature-shrink.js', 'signature-clipboard.js', 'signature-guides.js', 'signature-messages.js', 'signature-icon-data.js'];
 
-describe('the ten page scripts', () => {
+describe('the eleven page scripts', () => {
   it.each(SCRIPTS)('%s sends nothing anywhere, stores nothing and never turns text into HTML', (name) => {
     const source = readFileSync(join(JS, name), 'utf8');
     expect(source).not.toMatch(/\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket|EventSource|\.submit\s*\(|requestSubmit|postMessage|importScripts|RTCPeerConnection/);

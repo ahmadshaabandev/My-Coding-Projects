@@ -95,6 +95,9 @@ closest thing found to our meter. Never write that ours is the only or the first
 4. **No remote requests are built into the signature.** Free tools hotlink icons from hosts they do not control
    (icons8, Wikimedia, freepnglogos.com) and commercial outputs call the vendor's CDN, one with a tracking pixel
    (`free-generators.md` sections 2 and 3, measured on outputs). Our social links have no image files.
+   **Round 2 note (2026-12-16):** reversed for signatures that show icons, logos or flags: they point at picture files
+   on our own domain (`/i/s1/...` from the icon route, `/assets/signature-flags/v1/...`), never at another host. See
+   `spec-round2.md` 1.1; signatures without them are unchanged.
 5. **Picture attributes are right by construction, for a picture on a website and for a picture inside the code.**
    Height attributes were missing in HubSpot (0 of 4, 1 of 8), CodeTwo (0 of 7) and others (`free-generators.md`
    section 3). Our builder writes integer `width` and `height`, the same sizes in CSS, and `alt`. This does **not**
@@ -373,6 +376,11 @@ Measured in Chromium 157 under the site's policy (experiment 7, `SIG/scripts/fin
 `render`; screenshot `out/social-styles.png`): each box 62 x 23 px for "LinkedIn", border `rgb(37, 99, 235)` 1 px,
 no background; three boxes on one row, nine on three rows; no overflow at 600 or 375 px in `side` and `divider`.
 **Not tested in any real mail app** (section 9, checks 3, 5, 9, 10).
+
+**Round 2 note (2026-12-16):** a third style, logo icons, is added (`spec-round2.md` 1.3 to 1.6 and 2.2). The rule
+above still holds for the site's own icons (`site/tool-icons.ts`); the logos of that style are the networks' own marks
+from Simple Icons, unmodified and in the colours their brand rules allow, used only to link to the visitor's own
+profiles. LinkedIn, YouTube, Snapchat and Discord stay words there. The two styles of this section are unchanged.
 
 ### 3.6 Call to action and disclaimer
 
@@ -2202,7 +2210,7 @@ later round does not repeat the faults the critics found.
 | **Measuring the remote pictures of a pasted signature** | New route `GET /api/tools/signature/probe?url=` built from `probeImage` (`src/inspect/image.ts`) and `bumpCounter`; `requireSameOrigin`; per-client hourly cap from `tool_usage` (no migration); the page sends only the picture addresses, one by one, after the visitor presses "Measure the linked pictures". | It ends "nothing leaves your browser" for that button: the page, the FAQ and the privacy policy must say that the picture addresses are sent to our server, which requests them (drafts W-V5, W-V6). Default: build it only together with hosted pictures, behind the same switch, with Turnstile after 5 uses per hour like the Open Graph checker. |
 | **Team signatures from a CSV** | The existing bulk engine: one row per person, the layout and options fixed by the account, output a ZIP of `.htm` files plus an install sheet. A signature row is an HTML string, so no browser time is used. | Price: 1 credit per signature (the November plan) or free for paid plans (default: 1 credit). Needs hosted pictures first. |
 | **Banner slot** | An optional last row with one hosted banner image, drawn by the existing "Email images" (a signed image URL), linked. | Only with hosted pictures. Banner bytes must be shown by the meter with both cases. Default: after the three above. |
-| **Real social icons on linktocard.com** | Small PNG files served by us for ever. | Brand marks of other companies: the site's rule today is "no icon here is, or may imitate, the logo or mark of another company". Default: do not build; keep words and names in boxes. |
+| **Real social icons on linktocard.com** | Small PNG files served by us for ever. | Brand marks of other companies: the site's rule today is "no icon here is, or may imitate, the logo or mark of another company". Default: do not build; keep words and names in boxes. **Round 2 (2026-12-16): built at the owner's request, staging only, as `spec-round2.md` describes (icon route `/i/s1/`, logos only where the brand rules allow).** |
 
 ---
 
