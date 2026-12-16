@@ -1,14 +1,18 @@
 /**
  * Browser bundles for the static site, made with the esbuild in node_modules:
  *
- *   site/src-browser/pdf-local.ts  ->  site/public/assets/js/vendor/pdf-local.js
+ *   site/src-browser/pdf-local.ts       ->  site/public/assets/js/vendor/pdf-local.js
+ *   site/src-browser/signature-html.ts  ->  site/public/assets/js/vendor/signature-html.js
+ *   site/src-browser/signature-png.ts   ->  site/public/assets/js/vendor/signature-png.js
  *
  *   npm run build:browser          (tsx scripts/build-browser-bundles.mts) writes them
  *
  * The site has no bundler on purpose: its page scripts are plain modules served as they are.
- * The in-browser PDF tools are the exception, because pdf-lib only ships as npm modules. The
- * bundle is built before scripts/build-site.ts runs, which copies site/public (and leaves the
- * bundle out of builds whose feature is off). It is a build output, so it is not committed.
+ * The in-browser PDF tools are the exception, because pdf-lib only ships as npm modules, and so
+ * are the two engines of the email signature tool (the one that reads and cleans signature HTML,
+ * the one that writes PNG pictures), which use npm packages too. Each bundle is built before
+ * scripts/build-site.ts runs, which copies site/public (and leaves a bundle out of builds whose
+ * feature is off). They are build outputs, so they are not committed.
  *
  * Each bundle is one minified ES module that imports nothing, for browsers with ES2020 (every
  * browser that runs <script type="module"> with dynamic import well). Its first comment says
@@ -38,6 +42,16 @@ export const BROWSER_BUNDLES: readonly BrowserBundle[] = [
     entry: 'site/src-browser/pdf-local.ts',
     out: 'site/public/assets/js/vendor/pdf-local.js',
     description: "Link To Card's in-browser PDF tools (merge PDFs, images to PDF). Your files are processed on your device by this code.",
+  },
+  {
+    entry: 'site/src-browser/signature-html.ts',
+    out: 'site/public/assets/js/vendor/signature-html.js',
+    description: "Link To Card's email signature tool: reads and cleans signature HTML on your device.",
+  },
+  {
+    entry: 'site/src-browser/signature-png.ts',
+    out: 'site/public/assets/js/vendor/signature-png.js',
+    description: "Link To Card's email signature tool: writes smaller PNG pictures on your device.",
   },
 ];
 

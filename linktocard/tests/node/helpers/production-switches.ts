@@ -35,13 +35,35 @@ export const PRODUCTION_SWITCHES = {
 
 /**
  * What "deploy:staging" publishes and "deploy:production" does not: the site features, the tools of
- * site/tools.catalog.ts behind them and their pages. None since the ship of 2026-12-12, which put office files to PDF
- * (staging's only one from 2026-12-10) in production. A test that compares staging with production leaves these out of
- * staging (stagingAsProduction), so a feature published on staging first goes here until production gets it.
+ * site/tools.catalog.ts behind them and their pages. Since 2026-12-16 the free email signature tool (site feature
+ * "signature": one tile, one page, in the browser, no Worker switch), until the owner approves it for production.
+ * There was none from the ship of 2026-12-12, which put office files to PDF (staging's only one from 2026-12-10) in
+ * production, until then. A test that compares staging with production leaves these out of staging
+ * (stagingAsProduction), so a feature published on staging first goes here until production gets it.
  */
-export const STAGING_ONLY_SITE_FEATURES: readonly string[] = [];
-export const STAGING_ONLY_TOOLS: readonly string[] = [];
-export const STAGING_ONLY_PAGES: readonly string[] = [];
+export const STAGING_ONLY_SITE_FEATURES: readonly string[] = ['signature'];
+export const STAGING_ONLY_TOOLS: readonly string[] = ['email-signature'];
+export const STAGING_ONLY_PAGES: readonly string[] = ['tools/email-signature-generator.html'];
+
+/**
+ * The files of the site feature signature (tests/node/signature-site.test.ts), its page aside: the page script and the
+ * nine modules it imports, the stylesheet, and the two browser bundles scripts/build-browser-bundles.mts writes.
+ */
+export const SIGNATURE_FILES = [
+  'assets/css/signature.css',
+  'assets/js/signature-clipboard.js',
+  'assets/js/signature-core.js',
+  'assets/js/signature-guides.js',
+  'assets/js/signature-images.js',
+  'assets/js/signature-lint.js',
+  'assets/js/signature-look.js',
+  'assets/js/signature-messages.js',
+  'assets/js/signature-meter.js',
+  'assets/js/signature-shrink.js',
+  'assets/js/signature.js',
+  'assets/js/vendor/signature-html.js',
+  'assets/js/vendor/signature-png.js',
+] as const;
 
 /** A build's settings without the staging-only features: staging's build as production would publish it. */
 export function stagingAsProduction(env: Readonly<Record<string, string>>): Record<string, string> {

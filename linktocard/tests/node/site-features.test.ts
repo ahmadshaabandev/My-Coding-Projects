@@ -122,7 +122,8 @@ describe('applyFeatureBlocks', () => {
     // localpdf and apidocs: owner decision of 2026-11-27 (the in-browser PDF pages and the API docs pages go to
     // production while the APIs stay off), so the in-browser pages no longer come with "toolkit".
     // office: office files to PDF (round 3, 2026-12-10), on staging first and in production since the ship of 2026-12-12.
-    expect(FEATURES).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office']);
+    // signature: the free email signature tool (2026-12-16), in the browser, on staging only until the owner approves it.
+    expect(FEATURES).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office', 'signature']);
     expect(siteFeatures({ SITE_FEATURES: 'linkcards' })).toEqual(only('linkcards'));
     expect(siteFeatures({ SITE_FEATURES: ' pdf , toolkit ' })).toEqual(only('pdf', 'toolkit'));
     expect(siteFeatures({ SITE_FEATURES: 'toolkit', SITE_PDF: 'on' })).toEqual(only('pdf', 'toolkit'));

@@ -1,0 +1,407 @@
+// The email signature tool on the site (site feature "signature", 2026-12-16): one page, /tools/email-signature-generator,
+// with its page script, the nine modules that script imports, its stylesheet and its two browser bundles; one home page
+// tile; in a build that also has "previews", one entry on the tool hub; the sitemap. All of it is published only with
+// the feature, so a build without it has no trace of the tool. Staging's deploy script turns it on; production's does
+// not, until the owner approves it (tests/node/helpers/production-switches.ts STAGING_ONLY_*).
+//
+// This is the scaffold's test (step 0 of the build). It holds while the modules are stubs and when the tool is
+// finished: it checks where the tool is published, that the page carries the limits of SIGNATURE (src/config.ts) and
+// every element the page script looks up, and that each module exports the names the others import. What the tool
+// does is tested in the lanes' own files (signature-core, -meter, -lint, -html, -images, -look, -shrink, -page).
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { formatCount } from '../../src/billing/plans';
+import { SIGNATURE } from '../../src/config';
+import { BROWSER_BUNDLES, buildBrowserBundles } from '../../scripts/build-browser-bundles.mts';
+import { FEATURES, SIGNATURE_HTML_BUNDLE, SIGNATURE_PNG_BUNDLE, buildSite, listTokens, renderSite, type RenderedSite } from '../../scripts/build-site';
+import { signatureSiteTokens } from '../../scripts/signature-site-tokens';
+import { TOOL_ICONS } from '../../site/tool-icons';
+import { TOOLS, TOOL_LABELS } from '../../site/tools.catalog';
+import { PRODUCTION_BUILD_ENV, SIGNATURE_FILES, STAGING_ONLY_PAGES, STAGING_ONLY_SITE_FEATURES, STAGING_ONLY_TOOLS } from './helpers/production-switches';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
+const NOW = new Date('2026-12-16T12:00:00Z');
+const PAGE = 'tools/email-signature-generator.html';
+const PATH = '/tools/email-signature-generator';
+const TOOL_ID = 'email-signature';
+
+/** The site settings a deploy script in package.json passes to the build. */
+function deployEnv(script: 'deploy:staging' | 'deploy:production'): Record<string, string> {
+  const command = (JSON.parse(read('package.json')) as { scripts: Record<string, string> }).scripts[script] ?? '';
+  const features = /\bSITE_FEATURES=([a-z,]+)/.exec(command)?.[1];
+  if (features === undefined) throw new Error(`package.json "${script}" no longer sets SITE_FEATURES`);
+  const settings = Object.fromEntries([...command.matchAll(/\b(SITE_PDF|SITE_AI_INDEX|SITE_WEB_RISK|SITE_AI_FREE_PREVIEWS)=(on|off)\b/g)].map((match) => [match[1]!, match[2]!]));
+  return { SITE_FEATURES: features, ...settings };
+}
+
+const walk = (dir: string, prefix = ''): string[] =>
+  readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? walk(join(dir, name), `${prefix}${name}/`) : [`${prefix}${name}`]));
+
+interface Built {
+  site: RenderedSite;
+  files: string[];
+  file(path: string): string;
+}
+const temp = mkdtempSync(join(tmpdir(), 'ltc-signature-'));
+afterAll(() => rmSync(temp, { recursive: true, force: true }));
+function built(name: string, env: Record<string, string>): Built {
+  const outDir = join(temp, name);
+  const site = buildSite({ env, now: NOW, outDir });
+  return { site, files: walk(outDir).sort(), file: (path) => readFileSync(join(outDir, path), 'utf8') };
+}
+
+let on: Built;
+let off: Built;
+let hub: RenderedSite;
+let previewsOnly: RenderedSite;
+let staging: RenderedSite;
+let production: RenderedSite;
+beforeAll(async () => {
+  // The two bundles are build outputs (not committed): `npm test` builds them first. A checkout that has not built them
+  // yet gets them here, so that this file runs alone too.
+  if (![SIGNATURE_HTML_BUNDLE, SIGNATURE_PNG_BUNDLE].every((bundle) => existsSync(join(ROOT, 'site/public', bundle)))) await buildBrowserBundles();
+  on = built('on', { SITE_FEATURES: 'signature' });
+  off = built('off', {});
+  hub = renderSite({ env: { SITE_FEATURES: 'previews,signature' }, now: NOW });
+  previewsOnly = renderSite({ env: { SITE_FEATURES: 'previews' }, now: NOW });
+  staging = renderSite({ env: deployEnv('deploy:staging'), now: NOW });
+  production = renderSite({ env: deployEnv('deploy:production'), now: NOW });
+});
+
+const page = (site: RenderedSite, outPath: string): string | undefined => site.pages.find((entry) => entry.outPath === outPath)?.html;
+const need = (site: RenderedSite, outPath: string): string => {
+  const html = page(site, outPath);
+  if (html === undefined) throw new Error(`${outPath} is not built`);
+  return html;
+};
+const unescape = (text: string): string => text.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+/** The home page's grid without its "Featured" column, which repeats one tile. */
+const grid = (home: string): string => home.replace(/<section class="tool-col" data-col="featured"[\s\S]*?<\/section>/, '');
+/** The tile of the tool in a home page, with the id of the column it stands in; undefined when the page has none. */
+function tile(home: string): { html: string; column: string } | undefined {
+  const columns = grid(home).split(/(?=<section class="tool-col" )/);
+  for (const column of columns) {
+    const found = new RegExp(`<a class="tool-tile"[^>]* data-tool="${TOOL_ID}"[\\s\\S]*?</a>`).exec(column)?.[0];
+    if (found) return { html: found, column: /^<section class="tool-col" data-col="([^"]+)"/.exec(column)?.[1] ?? '' };
+  }
+  return undefined;
+}
+
+/** Every key of SIGNATURE the build spec names (section 7.4), by group. */
+const KEYS = {
+  form: ['maxNameChars', 'maxLineChars', 'maxLabelChars', 'maxPhoneChars', 'maxEmailChars', 'maxUrlChars', 'maxAddressChars', 'maxAddressLines', 'maxCustomLabelChars', 'maxCtaChars', 'maxDisclaimerChars', 'maxAltChars', 'maxSocialLinks', 'telMinDigits', 'telMaxDigits'],
+  picture: ['imageMinWidthPx', 'imageMaxWidthPx', 'imageDefaultWidthPx', 'maxImageFileBytes', 'maxImagePixels', 'maxOutputPixels', 'maxOutputSidePx', 'jpegQuality', 'pngColours', 'pngFewColours', 'flatColourLimit'],
+  mailApps: ['mailAppPictureApps', 'inlinePictureApps', 'keepsLinkedPictures', 'verifiedGuides'],
+  existing: ['maxInputBytes', 'maxDepth', 'maxElements', 'maxAttrTextChars'],
+  services: ['gmailSignatureChars', 'exchangeDisclaimerChars'],
+  guide: ['htmlGoodChars', 'htmlHeavyChars', 'imageGoodBytes', 'imageHeavyBytes', 'imagesGoodBytes', 'imagesHeavyBytes', 'perEmailGoodBytes', 'perEmailHeavyBytes', 'maxWidthPx', 'contrastLightMin', 'contrastDarkMin'],
+  estimates: ['mimeHeaderBytes', 'defaultDaysPerYear', 'maxEmailsPerDay', 'maxDaysPerYear', 'maxMailboxGb'],
+  look: ['lookTolerancePx', 'lookFrameWidthPx', 'lookTimeoutMs', 'maxPreviewHeightPx'],
+} as const;
+/** The mail apps the form offers (MAIL_APPS of signature-core.js, section 7.2). */
+const MAIL_APPS = ['any', 'gmail', 'outlook-classic', 'outlook-new', 'outlook-mac', 'apple-mail', 'iphone', 'thunderbird'];
+
+/** The tokens of scripts/signature-site-tokens.ts (section 7.4): unformatted ones for attributes, and the ones for sentences. */
+const RAW_TOKENS = ['maxNameChars', 'maxLineChars', 'maxLabelChars', 'maxPhoneChars', 'maxEmailChars', 'maxUrlChars', 'maxAddressChars', 'maxCustomLabelChars', 'maxCtaChars', 'maxDisclaimerChars', 'maxAltChars', 'imageMinWidthPx', 'imageMaxWidthPx', 'imageDefaultWidthPx', 'maxEmailsPerDay', 'maxDaysPerYear', 'maxMailboxGb', 'defaultDaysPerYear'] as const;
+const KB = 1024;
+const MB = 1024 * 1024;
+const SENTENCE_TOKENS: Record<string, number> = {
+  maxInputMb: SIGNATURE.maxInputBytes / MB,
+  maxImageMb: SIGNATURE.maxImageFileBytes / MB,
+  maxImageMegapixels: SIGNATURE.maxImagePixels / 1_000_000,
+  gmailChars: SIGNATURE.gmailSignatureChars,
+  exchangeChars: SIGNATURE.exchangeDisclaimerChars,
+  maxDisclaimerChars: SIGNATURE.maxDisclaimerChars,
+  maxSocialLinks: SIGNATURE.maxSocialLinks,
+  imageMinWidth: SIGNATURE.imageMinWidthPx,
+  imageMaxWidth: SIGNATURE.imageMaxWidthPx,
+  htmlGoodChars: SIGNATURE.htmlGoodChars,
+  htmlHeavyChars: SIGNATURE.htmlHeavyChars,
+  imageGoodKb: SIGNATURE.imageGoodBytes / KB,
+  imageHeavyKb: SIGNATURE.imageHeavyBytes / KB,
+  imagesGoodKb: SIGNATURE.imagesGoodBytes / KB,
+  imagesHeavyKb: SIGNATURE.imagesHeavyBytes / KB,
+  perEmailGoodKb: SIGNATURE.perEmailGoodBytes / KB,
+  perEmailHeavyKb: SIGNATURE.perEmailHeavyBytes / KB,
+  maxWidthPx: SIGNATURE.maxWidthPx,
+  daysPerYear: SIGNATURE.defaultDaysPerYear,
+  pngColours: SIGNATURE.pngColours,
+  pngFewColours: SIGNATURE.pngFewColours,
+};
+
+/** The element ids the page script looks up (section 7.5). */
+const IDS = {
+  shared: ['sig-app', 'sig-tab-build', 'sig-tab-shrink', 'sig-panel-build', 'sig-panel-shrink', 'sig-status', 'sig-copy-anchor'],
+  build: [
+    'sig-form', 'sig-example', 'sig-clear', 'sig-image-input', 'sig-image-drop', 'sig-image-result', 'sig-image-download', 'sig-image-remove', 'sig-delivery',
+    'sig-delivery-note', 'sig-social-total', 'sig-preview', 'sig-preview-empty', 'sig-preview-note', 'sig-meter', 'sig-meter-bar', 'sig-meter-headline',
+    'sig-meter-facts', 'sig-meter-year', 'sig-meter-budget', 'sig-meter-limits', 'sig-steps', 'sig-steps-download', 'sig-copy-rendered', 'sig-copy-html',
+    'sig-copy-text', 'sig-download-htm', 'sig-action-note', 'sig-error', 'sig-guide', 'sig-guide-title', 'sig-source-code', 'sig-plain-code',
+  ],
+  shrink: [
+    'sig-shrink-form', 'sig-shrink-input', 'sig-shrink-file', 'sig-shrink-drop', 'sig-shrink-error', 'sig-shrink-notice', 'sig-shrink-report',
+    'sig-shrink-weights', 'sig-shrink-cleanup', 'sig-shrink-findings', 'sig-shrink-images', 'sig-shrink-options', 'sig-shrink-steps', 'sig-shrink-before',
+    'sig-shrink-after', 'sig-shrink-result', 'sig-shrink-meter', 'sig-shrink-copy-rendered', 'sig-shrink-copy-html', 'sig-shrink-copy-text',
+    'sig-shrink-download-htm', 'sig-shrink-note',
+  ],
+} as const;
+
+/** What each module exports for the others (sections 7.2, 7.3 and 7.5). */
+const PAGE_SCRIPT_EXPORTS: Record<string, readonly string[]> = {
+  'signature.js': ['start'],
+  'signature-core.js': [
+    'TEMPLATES', 'MAIL_APPS', 'FONTS', 'SIZES', 'ACCENTS', 'SOCIAL_NETWORKS', 'BOXES_PER_ROW', 'PICTURE_MARKER', 'DEFAULT_OPTIONS', 'EXAMPLE_FIELDS',
+    'cleanText', 'escapeText', 'escapeAttr', 'withScheme', 'safeUrl', 'emailAddress', 'telHref', 'websiteLabel', 'socialHostOk', 'deliveryChoices',
+    'pictureKind', 'normalizeFields', 'buildSignature', 'buildPreview', 'buildPlainText', 'htmDocument', 'contrastRatio', 'colourChecks',
+  ],
+  'signature-meter.js': ['utf8Bytes', 'qpBytes', 'base64WireBytes', 'dataUriBytes', 'meterKind', 'measure', 'perYear', 'shareOfMailbox', 'band', 'budget', 'formatBytes', 'formatCount', 'formatPercent'],
+  'signature-lint.js': ['RULES', 'lint'],
+  'signature-images.js': ['PNG_ENGINE_URL', 'sniffImage', 'planImage', 'analysePixels', 'chooseCandidates', 'mayKeepOriginal', 'stripJpegMetadata', 'stripPngMetadata', 'dataUriToBytes', 'bytesToDataUri', 'optimiseImage'],
+  'signature-look.js': ['previewDocument', 'compare', 'snapshot', 'mountPreview', 'frameContentSize', 'renderSnapshot'],
+  'signature-shrink.js': ['HTML_ENGINE_URL', 'loadEngine', 'analyse', 'shrink'],
+  'signature-clipboard.js': ['copyRich', 'copyPlain', 'download'],
+  'signature-guides.js': ['GUIDES', 'guideFor'],
+  'signature-messages.js': ['MESSAGES', 'message'],
+};
+const BUNDLE_EXPORTS: Record<string, readonly string[]> = {
+  'site/src-browser/signature-html.ts': [
+    'REDUCE_ORDER', 'decodeHtmlBytes', 'looksLikeHtmlSource', 'shape', 'sanitize', 'serialize', 'inspect', 'weigh', 'readableText', 'reduce', 'replaceImage',
+    'textOf', 'linksOf', 'imageRefs', 'sameContent',
+  ],
+  'site/src-browser/signature-png.ts': ['encodePng'],
+};
+// Sources are loaded through computed paths, as in charts-site.test.ts: plain browser modules without types.
+const load = async (path: string): Promise<Record<string, unknown>> => (await import(join(ROOT, path))) as Record<string, unknown>;
+
+describe('the email signature tool: the site feature', () => {
+  it('the switch: the last feature, in staging\'s deploy script and not in production\'s; no Worker switch, no route', () => {
+    expect(FEATURES[FEATURES.length - 1]).toBe('signature');
+    expect(deployEnv('deploy:staging').SITE_FEATURES).toBe(FEATURES.join(','));
+    expect(deployEnv('deploy:production').SITE_FEATURES?.split(',')).not.toContain('signature');
+    expect(PRODUCTION_BUILD_ENV.SITE_FEATURES.split(',')).not.toContain('signature');
+    expect(STAGING_ONLY_SITE_FEATURES).toEqual(['signature']);
+    expect(STAGING_ONLY_TOOLS).toEqual([TOOL_ID]);
+    expect(STAGING_ONLY_PAGES).toEqual([PAGE]);
+    // It runs in the browser: wrangler.toml and the Worker's routes know nothing of it.
+    expect(read('wrangler.toml')).not.toMatch(/signature[-_ ]?(generator|tool)|SIGNATURE_ENABLED/i);
+    expect(read('src/config.ts')).not.toMatch(/SIGNATURE_ENABLED/);
+    // The feature depends on no other one: it builds alone.
+    expect(on.site.features.signature).toBe(true);
+    expect(FEATURES.filter((feature) => on.site.features[feature])).toEqual(['signature']);
+  });
+
+  it('with the feature: the page, its thirteen files, the tile and the sitemap', () => {
+    expect(on.files).toContain(PAGE);
+    expect(SIGNATURE_FILES).toHaveLength(13);
+    for (const file of SIGNATURE_FILES) expect(on.files, file).toContain(file);
+    // Exactly these: the feature adds the page and the thirteen files to the plain build, and nothing else.
+    expect(on.files.filter((file) => !off.files.includes(file)).sort()).toEqual([...SIGNATURE_FILES, PAGE].sort());
+    expect(off.files.filter((file) => !on.files.includes(file))).toEqual([]);
+    expect([...SIGNATURE_FILES]).toEqual(expect.arrayContaining([SIGNATURE_HTML_BUNDLE, SIGNATURE_PNG_BUNDLE]));
+    // The two bundles are the ones scripts/build-browser-bundles.mts writes, published as built.
+    for (const bundle of [SIGNATURE_HTML_BUNDLE, SIGNATURE_PNG_BUNDLE]) {
+      expect(BROWSER_BUNDLES.map((entry) => entry.out), bundle).toContain(`site/public/${bundle}`);
+      expect(on.file(bundle), bundle).toBe(read(`site/public/${bundle}`));
+      expect(on.file(bundle), bundle).toMatch(/^\/\*! assets\/js\/vendor\/signature-(html|png)\.js: Link To Card's email signature tool: /);
+    }
+    // The page loads its own script and stylesheet.
+    const html = on.file(PAGE);
+    expect(html).toMatch(/<script type="module" src="\/assets\/js\/signature\.js\?v=[0-9a-f]+"><\/script>/);
+    expect(html).toMatch(/<link rel="stylesheet" href="\/assets\/css\/signature\.css\?v=[0-9a-f]+">/);
+    expect(html).toContain(`<link rel="canonical" href="${on.site.config.url}${PATH}">`);
+    expect(on.site.sitemap).toContain(`<loc>${on.site.config.url}${PATH}</loc>`);
+    expect(on.site.pages.find((entry) => entry.outPath === PAGE)?.indexed).toBe(true);
+  });
+
+  it('the tile: "Email signature maker", free, last in the "PDF & documents" column, with the envelope pictogram', () => {
+    const tool = TOOLS.find((entry) => entry.id === TOOL_ID);
+    expect(tool).toMatchObject({ id: TOOL_ID, name: 'Email signature maker', short: 'Email signature', description: 'Build, measure and shrink', href: PATH, category: 'pdf', label: 'free', features: ['signature'], icon: 'envelope' });
+    // Last among the entries of its column.
+    const column = TOOLS.filter((entry) => entry.category === 'pdf');
+    expect(column[column.length - 1]?.id).toBe(TOOL_ID);
+    const found = tile(need(on.site, 'index.html'));
+    expect(found?.column).toBe('pdf');
+    expect(found?.html).toContain(`href="${PATH}"`);
+    expect(found?.html).toContain('data-chip="pdf"');
+    expect(found?.html).toContain(' data-free ');
+    expect(found?.html).toContain(`<span class="tool-label" data-label="free"><span class="tl-full"><span class="tl-f">${TOOL_LABELS.free.text}</span>`);
+    expect(found?.html).toContain(`aria-hidden="true" focusable="false">${TOOL_ICONS.envelope}</svg>`);
+    expect(found?.html).toContain('<span class="tn-full">Email signature maker</span>');
+    expect(found?.html).toContain('<span class="tool-desc">Build, measure and shrink</span>');
+    // One tile for the page (the "Featured" column aside).
+    expect(grid(need(on.site, 'index.html')).match(new RegExp(`href="${PATH}"`, 'g'))).toHaveLength(1);
+  });
+
+  it('with "previews" too: its block on the tool hub, the last one; the hub of a build without the feature has none', () => {
+    const html = need(hub, 'tools.html');
+    const block = /<div class="tool-block">\s*<div class="tool-block-head">\s*<h2>Email signatures, in your browser<\/h2>[\s\S]*?<\/dl>\s*<\/div>/.exec(html)?.[0] ?? '';
+    expect(block).toContain('<p class="muted">It runs on your device: what you type or paste is not uploaded.</p>');
+    expect(block).toContain(`<dt><a href="${PATH}">Email signature generator</a></dt>`);
+    expect(block).toContain('<dd>Build an HTML email signature, see how big it is, and make an existing one smaller.</dd>');
+    expect(html.match(new RegExp(`href="${PATH}"`, 'g'))).toHaveLength(1);
+    // The block is the last one of the hub's list, and its sentences hold no digit.
+    expect(block).not.toBe('');
+    expect(html.lastIndexOf('<div class="tool-block">')).toBe(html.indexOf(block));
+    expect(block.replace(/<[^>]+>/g, ' ')).not.toMatch(/\d/);
+    // No feature marker reaches the page.
+    expect(html).not.toContain('feature:signature');
+    expect(need(previewsOnly, 'tools.html')).not.toMatch(/signature/i);
+    // Without "previews" there is no hub, and the tool is published all the same.
+    expect(page(on.site, 'tools.html')).toBeUndefined();
+  });
+
+  it('without the feature: no trace of the tool, no file, no tile, no text on any page', () => {
+    expect(off.site.features.signature).toBe(false);
+    expect(off.files).not.toContain(PAGE);
+    for (const file of SIGNATURE_FILES) expect(off.files, file).not.toContain(file);
+    // No file of the build is named after it (the docs speak of HMAC signatures; no file is named so).
+    expect(off.files.filter((file) => /signature/i.test(file))).toEqual([]);
+    expect(tile(need(off.site, 'index.html'))).toBeUndefined();
+    expect(off.site.sitemap).not.toContain('signature');
+    for (const site of [off.site, previewsOnly, production]) {
+      for (const entry of site.pages) {
+        expect(entry.html, entry.outPath).not.toMatch(/signature generator|signature maker|email signature/i);
+        expect(entry.html, entry.outPath).not.toContain(PATH);
+        expect(entry.html, entry.outPath).not.toContain(`data-tool="${TOOL_ID}"`);
+        expect(entry.html, entry.outPath).not.toMatch(/assets\/(?:js|css)\/(?:vendor\/)?signature/);
+      }
+    }
+    // The shared stylesheet and the shared scripts name nothing of it.
+    expect(off.file('assets/css/site.css')).not.toMatch(/sig-|signature/i);
+    for (const file of off.files.filter((name) => /^assets\/js\/[^/]+\.js$/.test(name))) expect(off.file(file), file).not.toMatch(/email-signature|signature-(?:core|meter|lint|images|look|shrink|clipboard|guides|messages)/);
+  });
+
+  it('staging has it, production does not', () => {
+    expect(staging.features.signature).toBe(true);
+    expect(page(staging, PAGE)).toBeDefined();
+    expect(tile(need(staging, 'index.html'))?.column).toBe('pdf');
+    expect(staging.sitemap).toContain(`<loc>${staging.config.url}${PATH}</loc>`);
+    expect(need(staging, 'tools.html')).toContain(`<dt><a href="${PATH}">Email signature generator</a></dt>`);
+    expect(production.features.signature).toBe(false);
+    expect(page(production, PAGE)).toBeUndefined();
+    expect(tile(need(production, 'index.html'))).toBeUndefined();
+    expect(production.sitemap).not.toContain(PATH);
+    expect(need(production, 'tools.html')).not.toContain(PATH);
+    // The feature is the only difference between the two deploy scripts' feature lists.
+    const features = (site: RenderedSite): string[] => FEATURES.filter((feature) => site.features[feature]);
+    expect(features(staging).filter((feature) => !features(production).includes(feature))).toEqual(['signature']);
+    expect(features(production).filter((feature) => !features(staging).includes(feature))).toEqual([]);
+  });
+
+  it('the page\'s title and description are its own: no other page of staging has them', () => {
+    const head = (html: string): { title: string; description: string } => ({
+      title: /<title>(.*?)<\/title>/.exec(html)?.[1] ?? '',
+      description: /<meta name="description" content="([^"]*)">/.exec(html)?.[1] ?? '',
+    });
+    const mine = head(need(staging, PAGE));
+    expect(unescape(mine.title)).toBe(`Free email signature generator with a size meter - ${staging.config.name}`);
+    expect(unescape(mine.description)).toBe(
+      'Make an HTML email signature for free, without an account. See its size in characters and bytes, and shrink a signature you already use. It runs in your browser: what you type is not sent to us.',
+    );
+    const heads = staging.pages.map((entry) => head(entry.html));
+    expect(heads.filter((other) => other.title === mine.title)).toHaveLength(1);
+    expect(heads.filter((other) => other.description === mine.description)).toHaveLength(1);
+    // One h1.
+    expect(need(staging, PAGE).match(/<h1[\s>]/g)).toHaveLength(1);
+  });
+});
+
+describe('the email signature tool: SIGNATURE and its tokens', () => {
+  it('SIGNATURE holds every key the build spec names, each a number or a list of mail apps', () => {
+    const named = Object.values(KEYS).flat();
+    expect(new Set(named).size).toBe(named.length);
+    for (const key of named) expect(Object.keys(SIGNATURE), key).toContain(key);
+    const config = SIGNATURE as Record<string, unknown>;
+    for (const key of named.filter((name) => !(KEYS.mailApps as readonly string[]).includes(name))) {
+      expect(typeof config[key], key).toBe('number');
+      expect(Number.isFinite(config[key]) && (config[key] as number) > 0, key).toBe(true);
+    }
+    for (const key of KEYS.mailApps) {
+      const list = config[key] as readonly string[];
+      expect(Array.isArray(list), key).toBe(true);
+      expect(new Set(list).size, key).toBe(list.length);
+      for (const app of list) expect(MAIL_APPS, `${key}: ${app}`).toContain(app);
+    }
+    // The pairs that are a range or a "good, then heavy" step are in order.
+    for (const [low, high] of [
+      ['imageMinWidthPx', 'imageDefaultWidthPx'], ['imageDefaultWidthPx', 'imageMaxWidthPx'], ['telMinDigits', 'telMaxDigits'], ['pngFewColours', 'pngColours'],
+      ['htmlGoodChars', 'htmlHeavyChars'], ['imageGoodBytes', 'imageHeavyBytes'], ['imagesGoodBytes', 'imagesHeavyBytes'], ['perEmailGoodBytes', 'perEmailHeavyBytes'],
+      ['contrastDarkMin', 'contrastLightMin'], ['defaultDaysPerYear', 'maxDaysPerYear'],
+    ] as const) {
+      expect(config[low] as number, `${low} <= ${high}`).toBeLessThanOrEqual(config[high] as number);
+    }
+  });
+
+  it('every token resolves: the ones section 7.4 names are defined, each from SIGNATURE, and the build knows them', () => {
+    const tokens = signatureSiteTokens();
+    const names = ['raw.config', ...RAW_TOKENS.map((name) => `raw.${name}`), ...Object.keys(SENTENCE_TOKENS)].map((name) => `signature.${name}`);
+    expect(Object.keys(tokens).sort()).toEqual([...names].sort());
+    for (const name of RAW_TOKENS) expect(tokens[`signature.raw.${name}`], name).toBe(String(SIGNATURE[name]));
+    for (const [name, value] of Object.entries(SENTENCE_TOKENS)) {
+      expect(Number.isInteger(value), name).toBe(true);
+      expect(tokens[`signature.${name}`], name).toBe(formatCount(value));
+    }
+    // The build merges them (a name defined twice would have stopped it), in every build: a token is not behind a feature.
+    const all = listTokens({ env: {}, now: NOW }).tokens;
+    for (const [name, value] of Object.entries(tokens)) expect(all[name], name).toBe(value);
+    // The page file uses only tokens that exist, and the built page has none left unexpanded.
+    const used = [...read(`site/pages/${PAGE}`).matchAll(/\[\[([a-zA-Z][\w.]*)\]\]/g)].map((match) => match[1] ?? '');
+    expect(used.length).toBeGreaterThan(0);
+    for (const name of used) expect(Object.keys(all), name).toContain(name);
+    expect(used.filter((name) => name.startsWith('signature.') && name !== 'signature.raw.config').length).toBeGreaterThan(0);
+    expect(on.file(PAGE)).not.toContain('[[');
+    expect(on.file(PAGE)).not.toContain(']]');
+  });
+
+  it('[[signature.raw.config]] is SIGNATURE as JSON, and the page hands it to the script in data-config of #sig-app', () => {
+    expect(JSON.parse(signatureSiteTokens()['signature.raw.config'] ?? '')).toEqual(SIGNATURE);
+    const root = /<div\b[^>]*\bid="sig-app"[^>]*>/.exec(on.file(PAGE))?.[0] ?? '';
+    const attribute = /\sdata-config="([^"]*)"/.exec(root)?.[1];
+    expect(attribute).toBeDefined();
+    // The build escapes the value: the attribute holds no raw quote, and reads back as the object.
+    expect(attribute).toContain('&quot;');
+    expect(JSON.parse(unescape(attribute ?? ''))).toEqual(SIGNATURE);
+  });
+});
+
+describe('the email signature tool: what the page and the modules hand each other', () => {
+  it('the built page has every element the page script looks up, each id once', () => {
+    const html = on.file(PAGE);
+    const ids = Object.values(IDS).flat();
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const id of ids) expect(html.match(new RegExp(`\\sid="${id}"`, 'g')) ?? [], id).toHaveLength(1);
+    // No id of the page is used twice.
+    const all = [...html.matchAll(/\sid="([^"]+)"/g)].map((match) => match[1] ?? '');
+    expect(all.filter((id, index) => all.indexOf(id) !== index)).toEqual([]);
+    // The page's own source follows the rules every page file does: no inline script, style or handler, no frame, and
+    // no feature marker in a comment (the build would stop on a stray one).
+    const source = read(`site/pages/${PAGE}`);
+    expect(source).not.toMatch(/<script\b|<style\b|<iframe\b|\son[a-z]+\s*=|<[a-z][^>]*\sstyle\s*=/i);
+    expect(source).not.toMatch(/<!--[^>]*feature:/);
+    expect(source).toMatch(/^---\ntitle: [^\n]+\ndescription: [^\n]+\nscripts: signature\nstyles: signature\nfeature: signature\n---\n/);
+  });
+
+  it('each page script exports the names the others import, and loads in Node without touching a page', async () => {
+    expect(Object.keys(PAGE_SCRIPT_EXPORTS).map((name) => `assets/js/${name}`).sort()).toEqual(SIGNATURE_FILES.filter((file) => /^assets\/js\/[^/]+\.js$/.test(file)).sort());
+    for (const [name, exports] of Object.entries(PAGE_SCRIPT_EXPORTS)) {
+      const module = await load(`site/public/assets/js/${name}`);
+      for (const exported of exports) expect(Object.keys(module), `${name}: ${exported}`).toContain(exported);
+      // A comment line that starts "// feature:" is a build marker (scripts/build-site.ts publishedPublicFile).
+      expect(read(`site/public/assets/js/${name}`), name).not.toMatch(/^\s*\/\/\s*\/?feature:/m);
+    }
+    expect(typeof (await load('site/public/assets/js/signature.js')).start).toBe('function');
+  });
+
+  it('each bundle source exports the names of its interface', async () => {
+    expect(Object.keys(BUNDLE_EXPORTS).sort()).toEqual(BROWSER_BUNDLES.map((bundle) => bundle.entry).filter((entry) => /signature/.test(entry)).sort());
+    for (const [path, exports] of Object.entries(BUNDLE_EXPORTS)) {
+      const module = await load(path);
+      for (const exported of exports) expect(Object.keys(module), `${path}: ${exported}`).toContain(exported);
+    }
+    expect((await load('site/src-browser/signature-html.ts')).REDUCE_ORDER).toEqual(['editor-css', 'copy-residue', 'colours', 'whitespace', 'spans', 'classes', 'images']);
+  });
+});

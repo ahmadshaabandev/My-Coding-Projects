@@ -183,8 +183,10 @@ describe('the tool catalogue', () => {
     // One pictogram per tool: no two tools share one, except the three office tiles (one converter, a tile per file
     // type since the owner's report of 2026-12-12), which keep the pictogram of the one tile they replace, and the two
     // tiles of the free Roblox template page (shirt and pants, the owner's choice of 2026-12-12: "let both tabs point to
-    // same page that have shirts and pants"; "no new icons").
-    const SHARED: Record<string, string[]> = { convert: OFFICE_TOOLS.map((tool) => tool.id), 'shirt-template': [TEMPLATE_TOOL, PANTS_TOOL] };
+    // same page that have shirts and pants"; "no new icons"), and the two email tools (Email images, and the free
+    // Email signature maker of 2026-12-16), which share "envelope": both are about email, and no new pictogram is drawn
+    // for the signature tool (the named exception in the header of site/tools.catalog.ts).
+    const SHARED: Record<string, string[]> = { convert: OFFICE_TOOLS.map((tool) => tool.id), 'shirt-template': [TEMPLATE_TOOL, PANTS_TOOL], envelope: ['email-images', 'email-signature'] };
     const users = (icon: string): string[] => TOOLS.filter((tool) => tool.icon === icon).map((tool) => tool.id);
     for (const icon of new Set(TOOLS.map((tool) => tool.icon))) {
       expect(users(icon), icon).toEqual(SHARED[icon] ?? [users(icon)[0]]);
@@ -497,13 +499,15 @@ describe('the home page of the production build', () => {
       expect(label(production, id)?.search, id).not.toContain('free');
       expect(label(staging, id), id).toMatchObject({ label: TOOL_LABELS.both.text, shortLabel: TOOL_LABELS.both.short, free: true });
     }
-    // Every other tile is labelled as on staging, so "Free only" counts three tools fewer. A tile only staging publishes
-    // (STAGING_ONLY_TOOLS; none since the ship of 2026-12-12) is left out.
+    // Every other tile is labelled as on staging, so "Free only" counts three tools fewer, and one fewer for each tile
+    // only staging publishes (STAGING_ONLY_TOOLS: the free email signature tool since 2026-12-16, labelled "Free"),
+    // which is left out of the comparison.
     const others = (site: RenderedSite): Tile[] => tiles(home(site)).filter((tile) => !AI_TOOLS.includes(tile.id) && !STAGING_ONLY_TOOLS.includes(tile.id));
     expect(others(production).map((tile) => [tile.id, tile.label, tile.free])).toEqual(others(staging).map((tile) => [tile.id, tile.label, tile.free]));
     const freeCount = (site: RenderedSite): number => Number(/data-filter="free"[^>]*>Free only <span class="tool-chip-n">(\d+)/.exec(home(site))?.[1]);
     expect(freeCount(production)).toBe(tiles(home(production)).filter((tile) => tile.free).length);
-    expect(freeCount(staging) - freeCount(production)).toBe(AI_TOOLS.length);
+    for (const id of STAGING_ONLY_TOOLS) expect(label(staging, id), id).toMatchObject({ label: TOOL_LABELS.free.text, free: true });
+    expect(freeCount(staging) - freeCount(production)).toBe(AI_TOOLS.length + STAGING_ONLY_TOOLS.length);
     // The legend says that the Free plan's monthly images do not pay for AI images; staging's legend is as before.
     const legend = stripTags(/<p class="tools-legend tools-legend-wide">(.*?)<\/p>/.exec(home(production))?.[1] ?? '').replace(/\s+/g, ' ');
     expect(legend).toContain(`Needs an account and uses the images of your plan: ${PLANS.free.name} includes ${formatCount(PLANS.free.monthlyImages)} a month, not for AI images.`);
@@ -513,10 +517,11 @@ describe('the home page of the production build', () => {
     expect(home(beforeDeploy3)).not.toContain('not for AI images');
   });
 
-  it('lists every tool of staging since deploy 3, the three AI image tools in the AI images column, and office files to PDF since the ship of 2026-12-12', () => {
-    // Every tool staging lists: none is staging's only since office files to PDF went to production (STAGING_ONLY_TOOLS).
-    expect(STAGING_ONLY_TOOLS).toEqual([]);
-    expect(ids(production)).toEqual(ids(staging));
+  it('lists every tool of staging since deploy 3 but the email signature tool (staging\'s only), the three AI image tools in the AI images column, and office files to PDF since the ship of 2026-12-12', () => {
+    // Every tool staging lists, but the ones that are staging's only (STAGING_ONLY_TOOLS): the free email signature
+    // tool since 2026-12-16 (site feature "signature", in deploy:staging only until the owner approves production).
+    expect(STAGING_ONLY_TOOLS).toEqual(['email-signature']);
+    expect(ids(production)).toEqual(ids(staging).filter((id) => !STAGING_ONLY_TOOLS.includes(id)));
     expect(ids(production)).toEqual([
       'og-checker',
       'x-card-validator',
@@ -580,9 +585,9 @@ describe('the home page of the production build', () => {
     expect(before.slice(before.indexOf('<main'), before.indexOf('</main>'))).not.toMatch(/\bAI\b/);
   });
 
-  it('has no tile for a tool whose feature is off: none since the ship of 2026-12-12 (office files to PDF, off until then); as deploy 2 left it, the AI image tools and office files to PDF', () => {
+  it('has no tile for a tool whose feature is off: the email signature tool, staging\'s only since 2026-12-16 (none from the ship of 2026-12-12 until then; office files to PDF were off before it); as deploy 2 left it, the AI image tools, office files to PDF and the email signature tool', () => {
     const offNow = TOOLS.filter((tool) => !tool.features.every((feature) => production.features[feature]));
-    expect(offNow.map((tool) => tool.id)).toEqual([]);
+    expect(offNow.map((tool) => tool.id)).toEqual(['email-signature']);
     for (const tool of offNow) {
       expect(home(production), tool.id).not.toContain(`data-tool="${tool.id}"`);
       for (const href of [tool.href, ...(tool.pages ?? [])]) expect(home(production), tool.id).not.toContain(`href="${href}"`);
@@ -590,14 +595,15 @@ describe('the home page of the production build', () => {
     const off = TOOLS.filter((tool) => !tool.features.every((feature) => beforeDeploy3.features[feature]));
     // Deploy 1 turned on link-cards, chart-images and workflows; deploy 2 the PDF tools (HTML to PDF, the invoice and
     // certificate generators, behind "pdf" and PDF_ENABLED), bulk documents, the PDF toolkit and email images; deploy 3
-    // the AI image tools.
-    expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'fortnite-thumbnail-maker', ...OFFICE_TOOL_IDS, 'og-image-generator', CLOTHING_TOOL, TEMPLATE_TOOL, PANTS_TOOL, 'roblox-thumbnail-maker'].sort());
+    // the AI image tools. The email signature tool (2026-12-16) is in none of them: its feature is staging's only.
+    expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'email-signature', 'fortnite-thumbnail-maker', ...OFFICE_TOOL_IDS, 'og-image-generator', CLOTHING_TOOL, TEMPLATE_TOOL, PANTS_TOOL, 'roblox-thumbnail-maker'].sort());
     const before = home(beforeDeploy3);
     for (const tool of off) {
       expect(before, tool.id).not.toContain(`data-tool="${tool.id}"`);
       expect(before.slice(before.indexOf('id="tool-grid"'), before.indexOf('id="tool-status"')), tool.id).not.toContain(`href="${tool.href}"`);
-      // Production has every tool of deploy 3, and office files to PDF since the ship of 2026-12-12.
-      expect(html, tool.id).toContain(`data-tool="${tool.id}"`);
+      // Production has every tool of deploy 3, and office files to PDF since the ship of 2026-12-12; not the tools that
+      // are staging's only.
+      if (!STAGING_ONLY_TOOLS.includes(tool.id)) expect(html, tool.id).toContain(`data-tool="${tool.id}"`);
     }
     // Since deploy 2, no docs page of production carries the "not switched on yet" notice: every docs page it builds
     // is launched (indexed, no notice), deploy 1's, deploy 2's and deploy 3's alike (/docs/ai-images: SITE_AI_INDEX=on).
@@ -1290,7 +1296,7 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
       };
     };
 
-    it('keep their URL, title, meta description, canonical URL, og: tags and h1 in every build; the only new pages are the share card builder and, with "ai", the game pages of round 1 and, with "office", its three pages', () => {
+    it('keep their URL, title, meta description, canonical URL, og: tags and h1 in every build; the only new pages are the share card builder and, with "ai", the game pages of round 1, with "office", its three pages and, with "signature", the email signature tool', () => {
       for (const [name, site] of VARIANTS) {
         const pins = before[name] ?? {};
         expect(Object.keys(pins).length, name).toBeGreaterThan(0);
@@ -1298,7 +1304,8 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
         const now = site.pages.filter((entry) => entry.outPath.startsWith('tools/') || entry.outPath === 'tools.html').map((entry) => entry.outPath);
         const games = site.features.ai ? [...GAME_TOOLS, CLOTHING_TOOL, TEMPLATE_TOOL].map((id) => `tools/${id}.html`) : [];
         const office = site.features.office ? [...OFFICE_PAGES] : [];
-        expect(now.filter((outPath) => !(outPath in pins)).sort(), name).toEqual(['tools/share-card-builder.html', ...games, ...office].sort());
+        const signature = site.features.signature ? ['tools/email-signature-generator.html'] : [];
+        expect(now.filter((outPath) => !(outPath in pins)).sort(), name).toEqual(['tools/share-card-builder.html', ...games, ...office, ...signature].sort());
       }
     });
   });

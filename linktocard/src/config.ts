@@ -695,6 +695,62 @@ export const LOCAL_PDF = {
   maxImagePixels: 30_000_000,
 } as const;
 
+/**
+ * The free email signature tool, /tools/email-signature-generator (site feature "signature"). It runs in
+ * the visitor's browser (site/public/assets/js/signature*.js and the two bundles of site/src-browser):
+ * no request carries what the visitor types, pastes or picks, and nothing is charged or counted, so these
+ * are not cost limits. They are the page's limits (the form, the picture, an existing signature that is
+ * pasted or opened), its size guide and its estimates. The page reads all of them from one attribute
+ * (scripts/signature-site-tokens.ts prints this object as JSON); no page script types a limit itself.
+ *
+ * The size guide (htmlGoodChars to contrastDarkMin) is our own recommendation, and the page says so.
+ *
+ * The two limits of mail services are what the service documents or is reported to document, never our
+ * measurement:
+ *   gmailSignatureChars      10,000 characters in a Gmail signature. Reported: a search summary of
+ *                            https://support.google.com/mail/answer/8395 read on 2026-12-15; the page itself
+ *                            was not opened, so the tool words it as "is reported to" until it is verified.
+ *   exchangeDisclaimerChars  5,000 characters, tags included, for a disclaimer that an administrator adds
+ *                            with a Microsoft 365 mail flow rule. Documented:
+ *                            https://learn.microsoft.com/en-us/exchange/security-and-compliance/mail-flow-rules/mail-flow-rule-actions
+ *                            opened on 2026-12-15.
+ *
+ * The four lists of mail apps are switches, not measurements. The owner changes them after the manual
+ * checks of GO-LIVE.md section 22:
+ *   mailAppPictureApps   mail apps for which "I add the picture in my mail app" is offered;
+ *   inlinePictureApps    mail apps for which the picture may be written into the code as a data: URI;
+ *   keepsLinkedPictures  mail apps confirmed to keep a linked picture as a link in the emails they send;
+ *   verifiedGuides       mail apps whose own named install steps are shown instead of the general ones.
+ */
+export const SIGNATURE = {
+  // the form
+  maxNameChars: 80, maxLineChars: 120, maxLabelChars: 12, maxPhoneChars: 40, maxEmailChars: 254, maxUrlChars: 2000,
+  maxAddressChars: 200, maxAddressLines: 3, maxCustomLabelChars: 20, maxCtaChars: 60, maxDisclaimerChars: 2000,
+  maxAltChars: 120, maxSocialLinks: 9, telMinDigits: 5, telMaxDigits: 15,
+  // the picture
+  imageMinWidthPx: 24, imageMaxWidthPx: 240, imageDefaultWidthPx: 80,
+  maxImageFileBytes: 15 * 1024 * 1024, maxImagePixels: 30_000_000, maxOutputPixels: 1_000_000, maxOutputSidePx: 4096,
+  jpegQuality: 0.8, pngColours: 256, pngFewColours: 64, flatColourLimit: 4096,
+  // mail apps: switches
+  mailAppPictureApps: ['any', 'gmail', 'outlook-classic', 'outlook-new', 'outlook-mac', 'apple-mail', 'iphone'],
+  inlinePictureApps: ['thunderbird'],
+  keepsLinkedPictures: ['thunderbird'],
+  verifiedGuides: ['thunderbird'],
+  // an existing signature
+  maxInputBytes: 5 * 1024 * 1024, maxDepth: 200, maxElements: 50_000, maxAttrTextChars: 500,
+  // limits of mail services
+  gmailSignatureChars: 10_000, exchangeDisclaimerChars: 5_000,
+  // our size guide
+  htmlGoodChars: 5_000, htmlHeavyChars: 10_000,
+  imageGoodBytes: 10 * 1024, imageHeavyBytes: 30 * 1024, imagesGoodBytes: 30 * 1024, imagesHeavyBytes: 100 * 1024,
+  perEmailGoodBytes: 45 * 1024, perEmailHeavyBytes: 140 * 1024, maxWidthPx: 600,
+  contrastLightMin: 4.5, contrastDarkMin: 3,
+  // estimates and the yearly inputs
+  mimeHeaderBytes: 330, defaultDaysPerYear: 230, maxEmailsPerDay: 1000, maxDaysPerYear: 366, maxMailboxGb: 1000,
+  // the look check and the preview
+  lookTolerancePx: 1, lookFrameWidthPx: 600, lookTimeoutMs: 5000, maxPreviewHeightPx: 1200,
+} as const;
+
 /*
  * AI images (src/ai): "Fix my preview" covers (Tool 1) and scan-safe QR codes on an AI background
  * (Tool 3). One model, Cloudflare Workers AI's FLUX.2 [klein] 4B. Owner's rules (BUILD REQUEST v3,

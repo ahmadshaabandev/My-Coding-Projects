@@ -50,6 +50,7 @@ import {
   OFFICE_SITE_FEATURES,
   PRODUCTION_BUILD_ENV,
   PRODUCTION_SWITCHES,
+  SIGNATURE_FILES,
   STAGING_ONLY_PAGES,
   STAGING_ONLY_SITE_FEATURES,
   stagingAsProduction,
@@ -462,14 +463,15 @@ describe('the production build', () => {
     expect(on).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office']);
     // Deploy 3 adds the AI images, and lets search engines index their pages ("AI pages may be indexed"); Web Risk stays
     // off, and so do free AI previews (no Turnstile keys yet). Office files to PDF (round 3, 2026-12-10) was staging's
-    // only until the ship of 2026-12-12 put it in production (GO-LIVE.md section 21).
-    expect(STAGING_ONLY_SITE_FEATURES).toEqual([]);
-    expect(FEATURES.filter((feature) => !production.site.features[feature])).toEqual([]);
-    expect(FEATURES.filter((feature) => !beforeShip1212.site.features[feature])).toEqual(['office']);
+    // only until the ship of 2026-12-12 put it in production (GO-LIVE.md section 21). The free email signature tool
+    // (site feature "signature", 2026-12-16) is staging's only now: production's build, and every earlier one, lacks it.
+    expect(STAGING_ONLY_SITE_FEATURES).toEqual(['signature']);
+    expect(FEATURES.filter((feature) => !production.site.features[feature])).toEqual(['signature']);
+    expect(FEATURES.filter((feature) => !beforeShip1212.site.features[feature])).toEqual(['office', 'signature']);
     expect(production.site.settings).toEqual({ 'ai-index': true, webrisk: false, 'ai-free-previews': false });
     expect(staging.site.settings['ai-free-previews']).toBe(true);
-    expect(FEATURES.filter((feature) => !beforeDeploy3.site.features[feature])).toEqual(['ai', 'office']);
-    expect(FEATURES.filter((feature) => !beforeDeploy2.site.features[feature])).toEqual(['pdf', 'batch', 'toolkit', 'email', 'ai', 'office']);
+    expect(FEATURES.filter((feature) => !beforeDeploy3.site.features[feature])).toEqual(['ai', 'office', 'signature']);
+    expect(FEATURES.filter((feature) => !beforeDeploy2.site.features[feature])).toEqual(['pdf', 'batch', 'toolkit', 'email', 'ai', 'office', 'signature']);
     // The old site it is compared with below sells through Whop as well; the one before go-live has no feature.
     expect(FEATURES.filter((feature) => old.site.features[feature])).toEqual(['whop']);
     expect(FEATURES.filter((feature) => oldPaddle.site.features[feature])).toEqual([]);
@@ -764,11 +766,13 @@ describe('the production build', () => {
   });
 
   it('is, with deploy 3, the staging site page for page without free previews, but for the four AI pages, which it lets search engines index; since the ship of 2026-12-12 with the office pages too', () => {
-    // Staging publishes nothing production does not (office files to PDF, staging's only from 2026-12-10, went to
-    // production on 2026-12-12).
-    expect(STAGING_ONLY_PAGES).toEqual([]);
-    expect(pagesOf(staging)).toEqual(pagesOf(stagingShared));
-    expect(staging.files).toEqual(stagingShared.files);
+    // Staging publishes one thing production does not: the free email signature tool (site feature "signature",
+    // 2026-12-16), its page and its thirteen files. Office files to PDF, staging's only from 2026-12-10, went to
+    // production on 2026-12-12. Everything else is compared on staging's build without it (stagingShared).
+    expect(STAGING_ONLY_PAGES).toEqual(['tools/email-signature-generator.html']);
+    expect(SIGNATURE_FILES).toHaveLength(13);
+    expect(pagesOf(staging)).toEqual([...pagesOf(stagingShared), ...STAGING_ONLY_PAGES].sort());
+    expect(staging.files).toEqual([...stagingShared.files, ...SIGNATURE_FILES, ...STAGING_ONLY_PAGES].sort());
     for (const outPath of OFFICE_PAGES) expect(pagesOf(production), outPath).toContain(outPath);
     expect(pagesOf(production)).toEqual(pagesOf(stagingShared));
     expect(production.files).toEqual(stagingShared.files);
@@ -906,7 +910,8 @@ describe('the production build', () => {
     expect(hubOf(beforeDeploy2)).toEqual(['/tools/og-checker', ...previews, '/tools/share-card-builder#playground', ...charts, '/tools/merge-pdf', '/tools/image-to-pdf']);
     // Deploy 3 leaves the hub of free tools as it was: without free previews the AI image tools are not free. Staging,
     // with free previews, lists them after the chart makers. Round 2 of 2026-12-10 adds the free page of blank Roblox
-    // clothing templates (feature "ai") after them, in both.
+    // clothing templates (feature "ai") after them, in both. Staging's hub ends with the free email signature tool
+    // (feature "signature", staging's only since 2026-12-16).
     expect(hubOf(production)).toEqual([...hubOf(beforeDeploy3).slice(0, -5), '/tools/roblox-shirt-template', ...hubOf(beforeDeploy3).slice(-5)]);
     expect(hubOf(staging)).toEqual([
       '/tools/og-checker',
@@ -922,6 +927,7 @@ describe('the production build', () => {
       '/tools/certificate-generator',
       '/tools/merge-pdf',
       '/tools/image-to-pdf',
+      '/tools/email-signature-generator',
     ]);
   });
 
@@ -1125,7 +1131,8 @@ describe('free AI previews in production (SITE_AI_FREE_PREVIEWS=off, review SITE
     // Round 2 of 2026-12-10 adds one free tile with "ai": the blank Roblox clothing templates; the owner's choice of
     // 2026-12-12 a second one, the Roblox pants template (the same page, at #pants).
     expect(freeCount(home)).toBe(freeCount(html(beforeDeploy3, 'index.html')) + 2);
-    expect(freeCount(html(staging, 'index.html'))).toBe(freeCount(home) + 3);
+    // Staging: the three AI image tools with free previews, and the free email signature tool (staging's only).
+    expect(freeCount(html(staging, 'index.html'))).toBe(freeCount(home) + 4);
   });
 
   it('publishes the cover link script that follows GET /api/config ai.free_previews', () => {

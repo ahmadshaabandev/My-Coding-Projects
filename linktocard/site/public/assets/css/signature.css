@@ -1,0 +1,5 @@
+/*
+ * The email signature tool (/tools/email-signature-generator), loaded by that page only (front matter
+ * `styles: signature`), so a build without the feature "signature" carries none of it. Layout only, with the tokens
+ * of site.css. STUB written by the scaffold (step 0 of the build): lane 3 writes the rules.
+ */

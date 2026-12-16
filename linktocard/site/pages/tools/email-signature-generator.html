@@ -1,0 +1,146 @@
+---
+title: Free email signature generator with a size meter
+description: Make an HTML email signature for free, without an account. See its size in characters and bytes, and shrink a signature you already use. It runs in your browser: what you type is not sent to us.
+scripts: signature
+styles: signature
+feature: signature
+---
+<main class="tool">
+
+<section class="section page-top tool-top">
+<div class="container">
+<div class="section-head">
+<p class="eyebrow">Free tool</p>
+<h1>Email signature generator.</h1>
+<p>Build a signature, see how big it is, and make an old one smaller. <strong>Nothing you type, paste or pick here is sent to us:</strong> the page does the work in your browser. No account.</p>
+<p>HTML is the code a mail app reads to draw your signature.</p>
+</div>
+
+<div id="sig-app" data-config="[[signature.raw.config]]">
+<div class="tabs" role="tablist">
+<button class="tab" id="sig-tab-build" type="button" role="tab" aria-selected="true" aria-controls="sig-panel-build">Build a signature</button>
+<button class="tab" id="sig-tab-shrink" type="button" role="tab" aria-selected="false" aria-controls="sig-panel-shrink" tabindex="-1">Shrink a signature you have</button>
+</div>
+
+<div id="sig-panel-build" role="tabpanel" aria-labelledby="sig-tab-build">
+<form class="card card-pop sig-form" id="sig-form" method="dialog" autocomplete="off" novalidate>
+<div class="pdf-form-head">
+<button class="btn btn-secondary btn-sm" id="sig-example" type="button">Fill in an example</button>
+<button class="btn btn-ghost btn-sm" id="sig-clear" type="button">Clear the form</button>
+</div>
+<fieldset class="pdf-group">
+<legend>Picture</legend>
+<div class="drop-zone" id="sig-image-drop">
+<input class="visually-hidden" id="sig-image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp">
+<label class="drop-label" for="sig-image-input">
+<span class="drop-title">Drop a photo or a logo here</span>
+<span class="btn btn-secondary">Choose a picture</span>
+<span class="hint">PNG, JPEG, GIF, WebP or BMP, up to [[signature.maxImageMb]] MB. The picture is not uploaded: this page makes a small copy of it in your browser.</span>
+</label>
+</div>
+<div class="file-item" id="sig-image-result" hidden>
+<div class="file-buttons">
+<button class="btn btn-secondary btn-sm" id="sig-image-download" type="button">Download the small picture</button>
+<button class="btn btn-ghost btn-sm" id="sig-image-remove" type="button">Remove the picture</button>
+</div>
+</div>
+<fieldset class="segmented" id="sig-delivery">
+<legend>How the picture gets into your emails</legend>
+</fieldset>
+<p class="hint" id="sig-delivery-note" hidden></p>
+</fieldset>
+<p class="hint" id="sig-social-total" hidden></p>
+<div class="sig-side">
+<h2>Preview</h2>
+<div class="sig-preview" id="sig-preview"></div>
+<p id="sig-preview-empty">Type your name to see the signature.</p>
+<p class="hint" id="sig-preview-note" hidden></p>
+<div id="sig-meter">
+<progress class="meter" id="sig-meter-bar" max="100" value="0"></progress>
+<p id="sig-meter-headline"></p>
+<dl class="facts" id="sig-meter-facts"></dl>
+<p id="sig-meter-year"></p>
+<ul class="checklist" id="sig-meter-budget"></ul>
+<details id="sig-meter-limits">
+<summary>Limits of mail services</summary>
+</details>
+</div>
+<div class="alert alert-info" id="sig-steps" hidden>
+<button class="btn btn-secondary btn-sm" id="sig-steps-download" type="button">Download the small picture</button>
+</div>
+<div class="cluster sig-actions">
+<button class="btn btn-primary" id="sig-copy-rendered" type="button">Copy the signature</button>
+<button class="btn btn-secondary" id="sig-copy-html" type="button">Copy the HTML</button>
+<button class="btn btn-secondary" id="sig-copy-text" type="button">Copy as plain text</button>
+<button class="btn btn-secondary" id="sig-download-htm" type="button">Download as a file (.htm)</button>
+</div>
+<p class="hint" id="sig-action-note"></p>
+<div class="alert alert-danger" id="sig-error" role="alert" tabindex="-1" hidden></div>
+</div>
+<noscript><p class="alert alert-warn">This page needs JavaScript: it builds and measures the signature in your browser. Without JavaScript nothing here works.</p></noscript>
+</form>
+<div class="tool-block" id="sig-guide" hidden>
+<div class="tool-block-head">
+<h2 id="sig-guide-title"></h2>
+</div>
+</div>
+<details>
+<summary>The HTML</summary>
+<div class="code-block"><pre><code id="sig-source-code"></code></pre></div>
+</details>
+<details>
+<summary>The plain-text version</summary>
+<div class="code-block"><pre><code id="sig-plain-code"></code></pre></div>
+</details>
+</div>
+
+<div id="sig-panel-shrink" role="tabpanel" aria-labelledby="sig-tab-shrink" hidden>
+<form class="card card-pop" id="sig-shrink-form" method="dialog" autocomplete="off" novalidate>
+<h2>Shrink a signature you have</h2>
+<p>Paste a signature here, or open its file. The page cleans it, shows what makes it heavy and gives you a lighter copy. It is read in your browser and is not sent to us.</p>
+<div class="field">
+<label class="label" for="sig-shrink-input">Your signature: paste it here</label>
+<textarea class="textarea code-input" id="sig-shrink-input" rows="8" spellcheck="false" aria-describedby="sig-shrink-hint"></textarea>
+<p class="hint" id="sig-shrink-hint">You can paste the signature as it looks (copy it from an email you sent) or its HTML code. Or choose a .htm or .html file, up to [[signature.maxInputMb]] MB.</p>
+</div>
+<div class="drop-zone" id="sig-shrink-drop">
+<input class="visually-hidden" id="sig-shrink-file" type="file" accept=".htm,.html,text/html">
+<label class="drop-label" for="sig-shrink-file">
+<span class="btn btn-secondary">Choose a file</span>
+<span class="hint">or drop a .htm or .html file here</span>
+</label>
+</div>
+<div class="alert alert-danger" id="sig-shrink-error" role="alert" tabindex="-1" hidden></div>
+<div class="alert alert-info" id="sig-shrink-notice" hidden></div>
+<div id="sig-shrink-report" hidden>
+<dl class="facts" id="sig-shrink-weights"></dl>
+<ul class="prose" id="sig-shrink-cleanup"></ul>
+<ul class="checklist" id="sig-shrink-findings"></ul>
+<ul class="file-list" id="sig-shrink-images"></ul>
+<fieldset class="pdf-group" id="sig-shrink-options"></fieldset>
+<ul class="prose" id="sig-shrink-steps"></ul>
+<div class="sig-compare">
+<div class="sig-preview" id="sig-shrink-before"></div>
+<div class="sig-preview" id="sig-shrink-after"></div>
+</div>
+<p id="sig-shrink-result"></p>
+<div id="sig-shrink-meter"></div>
+<div class="cluster sig-actions">
+<button class="btn btn-primary" id="sig-shrink-copy-rendered" type="button">Copy the signature</button>
+<button class="btn btn-secondary" id="sig-shrink-copy-html" type="button">Copy the HTML</button>
+<button class="btn btn-secondary" id="sig-shrink-copy-text" type="button">Copy as plain text</button>
+<button class="btn btn-secondary" id="sig-shrink-download-htm" type="button">Download as a file (.htm)</button>
+</div>
+<p class="hint" id="sig-shrink-note"></p>
+</div>
+</form>
+</div>
+
+<p class="visually-hidden" id="sig-status" role="status" aria-live="polite"></p>
+<span class="visually-hidden" id="sig-copy-anchor" aria-hidden="true">signature</span>
+</div>
+
+</div>
+</section>
+
+</main>

@@ -1098,7 +1098,10 @@ describe('the drafts, built', () => {
       )
       // The office-to-PDF pages (feature "office", in production since the ship of 2026-12-12) use a credit on every
       // plan: not free tools, so the hub of free tools does not list them (tests/node/office-site.test.ts).
-      .filter((tool) => !['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf'].includes(tool));
+      .filter((tool) => !['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf'].includes(tool))
+      // The email signature tool belongs to the feature "signature", which this draft build leaves out: its hub
+      // link is tested in tests/node/signature-site.test.ts.
+      .filter((tool) => tool !== '/tools/email-signature-generator');
     expect(tools.length).toBeGreaterThanOrEqual(11);
     // The share card builder is listed as its playground ("Card playground"), an anchor of its page.
     for (const tool of tools) expect(hub, tool).toContain(tool === '/tools/share-card-builder' ? 'href="/tools/share-card-builder#playground"' : `href="${tool}"`);

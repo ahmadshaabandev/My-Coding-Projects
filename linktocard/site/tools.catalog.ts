@@ -42,7 +42,9 @@
  *               fits: neutral shapes only, never another company's logo or mark. One pictogram per
  *               tool; only the tiles of one tool opened on different file types share one (the
  *               Word, Excel and PowerPoint to PDF tiles share "convert"), and the two tiles of the
- *               free Roblox template page (shirt and pants) share "shirt-template".
+ *               free Roblox template page (shirt and pants) share "shirt-template". One more
+ *               exception: the two email tools (Email images, Email signature maker) share
+ *               "envelope".
  *   pages       Optional. Other pages under /tools/ that are the same tool opened on another
  *               setting (the pie, bar and line pages of the chart maker). They get no tile of
  *               their own: the tool's tile stands for them.
@@ -386,6 +388,19 @@ export const TOOLS: readonly Tool[] = [
     features: ['batch'],
     keywords: 'batch csv sheet rows zip certificates mail merge',
     icon: 'rows',
+  },
+  // The free email signature tool (feature "signature"): it runs in the browser. Last in its column.
+  {
+    id: 'email-signature',
+    name: 'Email signature maker',
+    short: 'Email signature',
+    description: 'Build, measure and shrink',
+    href: '/tools/email-signature-generator',
+    category: 'pdf',
+    label: 'free',
+    features: ['signature'],
+    keywords: 'email signature generator html gmail outlook apple mail thunderbird size checker smaller optimise optimize compress logo photo',
+    icon: 'envelope',
   },
 
   // ------------------------------------------------------------ AI images (feature "ai")

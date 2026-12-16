@@ -16,11 +16,13 @@
  * so published prices and limits cannot drift from the enforced ones.
  *
  * Feature switches (FEATURES: pdf, batch, toolkit, linkcards, email, previews, integrations,
- * localpdf, apidocs, charts, ai, whop, office), so a feature can be published on staging before production. SITE_FEATURES
+ * localpdf, apidocs, charts, ai, whop, office, signature), so a feature can be published on staging before production. SITE_FEATURES
  * is a comma list of the features to publish; SITE_PDF=on is the older spelling of "pdf". SITE_PDF must be "on", "off" or unset (= off), and SITE_FEATURES may
  * name only known features; anything else stops the build, so a typo cannot silently publish
  * the wrong site. "batch" and "toolkit" need "pdf" (their documents are PDFs, and their legal text
- * builds on that of PDFs), and "localpdf" needs "toolkit" or "apidocs" (siteFeatures()).
+ * builds on that of PDFs), and "localpdf" needs "toolkit" or "apidocs" (siteFeatures()). "signature"
+ * (the free email signature tool, which runs in the visitor's browser) needs no other feature and no
+ * Worker switch; it is in deploy:staging only until the owner approves production.
  *   - Build settings (SETTINGS: ai-index from SITE_AI_INDEX, webrisk from SITE_WEB_RISK, ai-free-previews
  *     from SITE_AI_FREE_PREVIEWS) are "on" or off like SITE_PDF, take effect only together with the "ai"
  *     feature, and switch blocks and front matter like a feature: <!-- feature:webrisk --> ...
@@ -105,6 +107,7 @@ import { chartsSiteTokens } from './charts-site-tokens';
 import { tomlStringAssignment, tomlTableName, unreadVarProblems, wranglerConfigFileProblems, wranglerVarProblems } from './deploy3-guard';
 import { emailSiteTokens } from './email-site-tokens';
 import { previewsSiteTokens } from './previews-site-tokens';
+import { signatureSiteTokens } from './signature-site-tokens';
 import { DEFAULT_FEATURED_TOOL, toolPartials } from './tools-site';
 import { rateLimitText, v3SiteTokens } from './v3-site-tokens';
 
@@ -313,8 +316,13 @@ function loadConfig(file: string, env: Record<string, string | undefined>): Site
  * /tools/excel-to-pdf and /tools/powerpoint-to-pdf with their one page script and stylesheet, their home page tiles (one
  * per page since the owner's report of 2026-12-12) and their privacy text. In deploy:staging since 2026-12-10 and in deploy:production since the ship of 2026-12-12 (the
  * owner: "Approved for production, Office ON"); a build without it has no trace of them.
+ * signature: the free email signature tool /tools/email-signature-generator, which runs in the visitor's browser and
+ * needs no server feature (no Worker switch, no route): its page, its ten page scripts, its stylesheet and its two
+ * browser bundles (SIGNATURE_HTML_BUNDLE, SIGNATURE_PNG_BUNDLE), its home page tile and, in a build that also has
+ * "previews", its entry on the tool hub. It depends on no other feature. In deploy:staging only, until the owner
+ * approves production; a build without it has no trace of the tool.
  */
-export const FEATURES = ['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office'] as const;
+export const FEATURES = ['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office', 'signature'] as const;
 export type Feature = (typeof FEATURES)[number];
 export type SiteFeatures = Record<Feature, boolean>;
 
@@ -359,6 +367,13 @@ export function siteSettings(env: Record<string, string | undefined>, features: 
 
 /** The in-browser PDF engine, written by scripts/build-browser-bundles.mts before this build runs. */
 export const LOCAL_PDF_BUNDLE = 'assets/js/vendor/pdf-local.js';
+/**
+ * The two engines of the email signature tool, written by scripts/build-browser-bundles.mts like the one above: the
+ * one that reads and cleans the HTML of an existing signature, and the one that writes smaller PNG pictures. The page
+ * loads each with import() only when it is first needed.
+ */
+export const SIGNATURE_HTML_BUNDLE = 'assets/js/vendor/signature-html.js';
+export const SIGNATURE_PNG_BUNDLE = 'assets/js/vendor/signature-png.js';
 
 /** site/public files that exist only for a feature (everything else is always copied). */
 const FEATURE_PUBLIC_FILES: Readonly<Record<string, Feature>> = {
@@ -408,6 +423,21 @@ const FEATURE_PUBLIC_FILES: Readonly<Record<string, Feature>> = {
   'assets/img/ai/qr-tools.jpg': 'ai',
   'assets/img/ai/qr-pricing.jpg': 'ai',
   'assets/img/ai/qr-docs.jpg': 'ai',
+  // The email signature tool (/tools/email-signature-generator): its page script and the modules it imports, its
+  // stylesheet and its two browser bundles. Thirteen files; none is in a build without the feature.
+  'assets/js/signature.js': 'signature',
+  'assets/js/signature-core.js': 'signature',
+  'assets/js/signature-meter.js': 'signature',
+  'assets/js/signature-lint.js': 'signature',
+  'assets/js/signature-images.js': 'signature',
+  'assets/js/signature-look.js': 'signature',
+  'assets/js/signature-shrink.js': 'signature',
+  'assets/js/signature-clipboard.js': 'signature',
+  'assets/js/signature-guides.js': 'signature',
+  'assets/js/signature-messages.js': 'signature',
+  'assets/css/signature.css': 'signature',
+  [SIGNATURE_HTML_BUNDLE]: 'signature',
+  [SIGNATURE_PNG_BUNDLE]: 'signature',
 };
 
 /**
@@ -798,7 +828,7 @@ function buildTokens(config: SiteConfig, now: Date, features: SiteFeatures): Rec
   };
   for (const id of PLAN_ORDER) Object.assign(tokens, planTokens(PLANS[id]));
   // The v3 modules print the numbers of their own pages; no token name is defined twice.
-  for (const extra of [pdfTokens(), localPdfTokens(), officeTokens(), v3SiteTokens(), previewsSiteTokens(), emailSiteTokens(), chartsSiteTokens(), aiSiteTokens()]) {
+  for (const extra of [pdfTokens(), localPdfTokens(), officeTokens(), v3SiteTokens(), previewsSiteTokens(), emailSiteTokens(), chartsSiteTokens(), aiSiteTokens(), signatureSiteTokens()]) {
     for (const [name, value] of Object.entries(extra)) {
       if (Object.hasOwn(tokens, name)) throw new Error(`token [[${name}]] is defined twice`);
       tokens[name] = value;
@@ -1693,6 +1723,12 @@ export function buildSite(options: BuildOptions = {}): RenderedSite & { outDir: 
   // Without the engine the in-browser tools would load and then fail on the first file.
   if (site.features.localpdf && !existsSync(join(publicDir, LOCAL_PDF_BUNDLE))) {
     throw new Error(`${display(join(publicDir, LOCAL_PDF_BUNDLE))} is missing: run "npm run build:browser" first (npm run build:site does)`);
+  }
+  // The same for the email signature tool: without its engines, shrinking a signature or a PNG picture would fail.
+  for (const bundle of site.features.signature ? [SIGNATURE_HTML_BUNDLE, SIGNATURE_PNG_BUNDLE] : []) {
+    if (!existsSync(join(publicDir, bundle))) {
+      throw new Error(`${display(join(publicDir, bundle))} is missing: run "npm run build:browser" first (npm run build:site does)`);
+    }
   }
   const written = new Set<string>();
   const emit = (rel: string, data: string | Buffer): void => {
