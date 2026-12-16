@@ -2366,6 +2366,13 @@ README changelog, 2026-12-16 "The email signature tool", with the recorded brows
 after the review. **Production needs the owner's OK, given after the wording is approved (every sentence of the tool is
 a draft, NOT APPROVED) and after the manual checks below.** Production's build has no trace of it today.
 
+**On staging since 2026-12-16 19:00 UTC:** version `bc6a48c0-30c3-489f-9d50-f74d2ca4f7e3`, built from `1db15d1` with
+deploy:production's SITE_* values plus `signature` (65 pages), deployed with
+`npx wrangler deploy --env staging --var TURNSTILE_SITE_KEY:`. The tool page and the home page served by staging are
+byte-identical to that build; the staging container reported no changes; the cron stayed `17 * * * *`. A Chromium run
+against staging (example signature, then a Word-style signature in SHRINK, at 1280 px and on an iPhone 13 profile) saw
+no request to another host, no policy violation and no console error.
+
 What it adds:
 
 - One page, `/tools/email-signature-generator` (`site/pages/tools/email-signature-generator.html`), with its stylesheet
