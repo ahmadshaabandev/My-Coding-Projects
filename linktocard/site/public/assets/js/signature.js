@@ -1,7 +1,1452 @@
-// /tools/email-signature-generator: the page script. Wiring only: it connects the form, the preview, the
-// meter, the copy buttons and the "Shrink a signature you have" panel to the signature-*.js modules.
+// /tools/email-signature-generator: the page script. Wiring only: it connects the form, the preview, the meter, the
+// copy buttons and the "Shrink a signature you have" panel to the signature-*.js modules, which do the work.
+// Build spec sections 3 to 6 and 7.5 (reports/email-signature-tool/spec.md).
 //
-// STUB written by the scaffold (step 0 of the build): start() is empty and nothing runs when the module
-// loads, so that the site builds before lane 3 has written the page. Lane 3 overwrites this file.
+// Nothing the visitor types, pastes or picks leaves the page: there is no request in this file, no storage, and every
+// text is set with textContent. The forms are method="dialog" and every submit is cancelled first thing, so even
+// Enter in a text box sends nothing. Every sentence comes from signature-messages.js or signature-guides.js by its
+// wording id, and every limit from the page's data-config (the SIGNATURE object of src/config.ts).
+//
+// What a browser can do and the tests' fake page cannot (frames, canvas, files, the clipboard) is reached through
+// `deps`, which start() merges over the defaults below; tests/node/signature-page.test.ts passes fakes. The script
+// stays inside the DOM surface of tests/node/helpers/fake-dom.ts: no classList, no removeEventListener, no
+// document.body, and each listener is on the element an event is fired on.
 
-export function start() {}
+import * as core from './signature-core.js';
+import * as meter from './signature-meter.js';
+import * as lint from './signature-lint.js';
+import * as messages from './signature-messages.js';
+import * as guides from './signature-guides.js';
+import * as clipboard from './signature-clipboard.js';
+import * as images from './signature-images.js';
+import * as look from './signature-look.js';
+import * as shrink from './signature-shrink.js';
+
+/** The preview is drawn this long after the last change (the meter at once). */
+const PREVIEW_DELAY_MS = 120;
+/** Typing in the SHRINK box is read after this pause. */
+const TYPING_PAUSE_MS = 300;
+/** The status region announces the meter's headline at most this often. */
+const STATUS_GAP_MS = 2000;
+
+/** The form's text boxes (table 3.1), in the order of the form. */
+const TEXT_FIELDS = [
+  'name', 'title', 'company', 'extra', 'phone', 'phone_label', 'mobile', 'mobile_label', 'email', 'website', 'address', 'map_url',
+  'social_linkedin', 'social_x', 'social_facebook', 'social_instagram', 'social_youtube', 'social_github', 'social_tiktok', 'social_whatsapp',
+  'social_custom_label', 'social_custom_url', 'cta_text', 'cta_url', 'disclaimer',
+];
+/** Fields that can show an error or a note next to them. */
+const MESSAGE_FIELDS = TEXT_FIELDS.concat(['accent', 'text_colour', 'muted_colour', 'image_url', 'image_alt']);
+/** The limit of each field, for "This is longer than {max} characters" (W-B15). */
+const MAX_KEY = {
+  name: 'maxNameChars', title: 'maxLineChars', company: 'maxLineChars', extra: 'maxLineChars', phone_label: 'maxLabelChars',
+  mobile_label: 'maxLabelChars', phone: 'maxPhoneChars', mobile: 'maxPhoneChars', email: 'maxEmailChars', address: 'maxAddressChars',
+  social_custom_label: 'maxCustomLabelChars', cta_text: 'maxCtaChars', disclaimer: 'maxDisclaimerChars', image_alt: 'maxAltChars',
+};
+const COLOUR_FIELD = { accent: 'accent', text: 'text_colour', muted: 'muted_colour' };
+const HEX = /^#[0-9a-f]{6}$/i;
+const DELIVERY_WORD = { hosted: 0, mailapp: 1, inline: 2 };
+const BAND_INDEX = { good: 0, warn: 1, heavy: 2 };
+const BAND_CLASS = { good: 'cl-pass', warn: 'cl-warn', heavy: 'cl-fail' };
+const BAND_BADGE = { good: 'badge badge-ok', warn: 'badge badge-warn', heavy: 'badge badge-danger' };
+const BAND_ICON = { good: '✓', warn: '!', heavy: '✕' };
+const STEP_IDS = ['editor-css', 'copy-residue', 'colours', 'whitespace', 'spans', 'classes', 'images'];
+const WEIGHT_ORDER = ['office', 'comments', 'style-blocks', 'inline-styles', 'data-images', 'attributes', 'removed-elements', 'whitespace', 'text', 'markup'];
+const PICTURE_ACCEPT = 'image/png,image/jpeg,image/gif,image/webp,image/bmp';
+
+function defaultDeps() {
+  return {
+    core, meter, lint, messages, guides, clipboard, images, look, shrink,
+    readFile: (file) => file.arrayBuffer().then((buffer) => new Uint8Array(buffer)),
+    objectUrl: (bytes, mime) => URL.createObjectURL(new Blob([bytes], { type: mime })),
+    revokeUrl: (url) => URL.revokeObjectURL(url),
+    later: (fn, ms) => setTimeout(fn, ms),
+    cancel: (id) => clearTimeout(id),
+  };
+}
+
+/** Wires both panels of the page. `deps` replaces any of the defaults (the tests pass fakes). */
+export function start(deps = {}) {
+  const d = { ...defaultDeps(), ...deps };
+  const root = document.getElementById('sig-app');
+  if (!root) return null;
+  const $ = (id) => document.getElementById(id);
+  const buildForm = $('sig-form');
+  const shrinkForm = $('sig-shrink-form');
+  // First of all: neither form can be sent anywhere, whatever is pressed (6.1).
+  for (const form of [buildForm, shrinkForm]) if (form) form.addEventListener('submit', (event) => event.preventDefault());
+
+  let limits;
+  try {
+    limits = JSON.parse(root.dataset.config || '');
+  } catch {
+    return null;
+  }
+  const { message, part, CODE_IDS } = d.messages;
+  const count = (n) => d.meter.formatCount(n);
+  const size = (n) => d.meter.formatBytes(n);
+  const kb = (bytes) => count(Math.round(bytes / 1024));
+  const status = $('sig-status');
+
+  /* ------------------------------------------------------------------ small DOM helpers */
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+  const para = (text, className) => el('p', className || '', text);
+  const tag = (text) => el('span', 'badge', text);
+  function controlOf(form, name) {
+    const control = form.elements[name];
+    return control && typeof control.getAttribute === 'function' ? control : null;
+  }
+  function value(form, name) {
+    const control = controlOf(form, name);
+    return control ? String(control.value) : '';
+  }
+  function setValue(form, name, text) {
+    const control = controlOf(form, name);
+    if (control) control.value = text;
+  }
+  function checked(form, name) {
+    const control = controlOf(form, name);
+    return Boolean(control && control.checked);
+  }
+  function radios(form, name) {
+    return Array.from(form.querySelectorAll(`input[name="${name}"]`));
+  }
+  function radio(form, name) {
+    for (const input of radios(form, name)) if (input.checked) return input.value;
+    return '';
+  }
+  function setRadio(form, name, wanted) {
+    for (const input of radios(form, name)) input.checked = input.value === wanted;
+  }
+  function number(form, name) {
+    const text = value(form, name).trim();
+    if (text === '') return null;
+    const n = Number(text);
+    return Number.isFinite(n) ? n : null;
+  }
+  function describe(control, id) {
+    const ids = (control.getAttribute('aria-describedby') || '').split(' ').filter(Boolean);
+    if (ids.indexOf(id) === -1) ids.push(id);
+    control.setAttribute('aria-describedby', ids.join(' '));
+  }
+  function selectContents(node) {
+    try {
+      const details = node.closest('details');
+      if (details) details.open = true;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    } catch {
+      // Nothing more to do: the message says where the code is.
+    }
+  }
+  function showAlert(box, text) {
+    box.textContent = text;
+    box.hidden = false;
+    box.focus();
+  }
+
+  /* ------------------------------------------------------------------ the status region (6.4) */
+
+  const announcer = { key: '', at: 0, timer: null };
+  function announce(text) {
+    if (announcer.timer !== null) {
+      d.cancel(announcer.timer);
+      announcer.timer = null;
+    }
+    announcer.at = Date.now();
+    if (status) status.textContent = text;
+  }
+  /** The meter's headline, at most once every STATUS_GAP_MS and only when the band or the rounded KB changed. */
+  function announceHeadline(text, key) {
+    if (key === announcer.key) return;
+    announcer.key = key;
+    const wait = STATUS_GAP_MS - (Date.now() - announcer.at);
+    if (announcer.timer !== null) d.cancel(announcer.timer);
+    announcer.timer = null;
+    const go = () => {
+      announcer.timer = null;
+      announcer.at = Date.now();
+      if (status) status.textContent = text;
+    };
+    if (wait <= 0) go();
+    else announcer.timer = d.later(go, wait);
+  }
+
+  /* ------------------------------------------------------------------ tabs (ARIA tabs pattern) */
+
+  const tabs = [$('sig-tab-build'), $('sig-tab-shrink')];
+  const panels = [$('sig-panel-build'), $('sig-panel-shrink')];
+  function selectTab(index, focus) {
+    tabs.forEach((tab, i) => {
+      const on = i === index;
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      tab.setAttribute('tabindex', on ? '0' : '-1');
+      panels[i].hidden = !on;
+    });
+    if (focus) tabs[index].focus();
+  }
+  tabs.forEach((tab, index) => {
+    tab.addEventListener('click', () => selectTab(index, false));
+    tab.addEventListener('keydown', (event) => {
+      const key = event.key;
+      let next = null;
+      if (key === 'ArrowRight' || key === 'ArrowDown') next = (index + 1) % tabs.length;
+      else if (key === 'ArrowLeft' || key === 'ArrowUp') next = (index + tabs.length - 1) % tabs.length;
+      else if (key === 'Home') next = 0;
+      else if (key === 'End') next = tabs.length - 1;
+      if (next === null) return;
+      if (typeof event.preventDefault === 'function') event.preventDefault();
+      selectTab(next, true);
+    });
+  });
+
+  /* ------------------------------------------------------------------ the size meter (section 4), shared by both panels */
+
+  function headlineText(m, pictures) {
+    const base = { chars: count(m.chars), htmlBytes: size(m.htmlBytes) };
+    if (pictures === 0) return message('W-M2', base);
+    if (m.unmeasuredImages > 0) return message('W-M1b', { ...base, n: count(m.unmeasuredImages) });
+    return message('W-M1', { ...base, imageBytes: size(m.imageBytes) });
+  }
+  function renderBar(bar, m) {
+    const heavy = limits.htmlHeavyChars;
+    const band = d.meter.band(m.chars, limits.htmlGoodChars, heavy);
+    bar.setAttribute('max', String(heavy));
+    bar.setAttribute('value', String(Math.min(m.chars, heavy)));
+    bar.className = band === 'warn' ? 'meter meter-warn' : band === 'heavy' ? 'meter meter-danger' : 'meter';
+    return band;
+  }
+  /** One row of a <dl class="facts">: the label, then each line as a paragraph; `estimate` adds the tag (W-M9). */
+  function fact(label, lines, estimate) {
+    const dd = el('dd');
+    lines.forEach((line, index) => {
+      const p = para(line);
+      if (estimate && index === 0) p.append(' ', tag(message('W-M9')));
+      dd.append(p);
+    });
+    return [el('dt', '', label), dd];
+  }
+  function yearLines(m, perDay, days, gb) {
+    const low = d.meter.perYear(m.minPerEmail, perDay, days, limits);
+    const high = d.meter.perYear(m.maxPerEmail, perDay, days, limits);
+    const out = [];
+    if (low !== null && high !== null) {
+      const one = low === high;
+      out.push(one
+        ? message('W-M20', { n: count(perDay), d: count(days), total: size(low) })
+        : message('W-M21', { n: count(perDay), d: count(days), totalLinked: size(low), totalEmbedded: size(high) }));
+      const shareLow = d.meter.shareOfMailbox(low, gb, limits);
+      const shareHigh = d.meter.shareOfMailbox(high, gb, limits);
+      if (shareLow !== null && shareHigh !== null) {
+        out.push(one
+          ? message('W-M22', { percent: d.meter.formatPercent(shareLow), gb: count(gb) })
+          : message('W-M22b', { percentLinked: d.meter.formatPercent(shareLow), percentEmbedded: d.meter.formatPercent(shareHigh), gb: count(gb) }));
+      }
+    }
+    return out;
+  }
+  function renderYear(box, m, perDay, days, gb) {
+    const lines = yearLines(m, perDay, days, gb).map((line) => {
+      const p = para(line);
+      p.append(' ', tag(message('W-M9')));
+      return p;
+    });
+    box.replaceChildren(
+      ...lines,
+      para(message('W-M23'), 'hint'),
+      para(message('W-M25'), 'hint'),
+      para(message('W-M26', { headerBytes: count(limits.mimeHeaderBytes) }), 'hint'),
+    );
+  }
+  /** A <li class="cl-item"> of a checklist: its icon (hidden from screen readers) and a body with its title. */
+  function checkItem(className, iconText, title) {
+    const li = el('li', `cl-item ${className}`.trim());
+    const icon = el('span', 'cl-icon', iconText);
+    icon.setAttribute('aria-hidden', 'true');
+    const body = el('div', 'cl-body');
+    body.append(para(title, 'cl-title'));
+    li.append(icon, body);
+    return { li, body };
+  }
+  function budgetItem(text, band, detail) {
+    const { li, body } = checkItem(band ? BAND_CLASS[band] : '', band ? BAND_ICON[band] : '·', text);
+    if (band) {
+      const word = para('', 'cl-detail');
+      word.append(el('span', BAND_BADGE[band], part('W-M3', BAND_INDEX[band])));
+      body.append(word);
+    }
+    if (detail) body.append(para(detail, 'cl-detail'));
+    return li;
+  }
+  /** The size guide (4.3): only the rows that apply; a picture without bytes reads "not measured" and has no band. */
+  function renderBudget(list, m, extra, kinds) {
+    const rows = d.meter.budget(m, extra, limits);
+    const items = [];
+    for (const row of rows) {
+      if (row.id === 'html') {
+        items.push(budgetItem(message('W-M31', { chars: count(row.value), htmlGoodChars: count(limits.htmlGoodChars), htmlHeavyChars: count(limits.htmlHeavyChars) }), row.band));
+      } else if (row.id === 'image') {
+        const linked = kinds[row.index] !== 'embedded' ? message('W-M36') : '';
+        items.push(row.value === null
+          ? budgetItem(message('W-M32b'), null, linked)
+          : budgetItem(message('W-M32', { bytes: size(row.value), imageGoodKb: kb(limits.imageGoodBytes), imageHeavyKb: kb(limits.imageHeavyBytes) }), row.band, linked));
+      } else if (row.id === 'images' && row.value !== null) {
+        items.push(budgetItem(message('W-M33', { bytes: size(row.value), imagesGoodKb: kb(limits.imagesGoodBytes), imagesHeavyKb: kb(limits.imagesHeavyBytes) }), row.band));
+      } else if (row.id === 'per-email' && row.value !== null) {
+        items.push(budgetItem(message('W-M34', { bytes: size(row.value), perEmailGoodKb: kb(limits.perEmailGoodBytes), perEmailHeavyKb: kb(limits.perEmailHeavyBytes) }), row.band));
+      } else if (row.id === 'width' && row.value !== null) {
+        items.push(budgetItem(message('W-M35', { px: count(Math.round(row.value)), maxWidthPx: count(limits.maxWidthPx) }), row.band));
+      }
+    }
+    list.replaceChildren(...items);
+  }
+  function renderLimits(box, m) {
+    box.replaceChildren(
+      para(message('W-M40', { gmailChars: count(limits.gmailSignatureChars), chars: count(m.chars) })),
+      para(message('W-M41', { exchangeChars: count(limits.exchangeDisclaimerChars), chars: count(m.chars) })),
+    );
+  }
+
+  /* ================================================================== BUILD */
+
+  const form = buildForm;
+  const ui = {
+    example: $('sig-example'), clear: $('sig-clear'),
+    imageInput: $('sig-image-input'), imageDrop: $('sig-image-drop'), imageResult: $('sig-image-result'), imageError: $('sig-image-error'),
+    imageName: $('sig-image-name'), imageDetail: $('sig-image-detail'), imageSettings: $('sig-image-settings'),
+    imageDownload: $('sig-image-download'), imageRemove: $('sig-image-remove'),
+    delivery: $('sig-delivery'), deliveryNote: $('sig-delivery-note'), scale2: $('sig-scale2'), iphoneNote: $('sig-iphone-note'),
+    socialTotal: $('sig-social-total'), colourNote: $('sig-colour-note'),
+    preview: $('sig-preview'), previewEmpty: $('sig-preview-empty'), previewNote: $('sig-preview-note'),
+    meter: $('sig-meter'), bar: $('sig-meter-bar'), headline: $('sig-meter-headline'), gmail: $('sig-meter-gmail'), facts: $('sig-meter-facts'),
+    year: $('sig-meter-year'), budget: $('sig-meter-budget'), limits: $('sig-meter-limits'),
+    steps: $('sig-steps'), stepsDownload: $('sig-steps-download'),
+    copyRendered: $('sig-copy-rendered'), copyHtml: $('sig-copy-html'), copyText: $('sig-copy-text'), downloadHtm: $('sig-download-htm'),
+    actionNote: $('sig-action-note'), error: $('sig-error'),
+    guideTitle: $('sig-guide-title'), guideSteps: $('sig-guide-steps'), guideNotes: $('sig-guide-notes'),
+    source: $('sig-source-code'), plain: $('sig-plain-code'),
+  };
+  const limitsBody = el('div', 'stack');
+  ui.limits.append(limitsBody);
+
+  const state = {
+    norm: null, html: '', text: '', mailApp: null, delivery: null, widthPx: null, previewTimer: null,
+    touched: new Set(), shown: new Set(), slots: {}, statusText: '', statusFor: null, pictureShown: false,
+  };
+  const picture = { original: null, result: null, previewUrl: '', dataUri: '', run: 0, autoAlt: '', altTouched: false, remakeTimer: null, thumb: null };
+
+  /* ---------------- field messages (6.4: errors on blur and on change, not on every key) */
+
+  function slot(field, kind) {
+    const key = `${kind}:${field}`;
+    if (state.slots[key]) return state.slots[key];
+    const control = controlOf(form, field);
+    if (!control) return null;
+    const host = control.closest('.field') || control.parentElement;
+    const node = el('p', kind === 'error' ? 'field-error' : 'hint');
+    const id = `sig-${kind}-${field}`;
+    node.setAttribute('id', id);
+    node.hidden = true;
+    host.append(node);
+    describe(control, id);
+    state.slots[key] = node;
+    return node;
+  }
+  function setSlot(field, kind, text) {
+    const existing = state.slots[`${kind}:${field}`];
+    if (!text && !existing) return;
+    const node = existing || slot(field, kind);
+    if (!node) return;
+    node.textContent = text;
+    node.hidden = !text;
+    if (kind === 'error') {
+      const control = controlOf(form, field);
+      if (control) {
+        if (text) control.setAttribute('aria-invalid', 'true');
+        else control.removeAttribute('aria-invalid');
+      }
+    }
+  }
+  function networkName(field) {
+    const id = field.replace(/^social_/, '');
+    const network = d.core.SOCIAL_NETWORKS.find((item) => item.id === id);
+    return network ? network.name : id;
+  }
+  function errorText(error) {
+    const field = error.field;
+    switch (error.code) {
+      case 'required': return field === 'image_url' ? message('W-B70') : message('W-B11');
+      case 'too-long': return message('W-B15', { max: count(limits[MAX_KEY[field] || 'maxUrlChars']) });
+      case 'bad-url': return field === 'image_url' ? message('W-B14') : message('W-B13');
+      case 'needs-https': return message('W-B14');
+      case 'bad-email': return message('W-B12');
+      case 'bad-colour': return message('W-B82');
+      case 'needs-both': return field.indexOf('cta_') === 0 ? message('W-B24') : message('W-B83');
+      case 'wrong-network': return message('W-B29', { network: networkName(field) });
+      default: return '';
+    }
+  }
+  function renderFieldMessages(norm, kind) {
+    const errors = {};
+    for (const error of norm.errors) if (!errors[error.field]) errors[error.field] = error;
+    const notes = {};
+    for (const note of norm.notes) if (!notes[note.field]) notes[note.field] = note;
+    for (const check of d.core.colourChecks(norm.options, limits)) {
+      const lines = [];
+      if (check.onLight < limits.contrastLightMin) lines.push(message('W-B26', { ratio: check.onLight.toFixed(1), min: String(limits.contrastLightMin) }));
+      if (check.onDark < limits.contrastDarkMin) lines.push(message('W-B27', { ratio: check.onDark.toFixed(1), min: String(limits.contrastDarkMin) }));
+      if (lines.length > 0) notes[COLOUR_FIELD[check.role]] = { text: lines.join(' ') };
+    }
+    const colourOk = !['accent', 'text_colour', 'muted_colour'].some((field) => notes[field]);
+    ui.colourNote.replaceChildren(...(colourOk ? [para(message('W-B28'), 'hint')] : []));
+    for (const field of MESSAGE_FIELDS) {
+      const error = errors[field];
+      const visible = Boolean(error) && state.touched.has(field) && (kind !== 'input' || state.shown.has(field));
+      if (visible) state.shown.add(field);
+      else state.shown.delete(field);
+      setSlot(field, 'error', visible ? errorText(error) : '');
+      const note = notes[field];
+      let text = '';
+      if (note && note.text) text = note.text;
+      else if (note && note.code === 'phone-not-linked') text = message('W-B16');
+      else if (note && note.code === 'image-address-type') text = message('W-B76');
+      setSlot(field, 'note', text);
+    }
+  }
+
+  /* ---------------- the mail app and the picture's delivery (3.7) */
+
+  function optionText(select, wanted) {
+    const option = select ? select.querySelector(`option[value="${wanted}"]`) : null;
+    return option ? option.textContent : wanted;
+  }
+  function deliveryLabel(delivery) {
+    const span = ui.delivery.querySelector(`label[data-delivery="${delivery}"] span`);
+    return span ? span.textContent : delivery;
+  }
+  /** Shows the choices a mail app offers; a choice that is no longer offered is switched to the default (W-B79). */
+  function applyMailApp(app, announceSwitch) {
+    const choices = d.core.deliveryChoices(app, limits);
+    for (const label of ui.delivery.querySelectorAll('label[data-delivery]')) label.hidden = choices.offered.indexOf(label.getAttribute('data-delivery')) === -1;
+    ui.scale2.hidden = !choices.scale2Offered;
+    ui.iphoneNote.hidden = app !== 'iphone';
+    const current = radio(form, 'image_delivery');
+    if (choices.offered.indexOf(current) === -1) {
+      setRadio(form, 'image_delivery', choices.fallback);
+      if (announceSwitch) {
+        const text = message('W-B79', { choice: deliveryLabel(choices.fallback), mailApp: optionText(controlOf(form, 'mail_app'), app) });
+        announce(text);
+      }
+    }
+  }
+  function renderDeliveryNote(delivery) {
+    for (const block of ui.deliveryNote.querySelectorAll('[data-delivery]')) block.hidden = block.getAttribute('data-delivery') !== delivery;
+  }
+  function pictureScale() {
+    if (radio(form, 'image_delivery') === 'hosted') return 2;
+    const choices = d.core.deliveryChoices(value(form, 'mail_app'), limits);
+    return choices.scale2Offered && checked(form, 'image_scale2') ? 2 : 1;
+  }
+  function pictureWidth() {
+    const n = number(form, 'image_width');
+    if (n === null) return limits.imageDefaultWidthPx;
+    return Math.min(limits.imageMaxWidthPx, Math.max(limits.imageMinWidthPx, Math.round(n)));
+  }
+
+  /* ---------------- the picture (3.7, 5.4) */
+
+  function imageErrorId(error) {
+    const code = error && typeof error.code === 'string' ? error.code : '';
+    return CODE_IDS.imageError[code] || 'W-B49';
+  }
+  function showImageError(id) {
+    showAlert(ui.imageError, message(id, { maxImageMb: count(limits.maxImageFileBytes / (1024 * 1024)), maxImageMegapixels: count(limits.maxImagePixels / 1000000) }));
+  }
+  async function pickPicture(file) {
+    if (!file) return;
+    ui.imageError.hidden = true;
+    if (typeof file.size === 'number' && file.size > limits.maxImageFileBytes) {
+      showImageError('W-B48');
+      return;
+    }
+    let bytes;
+    let sniffed;
+    try {
+      bytes = await d.readFile(file);
+      sniffed = d.images.sniffImage(bytes);
+    } catch {
+      showImageError('W-B49');
+      return;
+    }
+    if (!sniffed) {
+      showImageError('W-B47');
+      return;
+    }
+    if (sniffed.width * sniffed.height > limits.maxImagePixels) {
+      showImageError('W-B48');
+      return;
+    }
+    if (picture.previewUrl) d.revokeUrl(picture.previewUrl);
+    picture.original = { bytes, sniffed, name: typeof file.name === 'string' && file.name ? file.name : 'picture' };
+    ui.imageSettings.hidden = false;
+    picture.result = null;
+    picture.previewUrl = '';
+    picture.dataUri = '';
+    await remakePicture();
+  }
+  /** Makes the small copy again for the current width, delivery and tick boxes; a slower older run never wins. */
+  async function remakePicture() {
+    if (!picture.original) return;
+    const run = (picture.run += 1);
+    const options = {
+      displayWidth: pictureWidth(), displayHeight: null, scale: pictureScale(), fewColours: false,
+      flatten: checked(form, 'image_flatten'), firstFrameOnly: true, keepMime: false,
+    };
+    let result;
+    try {
+      result = await d.images.optimiseImage(picture.original.bytes, options, limits);
+    } catch (error) {
+      if (run !== picture.run) return;
+      showImageError(imageErrorId(error));
+      update('picture');
+      return;
+    }
+    if (run !== picture.run || !picture.original) return;
+    ui.imageError.hidden = true;
+    if (picture.previewUrl) d.revokeUrl(picture.previewUrl);
+    picture.result = result;
+    picture.previewUrl = d.objectUrl(result.bytes, result.mime);
+    try {
+      picture.dataUri = d.images.bytesToDataUri(result.bytes, result.mime);
+    } catch {
+      picture.dataUri = '';
+    }
+    renderPictureResult();
+    update('picture');
+  }
+  function scheduleRemake() {
+    if (!picture.original) return;
+    if (picture.remakeTimer !== null) d.cancel(picture.remakeTimer);
+    picture.remakeTimer = d.later(() => {
+      picture.remakeTimer = null;
+      remakePicture();
+    }, TYPING_PAUSE_MS);
+  }
+  function renderPictureResult() {
+    const result = picture.result;
+    const original = picture.original;
+    ui.imageResult.hidden = !result;
+    ui.imageSettings.hidden = !original;
+    if (!result) return;
+    if (!picture.thumb) {
+      picture.thumb = el('img', 'file-thumb');
+      picture.thumb.setAttribute('alt', '');
+      ui.imageResult.replaceChildren(picture.thumb, ...ui.imageResult.children);
+    }
+    picture.thumb.setAttribute('src', picture.previewUrl);
+    ui.imageName.textContent = original.name;
+    const s = original.sniffed;
+    const turned = s.orientation >= 5 && s.orientation <= 8;
+    const lines = [result.kept === 'original'
+      ? message('W-B40', { before: size(result.originalBytes) })
+      : message('W-B39', {
+        before: size(typeof result.originalBytes === 'number' ? result.originalBytes : original.bytes.length),
+        w0: count(turned ? s.height : s.width), h0: count(turned ? s.width : s.height),
+        after: size(result.bytes.length), w1: count(result.pixelWidth), h1: count(result.pixelHeight),
+        format: result.mime === 'image/jpeg' ? 'JPEG' : 'PNG',
+      })];
+    const notes = Array.isArray(result.notes) ? result.notes : [];
+    for (const code of ['metadata-removed', 'alpha-photo', 'first-frame-only']) if (notes.indexOf(code) !== -1) lines.push(message(CODE_IDS.pictureNote[code]));
+    ui.imageDetail.replaceChildren(...lines.map((line) => para(line)));
+  }
+  function removePicture() {
+    if (picture.previewUrl) d.revokeUrl(picture.previewUrl);
+    picture.run += 1;
+    picture.original = null;
+    picture.result = null;
+    picture.previewUrl = '';
+    picture.dataUri = '';
+    picture.autoAlt = '';
+    picture.altTouched = false;
+    ui.imageInput.value = '';
+    ui.imageError.hidden = true;
+    renderPictureResult();
+  }
+  function downloadPicture() {
+    const result = picture.result;
+    if (!result) return;
+    const ext = result.mime === 'image/jpeg' ? 'jpg' : result.mime === 'image/gif' ? 'gif' : 'png';
+    const base = (picture.original ? picture.original.name : 'picture').replace(/\.[^.]*$/, '') || 'picture';
+    d.clipboard.download(result.bytes, result.mime, `${base}.${ext}`);
+  }
+
+  /* ---------------- reading the form and building */
+
+  function collect() {
+    const fields = {};
+    for (const name of TEXT_FIELDS) fields[name] = value(form, name);
+    for (const name of ['mail_app', 'font', 'accent', 'text_colour', 'muted_colour']) fields[name] = value(form, name);
+    for (const name of ['template', 'size', 'social_style', 'cta_style']) fields[name] = radio(form, name);
+    const result = picture.result;
+    fields.image = result
+      ? { delivery: radio(form, 'image_delivery'), url: value(form, 'image_url'), dataUri: picture.dataUri, width: result.displayWidth, height: result.displayHeight, alt: value(form, 'image_alt') }
+      : null;
+    return fields;
+  }
+  /** The alt text is prefilled with the company, else the name, until the visitor writes their own (6.4). */
+  function prefillAlt() {
+    if (!picture.original || picture.altTouched) return;
+    const wanted = d.core.cleanText(value(form, 'company')) || d.core.cleanText(value(form, 'name'));
+    const current = value(form, 'image_alt');
+    if (current === '' || current === picture.autoAlt) {
+      setValue(form, 'image_alt', wanted.slice(0, limits.maxAltChars));
+      picture.autoAlt = wanted.slice(0, limits.maxAltChars);
+    }
+  }
+
+  function update(kind) {
+    const app = value(form, 'mail_app');
+    if (app !== state.mailApp) {
+      applyMailApp(app, state.mailApp !== null);
+      state.mailApp = app;
+      state.statusText = '';
+    }
+    const delivery = radio(form, 'image_delivery');
+    renderDeliveryNote(delivery);
+    if (state.delivery !== null && delivery !== state.delivery && picture.original) scheduleRemake();
+    state.delivery = delivery;
+    prefillAlt();
+
+    const norm = d.core.normalizeFields(collect(), limits);
+    state.norm = norm;
+    const html = d.core.buildSignature(norm.data, norm.options);
+    const text = d.core.buildPlainText(norm.data);
+    if (html !== state.html) {
+      state.widthPx = null;
+      state.statusText = '';
+    }
+    state.html = html;
+    state.text = text;
+    state.pictureShown = Boolean(norm.data.image) && (html.indexOf('<img') !== -1 || html.indexOf(d.core.PICTURE_MARKER) !== -1);
+    ui.source.textContent = html;
+    ui.plain.textContent = text;
+
+    renderFieldMessages(norm, kind);
+    renderSocialTotal(norm);
+    renderBuildMeter();
+    renderSteps(delivery);
+    renderActions();
+    renderGuide(app, delivery);
+    schedulePreview();
+  }
+
+  function renderSocialTotal(norm) {
+    const links = norm.data.social;
+    if (!state.html || links.length === 0) {
+      ui.socialTotal.hidden = true;
+      return;
+    }
+    const without = d.core.buildSignature({ ...norm.data, social: [] }, norm.options);
+    ui.socialTotal.textContent = message('W-B33b', { n: count(links.length), chars: count(state.html.length - without.length) });
+    ui.socialTotal.hidden = false;
+  }
+
+  function buildPicture() {
+    if (!state.pictureShown || !picture.result) return null;
+    const delivery = radio(form, 'image_delivery');
+    return { delivery, bytes: picture.result.bytes.length, kind: d.core.pictureKind(delivery, value(form, 'mail_app'), limits) };
+  }
+
+  function renderBuildMeter() {
+    if (!state.html) {
+      ui.meter.hidden = true;
+      return;
+    }
+    ui.meter.hidden = false;
+    const pic = buildPicture();
+    const html = state.html;
+    const inline = pic && pic.delivery === 'inline' && picture.dataUri && html.indexOf(picture.dataUri) !== -1;
+    const m = d.meter.measure({ html, text: state.text, dataUris: inline ? [picture.dataUri] : [], hiddenBytes: 0, images: pic ? [{ bytes: pic.bytes, kind: pic.kind }] : [] }, limits);
+    const headline = headlineText(m, pic ? 1 : 0);
+    ui.headline.textContent = headline;
+    const band = renderBar(ui.bar, m);
+    announceHeadline(headline, `${band}|${Math.round(m.htmlBytes / 1024)}`);
+
+    const app = value(form, 'mail_app');
+    ui.gmail.hidden = app !== 'gmail';
+    if (app === 'gmail') ui.gmail.textContent = message('W-M40', { gmailChars: count(limits.gmailSignatureChars), chars: count(m.chars) });
+
+    const rows = [
+      ...fact(part('W-M4', 0), [message('W-M5', { chars: count(m.chars), bytes: size(m.htmlBytes) })], false),
+      ...fact(part('W-M4', 1), [message('W-M6', { bytes: size(m.textBytes) })], true),
+    ];
+    const r = picture.result;
+    if (pic) {
+      const word = part('W-M8', DELIVERY_WORD[pic.delivery]);
+      rows.push(...fact(part('W-M4', 2), [pic.delivery === 'hosted'
+        ? message('W-M7b', { w: count(r.displayWidth), h: count(r.displayHeight), bytes: size(pic.bytes) })
+        : message('W-M7', { w: count(r.pixelWidth), h: count(r.pixelHeight), bytes: size(pic.bytes), delivery: word })], false));
+    }
+    const linked = size(m.minPerEmail);
+    const embedded = size(m.maxPerEmail);
+    let perEmail;
+    if (!pic) perEmail = [message('W-M10', { linked })];
+    else if (pic.delivery === 'hosted') perEmail = [pic.kind === 'linked' ? message('W-M12b', { linked }) : message('W-M12', { linked, embedded })];
+    else if (pic.delivery === 'inline') perEmail = [message('W-M15', { embedded, chars: count(m.chars) })];
+    else {
+      const first = message('W-M13', { embedded });
+      perEmail = [app === 'outlook-classic' ? `${first} ${message('W-M13b')}` : first, message('W-M14', { linked }), message('W-M11')];
+    }
+    if (m.unmeasuredImages > 0) perEmail.push(message('W-M16', { n: count(m.unmeasuredImages) }));
+    rows.push(...fact(part('W-M4', 3), perEmail, true));
+    ui.facts.replaceChildren(...rows);
+
+    renderYear(ui.year, m, number(form, 'emails_per_day'), number(form, 'days_per_year'), number(form, 'mailbox_gb'));
+    renderBudget(ui.budget, m, { widthPx: state.widthPx, perImageBytes: pic ? [pic.bytes] : [] }, pic ? [pic.kind] : []);
+    renderLimits(limitsBody, m);
+  }
+
+  function renderSteps(delivery) {
+    const show = state.pictureShown && delivery === 'mailapp';
+    ui.steps.hidden = !show;
+    ui.previewNote.hidden = !show;
+    ui.previewNote.textContent = show ? message('W-P13') : '';
+  }
+
+  function renderActions() {
+    const norm = state.norm;
+    const built = Boolean(state.html);
+    const hostedMissing = built && state.pictureShown && radio(form, 'image_delivery') === 'hosted' && norm.errors.some((error) => error.field === 'image_url');
+    const choices = d.core.deliveryChoices(value(form, 'mail_app'), limits);
+    const off = !built || hostedMissing;
+    ui.copyRendered.disabled = off || !choices.copyRendered;
+    ui.copyHtml.disabled = off;
+    ui.copyText.disabled = off;
+    ui.downloadHtm.disabled = off;
+    const lines = [];
+    if (!built) lines.push(message('W-A8'));
+    else if (hostedMissing) lines.push(message('W-B70'));
+    else {
+      if (!choices.copyRendered) lines.push(message('W-A12'));
+      if (state.statusText) lines.push(state.statusText);
+    }
+    ui.actionNote.textContent = lines.join(' ');
+  }
+
+  function renderGuide(app, delivery) {
+    const guide = d.guides.guideFor(app, state.pictureShown ? delivery : '', limits, { w: picture.result ? count(picture.result.displayWidth) : '' });
+    ui.guideTitle.textContent = guide.title;
+    ui.guideSteps.replaceChildren(...guide.steps.map((step) => el('li', '', step)));
+    ui.guideNotes.replaceChildren(...guide.notes.map((note) => para(note)));
+  }
+
+  /* ---------------- the preview (3.7, 3.8) */
+
+  function schedulePreview() {
+    if (state.previewTimer !== null) d.cancel(state.previewTimer);
+    state.previewTimer = d.later(drawPreview, PREVIEW_DELAY_MS);
+  }
+  function mountFrame(container, previewHtml, background, onSize) {
+    const page = d.look.previewDocument(previewHtml, background);
+    const frame = d.look.mountPreview(container, page, message('W-P3'));
+    if (!frame) return;
+    frame.className = 'sig-preview-frame';
+    frame.setAttribute('tabindex', '-1');
+    frame.addEventListener('load', () => {
+      try {
+        const measured = d.look.frameContentSize(frame);
+        frame.setAttribute('height', String(Math.min(Math.ceil(measured.height), limits.maxPreviewHeightPx)));
+        onSize(measured);
+      } catch {
+        // The frame keeps its own height.
+      }
+    });
+  }
+  function drawPreview() {
+    state.previewTimer = null;
+    const norm = state.norm;
+    const background = radio(form, 'preview_bg') === 'dark' ? 'dark' : 'light';
+    ui.preview.setAttribute('data-bg', background);
+    const previewHtml = norm ? d.core.buildPreview(norm.data, norm.options, picture.previewUrl) : '';
+    ui.preview.hidden = !previewHtml;
+    ui.previewEmpty.hidden = Boolean(previewHtml);
+    if (!previewHtml) {
+      ui.preview.replaceChildren();
+      return;
+    }
+    try {
+      mountFrame(ui.preview, previewHtml, background, (measured) => {
+        const width = Math.round(measured.width);
+        if (width !== state.widthPx) {
+          state.widthPx = width;
+          renderBuildMeter();
+        }
+      });
+    } catch {
+      ui.preview.replaceChildren();
+    }
+  }
+
+  /* ---------------- copying and downloading (7.5) */
+
+  function setStatus(text) {
+    state.statusText = text;
+    renderActions();
+    announce(text);
+  }
+  function copyFailed(code) {
+    selectContents(code);
+    showAlert(ui.error, message('W-A6'));
+  }
+  async function copyRendered() {
+    ui.error.hidden = true;
+    const html = state.html;
+    const result = await d.clipboard.copyRich({ html, text: state.text });
+    if (result === 'failed') return copyFailed(ui.source);
+    if (result === 'item') return setStatus(message('W-A5'));
+    return setStatus(message(state.pictureShown && radio(form, 'image_delivery') === 'mailapp' ? 'W-A11' : 'W-A3', { chars: count(html.length) }));
+  }
+  async function copyHtml() {
+    ui.error.hidden = true;
+    const html = state.html;
+    const result = await d.clipboard.copyPlain(html);
+    if (result === 'failed') return copyFailed(ui.source);
+    return setStatus(message(state.pictureShown && radio(form, 'image_delivery') === 'mailapp' ? 'W-A11' : 'W-A3', { chars: count(html.length) }));
+  }
+  async function copyText() {
+    ui.error.hidden = true;
+    const result = await d.clipboard.copyPlain(state.text);
+    if (result === 'failed') return copyFailed(ui.plain);
+    return setStatus(message('W-A4'));
+  }
+  function downloadHtm() {
+    const file = d.core.htmDocument(state.html);
+    d.clipboard.download(file, 'text/html', 'signature.htm');
+    setStatus(message('W-A10', { bytes: size(d.meter.utf8Bytes(file)) }));
+  }
+
+  /* ---------------- events */
+
+  function touch(target) {
+    if (target && target.name) state.touched.add(target.name);
+  }
+  function syncSwatch(hex) {
+    const wanted = String(hex).toLowerCase();
+    const inputs = radios(form, 'accent_swatch');
+    const match = inputs.some((input) => input.value === wanted);
+    for (const input of inputs) input.checked = match ? input.value === wanted : input.value === 'own';
+  }
+  function setPicker(field, hex) {
+    const picker = form.querySelector(`input[data-colour-for="${field}"]`);
+    if (picker) picker.value = hex;
+  }
+  function changed(event, kind) {
+    const target = event && event.target;
+    const name = target && typeof target.getAttribute === 'function' ? target.getAttribute('name') || '' : '';
+    const colourFor = target && typeof target.getAttribute === 'function' ? target.getAttribute('data-colour-for') : null;
+    if (target && target === ui.imageInput) return;
+    if (colourFor) {
+      setValue(form, colourFor, String(target.value).toLowerCase());
+      if (colourFor === 'accent') syncSwatch(target.value);
+    } else if (name === 'accent_swatch') {
+      if (target.value !== 'own') {
+        setValue(form, 'accent', target.value);
+        setPicker('accent', target.value);
+      }
+    } else if (name === 'accent' || name === 'text_colour' || name === 'muted_colour') {
+      const typed = value(form, name).trim();
+      if (HEX.test(typed)) {
+        setPicker(name, typed.toLowerCase());
+        if (name === 'accent') syncSwatch(typed);
+      }
+    } else if (name === 'image_alt') {
+      picture.altTouched = true;
+    }
+    if (kind !== 'input') touch(target);
+    if (name === 'image_width') scheduleRemake();
+    if (kind !== 'input' && (name === 'image_flatten' || name === 'image_scale2')) scheduleRemake();
+    update(kind);
+  }
+  form.addEventListener('input', (event) => changed(event, 'input'));
+  form.addEventListener('change', (event) => changed(event, 'change'));
+  form.addEventListener('focusout', (event) => {
+    if (event && event.target && event.target.name && TEXT_FIELDS.concat(MESSAGE_FIELDS).indexOf(event.target.name) !== -1) {
+      touch(event.target);
+      update('change');
+    }
+  });
+
+  ui.example.addEventListener('click', () => {
+    for (const name of TEXT_FIELDS) setValue(form, name, '');
+    for (const key of Object.keys(d.core.EXAMPLE_FIELDS)) setValue(form, key, d.core.EXAMPLE_FIELDS[key]);
+    state.touched.clear();
+    state.shown.clear();
+    update('example');
+  });
+  ui.clear.addEventListener('click', () => {
+    for (const control of form.elements) {
+      const type = (control.getAttribute('type') || '').toLowerCase();
+      const name = control.tagName.toLowerCase();
+      if (name === 'button') continue;
+      if (type === 'file') control.value = '';
+      else if (type === 'checkbox' || type === 'radio') control.checked = control.hasAttribute('checked');
+      else if (name === 'select') {
+        const option = control.querySelector('option[selected]') || control.querySelector('option');
+        control.value = option ? option.getAttribute('value') || '' : '';
+      } else if (name === 'textarea') control.value = '';
+      else control.value = control.getAttribute('value') || '';
+    }
+    removePicture();
+    state.touched.clear();
+    state.shown.clear();
+    update('clear');
+  });
+
+  ui.imageInput.addEventListener('change', () => {
+    const files = ui.imageInput.files;
+    pickPicture(files && files.length > 0 ? files[0] : null);
+  });
+  ui.imageDrop.addEventListener('dragover', (event) => {
+    if (typeof event.preventDefault === 'function') event.preventDefault();
+    ui.imageDrop.className = 'drop-zone is-dragging';
+  });
+  ui.imageDrop.addEventListener('dragleave', () => {
+    ui.imageDrop.className = 'drop-zone';
+  });
+  ui.imageDrop.addEventListener('drop', (event) => {
+    if (typeof event.preventDefault === 'function') event.preventDefault();
+    ui.imageDrop.className = 'drop-zone';
+    const files = event.dataTransfer && event.dataTransfer.files;
+    pickPicture(files && files.length > 0 ? files[0] : null);
+  });
+  ui.imageRemove.addEventListener('click', () => {
+    removePicture();
+    update('picture');
+  });
+  ui.imageDownload.addEventListener('click', downloadPicture);
+  ui.stepsDownload.addEventListener('click', downloadPicture);
+  ui.copyRendered.addEventListener('click', () => (ui.copyRendered.disabled ? undefined : copyRendered()));
+  ui.copyHtml.addEventListener('click', () => (ui.copyHtml.disabled ? undefined : copyHtml()));
+  ui.copyText.addEventListener('click', () => (ui.copyText.disabled ? undefined : copyText()));
+  ui.downloadHtm.addEventListener('click', () => (ui.downloadHtm.disabled ? undefined : downloadHtm()));
+
+  /* ================================================================== SHRINK (section 5) */
+
+  const sf = shrinkForm;
+  const su = {
+    input: $('sig-shrink-input'), file: $('sig-shrink-file'), drop: $('sig-shrink-drop'), error: $('sig-shrink-error'), notice: $('sig-shrink-notice'),
+    report: $('sig-shrink-report'), weightsHead: $('sig-shrink-weights-head'), weights: $('sig-shrink-weights'), cleanup: $('sig-shrink-cleanup'),
+    findings: $('sig-shrink-findings'), images: $('sig-shrink-images'), options: $('sig-shrink-options'), steps: $('sig-shrink-steps'),
+    before: $('sig-shrink-before'), after: $('sig-shrink-after'), result: $('sig-shrink-result'), meter: $('sig-shrink-meter'),
+    copyRendered: $('sig-shrink-copy-rendered'), copyHtml: $('sig-shrink-copy-html'), copyText: $('sig-shrink-copy-text'),
+    downloadHtm: $('sig-shrink-download-htm'), files: $('sig-shrink-files'), note: $('sig-shrink-note'), code: $('sig-shrink-code'),
+  };
+  // The result's meter: the same parts as BUILD's, made once.
+  const sm = {
+    headline: el('p'), bar: el('progress', 'meter'), facts: el('dl', 'facts'), year: el('div', 'stack'),
+    guide: para(message('W-M30'), 'hint'), budget: el('ul', 'checklist'), limits: el('details'), limitsBody: el('div', 'stack'),
+  };
+  sm.limits.append(el('summary', '', message('W-M39')), sm.limitsBody);
+  su.meter.append(sm.headline, sm.bar, sm.facts, sm.year, sm.guide, sm.budget, sm.limits);
+
+  const ss = { run: 0, stepRun: 0, source: '', analysis: null, result: null, files: {}, removed: {}, timer: null, widthPx: null };
+
+  function refusal(id) {
+    return message(id, {
+      maxInputMb: count(limits.maxInputBytes / (1024 * 1024)), depth: count(limits.maxDepth), elements: count(limits.maxElements),
+    });
+  }
+  function failShrink(id) {
+    su.report.hidden = true;
+    showAlert(su.error, refusal(id));
+  }
+  async function engine() {
+    return d.shrink.loadEngine();
+  }
+
+  async function readPasted(html, plain) {
+    let source;
+    try {
+      const reader = await engine();
+      source = html && !reader.looksLikeHtmlSource(plain) ? html : plain || html;
+    } catch {
+      failShrink('W-S14');
+      return;
+    }
+    su.input.value = source;
+    startAnalyse(source);
+  }
+  async function readShrinkFile(file) {
+    if (!file) return;
+    su.error.hidden = true;
+    if (typeof file.size === 'number' && file.size > limits.maxInputBytes) {
+      failShrink(CODE_IDS.refusal['too-large']);
+      return;
+    }
+    let text;
+    try {
+      const bytes = await d.readFile(file);
+      text = (await engine()).decodeHtmlBytes(bytes);
+    } catch {
+      failShrink('W-S14');
+      return;
+    }
+    if (text === null || text === undefined) {
+      failShrink(CODE_IDS.refusal['not-text']);
+      return;
+    }
+    su.input.value = text;
+    startAnalyse(text);
+  }
+
+  async function startAnalyse(source) {
+    const run = (ss.run += 1);
+    su.error.hidden = true;
+    if (source.trim() === '') {
+      su.report.hidden = true;
+      su.notice.hidden = true;
+      return;
+    }
+    if (source !== ss.source) {
+      ss.files = {};
+      ss.removed = {};
+    }
+    ss.source = source;
+    su.notice.textContent = message('W-S9', { chars: count(source.length), bytes: size(d.meter.utf8Bytes(source)) });
+    su.notice.hidden = false;
+    if (d.meter.utf8Bytes(source) > limits.maxInputBytes) {
+      failShrink(CODE_IDS.refusal['too-large']);
+      return;
+    }
+    let analysis;
+    try {
+      analysis = await d.shrink.analyse(source, { engine: await engine(), limits, pictureMarker: message('W-B41'), files: ss.files });
+    } catch {
+      if (run === ss.run) failShrink('W-S14');
+      return;
+    }
+    if (run !== ss.run) return;
+    if (!analysis || analysis.ok !== true) {
+      failShrink(CODE_IDS.refusal[analysis && analysis.error] || 'W-S14');
+      return;
+    }
+    ss.analysis = analysis;
+    ss.result = null;
+    renderReport(analysis);
+    await runShrink();
+  }
+
+  async function runShrink() {
+    const analysis = ss.analysis;
+    if (!analysis) return;
+    const run = (ss.stepRun += 1);
+    const steps = {};
+    for (const step of STEP_IDS) steps[step] = checked(sf, `opt_${step}`);
+    const choices = { steps, files: ss.files, scale: radio(sf, 'shrink_scale') === '1' ? 1 : 2, fewColours: checked(sf, 'opt_few_colours'), flatten: checked(sf, 'opt_flatten') };
+    let result;
+    try {
+      result = await d.shrink.shrink(analysis, choices, {
+        engine: await engine(), limits,
+        renderSnapshot: typeof d.look.renderSnapshot === 'function' ? d.look.renderSnapshot : null,
+        optimiseImage: typeof d.images.optimiseImage === 'function' ? d.images.optimiseImage : null,
+      });
+    } catch {
+      if (run === ss.stepRun) failShrink('W-S14');
+      return;
+    }
+    if (run !== ss.stepRun || analysis !== ss.analysis) return;
+    if (!result || result.ok !== true) {
+      failShrink('W-S14');
+      return;
+    }
+    ss.result = result;
+    renderResult(analysis, result);
+  }
+
+  /* ---------------- the report (5.3) */
+
+  function lintMeasurement(analysis) {
+    const model = analysis.model;
+    return d.meter.measure({
+      html: analysis.baselineHtml, text: analysis.baselineText, dataUris: model.dataUris, hiddenBytes: analysis.hiddenBytes,
+      images: model.images.map((image) => ({ bytes: image.bytes, kind: d.meter.meterKind(image.kind) })),
+    }, limits);
+  }
+  function cleanupLines(analysis) {
+    const report = analysis.model.report;
+    const lines = [];
+    if (analysis.hiddenBytes > 0) lines.push(message('W-S32', { bytes: size(analysis.hiddenBytes) }));
+    const dropped = report.dropped || {};
+    const names = Object.keys(dropped).filter((name) => name.indexOf(':') === -1 && name !== 'xml' && name !== 'area' && name !== 'map');
+    if (names.length > 0) lines.push(message('W-S33', { list: names.join(', ') }));
+    if (report.backgroundsDropped > 0) lines.push(message('W-S31'));
+    if (report.rulesDropped > 0) lines.push(message('W-S34', { n: count(report.rulesDropped) }));
+    const lost = Array.isArray(report.lostText) ? report.lostText : [];
+    if (lost.length > 0) lines.push(message('W-S36', { text: lost.join(' / ') }));
+    const links = Array.isArray(report.linksDropped) ? report.linksDropped : [];
+    for (const link of links) lines.push(link.scheme ? message('W-S37', { text: link.text, scheme: link.scheme }) : message('W-S37b', { text: link.text }));
+    const areas = dropped.area || 0;
+    if (areas > 0) lines.push(message('W-S38', { n: count(areas) }));
+    const removed = Array.isArray(report.imagesRemoved) ? report.imagesRemoved : [];
+    for (const image of removed) lines.push(image.reason === 'file' ? message('W-S24', { name: image.name }) : message('W-S25'));
+    if (lost.length === 0 && links.length === 0 && areas === 0 && removed.length === 0) lines.push(message('W-S30b'));
+    return lines;
+  }
+  function findingItem(finding) {
+    const status = finding.severity === 'error' ? 'fail' : finding.severity === 'warn' ? 'warn' : '';
+    const key = finding.rule === 'L5' && finding.severity === 'warn' ? 'L5-warn' : finding.rule;
+    const id = CODE_IDS.rule[key];
+    if (!id) return null;
+    const text = message(id, { n: count(finding.count), chars: count(finding.count), list: finding.sample || '', hosts: finding.sample || '' });
+    const { li, body } = checkItem(status ? `cl-${status}` : '', status === 'fail' ? '✕' : status === 'warn' ? '!' : 'i', text);
+    const fixes = String(finding.fix || '').split(' ').filter((step) => CODE_IDS.step[step]);
+    if (fixes.length > 0) body.append(para(message('W-S77', { steps: fixes.map((step) => message(CODE_IDS.step[step])).join(', ') }), 'cl-fix'));
+    return li;
+  }
+  function stepApplies(step, model) {
+    const savings = model.savings || {};
+    if (step === 'editor-css') return savings.editorCssChars > 0;
+    if (step === 'copy-residue') return savings.copyResidueChars > 0;
+    if (step === 'colours') return savings.rgbColours > 0;
+    if (step === 'whitespace') return savings.whitespaceChars > 0;
+    if (step === 'spans') return savings.emptyWrappers > 0;
+    if (step === 'classes') return model.elements.some((element) => element.attrs && typeof element.attrs.class === 'string');
+    return model.images.some((image) => typeof image.bytes === 'number');
+  }
+  function renderReport(analysis) {
+    const model = analysis.model;
+    su.report.hidden = false;
+    const total = analysis.input.bytes;
+    su.weightsHead.textContent = message('W-S10', { bytes: size(total) });
+    const rows = [];
+    for (const weight of analysis.weights) {
+      const index = WEIGHT_ORDER.indexOf(weight.id);
+      if (index === -1 || !(weight.bytes > 0)) continue;
+      rows.push(el('dt', '', part('W-S11', index)), el('dd', '', `${size(weight.bytes)} (${d.meter.formatPercent(total > 0 ? weight.bytes / total : 0)}%)`));
+    }
+    su.weights.replaceChildren(...rows);
+    su.cleanup.replaceChildren(...cleanupLines(analysis).map((line) => el('li', '', line)));
+    const findings = d.lint.lint(model, lintMeasurement(analysis), limits).map(findingItem).filter(Boolean);
+    su.findings.replaceChildren(...(findings.length > 0 ? findings : [checkItem('cl-pass', BAND_ICON.good, message('W-L0')).li]));
+    for (const step of STEP_IDS) {
+      const block = su.options.querySelector(`[data-step="${step}"]`);
+      if (block) block.hidden = !stepApplies(step, model);
+    }
+    renderPictures(analysis, null);
+  }
+
+  /* ---------------- pictures of SHRINK (5.1, 5.3 block 3) */
+
+  function chooseButton(onFile) {
+    const label = el('label', 'btn btn-secondary btn-sm');
+    const input = el('input', 'visually-hidden');
+    input.setAttribute('type', 'file');
+    input.setAttribute('accept', PICTURE_ACCEPT);
+    input.addEventListener('change', () => {
+      const files = input.files;
+      if (files && files.length > 0) onFile(files[0]);
+    });
+    label.append(input, message('W-S26'));
+    return label;
+  }
+  function downloadButton(bytes, mime, name) {
+    const button = el('button', 'btn btn-secondary btn-sm', message('W-B42'));
+    button.setAttribute('type', 'button');
+    button.addEventListener('click', () => d.clipboard.download(bytes, mime, name));
+    return button;
+  }
+  function pictureRow(name, lines, buttons) {
+    const li = el('li', 'file-item');
+    const meta = el('div', 'file-meta');
+    meta.append(para(name, 'file-name'));
+    const detail = el('div', 'file-detail');
+    detail.append(...lines.map((line) => para(line)));
+    meta.append(detail);
+    const actions = el('div', 'file-buttons');
+    actions.append(...buttons);
+    li.append(meta, actions);
+    return li;
+  }
+  function extensionOf(mime) {
+    return mime === 'image/jpeg' ? 'jpg' : mime === 'image/gif' ? 'gif' : mime === 'image/bmp' ? 'bmp' : mime === 'image/webp' ? 'webp' : 'png';
+  }
+  async function readPictureFile(index, file) {
+    try {
+      ss.files[index] = { bytes: await d.readFile(file), name: typeof file.name === 'string' ? file.name : 'picture' };
+    } catch {
+      failShrink('W-S14');
+      return;
+    }
+    startAnalyse(ss.source);
+  }
+  async function readRemovedFile(index, removed, file) {
+    let bytes;
+    let result;
+    let sniffed;
+    try {
+      bytes = await d.readFile(file);
+      sniffed = d.images.sniffImage(bytes);
+      const width = typeof removed.width === 'number' ? removed.width : null;
+      result = await d.images.optimiseImage(bytes, {
+        displayWidth: width, displayHeight: width !== null && typeof removed.height === 'number' ? removed.height : null,
+        scale: radio(sf, 'shrink_scale') === '1' ? 1 : 2, fewColours: checked(sf, 'opt_few_colours'), flatten: checked(sf, 'opt_flatten'),
+        firstFrameOnly: false, keepMime: false,
+      }, limits);
+    } catch (error) {
+      ss.removed[index] = { error: imageErrorId(error) };
+      if (ss.analysis) renderPictures(ss.analysis, ss.result);
+      return;
+    }
+    const base = (typeof file.name === 'string' ? file.name : 'picture').replace(/\.[^.]*$/, '') || 'picture';
+    ss.removed[index] = { result, sniffed, name: `${base}.${extensionOf(result.mime)}`, before: bytes.length };
+    if (ss.analysis) renderPictures(ss.analysis, ss.result);
+  }
+  function renderPictures(analysis, result) {
+    const model = analysis.model;
+    const entries = result && Array.isArray(result.pictures) ? result.pictures : [];
+    const rows = model.images.map((image, index) => {
+      const lines = [];
+      if (image.kind === 'data') lines.push(message('W-S20', { bytes: size(image.bytes), w: count(image.pixelWidth), h: count(image.pixelHeight) }));
+      else if (image.kind === 'cid') lines.push(message('W-S22'));
+      else if (image.kind === 'relative') lines.push(message('W-S22b'));
+      else lines.push(message('W-S23', { host: image.host || '' }));
+      const buttons = [];
+      const entry = entries.find((item) => item.imageIndex === index);
+      if (entry) {
+        const notes = Array.isArray(entry.notes) ? entry.notes : [];
+        for (const code of notes) {
+          const id = CODE_IDS.pictureNote[code];
+          if (id === 'W-S66' || id === 'W-S69') lines.push(message(id));
+          else if (id === 'W-S67') lines.push(message(id, { type: (entry.mime || '').replace(/^image\//, '').toUpperCase() }));
+        }
+        if (entry.bytes && entry.after < entry.before) {
+          lines.push(message('W-S27', { before: size(entry.before), after: size(entry.after), name: entry.name }));
+          buttons.push(downloadButton(entry.bytes, entry.mime, entry.name));
+        }
+      }
+      if (image.kind !== 'data' && typeof image.bytes !== 'number') buttons.push(chooseButton((file) => readPictureFile(index, file)));
+      return pictureRow(image.kind === 'data' ? image.mime || 'data:' : image.src, lines, buttons);
+    });
+    const removed = Array.isArray(model.report.imagesRemoved) ? model.report.imagesRemoved : [];
+    removed.forEach((image, index) => {
+      if (image.reason !== 'file') return;
+      const made = ss.removed[index];
+      const lines = [];
+      const buttons = [];
+      if (made && made.error) lines.push(message(made.error, { maxImageMb: count(limits.maxImageFileBytes / (1024 * 1024)), maxImageMegapixels: count(limits.maxImagePixels / 1000000) }));
+      if (made && made.result) {
+        const r = made.result;
+        const s = made.sniffed || { width: r.pixelWidth, height: r.pixelHeight };
+        lines.push(message('W-B39', {
+          before: size(made.before), w0: count(s.width), h0: count(s.height), after: size(r.bytes.length),
+          w1: count(r.pixelWidth), h1: count(r.pixelHeight), format: r.mime === 'image/jpeg' ? 'JPEG' : 'PNG',
+        }));
+        buttons.push(downloadButton(r.bytes, r.mime, made.name));
+      }
+      buttons.push(chooseButton((file) => readRemovedFile(index, image, file)));
+      rows.push(pictureRow(image.name, lines, buttons));
+    });
+    su.images.replaceChildren(...rows);
+  }
+
+  /* ---------------- the result (5.6) */
+
+  function shrinkKinds(model) {
+    return model.images.map((image) => ({ bytes: typeof image.bytes === 'number' ? image.bytes : null, kind: d.meter.meterKind(image.kind) }));
+  }
+  function wire(bytes) {
+    return d.meter.base64WireBytes(bytes) + limits.mimeHeaderBytes;
+  }
+  function stepLine(entry) {
+    const stepId = CODE_IDS.step[entry.step];
+    const step = stepId ? message(stepId) : entry.step;
+    if (entry.applied) return message('W-S58', { step, saved: count(entry.savedChars) });
+    if (entry.reason === 'look') {
+      const reasons = (Array.isArray(entry.diffs) ? entry.diffs : []).map(reasonText).filter((text, index, all) => text && all.indexOf(text) === index);
+      return message('W-S50', { step, reason: reasons.join(', ') });
+    }
+    const id = CODE_IDS.reason[entry.reason];
+    return id ? message(id, { step }) : '';
+  }
+  function reasonText(diff) {
+    const kind = diff && diff.kind;
+    if (kind === 'text') return part('W-S59', 0, { snippet: String(diff.before || diff.snippet || '').trim() });
+    if (kind === 'style') return part('W-S59', 1);
+    if (kind === 'text-position') return part('W-S59', 2, { px: count(diff.worstPx || diff.px || 0) });
+    if (kind === 'block-box' || kind === 'block-count') return part('W-S59', 3, { n: count(diff.moved || 1), px: count(diff.worstPx || diff.px || 0) });
+    if (kind === 'image-box') return part('W-S59', 4);
+    if (kind === 'image-count') return part('W-S59', 5);
+    if (kind === 'box' || kind === 'box-count') return part('W-S59', 6);
+    if (kind === 'size') return part('W-S59', 7);
+    return '';
+  }
+  function renderResult(analysis, result) {
+    su.steps.replaceChildren(...result.steps.map(stepLine).filter(Boolean).map((line) => el('li', '', line)));
+    renderPictures(analysis, result);
+    try {
+      mountFrame(su.before, analysis.baselinePreview, 'light', () => undefined);
+      mountFrame(su.after, result.previewHtml, 'light', (measured) => {
+        ss.widthPx = Math.round(measured.width);
+        renderShrinkMeter();
+      });
+    } catch {
+      su.before.replaceChildren();
+      su.after.replaceChildren();
+    }
+    const before = analysis.input.bytes;
+    const after = d.meter.utf8Bytes(result.html);
+    const saved = Math.max(0, before - after);
+    const lines = [message('W-S61', { before: size(before), after: size(after), saved: size(saved), percent: d.meter.formatPercent(before > 0 ? saved / before : 0) })];
+    const kindsBefore = shrinkKinds(analysis.model);
+    const mBefore = d.meter.measure({ html: ss.source, text: analysis.baselineText, dataUris: analysis.model.dataUris, hiddenBytes: analysis.hiddenBytes, images: kindsBefore }, limits);
+    const mAfter = d.meter.measure({ html: result.html, text: result.text, dataUris: result.model.dataUris, hiddenBytes: 0, images: shrinkKinds(result.model) }, limits);
+    if (analysis.hiddenBytes > 0 || mBefore.minPerEmail === null) lines.push(message('W-S62b', { after: size(mAfter.minPerEmail), hidden: size(analysis.hiddenBytes) }));
+    else lines.push(message('W-S62', { before: size(mBefore.minPerEmail), after: size(mAfter.minPerEmail) }));
+    let inBefore = 0;
+    let inAfter = 0;
+    let linkedSmaller = false;
+    for (const entry of result.pictures || []) {
+      const image = analysis.model.images[entry.imageIndex];
+      if (!image || !(entry.after < entry.before)) continue;
+      if (d.meter.meterKind(image.kind) === 'embedded') {
+        inBefore += wire(entry.before);
+        inAfter += wire(entry.after);
+      } else linkedSmaller = true;
+    }
+    if (inBefore > 0) lines.push(message('W-S64', { before: size(inBefore), after: size(inAfter) }));
+    if (linkedSmaller) lines.push(message('W-M17'));
+    su.result.replaceChildren(...lines.map((line) => para(line)));
+    su.code.textContent = result.html;
+
+    const separate = result.model.images.some((image) => image.kind === 'cid' || image.kind === 'relative');
+    su.copyRendered.hidden = separate;
+    su.files.hidden = !separate;
+    su.files.textContent = separate ? message('W-S60') : '';
+    su.downloadHtm.className = separate ? 'btn btn-primary' : 'btn btn-secondary';
+    su.note.textContent = '';
+    renderShrinkMeter();
+  }
+  function renderShrinkMeter() {
+    const result = ss.result;
+    if (!result) return;
+    const kinds = shrinkKinds(result.model);
+    const m = d.meter.measure({ html: result.html, text: result.text, dataUris: result.model.dataUris, hiddenBytes: 0, images: kinds }, limits);
+    sm.headline.textContent = headlineText(m, kinds.length);
+    renderBar(sm.bar, m);
+    const rows = [
+      ...fact(part('W-M4', 0), [message('W-M5', { chars: count(m.chars), bytes: size(m.htmlBytes) })], false),
+      ...fact(part('W-M4', 1), [message('W-M6', { bytes: size(m.textBytes) })], true),
+    ];
+    if (m.unmeasuredImages > 0) rows.push(...fact(part('W-M4', 2), [message('W-M16', { n: count(m.unmeasuredImages) })], false));
+    sm.facts.replaceChildren(...rows);
+    renderYear(sm.year, m, number(sf, 'shrink_emails_per_day'), number(sf, 'shrink_days_per_year'), number(sf, 'shrink_mailbox_gb'));
+    renderBudget(sm.budget, m, { widthPx: ss.widthPx, perImageBytes: kinds.map((item) => item.bytes) }, kinds.map((item) => item.kind));
+    renderLimits(sm.limitsBody, m);
+  }
+
+  /* ---------------- SHRINK actions and events */
+
+  function shrinkStatus(text) {
+    su.note.textContent = text;
+    announce(text);
+  }
+  function shrinkCopyFailed() {
+    selectContents(su.code);
+    showAlert(su.error, message('W-A6'));
+  }
+  su.copyRendered.addEventListener('click', async () => {
+    const result = ss.result;
+    if (!result) return;
+    su.error.hidden = true;
+    const outcome = await d.clipboard.copyRich({ html: result.html, text: result.text });
+    if (outcome === 'failed') shrinkCopyFailed();
+    else shrinkStatus(outcome === 'item' ? message('W-A5') : message('W-A3', { chars: count(result.html.length) }));
+  });
+  su.copyHtml.addEventListener('click', async () => {
+    const result = ss.result;
+    if (!result) return;
+    su.error.hidden = true;
+    const outcome = await d.clipboard.copyPlain(result.html);
+    if (outcome === 'failed') shrinkCopyFailed();
+    else shrinkStatus(message('W-A3', { chars: count(result.html.length) }));
+  });
+  su.copyText.addEventListener('click', async () => {
+    const result = ss.result;
+    if (!result) return;
+    su.error.hidden = true;
+    const outcome = await d.clipboard.copyPlain(result.text);
+    if (outcome === 'failed') shrinkCopyFailed();
+    else shrinkStatus(message('W-A4'));
+  });
+  su.downloadHtm.addEventListener('click', () => {
+    const result = ss.result;
+    if (!result) return;
+    const file = d.core.htmDocument(result.html);
+    d.clipboard.download(file, 'text/html', 'signature.htm');
+    shrinkStatus(message('W-A10', { bytes: size(d.meter.utf8Bytes(file)) }));
+  });
+
+  su.input.addEventListener('paste', (event) => {
+    const data = event && event.clipboardData;
+    if (!data || typeof data.getData !== 'function') return;
+    const html = data.getData('text/html') || '';
+    const plain = data.getData('text/plain') || '';
+    if (!html && !plain) return;
+    if (typeof event.preventDefault === 'function') event.preventDefault();
+    readPasted(html, plain);
+  });
+  su.input.addEventListener('input', () => {
+    if (ss.timer !== null) d.cancel(ss.timer);
+    ss.timer = d.later(() => {
+      ss.timer = null;
+      startAnalyse(String(su.input.value));
+    }, TYPING_PAUSE_MS);
+  });
+  su.file.addEventListener('change', () => {
+    const files = su.file.files;
+    readShrinkFile(files && files.length > 0 ? files[0] : null);
+  });
+  su.drop.addEventListener('dragover', (event) => {
+    if (typeof event.preventDefault === 'function') event.preventDefault();
+    su.drop.className = 'drop-zone is-dragging';
+  });
+  su.drop.addEventListener('dragleave', () => {
+    su.drop.className = 'drop-zone';
+  });
+  su.drop.addEventListener('drop', (event) => {
+    if (typeof event.preventDefault === 'function') event.preventDefault();
+    su.drop.className = 'drop-zone';
+    const files = event.dataTransfer && event.dataTransfer.files;
+    readShrinkFile(files && files.length > 0 ? files[0] : null);
+  });
+  function shrinkChanged(event) {
+    const target = event && event.target;
+    if (!target || target === su.input || target === su.file) return;
+    const name = typeof target.getAttribute === 'function' ? target.getAttribute('name') || '' : '';
+    if (name.indexOf('opt_') === 0 || name === 'shrink_scale') runShrink();
+    else if (name.indexOf('shrink_') === 0) renderShrinkMeter();
+  }
+  sf.addEventListener('change', shrinkChanged);
+  sf.addEventListener('input', (event) => {
+    const target = event && event.target;
+    const name = target && typeof target.getAttribute === 'function' ? target.getAttribute('name') || '' : '';
+    if (name === 'shrink_emails_per_day' || name === 'shrink_days_per_year' || name === 'shrink_mailbox_gb') renderShrinkMeter();
+  });
+
+  /* ---------------- start */
+
+  selectTab(0, false);
+  update('start');
+  return { update, selectTab };
+}
+
+if (typeof document !== 'undefined' && document.getElementById('sig-app')) start();
