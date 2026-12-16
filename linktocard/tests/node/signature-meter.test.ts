@@ -1,0 +1,221 @@
+// Email signature tool, lane 1 (build spec 8.2): the size meter of site/public/assets/js/signature-meter.js, imported as
+// Node imports it. Its numbers are exact arithmetic (UTF-8 bytes, quoted-printable, base64 as MIME carries it) or the
+// visitor's own numbers; the per-email figures follow the table of 4.1, and a string with hidden Word or Outlook data
+// gets no per-email and no yearly figure. Thresholds come from SIGNATURE (src/config.ts).
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import { SIGNATURE } from '../../src/config';
+// @ts-expect-error - a plain browser module without types
+import * as meter from '../../site/public/assets/js/signature-meter.js';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const fixture = (name: string): string => readFileSync(join(ROOT, 'tests/node/fixtures/signature/core', name), 'utf8');
+const limits = SIGNATURE;
+const P = SIGNATURE.mimeHeaderBytes;
+const KB = 1024;
+
+describe('signature-meter: bytes (4.1)', () => {
+  it('utf8Bytes counts as TextEncoder does', () => {
+    for (const text of ['', 'abc', '\u00E9', '\u20AC', '\u{1F600}', 'a\u00E9\u20AC\u{1F600}', String.fromCharCode(0xd800), `x${String.fromCharCode(0xdc00)}y`, 'x'.repeat(10_000)]) {
+      expect(meter.utf8Bytes(text), JSON.stringify(text).slice(0, 20)).toBe(new TextEncoder().encode(text).length);
+    }
+    expect(meter.utf8Bytes('\u00E9')).toBe(2);
+    expect(meter.utf8Bytes('\u20AC')).toBe(3);
+    expect(meter.utf8Bytes('\u{1F600}')).toBe(4);
+  });
+
+  it('qpBytes gives the pinned values of 4.1 and the measured sizes of the two side fixtures', () => {
+    expect(meter.qpBytes('a=b')).toBe(5);
+    expect(meter.qpBytes('a'.repeat(75))).toBe(75);
+    expect(meter.qpBytes('a'.repeat(76))).toBe(79);
+    expect(meter.qpBytes('\u00E9')).toBe(6);
+    expect(meter.qpBytes('ab \ncd')).toBe(9);
+    expect(meter.qpBytes('ab\r\ncd')).toBe(6);
+    expect(meter.qpBytes('')).toBe(0);
+    expect(meter.qpBytes(fixture('side.small.html'))).toBe(1953);
+    expect(meter.qpBytes(fixture('side.boxes.html'))).toBe(3943);
+  });
+
+  it('base64WireBytes is base64 in lines of 76 characters with CR LF (research experiment c)', () => {
+    expect(meter.base64WireBytes(40000)).toBe(54740);
+    expect(meter.base64WireBytes(40960)).toBe(56054);
+    expect(meter.base64WireBytes(0)).toBe(0);
+    expect(meter.base64WireBytes(57)).toBe(78);
+    expect(meter.base64WireBytes(58)).toBe(84);
+  });
+
+  it('dataUriBytes counts the decoded bytes of a base64 data: URI, white space ignored', () => {
+    expect(meter.dataUriBytes('data:image/png;base64,QUJD')).toBe(3);
+    expect(meter.dataUriBytes('data:image/png;base64,QUI=')).toBe(2);
+    expect(meter.dataUriBytes('data:image/png;base64,QQ==')).toBe(1);
+    expect(meter.dataUriBytes('data:image/png;base64,QUI')).toBe(2);
+    expect(meter.dataUriBytes('DATA:image/JPEG;BASE64,QUJD\r\nREVG\n R0g=')).toBe(8);
+    expect(meter.dataUriBytes('data:image/png;name=a.png;base64,')).toBe(0);
+    const bytes = Uint8Array.from({ length: 4000 }, (_, i) => (i * 37) % 256);
+    const base64 = Buffer.from(bytes).toString('base64').replace(/.{76}/g, '$&\n');
+    expect(meter.dataUriBytes(`data:image/gif;base64,${base64}`)).toBe(4000);
+    for (const refused of ['data:image/png,QUJD', 'data:image/png;base64,QU*D', 'data:image/png;base64,Q=UJ', 'https://example.com/a.png', '', null, 42]) {
+      expect(meter.dataUriBytes(refused), String(refused)).toBeNull();
+    }
+  });
+
+  it('meterKind: pictures inside the email are embedded, remote ones either', () => {
+    expect(['data', 'cid', 'relative', 'remote'].map(meter.meterKind)).toEqual(['embedded', 'embedded', 'embedded', 'either']);
+  });
+});
+
+describe('signature-meter: measure (4.1, 4.5)', () => {
+  const html = fixture('side.small.html');
+  const text = 'Alex Example\nSales Manager, Example Co';
+  const base = meter.qpBytes(html) + meter.qpBytes(text);
+  const wire = (n: number): number => meter.base64WireBytes(n) + P;
+
+  it('no picture: one figure, mode none', () => {
+    const m = meter.measure({ html, text, dataUris: [], hiddenBytes: 0, images: [] }, limits);
+    expect(m).toEqual({
+      chars: 1798, htmlBytes: 1798, textBytes: text.length, htmlWire: 1953, textWire: meter.qpBytes(text), imageBytes: 0, unmeasuredImages: 0,
+      picturesInside: 0, picturesMaybe: 0, minPerEmail: base, maxPerEmail: base, mode: 'none', comparable: true, hiddenBytes: 0,
+    });
+  });
+
+  it('BUILD, delivery mailapp or hosted outside Thunderbird (either): both figures', () => {
+    const m = meter.measure({ html, text, dataUris: [], hiddenBytes: 0, images: [{ bytes: 3900, kind: 'either' }] }, limits);
+    expect(m).toMatchObject({ imageBytes: 3900, picturesInside: 0, picturesMaybe: wire(3900), minPerEmail: base, maxPerEmail: base + wire(3900), mode: 'either' });
+  });
+
+  it('BUILD, hosted in Thunderbird (linked): one figure, no picture bytes in it', () => {
+    const m = meter.measure({ html, text, dataUris: [], hiddenBytes: 0, images: [{ bytes: 3900, kind: 'linked' }] }, limits);
+    expect(m).toMatchObject({ imageBytes: 3900, picturesInside: 0, picturesMaybe: 0, minPerEmail: base, maxPerEmail: base, mode: 'linked' });
+  });
+
+  it('BUILD inline and SHRINK data: (embedded): the data: URI is taken out of the HTML before quoted-printable, and counted once', () => {
+    const uri = `data:image/png;base64,${'QUJD'.repeat(500)}`;
+    const withPicture = html.replace('https://example.com/logo-128.png', uri);
+    const m = meter.measure({ html: withPicture, text, dataUris: [uri], hiddenBytes: 0, images: [{ bytes: meter.dataUriBytes(uri), kind: 'embedded' }] }, limits);
+    expect(m.chars).toBe(withPicture.length);
+    expect(m.htmlWire).toBe(meter.qpBytes(withPicture.replace(uri, '')));
+    expect(m).toMatchObject({ imageBytes: 1500, picturesInside: wire(1500), picturesMaybe: 0, mode: 'embedded' });
+    expect(m.minPerEmail).toBe(m.htmlWire + m.textWire + wire(1500));
+    expect(m.maxPerEmail).toBe(m.minPerEmail);
+    // The same URI twice in the HTML is taken out twice.
+    const twice = meter.measure({ html: withPicture + withPicture, text: '', dataUris: [uri, uri], hiddenBytes: 0, images: [] }, limits);
+    expect(twice.htmlWire).toBe(meter.qpBytes((withPicture + withPicture).split(uri).join('')));
+  });
+
+  it('SHRINK cid:, relative or remote without the file: counted as not measured and left out of the sums', () => {
+    const m = meter.measure({ html, text, dataUris: [], hiddenBytes: 0, images: [{ bytes: null, kind: 'embedded' }, { bytes: null, kind: 'either' }] }, limits);
+    expect(m).toMatchObject({ imageBytes: 0, unmeasuredImages: 2, picturesInside: 0, picturesMaybe: 0, minPerEmail: base, maxPerEmail: base, mode: 'either' });
+  });
+
+  it('mixtures: embedded and either add to their own sums; linked to neither', () => {
+    const images = [{ bytes: 1000, kind: 'embedded' }, { bytes: 2000, kind: 'either' }, { bytes: 4000, kind: 'linked' }, { bytes: null, kind: 'embedded' }];
+    const m = meter.measure({ html, text, dataUris: [], hiddenBytes: 0, images }, limits);
+    expect(m).toMatchObject({ imageBytes: 7000, unmeasuredImages: 1, picturesInside: wire(1000), picturesMaybe: wire(2000), minPerEmail: base + wire(1000), maxPerEmail: base + wire(1000) + wire(2000), mode: 'either' });
+    expect(meter.measure({ html, text, dataUris: [], hiddenBytes: 0, images: images.slice(0, 1).concat(images.slice(2)) }, limits).mode).toBe('embedded');
+    // A kind the meter does not know is counted as either: never "no storage" by mistake.
+    expect(meter.measure({ html, text, dataUris: [], hiddenBytes: 0, images: [{ bytes: 10, kind: 'hosted' }] }, limits)).toMatchObject({ mode: 'either', picturesMaybe: wire(10) });
+  });
+
+  it('hidden Word or Outlook data: not comparable, no per-email figure, so no yearly figure either', () => {
+    const m = meter.measure({ html, text, dataUris: [], hiddenBytes: 40_000, images: [{ bytes: 3900, kind: 'embedded' }] }, limits);
+    expect(m).toMatchObject({ comparable: false, minPerEmail: null, maxPerEmail: null, hiddenBytes: 40_000, picturesInside: wire(3900) });
+    expect(meter.perYear(m.minPerEmail, 50, 230, limits)).toBeNull();
+    expect(meter.perYear(m.maxPerEmail, 50, 230, limits)).toBeNull();
+  });
+});
+
+describe('signature-meter: the year, the mailbox, the bands (4.2, 4.3)', () => {
+  it('perYear and shareOfMailbox use the visitor\'s numbers only inside the limits', () => {
+    expect(meter.perYear(2000, 50, 230, limits)).toBe(2000 * 50 * 230);
+    expect(meter.perYear(2000, SIGNATURE.maxEmailsPerDay, SIGNATURE.maxDaysPerYear, limits)).toBe(2000 * SIGNATURE.maxEmailsPerDay * SIGNATURE.maxDaysPerYear);
+    for (const [bytes, perDay, days] of [[2000, null, 230], [2000, 50, null], [null, 50, 230], [2000, 0, 230], [2000, SIGNATURE.maxEmailsPerDay + 1, 230], [2000, 50, SIGNATURE.maxDaysPerYear + 1], [2000, 50, 0], [-1, 50, 230], [2000, '50', 230], [2000, Number.NaN, 230]]) {
+      expect(meter.perYear(bytes, perDay, days, limits), `${bytes} ${perDay} ${days}`).toBeNull();
+    }
+    expect(meter.shareOfMailbox(1024 ** 3, 1, limits)).toBe(1);
+    expect(meter.shareOfMailbox(1024 ** 3, 4, limits)).toBe(0.25);
+    for (const [bytes, gb] of [[1000, null], [1000, 0], [1000, SIGNATURE.maxMailboxGb + 1], [null, 15], [1000, '15']]) {
+      expect(meter.shareOfMailbox(bytes, gb, limits), `${bytes} ${gb}`).toBeNull();
+    }
+  });
+
+  it('band: good up to and including the first edge, warn up to and including the second, heavy above', () => {
+    expect(meter.band(SIGNATURE.htmlGoodChars, SIGNATURE.htmlGoodChars, SIGNATURE.htmlHeavyChars)).toBe('good');
+    expect(meter.band(SIGNATURE.htmlGoodChars + 1, SIGNATURE.htmlGoodChars, SIGNATURE.htmlHeavyChars)).toBe('warn');
+    expect(meter.band(SIGNATURE.htmlHeavyChars, SIGNATURE.htmlGoodChars, SIGNATURE.htmlHeavyChars)).toBe('warn');
+    expect(meter.band(SIGNATURE.htmlHeavyChars + 1, SIGNATURE.htmlGoodChars, SIGNATURE.htmlHeavyChars)).toBe('heavy');
+    expect(meter.band(0, 10, 20)).toBe('good');
+  });
+
+  const measured = (images: Array<{ bytes: number | null; kind: string }>) => meter.measure({ html: 'x'.repeat(6000), text: '', dataUris: [], hiddenBytes: 0, images }, limits);
+
+  it('budget without a picture: the HTML row and the width row only', () => {
+    expect(meter.budget(measured([]), { widthPx: 274, perImageBytes: [] }, limits)).toEqual([
+      { id: 'html', index: null, value: 6000, band: 'warn' },
+      { id: 'width', index: null, value: 274, band: 'good' },
+    ]);
+    expect(meter.budget(measured([]), { widthPx: SIGNATURE.maxWidthPx + 1, perImageBytes: [] }, limits)[1]).toEqual({ id: 'width', index: null, value: SIGNATURE.maxWidthPx + 1, band: 'warn' });
+    expect(meter.budget(measured([]), { widthPx: null, perImageBytes: [] }, limits)[1]).toEqual({ id: 'width', index: null, value: null, band: null });
+  });
+
+  it('budget with a picture inside each email (or maybe inside): picture rows and the per-email row', () => {
+    const m = measured([{ bytes: 12 * KB, kind: 'embedded' }]);
+    expect(meter.budget(m, { widthPx: 300, perImageBytes: [12 * KB] }, limits)).toEqual([
+      { id: 'html', index: null, value: 6000, band: 'warn' },
+      { id: 'image', index: 0, value: 12 * KB, band: 'warn' },
+      { id: 'images', index: null, value: 12 * KB, band: 'good' },
+      { id: 'per-email', index: null, value: m.maxPerEmail, band: 'good' },
+      { id: 'width', index: null, value: 300, band: 'good' },
+    ]);
+    const heavy = measured([{ bytes: 90 * KB, kind: 'either' }, { bytes: 60 * KB, kind: 'either' }]);
+    const rows = meter.budget(heavy, { widthPx: 300, perImageBytes: [90 * KB, 60 * KB] }, limits);
+    expect(rows.map((r: { id: string; band: string }) => [r.id, r.band])).toEqual([['html', 'warn'], ['image', 'heavy'], ['image', 'heavy'], ['images', 'heavy'], ['per-email', 'heavy'], ['width', 'good']]);
+  });
+
+  it('budget with a linked picture: picture rows, no per-email row', () => {
+    const m = measured([{ bytes: 4 * KB, kind: 'linked' }]);
+    expect(meter.budget(m, { widthPx: 300, perImageBytes: [4 * KB] }, limits).map((r: { id: string }) => r.id)).toEqual(['html', 'image', 'images', 'width']);
+  });
+
+  it('budget with a picture that is not measured: value and band null, never good', () => {
+    const m = measured([{ bytes: null, kind: 'either' }, { bytes: 4 * KB, kind: 'embedded' }]);
+    expect(meter.budget(m, { widthPx: 300, perImageBytes: [null, 4 * KB] }, limits)).toEqual([
+      { id: 'html', index: null, value: 6000, band: 'warn' },
+      { id: 'image', index: 0, value: null, band: null },
+      { id: 'image', index: 1, value: 4 * KB, band: 'good' },
+      { id: 'images', index: null, value: null, band: null },
+      { id: 'per-email', index: null, value: null, band: null },
+      { id: 'width', index: null, value: 300, band: 'good' },
+    ]);
+    // Hidden data: no per-email figure, so no per-email row.
+    const hidden = meter.measure({ html: 'x', text: '', dataUris: [], hiddenBytes: 10, images: [{ bytes: 100, kind: 'embedded' }] }, limits);
+    expect(meter.budget(hidden, { widthPx: null, perImageBytes: [100] }, limits).map((r: { id: string }) => r.id)).toEqual(['html', 'image', 'images', 'width']);
+  });
+});
+
+describe('signature-meter: units (4.1)', () => {
+  it('formatBytes: bytes under 1,024, KB with one decimal under 1,048,576, else MB', () => {
+    const table: Array<[number, string]> = [
+      [0, '0 bytes'], [1, '1 byte'], [1023, '1,023 bytes'], [1024, '1.0 KB'], [1536, '1.5 KB'], [55_026, '53.7 KB'], [1_048_575, '1.0 MB'],
+      [1_048_576, '1.0 MB'], [15 * 1024 * 1024, '15.0 MB'], [1234.6, '1.2 KB'], [Number.NaN, '0 bytes'], [-5, '0 bytes'],
+      [1500 * 1024 * 1024, '1,500.0 MB'],
+    ];
+    for (const [n, expected] of table) expect(meter.formatBytes(n), String(n)).toBe(expected);
+  });
+
+  it('formatCount: thousands separators', () => {
+    expect(meter.formatCount(0)).toBe('0');
+    expect(meter.formatCount(1798)).toBe('1,798');
+    expect(meter.formatCount(10_000)).toBe('10,000');
+    expect(meter.formatCount(1_234_567)).toBe('1,234,567');
+  });
+
+  it('formatPercent: the number of percent without the sign, never an exponent', () => {
+    const table: Array<[number, string]> = [
+      [0, '0'], [0.5, '50'], [0.123, '12'], [0.0123, '1.2'], [0.01, '1'], [0.0022, '0.22'], [0.000_004_23, '0.00042'], [1e-9, '0.0000001'], [12.5, '1,250'],
+    ];
+    for (const [fraction, expected] of table) expect(meter.formatPercent(fraction), String(fraction)).toBe(expected);
+    expect(meter.formatPercent(Number.NaN)).toBe('');
+  });
+});
