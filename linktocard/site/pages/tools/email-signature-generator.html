@@ -13,8 +13,9 @@ feature: signature
 <p class="eyebrow">Free tool</p>
 <h1>Email signature generator.</h1>
 <p>Build a signature, see how big it is, and make an old one smaller. <strong>Nothing you type, paste or pick here is sent to us:</strong> the page does the work in your browser. No account.</p>
-<p>HTML is the code a mail app reads to draw your signature.</p>
+<p class="hint">HTML is the code a mail app reads to draw your signature.</p>
 </div>
+<noscript><p class="alert alert-warn">This page needs JavaScript: it builds and measures the signature in your browser. Without JavaScript nothing here works.</p></noscript>
 
 <div id="sig-app" data-config="[[signature.raw.config]]">
 <div class="tabs" role="tablist">
@@ -22,14 +23,125 @@ feature: signature
 <button class="tab" id="sig-tab-shrink" type="button" role="tab" aria-selected="false" aria-controls="sig-panel-shrink" tabindex="-1">Shrink a signature you have</button>
 </div>
 
-<div id="sig-panel-build" role="tabpanel" aria-labelledby="sig-tab-build">
+<div class="stack" id="sig-panel-build" role="tabpanel" aria-labelledby="sig-tab-build">
 <form class="card card-pop sig-form" id="sig-form" method="dialog" autocomplete="off" novalidate>
 <div class="pdf-form-head">
+<p class="hint">Only your name is needed. Anything you leave empty is left out of the signature.</p>
+<div class="cluster">
 <button class="btn btn-secondary btn-sm" id="sig-example" type="button">Fill in an example</button>
 <button class="btn btn-ghost btn-sm" id="sig-clear" type="button">Clear the form</button>
 </div>
+</div>
+
+<div class="stack">
+<fieldset class="pdf-group">
+<legend>Mail app</legend>
+<div class="field">
+<label class="label" for="sig-f-mail_app">Where will you use the signature?</label>
+<select class="select" id="sig-f-mail_app" name="mail_app" aria-describedby="sig-h-mail_app">
+<option value="any" selected>Any mail app</option>
+<option value="gmail">Gmail</option>
+<option value="outlook-classic">Outlook for Windows (classic)</option>
+<option value="outlook-new">New Outlook and Outlook on the web</option>
+<option value="outlook-mac">Outlook for Mac</option>
+<option value="apple-mail">Apple Mail on a Mac</option>
+<option value="iphone">iPhone or iPad Mail</option>
+<option value="thunderbird">Thunderbird</option>
+</select>
+<p class="hint" id="sig-h-mail_app">This picks the steps shown below, the ways to add a picture and the limits the meter mentions. The text and layout of the signature are the same for every mail app.</p>
+<p class="alert alert-info" id="sig-iphone-note" hidden>Set the signature up in a mail app on a computer first, with its picture. Then follow the steps below to copy it to the iPhone or iPad.</p>
+</div>
+</fieldset>
+
+<fieldset class="pdf-group">
+<legend>Your details</legend>
+<div class="pdf-grid">
+<div class="field"><label class="label" for="sig-f-name">Name *</label><input class="input" id="sig-f-name" name="name" maxlength="[[signature.raw.maxNameChars]]" autocomplete="off"></div>
+<div class="field"><label class="label" for="sig-f-title">Job title</label><input class="input" id="sig-f-title" name="title" maxlength="[[signature.raw.maxLineChars]]" autocomplete="off"></div>
+<div class="field"><label class="label" for="sig-f-company">Company</label><input class="input" id="sig-f-company" name="company" maxlength="[[signature.raw.maxLineChars]]" autocomplete="off"></div>
+<div class="field"><label class="label" for="sig-f-extra">Extra line</label><input class="input" id="sig-f-extra" name="extra" maxlength="[[signature.raw.maxLineChars]]" autocomplete="off" aria-describedby="sig-h-extra"><p class="hint" id="sig-h-extra">Optional. For example your department, pronouns or opening hours.</p></div>
+</div>
+</fieldset>
+</div>
+
+<div class="sig-side">
+<h2 id="sig-preview-heading">Preview</h2>
+<div class="segmented" role="radiogroup" aria-labelledby="sig-preview-heading">
+<label><input type="radio" name="preview_bg" value="light" checked><span>Light background</span></label>
+<label><input type="radio" name="preview_bg" value="dark"><span>Dark background</span></label>
+</div>
+<div class="sig-preview" id="sig-preview" data-bg="light" hidden></div>
+<p class="hint" id="sig-preview-empty">Type your name to see the signature.</p>
+<p class="hint"><span class="pv-approx">Approximate preview.</span> It shows your signature in this browser on a light or a dark background. Each mail app draws it a little differently, and a mail app's dark mode can change colours in ways this preview does not show.</p>
+<p class="hint" id="sig-preview-note" hidden></p>
+
+<div class="stack" id="sig-meter" hidden>
+<h2>Size</h2>
+<p id="sig-meter-headline"></p>
+<progress class="meter" id="sig-meter-bar" max="100" value="0"></progress>
+<p class="hint" id="sig-meter-gmail" hidden></p>
+<dl class="facts" id="sig-meter-facts"></dl>
+<p class="hint">A byte is the unit file sizes are counted in. 1 KB is 1,024 bytes.</p>
+<fieldset class="pdf-group">
+<legend>Over a year</legend>
+<div class="pdf-grid">
+<div class="field"><label class="label" for="sig-f-emails_per_day">Emails you send per day</label><input class="input" id="sig-f-emails_per_day" name="emails_per_day" type="number" inputmode="numeric" min="1" max="[[signature.raw.maxEmailsPerDay]]" step="1"></div>
+<div class="field"><label class="label" for="sig-f-days_per_year">Days per year you send email</label><input class="input" id="sig-f-days_per_year" name="days_per_year" type="number" inputmode="numeric" min="1" max="[[signature.raw.maxDaysPerYear]]" step="1" value="[[signature.raw.defaultDaysPerYear]]" aria-describedby="sig-h-days_per_year"><p class="hint" id="sig-h-days_per_year">[[signature.daysPerYear]] is our starting assumption for working days. Change it to fit you.</p></div>
+<div class="field field-wide"><label class="label" for="sig-f-mailbox_gb">Your mailbox size in GB (optional)</label><input class="input" id="sig-f-mailbox_gb" name="mailbox_gb" type="number" inputmode="numeric" min="1" max="[[signature.raw.maxMailboxGb]]" step="1"></div>
+</div>
+</fieldset>
+<div class="stack" id="sig-meter-year"></div>
+<h3>Our size guide.</h3>
+<p class="hint">These are our own recommendations, not rules of a mail service. The picture figures come from pictures we measured. The two HTML figures are round numbers we chose; they match two limits listed below.</p>
+<ul class="checklist" id="sig-meter-budget"></ul>
+<details id="sig-meter-limits">
+<summary>Limits of mail services</summary>
+</details>
+</div>
+
+<div class="alert alert-info stack" id="sig-steps" hidden>
+<p>Your picture is added in three steps.</p>
+<ol class="prose">
+<li>Download the small picture.</li>
+<li>Copy the signature.</li>
+<li>In your mail app, replace the words [Put your picture here] with the picture (steps below).</li>
+</ol>
+<button class="btn btn-secondary btn-sm" id="sig-steps-download" type="button">Download the small picture</button>
+</div>
+
+<div class="cluster sig-actions">
+<button class="btn btn-primary" id="sig-copy-rendered" type="button" disabled>Copy the signature</button>
+<button class="btn btn-secondary" id="sig-copy-html" type="button" disabled>Copy the HTML</button>
+<button class="btn btn-secondary" id="sig-copy-text" type="button" disabled>Copy as plain text</button>
+<button class="btn btn-secondary" id="sig-download-htm" type="button" disabled>Download as a file (.htm)</button>
+</div>
+<p class="hint">"Copy the signature" is for pasting into your mail app's signature box. "Copy the HTML" is the code itself, for mail apps that ask for it.</p>
+<p class="hint" id="sig-action-note">Type your name first.</p>
+<div class="alert alert-danger" id="sig-error" role="alert" tabindex="-1" hidden></div>
+<p class="hint">Copy with the buttons. If you select the preview and copy it by hand, your browser adds its own styling and the signature gets larger (40% to 50% larger in our two tests in Chrome).</p>
+<p class="hint">The signature has no link to us, no "made with" line and no tracking picture.</p>
+</div>
+
+<div class="stack">
+<fieldset class="pdf-group">
+<legend>Contact</legend>
+<div class="pdf-grid">
+<div class="field"><label class="label" for="sig-f-phone">Phone</label><input class="input" id="sig-f-phone" name="phone" type="tel" maxlength="[[signature.raw.maxPhoneChars]]" autocomplete="off" aria-describedby="sig-h-phone"><p class="hint" id="sig-h-phone">Written as you type it. It becomes a link that starts a call when it is a plain phone number: digits, spaces and a plus sign in front.</p></div>
+<div class="field"><label class="label" for="sig-f-phone_label">Label for the phone number</label><input class="input" id="sig-f-phone_label" name="phone_label" maxlength="[[signature.raw.maxLabelChars]]" autocomplete="off" aria-describedby="sig-h-labels"></div>
+<div class="field"><label class="label" for="sig-f-mobile">Mobile</label><input class="input" id="sig-f-mobile" name="mobile" type="tel" maxlength="[[signature.raw.maxPhoneChars]]" autocomplete="off" aria-describedby="sig-h-phone"></div>
+<div class="field"><label class="label" for="sig-f-mobile_label">Label for the mobile number</label><input class="input" id="sig-f-mobile_label" name="mobile_label" maxlength="[[signature.raw.maxLabelChars]]" autocomplete="off" aria-describedby="sig-h-labels"></div>
+<p class="hint field-wide" id="sig-h-labels">Optional, for example T or Tel, M or Mobile. It is shown in front of the number.</p>
+<div class="field"><label class="label" for="sig-f-email">Email</label><input class="input" id="sig-f-email" name="email" type="email" maxlength="[[signature.raw.maxEmailChars]]" autocomplete="off" spellcheck="false"></div>
+<div class="field"><label class="label" for="sig-f-website">Website</label><input class="input" id="sig-f-website" name="website" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-contact-url"></div>
+<div class="field field-wide"><label class="label" for="sig-f-address">Address</label><textarea class="textarea textarea-short" id="sig-f-address" name="address" maxlength="[[signature.raw.maxAddressChars]]" rows="3"></textarea></div>
+<div class="field field-wide"><label class="label" for="sig-f-map_url">Map link</label><input class="input" id="sig-f-map_url" name="map_url" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-map sig-h-contact-url"><p class="hint" id="sig-h-map">Optional. The web address of a map of your office. The address line then becomes a link to it.</p></div>
+<p class="hint field-wide" id="sig-h-contact-url">You can leave out "https://".</p>
+</div>
+</fieldset>
+
 <fieldset class="pdf-group">
 <legend>Picture</legend>
+<div class="stack">
 <div class="drop-zone" id="sig-image-drop">
 <input class="visually-hidden" id="sig-image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/bmp">
 <label class="drop-label" for="sig-image-input">
@@ -38,51 +150,164 @@ feature: signature
 <span class="hint">PNG, JPEG, GIF, WebP or BMP, up to [[signature.maxImageMb]] MB. The picture is not uploaded: this page makes a small copy of it in your browser.</span>
 </label>
 </div>
+<div class="alert alert-danger" id="sig-image-error" role="alert" tabindex="-1" hidden></div>
 <div class="file-item" id="sig-image-result" hidden>
+<div class="file-meta">
+<p class="file-name" id="sig-image-name"></p>
+<div class="file-detail" id="sig-image-detail"></div>
+</div>
 <div class="file-buttons">
 <button class="btn btn-secondary btn-sm" id="sig-image-download" type="button">Download the small picture</button>
 <button class="btn btn-ghost btn-sm" id="sig-image-remove" type="button">Remove the picture</button>
 </div>
 </div>
-<fieldset class="segmented" id="sig-delivery">
-<legend>How the picture gets into your emails</legend>
+<div class="stack" id="sig-image-settings" hidden>
+<div class="pdf-grid">
+<div class="field"><label class="label" for="sig-f-image_width">Width in the signature, in pixels.</label><input class="input" id="sig-f-image_width" name="image_width" type="number" inputmode="numeric" min="[[signature.raw.imageMinWidthPx]]" max="[[signature.raw.imageMaxWidthPx]]" step="1" value="[[signature.raw.imageDefaultWidthPx]]" aria-describedby="sig-h-image_width"><p class="hint" id="sig-h-image_width">From [[signature.imageMinWidth]] to [[signature.imageMaxWidth]]. The height follows.</p></div>
+<div class="field"><label class="label" for="sig-f-image_alt">Text for when the picture does not show</label><input class="input" id="sig-f-image_alt" name="image_alt" maxlength="[[signature.raw.maxAltChars]]" autocomplete="off" aria-describedby="sig-h-image_alt"></div>
+<p class="hint field-wide" id="sig-h-image_alt">Thunderbird hides pictures loaded from the web until the reader allows them, and other mail apps can be set to do the same. Screen readers read this text aloud instead of the picture. Write what the picture is, for example your company's name.</p>
+</div>
+<label class="check"><input type="checkbox" name="image_flatten"> Put it on a white background</label>
+<p class="hint">A picture with a see-through background keeps it and stays a PNG. A dark logo on a see-through background can disappear on a dark background. Putting it on white makes it visible there, as a white box.</p>
+<fieldset class="field" id="sig-delivery">
+<legend class="label">How the picture gets into your emails</legend>
+<div class="segmented">
+<label data-delivery="mailapp"><input type="radio" name="image_delivery" value="mailapp" checked><span>I add it in my mail app</span></label>
+<label data-delivery="hosted"><input type="radio" name="image_delivery" value="hosted"><span>It is on a website: I have its address</span></label>
+<label data-delivery="inline" hidden><input type="radio" name="image_delivery" value="inline"><span>Inside the signature's code (Thunderbird)</span></label>
+</div>
 </fieldset>
-<p class="hint" id="sig-delivery-note" hidden></p>
+<div class="stack" id="sig-delivery-note">
+<div class="stack" data-delivery="mailapp">
+<p class="hint">The signature gets a marked place for the picture. After you paste the signature into your mail app, you put the small picture there yourself, in three steps shown next to the copy buttons. Depending on the mail app, the picture is then kept on the mail service's server or placed inside every email you send. The meter shows both cases.</p>
+<label class="check" id="sig-scale2"><input type="checkbox" name="image_scale2"> Make the picture with twice the pixels (sharper on some screens; some mail apps then show it twice as large and you have to resize it there)</label>
+</div>
+<div class="stack" data-delivery="hosted" hidden>
+<p class="hint">Put the small picture on a website you control and paste its address here. The signature then points to it. In mail apps that keep the link, the picture is not inside your emails and adds only its address. Some mail apps copy the picture into each email when you paste the signature; the meter shows both cases. Readers see a linked picture only if their mail app loads pictures from the web, and only while the file stays at that address.</p>
+<div class="field"><label class="label" for="sig-f-image_url">Address of the picture (must start with https://)</label><input class="input" id="sig-f-image_url" name="image_url" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-image_url"><p class="hint" id="sig-h-image_url">Is your logo already on your own website? Open the site, right-click the logo, choose the entry that copies the picture's address, and paste it here. Choose the same picture above too, so the signature gets the right width and height.</p></div>
+</div>
+<div class="stack" data-delivery="inline" hidden>
+<p class="hint">The picture is written into the signature's code. Thunderbird then sends it as an attachment in every message. Use "Copy the HTML" or the file download.</p>
+<p class="alert alert-warn">Do not use this form in Gmail: Gmail does not show pictures stored this way.</p>
+</div>
+</div>
+</div>
+</div>
+</fieldset>
+
+<fieldset class="pdf-group">
+<legend>Social links</legend>
+<div class="stack">
+<p class="hint" id="sig-h-social">Paste the web address of your page on each network. Leave a box empty to leave the network out. You can leave out "https://".</p>
+<div class="pdf-grid">
+<div class="field"><label class="label" for="sig-f-social_linkedin">LinkedIn</label><input class="input" id="sig-f-social_linkedin" name="social_linkedin" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
+<div class="field"><label class="label" for="sig-f-social_x">X</label><input class="input" id="sig-f-social_x" name="social_x" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
+<div class="field"><label class="label" for="sig-f-social_facebook">Facebook</label><input class="input" id="sig-f-social_facebook" name="social_facebook" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
+<div class="field"><label class="label" for="sig-f-social_instagram">Instagram</label><input class="input" id="sig-f-social_instagram" name="social_instagram" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
+<div class="field"><label class="label" for="sig-f-social_youtube">YouTube</label><input class="input" id="sig-f-social_youtube" name="social_youtube" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
+<div class="field"><label class="label" for="sig-f-social_github">GitHub</label><input class="input" id="sig-f-social_github" name="social_github" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
+<div class="field"><label class="label" for="sig-f-social_tiktok">TikTok</label><input class="input" id="sig-f-social_tiktok" name="social_tiktok" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
+<div class="field"><label class="label" for="sig-f-social_whatsapp">WhatsApp</label><input class="input" id="sig-f-social_whatsapp" name="social_whatsapp" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
+<div class="field"><label class="label" for="sig-f-social_custom_label">Other: name</label><input class="input" id="sig-f-social_custom_label" name="social_custom_label" maxlength="[[signature.raw.maxCustomLabelChars]]" autocomplete="off"></div>
+<div class="field"><label class="label" for="sig-f-social_custom_url">Other: web address</label><input class="input" id="sig-f-social_custom_url" name="social_custom_url" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
+</div>
+<fieldset class="field">
+<legend class="label">How the links look</legend>
+<div class="segmented">
+<label><input type="radio" name="social_style" value="text" checked><span>Words (for example LinkedIn)</span></label>
+<label><input type="radio" name="social_style" value="boxes"><span>Names in small boxes (for example a box that says LinkedIn)</span></label>
+</div>
 </fieldset>
 <p class="hint" id="sig-social-total" hidden></p>
-<div class="sig-side">
-<h2>Preview</h2>
-<div class="sig-preview" id="sig-preview"></div>
-<p id="sig-preview-empty">Type your name to see the signature.</p>
-<p class="hint" id="sig-preview-note" hidden></p>
-<div id="sig-meter">
-<progress class="meter" id="sig-meter-bar" max="100" value="0"></progress>
-<p id="sig-meter-headline"></p>
-<dl class="facts" id="sig-meter-facts"></dl>
-<p id="sig-meter-year"></p>
-<ul class="checklist" id="sig-meter-budget"></ul>
-<details id="sig-meter-limits">
-<summary>Limits of mail services</summary>
-</details>
+<p class="hint">The boxes are drawn by the signature itself, in your main colour. They are not picture files, so they add no picture to your emails, and a mail app that hides pictures has nothing to hide. A name in a box adds about 400 to 580 characters of HTML; a name as a word adds about 200. Neither is a network's logo. We have not tested the boxes in every mail app.</p>
 </div>
-<div class="alert alert-info" id="sig-steps" hidden>
-<button class="btn btn-secondary btn-sm" id="sig-steps-download" type="button">Download the small picture</button>
+</fieldset>
+
+<fieldset class="pdf-group">
+<legend id="sig-cta-legend">Button or link line</legend>
+<div class="stack">
+<p class="hint" id="sig-h-cta">Optional. One line such as "Book a call" that links to a page.</p>
+<div class="pdf-grid">
+<div class="field"><label class="label" for="sig-f-cta_text">Text</label><input class="input" id="sig-f-cta_text" name="cta_text" maxlength="[[signature.raw.maxCtaChars]]" autocomplete="off" aria-describedby="sig-h-cta"></div>
+<div class="field"><label class="label" for="sig-f-cta_url">Web address</label><input class="input" id="sig-f-cta_url" name="cta_url" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-cta-url"><p class="hint" id="sig-h-cta-url">You can leave out "https://".</p></div>
 </div>
-<div class="cluster sig-actions">
-<button class="btn btn-primary" id="sig-copy-rendered" type="button">Copy the signature</button>
-<button class="btn btn-secondary" id="sig-copy-html" type="button">Copy the HTML</button>
-<button class="btn btn-secondary" id="sig-copy-text" type="button">Copy as plain text</button>
-<button class="btn btn-secondary" id="sig-download-htm" type="button">Download as a file (.htm)</button>
+<div class="segmented" role="radiogroup" aria-labelledby="sig-cta-legend">
+<label><input type="radio" name="cta_style" value="link" checked><span>As a link</span></label>
+<label><input type="radio" name="cta_style" value="button"><span>As a button</span></label>
 </div>
-<p class="hint" id="sig-action-note"></p>
-<div class="alert alert-danger" id="sig-error" role="alert" tabindex="-1" hidden></div>
 </div>
-<noscript><p class="alert alert-warn">This page needs JavaScript: it builds and measures the signature in your browser. Without JavaScript nothing here works.</p></noscript>
+</fieldset>
+
+<fieldset class="pdf-group">
+<legend id="sig-disclaimer-legend">Disclaimer or legal details</legend>
+<div class="field">
+<textarea class="textarea textarea-short" id="sig-f-disclaimer" name="disclaimer" maxlength="[[signature.raw.maxDisclaimerChars]]" rows="3" aria-labelledby="sig-disclaimer-legend" aria-describedby="sig-h-disclaimer"></textarea>
+<p class="hint" id="sig-h-disclaimer">Optional. For example a confidentiality notice, or your company's registered office and number. Shown in small print under the signature. Up to [[signature.maxDisclaimerChars]] characters. It is repeated in every email, so the meter counts it.</p>
+</div>
+</fieldset>
+
+<fieldset class="pdf-group">
+<legend>Look</legend>
+<div class="stack">
+<fieldset class="field">
+<legend class="label">Layout</legend>
+<div class="segmented">
+<label><input type="radio" name="template" value="side" checked><span>Picture left</span></label>
+<label><input type="radio" name="template" value="stacked"><span>Picture on top</span></label>
+<label><input type="radio" name="template" value="divider"><span>Two columns with a line</span></label>
+<label><input type="radio" name="template" value="bar"><span>Colour bar, picture right</span></label>
+<label><input type="radio" name="template" value="compact"><span>Short (for replies)</span></label>
+</div>
+<p class="hint">The short layout has no picture, no extra line, no address and no button. It suits replies.</p>
+</fieldset>
+<div class="pdf-grid">
+<div class="field"><label class="label" for="sig-f-font">Font</label><select class="select" id="sig-f-font" name="font" aria-describedby="sig-h-font">
+<option value="arial" selected>Arial</option>
+<option value="verdana">Verdana</option>
+<option value="tahoma">Tahoma</option>
+<option value="trebuchet">Trebuchet MS</option>
+<option value="georgia">Georgia</option>
+<option value="courier">Courier New</option>
+</select></div>
+<fieldset class="field">
+<legend class="label">Text size</legend>
+<div class="segmented">
+<label><input type="radio" name="size" value="small"><span>Small</span></label>
+<label><input type="radio" name="size" value="medium" checked><span>Medium</span></label>
+<label><input type="radio" name="size" value="large"><span>Large</span></label>
+</div>
+</fieldset>
+<p class="hint field-wide" id="sig-h-font">These are common fonts. If a reader's device does not have the one you pick, their mail app shows a similar one. Web fonts are not offered, because Gmail does not load them and Outlook does not load them reliably.</p>
+</div>
+<fieldset class="field">
+<legend class="label" id="sig-l-accent">Main colour</legend>
+<div class="sig-swatches">
+<label class="check"><input type="radio" name="accent_swatch" value="#2563eb" checked> Blue</label>
+<label class="check"><input type="radio" name="accent_swatch" value="#0f766e"> Teal</label>
+<label class="check"><input type="radio" name="accent_swatch" value="#15803d"> Green</label>
+<label class="check"><input type="radio" name="accent_swatch" value="#b45309"> Amber</label>
+<label class="check"><input type="radio" name="accent_swatch" value="#c2410c"> Orange</label>
+<label class="check"><input type="radio" name="accent_swatch" value="#7c3aed"> Violet</label>
+<label class="check"><input type="radio" name="accent_swatch" value="own"> Your own</label>
+</div>
+<div class="cluster"><input class="input" id="sig-f-accent" name="accent" value="#2563eb" maxlength="7" autocomplete="off" spellcheck="false" aria-labelledby="sig-l-accent"><input type="color" data-colour-for="accent" value="#2563eb" aria-labelledby="sig-l-accent"></div>
+</fieldset>
+<div class="pdf-grid">
+<div class="field"><label class="label" id="sig-l-text_colour" for="sig-f-text_colour">Text colour</label><div class="cluster"><input class="input" id="sig-f-text_colour" name="text_colour" value="#666666" maxlength="7" autocomplete="off" spellcheck="false"><input type="color" data-colour-for="text_colour" value="#666666" aria-labelledby="sig-l-text_colour"></div></div>
+<div class="field"><label class="label" id="sig-l-muted_colour" for="sig-f-muted_colour">Colour of the smaller lines</label><div class="cluster"><input class="input" id="sig-f-muted_colour" name="muted_colour" value="#767676" maxlength="7" autocomplete="off" spellcheck="false"><input type="color" data-colour-for="muted_colour" value="#767676" aria-labelledby="sig-l-muted_colour"></div></div>
+</div>
+<div class="stack" id="sig-colour-note"></div>
+</div>
+</fieldset>
+</div>
 </form>
-<div class="tool-block" id="sig-guide" hidden>
+
+<div class="tool-block" id="sig-guide">
 <div class="tool-block-head">
 <h2 id="sig-guide-title"></h2>
 </div>
+<ol class="prose" id="sig-guide-steps"></ol>
+<div class="prose" id="sig-guide-notes"></div>
 </div>
 <details>
 <summary>The HTML</summary>
@@ -95,7 +320,8 @@ feature: signature
 </div>
 
 <div id="sig-panel-shrink" role="tabpanel" aria-labelledby="sig-tab-shrink" hidden>
-<form class="card card-pop" id="sig-shrink-form" method="dialog" autocomplete="off" novalidate>
+<form class="stack" id="sig-shrink-form" method="dialog" autocomplete="off" novalidate>
+<div class="card card-pop stack">
 <h2>Shrink a signature you have</h2>
 <p>Paste a signature here, or open its file. The page cleans it, shows what makes it heavy and gives you a lighter copy. It is read in your browser and is not sent to us.</p>
 <div class="field">
@@ -112,26 +338,78 @@ feature: signature
 </div>
 <div class="alert alert-danger" id="sig-shrink-error" role="alert" tabindex="-1" hidden></div>
 <div class="alert alert-info" id="sig-shrink-notice" hidden></div>
-<div id="sig-shrink-report" hidden>
-<dl class="facts" id="sig-shrink-weights"></dl>
-<ul class="prose" id="sig-shrink-cleanup"></ul>
-<ul class="checklist" id="sig-shrink-findings"></ul>
-<ul class="file-list" id="sig-shrink-images"></ul>
-<fieldset class="pdf-group" id="sig-shrink-options"></fieldset>
-<ul class="prose" id="sig-shrink-steps"></ul>
-<div class="sig-compare">
-<div class="sig-preview" id="sig-shrink-before"></div>
-<div class="sig-preview" id="sig-shrink-after"></div>
 </div>
-<p id="sig-shrink-result"></p>
-<div id="sig-shrink-meter"></div>
+
+<div class="stack" id="sig-shrink-report" hidden>
+<div class="tool-split">
+<div class="stack">
+<p id="sig-shrink-weights-head"></p>
+<dl class="facts" id="sig-shrink-weights"></dl>
+<h3>What the clean-up removed</h3>
+<ul class="prose" id="sig-shrink-cleanup"></ul>
+</div>
+<div class="stack">
+<h3>Pictures</h3>
+<ul class="file-list" id="sig-shrink-images"></ul>
+</div>
+</div>
+<h3>What was found</h3>
+<ul class="checklist" id="sig-shrink-findings"></ul>
+
+<fieldset class="pdf-group" id="sig-shrink-options">
+<legend>Make it smaller.</legend>
+<div class="stack">
+<p class="hint">Each step below is checked against the cleaned signature: if it would change how it looks in this browser, it is not applied. The clean-up itself is not checked this way: compare the preview with your original.</p>
+<p class="hint">A style block is a list of look rules at the top of the code. Some mail apps drop it.</p>
+<label class="check" data-step="editor-css"><input type="checkbox" name="opt_editor-css"> Remove settings that Word uses only while editing (spell-check language, style names, theme links). Not tested in Outlook for Windows (classic), which draws signatures with Word.</label>
+<label class="check" data-step="copy-residue"><input type="checkbox" name="opt_copy-residue" checked> Remove styling a browser added when the signature was copied. It normally has no effect on the look.</label>
+<label class="check" data-step="colours"><input type="checkbox" name="opt_colours" checked> Write colours in the six-digit form. Same colours, fewer characters, and the form mail apps read most reliably.</label>
+<label class="check" data-step="whitespace"><input type="checkbox" name="opt_whitespace" checked> Remove extra spaces and line breaks in the code. Spaces between words stay.</label>
+<label class="check" data-step="spans"><input type="checkbox" name="opt_spans" checked> Remove empty wrappers around text.</label>
+<label class="check" data-step="classes"><input type="checkbox" name="opt_classes" checked> Remove class names that no style uses.</label>
+<div class="stack" data-step="images">
+<label class="check"><input type="checkbox" name="opt_images" checked> Make the pictures smaller: resize each to the size it is shown at, and save it again as a PNG with fewer colours or as a JPEG, whichever suits the picture. Look at the two pictures side by side before you use the result.</label>
+<div class="segmented" role="radiogroup" aria-describedby="sig-h-shrink-scale">
+<label><input type="radio" name="shrink_scale" value="2" checked><span>Sharp on all screens (twice the size the picture is shown at)</span></label>
+<label><input type="radio" name="shrink_scale" value="1"><span>Smallest (the size it is shown at)</span></label>
+</div>
+<p class="hint" id="sig-h-shrink-scale">Apple Mail can show a picture inside an email at its full pixel size.</p>
+<label class="check"><input type="checkbox" name="opt_few_colours"> Use fewer colours ([[signature.pngFewColours]] instead of [[signature.pngColours]])</label>
+<label class="check"><input type="checkbox" name="opt_flatten"> Put see-through pictures on a white background</label>
+</div>
+</div>
+</fieldset>
+
+<h3>What was done</h3>
+<ul class="prose" id="sig-shrink-steps"></ul>
+<p class="hint">The check compares the words, the links, the pictures' places, the text styles, borders and backgrounds, and the position of each part, as this browser draws them. It cannot see how Outlook for Windows or another mail app draws the signature, and it does not look inside pictures. Send yourself an email with the new signature before you use it.</p>
+<div class="sig-compare">
+<div class="stack"><h3>After the clean-up</h3><div class="sig-preview" id="sig-shrink-before" data-bg="light"></div></div>
+<div class="stack"><h3>After the steps you ticked</h3><div class="sig-preview" id="sig-shrink-after" data-bg="light"></div></div>
+</div>
+<div class="stack" id="sig-shrink-result"></div>
+<fieldset class="pdf-group">
+<legend>Over a year</legend>
+<div class="pdf-grid">
+<div class="field"><label class="label" for="sig-f-shrink_emails_per_day">Emails you send per day</label><input class="input" id="sig-f-shrink_emails_per_day" name="shrink_emails_per_day" type="number" inputmode="numeric" min="1" max="[[signature.raw.maxEmailsPerDay]]" step="1"></div>
+<div class="field"><label class="label" for="sig-f-shrink_days_per_year">Days per year you send email</label><input class="input" id="sig-f-shrink_days_per_year" name="shrink_days_per_year" type="number" inputmode="numeric" min="1" max="[[signature.raw.maxDaysPerYear]]" step="1" value="[[signature.raw.defaultDaysPerYear]]" aria-describedby="sig-h-shrink_days_per_year"><p class="hint" id="sig-h-shrink_days_per_year">[[signature.daysPerYear]] is our starting assumption for working days. Change it to fit you.</p></div>
+<div class="field field-wide"><label class="label" for="sig-f-shrink_mailbox_gb">Your mailbox size in GB (optional)</label><input class="input" id="sig-f-shrink_mailbox_gb" name="shrink_mailbox_gb" type="number" inputmode="numeric" min="1" max="[[signature.raw.maxMailboxGb]]" step="1"></div>
+</div>
+</fieldset>
+<div class="stack" id="sig-shrink-meter"></div>
 <div class="cluster sig-actions">
 <button class="btn btn-primary" id="sig-shrink-copy-rendered" type="button">Copy the signature</button>
 <button class="btn btn-secondary" id="sig-shrink-copy-html" type="button">Copy the HTML</button>
 <button class="btn btn-secondary" id="sig-shrink-copy-text" type="button">Copy as plain text</button>
 <button class="btn btn-secondary" id="sig-shrink-download-htm" type="button">Download as a file (.htm)</button>
 </div>
+<p class="alert alert-info" id="sig-shrink-files" hidden></p>
 <p class="hint" id="sig-shrink-note"></p>
+<details>
+<summary>The HTML</summary>
+<div class="code-block"><pre><code id="sig-shrink-code"></code></pre></div>
+</details>
+<p class="hint">This page adds no link to us, no "made with" line and no tracking picture. What your signature already had stays.</p>
 </div>
 </form>
 </div>
@@ -140,6 +418,79 @@ feature: signature
 <span class="visually-hidden" id="sig-copy-anchor" aria-hidden="true">signature</span>
 </div>
 
+</div>
+</section>
+
+<section class="section">
+<div class="container tool-about">
+<div class="section-head">
+<p class="eyebrow">About the tool</p>
+<h2>What it does, and what it does not.</h2>
+</div>
+<div class="tool-columns">
+<div class="prose">
+<h3>What it does</h3>
+<ul>
+<li>Builds an HTML email signature from what you type, in five layouts, as a table with the styles written on each part.</li>
+<li>Shows its size as you type: characters, bytes, each picture, and about how much it adds to each email.</li>
+<li>Works out, from your own numbers, about how much it adds to a mailbox in a year.</li>
+<li>Makes a small copy of your photo or logo and tells you the size before and after.</li>
+<li>Reads a signature you already have, cleans it, shows what makes it heavy, and gives you a lighter copy. The page lists what the clean-up removed. Every further step is tested and is left out if it would change the look in this browser.</li>
+<li>Copies the signature exactly as built, and gives you the HTML, a plain-text version and a file.</li>
+</ul>
+</div>
+<div class="prose">
+<h3>What it does not do</h3>
+<ul>
+<li>It does not host your picture. You add it in your mail app, or you give the address of a picture on your own website.</li>
+<li>It does not install the signature for you, and it cannot see your mail app.</li>
+<li>It does not download or measure pictures that a pasted signature links to.</li>
+<li>It cannot show how every mail app will draw the signature. The preview is this browser's. Send yourself an email to check.</li>
+<li>It does not use the logos of social networks. Links are words, or names in small boxes.</li>
+<li>It does not make right-to-left signatures (for example Arabic or Hebrew) in this version.</li>
+<li>It does not check who you are. Use only names, titles and logos that are yours to use.</li>
+<li>It makes no claim about energy, carbon or spam filters. It reports sizes.</li>
+</ul>
+<p class="hint">LinkedIn, X, Facebook, Instagram, YouTube, GitHub, TikTok, WhatsApp, Gmail, Outlook, Apple Mail and Thunderbird are names of their owners' products. This tool is not connected with them.</p>
+</div>
+</div>
+<div class="tool-columns">
+<div class="prose">
+<h3>What stays in your browser</h3>
+<p>What you type, paste or pick is worked on in this browser tab, with your device's own memory. The page does not send it to us or to anyone else, and it does not save it: not on our server and not in your browser's storage. It leaves the page only when you copy or download it yourself. The page, and two helper files it loads when you first shrink a signature or pick a picture, come from our server like any web page, and our visitor statistics count page views. They do not include what you type.</p>
+</div>
+<div class="prose">
+<h3>Why size matters, and when it does not</h3>
+<p>A picture that travels inside an email is coded into letters and digits, which takes about 37% more room than the file, and it travels again with every email you send. Each copy counts against the storage of the mailbox it sits in: yours for sent email, and each reader's. A picture that is only linked adds just its address. So shrinking pictures saves mailbox storage only when they travel inside your emails. With a small picture the amounts are small. They become large when a full-size picture was pasted in: in our test, a 2.0 MB test picture used as it was would add about 2.8 MB to every email, and a copy made at twice the size it was shown at was under 6 KB.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="section section-alt" id="faq">
+<div class="container faq-grid">
+<div class="section-head"><p class="eyebrow">FAQ</p><h2>Questions about email signatures.</h2></div>
+<div class="faq">
+<details class="faq-item"><summary>Is what I type sent anywhere?</summary><div><p>No. The page builds, measures and shrinks the signature in your browser. What you type, paste or pick is not sent to us or to anyone else, and the page does not save it. The website counts page views, as on every page.</p></div></details>
+<details class="faq-item"><summary>How big should an email signature be?</summary><div><p>There is no single rule. Gmail is reported to allow [[signature.gmailChars]] characters, and Microsoft documents [[signature.exchangeChars]] characters for a signature that a company adds to every email by a rule. We did not find a published limit for other mail apps. Our own guide: up to [[signature.htmlGoodChars]] characters of HTML, each picture up to [[signature.imageGoodKb]] KB, all pictures together up to [[signature.imagesGoodKb]] KB. The meter shows where yours stands.</p></div></details>
+<details class="faq-item"><summary>What size should the picture be?</summary><div><p>As many pixels as it is shown at, or twice that for a linked picture so it stays sharp on phone screens. A logo shown 120 pixels wide needs a file 120 or 240 pixels wide. In our tests with two test pictures such files were 2 to 6 KB. The page makes that copy for you.</p></div></details>
+<details class="faq-item"><summary>Does a smaller signature save storage?</summary><div><p>When pictures travel inside your emails, yes: each email is smaller, in your sent email and in each reader's mailbox. The meter multiplies the size by the emails you say you send. When your mail app keeps pictures as links, they were never inside the emails, so making them smaller saves no mailbox storage; it only makes them load faster. How many bytes a mail service stores on its own disks is not public, and this page does not guess.</p></div></details>
+<details class="faq-item"><summary>Why is my signature so many characters when it shows so few words?</summary><div><p>Usually for one of three reasons. A picture is stored in the code as text. Or the signature was made in Word or Outlook, which add hidden settings: the seven files we measured were 43 to 71 KB for about a hundred to a thousand characters of words. Removing them makes the file much smaller, but it may not make your emails smaller: in 37 Outlook emails we measured, this hidden data had not been sent along. Or the signature was copied by selecting it in a browser, which adds styling of the browser's own. The "Shrink" tab shows which it is.</p></div></details>
+<details class="faq-item"><summary>Gmail says my signature is too long. What can I do?</summary><div><p>Paste it into the Shrink tab. If a picture is stored in the code, save it as a file and add it in Gmail's signature box instead. If the signature came from Word or Outlook, the clean-up removes the hidden settings.</p></div></details>
+<details class="faq-item"><summary>Why are there no social media icons?</summary><div><p>Icons are picture files. Each one has to be kept on a website, or travels inside every email. And the networks' logos belong to the networks. This tool writes the links as words, or as names in small boxes that the signature draws itself.</p></div></details>
+<details class="faq-item"><summary>Why PNG and JPEG only?</summary><div><p>They are the two picture types that mail apps in general show. Newer types such as WebP, AVIF and SVG are not shown everywhere; Microsoft's documentation says SVG is not supported in mail signatures.</p></div></details>
+<details class="faq-item"><summary>Will it look the same in Outlook, Gmail and Apple Mail?</summary><div><p>We cannot promise that. The signature is written the cautious way (tables, simple styles, fixed picture sizes, common fonts), but each mail app draws HTML in its own way, and we have not tested every one. Send yourself an email and look at it on a computer and on a phone.</p></div></details>
+<details class="faq-item"><summary>What does the look check do?</summary><div><p>After each optional step that makes a signature smaller, the page draws the old and the new version, out of sight, and compares the words, the links, the pictures' places, the text styles, borders and backgrounds, and the position of each part. If anything differs, the step is not applied. The check uses this browser. It cannot tell how another mail app draws the signature. The first clean-up (hidden data, parts a signature cannot use) is not compared; the page lists what it removed.</p></div></details>
+<details class="faq-item"><summary>Does the signature contain a link to you or a tracker?</summary><div><p>No. A signature you build here holds only what you typed. A signature you shrink keeps what was in it; the page lists the tracking pictures it finds.</p></div></details>
+<details class="faq-item"><summary>Is it free?</summary><div><p>Yes. No account, no payment, no limit on how often you use it.</p></div></details>
+</div>
+</div>
+</section>
+
+<section class="section cta-band">
+<div class="container cta">
+<div><h2>More free tools.</h2></div>
+<div class="cluster"><a class="btn btn-primary" href="/tools">See all tools</a></div>
 </div>
 </section>
 
