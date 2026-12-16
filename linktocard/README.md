@@ -21,6 +21,13 @@ on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
+- **Built, not deployed: the free email signature tool** (branch `signature-1216`, finished 2026-12-16; changelog,
+  2026-12-16 "The email signature tool"; GO-LIVE.md section 22; `docs/proposals/2026-12-email-signature-tool.md`). One
+  page, `/tools/email-signature-generator`, behind the site feature `signature`: build a signature, measure it, and
+  shrink one the visitor already has, all in the visitor's browser. `deploy:staging` builds it and `deploy:production`
+  does not. Staging after the review; production only with the owner's OK, after the wording is approved (every
+  sentence of the tool is NOT APPROVED) and after the manual checks of GO-LIVE.md section 22. No Worker route, binding,
+  variable, secret, migration, cron or Content-Security-Policy change.
 - **Live in production since 2026-12-12: the Roblox pants tile** (version `af044845-434d-428d-bdf9-8329beab335d` at
   100%, deployed 2026-12-12 with `npm run deploy:production` from a clean checkout of commit `338537e`, on staging first
   as `2ea282f9-87fe-4a42-8aac-19f01aa992b8`; way back: `wrangler rollback` to `bfb62c43`): a "Roblox pants" tile next to
@@ -768,6 +775,15 @@ reference's error table and of `openapi.yaml`, and the AI text of the terms (sec
 privacy policy; it has no `unlaunched` page either, so a build without it has no trace of the AI
 tools (`tests/node/production-site.test.ts`).
 
+`signature` (since 2026-12-16, staging only) publishes the free email signature tool: `/tools/email-signature-generator`,
+its tile "Email signature maker" (last in PDF & documents), its block on `/tools`, its sitemap entry, its stylesheet
+`signature.css`, its ten page scripts (`assets/js/signature*.js`) and its two browser bundles
+(`assets/js/vendor/signature-html.js` and `signature-png.js`, written from `site/src-browser/` by
+`npm run build:browser`; a build with `signature` stops when either is missing). It needs no other feature and no
+Worker switch: the tool runs in the visitor's browser and sends nothing to the Worker. `deploy:staging` builds it;
+`deploy:production` does not until the owner approves it (GO-LIVE.md section 22). Its limits, size guide and the four
+per-mail-app lists are `SIGNATURE` in `src/config.ts`, printed into the page as JSON by `scripts/signature-site-tokens.ts`.
+
 Three build settings belong to `ai` and count only in a build that has it (a value left exported in
 the shell changes nothing in a build without `ai`, and the deploy scripts set each one they use). Each
 is `on`, or `off`/unset (the default); any other value stops the build.
@@ -1409,6 +1425,15 @@ Known gaps, accepted for the MVP:
   revoked certificate shows its Revoke button again after a reload (the batch row JSON has no
   certificate status; revoking twice changes nothing). The five social starter templates are not
   laid out for the `email` size and look broken there.
+- **Email signature tool, limits of the design** (spec 5.2): a pasted or opened signature is parsed by `htmlparser2`
+  in the visitor's browser, never put into a live DOM, filtered by an allow-list and written back by our own
+  serialiser (`site/src-browser/signature-html.ts`). The parser does not add implied elements such as `<tbody>` and
+  does not apply every HTML5 repair rule, so badly broken markup can come out nested differently from how a browser
+  shows the original, and content after an unclosed `<select>` is treated as inside it (then listed as lost words).
+  The look check compares the cleaned copy with the reduced copy; it does not compare the cleaned copy with the
+  untouched original. Security does not depend on the parser matching a browser: every `<` that came from the input
+  is written as `&lt;`, and the preview is a frame with `sandbox="allow-same-origin"` (no scripts) whose links are `#`
+  and whose pictures are `data:` or `blob:`, so it makes no request (`tests/node/signature-invariants.test.ts`).
 
 ## Assumptions to confirm
 
@@ -1507,6 +1532,95 @@ it if it is wrong.
   facts on the one-app preview pages beyond the sources their code comments cite.
 
 ## Changelog
+
+- **2026-12-16: The email signature tool (branch `signature-1216`, from `3d04b4c`; not deployed: staging after the
+  review, production only with the owner's OK; GO-LIVE.md section 22; proposal
+  `docs/proposals/2026-12-email-signature-tool.md`).** A free page, `/tools/email-signature-generator`, behind the new
+  site feature `signature`: BUILD a signature (five layouts, social links as words or names in boxes, one picture, a
+  call to action, a disclaimer; copy it, its HTML, a plain-text version, or download an `.htm` file), SIZE (a meter that
+  is always on screen) and SHRINK (paste or open an existing signature; the page cleans it, lists what makes it heavy
+  and what the clean-up removed, and gives a lighter copy). Built from the spec `reports/email-signature-tool/spec.md`
+  (repository root) in steps: the scaffold `87e902d`, the owner's decision `88df63c`, lane 1 (builder, meter, findings),
+  lane 2a (the HTML engine), lane 2b (pictures, the rendered look check, the pipeline), lane 3 (the page), `fe6f05b`
+  (L30 no longer fires on the tool's own signatures) and the finishing step (`tests/node/signature-invariants.test.ts`,
+  the proposal, GO-LIVE.md section 22, this entry).
+  - **The owner's decision of 2026-12-16:** the signature carries no "made with Link To Card" line, no link to us and
+    no tracking picture ("No need for "made with link to card" if this gives us an edge over competitors"). This gives
+    up the November plan's paid "remove the made-with line" step.
+  - **Everything runs in the visitor's browser.** No account, no upload, no Worker route, binding, variable, secret,
+    migration, cron or Content-Security-Policy change, no `localStorage`. The two engines are fetched from our own site
+    only when needed: `signature-html.js` (89,971 bytes, 36,013 gzipped) on the first use of SHRINK, `signature-png.js`
+    (74,591 bytes, 25,081 gzipped) when a PNG picture is first made. `@pdf-lib/upng` 1.0.1 is declared as a development
+    dependency (it was already installed through `pdf-lib`). Limits are `SIGNATURE` in `src/config.ts`.
+  - **Every visible sentence of the tool is NOT APPROVED.** The page uses the drafts of
+    `reports/email-signature-tool/wording.md` by id, unchanged; the thirty to read first are in `wording-key.md`. Drafts
+    the builders added are listed at the end of `wording.md` under "Added during the build" (W-B42b, W-H4, W-A14,
+    W-B82, W-B83, W-B84, W-F0, W-S59c, W-S59d, W-S70 to W-S79). The Terms and Privacy drafts W-X1 and W-X2 are not
+    applied in this build.
+  - Tests: `tests/node/signature-core.test.ts`, `signature-meter.test.ts`, `signature-lint.test.ts`,
+    `signature-html.test.ts`, `signature-images.test.ts`, `signature-look.test.ts`, `signature-shrink.test.ts`,
+    `signature-page.test.ts`, `signature-own-output.test.ts`, `signature-site.test.ts`, and
+    `signature-invariants.test.ts`, the checks that need more than one lane: `serialize(sanitize(buildSignature(...)))`
+    gives back the builder's output for every layout, both social styles, both call-to-action styles and every
+    picture delivery; `lint` finds nothing above "info" in the example with the picture on a website or added in the
+    mail app, and exactly L4 with the picture inside the code; `previewDocument(buildPreview(...))` holds no `http`
+    address whatever the fields and the picture hold; the page has a sentence for every rule, step, refusal, reason,
+    picture error and picture note the other lanes can produce; and no published file of the tool still says
+    "signature: not built yet".
+  - **The recorded browser run (spec 8.5), 2026-12-16.** Chromium 157.0.8103.78 driven by Playwright from a scratch
+    script outside the repository, on the build of `SITE_FEATURES=previews,signature npm run build:site`, served by a
+    local HTTP server that sent the `/*` headers of `site/public/_headers`, the Content-Security-Policy included, with
+    every response. Pictures and signatures were generated for the run (no real logo, photo or person); the details
+    were Alex Example, Sales Manager, Example Co, +1 555 0100, alex@example.com, https://example.com.
+    - Byte counts of the built signature (layout "side"): without a picture 996 characters, 996 bytes (plain text 90
+      bytes; "About 1.1 KB in each email"); with the picture added in the mail app (the marker in its place) 1,176
+      characters, the picture 722 bytes; with the picture on a website (https://example.com/logo.png) 1,408 characters.
+    - Requests: **zero to another host and zero blocked** across the whole run (no `securitypolicyviolation` event, no
+      policy message in the console, no failed request), at every width. The one console error of each page load is
+      a 404 for `/auth/session`, the site's sign-in check, which the Worker answers on a real deploy and the static
+      server did not.
+    - The preview frame: `getAttribute('sandbox') === 'allow-same-origin'` (true), title "Preview of your signature",
+      `tabindex="-1"`, no script element inside, every link `#`, no `http` address in its `srcdoc`.
+    - **JavaScript off:** the page's 16 buttons all have `type="button"`; a name and an email typed, Enter pressed in
+      both fields, each of the 8 visible buttons clicked: **zero requests, and the address did not change**
+      (`/tools/email-signature-generator`). JavaScript on: Enter in the name and email fields, a click on each visible
+      button of the build panel (the example, the three copy buttons, the `.htm` download, the picture's download),
+      then "Clear the form": zero requests, the address unchanged.
+    - Copy by button: "Copy the HTML" put exactly the 996 characters on the clipboard; "Copy the signature" wrote the
+      same 996-character string as `text/html` in its `copy` event, and an unsanitised clipboard read gave it back
+      unchanged; "Copy the plain text" 90 characters, equal to the page's plain-text block.
+    - Pictures (80 px wide, added in the mail app, so made at 1x): a flat 600 x 200 PNG logo, 2,178 bytes, became
+      722 bytes, 80 x 27, PNG; a photo-like 1,200 x 800 JPEG, 360,050 bytes, became 1,494 bytes, 80 x 53, JPEG; **the
+      orientation file**, a 1,600 x 1,200 JPEG with Exif orientation 6 and a GPS block (680,262 bytes), became 2,424
+      bytes, 80 x 107, JPEG, **upright** (the red block stored at its top left is at the top right, as orientation 6
+      shows it) **and without Exif bytes**, with the note W-B40b; a small 80 x 60 JPEG with orientation 1 and a GPS
+      block (960 bytes) was kept as the original (W-B40) and came out at 846 bytes **without its Exif bytes**; a
+      see-through photo-like PNG, 400 x 300 (310,644 bytes), stayed a PNG: 12,973 bytes, 80 x 60, with the note W-B81.
+    - SHRINK, a Word-style signature pasted as rich text (Word's style block and Office comments, Outlook's picture
+      instructions, `mso-` settings, `rgb()` colours, copy residue, a `data:` PNG logo and a `file:` picture): 6,018
+      characters (5.9 KB) in, 3.1 KB out ("That is 2.8 KB less (47%)"); steps applied: copy residue 49, colours 19,
+      extra spaces 28, class names 23 and pictures 1,488 characters less; empty wrappers had nothing to do. With "Remove
+      settings that Word uses only while editing" ticked: 2.7 KB out (54% less; that step 349 characters, empty
+      wrappers 48). The clean-up's list: the hidden data from Word or Outlook, 479 bytes, removed with Outlook's picture
+      instructions (with the sentence that this is untested in Outlook for Windows), `meta` and `style` removed, and
+      one picture lost, the `file:` picture `clip_image002.png`, marked "[Put your picture here]"; no words and no links
+      were lost. The result gave **no "before" figure per email** (W-S62b, 479 bytes of hidden data) and the pictures
+      inside each email as about 3.2 KB before and 1.7 KB after.
+    - SHRINK, the tool's own HTML pasted as source: 996 characters read, "Nothing to report", every step "nothing to
+      do", 996 bytes out.
+    - SHRINK, the hostile sample (`reports/email-signature-tool/scripts/spec/hostile.html`, 2,984 characters) pasted
+      as rich text: nothing ran (none of its scripts, handlers or `javascript:` links set its marker; no script element
+      in either preview frame), zero requests to its `/hit` addresses and zero to other hosts; the clean-up listed the
+      removed parts (17 kinds), four links (`javascript:` twice, `data:`, `vbscript:`), three unusable pictures and
+      one `file:` picture; 712 bytes out.
+    - The look check (`renderSnapshot` and `compare` of `signature-look.js`, 600 px frames) reported all nine cases of
+      experiment 9, among them the wrong minifier (glued words: `text`, `block-box` 4 px), and none of the four
+      controls.
+    - No sideways scrolling at 320, 375, 390, 1280 and 1366 x 768 on either tab (scroll width equal to the window),
+      with the example, the logo and a shrink. Keyboard: Tab from "Build a signature" reaches the example and clear
+      buttons, the mail app, the details, the preview's background switch, the contact fields, the picture and the
+      social links in that order; the right arrow on the tabs moves to "Shrink a signature you have" and shows it.
+    - Not checked here: Firefox, Safari and every real mail app (the manual checks of GO-LIVE.md section 22).
 
 - **2026-12-12: Home page tiles: "Roblox shirt" on phones, and Word, Excel and PowerPoint to PDF (branch `tiles-1212`,
   from `382e954`; live in production since 2026-12-12 as `bfb62c43` from `b2d1c09`).** The owner's report of 2026-12-12: "The website
@@ -5090,6 +5204,9 @@ What that means in practice:
 - Build v3: @cantoo/pdf-lib (MIT; with culori, fflate and node-html-better-parser, MIT), uqr (MIT);
   in the browser bundle pdf-lib with @pdf-lib/standard-fonts, @pdf-lib/upng and pako (MIT) and tslib
   (0BSD), whose licence texts travel in `pdf-local.js`; esbuild (MIT) builds it.
+- Email signature tool, two browser bundles built by esbuild (MIT): `signature-html.js` with htmlparser2 (MIT),
+  domhandler, entities and domelementtype (BSD-2-Clause each); `signature-png.js` with @pdf-lib/upng (MIT) and pako
+  (MIT AND Zlib). Their licence texts travel at the top of each file.
 - Emoji graphics: [Twemoji](https://github.com/jdecked/twemoji), CC-BY 4.0. The site
   footer carries the attribution.
 - Satori and resvg-wasm are MPL-2.0. jSquash is Apache-2.0. Hono, htmlparser2, harfbuzzjs
@@ -5140,6 +5257,8 @@ site/tools.catalog.ts   every tool the home page lists, one entry each, in four 
 site/partials/chart-maker*.html  the free chart maker, shared by the four chart pages (script: assets/js/chart-maker.js)
 src/charts/             chart images: validation, renderer, signed URLs, charging (routes: src/routes/charts.ts)
 site/src-browser/       the in-browser PDF engine, bundled by scripts/build-browser-bundles.mts
+site/src-browser/signature-*.ts  the email signature tool's two engines (HTML, PNG); its page and modules:
+                        site/pages/tools/email-signature-generator.html, site/public/assets/js/signature*.js
 scripts/                site build, sample renders, smoke test, Paddle catalog and Whop dashboard instructions
 integrations/           Zapier, Make and n8n connectors, each its own package (not published)
 examples/signing/       signed-URL examples in Node, PHP and Python

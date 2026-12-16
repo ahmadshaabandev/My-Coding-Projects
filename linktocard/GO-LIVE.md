@@ -2357,3 +2357,81 @@ from a checkout of a production commit without it.
 
 On staging the same holds: to switch it off there, set `OFFICE_ENABLED = "false"` in `[env.staging.vars]`, take
 `office` out of `deploy:staging` and run `npm run deploy:staging`.
+
+## 22. Email signature tool (staging only; production only with the owner's OK)
+
+**State: staging only, and not deployed yet.** Built on branch `signature-1216` (2026-12-16; spec
+`reports/email-signature-tool/spec.md` at the repository root; proposal `docs/proposals/2026-12-email-signature-tool.md`;
+README changelog, 2026-12-16 "The email signature tool", with the recorded browser run). The lead deploys it to staging
+after the review. **Production needs the owner's OK, given after the wording is approved (every sentence of the tool is
+a draft, NOT APPROVED) and after the manual checks below.** Production's build has no trace of it today.
+
+What it adds:
+
+- One page, `/tools/email-signature-generator` (`site/pages/tools/email-signature-generator.html`), with its stylesheet
+  `assets/css/signature.css`, ten page scripts `assets/js/signature*.js` and two browser bundles,
+  `assets/js/vendor/signature-html.js` and `assets/js/vendor/signature-png.js` (`npm run build:browser` writes them
+  from `site/src-browser/signature-html.ts` and `signature-png.ts`; they are git-ignored, so every build runs it, as
+  `npm run build:site` does); the tile "Email signature maker" (last in PDF & documents), its block on `/tools` and its
+  sitemap entry. All of it is published only by the site feature `signature`.
+- The tool's limits, size guide and the four per-mail-app lists: `SIGNATURE` in `src/config.ts`, printed into the page
+  by `scripts/signature-site-tokens.ts`.
+- **Nothing on the Worker side:** no route, binding, variable, secret, migration, cron, Durable Object or container,
+  no change to `wrangler.toml` and none to the Content-Security-Policy. What a visitor types, pastes or picks stays in
+  the browser; the server only sees that the page and its files were fetched. `@pdf-lib/upng` 1.0.1 is declared as a
+  development dependency (already installed through `pdf-lib`).
+
+**How staging gets it.** `deploy:staging` has built `signature` since the scaffold (`87e902d`). Run
+`npm run deploy:staging` from a clean checkout of the reviewed commit, after `npm run typecheck` and `npm test` there.
+Then check on staging: `/tools/email-signature-generator` answers 200, the tile is on the home page, both bundles answer
+200, and the page works with the browser console open (no policy message). Then do the manual checks below on staging.
+
+**How production would get it** (only with the owner's OK; the model is commit `4446539`, which turned Office on):
+
+1. Add `signature` to `SITE_FEATURES` of `deploy:production` in `package.json`; the rest of the script is unchanged.
+2. In `tests/node/helpers/production-switches.ts`, empty `STAGING_ONLY_SITE_FEATURES`, `STAGING_ONLY_TOOLS` and
+   `STAGING_ONLY_PAGES`, and add `signature` to `PRODUCTION_SITE_FEATURES`. Move the pins that say production has no
+   signature tool to say it has it: `signature-site`, `production-site`, `home-tools`, `site-features`, `whop-site` and
+   `preview-pages-draft` (the tests the scaffold moved), each in `tests/node/`.
+3. Apply the approved wording in the tool's files (owner decision 1 of the proposal) and record the approval in the
+   README changelog. If the owner approves the Terms and Privacy drafts W-X1 and W-X2 (decision 9), add them inside
+   `feature:signature` blocks with `updated.signature` set to the ship day.
+4. Set the four `SIGNATURE` lists from the manual checks that passed (table below).
+5. `npm run typecheck`, `npm test`, `npm run check:golive`, `npm run build:dry`; staging first; then
+   `npm run deploy:production` from a clean checkout of that commit.
+6. Check on production: `/tools/email-signature-generator` answers 200, the tile and the `/tools` block are there, both
+   bundles answer 200, and the Content-Security-Policy is the one production sent before.
+
+**The way back.** The tool adds no Durable Object class and stores nothing, so a `wrangler rollback` to the version
+deployed just before it works on both environments (that version keeps the Office class). Without a rollback: take
+`signature` out of `SITE_FEATURES` of the deploy script and redeploy; the page, its files, the tile, the `/tools` block
+and the sitemap entry are no longer published. There is nothing to clean up.
+
+**The gate: the manual checks only the owner can do** (spec section 9; the full text, with what to record, is section 9
+of the proposal). Do them on the staging page. Each confirmed fact unlocks one entry of a `SIGNATURE` list in
+`src/config.ts`; a list changes only by a commit that goes through steps 5 and 6 above.
+
+| Check | What it settles | `SIGNATURE` list it unlocks |
+|---|---|---|
+| 1. Gmail's limit (verify at source) | W-M40 ("is reported to"), W-F2, W-F6 | none; the wording of `gmailSignatureChars` |
+| 2. Gmail, paste and picture | W-G2, W-M13 and W-M14 for Gmail | `verifiedGuides` gets `gmail`; `gmail` stays in `mailAppPictureApps` only if the picture step works |
+| 3. Gmail, picture on a website, names in boxes | link or attachment in a received message; the look in light and dark | `keepsLinkedPictures` gets `gmail` if the picture stays a link |
+| 4. Gmail and `data:` pictures | W-B46, W-L4 | none (wording) |
+| 5. Outlook for Windows (classic), paste | the five layouts' look; link or attachment for a hosted picture | `verifiedGuides` gets `outlook-classic` (with check 6); `keepsLinkedPictures` gets it if the picture stays a link |
+| 6. Outlook classic, picture | W-G5, W-M13, W-M13b for Outlook | `outlook-classic` stays in `mailAppPictureApps` only if the picture is shown whole and at its size |
+| 7. Outlook classic, `.htm` file | whether the file route works | none (guide wording) |
+| 8. Outlook classic, a cleaned Word-made signature | decision 17; whether the hidden data is sent | none; until it passes no sentence may say the clean-up is safe for Outlook |
+| 9. New Outlook, Outlook on the web, Outlook.com | path, look, link or attachment, how a picture is added | `verifiedGuides` and `mailAppPictureApps` for `outlook-new`; `keepsLinkedPictures` if the picture stays a link |
+| 10. Outlook for Mac and Apple Mail | path, look, link or attachment, the dragged picture | the same three lists for `outlook-mac` and `apple-mail` |
+| 11. iPhone | path, whether formatting and the picture survive | `verifiedGuides` gets `iphone`; `iphone` stays in `mailAppPictureApps` only if the picture survives |
+| 12. What a paste really contains | W-S22 to W-S25 | none (wording) |
+| 13. Thunderbird | the code's reading: a hosted picture stays a link, an inline one arrives inside the message | confirms `thunderbird` in `keepsLinkedPictures`, `inlinePictureApps` and `verifiedGuides` (already there, read in its code) |
+| 14. Dark mode | decision 16 (text colour `#666666` or `#333333`) | none (`DEFAULT_OPTIONS.text` in `signature-core.js`) |
+| 15. Other browsers (Firefox, Safari, iOS 15.0 to 15.3) | the copy paths, a large phone photo, the `Object.hasOwn` guard | none |
+| 16. The Microsoft 365 limit | `exchangeDisclaimerChars` still documented as 5,000 on the ship day | none |
+| 17. Gmail and mailbox storage (verify at source) | W-M23, W-M25, W-D7, W-F4 for Gmail | none (wording) |
+
+A mail app is added to `verifiedGuides` when its check is done; until then it shows the general steps (W-G0, W-G0b).
+A mail app whose picture check fails is taken out of `mailAppPictureApps` and then offers only "It is on a website"
+(decision 18). Every install-guide step whose menu names come from a search summary stays marked in the wording file
+until checks 2, 5, 9, 10 and 11 are done.

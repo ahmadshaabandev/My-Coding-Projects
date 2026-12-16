@@ -408,3 +408,39 @@ files) and "37 Outlook emails" (measured by us: none held the hidden style list)
 photo-like test picture) and the "2 to 6 KB" in W-F3 (two test pictures); "167 KB" and "under 6 KB" in W-L36
 (171,232 bytes for 24 frames; 5,549 bytes for the first frame saved as a GIF); the character figures in W-B33
 (582 and 399 for a name in a box, 182 and 204 for a word, with the example addresses).
+
+---
+
+## Added during the build
+
+Drafts the builders added because a sentence the page needs was missing above (2026-12-16, branch `signature-1216`).
+**None of them is approved**; like every sentence of this file they are drafts for the owner to approve, change or
+reject. "In the code" says whether the page shows the draft at the finishing commit.
+
+| id | Where | Draft | Added by | In the code |
+|---|---|---|---|---|
+| W-B42b | stage A | Text in the stage A report; it was not handed to the finishing step and is not in the repository. | stage A | no |
+| W-H4 | stage A | Text in the stage A report; it was not handed to the finishing step and is not in the repository. | stage A | no |
+| W-A14 | stage A | Text in the stage A report; it was not handed to the finishing step and is not in the repository. | stage A | no |
+| W-B82 | error next to a colour box that is not #rrggbb | Write the colour as # and six digits or letters from a to f, for example #2563eb. | lane 3 | yes (`signature-messages.js`) |
+| W-B83 | error, the "Other" social link has only its name or only its address (W-B24 talks about "the text") | Fill in both the name and the web address, or leave both empty. | lane 3 | yes (`signature-messages.js`) |
+| W-B84 | button in the picture row (it was in the scaffold page) | Remove the picture | lane 3 | yes (the page file) |
+| W-F0 | FAQ section heading (the house skeleton has one) | Questions about email signatures. | lane 3 | yes (the page file) |
+| W-S70 | short step name for {step} in W-S50, W-S51, W-S52, W-S58 and the finding fix line (`editor-css`) | Word editing settings | lane 3 | yes (`signature-messages.js`) |
+| W-S71 | the same (`copy-residue`) | Styling added by copying | lane 3 | yes |
+| W-S72 | the same (`colours`) | Colours in six digits | lane 3 | yes |
+| W-S73 | the same (`whitespace`) | Extra spaces | lane 3 | yes |
+| W-S74 | the same (`spans`) | Empty wrappers | lane 3 | yes |
+| W-S75 | the same (`classes`) | Unused class names | lane 3 | yes |
+| W-S76 | the same (`images`) | Smaller pictures | lane 3 | yes |
+| W-S77 | the fix line of a finding, naming the step that removes it | The step "{steps}" below removes this. | lane 3 | yes (`signature-messages.js`) |
+| W-S59c | a reason in W-S50, for a layer-1 difference of kind `links` | a link address would change | lane 2b | no: the page shows no reason for this kind yet |
+| W-S59d | a reason in W-S50, for a layer-1 difference of kind `images` | a picture's address type or its size in the code would change | lane 2b | no: as W-S59c |
+| W-S78 | picture row in SHRINK, when `optimiseImage` refused the picture (notes `decode-failed`, `encode-failed`, `not-image`, `too-large`, `too-many-pixels`); drafted by lane 2b as "W-S70", renumbered because lane 3's W-S70 is in the code | This picture could not be made smaller in this browser. It was left as it is. | lane 2b | no: the row shows no line for a refused picture yet |
+| W-S79 | picture row in SHRINK, note `output-too-large` together with `own-size`; drafted by lane 2b as "W-S71", renumbered for the same reason | This picture is too large to be saved again at its own size here. It was left as it is. | lane 2b | no: as W-S78 |
+
+Notes for the owner, not added as drafts:
+- W-B33b reads "1 links: about ... characters of HTML." when one link is filled in. A singular form needs your
+  decision.
+- The page's hint under the social link boxes is W-B18 followed by a sentence that is not in this file: You can leave
+  out "https://". Approve it with W-B18 or have it taken out.
