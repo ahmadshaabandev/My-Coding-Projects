@@ -3,7 +3,7 @@
 // signature-html.test.ts builds it) and then lint(), as the page does. The layouts hold mso-table-lspace:0pt,
 // mso-table-rspace:0pt and mso-line-height-rule:exactly on purpose (Outlook for Windows reads them), so neither the
 // editor-css step's unit tidy nor L30 may treat them as Word residue; and no other warning or error may fire.
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -120,5 +120,16 @@ describe('signature tool: its own signatures, read back by SHRINK (5.3, 5.5)', (
       }
     }
     expect(checked).toBe(5 * 2 * 2 * 4);
+  });
+
+  it('still gives L30 on a pasted signature that really holds hidden Word or Outlook data', async () => {
+    // The Word fixture holds Office conditional comments, MsoNormal classes and mso-style- settings.
+    const html = readFileSync(new URL('./fixtures/signature/html/word-signature.htm', import.meta.url), 'utf8');
+    expect(html).toContain('<!--[if gte mso 9]>');
+    expect(html).toContain('class=MsoNormal');
+    const result = await findings(html);
+    const l30 = result.findings.filter((f) => f.rule === 'L30');
+    expect(l30.length).toBeGreaterThan(0);
+    expect(l30.every((f) => f.count > 0)).toBe(true);
   });
 });
