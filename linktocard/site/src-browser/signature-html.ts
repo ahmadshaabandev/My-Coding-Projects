@@ -1402,6 +1402,8 @@ const EDITOR_ONLY = /^(mso-no-proof|mso-style-[a-z-]+|mso-theme(color|shade|tint
 const LANGUAGE_ONLY = /^(mso-(fareast|ansi|bidi)-language|mso-(ascii|hansi|bidi|fareast)-theme-font)$/;
 const LATIN_LANG = /^(en|fr|de|es|it|pt|nl|sv|da|nb|nn|no|fi|pl|cs|sk|sl|hr|hu|ro|ca|et|lv|lt|ga|cy|is|mt|tr|id|ms|sq|eu|gl|af|sw)(-|$)/i;
 
+/** Left as written by the unit tidy: Outlook (Word's engine) reads them, and the tool's own layouts hold them on purpose. */
+const TIDY_KEPT = /^mso-(table-lspace|table-rspace|line-height-rule)$/;
 /** Word's units only: 11.0pt to 11pt, 0cm to 0, .0001pt to 0 (px is left alone: copy-residue matches 0px exactly). */
 function tidyValue(value: string): string {
   return value
@@ -1563,7 +1565,7 @@ export function reduce(s: Sanitized, option: ReduceOption): { result: Sanitized;
           count += 1;
           continue;
         }
-        const tidy = tidyValue(v);
+        const tidy = TIDY_KEPT.test(p) ? v : tidyValue(v);
         if (tidy !== v) count += 1;
         kept.push([p, tidy]);
       }

@@ -132,7 +132,11 @@ describe('signature-lint: the rules (5.3)', () => {
 
   it('L30: hidden Office data, Mso classes or editor-only mso- settings', () => {
     expect(only(model(), 'L30', { ...MEASUREMENT, comparable: false, minPerEmail: null, maxPerEmail: null, hiddenBytes: 40_000 })).toEqual([{ rule: 'L30', severity: 'info', count: 40_000, sample: null, fix: 'cleanup' }]);
-    expect(only(model({ savings: { ...model().savings, editorCssChars: 500 } }), 'L30')).toEqual([{ rule: 'L30', severity: 'info', count: 500, sample: null, fix: 'editor-css' }]);
+    const editorOnly = model({ elements: [...ELEMENTS, element(3, 'span', [['mso-style-name', 'Signature'], ['margin', '0cm']])], savings: { ...model().savings, editorCssChars: 500 } });
+    expect(only(editorOnly, 'L30')).toEqual([{ rule: 'L30', severity: 'info', count: 500, sample: null, fix: 'editor-css' }]);
+    // A unit tidy alone (mso-table-lspace:0pt and the like, which the tool's own layouts hold) is not Word residue (5.3).
+    expect(only(model({ savings: { ...model().savings, editorCssChars: 500 } }), 'L30')).toEqual([]);
+    expect(only(withStyle([['mso-table-lspace', '0pt'], ['mso-table-rspace', '0pt'], ['mso-line-height-rule', 'exactly']]), 'L30')).toEqual([]);
     const mso = model({ elements: [...ELEMENTS, element(3, 'p', [], { class: 'MsoNormal' })] });
     expect(only(mso, 'L30')).toEqual([{ rule: 'L30', severity: 'info', count: ' class="MsoNormal"'.length, sample: null, fix: null }]);
     expect(only(model({ report: report({ officeComments: 2 }) }), 'L30')).toMatchObject([{ fix: 'cleanup' }]);

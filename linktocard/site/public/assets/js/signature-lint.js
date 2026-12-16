@@ -36,6 +36,10 @@ const RISKY_TYPES = ['svg', 'webp', 'avif', 'heic', 'tif', 'tiff', 'ico'];
 /** Newer colour forms (L7); a space-separated rgb() or rgba() is the form the `colours` step rewrites. */
 const NEWER_COLOUR = /(?:^|[^a-z0-9-])(?:hsl|hwb|lab|lch|oklab|oklch|color|color-mix|light-dark)\(/;
 const SPACED_RGB = /(?:^|[^a-z0-9-])rgba?\(\s*[-+]?[\d.]+%?\s+[-+\d.]/;
+/** The editor-only Office declarations of the `editor-css` step (5.5): with hidden Office data and Mso classes, the only
+ * Word residue L30 reports. A unit tidy alone (0pt to 0) is not Word residue: the tool's own layouts hold
+ * mso-table-lspace:0pt on purpose. */
+const EDITOR_ONLY = /^(mso-no-proof|mso-style-[a-z-]+|mso-theme(color|shade|tint)|mso-yfti-[a-z-]+|mso-pagination|mso-ligatures|mso-font-(charset|pitch|signature|alt|kerning)|mso-generic-font-family|mso-outline-level|mso-layout-grid-align|mso-header-margin|mso-footer-margin|mso-paper-source|mso-default-props|mso-bookmark|panose-1)$/;
 /** The least an empty <span></span> or <font></font> and an rgb(r, g, b) written as hex save, for "about" (L32). */
 const EMPTY_WRAPPER_CHARS = '<span></span>'.length;
 const RGB_TO_HEX_CHARS = 'rgb(0, 0, 0)'.length - '#000000'.length;
@@ -141,7 +145,8 @@ export function lint(model, measurement, limits) {
   const msoClasses = elements.filter((element) => element.attrs && /(?:^|\s)Mso/.test(String(element.attrs.class || '')));
   const msoChars = msoClasses.reduce((sum, element) => sum + ` class="${element.attrs.class}"`.length, 0);
   const editor = count(savings.editorCssChars);
-  if (hasHidden || msoClasses.length > 0 || editor > 0) {
+  const editorOnly = declarations.some(([property]) => EDITOR_ONLY.test(plain(property)));
+  if (hasHidden || msoClasses.length > 0 || editorOnly) {
     out.push({ rule: 'L30', severity: 'info', count: hidden + editor + msoChars, sample: null, fix: steps([[hasHidden, 'cleanup'], [editor > 0, 'editor-css']]) });
   }
 
