@@ -26,8 +26,10 @@ on 2026-11-30 (step 1 (a)).
   page, `/tools/email-signature-generator`, behind the site feature `signature`: build a signature, measure it, and
   shrink one the visitor already has, all in the visitor's browser. `deploy:staging` builds it and `deploy:production`
   does not. Staging after the review; production only with the owner's OK, after the wording is approved (every
-  sentence of the tool is NOT APPROVED) and after the manual checks of GO-LIVE.md section 22. No Worker route, binding,
-  variable, secret, migration, cron or Content-Security-Policy change.
+  sentence of the tool is NOT APPROVED) and after the manual checks of GO-LIVE.md section 22. Since round 2
+  (`reports/email-signature-tool/spec-round2.md`) one Worker route serves its icons and logos, `GET /i/s1/...`, behind
+  the variable `SIGNATURE_ICONS_ENABLED` (`"true"` locally and on staging, `"false"` in production); no binding,
+  secret, migration, cron or Content-Security-Policy change.
 - **Live in production since 2026-12-12: the Roblox pants tile** (version `af044845-434d-428d-bdf9-8329beab335d` at
   100%, deployed 2026-12-12 with `npm run deploy:production` from a clean checkout of commit `338537e`, on staging first
   as `2ea282f9-87fe-4a42-8aac-19f01aa992b8`; way back: `wrangler rollback` to `bfb62c43`): a "Roblox pants" tile next to
@@ -472,6 +474,14 @@ on 2026-11-30 (step 1 (a)).
   - **Connectors** in `integrations/` (Zapier, Make, n8n): not published; `integrations/README.md`.
   - **Free pages** (site features only): `/tools` (the tool hub), five one-app link preview
     checkers, and `/tools/merge-pdf` and `/tools/image-to-pdf`, which work entirely in the browser.
+- Email signature icons (built; staging only, `SIGNATURE_ICONS_ENABLED`, `src/signature/route.ts`):
+  `GET /i/s1/{glyph}-{rrggbb}-{px}.png` (and HEAD), a contact icon or network logo of the email signature tool, drawn
+  from a stored recipe in the requested colour at 2x of a CSS size, for the signatures the tool copies and its preview.
+  Glyph, colour and size are checked against `src/signature/icon-catalog.ts` and `SIGNATURE` in `src/config.ts`; a
+  network's logo only in the colours its brand rules allow. Anything else, or the switch off, answers like any
+  unknown image. `Cache-Control: public, max-age=31536000, immutable` and `caches.default`; no log, no rate limit, no
+  storage. What a URL under `/i/s1/` returns never changes and is never removed (sent emails point at it; a redraw
+  goes to `/i/s2/`); `tests/node/fixtures/signature/icons-s1-sha256.json` pins the bytes (GO-LIVE.md section 22).
 - A dashboard: sign in by email link, sites and signing secrets, signed-URL builder,
   template editor with live preview, API keys, custom fonts on paid plans, usage, billing.
 - A marketing site: a home page that lists every tool the build publishes (search, filter chips, a "Featured"
@@ -5272,6 +5282,7 @@ site/tools.catalog.ts   every tool the home page lists, one entry each, in four 
                         the "Featured" tool: featuredTool in site/site.config.json)
 site/partials/chart-maker*.html  the free chart maker, shared by the four chart pages (script: assets/js/chart-maker.js)
 src/charts/             chart images: validation, renderer, signed URLs, charging (routes: src/routes/charts.ts)
+src/signature/          the email signature tool's icons and logos: catalogue, recipes, PNG assembly, the /i/s1/ route
 site/src-browser/       the in-browser PDF engine, bundled by scripts/build-browser-bundles.mts
 site/src-browser/signature-*.ts  the email signature tool's two engines (HTML, PNG); its page and modules:
                         site/pages/tools/email-signature-generator.html, site/public/assets/js/signature*.js
