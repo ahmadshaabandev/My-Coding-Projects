@@ -12,8 +12,9 @@ feature: signature
 <div class="section-head">
 <p class="eyebrow">Free tool</p>
 <h1>Email signature generator.</h1>
-<p>Build a signature, see how big it is, and make an old one smaller. <strong>Nothing you type, paste or pick here is sent to us:</strong> the page does the work in your browser. No account.</p>
+<p>Build a signature, see how big it is, and make an old one smaller. <strong>What you type or paste here is not sent to us:</strong> the page does the work in your browser. No account.</p>
 <p class="hint">HTML is the code a mail app reads to draw your signature.</p>
+<p class="hint">If you add icons, logos or flags, the preview loads those small pictures from our server, and readers' mail apps load them from there when they show your emails. Their addresses name only the icon, its colour and size, or a flag's country, never your name, numbers or links. Our code does not record these requests.</p>
 </div>
 <noscript><p class="alert alert-warn">This page needs JavaScript: it builds and measures the signature in your browser. Without JavaScript nothing here works.</p></noscript>
 
@@ -101,7 +102,7 @@ feature: signature
 <div class="alert alert-danger" id="sig-error" role="alert" tabindex="-1" hidden></div>
 <p class="hint">"Copy the signature" is for pasting into your mail app's signature box. "Copy the HTML" is the code itself, for mail apps that ask for it.</p>
 <p class="hint">Copy with the buttons. If you select the preview and copy it by hand, your browser adds its own styling and the signature gets larger (38% and 51% larger in our two tests in Chrome).</p>
-<p class="hint">The signature has no link to us, no "made with" line and no tracking picture.</p>
+<p class="hint">The signature has no link to our website, no "made with" line and no tracking picture. Icons, logos and flags you add are small pictures on our server, the same files for everyone.</p>
 </div>
 
 <div class="stack">
@@ -113,12 +114,54 @@ feature: signature
 <div class="field"><label class="label" for="sig-f-mobile">Mobile</label><input class="input" id="sig-f-mobile" name="mobile" type="tel" maxlength="[[signature.raw.maxPhoneChars]]" autocomplete="off" aria-describedby="sig-h-phone"></div>
 <div class="field"><label class="label" for="sig-f-mobile_label">Label for the mobile number</label><input class="input" id="sig-f-mobile_label" name="mobile_label" maxlength="[[signature.raw.maxLabelChars]]" autocomplete="off" aria-describedby="sig-h-labels"></div>
 <p class="hint field-wide" id="sig-h-labels">Optional, for example T or Tel, M or Mobile. It is shown in front of the number.</p>
+<div class="field"><label class="label" for="sig-f-fax">Fax</label><input class="input" id="sig-f-fax" name="fax" type="tel" maxlength="[[signature.raw.maxPhoneChars]]" autocomplete="off"></div>
 <div class="field"><label class="label" for="sig-f-email">Email</label><input class="input" id="sig-f-email" name="email" type="email" maxlength="[[signature.raw.maxEmailChars]]" autocomplete="off" spellcheck="false"></div>
 <div class="field"><label class="label" for="sig-f-website">Website</label><input class="input" id="sig-f-website" name="website" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-contact-url"></div>
+<div class="field"><label class="label" for="sig-f-booking">Booking link</label><input class="input" id="sig-f-booking" name="booking" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-booking"><p class="hint" id="sig-h-booking">Optional. The web address of a page where people can book a time with you. You can leave out "https://".</p></div>
 <div class="field field-wide"><label class="label" for="sig-f-address">Address</label><textarea class="textarea textarea-short" id="sig-f-address" name="address" maxlength="[[signature.raw.maxAddressChars]]" rows="3"></textarea></div>
 <div class="field field-wide"><label class="label" for="sig-f-map_url">Map link</label><input class="input" id="sig-f-map_url" name="map_url" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-map sig-h-contact-url"><p class="hint" id="sig-h-map">Optional. The web address of a map of your office. The address line then becomes a link to it.</p></div>
 <p class="hint field-wide" id="sig-h-contact-url">You can leave out "https://".</p>
 </div>
+<fieldset class="field">
+<legend class="label" id="sig-l-contact_marks">Before each contact detail</legend>
+<div class="segmented">
+<label><input type="radio" name="contact_marks" value="icons"><span>Icons</span></label>
+<label><input type="radio" name="contact_marks" value="labels"><span>Short labels</span></label>
+<label><input type="radio" name="contact_marks" value="none" checked><span>Nothing</span></label>
+</div>
+<p class="hint">Icons are small pictures from our server, in the colour you choose under Look. Some mail apps hide pictures from the web until the reader allows them, Outlook for Windows (classic) among them by default; short labels always show.</p>
+</fieldset>
+<fieldset class="field" id="sig-marks-lines" hidden>
+<legend class="label">Show it for</legend>
+<div class="sig-swatches">
+<label class="check"><input type="checkbox" name="mark_company" checked> Company</label>
+<label class="check"><input type="checkbox" name="mark_phone" checked> Phone</label>
+<label class="check"><input type="checkbox" name="mark_mobile" checked> Mobile</label>
+<label class="check"><input type="checkbox" name="mark_whatsapp" checked> WhatsApp</label>
+<label class="check"><input type="checkbox" name="mark_fax" checked> Fax</label>
+<label class="check"><input type="checkbox" name="mark_email" checked> Email</label>
+<label class="check"><input type="checkbox" name="mark_website" checked> Website</label>
+<label class="check"><input type="checkbox" name="mark_booking" checked> Booking link</label>
+<label class="check"><input type="checkbox" name="mark_address" checked> Address</label>
+</div>
+</fieldset>
+<label class="check"><input type="checkbox" name="flags" aria-describedby="sig-h-flags"> Show a flag before each phone number</label>
+<p class="hint" id="sig-h-flags">Flags are small pictures from our server, not emoji characters.</p>
+<div class="pdf-grid" id="sig-flags-pickers" hidden>
+<div class="field"><label class="label" for="sig-f-flag_phone">Flag for the phone number</label><select class="select" id="sig-f-flag_phone" name="flag_phone" aria-describedby="sig-flag-note-phone"><option value="" selected>No flag</option></select><p class="hint" id="sig-flag-note-phone" hidden></p></div>
+<div class="field"><label class="label" for="sig-f-flag_mobile">Flag for the mobile number</label><select class="select" id="sig-f-flag_mobile" name="flag_mobile" aria-describedby="sig-flag-note-mobile"><option value="" selected>No flag</option></select><p class="hint" id="sig-flag-note-mobile" hidden></p></div>
+<div class="field"><label class="label" for="sig-f-flag_whatsapp">Flag for the WhatsApp number</label><select class="select" id="sig-f-flag_whatsapp" name="flag_whatsapp" aria-describedby="sig-flag-note-whatsapp"><option value="" selected>No flag</option></select><p class="hint" id="sig-flag-note-whatsapp" hidden></p></div>
+<div class="field"><label class="label" for="sig-f-flag_fax">Flag for the fax number</label><select class="select" id="sig-f-flag_fax" name="flag_fax" aria-describedby="sig-flag-note-fax"><option value="" selected>No flag</option></select><p class="hint" id="sig-flag-note-fax" hidden></p></div>
+</div>
+<fieldset class="field">
+<legend class="label">A flag in another line</legend>
+<div class="segmented">
+<label><input type="radio" name="flag_place" value="none" checked><span>None</span></label>
+<label><input type="radio" name="flag_place" value="name"><span>After your name</span></label>
+<label><input type="radio" name="flag_place" value="address"><span>Before your address</span></label>
+</div>
+</fieldset>
+<div class="field" id="sig-flag-place-country" hidden><label class="label" for="sig-f-flag_place_country">Country of that flag</label><select class="select" id="sig-f-flag_place_country" name="flag_place_country"><option value="" selected>No flag</option></select></div>
 </fieldset>
 
 <fieldset class="pdf-group">
@@ -189,19 +232,45 @@ feature: signature
 <div class="field"><label class="label" for="sig-f-social_youtube">YouTube</label><input class="input" id="sig-f-social_youtube" name="social_youtube" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
 <div class="field"><label class="label" for="sig-f-social_github">GitHub</label><input class="input" id="sig-f-social_github" name="social_github" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
 <div class="field"><label class="label" for="sig-f-social_tiktok">TikTok</label><input class="input" id="sig-f-social_tiktok" name="social_tiktok" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
-<div class="field"><label class="label" for="sig-f-social_whatsapp">WhatsApp</label><input class="input" id="sig-f-social_whatsapp" name="social_whatsapp" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
+<div class="field"><label class="label" for="sig-f-social_whatsapp">WhatsApp</label><input class="input" id="sig-f-social_whatsapp" name="social_whatsapp" type="text" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social sig-h-social_whatsapp"><p class="hint" id="sig-h-social_whatsapp"></p></div>
+<fieldset class="field">
+<legend class="label">Where WhatsApp goes</legend>
+<div class="segmented">
+<label><input type="radio" name="whatsapp_show" value="social" checked><span>With the social links</span></label>
+<label><input type="radio" name="whatsapp_show" value="line"><span>With your phone numbers</span></label>
+<label><input type="radio" name="whatsapp_show" value="both"><span>Both</span></label>
+</div>
+</fieldset>
+<div class="field"><label class="label" for="sig-f-social_telegram">Telegram</label><input class="input" id="sig-f-social_telegram" name="social_telegram" type="text" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social sig-h-social_telegram"><p class="hint" id="sig-h-social_telegram">Paste your t.me link, or type your username, for example @alex_example.</p></div>
+<div class="field"><label class="label" for="sig-f-social_pinterest">Pinterest</label><input class="input" id="sig-f-social_pinterest" name="social_pinterest" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
+<div class="field"><label class="label" for="sig-f-social_snapchat">Snapchat</label><input class="input" id="sig-f-social_snapchat" name="social_snapchat" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
+<div class="field"><label class="label" for="sig-f-social_threads">Threads</label><input class="input" id="sig-f-social_threads" name="social_threads" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
+<div class="field"><label class="label" for="sig-f-social_discord">Discord</label><input class="input" id="sig-f-social_discord" name="social_discord" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
 <div class="field"><label class="label" for="sig-f-social_custom_label">Other: name</label><input class="input" id="sig-f-social_custom_label" name="social_custom_label" maxlength="[[signature.raw.maxCustomLabelChars]]" autocomplete="off"></div>
 <div class="field"><label class="label" for="sig-f-social_custom_url">Other: web address</label><input class="input" id="sig-f-social_custom_url" name="social_custom_url" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-social"></div>
 </div>
+<label class="check"><input type="checkbox" name="social_website"> Also show your website in this row</label>
 <fieldset class="field">
 <legend class="label">How the links look</legend>
 <div class="segmented">
 <label><input type="radio" name="social_style" value="text" checked><span>Words (for example LinkedIn)</span></label>
 <label><input type="radio" name="social_style" value="boxes"><span>Names in small boxes (for example a box that says LinkedIn)</span></label>
+<label><input type="radio" name="social_style" value="icons"><span>Logos (small pictures from our server)</span></label>
 </div>
 </fieldset>
+<div class="stack" id="sig-logo-options" hidden>
+<fieldset class="field">
+<legend class="label">Logo size</legend>
+<div class="segmented">
+<label><input type="radio" name="social_icon_size" value="small"><span>Small</span></label>
+<label><input type="radio" name="social_icon_size" value="medium" checked><span>Medium</span></label>
+<label><input type="radio" name="social_icon_size" value="large"><span>Large</span></label>
+</div>
+</fieldset>
+<p class="hint">Each logo is a small picture on our server and links to your page. LinkedIn, YouTube, Snapchat and Discord are written as words in the row: they restrict how their logos may be used, and we have not cleared those uses. Black logos, such as X, TikTok, GitHub and Threads, are hard to see on a dark background; we keep them as the networks draw them.</p>
+</div>
 <p class="hint" id="sig-social-total" hidden></p>
-<p class="hint">The boxes are drawn by the signature itself, in your main colour. They are not picture files, so they add no picture to your emails, and a mail app that hides pictures has nothing to hide. A name in a box adds about 400 to 580 characters of HTML; a name as a word adds about 200. Neither is a network's logo. We have not tested the boxes in every mail app.</p>
+<p class="hint">The boxes are drawn by the signature itself, in your main colour. They are not picture files, so they add no picture to your emails, and a mail app that hides pictures has nothing to hide. A name in a box adds about 410 to 600 characters of HTML; a name as a word adds about 200. Neither is a network's logo. We have not tested the boxes in every mail app.</p>
 </div>
 </fieldset>
 
@@ -240,17 +309,34 @@ feature: signature
 <label><input type="radio" name="template" value="bar"><span>Colour bar, picture right</span></label>
 <label><input type="radio" name="template" value="compact"><span>Short (for replies)</span></label>
 </div>
-<p class="hint">The short layout has no picture, no extra line, no address and no button. It suits replies.</p>
+<p class="hint">The short layout has no picture, no extra line, no address, no button, no icons and no flags. It suits replies.</p>
 </fieldset>
 <div class="pdf-grid">
-<div class="field"><label class="label" for="sig-f-font">Font</label><select class="select" id="sig-f-font" name="font" aria-describedby="sig-h-font">
+<div class="field"><label class="label" for="sig-f-font">Font of the text</label><select class="select" id="sig-f-font" name="font" aria-describedby="sig-h-font sig-font-note">
 <option value="arial" selected>Arial</option>
+<option value="helvetica">Helvetica</option>
 <option value="verdana">Verdana</option>
 <option value="tahoma">Tahoma</option>
 <option value="trebuchet">Trebuchet MS</option>
 <option value="georgia">Georgia</option>
+<option value="times">Times New Roman</option>
 <option value="courier">Courier New</option>
-</select></div>
+<option value="segoe">Segoe UI</option>
+<option value="system">Your device's system font</option>
+</select><p class="hint" id="sig-font-note" hidden></p></div>
+<div class="field"><label class="label" for="sig-f-name_font">Font of your name</label><select class="select" id="sig-f-name_font" name="name_font" aria-describedby="sig-h-font sig-name-font-note">
+<option value="same" selected>Same as the text</option>
+<option value="arial">Arial</option>
+<option value="helvetica">Helvetica</option>
+<option value="verdana">Verdana</option>
+<option value="tahoma">Tahoma</option>
+<option value="trebuchet">Trebuchet MS</option>
+<option value="georgia">Georgia</option>
+<option value="times">Times New Roman</option>
+<option value="courier">Courier New</option>
+<option value="segoe">Segoe UI</option>
+<option value="system">Your device's system font</option>
+</select><p class="hint" id="sig-name-font-note" hidden></p></div>
 <fieldset class="field">
 <legend class="label">Text size</legend>
 <div class="segmented">
@@ -259,7 +345,14 @@ feature: signature
 <label><input type="radio" name="size" value="large"><span>Large</span></label>
 </div>
 </fieldset>
-<p class="hint field-wide" id="sig-h-font">These are common fonts. If a reader's device does not have the one you pick, their mail app shows a similar one. Web fonts are not offered, because Gmail does not load them and Outlook does not load them reliably.</p>
+<fieldset class="field">
+<legend class="label">Your name</legend>
+<div class="segmented">
+<label><input type="radio" name="name_weight" value="bold" checked><span>Bold</span></label>
+<label><input type="radio" name="name_weight" value="regular"><span>Regular</span></label>
+</div>
+</fieldset>
+<p class="hint field-wide" id="sig-h-font">These are common fonts. Each is written with a list of similar fonts to fall back on. Web fonts are not offered, because Gmail does not load them and Outlook does not load them reliably.</p>
 </div>
 <fieldset class="field">
 <legend class="label" id="sig-l-accent">Main colour</legend>
@@ -279,6 +372,21 @@ feature: signature
 <div class="field"><label class="label" id="sig-l-muted_colour" for="sig-f-muted_colour">Colour of the smaller lines</label><div class="cluster"><input class="input" id="sig-f-muted_colour" name="muted_colour" value="#767676" maxlength="7" autocomplete="off" spellcheck="false"><input type="color" data-colour-for="muted_colour" value="#767676" aria-labelledby="sig-l-muted_colour"></div></div>
 </div>
 <div class="stack" id="sig-colour-note"></div>
+<fieldset class="field">
+<legend class="label" id="sig-l-icon_colour">Colour of icons and logos</legend>
+<div class="segmented">
+<label><input type="radio" name="icon_colour" value="brand" checked><span>Brand colours</span></label>
+<label><input type="radio" name="icon_colour" value="accent"><span>Main colour</span></label>
+<label><input type="radio" name="icon_colour" value="grey"><span>Grey</span></label>
+<label><input type="radio" name="icon_colour" value="black"><span>Black</span></label>
+<label><input type="radio" name="icon_colour" value="white"><span>White</span></label>
+<label><input type="radio" name="icon_colour" value="custom"><span>Your own</span></label>
+</div>
+<p class="hint">With brand colours, logos keep each network's own colours and contact icons take your main colour. Most networks do not allow other colours for their logos; those keep their own.</p>
+<div class="field" id="sig-icon-hex-row" hidden><label class="visually-hidden" id="sig-l-icon_hex" for="sig-f-icon_hex">Your own icon colour</label><div class="cluster"><input class="input" id="sig-f-icon_hex" name="icon_hex" value="#2563eb" maxlength="7" autocomplete="off" spellcheck="false"><input type="color" data-colour-for="icon_hex" value="#2563eb" aria-labelledby="sig-l-icon_hex"></div></div>
+<div class="stack" id="sig-icon-colour-note"></div>
+<p class="hint" id="sig-icon-kept-note" hidden></p>
+</fieldset>
 </div>
 </fieldset>
 </div>
@@ -364,7 +472,7 @@ feature: signature
 <div class="stack">
 <p class="hint">Each step below is checked against the cleaned signature: if it would change how it looks in this browser, it is not applied. The clean-up itself is not checked this way: compare the preview with your original.</p>
 <p class="hint">A style block is a list of look rules at the top of the code. Some mail apps drop it.</p>
-<label class="check" data-step="editor-css"><input type="checkbox" name="opt_editor-css"> Remove settings that Word uses only while editing (spell-check language, style names, theme links). Not tested in Outlook for Windows (classic), which draws signatures with Word.</label>
+<label class="check" data-step="editor-css"><input type="checkbox" name="opt_editor-css"> Remove settings that Word uses only while editing (spell-check marks and language, style names, theme links, fonts for other alphabets when the text has none) and style rules that match no part. Not tested in Outlook for Windows (classic), which draws signatures with Word.</label>
 <label class="check" data-step="copy-residue"><input type="checkbox" name="opt_copy-residue" checked> Remove styling a browser added when the signature was copied. It normally has no effect on the look.</label>
 <label class="check" data-step="colours"><input type="checkbox" name="opt_colours" checked> Write colours in the six-digit form. Same colours, fewer characters, and the form mail apps read most reliably.</label>
 <label class="check" data-step="whitespace"><input type="checkbox" name="opt_whitespace" checked> Remove extra spaces and line breaks in the code. Spaces between words stay.</label>
@@ -435,6 +543,7 @@ feature: signature
 <h3>What it does</h3>
 <ul>
 <li>Builds an HTML email signature from what you type, in five layouts, as a table with the styles written on each part.</li>
+<li>Adds, if you choose, icons before your contact details, flags next to phone numbers and the logos of social networks, as small pictures on our server.</li>
 <li>Shows its size as you type: characters, bytes, each picture, and about how much it adds to each email.</li>
 <li>Works out, from your own numbers, about how much it adds to a mailbox in a year.</li>
 <li>Makes a small copy of your photo or logo and tells you the size before and after.</li>
@@ -447,20 +556,21 @@ feature: signature
 <ul>
 <li>It does not host your picture. You add it in your mail app, or you give the address of a picture on your own website.</li>
 <li>It does not install the signature for you, and it cannot see your mail app.</li>
-<li>It does not download or measure pictures that a pasted signature links to.</li>
+<li>It does not download or measure pictures that a pasted signature links to, except our own icons and flags, whose sizes it knows.</li>
 <li>It cannot show how every mail app will draw the signature. The preview is this browser's. Send yourself an email to check.</li>
-<li>It does not use the logos of social networks. Links are words, or names in small boxes.</li>
+<li>It does not change the networks' logos beyond what their brand rules allow: a logo keeps its own colours unless the network allows another one. LinkedIn, YouTube, Snapchat and Discord are written as words.</li>
 <li>It does not make right-to-left signatures (for example Arabic or Hebrew) in this version.</li>
 <li>It does not check who you are. Use only names, titles and logos that are yours to use.</li>
 <li>It makes no claim about energy, carbon or spam filters. It reports sizes.</li>
 </ul>
-<p class="hint">LinkedIn, X, Facebook, Instagram, YouTube, GitHub, TikTok, WhatsApp, Gmail, Outlook, Apple Mail and Thunderbird are names of their owners' products. This tool is not connected with them.</p>
+<p class="hint">LinkedIn, X, Facebook, Instagram, YouTube, GitHub, TikTok, WhatsApp, Telegram, Pinterest, Snapchat, Threads, Discord, Gmail, Outlook, Apple Mail and Thunderbird are trademarks of their respective owners. Link To Card is not affiliated with them.</p>
+<p class="hint">The contact icons are Google's Material Symbols (Apache License 2.0), the flags come from flag-icons (MIT licence) and the logos are drawn from Simple Icons (CC0). <a href="/assets/signature-licences.txt">Licences of the icons and flags</a>.</p>
 </div>
 </div>
 <div class="tool-columns">
 <div class="prose">
 <h3>What stays in your browser</h3>
-<p>What you type, paste or pick is worked on in this browser tab, with your device's own memory. The page does not send it to us or to anyone else, and it does not save it: not on our server and not in your browser's storage. It leaves the page only when you copy or download it yourself. The page, and two helper files it loads when you first shrink a signature or pick a picture, come from our server like any web page, and our visitor statistics count page views. They do not include what you type.</p>
+<p>What you type or paste, and the picture you pick, is worked on in this browser tab, with your device's own memory. The page does not send it to us or to anyone else, and it does not save it: not on our server and not in your browser's storage. It leaves the page only when you copy or download it yourself. If you add icons, logos or flags, the preview loads those small pictures from our server; their addresses name only the icon, its colour and size, or a flag's country, and our code does not record these requests. The page, and two helper files it loads when you first shrink a signature or pick a picture, come from our server like any web page, and our visitor statistics count page views. They do not include what you type.</p>
 </div>
 <div class="prose">
 <h3>Why size matters, and when it does not</h3>
@@ -474,17 +584,17 @@ feature: signature
 <div class="container faq-grid">
 <div class="section-head"><p class="eyebrow">FAQ</p><h2>Questions about email signatures.</h2></div>
 <div class="faq">
-<details class="faq-item"><summary>Is what I type sent anywhere?</summary><div><p>No. The page builds, measures and shrinks the signature in your browser. What you type, paste or pick is not sent to us or to anyone else, and the page does not save it. The website counts page views, as on every page.</p></div></details>
+<details class="faq-item"><summary>Is what I type sent anywhere?</summary><div><p>No. The page builds, measures and shrinks the signature in your browser. What you type or paste, and the picture you pick, is not sent to us or to anyone else, and the page does not save it. If you add icons, logos or flags, the preview loads them from our server; their addresses name only the icon, its colour and size, or a flag's country. The website counts page views, as on every page.</p></div></details>
 <details class="faq-item"><summary>How big should an email signature be?</summary><div><p>There is no single rule. Gmail is reported to allow [[signature.gmailChars]] characters, and Microsoft documents [[signature.exchangeChars]] characters for a signature that a company adds to every email by a rule. We did not find a published limit for other mail apps. Our own guide: up to [[signature.htmlGoodChars]] characters of HTML, each picture up to [[signature.imageGoodKb]] KB, all pictures together up to [[signature.imagesGoodKb]] KB. The meter shows where yours stands.</p></div></details>
 <details class="faq-item"><summary>What size should the picture be?</summary><div><p>As many pixels as it is shown at, or twice that for a linked picture so it stays sharp on phone screens. A logo shown 120 pixels wide needs a file 120 or 240 pixels wide. In our tests with two test pictures such files were 2 to 6 KB. The page makes that copy for you.</p></div></details>
 <details class="faq-item"><summary>Does a smaller signature save storage?</summary><div><p>When pictures travel inside your emails, yes: each email is smaller, in your sent email and in each reader's mailbox. The meter multiplies the size by the emails you say you send. When your mail app keeps pictures as links, they were never inside the emails, so making them smaller saves no mailbox storage; it only makes them load faster. How many bytes a mail service stores on its own disks is not public, and this page does not guess.</p></div></details>
 <details class="faq-item"><summary>Why is my signature so many characters when it shows so few words?</summary><div><p>Usually for one of three reasons. A picture is stored in the code as text. Or the signature was made in Word or Outlook, which add hidden settings: the seven files we measured were 43 to 71 KB for about a hundred to a thousand characters of words. Removing them makes the file much smaller, but it may not make your emails smaller: in 37 Outlook emails we measured, this hidden data had not been sent along. Or the signature was copied by selecting it in a browser, which adds styling of the browser's own. The "Shrink" tab shows which it is.</p></div></details>
 <details class="faq-item"><summary>Gmail says my signature is too long. What can I do?</summary><div><p>Paste it into the Shrink tab. If a picture is stored in the code, save it as a file and add it in Gmail's signature box instead. If the signature came from Word or Outlook, the clean-up removes the hidden settings.</p></div></details>
-<details class="faq-item"><summary>Why are there no social media icons?</summary><div><p>Icons are picture files. Each one has to be kept on a website, or travels inside every email. And the networks' logos belong to the networks. This tool writes the links as words, or as names in small boxes that the signature draws itself.</p></div></details>
+<details class="faq-item"><summary>Why are some networks written as words in the logo row?</summary><div><p>LinkedIn, YouTube, Snapchat and Discord restrict how their logos may be used, and we have not cleared those uses. Until then they are written as words. The other logos are the networks' own marks, unchanged, in their own colours unless a network allows another one, and they link only to your own page.</p></div></details>
 <details class="faq-item"><summary>Why PNG and JPEG only?</summary><div><p>They are the two picture types that mail apps in general show. Newer types such as WebP, AVIF and SVG are not shown everywhere; Microsoft's documentation says SVG is not supported in mail signatures.</p></div></details>
 <details class="faq-item"><summary>Will it look the same in Outlook, Gmail and Apple Mail?</summary><div><p>We cannot promise that. The signature is written the cautious way (tables, simple styles, fixed picture sizes, common fonts), but each mail app draws HTML in its own way, and we have not tested every one. Send yourself an email and look at it on a computer and on a phone.</p></div></details>
 <details class="faq-item"><summary>What does the look check do?</summary><div><p>After each optional step that makes a signature smaller, the page draws the old and the new version, out of sight, and compares the words, the links, the pictures' places, the text styles, borders and backgrounds, and the position of each part. If anything differs, the step is not applied. The check uses this browser. It cannot tell how another mail app draws the signature. The first clean-up (hidden data, parts a signature cannot use) is not compared; the page lists what it removed.</p></div></details>
-<details class="faq-item"><summary>Does the signature contain a link to you or a tracker?</summary><div><p>No. A signature you build here holds only what you typed. A signature you shrink keeps what was in it; the page lists the tracking pictures it finds.</p></div></details>
+<details class="faq-item"><summary>Does the signature contain a link to you or a tracker?</summary><div><p>No link to our website and no tracker. A signature you build here holds what you typed and, if you add icons, logos or flags, the addresses of those small pictures on our server. Readers' mail apps load them from there; the addresses name only the icon, its colour and size, or a flag's country, and our code does not record these requests. A signature you shrink keeps what was in it; the page lists the tracking pictures it finds.</p></div></details>
 <details class="faq-item"><summary>Is it free?</summary><div><p>Yes. No account, no payment, no limit on how often you use it.</p></div></details>
 </div>
 </div>

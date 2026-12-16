@@ -1,9 +1,12 @@
 // /tools/email-signature-generator: the page script. Wiring only: it connects the form, the preview, the meter, the
 // copy buttons and the "Shrink a signature you have" panel to the signature-*.js modules, which do the work.
-// Build spec sections 3 to 6 and 7.5 (reports/email-signature-tool/spec.md).
+// Build spec sections 3 to 6 and 7.5 (reports/email-signature-tool/spec.md), and the round 2 addendum
+// (reports/email-signature-tool/spec-round2.md 3.6: contact icons and labels, flags, logos, fonts, colour notes, plurals).
 //
 // Nothing the visitor types, pastes or picks leaves the page: there is no request in this file, no storage, and every
-// text is set with textContent. The forms are method="dialog" and every submit is cancelled first thing, so even
+// text is set with textContent. The one thing the page loads because of a choice is the icon, logo and flag pictures
+// the visitor adds: the preview frame loads them from this site, at addresses that name only the icon, its colour and
+// size, or a country (spec-round2.md 1.16). The forms are method="dialog" and every submit is cancelled first thing, so even
 // Enter in a text box sends nothing. Every sentence comes from signature-messages.js or signature-guides.js by its
 // wording id, and every limit from the page's data-config (the SIGNATURE object of src/config.ts).
 //
@@ -29,22 +32,54 @@ const TYPING_PAUSE_MS = 300;
 /** The status region announces the meter's headline at most this often. */
 const STATUS_GAP_MS = 2000;
 
-/** The form's text boxes (table 3.1), in the order of the form. */
+/** The form's text boxes (table 3.1, spec-round2.md 3.6), in the order of the form. */
 const TEXT_FIELDS = [
-  'name', 'title', 'company', 'extra', 'phone', 'phone_label', 'mobile', 'mobile_label', 'email', 'website', 'address', 'map_url',
+  'name', 'title', 'company', 'extra', 'phone', 'phone_label', 'mobile', 'mobile_label', 'fax', 'email', 'website', 'booking', 'address', 'map_url',
   'social_linkedin', 'social_x', 'social_facebook', 'social_instagram', 'social_youtube', 'social_github', 'social_tiktok', 'social_whatsapp',
+  'social_telegram', 'social_pinterest', 'social_snapchat', 'social_threads', 'social_discord',
   'social_custom_label', 'social_custom_url', 'cta_text', 'cta_url', 'disclaimer',
 ];
+/** The lists and colour boxes the builder reads (by value). */
+const VALUE_FIELDS = [
+  'mail_app', 'font', 'name_font', 'accent', 'text_colour', 'muted_colour', 'icon_hex',
+  'flag_phone', 'flag_mobile', 'flag_whatsapp', 'flag_fax', 'flag_place_country',
+];
+/** The choices the builder reads (by the checked radio). */
+const RADIO_FIELDS = ['template', 'size', 'name_weight', 'social_style', 'social_icon_size', 'icon_colour', 'cta_style', 'contact_marks', 'whatsapp_show', 'flag_place'];
+/** The tick boxes the builder reads, sent as 'on' or 'off' (a missing mark counts as on in the builder). */
+const CHECK_FIELDS = [
+  'social_website', 'flags',
+  'mark_company', 'mark_phone', 'mark_mobile', 'mark_whatsapp', 'mark_fax', 'mark_email', 'mark_website', 'mark_booking', 'mark_address',
+];
 /** Fields that can show an error or a note next to them. */
-const MESSAGE_FIELDS = TEXT_FIELDS.concat(['accent', 'text_colour', 'muted_colour', 'image_url', 'image_alt']);
+const MESSAGE_FIELDS = TEXT_FIELDS.concat(['accent', 'text_colour', 'muted_colour', 'icon_hex', 'image_url', 'image_alt']);
 /** The limit of each field, for "This is longer than {max} characters" (W-B15). */
 const MAX_KEY = {
   name: 'maxNameChars', title: 'maxLineChars', company: 'maxLineChars', extra: 'maxLineChars', phone_label: 'maxLabelChars',
-  mobile_label: 'maxLabelChars', phone: 'maxPhoneChars', mobile: 'maxPhoneChars', email: 'maxEmailChars', address: 'maxAddressChars',
+  mobile_label: 'maxLabelChars', phone: 'maxPhoneChars', mobile: 'maxPhoneChars', fax: 'maxPhoneChars', email: 'maxEmailChars', address: 'maxAddressChars',
   social_custom_label: 'maxCustomLabelChars', cta_text: 'maxCtaChars', disclaimer: 'maxDisclaimerChars', image_alt: 'maxAltChars',
 };
+/** A WhatsApp box that holds a number (not a link) is limited like a phone number. */
+const NUMBER_LIKE = /^[+\d\s()./-]+$/;
 const COLOUR_FIELD = { accent: 'accent', text: 'text_colour', muted: 'muted_colour' };
 const HEX = /^#[0-9a-f]{6}$/i;
+/** The dark preview paper, the background the dark-mode checks use (spec-round2.md 1.10; signature-look.js DARK). */
+const DARK_PAPER = '#121212';
+/**
+ * Count words (spec-round2.md 1.11): the wording ids of the form for 1 and of the form for any other number. Every count
+ * the page writes goes through messages.counted() with one of these, or with a sentence's own singular id.
+ */
+const COUNT = {
+  chars: ['W-N1', 'W-N2'], links: ['W-N3', 'W-N4'], emails: ['W-N5', 'W-N6'], days: ['W-N7', 'W-N8'], rules: ['W-N9', 'W-N10'],
+  px: ['W-N11', 'W-N12'], parts: ['W-N13', 'W-N14'], pictures: ['W-N15', 'W-N16'],
+};
+/** The numbers a flag can stand before (select flag_<line>), and the note under each select. */
+const FLAG_LINES = ['phone', 'mobile', 'whatsapp', 'fax'];
+const COUNTRY_SELECTS = ['flag_phone', 'flag_mobile', 'flag_whatsapp', 'flag_fax', 'flag_place_country'];
+/** A note under a font list for the fonts that need one (spec-round2.md 1.9). */
+const FONT_NOTE = { helvetica: 'W-I43', segoe: 'W-I44', system: 'W-I45' };
+/** The glyph of one of our icon addresses (spec-round2.md 3.3: /i/s1/{glyph}-{rrggbb}-{px}.png). */
+const ICON_GLYPH = /\/i\/[a-z0-9]+\/([a-z][a-z0-9]*)-[0-9a-f]{6}-[0-9]+\.png$/;
 const DELIVERY_WORD = { hosted: 0, mailapp: 1, inline: 2 };
 const BAND_INDEX = { good: 0, warn: 1, heavy: 2 };
 const BAND_CLASS = { good: 'cl-pass', warn: 'cl-warn', heavy: 'cl-fail' };
@@ -62,6 +97,8 @@ function defaultDeps() {
     revokeUrl: (url) => URL.revokeObjectURL(url),
     later: (fn, ms) => setTimeout(fn, ms),
     cancel: (id) => clearTimeout(id),
+    // The page's own origin: the signature's icon and flag addresses point at it (spec-round2.md 1.1).
+    origin: typeof location !== 'undefined' && location && typeof location.origin === 'string' ? location.origin : '',
   };
 }
 
@@ -82,8 +119,10 @@ export function start(deps = {}) {
   } catch {
     return null;
   }
-  const { message, part, CODE_IDS } = d.messages;
+  const { message, part, CODE_IDS, counted, bytesPart } = d.messages;
   const count = (n) => d.meter.formatCount(n);
+  /** A count with its word in the right form ("1 link", "2 links"): `words` is one entry of COUNT. */
+  const many = (n, words) => counted(n, words[0], words[1]);
   const size = (n) => d.meter.formatBytes(n);
   const kb = (bytes) => count(Math.round(bytes / 1024));
   const status = $('sig-status');
@@ -212,7 +251,7 @@ export function start(deps = {}) {
   /* ------------------------------------------------------------------ the size meter (section 4), shared by both panels */
 
   function headlineText(m, pictures) {
-    const base = { chars: count(m.chars), htmlBytes: size(m.htmlBytes) };
+    const base = { chars: many(m.chars, COUNT.chars), htmlBytes: size(m.htmlBytes) };
     if (pictures === 0) return message('W-M2', base);
     if (m.unmeasuredImages > 0) return message('W-M1b', { ...base, n: count(m.unmeasuredImages) });
     return message('W-M1', { ...base, imageBytes: size(m.imageBytes) });
@@ -242,8 +281,8 @@ export function start(deps = {}) {
     if (low !== null && high !== null) {
       const one = low === high;
       out.push(one
-        ? message('W-M20', { n: count(perDay), d: count(days), total: size(low) })
-        : message('W-M21', { n: count(perDay), d: count(days), totalLinked: size(low), totalEmbedded: size(high) }));
+        ? message('W-M20', { emails: many(perDay, COUNT.emails), days: many(days, COUNT.days), total: size(low) })
+        : message('W-M21', { emails: many(perDay, COUNT.emails), days: many(days, COUNT.days), totalLinked: size(low), totalEmbedded: size(high) }));
       const shareLow = d.meter.shareOfMailbox(low, gb, limits);
       const shareHigh = d.meter.shareOfMailbox(high, gb, limits);
       if (shareLow !== null && shareHigh !== null) {
@@ -302,7 +341,7 @@ export function start(deps = {}) {
     const items = [];
     for (const row of rows) {
       if (row.id === 'html') {
-        items.push(budgetItem(message('W-M31', { chars: count(row.value), htmlGoodChars: count(limits.htmlGoodChars), htmlHeavyChars: count(limits.htmlHeavyChars) }), row.band));
+        items.push(budgetItem(message('W-M31', { chars: many(row.value, COUNT.chars), htmlGoodChars: count(limits.htmlGoodChars), htmlHeavyChars: count(limits.htmlHeavyChars) }), row.band));
       } else if (row.id === 'image') {
         const linked = kinds[row.index] !== 'embedded' ? message('W-M36') : '';
         items.push(row.value === null
@@ -313,7 +352,7 @@ export function start(deps = {}) {
       } else if (row.id === 'per-email' && row.value !== null) {
         items.push(budgetItem(message('W-M34', { bytes: size(row.value), perEmailGoodKb: kb(limits.perEmailGoodBytes), perEmailHeavyKb: kb(limits.perEmailHeavyBytes) }), row.band));
       } else if (row.id === 'width' && row.value !== null) {
-        items.push(budgetItem(message('W-M35', { px: count(Math.round(row.value)), maxWidthPx: count(limits.maxWidthPx) }), row.band));
+        items.push(budgetItem(message('W-M35', { px: many(Math.round(row.value), COUNT.px), maxWidthPx: count(limits.maxWidthPx) }), row.band));
       }
     }
     list.replaceChildren(...items);
@@ -335,6 +374,10 @@ export function start(deps = {}) {
     imageDownload: $('sig-image-download'), imageRemove: $('sig-image-remove'),
     delivery: $('sig-delivery'), deliveryNote: $('sig-delivery-note'), scale2: $('sig-scale2'), iphoneNote: $('sig-iphone-note'),
     socialTotal: $('sig-social-total'), colourNote: $('sig-colour-note'),
+    marksLines: $('sig-marks-lines'), flagsPickers: $('sig-flags-pickers'), flagPlaceCountry: $('sig-flag-place-country'),
+    flagNotes: { phone: $('sig-flag-note-phone'), mobile: $('sig-flag-note-mobile'), whatsapp: $('sig-flag-note-whatsapp'), fax: $('sig-flag-note-fax') },
+    logoOptions: $('sig-logo-options'), iconHexRow: $('sig-icon-hex-row'), iconColourNote: $('sig-icon-colour-note'), iconKeptNote: $('sig-icon-kept-note'),
+    fontNote: $('sig-font-note'), nameFontNote: $('sig-name-font-note'), whatsappHint: $('sig-h-social_whatsapp'),
     preview: $('sig-preview'), previewEmpty: $('sig-preview-empty'), previewNote: $('sig-preview-note'),
     meter: $('sig-meter'), meterMore: $('sig-meter-more'), bar: $('sig-meter-bar'), headline: $('sig-meter-headline'), gmail: $('sig-meter-gmail'), facts: $('sig-meter-facts'),
     year: $('sig-meter-year'), budget: $('sig-meter-budget'), limits: $('sig-meter-limits'),
@@ -350,7 +393,13 @@ export function start(deps = {}) {
   const state = {
     norm: null, html: '', text: '', mailApp: null, delivery: null, widthPx: null, previewTimer: null,
     touched: new Set(), shown: new Set(), slots: {}, statusText: '', statusFor: null, pictureShown: false,
+    // Our icon, logo and flag pictures in the signature (core.signaturePictures): what the meter counts.
+    pictures: [],
   };
+  // The country lists (spec-round2.md 1.8): an <option> per country, kept per list so a list can be re-ordered (the
+  // countries of a shared calling code first) without making them again; the lists the visitor changed by hand.
+  const countries = { names: new Map(), lists: {}, order: {}, touched: new Set() };
+  ui.whatsappHint.textContent = message('W-I10');
   const picture = { original: null, result: null, previewUrl: '', dataUri: '', run: 0, autoAlt: '', altTouched: false, remakeTimer: null, thumb: null };
 
   /* ---------------- field messages (6.4: errors on blur and on change, not on every key) */
@@ -390,33 +439,58 @@ export function start(deps = {}) {
     const network = d.core.SOCIAL_NETWORKS.find((item) => item.id === id);
     return network ? network.name : id;
   }
+  function maxKey(field) {
+    if (field === 'social_whatsapp' && NUMBER_LIKE.test(value(form, field).trim())) return 'maxPhoneChars';
+    return MAX_KEY[field] || 'maxUrlChars';
+  }
   function errorText(error) {
     const field = error.field;
     switch (error.code) {
       case 'required': return field === 'image_url' ? message('W-B70') : message('W-B11');
-      case 'too-long': return message('W-B15', { max: count(limits[MAX_KEY[field] || 'maxUrlChars']) });
+      case 'too-long': return message('W-B15', { max: count(limits[maxKey(field)]) });
       case 'bad-url': return field === 'image_url' ? message('W-B14') : message('W-B13');
       case 'needs-https': return message('W-B14');
       case 'bad-email': return message('W-B12');
       case 'bad-colour': return message('W-B82');
       case 'needs-both': return field.indexOf('cta_') === 0 ? message('W-B24') : message('W-B83');
       case 'wrong-network': return message('W-B29', { network: networkName(field) });
+      case 'bad-whatsapp': return message('W-I60');
+      case 'bad-telegram': return message('W-I61');
       default: return '';
     }
+  }
+  /** The sentence of a note core gives next to a field (not an error: the signature still builds). */
+  function noteText(note) {
+    if (note.code === 'phone-not-linked') return message('W-B16');
+    if (note.code === 'image-address-type') return message('W-B76');
+    if (note.code === 'whatsapp-no-number') return message('W-I62');
+    return '';
   }
   function renderFieldMessages(norm, kind) {
     const errors = {};
     for (const error of norm.errors) if (!errors[error.field]) errors[error.field] = error;
     const notes = {};
     for (const note of norm.notes) if (!notes[note.field]) notes[note.field] = note;
+    // The text colours (spec-round2.md 1.10): below the minimum on white, W-B26; on the dark paper, W-B27. No colour
+    // passes both, so W-B27b says why once; W-B28 says the colours pass on white when none is below that minimum.
+    let lightOk = true;
+    let darkWarned = false;
     for (const check of d.core.colourChecks(norm.options, limits)) {
       const lines = [];
-      if (check.onLight < limits.contrastLightMin) lines.push(message('W-B26', { ratio: check.onLight.toFixed(1), min: String(limits.contrastLightMin) }));
-      if (check.onDark < limits.contrastDarkMin) lines.push(message('W-B27', { ratio: check.onDark.toFixed(1), min: String(limits.contrastDarkMin) }));
+      if (check.onLight < limits.contrastLightMin) {
+        lightOk = false;
+        lines.push(message('W-B26', { ratio: check.onLight.toFixed(1), min: String(limits.contrastLightMin) }));
+      }
+      if (check.onDark < limits.contrastDarkMin) {
+        darkWarned = true;
+        lines.push(message('W-B27', { dark: DARK_PAPER, ratio: check.onDark.toFixed(1), min: String(limits.contrastDarkMin) }));
+      }
       if (lines.length > 0) notes[COLOUR_FIELD[check.role]] = { text: lines.join(' ') };
     }
-    const colourOk = !['accent', 'text_colour', 'muted_colour'].some((field) => notes[field]);
-    ui.colourNote.replaceChildren(...(colourOk ? [para(message('W-B28'), 'hint')] : []));
+    const colourLines = [];
+    if (lightOk) colourLines.push(para(message('W-B28'), 'hint'));
+    if (darkWarned) colourLines.push(para(message('W-B27b', { min: String(limits.contrastDarkMin), dark: DARK_PAPER }), 'hint'));
+    ui.colourNote.replaceChildren(...colourLines);
     for (const field of MESSAGE_FIELDS) {
       const error = errors[field];
       const visible = Boolean(error) && state.touched.has(field) && (kind !== 'input' || state.shown.has(field));
@@ -424,11 +498,7 @@ export function start(deps = {}) {
       else state.shown.delete(field);
       setSlot(field, 'error', visible ? errorText(error) : '');
       const note = notes[field];
-      let text = '';
-      if (note && note.text) text = note.text;
-      else if (note && note.code === 'phone-not-linked') text = message('W-B16');
-      else if (note && note.code === 'image-address-type') text = message('W-B76');
-      setSlot(field, 'note', text);
+      setSlot(field, 'note', note ? note.text || noteText(note) : '');
     }
   }
 
@@ -608,8 +678,11 @@ export function start(deps = {}) {
   function collect() {
     const fields = {};
     for (const name of TEXT_FIELDS) fields[name] = value(form, name);
-    for (const name of ['mail_app', 'font', 'accent', 'text_colour', 'muted_colour']) fields[name] = value(form, name);
-    for (const name of ['template', 'size', 'social_style', 'cta_style']) fields[name] = radio(form, name);
+    for (const name of VALUE_FIELDS) fields[name] = value(form, name);
+    for (const name of RADIO_FIELDS) fields[name] = radio(form, name);
+    for (const name of CHECK_FIELDS) fields[name] = checked(form, name) ? 'on' : 'off';
+    // Where the signature's icons and flags point: this page's own origin (core.iconBase checks it).
+    fields.icon_base = d.origin;
     const result = picture.result;
     fields.image = result
       ? { delivery: radio(form, 'image_delivery'), url: value(form, 'image_url'), dataUri: picture.dataUri, width: result.displayWidth, height: result.displayHeight, alt: value(form, 'image_alt') }
@@ -627,6 +700,112 @@ export function start(deps = {}) {
     }
   }
 
+  /* ---------------- flags (spec-round2.md 1.8) */
+
+  /** Fills the five country lists once, after their "No flag" entry, in the order of core.flagCountries(). */
+  function fillCountries() {
+    const list = d.core.flagCountries();
+    for (const entry of list) countries.names.set(entry.cc, entry.name);
+    for (const name of COUNTRY_SELECTS) {
+      const select = controlOf(form, name);
+      if (!select) continue;
+      const none = select.querySelector('option');
+      const options = new Map();
+      for (const entry of list) {
+        const option = el('option', '', entry.name);
+        option.setAttribute('value', entry.cc);
+        options.set(entry.cc, option);
+      }
+      countries.lists[name] = { none, options };
+      countries.order[name] = '';
+      select.replaceChildren(...(none ? [none] : []), ...options.values());
+    }
+  }
+  /** Puts `first` (the countries of a shared calling code) at the top of a list, the others in their own order. */
+  function orderCountries(name, first) {
+    const key = first.join(',');
+    const list = countries.lists[name];
+    if (!list || countries.order[name] === key) return;
+    const select = controlOf(form, name);
+    const chosen = select.value;
+    const head = first.filter((cc) => list.options.has(cc)).map((cc) => list.options.get(cc));
+    const rest = [];
+    for (const [cc, option] of list.options) if (first.indexOf(cc) === -1) rest.push(option);
+    select.replaceChildren(...(list.none ? [list.none] : []), ...head, ...rest);
+    select.value = chosen;
+    countries.order[name] = key;
+  }
+  /** The number a flag stands before, as typed; for a wa.me link in the WhatsApp box, + and its digits. */
+  function numberOf(line) {
+    const typed = value(form, line === 'whatsapp' ? 'social_whatsapp' : line).trim();
+    if (line !== 'whatsapp') return typed;
+    const link = /^(?:https?:\/\/)?(?:www\.)?wa\.me\/(\d+)/i.exec(typed);
+    return link ? `+${link[1]}` : typed;
+  }
+  /**
+   * The flag of each number from its calling code, until the visitor changes that list by hand: one country is
+   * chosen (W-I15); a code several countries share chooses none and puts them first (W-I16). Area codes are not used.
+   */
+  function detectFlags() {
+    for (const line of FLAG_LINES) {
+      const name = `flag_${line}`;
+      const note = ui.flagNotes[line];
+      const found = d.core.detectCountry(numberOf(line));
+      const shared = Boolean(found) && found.countries.length > 1;
+      orderCountries(name, shared ? found.countries : []);
+      let text = '';
+      if (!countries.touched.has(name)) {
+        const only = found && found.countries.length === 1 && countries.names.has(found.countries[0]) ? found.countries[0] : '';
+        setValue(form, name, only);
+        if (only) text = message('W-I15', { code: found.code, country: countries.names.get(only) });
+        else if (shared) text = message('W-I16', { code: found.code });
+      }
+      note.textContent = text;
+      note.hidden = !text;
+    }
+  }
+
+  /* ---------------- what shows with which choice (spec-round2.md 3.6 step 4) */
+
+  function renderChoices() {
+    const marks = radio(form, 'contact_marks');
+    ui.marksLines.hidden = marks !== 'labels' && marks !== 'icons';
+    ui.flagsPickers.hidden = !checked(form, 'flags');
+    const whatsappFlag = controlOf(form, 'flag_whatsapp');
+    const whatsappField = whatsappFlag ? whatsappFlag.closest('.field') : null;
+    if (whatsappField) whatsappField.hidden = radio(form, 'whatsapp_show') === 'social';
+    ui.flagPlaceCountry.hidden = radio(form, 'flag_place') === 'none' || radio(form, 'flag_place') === '';
+    ui.logoOptions.hidden = radio(form, 'social_style') !== 'icons';
+    ui.iconHexRow.hidden = radio(form, 'icon_colour') !== 'custom';
+  }
+
+  /** The notes of the Look group: fonts (W-I43 to W-I45), the icon colour (W-I33, W-I34) and the logos kept (W-I32). */
+  function renderLookNotes(norm) {
+    const fontNote = (node, id) => {
+      node.textContent = id ? message(id) : '';
+      node.hidden = !id;
+    };
+    fontNote(ui.fontNote, FONT_NOTE[value(form, 'font')] || '');
+    const nameFont = value(form, 'name_font');
+    fontNote(ui.nameFontNote, nameFont !== 'same' ? FONT_NOTE[nameFont] || '' : '');
+
+    // Our own icons (contact icons and the link icon) take the chosen colour on any paper: checked on both (1.4).
+    const own = new Set(['link']);
+    for (const line of Object.keys(d.core.CONTACT_GLYPHS)) own.add(d.core.CONTACT_GLYPHS[line]);
+    const ownShown = state.pictures.some((item) => item.type === 'icon' && own.has((ICON_GLYPH.exec(item.src) || [])[1]));
+    const iconLines = [];
+    if (ownShown) {
+      const check = d.core.iconColourCheck(norm.options, limits);
+      const min = String(limits.iconContrastMin);
+      if (check.onLight < limits.iconContrastMin) iconLines.push(para(message('W-I33', { ratio: check.onLight.toFixed(1), min }), 'hint'));
+      if (check.onDark < limits.iconContrastMin) iconLines.push(para(message('W-I34', { dark: DARK_PAPER, ratio: check.onDark.toFixed(1), min }), 'hint'));
+    }
+    ui.iconColourNote.replaceChildren(...iconLines);
+    const kept = state.html ? d.core.officialColourNetworks(norm.data, norm.options) : [];
+    ui.iconKeptNote.textContent = kept.length > 0 ? message('W-I32', { names: kept.join(', ') }) : '';
+    ui.iconKeptNote.hidden = kept.length === 0;
+  }
+
   function update(kind) {
     const app = value(form, 'mail_app');
     let switched = '';
@@ -640,10 +819,13 @@ export function start(deps = {}) {
     if (state.delivery !== null && delivery !== state.delivery && picture.original) scheduleRemake();
     state.delivery = delivery;
     prefillAlt();
+    detectFlags();
+    renderChoices();
 
     const norm = d.core.normalizeFields(collect(), limits);
     state.norm = norm;
     const html = d.core.buildSignature(norm.data, norm.options);
+    state.pictures = html ? d.core.signaturePictures(norm.data, norm.options) : [];
     const text = d.core.buildPlainText(norm.data, norm.options);
     if (html !== state.html) {
       state.widthPx = null;
@@ -658,6 +840,7 @@ export function start(deps = {}) {
     ui.plain.textContent = text;
 
     renderFieldMessages(norm, kind);
+    renderLookNotes(norm);
     renderSocialTotal(norm);
     renderBuildMeter();
     renderSteps(delivery);
@@ -673,7 +856,7 @@ export function start(deps = {}) {
       return;
     }
     const without = d.core.buildSignature({ ...norm.data, social: [] }, norm.options);
-    ui.socialTotal.textContent = message('W-B33b', { n: count(links.length), chars: count(state.html.length - without.length) });
+    ui.socialTotal.textContent = message('W-B33b', { links: many(links.length, COUNT.links), chars: many(state.html.length - without.length, COUNT.chars) });
     ui.socialTotal.hidden = false;
   }
 
@@ -693,19 +876,24 @@ export function start(deps = {}) {
     ui.meterMore.hidden = false;
     const pic = buildPicture();
     const html = state.html;
+    const app = value(form, 'mail_app');
     const inline = pic && pic.delivery === 'inline' && picture.dataUri && html.indexOf(picture.dataUri) !== -1;
-    const m = d.meter.measure({ html, text: state.text, dataUris: inline ? [picture.dataUri] : [], hiddenBytes: 0, images: pic ? [{ bytes: pic.bytes, kind: pic.kind }] : [] }, limits);
-    const headline = headlineText(m, pic ? 1 : 0);
+    // Our icons, logos and flags are linked pictures from our server, each different file once (spec-round2.md 1.15).
+    const icons = state.pictures;
+    const iconKind = d.core.pictureKind('hosted', app, limits);
+    const iconBytes = icons.reduce((sum, item) => sum + item.bytes, 0);
+    const images = (pic ? [{ bytes: pic.bytes, kind: pic.kind }] : []).concat(icons.map((item) => ({ bytes: item.bytes, kind: iconKind })));
+    const m = d.meter.measure({ html, text: state.text, dataUris: inline ? [picture.dataUri] : [], hiddenBytes: 0, images }, limits);
+    const headline = headlineText(m, images.length);
     ui.headline.textContent = headline;
     const band = renderBar(ui.bar, m);
     announceHeadline(headline, `${band}|${Math.round(m.htmlBytes / 1024)}`);
 
-    const app = value(form, 'mail_app');
     ui.gmail.hidden = app !== 'gmail';
     if (app === 'gmail') ui.gmail.textContent = message('W-M40', { gmailChars: count(limits.gmailSignatureChars), chars: count(m.chars) });
 
     const rows = [
-      ...fact(part('W-M4', 0), [message('W-M5', { chars: count(m.chars), bytes: size(m.htmlBytes) })], false),
+      ...fact(part('W-M4', 0), [message('W-M5', { chars: many(m.chars, COUNT.chars), bytes: size(m.htmlBytes) })], false),
       ...fact(part('W-M4', 1), [message('W-M6', { bytes: size(m.textBytes) })], true),
     ];
     const r = picture.result;
@@ -715,22 +903,30 @@ export function start(deps = {}) {
         ? message('W-M7b', { w: count(r.displayWidth), h: count(r.displayHeight), bytes: size(pic.bytes) })
         : message('W-M7', { w: count(r.pixelWidth), h: count(r.pixelHeight), bytes: size(pic.bytes), delivery: word })], false));
     }
+    if (icons.length > 0) {
+      rows.push(...fact(part('W-M4', 4), [message('W-I20', { pictures: many(icons.length, COUNT.pictures), bytes: size(iconBytes) })], false));
+    }
     const linked = size(m.minPerEmail);
     const embedded = size(m.maxPerEmail);
     let perEmail;
-    if (!pic) perEmail = [message('W-M10', { linked })];
+    if (icons.length > 0) {
+      perEmail = iconKind === 'linked'
+        ? [message('W-I52', { linked })]
+        : [message('W-I51', { linked, embedded }), ...(app === 'outlook-classic' ? [message('W-M13b')] : []), message('W-M11')];
+    } else if (!pic) perEmail = [message('W-M10', { linked })];
     else if (pic.delivery === 'hosted') perEmail = [pic.kind === 'linked' ? message('W-M12b', { linked }) : message('W-M12', { linked, embedded })];
     else if (pic.delivery === 'inline') perEmail = [message('W-M15', { embedded, chars: count(m.chars) })];
     else {
       const first = message('W-M13', { embedded });
       perEmail = [app === 'outlook-classic' ? `${first} ${message('W-M13b')}` : first, message('W-M14', { linked }), message('W-M11')];
     }
-    if (m.unmeasuredImages > 0) perEmail.push(message('W-M16', { n: count(m.unmeasuredImages) }));
+    if (m.unmeasuredImages > 0) perEmail.push(counted(m.unmeasuredImages, 'W-M16s', 'W-M16'));
     rows.push(...fact(part('W-M4', 3), perEmail, true));
     ui.facts.replaceChildren(...rows);
 
     renderYear(ui.year, m, number(form, 'emails_per_day'), number(form, 'days_per_year'), number(form, 'mailbox_gb'));
-    renderBudget(ui.budget, m, { widthPx: state.widthPx, perImageBytes: pic ? [pic.bytes] : [] }, pic ? [pic.kind] : []);
+    // No row per icon in the size guide: their bytes count in "All pictures" and in "Added to each email" (1.15).
+    renderBudget(ui.budget, m, { widthPx: state.widthPx, perImageBytes: pic ? [pic.bytes] : [], iconBytes }, pic ? [pic.kind] : []);
     renderLimits(limitsBody, m);
   }
 
@@ -832,14 +1028,14 @@ export function start(deps = {}) {
     const result = await d.clipboard.copyRich({ html, text: state.text });
     if (result === 'failed') return copyFailed(ui.source);
     if (result === 'item') return setStatus(message('W-A5'));
-    return setStatus(message(state.pictureShown && radio(form, 'image_delivery') === 'mailapp' ? 'W-A11' : 'W-A3', { chars: count(html.length) }));
+    return setStatus(message(state.pictureShown && radio(form, 'image_delivery') === 'mailapp' ? 'W-A11' : 'W-A3', { chars: many(html.length, COUNT.chars) }));
   }
   async function copyHtml() {
     ui.error.hidden = true;
     const html = state.html;
     const result = await d.clipboard.copyPlain(html);
     if (result === 'failed') return copyFailed(ui.source);
-    return setStatus(message(state.pictureShown && radio(form, 'image_delivery') === 'mailapp' ? 'W-A11' : 'W-A3', { chars: count(html.length) }));
+    return setStatus(message(state.pictureShown && radio(form, 'image_delivery') === 'mailapp' ? 'W-A11' : 'W-A3', { chars: many(html.length, COUNT.chars) }));
   }
   async function copyText() {
     ui.error.hidden = true;
@@ -881,7 +1077,7 @@ export function start(deps = {}) {
         setValue(form, 'accent', target.value);
         setPicker('accent', target.value);
       }
-    } else if (name === 'accent' || name === 'text_colour' || name === 'muted_colour') {
+    } else if (name === 'accent' || name === 'text_colour' || name === 'muted_colour' || name === 'icon_hex') {
       const typed = value(form, name).trim();
       if (HEX.test(typed)) {
         setPicker(name, typed.toLowerCase());
@@ -889,6 +1085,9 @@ export function start(deps = {}) {
       }
     } else if (name === 'image_alt') {
       picture.altTouched = true;
+    } else if (FLAG_LINES.indexOf(name.replace(/^flag_/, '')) !== -1 && name.indexOf('flag_') === 0) {
+      // Chosen by hand: the number no longer picks this flag (spec-round2.md 1.8).
+      countries.touched.add(name);
     }
     if (kind !== 'input') touch(target);
     if (name === 'image_width') scheduleRemake();
@@ -909,6 +1108,7 @@ export function start(deps = {}) {
     for (const key of Object.keys(d.core.EXAMPLE_FIELDS)) setValue(form, key, d.core.EXAMPLE_FIELDS[key]);
     state.touched.clear();
     state.shown.clear();
+    countries.touched.clear();
     update('example');
   });
   ui.clear.addEventListener('click', () => {
@@ -927,6 +1127,7 @@ export function start(deps = {}) {
     removePicture();
     state.touched.clear();
     state.shown.clear();
+    countries.touched.clear();
     update('clear');
   });
 
@@ -983,6 +1184,18 @@ export function start(deps = {}) {
   su.meter.append(sm.headline, sm.bar, sm.facts, sm.year, sm.guide, sm.budget, sm.limits);
 
   const ss = { run: 0, stepRun: 0, source: '', analysis: null, result: null, files: {}, removed: {}, timer: null, widthPx: null };
+  /** The hosts our icons and flags are recognised by in a pasted signature: this page's and linktocard.com (1.15). */
+  const iconHosts = (() => {
+    const hosts = [];
+    try {
+      const host = new URL(d.origin).host.toLowerCase();
+      if (host) hosts.push(host);
+    } catch {
+      // No origin (a test page): linktocard.com only.
+    }
+    if (hosts.indexOf('linktocard.com') === -1) hosts.push('linktocard.com');
+    return hosts;
+  })();
 
   function refusal(id) {
     return message(id, {
@@ -1047,7 +1260,7 @@ export function start(deps = {}) {
       ss.removed = {};
     }
     ss.source = source;
-    su.notice.textContent = message('W-S9', { chars: count(source.length), bytes: size(d.meter.utf8Bytes(source)) });
+    su.notice.textContent = message('W-S9', { chars: many(source.length, COUNT.chars), bytes: size(d.meter.utf8Bytes(source)) });
     su.notice.hidden = false;
     if (d.meter.utf8Bytes(source) > limits.maxInputBytes) {
       failShrink(CODE_IDS.refusal['too-large']);
@@ -1055,7 +1268,7 @@ export function start(deps = {}) {
     }
     let analysis;
     try {
-      analysis = await d.shrink.analyse(source, { engine: await engine(), limits, pictureMarker: message('W-B41'), files: ss.files });
+      analysis = await d.shrink.analyse(source, { engine: await engine(), limits, pictureMarker: message('W-B41'), files: ss.files, iconHosts });
     } catch {
       if (run === ss.run) failShrink('W-S14');
       return;
@@ -1120,13 +1333,13 @@ export function start(deps = {}) {
     // Every at-rule (@media, @font-face, ...) is a style rule that could not be kept (5.2 safeCss).
     const atRules = report.atRules || {};
     const rulesLost = (report.rulesDropped || 0) + Object.keys(atRules).reduce((sum, name) => sum + (Number(atRules[name]) || 0), 0);
-    if (rulesLost > 0) lines.push(message('W-S34', { n: count(rulesLost) }));
+    if (rulesLost > 0) lines.push(message('W-S34', { rules: many(rulesLost, COUNT.rules) }));
     const lost = Array.isArray(report.lostText) ? report.lostText : [];
     if (lost.length > 0) lines.push(message('W-S36', { text: lost.join(' / ') }));
     const links = Array.isArray(report.linksDropped) ? report.linksDropped : [];
     for (const link of links) lines.push(link.scheme ? message('W-S37', { text: link.text, scheme: link.scheme }) : message('W-S37b', { text: link.text }));
     const areas = dropped.area || 0;
-    if (areas > 0) lines.push(message('W-S38', { n: count(areas) }));
+    if (areas > 0) lines.push(counted(areas, 'W-S38s', 'W-S38'));
     const removed = Array.isArray(report.imagesRemoved) ? report.imagesRemoved : [];
     for (const image of removed) lines.push(image.reason === 'file' ? message('W-S24', { name: image.name }) : message('W-S25'));
     if (lost.length === 0 && links.length === 0 && areas === 0 && removed.length === 0) lines.push(message('W-S30b'));
@@ -1137,7 +1350,10 @@ export function start(deps = {}) {
     const key = finding.rule === 'L5' && finding.severity === 'warn' ? 'L5-warn' : finding.rule;
     const id = CODE_IDS.rule[key];
     if (!id) return null;
-    const text = message(id, { n: count(finding.count), chars: count(finding.count), list: finding.sample || '', hosts: finding.sample || '' });
+    // A finding that counts has a sentence for 1 of its own (CODE_IDS.ruleOne); the others count characters or list names.
+    const values = { chars: many(finding.count, COUNT.chars), list: finding.sample || '', hosts: finding.sample || '' };
+    const one = CODE_IDS.ruleOne[key];
+    const text = one ? counted(finding.count, one, id, values) : message(id, { ...values, n: count(finding.count) });
     const { li, body } = checkItem(status ? `cl-${status}` : '', status === 'fail' ? '✕' : status === 'warn' ? '!' : 'i', text);
     const fixes = String(finding.fix || '').split(' ').filter((step) => CODE_IDS.step[step]);
     if (fixes.length === 1) body.append(para(message('W-S77', { steps: message(CODE_IDS.step[fixes[0]]) }), 'cl-fix'));
@@ -1152,7 +1368,8 @@ export function start(deps = {}) {
     if (step === 'whitespace') return savings.whitespaceChars > 0;
     if (step === 'spans') return savings.emptyWrappers > 0;
     if (step === 'classes') return model.elements.some((element) => element.attrs && typeof element.attrs.class === 'string');
-    return model.images.some((image) => typeof image.bytes === 'number');
+    // Our icons and flags have bytes too, but the step never changes them (they are linked from our server).
+    return model.images.some((image) => typeof image.bytes === 'number' && !image.ours);
   }
   function renderReport(analysis) {
     const model = analysis.model;
@@ -1216,6 +1433,13 @@ export function start(deps = {}) {
     li.append(meta, actions);
     return li;
   }
+  function hostOf(src) {
+    try {
+      return new URL(String(src)).host;
+    } catch {
+      return '';
+    }
+  }
   function extensionOf(mime) {
     return mime === 'image/jpeg' ? 'jpg' : mime === 'image/gif' ? 'gif' : mime === 'image/bmp' ? 'bmp' : mime === 'image/webp' ? 'webp' : 'png';
   }
@@ -1253,7 +1477,21 @@ export function start(deps = {}) {
   function renderPictures(analysis, result) {
     const model = analysis.model;
     const entries = result && Array.isArray(result.pictures) ? result.pictures : [];
-    const rows = model.images.map((image, index) => {
+    const rows = [];
+    // Our own icons and flags are one row (W-I53): the same small files for everyone, measured, never made smaller.
+    const ours = model.images.filter((image) => image.ours);
+    if (ours.length > 0) {
+      const hosts = [];
+      for (const image of ours) {
+        const host = image.host || hostOf(image.src);
+        if (host && hosts.indexOf(host) === -1) hosts.push(host);
+      }
+      const bytes = ours.reduce((sum, image) => sum + (typeof image.bytes === 'number' ? image.bytes : 0), 0);
+      const host = hosts.join(', ');
+      rows.push(pictureRow(host, [message('W-I53', { pictures: many(ours.length, COUNT.pictures), host, bytes: size(bytes) })], []));
+    }
+    model.images.forEach((image, index) => {
+      if (image.ours) return;
       const lines = [];
       if (image.kind === 'data') lines.push(message('W-S20', { bytes: size(image.bytes), w: count(image.pixelWidth), h: count(image.pixelHeight) }));
       else if (image.kind === 'cid') lines.push(message('W-S22'));
@@ -1274,7 +1512,7 @@ export function start(deps = {}) {
         }
       }
       if (image.kind !== 'data' && typeof image.bytes !== 'number') buttons.push(...chooseButton((file) => readPictureFile(index, file)));
-      return pictureRow(image.kind === 'data' ? image.mime || 'data:' : image.src, lines, buttons);
+      rows.push(pictureRow(image.kind === 'data' ? image.mime || 'data:' : image.src, lines, buttons));
     });
     const removed = Array.isArray(model.report.imagesRemoved) ? model.report.imagesRemoved : [];
     removed.forEach((image, index) => {
@@ -1309,7 +1547,7 @@ export function start(deps = {}) {
   function stepLine(entry) {
     const stepId = CODE_IDS.step[entry.step];
     const step = stepId ? message(stepId) : entry.step;
-    if (entry.applied) return message('W-S58', { step, saved: count(entry.savedChars) });
+    if (entry.applied) return message('W-S58', { step, saved: many(entry.savedChars, COUNT.chars) });
     if (entry.reason === 'look') {
       const reasons = (Array.isArray(entry.diffs) ? entry.diffs : []).map(reasonText).filter((text, index, all) => text && all.indexOf(text) === index);
       return message('W-S50', { step, reason: reasons.join(', ') });
@@ -1321,8 +1559,8 @@ export function start(deps = {}) {
     const kind = diff && diff.kind;
     if (kind === 'text') return part('W-S59', 0, { snippet: String(diff.before || diff.snippet || '').trim() });
     if (kind === 'style') return part('W-S59', 1);
-    if (kind === 'text-position') return part('W-S59', 2, { px: count(diff.worstPx || diff.px || 0) });
-    if (kind === 'block-box' || kind === 'block-count') return part('W-S59', 3, { n: count(diff.moved || 1), px: count(diff.worstPx || diff.px || 0) });
+    if (kind === 'text-position') return part('W-S59', 2, { px: many(diff.worstPx || diff.px || 0, COUNT.px) });
+    if (kind === 'block-box' || kind === 'block-count') return part('W-S59', 3, { parts: many(diff.moved || 1, COUNT.parts), px: many(diff.worstPx || diff.px || 0, COUNT.px) });
     if (kind === 'image-box') return part('W-S59', 4);
     if (kind === 'image-count') return part('W-S59', 5);
     if (kind === 'box' || kind === 'box-count') return part('W-S59', 6);
@@ -1330,7 +1568,14 @@ export function start(deps = {}) {
     return '';
   }
   function renderResult(analysis, result) {
-    su.steps.replaceChildren(...result.steps.map(stepLine).filter(Boolean).map((line) => el('li', '', line)));
+    const stepLines = [];
+    for (const entry of result.steps) {
+      const line = stepLine(entry);
+      if (line) stepLines.push(line);
+      // The Word step cannot take the style block away while its rules still give parts their look (1.14): say so.
+      if (entry.step === 'editor-css' && entry.applied && result.model && result.model.hasStyleBlock === true) stepLines.push(message('W-S80'));
+    }
+    su.steps.replaceChildren(...stepLines.map((line) => el('li', '', line)));
     renderPictures(analysis, result);
     try {
       mountFrame(su.before, analysis.baselinePreview, 'light', () => undefined);
@@ -1349,7 +1594,7 @@ export function start(deps = {}) {
     const kindsBefore = shrinkKinds(analysis.model);
     const mBefore = d.meter.measure({ html: ss.source, text: analysis.baselineText, dataUris: analysis.model.dataUris, hiddenBytes: analysis.hiddenBytes, images: kindsBefore }, limits);
     const mAfter = d.meter.measure({ html: result.html, text: result.text, dataUris: result.model.dataUris, hiddenBytes: 0, images: shrinkKinds(result.model) }, limits);
-    if (analysis.hiddenBytes > 0 || mBefore.minPerEmail === null) lines.push(message('W-S62b', { after: size(mAfter.minPerEmail), hidden: size(analysis.hiddenBytes) }));
+    if (analysis.hiddenBytes > 0 || mBefore.minPerEmail === null) lines.push(message('W-S62b', { after: size(mAfter.minPerEmail), hidden: bytesPart(analysis.hiddenBytes) }));
     else lines.push(message('W-S62', { before: size(mBefore.minPerEmail), after: size(mAfter.minPerEmail) }));
     let inBefore = 0;
     let inAfter = 0;
@@ -1385,13 +1630,17 @@ export function start(deps = {}) {
     sm.headline.textContent = headlineText(m, kinds.length);
     renderBar(sm.bar, m);
     const rows = [
-      ...fact(part('W-M4', 0), [message('W-M5', { chars: count(m.chars), bytes: size(m.htmlBytes) })], false),
+      ...fact(part('W-M4', 0), [message('W-M5', { chars: many(m.chars, COUNT.chars), bytes: size(m.htmlBytes) })], false),
       ...fact(part('W-M4', 1), [message('W-M6', { bytes: size(m.textBytes) })], true),
     ];
-    if (m.unmeasuredImages > 0) rows.push(...fact(part('W-M4', 2), [message('W-M16', { n: count(m.unmeasuredImages) })], false));
+    if (m.unmeasuredImages > 0) rows.push(...fact(part('W-M4', 2), [counted(m.unmeasuredImages, 'W-M16s', 'W-M16')], false));
     sm.facts.replaceChildren(...rows);
     renderYear(sm.year, m, number(sf, 'shrink_emails_per_day'), number(sf, 'shrink_days_per_year'), number(sf, 'shrink_mailbox_gb'));
-    renderBudget(sm.budget, m, { widthPx: ss.widthPx, perImageBytes: kinds.map((item) => item.bytes) }, kinds.map((item) => item.kind));
+    // As in BUILD: our icons and flags count in the totals, with no row each (spec-round2.md 1.15).
+    const own = result.model.images.map((image) => Boolean(image.ours));
+    const pictures = kinds.filter((item, index) => !own[index]);
+    const iconBytes = kinds.reduce((sum, item, index) => sum + (own[index] && typeof item.bytes === 'number' ? item.bytes : 0), 0);
+    renderBudget(sm.budget, m, { widthPx: ss.widthPx, perImageBytes: pictures.map((item) => item.bytes), iconBytes }, pictures.map((item) => item.kind));
     renderLimits(sm.limitsBody, m);
   }
 
@@ -1411,7 +1660,7 @@ export function start(deps = {}) {
     su.error.hidden = true;
     const outcome = await d.clipboard.copyRich({ html: result.html, text: result.text });
     if (outcome === 'failed') shrinkCopyFailed();
-    else shrinkStatus(outcome === 'item' ? message('W-A5') : message('W-A3', { chars: count(result.html.length) }));
+    else shrinkStatus(outcome === 'item' ? message('W-A5') : message('W-A3', { chars: many(result.html.length, COUNT.chars) }));
   });
   su.copyHtml.addEventListener('click', async () => {
     const result = ss.result;
@@ -1419,7 +1668,7 @@ export function start(deps = {}) {
     su.error.hidden = true;
     const outcome = await d.clipboard.copyPlain(result.html);
     if (outcome === 'failed') shrinkCopyFailed();
-    else shrinkStatus(message('W-A3', { chars: count(result.html.length) }));
+    else shrinkStatus(message('W-A3', { chars: many(result.html.length, COUNT.chars) }));
   });
   su.copyText.addEventListener('click', async () => {
     const result = ss.result;
@@ -1489,6 +1738,7 @@ export function start(deps = {}) {
 
   /* ---------------- start */
 
+  fillCountries();
   selectTab(0, false);
   update('start');
   return { update, selectTab };

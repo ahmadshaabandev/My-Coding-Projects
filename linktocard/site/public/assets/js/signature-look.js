@@ -7,7 +7,9 @@
 //
 // Every frame made here is sandboxed with "allow-same-origin" and nothing else, set before srcdoc and before the frame
 // is attached: no script can run in it, and this page can still measure it. The HTML put into a frame is always the
-// preview form of the sanitiser or the builder (every href "#", no remote address), so a frame makes no request.
+// preview form of the sanitiser or the builder (every href "#", no address on another site), so a frame makes no
+// request to another origin; the BUILD preview loads the icons and flags the visitor shows from this site
+// (root-relative addresses, spec-round2.md 1.1).
 
 const LIGHT = '#ffffff';
 const DARK = '#121212';
