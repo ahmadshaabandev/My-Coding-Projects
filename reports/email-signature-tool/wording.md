@@ -455,3 +455,128 @@ Notes for the owner, not added as drafts:
   wording for element names (for example "parts of the type: link") needs your decision.
 - The page's hint under the social link boxes is W-B18 followed by a sentence that is not in this file: You can leave
   out "https://". Approve it with W-B18 or have it taken out.
+
+### Round 2 (2026-12-16): icons, logos, flags, fonts, colours, plurals, SHRINK fixes
+
+Drafts of the round 2 addendum (`reports/email-signature-tool/spec-round2.md`). **None is approved.** "(changed)"
+replaces the draft of the same id above; the earlier text stays above for comparison. Placeholders: `{n}` a count,
+`{chars}` a W-N1/W-N2 fragment ("1 character", "1,234 characters"), `{links}`, `{emails}`, `{days}`, `{rules}`,
+`{parts}`, `{px}`, `{pictures}` the fragments of the same name, `{dark}` the dark preview colour `#121212`, `{min}` a
+threshold from `src/config.ts`. Sentences marked **VERIFY AT SOURCE** rest on search summaries only.
+
+| id | Where | Draft | Added by | In the code |
+|---|---|---|---|---|
+| W-P2 (changed) | lead | Build a signature, see how big it is, and make an old one smaller. **What you type or paste here is not sent to us:** the page does the work in your browser. No account. | round 2 spec | no |
+| W-P2b | directly under W-P10 | If you add icons, logos or flags, the preview loads those small pictures from our server, and readers' mail apps load them from there when they show your emails. Their addresses name only the icon, its colour and size, or a flag's country, never your name, numbers or links. Our code does not record these requests. | round 2 spec | no |
+| W-D2 (changed) | "What it does" (one item added after the first) | Builds an HTML email signature from what you type, in five layouts, as a table with the styles written on each part. / Adds, if you choose, icons before your contact details, flags next to phone numbers and the logos of social networks, as small pictures on our server. / Shows its size as you type: characters, bytes, each picture, and about how much it adds to each email. / Works out, from your own numbers, about how much it adds to a mailbox in a year. / Makes a small copy of your photo or logo and tells you the size before and after. / Reads a signature you already have, cleans it, shows what makes it heavy, and gives you a lighter copy. The page lists what the clean-up removed. Every further step is tested and is left out if it would change the look in this browser. / Copies the signature exactly as built, and gives you the HTML, a plain-text version and a file. | round 2 spec | no |
+| W-D3 (changed) | "What it does not do" (items 3 and 5 changed) | It does not host your picture. You add it in your mail app, or you give the address of a picture on your own website. / It does not install the signature for you, and it cannot see your mail app. / It does not download or measure pictures that a pasted signature links to, except our own icons and flags, whose sizes it knows. / It cannot show how every mail app will draw the signature. The preview is this browser's. Send yourself an email to check. / It does not change the networks' logos beyond what their brand rules allow: a logo keeps its own colours unless the network allows another one. LinkedIn, YouTube, Snapchat and Discord are written as words. / It does not make right-to-left signatures (for example Arabic or Hebrew) in this version. / It does not check who you are. Use only names, titles and logos that are yours to use. / It makes no claim about energy, carbon or spam filters. It reports sizes. | round 2 spec | no |
+| W-D5 (changed) | privacy text | What you type or paste, and the picture you pick, is worked on in this browser tab, with your device's own memory. The page does not send it to us or to anyone else, and it does not save it: not on our server and not in your browser's storage. It leaves the page only when you copy or download it yourself. If you add icons, logos or flags, the preview loads those small pictures from our server; their addresses name only the icon, its colour and size, or a flag's country, and our code does not record these requests. The page, and two helper files it loads when you first shrink a signature or pick a picture, come from our server like any web page, and our visitor statistics count page views. They do not include what you type. | round 2 spec | no |
+| W-D8 (changed) | last line under "What it does not do" | LinkedIn, X, Facebook, Instagram, YouTube, GitHub, TikTok, WhatsApp, Telegram, Pinterest, Snapchat, Threads, Discord, Gmail, Outlook, Apple Mail and Thunderbird are trademarks of their respective owners. Link To Card is not affiliated with them. | round 2 spec | no |
+| W-F1 (changed) | Is what I type sent anywhere? | No. The page builds, measures and shrinks the signature in your browser. What you type or paste, and the picture you pick, is not sent to us or to anyone else, and the page does not save it. If you add icons, logos or flags, the preview loads them from our server; their addresses name only the icon, its colour and size, or a flag's country. The website counts page views, as on every page. | round 2 spec | no |
+| W-F7 (changed) | question and answer | Why are some networks written as words in the logo row? / LinkedIn, YouTube, Snapchat and Discord restrict how their logos may be used, and we have not cleared those uses. Until then they are written as words. The other logos are the networks' own marks, unchanged, in their own colours unless a network allows another one, and they link only to your own page. **VERIFY AT SOURCE** (each network's brand page, icons.md section 2) | round 2 spec | no |
+| W-F11 (changed) | Does the signature contain a link to you or a tracker? | No link to our website and no tracker. A signature you build here holds what you typed and, if you add icons, logos or flags, the addresses of those small pictures on our server. Readers' mail apps load them from there; the addresses name only the icon, its colour and size, or a flag's country, and our code does not record these requests. A signature you shrink keeps what was in it; the page lists the tracking pictures it finds. | round 2 spec | no |
+| W-A7 (changed) | output promise, BUILD only | The signature has no link to our website, no "made with" line and no tracking picture. Icons, logos and flags you add are small pictures on our server, the same files for everyone. | round 2 spec | no |
+| W-B19 (changed) | labels of the social boxes | LinkedIn / X / Facebook / Instagram / YouTube / GitHub / TikTok / WhatsApp / Telegram / Pinterest / Snapchat / Threads / Discord / Other: name / Other: web address | round 2 spec | no |
+| W-B27 (changed) | warning under a colour box below the dark minimum | On a dark background ({dark}) this colour has a contrast of {ratio} to 1; our check asks for at least {min}. | round 2 spec | no |
+| W-B27b | once under the colours, when any W-B27 shows | No text colour reaches {min} to 1 on both a white background and {dark}, so the starting colours are chosen for white. A mail app's dark mode may also change your colours, so readers may see other ones. | round 2 spec | no |
+| W-B28 (changed) | under the colours, when none is below the white minimum | These colours pass our reading check on a white background. | round 2 spec | no |
+| W-B33 (changed) | hint under the boxes option (figures +15 characters for `rel="noopener"`; re-measured after the build) | The boxes are drawn by the signature itself, in your main colour. They are not picture files, so they add no picture to your emails, and a mail app that hides pictures has nothing to hide. A name in a box adds about 410 to 600 characters of HTML; a name as a word adds about 200. Neither is a network's logo. We have not tested the boxes in every mail app. | round 2 spec | no |
+| W-B33b (changed) | running total of the social links | {links}: about {chars} of HTML. | round 2 spec | no |
+| W-B51 (changed) | labels | Layout / Font of the text / Text size / Main colour / Text colour / Colour of the smaller lines | round 2 spec | no |
+| W-B53 (changed) | hint, short layout | The short layout has no picture, no extra line, no address, no button, no icons and no flags. It suits replies. | round 2 spec | no |
+| W-B54 (changed) | font names | Arial / Helvetica / Verdana / Tahoma / Trebuchet MS / Georgia / Times New Roman / Courier New / Segoe UI / Your device's system font | round 2 spec | no |
+| W-B55 (changed) | hint, fonts | These are common fonts. Each is written with a list of similar fonts to fall back on. Web fonts are not offered, because Gmail does not load them and Outlook does not load them reliably. | round 2 spec | no |
+| W-I1 | Contact group: legend and options | Before each contact detail / Icons / Short labels / Nothing | round 2 spec | no |
+| W-I2 | hint under W-I1 | Icons are small pictures from our server, in the colour you choose under Look. Some mail apps hide pictures from the web until the reader allows them, Outlook for Windows (classic) among them by default; short labels always show. **VERIFY AT SOURCE** (client-rules.md section 5, search summary; manual check 5) | round 2 spec | no |
+| W-I3 | legend of the per-line choices | Show it for | round 2 spec | no |
+| W-I4 | per-line checkboxes | Company / Phone / Mobile / WhatsApp / Fax / Email / Website / Booking link / Address | round 2 spec | no |
+| W-I5 | alt text of each contact icon, and the word before each line in "Copy as plain text" (followed by ": ") | Company / Phone / Mobile / WhatsApp / Fax / Email / Website / Booking / Address | round 2 spec | no |
+| W-I6 | short labels written in the signature, phone to address (the company has none) | T: / M: / WA: / F: / E: / W: / B: / A: | round 2 spec | no |
+| W-I7 | labels of the two new contact boxes | Fax / Booking link | round 2 spec | no |
+| W-I8 | hint, booking link | Optional. The web address of a page where people can book a time with you. You can leave out "https://". | round 2 spec | no |
+| W-I9 | WhatsApp: legend and options | Where WhatsApp goes / With the social links / With your phone numbers / Both | round 2 spec | no |
+| W-I10 | hint, WhatsApp box | Paste your wa.me link, or type your number with + and the country code, for example +1 555 0101. | round 2 spec | no |
+| W-I11 | hint, Telegram box | Paste your t.me link, or type your username, for example @alex_example. | round 2 spec | no |
+| W-I12 | checkbox | Show a flag before each phone number | round 2 spec | no |
+| W-I13 | labels of the flag lists | Flag for the phone number / Flag for the mobile number / Flag for the WhatsApp number / Flag for the fax number | round 2 spec | no |
+| W-I14 | first entry of every flag list | No flag | round 2 spec | no |
+| W-I15 | note under a flag list, the code belongs to one country | Flag taken from +{code}: {country}. Change it here if it is not right. | round 2 spec | no |
+| W-I16 | note under a flag list, the code is shared | +{code} is used by more than one country. Choose yours: the list starts with them. | round 2 spec | no |
+| W-I17 | legend and options | A flag in another line / None / After your name / Before your address | round 2 spec | no |
+| W-I18 | label of its country list | Country of that flag | round 2 spec | no |
+| W-I19 | hint, flags | Flags are small pictures from our server, not emoji characters. | round 2 spec | no |
+| W-I20 | meter facts row "Icons and flags" | {pictures} from our server, {bytes} together. Measured: these are the files' exact sizes. Each different picture is counted once. | round 2 spec | no |
+| W-I21 | checkbox under the social boxes | Also show your website in this row | round 2 spec | no |
+| W-I22 | third option of "How the links look" | Logos (small pictures from our server) | round 2 spec | no |
+| W-I23 | legend of the logo size (options W-B56) | Logo size | round 2 spec | no |
+| W-I24 | hint under the logo options | Each logo is a small picture on our server and links to your page. LinkedIn, YouTube, Snapchat and Discord are written as words in the row: they restrict how their logos may be used, and we have not cleared those uses. Black logos, such as X, TikTok, GitHub and Threads, are hard to see on a dark background; we keep them as the networks draw them. **VERIFY AT SOURCE** (brand pages, icons.md section 2) | round 2 spec | no |
+| W-I30 | Look: legend and options | Colour of icons and logos / Brand colours / Main colour / Grey / Black / White / Your own | round 2 spec | no |
+| W-I31 | hint under W-I30 | With brand colours, logos keep each network's own colours and contact icons take your main colour. Most networks do not allow other colours for their logos; those keep their own. | round 2 spec | no |
+| W-I32 | note under the colour choice | In their own colours, as their brand rules ask: {names}. | round 2 spec | no |
+| W-I33 | warning, icon colour on white | Icons in this colour are hard to see on a white background (contrast {ratio} to 1; our check asks for at least {min}). | round 2 spec | no |
+| W-I34 | warning, icon colour on dark | Icons in this colour are hard to see on a dark background ({dark}): contrast {ratio} to 1; our check asks for at least {min}. | round 2 spec | no |
+| W-I35 | name of the colour box for screen readers | Your own icon colour | round 2 spec | no |
+| W-I40 | label | Font of your name | round 2 spec | no |
+| W-I41 | first entry of that list | Same as the text | round 2 spec | no |
+| W-I42 | legend and options | Your name / Bold / Regular | round 2 spec | no |
+| W-I43 | note, Helvetica chosen | Helvetica is not installed on Windows. Mail apps that run in a browser show Arial there instead; we have not tested which font Outlook for Windows (classic) shows. | round 2 spec | no |
+| W-I44 | note, Segoe UI chosen | Segoe UI comes with Windows. On a Mac, an iPhone or an Android phone readers see Arial or a similar font instead. | round 2 spec | no |
+| W-I45 | note, system font chosen | This uses each reader's own system font, so it looks different on Windows, on a Mac and on phones. Windows' own font, Segoe UI, comes first in the list. | round 2 spec | no |
+| W-I51 | per-email line when icons or flags are present | If your mail app keeps the pictures as links: about {linked} in each email. If it copies them into each email: about {embedded}. Thunderbird keeps links unless you changed its settings. For other mail apps we have not confirmed which happens. | round 2 spec | no |
+| W-I52 | the same, Thunderbird | About {linked} in each email. Thunderbird keeps pictures from a website, such as these icons, as links unless you changed its settings. | round 2 spec | no |
+| W-I53 | SHRINK picture list, our icons and flags in one row | {pictures} from Link To Card's server ({host}): {bytes} together. If your mail app keeps the links, they are not inside your emails. | round 2 spec | no |
+| W-I60 | error, WhatsApp box (`bad-whatsapp`) | Type the number with + and the country code, for example +1 555 0101, or paste a wa.me link. | round 2 spec | no |
+| W-I61 | error, Telegram box (`bad-telegram`) | A Telegram username has 5 to 32 letters, digits or underscores and starts with a letter. Or paste your t.me link. **VERIFY AT SOURCE** (Telegram's username rules; written from memory) | round 2 spec | no |
+| W-I62 | note, WhatsApp box (`whatsapp-no-number`) | This link holds no phone number, so WhatsApp is shown with the social links only. | round 2 spec | no |
+| W-I70 | hint after W-D8, with a link to `/assets/signature-licences.txt` on the last words | The contact icons are Google's Material Symbols (Apache License 2.0), the flags come from flag-icons (MIT licence) and the logos are drawn from Simple Icons (CC0). Licences of the icons and flags. | round 2 spec | no |
+| W-S41 (changed) | step `editor-css` (off at first) | Remove settings that Word uses only while editing (spell-check marks and language, style names, theme links, fonts for other alphabets when the text has none) and style rules that match no part. Not tested in Outlook for Windows (classic), which draws signatures with Word. | round 2 spec | no |
+| W-S80 | after the `editor-css` step line, when a style block remains | The style block stays: its rules still give parts of the signature their look, such as Word's paragraph spacing and link colour. This version cannot write them onto each part. Word's spacing and tab settings stay too: Outlook for Windows (classic) draws the signature with them. | round 2 spec | no |
+| W-M4 (changed) | fact labels | HTML / Plain-text version / Picture / Added to each email / Icons and flags | round 2 spec | no |
+| W-M1 (changed) | headline | {chars} of HTML ({htmlBytes}). Pictures: {imageBytes}. | round 2 spec | no |
+| W-M1b (changed) | headline | {chars} of HTML ({htmlBytes}). Pictures: {n} not measured. | round 2 spec | no |
+| W-M2 (changed) | headline | {chars} of HTML ({htmlBytes}). No pictures. | round 2 spec | no |
+| W-M5 (changed) | HTML fact | {chars}, {bytes}. Measured: this is exactly what the copy buttons give you. | round 2 spec | no |
+| W-M16s | singular of W-M16 | {n} picture is not measured, because this page does not have its file. The figures above leave it out. | round 2 spec | no |
+| W-M20 (changed) | year line | At {emails} on {days}, this signature adds about {total} a year to your sent email, if every email carries it and you keep them all. | round 2 spec | no |
+| W-M21 (changed) | year line, two figures | At {emails} on {days}, if every email carries the signature and you keep them all: about {totalLinked} a year if the pictures stay links, about {totalEmbedded} if they are inside each email. | round 2 spec | no |
+| W-M31 (changed) | size guide row | HTML: {chars}. Good up to {htmlGoodChars}, heavy above {htmlHeavyChars}. | round 2 spec | no |
+| W-M35 (changed) | size guide row | Width: {px}. Above {maxWidthPx} pixels a signature may not fit a mail window or a phone. | round 2 spec | no |
+| W-A3 (changed) | copy status | Copied: {chars}. Now paste it into your mail app. | round 2 spec | no |
+| W-A11 (changed) | copy status | Copied: {chars}. The picture is not in what you copied. Download it and add it in your mail app: see the steps below. | round 2 spec | no |
+| W-S9 (changed) | SHRINK input | Read: {chars} ({bytes}). | round 2 spec | no |
+| W-S34 (changed) | SHRINK clean-up | {rules} could not be kept. | round 2 spec | no |
+| W-S38s | singular of W-S38 | A picture had {n} clickable area. It was removed, so that link is gone. | round 2 spec | no |
+| W-S58 (changed) | step result | {step}: {saved} less. | round 2 spec | no |
+| W-S59 (changed) | reasons in W-S50 (items 2 and 3 changed) | some text would change near "{snippet}" / a text style would change / some text would move by up to {px} / {parts} would move by up to {px} / a picture would move or change size / the number of pictures would change / a border or a background would change / the size of the signature would change | round 2 spec | no |
+| W-S62b (changed) | SHRINK result with hidden data; {hidden} is W-N17 or W-N18 | Added to each email after cleaning: about {after}. We give no before figure. {hidden} hidden data from Word or Outlook, and in the Outlook emails we measured Outlook did not send that data with each email. Removing it makes the file smaller and helps where characters are limited. It may not make your emails smaller. | round 2 spec | no |
+| W-L29 (changed) | finding | A browser added its own styling when this was copied: about {chars} that normally have no effect. | round 2 spec | no |
+| W-L30 (changed) | finding | Settings and hidden data from Word or Outlook were found: about {chars}. | round 2 spec | no |
+| W-L32 (changed) | finding | Extra spaces, empty wrappers and long colour forms: about {chars} that can go. | round 2 spec | no |
+| W-L4s | singular of W-L4 | {n} picture is stored in the code. Gmail does not show such pictures, and its text counts in full in the HTML's characters. | round 2 spec | no |
+| W-L5s | singular of W-L5 | {n} picture had an address a mail app cannot use and was taken out. | round 2 spec | no |
+| W-L5c | singular of W-L5b | {n} picture uses an address that starts with http://. Web mail pages that are served securely may not show it. Use https://. | round 2 spec | no |
+| W-L6s | singular of W-L6 | {n} picture is an SVG, WebP, AVIF, HEIC, TIFF or ICO file. Not every mail app shows these. PNG and JPEG are the safe choices; Microsoft's documentation says SVG is not supported in mail signatures. | round 2 spec | no |
+| W-L7s | singular of W-L7 | {n} style writes a colour in a newer form. According to the caniemail project's test notes, Gmail then drops the whole style of that part. | round 2 spec | no |
+| W-L10s | singular of W-L10 | {n} part gets its look only from a style block. According to the caniemail project's test data, Gmail does not read style blocks inside a message; there that look is lost. This version cannot move the rules onto the parts. | round 2 spec | no |
+| W-L11s | singular of W-L11 | {n} picture has no fixed width and height. Outlook for Windows (classic) can then show it at the wrong size. | round 2 spec | no |
+| W-L13s | singular of W-L13 | {n} picture has no text for when it does not show. | round 2 spec | no |
+| W-L16s | singular of W-L16 | {n} picture holds more than twice the pixels it is shown at, or fewer than it is shown at. | round 2 spec | no |
+| W-L17s | singular of W-L17 | {n} picture is heavier than our size guide. | round 2 spec | no |
+| W-L18s | singular of W-L18 | {n} style uses a layout method that Outlook for Windows (classic) does not support. Tables are the safe way. | round 2 spec | no |
+| W-L36s | singular of W-L36 | {n} picture is animated. In our test a 24-frame animation was 167 KB, and its first frame alone was under 6 KB. Some versions of Outlook for Windows show only the first frame. | round 2 spec | no |
+| W-LT1s | singular of W-LT1 | {n} tracking picture was found (from {hosts}). A tracking picture tells its sender when an email is opened. This version leaves it in. | round 2 spec | no |
+| W-N1 / W-N2 | count fragment, characters | {n} character / {n} characters | round 2 spec | no |
+| W-N3 / W-N4 | count fragment, links | {n} link / {n} links | round 2 spec | no |
+| W-N5 / W-N6 | count fragment, emails a day | {n} email a day / {n} emails a day | round 2 spec | no |
+| W-N7 / W-N8 | count fragment, days | {n} day / {n} days | round 2 spec | no |
+| W-N9 / W-N10 | count fragment, style rules | {n} style rule / {n} style rules | round 2 spec | no |
+| W-N11 / W-N12 | count fragment, pixels | {n} pixel / {n} pixels | round 2 spec | no |
+| W-N13 / W-N14 | count fragment, parts | {n} part / {n} parts | round 2 spec | no |
+| W-N15 / W-N16 | count fragment, pictures | {n} picture / {n} pictures | round 2 spec | no |
+| W-N17 / W-N18 | the hidden-data part of W-S62b: W-N17 for 1 byte and for KB or MB, W-N18 for 0 and 2 to 1,023 bytes | {bytes} of this file is / {bytes} of this file are | round 2 spec | no |
+
+Notes for the owner on round 2 (not drafts):
+- The owner's earlier notes above on "1 links", "1 pictures", W-M16 and W-S34 are answered by the W-N fragments and
+  the singular sentences (spec-round2.md 1.11).
+- The legal privacy policy is not changed in this staging round; before production it may need a line on the icon and
+  flag requests (spec-round2.md 6.3).
