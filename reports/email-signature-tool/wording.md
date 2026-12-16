@@ -1,0 +1,410 @@
+# Email signature tool: every sentence a visitor can see (drafts, final spec version)
+
+Written 2026-12-16. **None of these sentences is approved.** Each one is a draft for the owner to approve, change or
+reject. The ids (W-...) are the ones the build spec refers to
+(`/tmp/claude-0/-home-user-My-Coding-Projects/70f133a4-117f-556d-9972-d1c5365e2e92/scratchpad/sig/spec.md`).
+The thirty sentences to read first are in `wording-key.md` in the same folder.
+
+How to read it:
+- `{name}` is a value the page fills in. `[[token]]` is a number the site build prints from `src/config.ts`.
+- **VERIFY AT SOURCE BEFORE PUBLISHING** marks a sentence that states a fact about another company's product which
+  the research holds only as a search summary. The source to open, or the manual check to do (spec section 9), is
+  named. Until it is verified the sentence must not be published in that form; where a fallback wording exists it
+  is given.
+- Sentences never say "best", "only", "first", "trusted by", a user count, a rating, or anything about CO2, energy or
+  deliverability. "KB" is 1,024 bytes everywhere.
+- The page says "picture" for an image, "mail app" for an email program or website, and "part" for an HTML
+  element. "HTML" is explained right under the lead (W-P10).
+- Gone since the draft (not built in version 1): the two-letter squares, and the steps "write picture sizes",
+  "move styles onto each part", "remove Outlook-only settings", "remove tracking pictures" and "freeze an
+  animation", with their sentences.
+
+---
+
+## 1. Title, description, page head
+
+| id | Where | Draft |
+|---|---|---|
+| W-T1 | `<title>` (the build adds " - Link To Card") | Free email signature generator with a size meter |
+| W-T2 | meta description | Make an HTML email signature for free, without an account. See its size in characters and bytes, and shrink a signature you already use. It runs in your browser: what you type is not sent to us. |
+| W-P7 | eyebrow | Free tool |
+| W-P1 | `<h1>` | Email signature generator. |
+| W-P2 | lead | Build a signature, see how big it is, and make an old one smaller. **Nothing you type, paste or pick here is sent to us:** the page does the work in your browser. No account. |
+| W-P10 | directly under the lead (first use of "HTML") | HTML is the code a mail app reads to draw your signature. |
+| W-P5 | tab 1 | Build a signature |
+| W-P6 | tab 2 | Shrink a signature you have |
+| W-P3 | title of the preview frame (read by screen readers) | Preview of your signature |
+| W-P9 | heading above the preview | Preview |
+| W-P4 | tag and note on the preview | Approximate preview. It shows your signature in this browser on a light or a dark background. Each mail app draws it a little differently, and a mail app's dark mode can change colours in ways this preview does not show. |
+| W-P11 | preview background switch | Light background / Dark background |
+| W-P12 | empty preview | Type your name to see the signature. |
+| W-P13 | caption under the preview, only when the picture is added in the mail app | The picture is shown here so you can judge the look. It is not part of what you copy: you add it in your mail app. |
+| W-P8 | without JavaScript | This page needs JavaScript: it builds and measures the signature in your browser. Without JavaScript nothing here works. |
+
+## 2. BUILD: labels, hints, errors
+
+| id | Where | Draft |
+|---|---|---|
+| W-B1 | form head hint | Only your name is needed. Anything you leave empty is left out of the signature. |
+| W-B2 | button | Fill in an example |
+| W-B3 | button | Clear the form |
+| W-B71 | group (the first one) | Mail app |
+| W-B72 | label | Where will you use the signature? |
+| W-B73 | options | Any mail app / Gmail / Outlook for Windows (classic) / New Outlook and Outlook on the web / Outlook for Mac / Apple Mail on a Mac / iPhone or iPad Mail / Thunderbird |
+| W-B74 | hint | This picks the steps shown below, the ways to add a picture and the limits the meter mentions. The text and layout of the signature are the same for every mail app. |
+| W-B75 | note, iPhone or iPad chosen | Set the signature up in a mail app on a computer first, with its picture. Then follow the steps below to copy it to the iPhone or iPad. |
+| W-B79 | status, the page changed the picture choice because the mail app changed | The way to add the picture was changed to "{choice}", because the one you had chosen is not offered for {mailApp}. |
+| W-B4 | group | Your details |
+| W-B5 | labels | Name * / Job title / Company / Extra line |
+| W-B78 | hint, extra line | Optional. For example your department, pronouns or opening hours. |
+| W-B6 | group | Contact |
+| W-B7 | labels | Phone / Mobile / Email / Website / Address / Map link |
+| W-B77 | labels and hint, the two label boxes | Label for the phone number / Label for the mobile number. Optional, for example T or Tel, M or Mobile. It is shown in front of the number. |
+| W-B8 | hint, phone | Written as you type it. It becomes a link that starts a call when it is a plain phone number: digits, spaces and a plus sign in front. |
+| W-B16 | note, phone not linked | This number has no link, because it is not a plain phone number (for example it holds letters, an extension or "(0)"). It is shown as text, so that the link cannot call a wrong number. |
+| W-B9 | hint, every web address box | You can leave out "https://". |
+| W-B10 | hint, map link | Optional. The web address of a map of your office. The address line then becomes a link to it. |
+| W-B11 | error, name | Type your name. |
+| W-B12 | error, email | This does not look like an email address. |
+| W-B13 | error, web address | This is not a web address the signature can link to. Use one such as example.com/page. |
+| W-B14 | error, https only | This address must start with https://. |
+| W-B15 | error, too long | This is longer than {max} characters. |
+| W-B17 | group | Social links |
+| W-B18 | hint | Paste the web address of your page on each network. Leave a box empty to leave the network out. |
+| W-B19 | labels | LinkedIn / X / Facebook / Instagram / YouTube / GitHub / TikTok / WhatsApp / Other: name / Other: web address |
+| W-B29 | error, an address that does not belong to the network of its box | This is not a {network} address. Put other links under Other. |
+| W-B30 | choice legend | How the links look |
+| W-B31 | option | Words (for example LinkedIn) |
+| W-B32 | option | Names in small boxes (for example a box that says LinkedIn) |
+| W-B33 | hint under the boxes option | The boxes are drawn by the signature itself, in your main colour. They are not picture files, so they add no picture to your emails, and a mail app that hides pictures has nothing to hide. A name in a box adds about 400 to 580 characters of HTML; a name as a word adds about 200. Neither is a network's logo. We have not tested the boxes in every mail app. |
+| W-B33b | running total next to the choice | {n} links: about {chars} characters of HTML. |
+| W-B20 | group | Button or link line |
+| W-B21 | labels | Text / Web address |
+| W-B22 | hint | Optional. One line such as "Book a call" that links to a page. |
+| W-B23 | choice | As a link / As a button |
+| W-B24 | error, one of two missing | Fill in both the text and the web address, or leave both empty. |
+| W-B25 | group and hint | Disclaimer or legal details. Optional. For example a confidentiality notice, or your company's registered office and number. Shown in small print under the signature. Up to [[signature.maxDisclaimerChars]] characters. It is repeated in every email, so the meter counts it. |
+| W-B50 | group | Look |
+| W-B51 | labels | Layout / Font / Text size / Main colour / Text colour / Colour of the smaller lines |
+| W-B52 | layout names | Picture left / Picture on top / Two columns with a line / Colour bar, picture right / Short (for replies) |
+| W-B53 | hint, short layout | The short layout has no picture, no extra line, no address and no button. It suits replies. |
+| W-B54 | font names | Arial / Verdana / Tahoma / Trebuchet MS / Georgia / Courier New |
+| W-B55 | hint, fonts | These are common fonts. If a reader's device does not have the one you pick, their mail app shows a similar one. Web fonts are not offered, because Gmail does not load them and Outlook does not load them reliably. |
+| W-B56 | size names | Small / Medium / Large |
+| W-B57 | main colour names | Blue / Teal / Green / Amber / Orange / Violet / Your own |
+| W-B26 | warning, colour on white | This colour is hard to read on a white background (contrast {ratio} to 1; our check asks for at least {min}). |
+| W-B27 | warning, colour on dark | This colour is hard to read on a dark background (contrast {ratio} to 1; our check asks for at least {min}). |
+| W-B28 | note, colours pass | These colours pass our reading check on a white and on a dark background. |
+| W-B34 | group | Picture |
+| W-B35 | drop zone | Drop a photo or a logo here / Choose a picture / PNG, JPEG, GIF, WebP or BMP, up to [[signature.maxImageMb]] MB. The picture is not uploaded: this page makes a small copy of it in your browser. |
+| W-B36 | label and hint, width | Width in the signature, in pixels. From [[signature.imageMinWidth]] to [[signature.imageMaxWidth]]. The height follows. |
+| W-B37 | label | Text for when the picture does not show |
+| W-B38 | hint | Thunderbird hides pictures loaded from the web until the reader allows them, and other mail apps can be set to do the same. Screen readers read this text aloud instead of the picture. Write what the picture is, for example your company's name. |
+| W-B39 | result line | Your file: {before}, {w0} x {h0} pixels. The copy for your signature: {after}, {w1} x {h1} pixels, {format}. |
+| W-B40 | result, original kept | Your file is already small enough: {before}. It is used as it is. |
+| W-B40b | note, details removed from the file | Details stored inside the file, such as the camera and the place where a photo was taken, were removed. |
+| W-B42 | button | Download the small picture |
+| W-B43 | tick box | Put it on a white background |
+| W-B44 | hint, white background | A picture with a see-through background keeps it and stays a PNG. A dark logo on a see-through background can disappear on a dark background. Putting it on white makes it visible there, as a white box. |
+| W-B81 | note, see-through photo | This picture has a see-through background and many colours. To make it much smaller, put it on a white background. |
+| W-B45 | note, animation | This picture is animated. Only its first frame is used. |
+| W-B47 | error, not a picture | This file is not a PNG, JPEG, GIF, WebP or BMP picture. |
+| W-B48 | error, too large | This picture is too large for this page: more than [[signature.maxImageMb]] MB or more than [[signature.maxImageMegapixels]] million pixels. |
+| W-B80 | error, too tall for its width | This picture is too tall for its width to be used here. Crop it first, or choose a smaller width. |
+| W-B49 | error, cannot read | This browser could not read the picture. |
+| W-B60 | legend | How the picture gets into your emails |
+| W-B64 | option "mailapp" (the default; not offered for Thunderbird) | I add it in my mail app |
+| W-B65 | explanation | The signature gets a marked place for the picture. After you paste the signature into your mail app, you put the small picture there yourself, in three steps shown next to the copy buttons. Depending on the mail app, the picture is then kept on the mail service's server or placed inside every email you send. The meter shows both cases. |
+| W-B41 | the marker inside the signature | [Put your picture here] |
+| W-B66 | tick box (not offered for Outlook for Windows (classic)) | Make the picture with twice the pixels (sharper on some screens; some mail apps then show it twice as large and you have to resize it there) |
+| W-B61 | option "hosted" | It is on a website: I have its address |
+| W-B62 | explanation | Put the small picture on a website you control and paste its address here. The signature then points to it. In mail apps that keep the link, the picture is not inside your emails and adds only its address. Some mail apps copy the picture into each email when you paste the signature; the meter shows both cases. Readers see a linked picture only if their mail app loads pictures from the web, and only while the file stays at that address. |
+| W-B62b | hint | Is your logo already on your own website? Open the site, right-click the logo, choose the entry that copies the picture's address, and paste it here. Choose the same picture above too, so the signature gets the right width and height. |
+| W-B63 | label | Address of the picture (must start with https://) |
+| W-B76 | warning, the address ends in .svg, .webp or .avif | This looks like an SVG, WebP or AVIF picture. Not every mail app shows these. Use a PNG or JPEG. |
+| W-B70 | note, address missing | Paste the picture's https address to switch on the copy buttons, or choose another way to add the picture. |
+| W-B67 | option "inline" (offered for Thunderbird only) | Inside the signature's code (Thunderbird) |
+| W-B68 | explanation | The picture is written into the signature's code. Thunderbird then sends it as an attachment in every message. Use "Copy the HTML" or the file download. |
+| W-B46 | warning with W-B68 | Do not use this form in Gmail: Gmail does not show pictures stored this way. **VERIFY AT SOURCE BEFORE PUBLISHING** (manual check 4: paste one into Gmail; the claim rests on test data from 2020 and 2024 read in the caniemail project's files). |
+
+## 3. SIZE: the meter
+
+| id | Where | Draft |
+|---|---|---|
+| W-M0 | heading | Size |
+| W-M1 | headline, with pictures | {chars} characters of HTML ({htmlBytes}). Pictures: {imageBytes}. |
+| W-M1b | headline, pictures the page has no file for | {chars} characters of HTML ({htmlBytes}). Pictures: {n} not measured. |
+| W-M2 | headline, no pictures | {chars} characters of HTML ({htmlBytes}). No pictures. |
+| W-M3 | band words | Good / Getting heavy / Heavy |
+| W-M4 | fact labels | HTML / Plain-text version / Picture / Added to each email |
+| W-M5 | fact, HTML | {chars} characters, {bytes}. Measured: this is exactly what the copy buttons give you. |
+| W-M6 | fact, plain text (tagged "estimate") | {bytes}. This is the size of our plain-text version. Mail apps usually send a text version of their own next to the HTML; we use this size as a stand-in. |
+| W-M7 | fact, a picture whose file the page holds | {w} x {h} pixels, {bytes}, {delivery}. Measured. |
+| W-M7b | fact, a picture on a website | {w} x {h} pixels. The small copy this page made is {bytes}. This page cannot check which file is at your address. |
+| W-M8 | delivery words in W-M7 | on a website / added in your mail app / inside the signature's code |
+| W-M9 | tag on estimated lines | estimate |
+| W-M27 | one line under the meter | A byte is the unit file sizes are counted in. 1 KB is 1,024 bytes. |
+| W-M10 | per email, no pictures | About {linked} in each email, if your mail app sends the signature as built. This signature has no pictures. |
+| W-M12 | per email, picture on a website, any mail app but Thunderbird | If your mail app keeps the picture as a link: about {linked} in each email. Making the picture smaller then changes loading time, not mailbox storage. If your mail app copies the picture into each email: about {embedded}. Thunderbird keeps the link unless you changed its settings. For other mail apps we have not confirmed which happens. |
+| W-M12b | per email, picture on a website, Thunderbird | About {linked} in each email. Thunderbird keeps a picture from a website as a link unless you changed its settings, so the picture is not inside your emails. |
+| W-M13 | per email, picture added in the mail app, case 1 | If your mail app puts the picture inside each email: about {embedded} in each email. A picture inside an email is coded into letters and digits for sending. That takes about 37% more room than the file, plus a few hundred bytes of header lines for each picture. This is for the file as this page made it. |
+| W-M13b | added to W-M13 for Outlook for Windows (classic) | Outlook for Windows may save the picture again when it sends, which changes its size. **VERIFY AT SOURCE BEFORE PUBLISHING** (manual check 6; the notes hold conflicting reports). |
+| W-M14 | per email, picture added in the mail app, case 2 | If your mail app keeps the picture on its own server and links to it: about {linked} in each email. |
+| W-M11 | under W-M13 and W-M14 | This page cannot see which of the two your mail app does. To find out, send yourself an email and look at its size. |
+| W-M15 | per email, picture inside the code | About {embedded} in each email. The picture is stored in the signature's code, which is why the HTML has {chars} characters. Thunderbird sends it as an attachment in every message. |
+| W-M16 | pictures without bytes | {n} pictures are not measured, because this page does not have their files. The figures above leave them out. |
+| W-M17 | where a storage saving on a linked picture would otherwise be expected | If your mail app keeps these pictures as links, shrinking them saves no mailbox storage: they are not inside your emails. |
+| W-M18 | heading | Over a year |
+| W-M19 | labels | Emails you send per day / Days per year you send email / Your mailbox size in GB (optional) |
+| W-M24 | hint, days per year | [[signature.daysPerYear]] is our starting assumption for working days. Change it to fit you. |
+| W-M20 | yearly line (tagged "estimate") | At {n} emails a day on {d} days, this signature adds about {total} a year to your sent email, if every email carries it and you keep them all. |
+| W-M21 | yearly line, two cases (tagged "estimate") | At {n} emails a day on {d} days, if every email carries the signature and you keep them all: about {totalLinked} a year if the picture stays a link, about {totalEmbedded} if the picture is inside each email. |
+| W-M22 | share line (tagged "estimate") | That is about {percent}% of a {gb} GB mailbox. |
+| W-M22b | share line, two cases | That is about {percentLinked}% to {percentEmbedded}% of a {gb} GB mailbox. |
+| W-M25 | recipients | Each reader who keeps the email stores about the same amount in their own mailbox. **VERIFY AT SOURCE BEFORE PUBLISHING** for Gmail (https://support.google.com/googleone/answer/9312312, manual check 17); read at the source for Exchange Online. |
+| W-M23 | what the estimate is | This is arithmetic on your own numbers: the size added to each email, times the emails. It assumes every email carries the signature and that you keep your sent email. A mailbox has a storage limit and stored emails count toward it. How a mail service measures a stored email, and how many bytes it keeps on its disks, is not public, so the amount it counts can differ from this figure. **VERIFY AT SOURCE BEFORE PUBLISHING** for Gmail (as W-M25). |
+| W-M26 | why "about" | "About" because parts are estimated: how your mail app wraps HTML and text for sending (we work it out for the usual method), and the header lines that come with each picture inside an email (we use {headerBytes} bytes, the middle value in emails we measured). The picture's own size inside an email is exact arithmetic. A third part cannot be estimated here: mail apps can re-write a signature when you paste it, which changes its size. We have not measured that for any mail app. |
+| W-M30 | heading and note of the size guide | Our size guide. These are our own recommendations, not rules of a mail service. The picture figures come from pictures we measured. The two HTML figures are round numbers we chose; they match two limits listed below. |
+| W-M31 | guide row, HTML | HTML: {chars} characters. Good up to [[signature.htmlGoodChars]], heavy above [[signature.htmlHeavyChars]]. |
+| W-M32 | guide row, one picture | Picture: {bytes}. Good up to [[signature.imageGoodKb]] KB, heavy above [[signature.imageHeavyKb]] KB. |
+| W-M32b | guide row, a picture without a file | Picture: not measured. |
+| W-M33 | guide row, all pictures | All pictures: {bytes}. Good up to [[signature.imagesGoodKb]] KB, heavy above [[signature.imagesHeavyKb]] KB. |
+| W-M34 | guide row, per email | Added to each email with the pictures inside it: about {bytes}. Good up to [[signature.perEmailGoodKb]] KB, heavy above [[signature.perEmailHeavyKb]] KB. |
+| W-M35 | guide row, width | Width: {px} pixels. Above [[signature.maxWidthPx]] pixels a signature may not fit a mail window or a phone. |
+| W-M36 | note for pictures that may stay links | For linked pictures these picture sizes are about loading time, not about storage. |
+| W-M39 | summary of the limits block | Limits of mail services |
+| W-M40 | Gmail limit | **VERIFY AT SOURCE BEFORE PUBLISHING** (open https://support.google.com/mail/answer/8395 and do manual check 1). Wording until verified: "Gmail is reported to accept signatures of up to [[signature.gmailChars]] characters, counting the HTML code. This one has {chars}. We have not confirmed the figure at Google's own help pages. Gmail may re-write a pasted signature, so the number Gmail counts can differ from ours." Wording once verified: "Gmail's help says a signature can have up to [[signature.gmailChars]] characters. This one has {chars}. Gmail may re-write a pasted signature, so the number Gmail counts can differ from ours." (add what counts only if Google's page says it). |
+| W-M41 | Microsoft 365 limit (shown as information, not as a warning) | Microsoft's documentation for Exchange Online says a disclaimer that an administrator adds to every email with a company-wide rule (Microsoft calls it a mail flow rule) can be at most [[signature.exchangeChars]] characters, including the HTML tags. This signature has {chars}. This matters only if your company's administrator adds the signature to every email. It is not a limit of Outlook's own signature box; we did not find a published limit for that. (Read on 2026-12-15 at learn.microsoft.com, "Mail flow rule actions in Exchange Online"; re-check on the ship day.) |
+| W-M42 | hand copy warning | Copy with the buttons. If you select the preview and copy it by hand, your browser adds its own styling and the signature gets larger (40% to 50% larger in our two tests in Chrome). |
+
+## 4. Actions and their messages
+
+| id | Where | Draft |
+|---|---|---|
+| W-A1 | buttons | Copy the signature / Copy the HTML / Copy as plain text / Download as a file (.htm) |
+| W-A2 | hint | "Copy the signature" is for pasting into your mail app's signature box. "Copy the HTML" is the code itself, for mail apps that ask for it. |
+| W-A13 | the numbered box next to the copy buttons, only when the picture is added in the mail app (with a second "Download the small picture" button) | Your picture is added in three steps. 1. Download the small picture. 2. Copy the signature. 3. In your mail app, replace the words [Put your picture here] with the picture (steps below). |
+| W-A3 | status after copying | Copied: {chars} characters. Now paste it into your mail app. |
+| W-A11 | status after copying, when the picture is added in the mail app | Copied: {chars} characters. The picture is not in what you copied. Download it and add it in your mail app: see the steps below. |
+| W-A12 | note, Thunderbird chosen ("Copy the signature" is off) | Thunderbird takes the code. Use "Copy the HTML" or the file download. |
+| W-A4 | status, copied plain text | Copied as plain text. |
+| W-A5 | status, second copy path used | Copied. Your browser added a few characters of its own around the signature. |
+| W-A6 | copy did not work | Your browser did not let this page copy. The HTML is selected below: press Ctrl+C (on a Mac, Cmd+C) to copy it. |
+| W-A7 | output promise, BUILD only | The signature has no link to us, no "made with" line and no tracking picture. |
+| W-A7b | the same place in SHRINK | This page adds no link to us, no "made with" line and no tracking picture. What your signature already had stays. |
+| W-A8 | disabled, name missing | Type your name first. |
+| W-A9 | details summaries | The HTML / The plain-text version |
+| W-A10 | file line | The file is a small web page that holds the signature: {bytes}. |
+
+## 5. Install guides
+
+Shown under the tool for the mail app chosen in W-B72. Every guide except Thunderbird's has menu names that the
+research holds only as search summaries. **At launch each mail app shows the general steps (W-G0, or W-G0b for
+iPhone and iPad) until its manual check is done**; only Thunderbird shows its named steps.
+
+| id | Mail app | Draft | Status |
+|---|---|---|---|
+| W-G0 | any; and every mail app whose guide is not yet verified | Copy the signature with the button above. In your mail app, open the settings, find "Signature", make a new signature, click into its box and paste. Save. Send yourself an email to check it. If you chose to add the picture in your mail app: in the signature box, delete the words "[Put your picture here]" and, with the cursor in the same place, use the mail app's button for inserting a picture to add the small picture you downloaded. | Our own instructions; no menu names of other products. |
+| W-G0b | iPhone or iPad, until verified | 1. Set the signature up in a mail app on a computer first, with its picture. 2. From that mail app, send yourself an email. 3. On the iPhone or iPad, open the email in Mail, select the whole signature and copy it. 4. Open the signature setting of Mail on the device and paste. | Our own instructions; no menu names. |
+| W-G1 | Gmail, paste | 1. In Gmail on a computer, click the gear, then "See all settings". 2. On the "General" tab, scroll to "Signature" and click "Create new". Give it a name. 3. Click into the box on the right and paste. 4. Under "Signature defaults", choose it for new emails and, if you want, for replies. 5. Scroll to the bottom and click "Save Changes". | **VERIFY AT SOURCE BEFORE PUBLISHING**: https://support.google.com/mail/answer/8395 and manual check 2. |
+| W-G2 | Gmail, picture | 1. In the signature box, delete the words "[Put your picture here]". 2. Leave the cursor there and click the picture button of the signature box. 3. Choose "Upload" and pick the small picture you downloaded. 4. The picture already has the size it should be shown at. If Gmail offers sizes, choose the original size. | **VERIFY**: https://support.google.com/mail/answer/11468381 and manual check 2 (the place of the picture button, the size choices and where Gmail keeps the picture are not established). |
+| W-G3 | Gmail, phone note | The Gmail app on a phone has its own "Mobile Signature", which is text only. Leave it empty if you want the app to use the signature you set on the computer. | **VERIFY** (manual check 3; one vendor guide only). |
+| W-G4 | Outlook for Windows (classic), paste | 1. Click "File", "Options", "Mail", then "Signatures...". 2. Click "New" and give it a name. 3. Click into "Edit signature" and paste. 4. Under "Choose default signature", pick your account and where to use it. 5. Click "OK". | **VERIFY**: Microsoft Support, "Create and add an email signature in Outlook", and manual check 5. |
+| W-G5 | Outlook classic, picture | 1. In "Edit signature", delete the words "[Put your picture here]". 2. Leave the cursor there and click the picture button of the toolbar. 3. Pick the small picture you downloaded. 4. If the picture now looks larger than in the preview on this page, drag one of its corners until it is about {w} pixels wide. Outlook can insert pictures larger on Windows screens set to 125% or 150%. | **VERIFY** (manual check 6: the place of the picture button, whether the picture is shown whole, and the resize step. Microsoft's article on screen scaling was read at the source. The sentence "Outlook then sends the picture inside every email" is not shown until check 6 confirms it). |
+| W-G6 | Outlook classic, the file route | For people who are at home in Windows folders: Outlook keeps each signature as files in the folder %APPDATA%\Microsoft\Signatures. Make a signature in Outlook first and type your name and contact details into it as a placeholder: Outlook keeps a plain-text copy of that. Close Outlook. Open that signature's .htm file in Notepad and replace everything between the body tags with what "Copy the HTML" gives you. Add the picture in Outlook afterwards. If your signatures are stored in your mailbox ("roaming signatures"), Outlook may overwrite the file. | **VERIFY** (manual check 7). |
+| W-G7 | New Outlook, Outlook on the web, Outlook.com | 1. Click the gear, then "Accounts", then "Signatures". 2. Make a new signature and give it a name. 3. Click into the box and paste. 4. Choose it for new messages and, if you want, for replies. 5. Click "Save". For a picture you add in the mail app, the last sentence of W-G0 follows (there are no named picture steps for this mail app). | **VERIFY** (manual check 9). |
+| W-G8 | Outlook for Mac | 1. In the menu bar, click "Outlook", "Settings", then "Signatures". 2. Click "+". 3. Paste with Cmd+V and close the window. For a picture you add in the mail app, the last sentence of W-G0 follows. | **VERIFY**: https://support.microsoft.com/outlook/create-insert-or-change-a-signature-in-outlook-for-mac and manual check 10. |
+| W-G9 | Apple Mail on a Mac, paste | 1. In the menu bar, click "Mail", "Settings", then "Signatures". 2. Select your account in the left column and click "+". 3. Paste into the box on the right. 4. If the fonts change, untick "Always match my default message font". | **VERIFY**: https://support.apple.com/guide/mail/mail11943/mac and manual check 10 (the label in step 4 is from memory). |
+| W-G10 | Apple Mail, picture | 1. In the signature box, delete the words "[Put your picture here]". 2. Drag the small picture you downloaded from Finder to that place. | **VERIFY** (manual check 10. The sentence "Mail then sends the picture inside every email" is not shown until confirmed). |
+| W-G11 | iPhone or iPad, once verified | 1. On a computer, send yourself an email with the signature in it. 2. On the iPhone, open that email in Mail. Press and hold a word of the signature, drag the two handles until the whole signature is selected, and tap Copy. 3. Open Settings, Apps, Mail, Signature (on older iPhones: Settings, Mail, Signature). 4. Paste. 5. If the look is lost, shake the phone and tap "Undo". | **VERIFY** (manual check 11; one source for step 5). |
+| W-G12 | Thunderbird | 1. Open "Account Settings" and select your account. 2. Tick the box whose label starts with "Use HTML". 3. Use "Copy the HTML" above and paste it into "Signature text:". Or tick "Attach the signature from a file instead (text, HTML, or image):" and choose the downloaded file. | Labels read in Thunderbird's own source code on 2026-12-15. What Thunderbird sends for the file route is manual check 13. |
+| W-G13 | Thunderbird, picture | A picture that is linked from your website stays a link unless you changed Thunderbird's settings. A picture inside the signature's code is sent by Thunderbird as an attachment in every message. | Read in Thunderbird's source code. |
+| W-G14 | under every guide | We have not been able to test this signature in every mail app. Send yourself an email and look at it on a computer and on a phone before you use it. If the test email shows the words [Put your picture here], the picture step was missed. | Our own statement. |
+
+## 6. SHRINK
+
+| id | Where | Draft |
+|---|---|---|
+| W-S1 | panel heading | Shrink a signature you have |
+| W-S2 | intro | Paste a signature here, or open its file. The page cleans it, shows what makes it heavy and gives you a lighter copy. It is read in your browser and is not sent to us. |
+| W-S3 | label of the box | Your signature: paste it here |
+| W-S4 | hint | You can paste the signature as it looks (copy it from an email you sent) or its HTML code. Or choose a .htm or .html file, up to [[signature.maxInputMb]] MB. |
+| W-S8 | file button and drop zone | Choose a file / or drop a .htm or .html file here |
+| W-S9 | notice after a paste | Read: {chars} characters ({bytes}). |
+| W-S5 | error, too big | This is larger than [[signature.maxInputMb]] MB. The usual cause is a very large picture stored in the code. Save the picture as a file and use the Build tab to make a small copy of it. |
+| W-S6 | error, not text | This file is not an HTML file. |
+| W-S7 | error, nothing in it | Nothing was found in this. Paste a signature or its HTML code. |
+| W-S13 | error, too complex | This signature is too complex to read here: its code is nested more than {depth} levels deep or holds more than {elements} parts. |
+| W-S14 | error, anything else | Something went wrong while reading this signature. Nothing was changed. Try pasting its HTML code instead. |
+| W-S10 | report headline | Your signature is {bytes}. Here is what that is made of. |
+| W-S11 | weight row names | Hidden data from Word or Outlook / Other comments in the code / Style blocks / Styles written on each part / Pictures stored in the code / Names and labels in the code that this page removes / Parts a signature cannot use (removed) / Extra spaces and line breaks / The words people read / The rest of the HTML |
+| W-S30 | heading | What the clean-up removed |
+| W-S30b | nothing a reader could notice was removed | The clean-up removed no words, no links and no pictures. |
+| W-S32 | clean-up note, Office | Hidden data from Word or Outlook was removed: {bytes}. This includes Outlook's own drawing instructions for pictures; the plain picture stays. We have not tested the result in Outlook for Windows (classic): a picture may come out at a slightly different size there. Check it before you use it. |
+| W-S33 | clean-up note, parts | Parts a signature must not contain were removed: {list}. |
+| W-S31 | clean-up note, backgrounds | Background pictures were removed. Outlook for Windows (classic) does not draw them. |
+| W-S34 | clean-up note, style rules | {n} style rules could not be kept. |
+| W-S36 | clean-up note, lost words | These words were inside parts that had to be removed: {text}. |
+| W-S37 | clean-up note, lost link | The link on "{text}" was removed because its address starts with {scheme}. |
+| W-S37b | clean-up note, lost link, address not readable | The link on "{text}" was removed because its address could not be read. |
+| W-S38 | clean-up note, picture map | A picture had {n} clickable areas. They were removed, so those links are gone. |
+| W-S12 | heading | Pictures |
+| W-S20 | picture row, in the code | Stored in the code: {bytes}, {w} x {h} pixels. It travels inside every email, and it counts in the HTML's characters. |
+| W-S22 | picture row, from a sent email (cid) | This picture travels inside each email as a separate file. This page does not have the file. Choose it to measure it and get a smaller copy. |
+| W-S22b | picture row, a file next to the signature (relative path) | This picture is a separate file next to the signature. As far as we could tell from the Outlook emails we measured, Outlook sends such a file inside each email. This page does not have the file. Choose it to measure it and get a smaller copy. |
+| W-S23 | picture row, linked | Linked from {host}. If your mail app keeps the link, the picture is not inside your emails. Some mail apps copy a linked picture into each email when you paste the signature. This version does not download linked pictures, so it is not measured. If you have the file, choose it to measure it. |
+| W-S24 | picture removed, file: | A picture pointed at a file on a computer ({name}). A mail app cannot use that address, and it can show a user name, so it was taken out. The words "[Put your picture here]" mark its place. Choose the file to get a small copy, then add it in your mail app at that place. |
+| W-S25 | picture removed, other | A picture had an address this page does not accept (for example an SVG picture stored in the code). It was taken out. Its description, if it had one, was left as text. |
+| W-S26 | button on a picture row | Choose the file |
+| W-S27 | after choosing | Your file: {before}. Smaller copy: {after}. Download it and put it where the old file was, as {name}. |
+| W-S66 | picture row, animated | This picture is animated. It was left as it is: this version does not shorten animations. |
+| W-S67 | picture row, type kept | This picture is a {type} file that goes back under its old name, so it cannot be saved as another type here. It was left as it is. |
+| W-S69 | picture row, shown size unknown | The size this picture is shown at could not be read from the code, so it was saved again at its own size. |
+| W-S39 | heading | What was found |
+| W-S40 | options heading and hint | Make it smaller. Each step below is checked against the cleaned signature: if it would change how it looks in this browser, it is not applied. The clean-up itself is not checked this way: compare the preview with your original. |
+| W-S16 | one line above the steps | A style block is a list of look rules at the top of the code. Some mail apps drop it. |
+| W-S41 | step `editor-css` (off at first) | Remove settings that Word uses only while editing (spell-check language, style names, theme links). Not tested in Outlook for Windows (classic), which draws signatures with Word. |
+| W-S42 | step `copy-residue` | Remove styling a browser added when the signature was copied. It normally has no effect on the look. |
+| W-S43 | step `colours` | Write colours in the six-digit form. Same colours, fewer characters, and the form mail apps read most reliably. |
+| W-S45 | step `whitespace` | Remove extra spaces and line breaks in the code. Spaces between words stay. |
+| W-S46 | step `spans` | Remove empty wrappers around text. |
+| W-S47 | step `classes` | Remove class names that no style uses. |
+| W-S53 | step `images` | Make the pictures smaller: resize each to the size it is shown at, and save it again as a PNG with fewer colours or as a JPEG, whichever suits the picture. Look at the two pictures side by side before you use the result. |
+| W-S65 | choice under W-S53, for pictures that travel inside emails | Sharp on all screens (twice the size the picture is shown at) / Smallest (the size it is shown at). Apple Mail can show a picture inside an email at its full pixel size. |
+| W-S68 | tick boxes under W-S53 | Use fewer colours ([[signature.pngFewColours]] instead of [[signature.pngColours]]) / Put see-through pictures on a white background |
+| W-S57 | steps heading | What was done |
+| W-S58 | step line, applied | {step}: {saved} characters less. |
+| W-S50 | step line, not applied, look | {step}: not applied. It would change the look ({reason}). |
+| W-S59 | reasons in W-S50 | some text would change near "{snippet}" / a text style would change / some text would move by up to {px} pixels / {n} parts would move by up to {px} pixels / a picture would move or change size / the number of pictures would change / a border or a background would change / the size of the signature would change |
+| W-S50b | step line, not applied, the check could not run | {step}: not applied. This browser could not draw the two versions to compare them. |
+| W-S51 | step line, not applied, no saving | {step}: not applied. It would not make the signature smaller. |
+| W-S52 | step line, nothing to do | {step}: nothing to do in this signature. |
+| W-S61 | result headline | What you gave: {before}. The result: {after}. That is {saved} less ({percent}%). |
+| W-S62 | per email, when the signature held no hidden Word or Outlook data | Added to each email, before: about {before}. After: about {after}. Both assume your mail app sends the signature as it is. |
+| W-S62b | per email, when it did | Added to each email after cleaning: about {after}. We give no before figure. {hidden} of this file is hidden data from Word or Outlook, and in the Outlook emails we measured Outlook did not send that data with each email. Removing it makes the file smaller and helps where characters are limited. It may not make your emails smaller. |
+| W-S64 | per email, pictures that travel inside emails and were made smaller | Pictures inside each email: about {before} before, about {after} after. |
+| W-S55 | what the check is | The check compares the words, the links, the pictures' places, the text styles, borders and backgrounds, and the position of each part, as this browser draws them. It cannot see how Outlook for Windows or another mail app draws the signature, and it does not look inside pictures. Send yourself an email with the new signature before you use it. |
+| W-S60 | signature with separate picture files | This signature uses picture files that sit next to it. Download it as a file and keep it with those pictures. Copying it would leave the pictures behind. |
+| W-S63 | labels of the two previews | After the clean-up / After the steps you ticked |
+
+## 7. Findings (one sentence per rule; version 1 has 16 rules)
+
+`{n}` is how many times it was found. Sentences that name a mail app carry their evidence; the marked one waits for
+a check.
+
+| id | Draft |
+|---|---|
+| W-L4 | {n} pictures are stored in the code. Gmail does not show such pictures (**VERIFY**, manual check 4), and their text counts in full in the HTML's characters. |
+| W-L5 | {n} pictures had an address a mail app cannot use and were taken out. |
+| W-L5b | {n} pictures use an address that starts with http://. Web mail pages that are served securely may not show them. Use https://. |
+| W-L6 | {n} pictures are SVG, WebP, AVIF, HEIC, TIFF or ICO files. Not every mail app shows these. PNG and JPEG are the safe choices; Microsoft's documentation says SVG is not supported in mail signatures. |
+| W-L7 | {n} styles write a colour in a newer form. According to the caniemail project's test notes, Gmail then drops the whole style of that part. |
+| W-L9 | The signature contained {list}. Gmail and Outlook for Windows (classic) remove or ignore these. |
+| W-L10 | {n} parts get their look only from a style block. According to the caniemail project's test data, Gmail does not read style blocks inside a message; there that look is lost. This version cannot move the rules onto the parts. |
+| W-L11 | {n} pictures have no fixed width and height. Outlook for Windows (classic) can then show them at the wrong size. |
+| W-L13 | {n} pictures have no text for when they do not show. |
+| W-L16 | {n} pictures hold more than twice the pixels they are shown at, or fewer than they are shown at. |
+| W-L17 | {n} pictures are heavier than our size guide. |
+| W-L18 | {n} styles use layout methods that Outlook for Windows (classic) does not support. Tables are the safe way. |
+| W-L29 | A browser added its own styling when this was copied: about {chars} characters that normally have no effect. |
+| W-L30 | Settings and hidden data from Word or Outlook were found: about {chars} characters. |
+| W-L32 | Extra spaces, empty wrappers and long colour forms: about {chars} characters that can go. |
+| W-L36 | {n} pictures are animated. In our test a 24-frame animation was 167 KB, and its first frame alone was under 6 KB. Some versions of Outlook for Windows show only the first frame. |
+| W-LT1 | {n} tracking pictures were found (from {hosts}). A tracking picture tells its sender when an email is opened. This version leaves them in. |
+| W-L0 | Nothing to report. |
+
+## 8. Below the tool
+
+| id | Where | Draft |
+|---|---|---|
+| W-D1 | eyebrow and heading | About the tool / What it does, and what it does not. |
+| W-D2 | "What it does" | Builds an HTML email signature from what you type, in five layouts, as a table with the styles written on each part. / Shows its size as you type: characters, bytes, each picture, and about how much it adds to each email. / Works out, from your own numbers, about how much it adds to a mailbox in a year. / Makes a small copy of your photo or logo and tells you the size before and after. / Reads a signature you already have, cleans it, shows what makes it heavy, and gives you a lighter copy. The page lists what the clean-up removed. Every further step is tested and is left out if it would change the look in this browser. / Copies the signature exactly as built, and gives you the HTML, a plain-text version and a file. |
+| W-D3 | "What it does not do" | It does not host your picture. You add it in your mail app, or you give the address of a picture on your own website. / It does not install the signature for you, and it cannot see your mail app. / It does not download or measure pictures that a pasted signature links to. / It cannot show how every mail app will draw the signature. The preview is this browser's. Send yourself an email to check. / It does not use the logos of social networks. Links are words, or names in small boxes. / It does not make right-to-left signatures (for example Arabic or Hebrew) in this version. / It does not check who you are. Use only names, titles and logos that are yours to use. / It makes no claim about energy, carbon or spam filters. It reports sizes. |
+| W-D8 | last line under "What it does not do" | LinkedIn, X, Facebook, Instagram, YouTube, GitHub, TikTok, WhatsApp, Gmail, Outlook, Apple Mail and Thunderbird are names of their owners' products. This tool is not connected with them. |
+| W-D4 | privacy heading | What stays in your browser |
+| W-D5 | privacy text | What you type, paste or pick is worked on in this browser tab, with your device's own memory. The page does not send it to us or to anyone else, and it does not save it: not on our server and not in your browser's storage. It leaves the page only when you copy or download it yourself. The page, and two helper files it loads when you first shrink a signature or pick a picture, come from our server like any web page, and our visitor statistics count page views. They do not include what you type. |
+| W-D6 | size heading | Why size matters, and when it does not |
+| W-D7 | size text | A picture that travels inside an email is coded into letters and digits, which takes about 37% more room than the file, and it travels again with every email you send. Each copy counts against the storage of the mailbox it sits in: yours for sent email, and each reader's. A picture that is only linked adds just its address. So shrinking pictures saves mailbox storage only when they travel inside your emails. With a small picture the amounts are small. They become large when a full-size picture was pasted in: in our test, a 2.0 MB test picture used as it was would add about 2.8 MB to every email, and a copy made at twice the size it was shown at was under 6 KB. **VERIFY AT SOURCE BEFORE PUBLISHING** for Gmail: the second sentence (as W-M25). |
+
+## 9. FAQ
+
+| id | Question | Draft answer |
+|---|---|---|
+| W-F1 | Is what I type sent anywhere? | No. The page builds, measures and shrinks the signature in your browser. What you type, paste or pick is not sent to us or to anyone else, and the page does not save it. The website counts page views, as on every page. |
+| W-F2 | How big should an email signature be? | There is no single rule. Gmail is reported to allow [[signature.gmailChars]] characters [**VERIFY**, as W-M40], and Microsoft documents [[signature.exchangeChars]] characters for a signature that a company adds to every email by a rule. We did not find a published limit for other mail apps. Our own guide: up to [[signature.htmlGoodChars]] characters of HTML, each picture up to [[signature.imageGoodKb]] KB, all pictures together up to [[signature.imagesGoodKb]] KB. The meter shows where yours stands. |
+| W-F3 | What size should the picture be? | As many pixels as it is shown at, or twice that for a linked picture so it stays sharp on phone screens. A logo shown 120 pixels wide needs a file 120 or 240 pixels wide. In our tests with two test pictures such files were 2 to 6 KB. The page makes that copy for you. |
+| W-F4 | Does a smaller signature save storage? | When pictures travel inside your emails, yes: each email is smaller, in your sent email and in each reader's mailbox. The meter multiplies the size by the emails you say you send. When your mail app keeps pictures as links, they were never inside the emails, so making them smaller saves no mailbox storage; it only makes them load faster. How many bytes a mail service stores on its own disks is not public, and this page does not guess. **VERIFY AT SOURCE BEFORE PUBLISHING** for Gmail: the first sentence (as W-M25). |
+| W-F5 | Why is my signature so many characters when it shows so few words? | Usually for one of three reasons. A picture is stored in the code as text. Or the signature was made in Word or Outlook, which add hidden settings: the seven files we measured were 43 to 71 KB for about a hundred to a thousand characters of words. Removing them makes the file much smaller, but it may not make your emails smaller: in 37 Outlook emails we measured, this hidden data had not been sent along. Or the signature was copied by selecting it in a browser, which adds styling of the browser's own. The "Shrink" tab shows which it is. |
+| W-F6 | Gmail says my signature is too long. What can I do? | **VERIFY AT SOURCE BEFORE PUBLISHING** (W-M40). Draft: "Paste it into the Shrink tab. If a picture is stored in the code, save it as a file and add it in Gmail's signature box instead. If the signature came from Word or Outlook, the clean-up removes the hidden settings." |
+| W-F7 | Why are there no social media icons? | Icons are picture files. Each one has to be kept on a website, or travels inside every email. And the networks' logos belong to the networks. This tool writes the links as words, or as names in small boxes that the signature draws itself. |
+| W-F8 | Why PNG and JPEG only? | They are the two picture types that mail apps in general show. Newer types such as WebP, AVIF and SVG are not shown everywhere; Microsoft's documentation says SVG is not supported in mail signatures. |
+| W-F9 | Will it look the same in Outlook, Gmail and Apple Mail? | We cannot promise that. The signature is written the cautious way (tables, simple styles, fixed picture sizes, common fonts), but each mail app draws HTML in its own way, and we have not tested every one. Send yourself an email and look at it on a computer and on a phone. |
+| W-F10 | What does the look check do? | After each optional step that makes a signature smaller, the page draws the old and the new version, out of sight, and compares the words, the links, the pictures' places, the text styles, borders and backgrounds, and the position of each part. If anything differs, the step is not applied. The check uses this browser. It cannot tell how another mail app draws the signature. The first clean-up (hidden data, parts a signature cannot use) is not compared; the page lists what it removed. |
+| W-F11 | Does the signature contain a link to you or a tracker? | No. A signature you build here holds only what you typed. A signature you shrink keeps what was in it; the page lists the tracking pictures it finds. |
+| W-F12 | Is it free? | Yes. No account, no payment, no limit on how often you use it. |
+
+## 10. Call-to-action band, hub, tile
+
+| id | Where | Draft |
+|---|---|---|
+| W-C4 | band heading and text | More free tools. / Check how a link looks when it is shared, merge PDF files, make a chart image. (Use only the tools the build publishes; lane 3 words it per feature.) |
+| W-C5 | band buttons | See all tools (to `/tools`) |
+| W-C1 | tile name (21 characters) | Email signature maker |
+| W-C2 | tile name on phones (15) | Email signature |
+| W-C3 | tile description (25, no digit, no full stop) | Build, measure and shrink |
+| W-H1 | hub block heading | Email signatures, in your browser |
+| W-H2 | hub block line | It runs on your device: what you type or paste is not uploaded. |
+| W-H3 | hub entry | Build an HTML email signature, see how big it is, and make an existing one smaller. |
+
+## 11. Legal sentences (drafts for the owner; not applied in version 1's staging build)
+
+| id | Where | Draft |
+|---|---|---|
+| W-X1 | Terms, section 2, in a `feature:signature` block | The website's free email signature generator works in your browser: what you type, the signatures you paste and the pictures you choose there are not sent to us. You are responsible for what you put in a signature, and you may use only names, titles and logos that you have the right to use. The sizes the tool shows are estimates, and it does not test a signature in your mail app or against any law: check a signature before you use it. |
+| W-X2 | Privacy, section 2 table, in a `feature:signature` block | **Email signature generator**: nothing. The page builds, measures and shrinks signatures in your browser; your details, signatures and pictures are not sent to us and are not stored. |
+
+## 12. Version 2 drafts (only if the owner decides to build those parts)
+
+| id | Where | Draft |
+|---|---|---|
+| W-V1 | page, hosted pictures | Signed in, you can keep the small picture on Link To Card and the signature links to it. The picture is then public to anyone who has its address. We keep it for as long as your account exists, so that emails you have already sent keep showing it. |
+| W-V2 | upload confirmation | I confirm this picture is mine to use. If it shows a person, it shows me, or a person who agreed. |
+| W-V3 | Terms | A picture you store for an email signature is served to anyone who has its address, for as long as your account exists or until you delete it. You may store only pictures you have the right to use. We remove pictures that are reported and break these terms. |
+| W-V4 | Privacy | **Signature pictures**: the pictures you store for email signatures, their size and when you stored them. Kept until you delete them or your account is deleted. |
+| W-V5 | page, measuring linked pictures | To measure linked pictures, this page sends their addresses to our server, which requests each picture and reports its size. Only the addresses are sent, not your signature. |
+| W-V6 | Privacy | **Signature picture checks**: the addresses of pictures you ask us to measure. Our server requests them once; the addresses are not kept after the answer. |
+
+---
+
+## 13. Everything marked VERIFY AT SOURCE, in one list
+
+| Fact the wording depends on | Sentences | Source to open or check to do |
+|---|---|---|
+| Gmail's signature limit of 10,000 characters, and what counts toward it | W-M40, W-F2, W-F6 | https://support.google.com/mail/answer/8395 ; manual check 1 |
+| Gmail counts stored messages and attachments toward a mailbox's storage (so "each copy counts against the mailbox it sits in" holds for Gmail too) | W-M23, W-M25, W-D7 (second sentence), W-F4 (first sentence) | https://support.google.com/googleone/answer/9312312 ; manual check 17. Read at the source for Exchange Online (quotas are per mailbox). |
+| Gmail does not show pictures stored in the code (`data:`) | W-B46, W-L4 | caniemail project data (read in its files; tests from 2020 and 2024); manual check 4 |
+| Gmail's menu names; the place of the picture button; its size choices; where Gmail keeps an uploaded picture | W-G1, W-G2 | https://support.google.com/mail/answer/8395 , https://support.google.com/mail/answer/11468381 ; manual check 2 |
+| The Gmail phone app's text-only signature and its fallback to the web signature | W-G3 | manual check 3 |
+| Outlook for Windows (classic): menu path; the place of the picture button; whether an inserted picture is shown whole and at what size; that it is placed inside every email; whether Outlook saves the picture again; the signatures folder; roaming signatures | W-G4, W-G5, W-G6, W-M13b | Microsoft Support "Create and add an email signature in Outlook"; https://support.microsoft.com/outlook/outlook-roaming-signatures ; manual checks 5, 6, 7 |
+| New Outlook, Outlook on the web, Outlook.com: menu path; what happens to a pasted picture | W-G7 | manual check 9 |
+| Outlook for Mac: menu path | W-G8 | https://support.microsoft.com/outlook/create-insert-or-change-a-signature-in-outlook-for-mac ; manual check 10 |
+| Apple Mail: menu path, the font tick box's label, that a dragged picture is placed inside every email | W-G9, W-G10 | https://support.apple.com/guide/mail/mail11943/mac ; manual check 10 |
+| iPhone: settings path, selecting and copying a signature, shake to undo | W-G11 | manual check 11 |
+| Gmail dropping the whole style for newer colour forms; Gmail not reading style blocks inside a message | W-L7, W-L10 | caniemail project notes and data (read in its files); worded as "according to" |
+| The cleaned Word or Outlook signature in Outlook for Windows (classic); that the hidden data is not sent with each email | W-S32, W-S41 (both worded as untested), W-S62b, W-F5 (worded as "in the emails we measured") | manual check 8 |
+| Which mail apps keep a pasted picture link and which copy the picture into each email | W-B62, W-M12, W-S23 (all worded as "some mail apps" and "we have not confirmed") | manual checks 3, 5, 9, 10; a confirmed mail app is added to `SIGNATURE.keepsLinkedPictures` |
+| "40% to 50% larger" for a hand copy | W-M42 | measured by us in Chromium only (38% and 51% on two signatures); re-word as "larger" if the owner prefers no figure |
+
+Facts that were read at the primary source or measured by us and need only a re-check on the ship day:
+Microsoft's 5,000-character disclaimer limit (W-M41, W-F2); Microsoft's "SVG files aren't supported in mail
+signatures" (W-L6, W-F8); Microsoft's article on pictures inserted larger on scaled Windows screens (W-G5 step 4);
+Thunderbird's labels and behaviour, including that it hides remote pictures by default (W-G12, W-G13, W-B38,
+W-M12, W-M12b, W-M15); the caniemail data on web fonts (W-B55: not loaded in Gmail and Outlook.com, partial in
+Outlook for Windows) and on Apple Mail showing pictures inside an email at their pixel size (W-S65, W-B66); the
+base64 overhead of about 37% (W-M13, W-D7; measured by us: +37.56% on a 40,000-byte picture; Microsoft's own
+documentation says "approximately 33%" for the encoding alone); the Word file sizes in W-F5 (measured by us on 7
+files) and "37 Outlook emails" (measured by us: none held the hidden style list); "a 2.0 MB test picture", "about
+2.8 MB" and "under 6 KB" in W-D7 (2,136,458 bytes; 2,923,906 bytes inside an email; 5,387 bytes; a synthetic,
+photo-like test picture) and the "2 to 6 KB" in W-F3 (two test pictures); "167 KB" and "under 6 KB" in W-L36
+(171,232 bytes for 24 frames; 5,549 bytes for the first frame saved as a GIF); the character figures in W-B33
+(582 and 399 for a name in a box, 182 and 204 for a word, with the example addresses).

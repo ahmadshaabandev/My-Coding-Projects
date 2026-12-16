@@ -1,0 +1,194 @@
+{
+  "chromium": "157.0.8103.78",
+  "csp": "default-src 'self'; script-src 'self' https://cdn.paddle.com https://challenges.cloudflare.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://*.paddle.com; img-src 'self' data: blob: https://*.paddle.com; font-src 'self'; connect-src 'self' https://*.paddle.com https://cloudflareinsights.com; frame-src https://*.paddle.com https://challenges.cloudflare.com; form-action 'self' mailto:; base-uri 'self'; object-src 'none'; frame-ancestors 'none'",
+  "results": {
+    "fetch_data_url": "threw TypeError: Failed to fetch",
+    "fetch_blob_url": "threw TypeError: Failed to fetch",
+    "fetch_self": "ok 200 70 bytes",
+    "blob_arrayBuffer": 70,
+    "A_sandbox_allow_same_origin": {
+      "loaded": true,
+      "readable": true,
+      "inlineStyle": "rgb(4, 5, 6)",
+      "styleBlock": "rgb(1, 2, 3)",
+      "bodyBackground": "rgb(255, 0, 0)",
+      "scrollHeight": 117,
+      "img_data": {
+        "complete": true,
+        "naturalWidth": 1
+      },
+      "img_self": {
+        "complete": true,
+        "naturalWidth": 1
+      },
+      "img_blob": {
+        "complete": true,
+        "naturalWidth": 1
+      },
+      "img_remote": {
+        "complete": true,
+        "naturalWidth": 0
+      },
+      "img_remotehttp": {
+        "complete": true,
+        "naturalWidth": 0
+      },
+      "baseURI": "http://localhost:45429/",
+      "url": "about:srcdoc",
+      "execCopyInFrame": false,
+      "scriptRan": 0
+    },
+    "B_sandbox_empty": {
+      "loaded": true,
+      "readable": false,
+      "scriptRan": 0
+    },
+    "C_sandbox_scripts": {
+      "loaded": true,
+      "readable": true,
+      "scriptRan": 0
+    },
+    "D_no_sandbox": {
+      "loaded": true,
+      "readable": true,
+      "scriptRan": 0
+    },
+    "E_blob_frame": {
+      "text": null,
+      "violations": [
+        {
+          "where": "top",
+          "directive": "frame-src",
+          "blocked": "blob"
+        }
+      ]
+    },
+    "F_data_frame": {
+      "text": null,
+      "violations": [
+        {
+          "where": "top",
+          "directive": "frame-src",
+          "blocked": ""
+        }
+      ]
+    },
+    "G_wasm": "blocked: CompileError: WebAssembly.instantiate(): Compiling or instantiating WebAssembly module violates the following Content Security policy directive because 'unsafe-eval' is not an allowed source ",
+    "H_fetch_other": "threw TypeError",
+    "H_violations": [
+      {
+        "where": "top",
+        "directive": "script-src",
+        "blocked": "wasm-eval"
+      },
+      {
+        "where": "top",
+        "directive": "connect-src",
+        "blocked": "https://example.com/"
+      }
+    ],
+    "I_img_remote": {
+      "state": "error",
+      "violations": [
+        {
+          "where": "top",
+          "directive": "img-src",
+          "blocked": "https://example.com/z.png"
+        }
+      ]
+    },
+    "J_canvas": {
+      "image/png": {
+        "type": "image/png",
+        "bytes": 279
+      },
+      "image/jpeg": {
+        "type": "image/jpeg",
+        "bytes": 784
+      },
+      "image/webp": {
+        "type": "image/webp",
+        "bytes": 574
+      },
+      "image/avif": {
+        "type": "image/png",
+        "bytes": 279
+      },
+      "toDataURLwebp": "data:image/webp;base64,",
+      "createImageBitmap": "1x1",
+      "OffscreenCanvas": "function",
+      "CompressionStream": "function"
+    },
+    "K_clipboard": {
+      "wrote": true,
+      "types": [
+        "text/plain",
+        "text/html"
+      ],
+      "htmlBack": "<table cellpadding=\"0\" style=\"font-family:Arial\"><tbody><tr><td style=\"color:#f60\"><b>Alex Example</b></td></tr></tbody></table>"
+    },
+    "violationsAll": [
+      {
+        "where": "top",
+        "directive": "connect-src",
+        "blocked": "data"
+      },
+      {
+        "where": "top",
+        "directive": "connect-src",
+        "blocked": "blob"
+      },
+      {
+        "where": "top",
+        "directive": "frame-src",
+        "blocked": "blob"
+      },
+      {
+        "where": "top",
+        "directive": "frame-src",
+        "blocked": ""
+      },
+      {
+        "where": "top",
+        "directive": "script-src",
+        "blocked": "wasm-eval"
+      },
+      {
+        "where": "top",
+        "directive": "connect-src",
+        "blocked": "https://example.com/"
+      },
+      {
+        "where": "top",
+        "directive": "img-src",
+        "blocked": "https://example.com/z.png"
+      }
+    ]
+  },
+  "frameBScreenshotBytes": 2174,
+  "console": [
+    "error: Connecting to 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==' violates the following Content Security Policy directive: \"connect-src 'self' https://*.paddle.com https://cloudflareinsights.com\". The action has been blocked.",
+    "error: Fetch API cannot load data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==. Refused to connect because it violates the document's Content Security Policy.",
+    "error: Connecting to 'blob:http://localhost:45429/401c98b8-1649-479f-9429-65b55f09c98c' violates the following Content Security Policy directive: \"connect-src 'self' https://*.paddle.com https://cloudflareinsights.com\". The action has been blocked.",
+    "error: Fetch API cannot load blob:http://localhost:45429/401c98b8-1649-479f-9429-65b55f09c98c. Refused to connect because it violates the document's Content Security Policy.",
+    "error: Loading the image 'https://example.com/x.png' violates the following Content Security Policy directive: \"img-src 'self' data: blob: https://*.paddle.com\". The action has been blocked.",
+    "error: Loading the image 'http://example.com/y.png' violates the following Content Security Policy directive: \"img-src 'self' data: blob: https://*.paddle.com\". The action has been blocked.",
+    "error: Blocked script execution in 'about:srcdoc' because the document's frame is sandboxed and the 'allow-scripts' permission is not set.",
+    "error: Not allowed to load local resource: blob:http://localhost:45429/401c98b8-1649-479f-9429-65b55f09c98c",
+    "error: Loading the image 'https://example.com/x.png' violates the following Content Security Policy directive: \"img-src 'self' data: blob: https://*.paddle.com\". The action has been blocked.",
+    "error: Loading the image 'http://example.com/y.png' violates the following Content Security Policy directive: \"img-src 'self' data: blob: https://*.paddle.com\". The action has been blocked.",
+    "error: Blocked script execution in 'about:srcdoc' because the document's frame is sandboxed and the 'allow-scripts' permission is not set.",
+    "warning: An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing.",
+    "error: Loading the image 'https://example.com/x.png' violates the following Content Security Policy directive: \"img-src 'self' data: blob: https://*.paddle.com\". The action has been blocked.",
+    "error: Loading the image 'http://example.com/y.png' violates the following Content Security Policy directive: \"img-src 'self' data: blob: https://*.paddle.com\". The action has been blocked.",
+    "error: Executing inline script violates the following Content Security Policy directive 'script-src 'self' https://cdn.paddle.com https://challenges.cloudflare.com https://static.cloudflareinsights.com'. Either the 'unsafe-inline' keyword, a hash ('sha256-4cUKqS/iO6Hs81ehxlogrGreio5skKbNdRwIG8jQ1N8='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+    "error: Loading the image 'https://example.com/x.png' violates the following Content Security Policy directive: \"img-src 'self' data: blob: https://*.paddle.com\". The action has been blocked.",
+    "error: Loading the image 'http://example.com/y.png' violates the following Content Security Policy directive: \"img-src 'self' data: blob: https://*.paddle.com\". The action has been blocked.",
+    "error: Executing inline script violates the following Content Security Policy directive 'script-src 'self' https://cdn.paddle.com https://challenges.cloudflare.com https://static.cloudflareinsights.com'. Either the 'unsafe-inline' keyword, a hash ('sha256-4cUKqS/iO6Hs81ehxlogrGreio5skKbNdRwIG8jQ1N8='), or a nonce ('nonce-...') is required to enable inline execution. The action has been blocked.",
+    "error: Framing 'blob:http://localhost:45429/f1885e63-4c14-4ff8-9e20-3b294a1424fe' violates the following Content Security Policy directive: \"frame-src https://*.paddle.com https://challenges.cloudflare.com\". The request has been blocked.\n",
+    "error: Framing '' violates the following Content Security Policy directive: \"frame-src https://*.paddle.com https://challenges.cloudflare.com\". The request has been blocked.\n",
+    "error: Connecting to 'https://example.com/' violates the following Content Security Policy directive: \"connect-src 'self' https://*.paddle.com https://cloudflareinsights.com\". The action has been blocked.",
+    "error: Fetch API cannot load https://example.com/. Refused to connect because it violates the document's Content Security Policy.",
+    "error: Loading the image 'https://example.com/z.png' violates the following Content Security Policy directive: \"img-src 'self' data: blob: https://*.paddle.com\". The action has been blocked."
+  ]
+}

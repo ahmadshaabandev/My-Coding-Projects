@@ -1,0 +1,270 @@
+{
+ "chromium": "157.0.8103.78",
+ "forms": {
+  "/f-plain js=false": {
+   "afterEnter": [
+    "GET /f-plain?name=Secret+Name&email=a%40example.com"
+   ],
+   "afterClick": [],
+   "url": "/f-plain?name=Secret+Name&email=a%40example.com"
+  },
+  "/f-dialog js=false": {
+   "afterEnter": [],
+   "afterClick": [],
+   "url": "/f-dialog"
+  },
+  "/f-none js=false": {
+   "afterEnter": [],
+   "afterClick": [],
+   "url": "/f-none"
+  },
+  "/f-plain js=true": {
+   "afterEnter": [
+    "GET /f-plain?name=Secret+Name&email=a%40example.com"
+   ],
+   "afterClick": [],
+   "url": "/f-plain?name=Secret+Name&email=a%40example.com"
+  },
+  "/f-dialog js=true": {
+   "afterEnter": [],
+   "afterClick": [],
+   "url": "/f-dialog"
+  },
+  "/f-none js=true": {
+   "afterEnter": [],
+   "afterClick": [],
+   "url": "/f-none"
+  }
+ },
+ "look": {
+  "A badge background lost (white text on white)": [
+   "style",
+   "box-count"
+  ],
+  "B underline lost on a link whose text is in a span": [
+   "style"
+  ],
+  "C 20px left padding lost in a fixed-width cell": [
+   "text-position 20px",
+   "block-box 20px"
+  ],
+  "D non-breaking spaces collapsed in a paragraph": [
+   "text",
+   "style"
+  ],
+  "E divider border colour changed (2px accent to 2px white)": [
+   "box"
+  ],
+  "F text-align centre lost in a fixed-width cell": [
+   "style"
+  ],
+  "I row background colour lost (class rule not inlined)": [
+   "style",
+   "box-count"
+  ],
+  "J glued words (all space between tags removed)": [
+   "text",
+   "block-box 4px"
+  ],
+  "K white-space:pre-wrap text collapsed": [
+   "block-box 15px",
+   "size"
+  ],
+  "CONTROL 1 the same document twice (builder output, everything on, badges)": [],
+  "CONTROL 2 empty wrappers removed, same look": [],
+  "CONTROL 3 width and height equal to the drawn size written on a data: picture": [],
+  "CONTROL 4 rgb() written as hex": []
+ },
+ "render": {
+  "side, 3 boxes @600": {
+   "table": [
+    274,
+    186
+   ],
+   "overflow": false,
+   "cells": 3,
+   "rows": 1,
+   "firstCell": [
+    62,
+    23
+   ],
+   "cellHeights": [
+    23
+   ],
+   "border": "rgb(37, 99, 235) 1px",
+   "bg": "rgba(0, 0, 0, 0)",
+   "label": "LinkedIn"
+  },
+  "side, 9 boxes @600": {
+   "table": [
+    280,
+    246
+   ],
+   "overflow": false,
+   "cells": 9,
+   "rows": 3,
+   "firstCell": [
+    62,
+    23
+   ],
+   "cellHeights": [
+    23
+   ],
+   "border": "rgb(37, 99, 235) 1px",
+   "bg": "rgba(0, 0, 0, 0)",
+   "label": "LinkedIn"
+  },
+  "side, 9 badges @600": {
+   "table": [
+    322,
+    184
+   ],
+   "overflow": false,
+   "cells": 9,
+   "rows": 1,
+   "firstCell": [
+    22,
+    22
+   ],
+   "cellHeights": [
+    22
+   ],
+   "border": "rgb(102, 102, 102) 0px",
+   "bg": "rgb(37, 99, 235)",
+   "label": "Li"
+  },
+  "side, marker @600": {
+   "table": [
+    427,
+    190
+   ],
+   "overflow": false,
+   "cells": 0,
+   "rows": 0,
+   "firstCell": null,
+   "cellHeights": [],
+   "border": null,
+   "bg": null,
+   "label": null,
+   "marker": [
+    108,
+    12
+   ]
+  },
+  "divider, 9 boxes @600": {
+   "table": [
+    403,
+    227
+   ],
+   "overflow": false,
+   "cells": 9,
+   "rows": 3,
+   "firstCell": [
+    62,
+    23
+   ],
+   "cellHeights": [
+    23
+   ],
+   "border": "rgb(37, 99, 235) 1px",
+   "bg": "rgba(0, 0, 0, 0)",
+   "label": "LinkedIn"
+  },
+  "side, 3 boxes @375": {
+   "table": [
+    274,
+    186
+   ],
+   "overflow": false,
+   "cells": 3,
+   "rows": 1,
+   "firstCell": [
+    62,
+    23
+   ],
+   "cellHeights": [
+    23
+   ],
+   "border": "rgb(37, 99, 235) 1px",
+   "bg": "rgba(0, 0, 0, 0)",
+   "label": "LinkedIn"
+  },
+  "side, 9 boxes @375": {
+   "table": [
+    280,
+    246
+   ],
+   "overflow": false,
+   "cells": 9,
+   "rows": 3,
+   "firstCell": [
+    62,
+    23
+   ],
+   "cellHeights": [
+    23
+   ],
+   "border": "rgb(37, 99, 235) 1px",
+   "bg": "rgba(0, 0, 0, 0)",
+   "label": "LinkedIn"
+  },
+  "side, 9 badges @375": {
+   "table": [
+    322,
+    184
+   ],
+   "overflow": false,
+   "cells": 9,
+   "rows": 1,
+   "firstCell": [
+    22,
+    22
+   ],
+   "cellHeights": [
+    22
+   ],
+   "border": "rgb(102, 102, 102) 0px",
+   "bg": "rgb(37, 99, 235)",
+   "label": "Li"
+  },
+  "side, marker @375": {
+   "table": [
+    351,
+    208
+   ],
+   "overflow": false,
+   "cells": 0,
+   "rows": 0,
+   "firstCell": null,
+   "cellHeights": [],
+   "border": null,
+   "bg": null,
+   "label": null,
+   "marker": [
+    80,
+    30
+   ]
+  },
+  "divider, 9 boxes @375": {
+   "table": [
+    356,
+    245
+   ],
+   "overflow": false,
+   "cells": 9,
+   "rows": 3,
+   "firstCell": [
+    62,
+    23
+   ],
+   "cellHeights": [
+    23,
+    41
+   ],
+   "border": "rgb(37, 99, 235) 1px",
+   "bg": "rgba(0, 0, 0, 0)",
+   "label": "LinkedIn"
+  }
+ },
+ "console": []
+}

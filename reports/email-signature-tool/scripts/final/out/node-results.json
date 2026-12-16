@@ -1,0 +1,266 @@
+{
+ "builder": {
+  "side": {
+   "small": 1798,
+   "fullBadge": 3967,
+   "fullBoxes": 3647
+  },
+  "stacked": {
+   "small": 1742,
+   "fullBadge": 3899,
+   "fullBoxes": 3579
+  },
+  "divider": {
+   "small": 2008,
+   "fullBadge": 4177,
+   "fullBoxes": 3857
+  },
+  "bar": {
+   "small": 1923,
+   "fullBadge": 4092,
+   "fullBoxes": 3772
+  },
+  "compact": {
+   "small": 1438,
+   "fullBadge": 1859,
+   "fullBoxes": 1859
+  },
+  "cost": {
+   "badgeFirst": 689,
+   "badgeNext": 505,
+   "badge9": 4725,
+   "boxFirst": 582,
+   "boxNext": 399,
+   "box5th": 399,
+   "box9": 4134,
+   "textFirst": 182,
+   "textNext": 204,
+   "text9": 1888
+  },
+  "skeletonOnly": 1412,
+  "withLabelsExtraMobile": 2125,
+  "marker": 1562,
+  "previewHrefs": [
+   "#"
+  ],
+  "previewHasTarget": false,
+  "previewTabindex": 6,
+  "previewLinks": 6
+ },
+ "qp": {
+  "bar.boxes.html": [
+   3772,
+   4080
+  ],
+  "bar.full.html": [
+   4092,
+   4451
+  ],
+  "bar.small.html": [
+   1923,
+   2087
+  ],
+  "compact.boxes.html": [
+   1859,
+   2006
+  ],
+  "compact.full.html": [
+   1859,
+   2006
+  ],
+  "compact.small.html": [
+   1438,
+   1555
+  ],
+  "divider.boxes.html": [
+   3857,
+   4166
+  ],
+  "divider.full.html": [
+   4177,
+   4537
+  ],
+  "divider.small.html": [
+   2008,
+   2173
+  ],
+  "side.boxes.html": [
+   3647,
+   3943
+  ],
+  "side.full.html": [
+   3967,
+   4314
+  ],
+  "side.small.html": [
+   1798,
+   1953
+  ],
+  "stacked.boxes.html": [
+   3579,
+   3866
+  ],
+  "stacked.full.html": [
+   3899,
+   4237
+  ],
+  "stacked.small.html": [
+   1742,
+   1890
+  ],
+  "arabic.html": [
+   1817,
+   2059
+  ],
+  "cyrillic.html": [
+   1834,
+   2111
+  ],
+  "small": {
+   "a=b": 5,
+   "a76": 79,
+   "a75": 75,
+   "eacute": 6,
+   "twoLines": 9
+  }
+ },
+ "hasOwn": {
+  "exports": [
+   "PLACEHOLDER",
+   "classifySrc",
+   "declText",
+   "linksOf",
+   "output",
+   "parseDecls",
+   "safeCss",
+   "safeDecls",
+   "safeHref",
+   "sanitize",
+   "serialize",
+   "textOf"
+  ],
+  "without": "throws: Object.hasOwn is not a function",
+  "withGuard": "[{\"t\":\"el\",\"name\":\"p\",\"attrs\":[[\"class\",\"x\"]],\"children\":[{\"t\":\"text\",\"data\":\"a\"",
+  "callsInBundle": 1
+ },
+ "indices": [
+  [
+   "comment",
+   0,
+   36,
+   "<!--[if mso]><xml>x</xml><![endif]-->"
+  ],
+  [
+   "tag",
+   37,
+   62,
+   "<p style=\"a:b\">t&amp;é</p>"
+  ],
+  [
+   "style",
+   63,
+   80,
+   "<style>p{}</style>"
+  ]
+ ],
+ "shape": {
+  "cases": [
+   {
+    "label": "5 MB of nested <div>",
+    "bytes": 5000000,
+    "maxDepth": 1000000,
+    "elements": 1000000,
+    "ms": 286
+   },
+   {
+    "label": "200,000 nested <span> with closings",
+    "bytes": 2600000,
+    "maxDepth": 200000,
+    "elements": 200000,
+    "ms": 90
+   },
+   {
+    "label": "300 unclosed <p>",
+    "bytes": 1200,
+    "maxDepth": 1,
+    "elements": 300,
+    "ms": 0
+   },
+   {
+    "label": "5 MB attribute",
+    "bytes": 5000017,
+    "maxDepth": 1,
+    "elements": 1,
+    "ms": 18
+   },
+   {
+    "label": "200,000 attributes",
+    "bytes": 2288898,
+    "maxDepth": 1,
+    "elements": 1,
+    "ms": 31
+   },
+   {
+    "label": "word w1-jseerden-default.htm",
+    "bytes": 47407,
+    "maxDepth": 13,
+    "elements": 95,
+    "ms": 1
+   },
+   {
+    "label": "word w2-gc-outlook.htm",
+    "bytes": 45589,
+    "maxDepth": 11,
+    "elements": 106,
+    "ms": 1
+   },
+   {
+    "label": "word w3-luc3as.htm",
+    "bytes": 72582,
+    "maxDepth": 13,
+    "elements": 95,
+    "ms": 1
+   },
+   {
+    "label": "word w4-alahly-en.htm",
+    "bytes": 44861,
+    "maxDepth": 10,
+    "elements": 64,
+    "ms": 1
+   },
+   {
+    "label": "word w5-erichugy-uni.htm",
+    "bytes": 43761,
+    "maxDepth": 7,
+    "elements": 52,
+    "ms": 1
+   },
+   {
+    "label": "word w6-erichugy-bolt.htm",
+    "bytes": 49184,
+    "maxDepth": 9,
+    "elements": 96,
+    "ms": 1
+   },
+   {
+    "label": "word w7-viktor.html",
+    "bytes": 45373,
+    "maxDepth": 13,
+    "elements": 69,
+    "ms": 1
+   }
+  ],
+  "competitorOutputs": {
+   "maxDepth": 18,
+   "elements": 61,
+   "deepest": "mailcraft.corporate.rich-clipboard.html",
+   "most": "clarkemedia.rich-clipboard.html"
+  },
+  "realOutlookBodies": {
+   "maxDepth": 45,
+   "elements": 1668,
+   "files": 37
+  }
+ },
+ "parseAtCapsMs": 76
+}

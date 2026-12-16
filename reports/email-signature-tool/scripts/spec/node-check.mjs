@@ -1,0 +1,10 @@
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+const { sanitize, output, textOf, linksOf } = await import('./proto-html.mjs');
+const hostile = readFileSync(new URL('./hostile.html', import.meta.url), 'utf8');
+const r = sanitize(hostile);
+const out = output(r);
+console.log(out);
+console.log(JSON.stringify(r.report));
+const bad = /<script|onerror|onload|onclick|javascript:|vbscript:|<iframe|<object|<embed|<form|<input|<svg|<meta|<base|<link|expression|url\(|@import|<!--|srcdoc|<math|<style>[^<]*</i;
+console.log('forbidden pattern in output:', (out.replace(/<style>[^<]*<\/style>/, '').match(bad) || [null])[0]);
