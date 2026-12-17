@@ -71,7 +71,8 @@ const NO_FLAGS = { phone: null, mobile: null, whatsapp: null, fax: null, address
 /** Flags before the phone, mobile and fax numbers and before the address (fictional numbers, real countries). */
 const FLAG_FIELDS: Record<string, string> = { flags: 'on', flag_phone: 'us', flag_mobile: 'ca', flag_fax: 'us', flag_place: 'address', flag_place_country: 'us' };
 const TEMPLATES = ['side', 'stacked', 'divider', 'bar', 'compact'] as const;
-const SEP = '<span style="color:#767676">&nbsp;|&nbsp;</span>';
+// A no-break space before the bar, a plain space after it: a wrapped line starts at the edge (polish 1).
+const SEP = '<span style="color:#767676">&nbsp;| </span>';
 const MARKER = '[Put your picture here]';
 const PNG_URI = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
@@ -372,11 +373,11 @@ describe('signature-core: the builder (3.2, 3.3)', () => {
 
   it('has the measured sizes of round 4 (spec-round4.md 7.3: each block in its own row costs characters)', () => {
     const sizes = Object.fromEntries(TEMPLATES.map((template) => [template, [core.buildSignature(SMALL, { ...OPTIONS, template }).length, core.buildSignature(FULL, { ...OPTIONS, template, socialStyle: 'boxes' }).length]]));
-    expect(sizes).toEqual({ side: [2663, 4519], stacked: [2683, 4515], divider: [3008, 4864], bar: [2788, 4644], compact: [1500, 2011] });
+    expect(sizes).toEqual({ side: [2653, 4542], stacked: [2673, 4538], divider: [3003, 4892], bar: [2792, 4681], compact: [1634, 2140] });
     const labelled = { ...SMALL, phone: { ...SMALL.phone, label: 'T' }, mobile: { label: 'M', text: '+1 555 0101', href: 'tel:+15550101' }, extra: 'Mon to Fri, 9 to 5' };
-    expect(core.buildSignature(labelled, OPTIONS)).toHaveLength(3136);
-    expect(core.buildSignature({ ...SMALL, image: { ...SMALL.image, src: null } }, OPTIONS)).toHaveLength(2429);
-    expect(core.buildSignature({ ...SMALL, social: [] }, OPTIONS)).toHaveLength(2017);
+    expect(core.buildSignature(labelled, OPTIONS)).toHaveLength(3121);
+    expect(core.buildSignature({ ...SMALL, image: { ...SMALL.image, src: null } }, OPTIONS)).toHaveLength(2419);
+    expect(core.buildSignature({ ...SMALL, social: [] }, OPTIONS)).toHaveLength(2012);
   });
 
   it('writes nothing without a name, and no line, link or picture of Link To Card (owner decision of 2026-12-16)', () => {
@@ -1169,7 +1170,7 @@ describe('signature-core round 2: contact lines, markers, flags and the logo row
 
   it('writes the example row of spec-round2.md 2.3 exactly, in its contact block: icons mode, medium, teal, a Lebanese flag before the phone number', () => {
     const data = { name: 'Alex', phone: { label: '', text: '+961 1 234 567', href: 'tel:+9611234567' }, flags: { phone: 'lb' } };
-    const row = `<tr><td width="22" valign="middle" style="width:22px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="tel:+9611234567" style="text-decoration:none"><img src="https://linktocard.com/i/s2/phone-0f766e-16.png" width="16" height="16" alt="Phone" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:16px;height:16px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td><td width="22" valign="middle" style="width:22px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="tel:+9611234567" style="text-decoration:none"><img src="https://linktocard.com/assets/signature-flags/v1/lb-16.png" width="16" height="12" alt="Lebanon" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:16px;height:12px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td><td valign="middle" style="padding:0;vertical-align:middle;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;mso-line-height-rule:exactly;color:#666666"><a href="tel:+9611234567" style="color:#666666;text-decoration:none"><span style="color:#666666;text-decoration:none">+961 1 234 567</span></a></td></tr>`;
+    const row = `<tr><td width="22" valign="middle" style="width:22px;min-width:22px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="tel:+9611234567" style="text-decoration:none"><img src="https://linktocard.com/i/s2/phone-0f766e-16.png" width="16" height="16" alt="Phone" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:16px;height:16px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td><td width="22" valign="middle" style="width:22px;min-width:22px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="tel:+9611234567" style="text-decoration:none"><img src="https://linktocard.com/assets/signature-flags/v1/lb-16.png" width="16" height="12" alt="Lebanon" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:16px;height:12px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td><td valign="middle" style="padding:0;vertical-align:middle;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;mso-line-height-rule:exactly;color:#666666"><a href="tel:+9611234567" style="color:#666666;text-decoration:none"><span style="color:#666666;text-decoration:none">+961 1 234 567</span></a></td></tr>`;
     const teal = { ...OPTIONS, accent: '#0f766e', contactMarks: 'icons' };
     expect(core.buildSignature(data, teal)).toBe(SIDE(`<tr>${NAMECELL('Alex', '#0f766e')}</tr>${SPACER(9)}${HOLD(`${TABLE_OPEN}${row}</table>`)}`));
     // "Your own" teal with another main colour gives the same icon.
@@ -1251,7 +1252,7 @@ describe('signature-core round 2: contact lines, markers, flags and the logo row
 
   it('the name flag (20 x 15, in its own cell after the name, spec-round4.md 2.1) and the address flag (16 x 12, before the address)', () => {
     const html = fixture('details.html');
-    expect(html).toContain('Alex Example</td><td width="6" style="width:6px;min-width:6px;font-size:1px;line-height:1px">&nbsp;</td><td width="20" valign="middle" style="width:20px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><img src="https://linktocard.com/assets/signature-flags/v1/lb-20.png" width="20" height="15" alt="Lebanon" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:20px;height:15px;font-family:Verdana,Geneva,sans-serif;font-size:12px;line-height:14px;color:#767676"></td></tr></table></td></tr>');
+    expect(html).toContain('Alex Example</td><td width="6" style="width:6px;min-width:6px;font-size:1px;line-height:1px">&nbsp;</td><td width="20" valign="middle" style="width:20px;min-width:20px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><img src="https://linktocard.com/assets/signature-flags/v1/lb-20.png" width="20" height="15" alt="Lebanon" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:20px;height:15px;font-family:Verdana,Geneva,sans-serif;font-size:12px;line-height:14px;color:#767676"></td></tr></table></td></tr>');
     expect(html).toMatch(/alt="Address"[^]*?<a href="https:\/\/maps\.example\.com\/\?q=1" target="_blank" rel="noopener" style="text-decoration:none"><img src="https:\/\/linktocard\.com\/assets\/signature-flags\/v1\/lb-16\.png" width="16" height="12" alt="Lebanon"/);
     expect(html).not.toContain('fax-0f766e');
   });
@@ -1484,8 +1485,9 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
         .replace('src="https://example.com/alex.png"', 'src="blob:https://x.example/1"');
       expect(core.buildPreview(data, options, 'blob:https://x.example/1'), `preview ${template}`).toBe(preview);
     }
-    // The lengths 2.2 gives (side 8,567 against round 3's 7,714 with the same fields).
-    expect(TEMPLATES.map((template) => fixture(`round4-${template}.html`).length)).toEqual([8567, 8147, 8409, 8328, 2197]);
+    // The lengths 2.2 gives (side 8,657 against round 3's 7,714 with the same fields; polish 1 added min-width to the
+    // picture cells, a plain space after each separator's bar and compact's first line in its own padded cell).
+    expect(TEMPLATES.map((template) => fixture(`round4-${template}.html`).length)).toEqual([8657, 8237, 8499, 8432, 2321]);
   });
 
   it('writes the raise and the word of spec-round4.md 2.3 byte for byte, as the logo block at the end of the column (B1)', () => {

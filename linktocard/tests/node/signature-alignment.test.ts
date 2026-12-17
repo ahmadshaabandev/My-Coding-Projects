@@ -137,8 +137,34 @@ function problems(html: string, want: Expect, template: string): string[] {
       if ((td.attribs.style ?? '').includes('mso-line-height-rule') || px(tdStyle['line-height'] ?? '1px') > 1) say(`an ancestor cell of a picture with a line height: ${where}`);
     }
   }
-  // Text cells (M1, M3, M14) and the marker.
+  // Narrow windows (polish 1): a browser squeezes a cell with a width down to what it holds when the table is wider than
+  // the window (a phone), so every cell with a width keeps it with the same min-width: the mark, flag, empty, gap, box
+  // gap and bar cells. A logo cell is exempt: its picture is as wide as the cell.
   const tds = all.filter((element) => element.name === 'td');
+  for (const td of tds) {
+    if (td.attribs.width === undefined) continue;
+    const logo = isRowCell(td) && elementsOf(td.children).some((element) => element.name === 'img' && element.attribs.width === td.attribs.width);
+    if (!logo && styleOf(td)['min-width'] !== `${td.attribs.width}px`) say(`a cell of width ${td.attribs.width} without the same min-width`);
+  }
+  // A separator breaks after its bar (polish 1): a no-break space after the bar would start a wrapped line one space in.
+  if (/\|&nbsp;/.test(html)) say('a separator with a no-break space after its bar');
+  // Vertical padding only on a cell alone in its row (M4; Outlook gives every cell of a row the largest, F11), except a
+  // row of boxes, whose cells all have the same.
+  for (const td of tds) {
+    const padding = (styleOf(td).padding ?? '0').split(' ');
+    const vertical = padding[0] !== '0' || (padding[2] ?? padding[0]) !== '0';
+    const row = kids(td.parent as Element);
+    if (vertical && row.length > 1 && !row.every((cell) => cell === td || styleOf(cell).padding === styleOf(td).padding || !hasText(cell))) say(`vertical padding on a cell that shares its row: ${ownText(td).slice(0, 20)}`);
+  }
+  // Compact (polish 1): the first line, the name and the role, is its own cell with 1 px of top padding (the name's ascent
+  // stays in its cell; L + 1 like every name line), the name span on L - 4 so that the line box stays L.
+  if (template === 'compact') {
+    const first = kids(kids(outer)[0]!)[0]!;
+    const L = want.V * 2;
+    const nameSpan = kids(first)[0];
+    if (!(first.attribs.style ?? '').startsWith('padding:1px 0 0 0;') || styleOf(first)['line-height'] !== `${L}px` || !nameSpan || styleOf(nameSpan)['line-height'] !== `${L - 4}px` || ownText(first).includes('@')) say('compact\'s first line not in its own padded cell');
+  }
+  // Text cells (M1, M3, M14) and the marker.
   for (const td of tds) {
     const style = styleOf(td);
     const tables = kids(td).filter((element) => element.name === 'table');
@@ -300,11 +326,20 @@ describe('signature alignment: the rules of spec-round4.md 5.2 B6 on the markup'
       ['<tr><td height="9" style="height:9px;font-size:1px;line-height:1px">', '<tr><td height="8" style="height:8px;font-size:1px;line-height:1px">', /a spacer of 8, the gap table says 9/],
       ['<table role=', '<table class="x" role=', /a class attribute/],
       ['font-size:11px;line-height:15px', 'font-size:11px;line-height:1.4em', /line-height 1\.4em/],
+      ['<td width="22" valign="middle" style="width:22px;min-width:22px;', '<td width="22" valign="middle" style="width:22px;', /a cell of width 22 without the same min-width/],
     ];
     for (const [from, to, found] of broken) {
       expect(html.includes(from), from).toBe(true);
       expect(problems(html.replace(from, to), want, 'side').join('\n'), from).toMatch(found);
     }
+    // The separator of the text lines (compact) with a no-break space after its bar.
+    const compact = build({ ...BASE, ...SETS.A, template: 'compact', size: 'medium', social_icon_px: '24' }, MIXES.none!).html;
+    expect(problems(compact, expectedRow('A', 24, 'medium', 'compact'), 'compact')).toEqual([]);
+    expect(compact).toContain('&nbsp;| </span>');
+    expect(problems(compact.split('&nbsp;| </span>').join('&nbsp;|&nbsp;</span>'), expectedRow('A', 24, 'medium', 'compact'), 'compact').join('\n')).toMatch(/no-break space after its bar/);
+    expect(problems(compact.replace('padding:1px 0 0 0;', 'padding:0;'), expectedRow('A', 24, 'medium', 'compact'), 'compact').join('\n')).toMatch(/compact's first line not in its own padded cell/);
+    const padded = html.replace('<td width="22" valign="middle" style="width:22px;min-width:22px;padding:0;', '<td width="22" valign="middle" style="width:22px;min-width:22px;padding:1px 0 0 0;');
+    expect(problems(padded, want, 'side').join('\n')).toMatch(/vertical padding on a cell that shares its row/);
     const lead = html.replace(/(<tr>)(<td width="30" height="30" valign="middle")/, '$1<td width="12" style="width:12px;min-width:12px;font-size:1px;line-height:1px">&nbsp;</td>$2');
     expect(lead).not.toBe(html);
     expect(problems(lead, want, 'side').join('\n')).toMatch(/does not start with a logo or a word/);

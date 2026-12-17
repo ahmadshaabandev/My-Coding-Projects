@@ -38,9 +38,10 @@ describe('signature-meter: bytes (4.1)', () => {
     expect(meter.qpBytes('ab \ncd')).toBe(9);
     expect(meter.qpBytes('ab\r\ncd')).toBe(6);
     expect(meter.qpBytes('')).toBe(0);
-    // Round 4's structure (spec-round4.md 2): 2,663 and 4,519 characters, "=" written as "=3D" and the soft line breaks.
-    expect(meter.qpBytes(fixture('side.small.html'))).toBe(2886);
-    expect(meter.qpBytes(fixture('side.boxes.html'))).toBe(4889);
+    // Round 4's structure (spec-round4.md 2, polish 1): 2,653 and 4,542 characters, "=" written as "=3D" and the soft
+    // line breaks.
+    expect(meter.qpBytes(fixture('side.small.html'))).toBe(2873);
+    expect(meter.qpBytes(fixture('side.boxes.html'))).toBe(4915);
   });
 
   it('base64WireBytes is base64 in lines of 76 characters with CR LF (research experiment c)', () => {
@@ -80,7 +81,7 @@ describe('signature-meter: measure (4.1, 4.5)', () => {
   it('no picture: one figure, mode none', () => {
     const m = meter.measure({ html, text, dataUris: [], hiddenBytes: 0, images: [] }, limits);
     expect(m).toEqual({
-      chars: 2663, htmlBytes: 2663, textBytes: text.length, htmlWire: 2886, textWire: meter.qpBytes(text), imageBytes: 0, unmeasuredImages: 0,
+      chars: 2653, htmlBytes: 2653, textBytes: text.length, htmlWire: 2873, textWire: meter.qpBytes(text), imageBytes: 0, unmeasuredImages: 0,
       picturesInside: 0, picturesMaybe: 0, minPerEmail: base, maxPerEmail: base, mode: 'none', comparable: true, hiddenBytes: 0,
     });
   });

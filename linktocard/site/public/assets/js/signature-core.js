@@ -1157,17 +1157,21 @@ function assemble(data, options, preview, pictures) {
     return imgTag(picture(flagSrc(base, cc, w), flagOf(cc).bytes[w], 'flag'), w, (w * 3) / 4, flagOf(cc).name);
   };
   const FS = `font-family:${stack};font-size:${fs}px;line-height:${lh}px;mso-line-height-rule:exactly;color:${o.text}`;
-  const sep = `<span style="color:${o.muted}">&nbsp;|&nbsp;</span>`;
+  // A no-break space before the bar and a plain space after it: a line that wraps breaks after the bar, so the next line
+  // starts at the column's edge, not one space in (polish 1; a no-break space after the bar moved it a space in).
+  const sep = `<span style="color:${o.muted}">&nbsp;| </span>`;
   const muted = (value) => (value ? `<span style="color:${o.muted}">${escapeText(value)}</span>` : '');
   // The building blocks of spec-round4.md 2.1.
   const spacer = (n, h) => `<tr><td${n > 1 ? ` colspan="${n}"` : ''} height="${h}" style="height:${h}px;font-size:1px;line-height:1px">&nbsp;</td></tr>`;
   const hold = (table) => `<tr><td style="padding:0;font-size:1px;line-height:1px">${table}</td></tr>`;
   const textRow = (html) => (html ? `<tr><td style="padding:0;${FS}">${html}</td></tr>` : '');
-  const picCell = (w, img) => `<td width="${w}" valign="middle" style="width:${w}px;padding:0;vertical-align:middle;font-size:1px;line-height:1px">${img}</td>`;
-  // min-width keeps the gap when a narrow window squeezes the row (browsers shrink an empty cell first; PAG-4).
+  // min-width keeps a cell's width when a narrow window (a phone) squeezes the table: browsers shrink a cell with a width
+  // down to what it holds, so a mark or flag column lost its 6 px gap to the text (polish 1) and a gap cell its gap (PAG-4).
+  // Outlook for Windows ignores min-width and does not squeeze (mail-rules.md F12).
+  const picCell = (w, img) => `<td width="${w}" valign="middle" style="width:${w}px;min-width:${w}px;padding:0;vertical-align:middle;font-size:1px;line-height:1px">${img}</td>`;
   const gapCell = (n) => `<td width="${n}" style="width:${n}px;min-width:${n}px;font-size:1px;line-height:1px">&nbsp;</td>`;
-  const emptyCell = (w) => `<td width="${w}" style="width:${w}px;padding:0;font-size:1px;line-height:1px">&nbsp;</td>`;
-  const boxGap = '<td width="6" style="width:6px;font-size:1px;line-height:1px">&nbsp;</td>';
+  const emptyCell = (w) => `<td width="${w}" style="width:${w}px;min-width:${w}px;padding:0;font-size:1px;line-height:1px">&nbsp;</td>`;
+  const boxGap = `<td width="${BOX_ROW_GAP}" style="width:${BOX_ROW_GAP}px;min-width:${BOX_ROW_GAP}px;font-size:1px;line-height:1px">&nbsp;</td>`;
   const flags = d.flags && typeof d.flags === 'object' && !compact ? d.flags : {};
   const flagFor = (key) => (flagOf(flags[key]) ? flags[key] : null);
   /** One column of a layout (COLUMN of 2.1): its blocks in order, each { rows, gap } with `gap` the spacer above it
@@ -1365,14 +1369,19 @@ function assemble(data, options, preview, pictures) {
     rows = `<tr>${pictureCell('0 12px 0 0')}${holder('0 12px 0 0')}${left}</td><td valign="top" style="padding:0 0 0 12px;vertical-align:top;border-left:2px solid ${o.accent};font-size:1px;line-height:1px">${right}</td></tr>`;
   } else if (o.template === 'bar') {
     cols = img ? 3 : 2;
-    rows = `<tr><td width="4" bgcolor="${o.accent}" style="width:4px;background-color:${o.accent};font-size:1px;line-height:1px">&nbsp;</td>${holder('0 0 0 12px')}${column([nameBlock, contactOf(lines([contact, web, book, addr])), ...after])}</td>${pictureCell('0 0 0 16px')}</tr>`;
+    // min-width: a narrow window (a phone) squeezed the bar to nothing (polish 1).
+    rows = `<tr><td width="4" bgcolor="${o.accent}" style="width:4px;min-width:4px;background-color:${o.accent};font-size:1px;line-height:1px">&nbsp;</td>${holder('0 0 0 12px')}${column([nameBlock, contactOf(lines([contact, web, book, addr])), ...after])}</td>${pictureCell('0 0 0 16px')}</tr>`;
   } else {
-    // Compact keeps name and title on one line (its design): the name span's line height keeps that line exactly L.
+    // Compact keeps name and title on one line (its design): the name span's line height keeps that line box exactly L.
     const nameFamily = o.nameFont !== 'same' && o.nameFont !== o.font ? `font-family:${FONTS[o.nameFont]};` : '';
     const name = `<span style="${nameFamily}font-size:${scale.nameFs}px;line-height:${scale.compactNameLine}px;font-weight:${weight};color:${o.accent}">${escapeText(d.name)}</span>`;
     const first = [name, role].filter(Boolean).join(sep);
     const second = [phone, mobile, whatsapp, fax, email, web].filter(Boolean).join(sep);
-    rows = `<tr><td style="padding:0;${FS}">${lines([first, second, socialText])}</td></tr>`;
+    // The name's ascent reaches 1 px above a line it shares with smaller text (its accents above the cell): the first line
+    // is its own cell with 1 px of top padding, L + 1 = L1 tall like the name line of every layout (polish 1). The cell is
+    // alone in its row, so Outlook pads no other cell (mail-rules.md F11).
+    const rest = lines([second, socialText]);
+    rows = `<tr><td style="padding:1px 0 0 0;${FS}">${first}</td></tr>${rest ? `<tr><td style="padding:0;${FS}">${rest}</td></tr>` : ''}`;
   }
   const disclaimer = str(d.disclaimer);
   if (disclaimer) {
