@@ -99,9 +99,12 @@ describe('the glyph catalogue (spec-round2.md 1.2 and 1.3)', () => {
     for (const licence of ['simple-icons/LICENSE.md', 'material-symbols/LICENSE', 'flag-icons/LICENSE', 'libphonenumber-js/LICENSE', 'libphonenumber-js/LICENSE.Apache', 'SOURCES.md']) {
       expect(existsSync(join(ROOT, 'scripts/signature-icons', licence)), licence).toBe(true);
     }
-    // No private e-mail address travels with the vendored notices.
-    expect(read('scripts/signature-icons/libphonenumber-js/LICENSE')).not.toMatch(/<[^>\s]+@[^>\s]+>/);
-    expect(read('site/public/assets/signature-licences.txt')).not.toMatch(/<[^>\s]+@[^>\s]+>/);
+    // An MIT notice is kept as written: the vendored file is libphonenumber-js 1.13.18's LICENSE byte for byte
+    // (author's address included), and the served licence file carries the same text, indented by three spaces.
+    const mit = read('scripts/signature-icons/libphonenumber-js/LICENSE');
+    expect(createHash('sha256').update(mit).digest('hex')).toBe('ea6fc5fe0f905c5fdedd8f160f1dd73ce739004fc5f35656b35258aea126dbde');
+    const indented = mit.split('\n').map((line) => (line ? `   ${line}` : '')).join('\n');
+    expect(read('site/public/assets/signature-licences.txt')).toContain(indented);
   });
 
   it('sizes: contact glyphs follow the text size, the logos and our link icon the logo size; a colour is allowed by policy only', () => {

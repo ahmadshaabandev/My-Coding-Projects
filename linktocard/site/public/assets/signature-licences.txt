@@ -45,7 +45,7 @@ Licences of the icons and flags of the email signature tool (https://linktocard.
 
    (The MIT License)
 
-   Copyright (c) 2016 @catamphetamine
+   Copyright (c) 2016 @catamphetamine <purecatamphetamine@gmail.com>
 
    Permission is hereby granted, free of charge, to any person obtaining
    a copy of this software and associated documentation files (the

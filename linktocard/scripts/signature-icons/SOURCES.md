@@ -18,7 +18,7 @@ No brand rule below was read first-hand. Before production someone should open e
 | `own/link.svg` | ours | the drawing `link` of `site/tool-icons.ts` (`TOOL_ICONS.link`, two links of a chain) as of 2026-12-16, its class attributes removed, drawn with `fill="none" stroke="#000" stroke-width="2"` | ours; a copy, so a later change of the site's tool icon does not change the `s1` icon |
 | `flags.json` | `flag-icons` 7.8.0 (npm) by lipis | `country.json`: code and English name of every entry with `iso: true` (249) plus `xk`, `sh-ac`, `sh-ta` (252), sorted by code | MIT (`flag-icons/LICENSE`) |
 | (flag drawings, not vendored) | `flag-icons` 7.8.0 | `flags/4x3/{code}.svg`, rasterised once into `site/public/assets/signature-flags/v1/` | MIT |
-| `calling-codes.json` | `libphonenumber-js` 1.13.18 (npm) | `metadata.min.json`, `country_calling_codes`, regions as flag codes (AC, TA, XK to `sh-ac`, `sh-ta`, `xk`; region 001 left out; it has none in this version) | MIT (`libphonenumber-js/LICENSE`, without the author's e-mail address); the data comes from Google's libphonenumber, Apache-2.0 (`libphonenumber-js/LICENSE.Apache`) |
+| `calling-codes.json` | `libphonenumber-js` 1.13.18 (npm) | `metadata.min.json`, `country_calling_codes`, regions as flag codes (AC, TA, XK to `sh-ac`, `sh-ta`, `xk`; region 001 left out; it has none in this version) | MIT (`libphonenumber-js/LICENSE`, verbatim); the data comes from Google's libphonenumber, Apache-2.0 (`libphonenumber-js/LICENSE.Apache`) |
 
 Material Symbols compared with Google's own repository (opened through GitHub raw, `google/material-design-icons`
 at commit `10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7`, files
