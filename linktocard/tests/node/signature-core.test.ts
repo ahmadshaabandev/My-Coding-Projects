@@ -1563,7 +1563,20 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
     // Dark 'word' (black is below 3:1 on #121212): Instagram is a word and the row stays at the slider's size.
     const dark = { ...R3, iconColour: 'black', logoPx: 20, logoDark: { instagram: 'word' } };
     expect(core.logoRowSize({ name: 'A', social: [X, IG] }, dark)).toEqual({ px: 20, slider: 20, raisedBy: [] });
-    expect(core.belowMinimum({ name: 'A', social: [X, IG] }, dark).map((entry: { id: string }) => entry.id)).toEqual(['instagram']);
+    // Its minimum choice changes nothing then, so it is not listed below its minimum (no group, no W-I81; PAG-1): either
+    // option gives the same signature.
+    expect(core.belowMinimum({ name: 'A', social: [X, IG] }, dark)).toEqual([]);
+    expect(core.buildSignature({ name: 'A', social: [X, IG] }, { ...dark, logoMin: { instagram: 'word' } })).toBe(core.buildSignature({ name: 'A', social: [X, IG] }, dark));
+    // LinkedIn too (its black file is below 3:1), at 16 to 20: the row stays at the slider's size and nothing is listed.
+    for (const logoPx of [16, 20]) {
+      const both = { ...dark, logoPx, logoDark: { linkedin: 'word', instagram: 'word' } };
+      expect(core.logoRowSize({ name: 'A', social: [LI, X, IG] }, both), String(logoPx)).toEqual({ px: logoPx, slider: logoPx, raisedBy: [] });
+      expect(core.belowMinimum({ name: 'A', social: [LI, X, IG] }, both), String(logoPx)).toEqual([]);
+    }
+    // A word through the minimum choice stays listed with the dark choice 'word' too, so it can be switched back.
+    expect(core.belowMinimum({ name: 'A', social: [X, IG] }, { ...dark, logoMin: { instagram: 'word' } }).map((entry: { id: string }) => entry.id)).toEqual(['instagram']);
+    // Dark 'keep': a logo below its minimum, listed, and it raises.
+    expect(core.belowMinimum({ name: 'A', social: [X, IG] }, { ...dark, logoDark: { instagram: 'keep' } }).map((entry: { id: string }) => entry.id)).toEqual(['instagram']);
     // Dark 'white': still a logo, so it raises.
     expect(core.logoRowSize({ name: 'A', social: [X, IG] }, { ...dark, logoDark: { instagram: 'white' } }).px).toBe(30);
     // LinkedIn shown as a word at 16 stays a word when Instagram raises the row to 30 (above LinkedIn's 21).

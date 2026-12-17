@@ -700,6 +700,12 @@ Notes for the owner (not drafts):
   is so small that the symbol "would no longer be visible or legible"; at every logo size here the "R" is 3 pixels tall
   or less. No LinkedIn text was found that allows or forbids cropping the file LinkedIn provides. LinkedIn could confirm
   (trademarkrequest@linkedin.com). Built as you decided.
+- Which symbol LinkedIn names for emails: the same page (via search) gives the ® version to "digital materials served on
+  product microsites and ads" and the ™ version to "print and digital materials not served on sites like emails, case
+  studies, and presentations". On a plain reading, LinkedIn's rule for emails names the ™ version, while the [in] files
+  you supplied carry the ® (the sentence can be read more than one way). With the crop neither symbol is shown, which
+  LinkedIn's legibility exception allows; if a symbol is ever wanted in emails, it would be the ™ artwork (ask LinkedIn),
+  not the ® file.
 - LinkedIn's smallest size is now 21 pixels: the picture is the [in] square, which fills 536 of its 537 rows, so the
   [in] is 20.96 pixels tall at 21 (anti-aliasing). For an [in] of at least a full 21 pixels the minimum would be 22.
 - No mail app could be tested here (Outlook, Apple Mail and the Gmail apps cannot run in this environment); the

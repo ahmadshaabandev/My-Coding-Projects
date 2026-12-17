@@ -1581,6 +1581,37 @@ describe('round 3: the page script (spec-round3.md 3.5)', () => {
     expect(o.$('sig-copy-html').disabled).toBe(false);
   });
 
+  it('a network shown as a word through its dark choice is not listed below its minimum: no group, no W-I81, no "All logos at least" that changes nothing (PAG-1)', async () => {
+    const o = open();
+    await withLogos(o);
+    const html = (): string => o.$('sig-source-code').textContent;
+    await o.choose('icon_colour', 'black');
+    await o.choose('logo_dark_instagram', 'word');
+    await o.set('social_icon_px', '24');
+    // Instagram is a word, the row stays at 24, and nothing is below a minimum.
+    expect(html()).toContain('/i/s3/liblack-000000-24.png" width="24" height="24"');
+    expect(html()).toContain('/i/s3/x-000000-24.png" width="24" height="24"');
+    expect(html()).toContain('>Instagram</span></a></td>');
+    expect([shown(o, 'sig-logo-min'), shown(o, 'sig-logo-min-instagram'), shown(o, 'sig-logo-raise-note')]).toEqual([false, false, false]);
+    expect(o.$('sig-logo-min-note').textContent).toBe('');
+    // Its dark group stays: that is where its choice is made.
+    expect(shown(o, 'sig-logo-dark-instagram')).toBe(true);
+    // At 16 LinkedIn (dark 'keep') is a logo below 21: only its group, and it raises the row to 21.
+    await o.set('social_icon_px', '16');
+    expect(o.$('sig-logo-min-note').textContent).toBe(say('W-I81s', { names: say('W-I82', { name: 'LinkedIn', px: '21 pixels' }) }));
+    expect([shown(o, 'sig-logo-min-linkedin'), shown(o, 'sig-logo-min-instagram')]).toEqual([true, false]);
+    expect(o.$('sig-logo-raise-note').textContent).toBe(say('W-I85s', { px: '21 pixels', slider: '16 pixels', names: 'LinkedIn' }));
+    // LinkedIn a word for the dark background too: nothing listed, the row at the slider's 16.
+    await o.choose('logo_dark_linkedin', 'word');
+    expect([shown(o, 'sig-logo-min'), shown(o, 'sig-logo-raise-note')]).toEqual([false, false]);
+    expect(html()).toContain('/i/s3/x-000000-16.png" width="16" height="16"');
+    // Instagram's dark choice back to 'keep': a logo below its minimum again, listed, and it raises the row.
+    await o.choose('logo_dark_instagram', 'keep');
+    expect(o.$('sig-logo-min-note').textContent).toBe(say('W-I81s', { names: say('W-I82', { name: 'Instagram', px: '30 pixels' }) }));
+    expect(shown(o, 'sig-logo-min-instagram')).toBe(true);
+    expect(o.$('sig-logo-raise-note').textContent).toBe(say('W-I85s', { px: '30 pixels', slider: '16 pixels', names: 'Instagram' }));
+  });
+
   it('dark backgrounds: W-I90 names the logos below 3:1 on #121212, their groups show, W-I94/W-I95 say why no tile, W-I93 with a white logo', async () => {
     const o = open();
     await withLogos(o, { ...LOGOS, social_threads: 'threads.net/@alex', social_pinterest: 'pinterest.com/alex' });

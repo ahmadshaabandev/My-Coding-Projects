@@ -1052,14 +1052,16 @@ export function officialColourNetworks(data, options) {
 
 /**
  * The networks drawn as logos whose smallest size is above the slider (spec-round3.md 1.2, spec-round4.md 1.2: Instagram
- * below 30, LinkedIn below 21), in the order of the links, whatever the visitor chose for them: [{ id, name, minPx }].
- * [] unless the logo row is drawn.
+ * below 30, LinkedIn below 21), in the order of the links, whatever the visitor chose for them below that size: [{ id,
+ * name, minPx }]. A network that is a word through its dark choice (logoDark 'word') is not listed: it does not raise
+ * the row, so neither option of its minimum choice changes anything (PAG-1). One the visitor shows as a word through
+ * the minimum choice stays listed, so that choice can be changed back. [] unless the logo row is drawn.
  */
 export function belowMinimum(data, options) {
   const o = settings(options);
   if (!rowDrawn(data, o)) return [];
   return logoRow(socialOf(data), o).entries
-    .filter((entry) => entry.below && entry.network)
+    .filter((entry) => entry.below && entry.network && !(entry.kind === 'word' && entry.dark))
     .map((entry) => ({ id: entry.network.id, name: entry.network.name, minPx: glyphOf(entry.network.logo).minPx }));
 }
 

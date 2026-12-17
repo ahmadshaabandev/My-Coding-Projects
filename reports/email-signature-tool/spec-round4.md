@@ -106,6 +106,11 @@ logo gets (1.6), so LinkedIn no longer widens any gap; the lead and trail cells 
   (official via search, the same wording in three searches). Measured: the "R" is at most 2.7 CSS px tall in the blue
   file and 1.1 px in the black and white files at 36 px; at no slider size can it be read. LinkedIn's own exception
   therefore covers showing the logo without it.
+- Which symbol (official via search, the same page): the ® version is for "digital materials served on product
+  microsites and ads", the ™ version for "print and digital materials not served on sites like emails, case studies, and
+  presentations". On a plain reading emails fall under the ™ version (the sentence can be read more than one way); the
+  [in] files the owner supplied carry the ®. With the crop neither symbol is shown, which the exception above allows; if
+  a symbol is ever wanted in emails it would be the ™ artwork (ask LinkedIn), not the ® file (BRA-1).
 - Not found: any LinkedIn text that forbids removing the symbol or cropping the file. Found: "never attempt to recreate
   the logo - always use the artwork provided"; "never be redrawn, distorted, rotated, or added to"; "may not modify the
   color or the shape of the [in] Logo" (official via search). "Do not crop" appears only on a third-party page.
@@ -136,7 +141,9 @@ follow the text size).
 static as in round 3): `raise` (default) or `word`. The value `min` of round 3 is renamed `raise` (anything else reads
 as `raise`). The choice applies while the slider is below that network's minimum (the group is shown then), and
 decides only whether that network is a word: `word` makes it a word cell at E (round 2's word); `raise` keeps it a
-logo, and E is raised. A network that is a word through its dark choice (spec-round3.md 1.3) does not raise E. A
+logo, and E is raised. A network that is a word through its dark choice (spec-round3.md 1.3) does not raise E, and
+`belowMinimum` does not list it (no group, no W-I81 mention: neither option would change anything; PAG-1); one shown as
+a word through this choice stays listed, so the choice can be changed back. A
 network the visitor shows as a word stays a word even when another network raises E above its minimum (the visitor
 chose it for this slider value).
 
@@ -356,7 +363,16 @@ Mail (macOS, iOS) and the Gmail apps cannot run here, and no WebKit is installed
 web and the new Outlook in a Chromium browser only. What the markup does for the others rests on caniemail data,
 Cerberus and search summaries (AUD mail-rules.md F1 to F18), never on a test. Two Word risks remain and cannot be
 removed by the markup: Word keeps a paragraph after a nested table at the end of a cell (F13: about 1 px after each
-block in Outlook classic, the same for every block); and 120 DPI scaling rounds by up to 1 px (F9). The report says so.
+nested block in Outlook classic); and 120 DPI scaling rounds by up to 1 px (F9). The report says so. **With a name flag**
+(EMA-1, review of polish 3) that paragraph also falls inside the name block: the name and its flag are a nested one-row
+table, so in Outlook classic the title starts about 1 px lower than without a flag, and in divider the left column's
+title, company and extra lines sit about 1 px below the lines beside them (inferred from F13, not measured). Not removed:
+the only structure that puts the title in the name's table (title rows spanning the name, gap and flag columns) moves the
+flag away from the name in every browser whenever a line below is wider than the name and flag (Chromium's table layout
+gives the extra width to the name's column: a 47-character title put the flag 259 px from the column's edge instead of
+104; scratch `sig-r4/fix/colspan.cjs`); only a name that never wraps avoids that, and on a phone a long name would then
+overflow the screen. A visible defect in Gmail, Apple Mail and the preview for an inferred 1 px in one client was not
+traded.
 
 **Pixel grid** (R5e "every PNG exactly 2x"; R5f): every picture's top is a whole CSS pixel at device pixel ratio 1 and a
 whole device pixel at 2 (all heights and gaps are whole numbers). Left edges are whole pixels too, except where a
@@ -769,7 +785,12 @@ the wording list of item 6 from wording.md "Round 4" checked against the code.
 ### 7.1 For the owner's decision or information
 - LinkedIn's registered mark: LinkedIn's guidelines (via search) let the logo go without it when it cannot be read,
   which is the case at every signature size; no LinkedIn text found allows or forbids cropping the provided file.
-  LinkedIn could confirm (trademarkrequest@linkedin.com). Built as decided.
+  LinkedIn could confirm (trademarkrequest@linkedin.com). Built as decided. Which symbol: LinkedIn's logo page (via
+  search) gives the ® version to "digital materials served on product microsites and ads" and the ™ version to "print
+  and digital materials not served on sites like emails, case studies, and presentations", so on a plain reading LinkedIn's
+  rule for emails names the ™ artwork, while the [in] files supplied carry the ® (the sentence can be read more than one
+  way). With the crop neither is shown, which LinkedIn's legibility exception allows; if a symbol is ever wanted in emails
+  it would be the ™ artwork (ask LinkedIn), not the ® file (BRA-1).
 - LinkedIn's minimum is now 21 px: the [in] is 20.96 px tall in a 21 px picture (anti-aliasing; less than a tenth of a
   device pixel). If an exact 21 px [in] is wanted, the minimum would be 22 again.
 - LinkedIn's clear space is now LinkedIn's own "2x the i-stroke" (about 0.3 of the logo), not the third-party "one
@@ -777,7 +798,10 @@ the wording list of item 6 from wording.md "Round 4" checked against the code.
 
 ### 7.2 Unconfirmed or not done
 - No mail app was tested (1.6). The markup follows the rules found for Gmail, Outlook and Apple Mail; Outlook classic
-  may still add about 1 px after each block (F13) and round by 1 px at 120 DPI (F9).
+  may still add about 1 px after each block (F13) and round by 1 px at 120 DPI (F9). With a flag after the name, that
+  1 px may also fall between the name and the title in Outlook classic, and in divider the left column's lines below
+  the name would then sit about 1 px below the lines beside them (EMA-1; not removed, because the alternative moves the
+  flag away from the name in every browser when the title is longer than the name: 1.6).
 - Clear space beside the column: a picture, bar or divider line stays 12 px from the logos, as in rounds 2 and 3; above
   24 px Instagram's and Facebook's half-size clear space would ask for more on that side.
 - Every brand rule still rests on search summaries (brand.md: no brand page could be opened from this session).
