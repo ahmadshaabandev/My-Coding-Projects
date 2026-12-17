@@ -671,3 +671,70 @@ Notes for the owner on these fixes (not drafts):
 - Below 22 pixels with "At its smallest size" (the default), LinkedIn is drawn at 22 pixels, taller than the other
   logos, with 22 pixels of space around it. LinkedIn's rules say its logo must not be the most prominent element:
   whether "As a word" should be LinkedIn's default below 22 is your decision.
+
+### Round 4 (2026-12-17): LinkedIn square, one logo size, alignment
+
+Drafts of the round 4 addendum (`reports/email-signature-tool/spec-round4.md`). **None is approved.** "(changed)"
+replaces the latest draft of the same id above, which stays there for comparison. Placeholders as in round 3, plus
+`{slider}` the logo size the visitor chose and `{px}` the size every logo is shown at, both W-N11/W-N12 fragments ("30
+pixels"); `{names}` names joined with ", " as in W-I90. Sentences marked **VERIFY AT SOURCE** rest on search summaries
+only (no brand page could be opened; `.../scratchpad/sig-r4/audit/brand.md`). "In the code" is filled in by the order
+that writes it.
+
+| id | Where | Draft | Added by | In the code |
+|---|---|---|---|---|
+| W-I81 (changed) | note when the slider is below the smallest size of two or more networks [owner item 2: the other logos now follow the raised size, so "the other logos keep your size" is no longer true and is dropped] | At this size, {names} would be smaller than the smallest sizes we use for them, which are based on their brand rules. Choose below how to show each one. | round 4 spec | to be filled by order B |
+| W-I81s (changed) | singular of W-I81, one network [owner item 2] | At this size, {names} would be smaller than the smallest size we use for it, which is based on its brand rules. Choose below how to show it. | round 4 spec | to be filled by order B |
+| W-I84 (changed) | the two options of W-I83, per network; {px} is that network's smallest size (LinkedIn 21, Instagram 30), printed from `src/config.ts` [owner item 2: the default raises the whole row] | All logos at least {px} / As a word | round 4 spec | to be filled by order B |
+| W-I85 | note while the whole logo row is shown larger than the slider, two or more networks raise it; {names} those networks, in the order of the links [owner item 2] | So that every logo stays the same size, all logos are shown at {px} instead of {slider}. To keep {slider}, show these as words below: {names}. | round 4 spec | to be filled by order B |
+| W-I85s | singular of W-I85, one network raises the row [owner item 2] | So that every logo stays the same size, all logos are shown at {px} instead of {slider}. To keep {slider}, show {names} as a word below. | round 4 spec | to be filled by order B |
+| W-D3 (changed), item 5 | "What it does not do" [owner item 1: LinkedIn's logo is now the [in] square of its file, without the registered-trademark sign] | (other items unchanged) It does not change the networks' logos beyond what their brand rules allow: a logo keeps its own colours unless the network allows another one, and LinkedIn's logo is only the [in] square of LinkedIn's own blue, black or white file, without the small registered-trademark sign beside it, which cannot be read at signature sizes. YouTube, Snapchat and Discord are written as words. **VERIFY AT SOURCE** (LinkedIn's logo page: the logo may appear without its trademark symbol when the symbol would not be legible; brand.md 1; and as round 2 for the other networks) | round 4 spec | to be filled by order B |
+| W-F7 (changed) | question and answer [owner item 1] | Why are some networks written as words in the logo row? / YouTube, Snapchat and Discord restrict how their logos may be used, and we have not cleared those uses. Until then they are written as words. A logo is also written as a word when you choose that, below its smallest size or for a dark background. Apart from LinkedIn's, the logos are the networks' own marks, unchanged, in their own colours unless a network allows another one, and they link only to your own page. LinkedIn's logo is the [in] square from LinkedIn's own file, without the small registered-trademark sign beside it, which cannot be read at these sizes. **VERIFY AT SOURCE** (each network's brand page, icons.md section 2; LinkedIn's logo page, brand.md 1) | round 4 spec | to be filled by order B |
+| W-I71 (changed) | served licence file `site/public/assets/signature-licences.txt`, section 3a [owner item 1] | 3a. LinkedIn logo / The LinkedIn logo is LinkedIn's own artwork, from the [in] logo files of LinkedIn's brand kit (blue, black and white). Link To Card uses only the [in] square of each file: the registered-trademark sign beside it is cropped off, because it cannot be read at the sizes of an email signature. Nothing else is changed: the square keeps LinkedIn's shape, colour and proportions and is scaled down. It is a link to the LinkedIn page entered by the person who makes the signature. It is LinkedIn's trademark, used under LinkedIn's brand terms. The licences in this file do not cover it. | round 4 spec | to be filled by order A |
+
+Unchanged and still true after round 4 (no new draft): W-I23, W-I24 (LinkedIn's logo is still LinkedIn's own artwork,
+in blue, black or white), W-I70, W-I80, W-I82 (it now prints 21 for LinkedIn), W-I83, W-I90 to W-I96, W-P14, W-I61.
+
+Notes for the owner (not drafts):
+- LinkedIn's registered-trademark sign: LinkedIn's logo page (via search) lets the logo appear without it when the logo
+  is so small that the symbol "would no longer be visible or legible"; at every logo size here the "R" is 3 pixels tall
+  or less. No LinkedIn text was found that allows or forbids cropping the file LinkedIn provides. LinkedIn could confirm
+  (trademarkrequest@linkedin.com). Built as you decided.
+- LinkedIn's smallest size is now 21 pixels: the picture is the [in] square, which fills 536 of its 537 rows, so the
+  [in] is 20.96 pixels tall at 21 (anti-aliasing). For an [in] of at least a full 21 pixels the minimum would be 22.
+- No mail app could be tested here (Outlook, Apple Mail and the Gmail apps cannot run in this environment); the
+  alignment was measured in Chromium only.
+
+#### The round 3 and round 4 drafts to approve, with their current text (owner item 6)
+
+Every visitor-visible sentence that round 3 or round 4 added or changed, at its latest version. The final stage of
+round 4 checks each against the code and sends this list. Placeholders as above; **VERIFY AT SOURCE** marks as in the
+rows they come from.
+
+| id | Where it shows | Current draft |
+|---|---|---|
+| W-I23 | label of the logo size slider | Logo size: {px} |
+| W-I80 | hint under the slider | The height of each logo, from {min} to {max} pixels. Contact icons follow the text size instead. |
+| W-I81 | note, two or more networks below their smallest size | At this size, {names} would be smaller than the smallest sizes we use for them, which are based on their brand rules. Choose below how to show each one. |
+| W-I81s | the same, one network | At this size, {names} would be smaller than the smallest size we use for it, which is based on its brand rules. Choose below how to show it. |
+| W-I82 | each name in W-I81 | {name} (at least {px}) |
+| W-I83 | legend of the choice per network | {name} at this size |
+| W-I84 | its two options | All logos at least {px} / As a word |
+| W-I85 | note, the row is raised by two or more networks | So that every logo stays the same size, all logos are shown at {px} instead of {slider}. To keep {slider}, show these as words below: {names}. |
+| W-I85s | the same, one network | So that every logo stays the same size, all logos are shown at {px} instead of {slider}. To keep {slider}, show {names} as a word below. |
+| W-I90 | warning, logos hard to see on a dark background | On a dark background ({dark}) these logos are hard to see: {names}. Their contrast with it is below {min} to 1. A signature cannot swap its pictures when a reader's mail app turns dark, so what you choose below is what every reader sees. |
+| W-I90s | the same, one logo | On a dark background ({dark}) this logo is hard to see: {names}. Its contrast with that background is below {min} to 1. A signature cannot swap its pictures when a reader's mail app turns dark, so what you choose below is what every reader sees. |
+| W-I91 | legend of the dark choice per network | {name} on a dark background |
+| W-I92 | its options ("Use the white logo" only for LinkedIn, X, Instagram, GitHub, TikTok) | Keep it / Use the white logo / Show it as a word |
+| W-I93 | note when a white logo is chosen | A white logo cannot be seen on a white background. Choose it only if most of your readers see your emails on a dark background. |
+| W-I94 | note, networks whose rules forbid a shape around the logo | {names}: their brand rules do not allow a shape around the logo, so we do not offer a light tile behind it. **VERIFY AT SOURCE** |
+| W-I94s | the same, one network | {names}: its brand rules do not allow a shape around the logo, so we do not offer a light tile behind it. **VERIFY AT SOURCE** |
+| W-I95 | note, networks with no tile rule found | {names}: we found no rule that allows a tile behind the logo, so we do not offer one. **VERIFY AT SOURCE** |
+| W-I96 | note, Instagram's tile | {name}: its rules allow its logo on a tile in a row of icons. With the clear space they ask for around the logo, the tile would be {tile} tall at the logo's smallest size here, more than the largest logo size ({max}), so we do not offer one. **VERIFY AT SOURCE** |
+| W-I24 | hint under the logo options | Each logo is a small picture on our server and links to your page. YouTube, Snapchat and Discord are written as words in the row: they restrict how their logos may be used, and we have not cleared those uses. LinkedIn's logo is LinkedIn's own artwork, shown only in its blue, black or white version. **VERIFY AT SOURCE** |
+| W-D3, item 5 | "What it does not do" | It does not change the networks' logos beyond what their brand rules allow: a logo keeps its own colours unless the network allows another one, and LinkedIn's logo is only the [in] square of LinkedIn's own blue, black or white file, without the small registered-trademark sign beside it, which cannot be read at signature sizes. YouTube, Snapchat and Discord are written as words. **VERIFY AT SOURCE** |
+| W-F7 | question and answer | Why are some networks written as words in the logo row? / YouTube, Snapchat and Discord restrict how their logos may be used, and we have not cleared those uses. Until then they are written as words. A logo is also written as a word when you choose that, below its smallest size or for a dark background. Apart from LinkedIn's, the logos are the networks' own marks, unchanged, in their own colours unless a network allows another one, and they link only to your own page. LinkedIn's logo is the [in] square from LinkedIn's own file, without the small registered-trademark sign beside it, which cannot be read at these sizes. **VERIFY AT SOURCE** |
+| W-I70 | hint about the icons' sources, with the licence link | The contact icons are Google's Material Symbols (Apache License 2.0), the flags come from flag-icons (MIT licence) and the logos are drawn from Simple Icons (CC0), except LinkedIn's, which is LinkedIn's own artwork. Licences of the icons and flags. |
+| W-I71 | served licence file, section 3a | 3a. LinkedIn logo / The LinkedIn logo is LinkedIn's own artwork, from the [in] logo files of LinkedIn's brand kit (blue, black and white). Link To Card uses only the [in] square of each file: the registered-trademark sign beside it is cropped off, because it cannot be read at the sizes of an email signature. Nothing else is changed: the square keeps LinkedIn's shape, colour and proportions and is scaled down. It is a link to the LinkedIn page entered by the person who makes the signature. It is LinkedIn's trademark, used under LinkedIn's brand terms. The licences in this file do not cover it. |
+| W-I61 | error in the Telegram box | A Telegram username has 5 to 32 letters (a to z), digits or underscores, and it does not end with an underscore. Or paste your t.me link. |
+| W-P14 | note under a preview drawn smaller to fit its box | Shown at {percent} to fit this box. The signature itself keeps its size. |
