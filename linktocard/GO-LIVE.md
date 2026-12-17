@@ -2474,7 +2474,8 @@ What it adds:
   sign is cropped off at the owner's decision of 2026-12-17, because it cannot be read at signature sizes; nothing
   else is changed, and the three files stay byte-identical. LinkedIn's guidelines (via search) let the logo go without
   the sign when it would not be legible, but no LinkedIn text found says whether the provided file may be cropped: that
-  question to LinkedIn (trademarkrequest@linkedin.com) is open. **Polish 3: the set `s3`.** `s3` replaced `s2` before
+  question to LinkedIn (its trademark address: `reports/email-signature-tool/spec-round4.md` 7.1) is open.
+  **Polish 3: the set `s3`.** `s3` replaced `s2` before
   `s2` was ever served (round 4 had not been deployed): where the white mark of a two-tone logo meets the disc's edge
   (Facebook's stem, Pinterest's "P"), `s2` stopped it one device pixel short with a nub of white in the middle, visible
   on dark backgrounds; `s3` follows the disc's arc there. Only those 75 renders differ (Facebook, Pinterest red and
