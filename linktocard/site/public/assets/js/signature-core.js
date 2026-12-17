@@ -437,7 +437,9 @@ export function telegramHref(value) {
 /**
  * Whether a Telegram address is acceptable (spec-round3.md 1.5): on t.me or telegram.me (or www. of them), a path of one
  * segment (a final "/" allowed) that does not start with "+" is a profile, and that segment must be a username; every
- * other path (an invite link /+..., /joinchat/..., /s/<name>, a post /<name>/<n>) and every other host is not checked here.
+ * other path (an invite link /+..., /joinchat/..., /s/<name>, a post /<name>/<n>) is not checked here. A path with an
+ * empty segment ("t.me//name") is refused. Telegram's username subdomain (<name>.t.me, <name>.telegram.me) must be a
+ * username too (TEL-2). Other hosts are not checked here (socialHostOk refuses them).
  */
 function telegramProfileOk(href) {
   let url;
@@ -447,10 +449,24 @@ function telegramProfileOk(href) {
     return true;
   }
   const host = url.hostname.toLowerCase().replace(/^www\./, '');
-  if (host !== 't.me' && host !== 'telegram.me') return true;
+  const sub = /^(.+)\.(?:t\.me|telegram\.me)$/.exec(host);
+  if (host !== 't.me' && host !== 'telegram.me' && !sub) return true;
+  if (url.pathname.indexOf('//') !== -1) return false;
+  if (sub) return telegramName(sub[1]);
   const found = /^\/([^/]+)\/?$/.exec(url.pathname);
   if (!found || found[1].charAt(0) === '+') return true;
   return telegramName(found[1]);
+}
+
+/**
+ * Whether a value typed into the Telegram box is read as a username rather than an address (spec-round3.md 1.5, TEL-1):
+ * one that starts with "@", and one without "/" or ":" that is not on Telegram's own hosts ("alex.smith", "aléx_x").
+ * Such a value becomes a t.me address or gets the Telegram message (bad-telegram), never a generic address error.
+ */
+function telegramTyped(value) {
+  if (value.charAt(0) === '@') return true;
+  if (/[/:]/.test(value)) return false;
+  return !ADDRESS_SIGN.test(value) || !socialHostOk('telegram', withScheme(value));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -721,7 +737,7 @@ export function normalizeFields(fields, limits) {
       if (codePoints(value) > limits.maxPhoneChars) fail(key, 'too-long');
       else href = whatsappHref(value, limits) || fail(key, 'bad-whatsapp');
       if (href && whatsappShow !== 'social') whatsapp = { text: value, href };
-    } else if (item.id === 'telegram' && value !== '' && !ADDRESS_SIGN.test(value)) {
+    } else if (item.id === 'telegram' && value !== '' && telegramTyped(value)) {
       href = telegramHref(value) || fail(key, 'bad-telegram');
     } else {
       href = address(key);
@@ -999,21 +1015,34 @@ export function belowMinimum(data, options) {
 }
 
 /**
+ * The smallest tile a network's rules would allow behind its logo (BRA-1): the logo at the smallest size we draw it
+ * (its network's minimum, at least the slider's lowest), with the network's clear space inside the tile on every side.
+ */
+function smallestTilePx(glyph) {
+  const px = Math.max(glyph.minPx, ICON_DATA.logos.minPx);
+  return px + 2 * Math.ceil(px * glyph.clearRatio);
+}
+
+/**
  * The network logos the row draws (after the choice of belowMinimum, before the dark choice) that would nearly disappear
  * on the dark preview background (spec-round3.md 1.3): a contrast below iconContrastMin with #121212, in the order of the
- * links: [{ id, name, hex, ratio, white, tile }]. `white`: the network has a white version the rules allow (whiteVersion);
- * `tile`: what its rules say about a light tile ('forbidden' or 'unknown'). [] unless the logo row is drawn, and without
- * iconContrastMin in the options.
+ * links: [{ id, name, hex, ratio, white, tile, tilePx }]. `white`: the network has a white version the rules allow
+ * (whiteVersion); `tile`: what its rules say about a tile behind the logo ('forbidden', 'unknown' or 'allowed');
+ * `tilePx`: for 'allowed', the height of the smallest tile its clear space allows (smallestTilePx), else null. No tile is
+ * built in round 3 (spec-round3.md 2.5). [] unless the logo row is drawn, and without iconContrastMin in the options.
  */
 export function darkLogos(data, options) {
   const o = settings(options);
   if (!rowDrawn(data, o)) return [];
   return logoEntries(socialOf(data), o)
     .filter((entry) => entry.dark && entry.network)
-    .map((entry) => ({
-      id: entry.network.id, name: entry.network.name, hex: entry.dark.hex, ratio: entry.dark.ratio,
-      white: whiteVersion(entry.network.logo) !== null, tile: glyphOf(entry.network.logo).tile,
-    }));
+    .map((entry) => {
+      const glyph = glyphOf(entry.network.logo);
+      return {
+        id: entry.network.id, name: entry.network.name, hex: entry.dark.hex, ratio: entry.dark.ratio,
+        white: whiteVersion(entry.network.logo) !== null, tile: glyph.tile, tilePx: glyph.tile === 'allowed' ? smallestTilePx(glyph) : null,
+      };
+    });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1225,7 +1254,7 @@ function assemble(data, options, preview, pictures) {
       : o.template === 'divider' ? nameColumn + 26 + (pictureWidth ? pictureWidth + 12 : 0) : 0;
     const room = LOGO_ROW_MAX_PX - beside;
     const disclaimerBelow = str(d.disclaimer) !== '';
-    let previous = null;
+    let previous = 0;
     for (let i = 0; i < entries.length; ) {
       let end = i + 1;
       let width = lead(entries[i]) + entries[i].w;
@@ -1244,12 +1273,16 @@ function assemble(data, options, preview, pictures) {
       });
       const trailPx = trail(row[row.length - 1]);
       if (trailPx > 0) parts.push(gapCell(trailPx));
+      // Between two rows, the larger clear space of every item in both rows (BRA-2): LinkedIn's, and a logo drawn at its
+      // network's smallest size (Instagram at 30 when the slider is below it). With every item at the slider's size this
+      // is round 2's half-size spacer.
+      const rowClear = Math.max(...row.map((entry) => entry.c));
       const above = i === 0
         ? Math.max(FIRST_ROW_SPACER, linkedin ? linkedin.c : 0)
-        : Math.max(Math.ceil(s * ICON_DATA.logos.clearRatio), linkedin ? linkedin.c : 0, previous ? previous.c : 0);
+        : Math.max(Math.ceil(s * ICON_DATA.logos.clearRatio), rowClear, previous);
       const under = end === entries.length && linkedin && disclaimerBelow ? Math.max(0, linkedin.c - DISCLAIMER_TOP_PADDING) : 0;
       after += `${TABLE}${spacer(parts.length, above)}<tr>${parts.join('')}</tr>${under > 0 ? spacer(parts.length, under) : ''}</table>`;
-      previous = linkedin;
+      previous = rowClear;
       i = end;
     }
   }

@@ -329,6 +329,47 @@ describe('fitScale and signatureWidth: a preview never cuts the signature (spec-
     expect(look.signatureWidth(null)).toBe(0);
   });
 
+  /**
+   * A loaded frame with a real tree (OUT-1, PAG-1): each node { tag, display, right, width?, style?, overflow?, text?,
+   * children? }; a text node's runs end at `right`. The body's content edge is at 12; the root's scroll and client widths
+   * are given.
+   */
+  type FakeNode = { tag?: string; display?: string; right: number; width?: string; style?: Record<string, string>; overflow?: string; text?: string; children?: FakeNode[] };
+  const frameTree = (children: FakeNode[], root: { scrollWidth: number; clientWidth: number } = { scrollWidth: 520, clientWidth: 520 }) => {
+    const styles = new Map<unknown, Record<string, string>>();
+    const make = (node: FakeNode): unknown => {
+      if (node.text !== undefined) return { nodeType: 3, nodeValue: node.text, right: node.right };
+      const element = {
+        nodeType: 1, tagName: (node.tag ?? 'div').toUpperCase(), style: node.style ?? {}, childNodes: (node.children ?? []).map(make),
+        getAttribute: (name: string) => (name === 'width' ? node.width ?? null : null), getBoundingClientRect: () => ({ right: node.right }),
+      };
+      styles.set(element, { display: node.display ?? 'block', overflowX: node.overflow ?? 'visible', paddingLeft: '0px', borderLeftWidth: '0px' });
+      return element;
+    };
+    const body = { nodeType: 1, tagName: 'BODY', childNodes: children.map(make), getBoundingClientRect: () => ({ left: 12, right: 508 }) };
+    styles.set(body, { display: 'block', overflowX: 'visible', paddingLeft: '0px', borderLeftWidth: '0px' });
+    let selected: { right: number } | null = null;
+    const range = { selectNodeContents: (node: { right: number }) => { selected = node; }, getClientRects: () => [{ width: 10, right: selected!.right }] };
+    return { contentDocument: { body, documentElement: root, createRange: () => range, defaultView: { scrollX: 0, getComputedStyle: (el: unknown) => styles.get(el) } } };
+  };
+
+  it('signatureWidth measures what a block wrapper holds, not the wrapper (a pasted Gmail or Outlook signature; OUT-1, PAG-1)', () => {
+    // <div dir="ltr"><table width="720">: the div ends at the body's edge (508), the table at 732 (and the root scrolls to it).
+    expect(look.signatureWidth(frameTree([{ right: 508, children: [{ tag: 'table', display: 'table', right: 732 }] }], { scrollWidth: 732, clientWidth: 520 }))).toBe(720);
+    // The same table, 400 wide, in a div of a wide frame: 400, not the div's 496.
+    expect(look.signatureWidth(frameTree([{ right: 508, children: [{ tag: 'table', display: 'table', right: 412 }] }]))).toBe(400);
+    // <p><img width="700" style="display:block">: a picture counts even laid out as a block.
+    expect(look.signatureWidth(frameTree([{ tag: 'p', right: 508, children: [{ tag: 'img', display: 'block', width: '700', right: 712 }] }]))).toBe(700);
+    // Text that runs past its block counts by its own rects; a block with a width in its style counts as a whole.
+    expect(look.signatureWidth(frameTree([{ right: 508, children: [{ text: 'Alex Example', right: 112 }] }]))).toBe(100);
+    expect(look.signatureWidth(frameTree([{ right: 612, style: { width: '600px' }, children: [{ text: 'Alex', right: 52 }] }]))).toBe(600);
+    // What a clipping box hides does not count; what display:none hides does not count; white space does not count.
+    expect(look.signatureWidth(frameTree([{ tag: 'span', display: 'inline-block', right: 212, overflow: 'hidden', children: [{ tag: 'img', right: 900 }] }]))).toBe(200);
+    expect(look.signatureWidth(frameTree([{ right: 508, children: [{ tag: 'span', display: 'none', right: 900 }, { text: '  ', right: 700 }, { tag: 'table', display: 'table', right: 312 }] }]))).toBe(300);
+    // Content that sticks out of a box without being an element of its own: the root's scroll width is a lower bound.
+    expect(look.signatureWidth(frameTree([{ right: 508 }], { scrollWidth: 652, clientWidth: 520 }))).toBe(640);
+  });
+
   it('innerWidth: the box\'s clientWidth less its left and right padding; 0 when it is not laid out', () => {
     const box = (clientWidth: unknown, padding: string) => ({ clientWidth, ownerDocument: { defaultView: { getComputedStyle: () => ({ paddingLeft: padding, paddingRight: padding }) } } });
     expect(look.innerWidth(box(351, '12px'))).toBe(327);

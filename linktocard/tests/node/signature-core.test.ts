@@ -1020,19 +1020,26 @@ describe('signature-core round 2: networks and what is typed into them (1.3, 1.7
       // Still accepted as round 2 accepts them: an invite link, a channel's preview, a post.
       ['https://t.me/+AbCdEf', 'https://t.me/+AbCdEf'], ['https://t.me/s/alex_example', 'https://t.me/s/alex_example'],
       ['https://t.me/joinchat/AbCdEf', 'https://t.me/joinchat/AbCdEf'], ['https://t.me/alex_example/12', 'https://t.me/alex_example/12'],
+      // Telegram's username subdomain, when the name passes (TEL-2).
+      ['alex_example.t.me', 'https://alex_example.t.me/'], ['https://alex_example.telegram.me/', 'https://alex_example.telegram.me/'],
     ];
     for (const [value, href] of accepted) {
       const norm = telegram(value);
       expect(norm.errors, value).toEqual([]);
       expect(norm.data.social, value).toEqual([{ id: 'telegram', name: 'Telegram', href }]);
     }
-    for (const value of ['alex_', '@alex_', 't.me/alex_', 'https://t.me/alex_/', 'abcd', `a${'b'.repeat(32)}`, 'alex-x', 'aléx_x', 'alex x', 'https://telegram.me/abc']) {
+    for (const value of ['alex_', '@alex_', 't.me/alex_', 'https://t.me/alex_/', 'abcd', `a${'b'.repeat(32)}`, 'alex-x', 'aléx_x', 'alex x', 'https://telegram.me/abc',
+      // A dot is an invalid character of a username, not a sign of another network (TEL-1).
+      '@alex.smith', 'alex.smith', 'alex.x', '@alex.example.com',
+      // The username subdomain and an empty path segment do not skip the rule (TEL-2).
+      'alex_.t.me', 'https://alex_.t.me', 'alex-x.t.me', 'a.b.t.me', 'https://alex_.telegram.me/', 't.me//alex_', 'https://t.me//alex_example']) {
       const norm = telegram(value);
       expect(norm.errors, value).toEqual([{ field: 'social_telegram', code: 'bad-telegram' }]);
       expect(norm.data.social, value).toEqual([]);
     }
-    // Another host is still the wrong network.
+    // Another host is still the wrong network when it is typed as an address (with "/" or ":").
     expect(telegram('x.com/alex_example').errors).toEqual([{ field: 'social_telegram', code: 'wrong-network' }]);
+    expect(telegram('https://x.com').errors).toEqual([{ field: 'social_telegram', code: 'wrong-network' }]);
   });
 
   it('normalizeFields: a WhatsApp number and a Telegram name become links; what cannot be one gets its own error', () => {
@@ -1489,7 +1496,7 @@ describe('signature-core round 3: LinkedIn\'s logo, the logo size, the minimums 
     expect(alone.endsWith(`${gap(24)}</tr>`)).toBe(true);
   });
 
-  it('spacers: above the first row max(8, LinkedIn\'s c), between rows half the size or LinkedIn\'s c, after its last row before a disclaimer', () => {
+  it('spacers: above the first row max(8, LinkedIn\'s c), between rows half the size or the largest c of both rows, after LinkedIn\'s last row before a disclaimer', () => {
     const seven = ['x', 'facebook', 'instagram', 'github', 'tiktok', 'whatsapp', 'telegram'].map(net);
     // Row 0: seven logos (Instagram at its minimum, 30); row 1: LinkedIn, Pinterest, Threads.
     const data = { name: 'Alex', social: [...seven, net('linkedin'), net('pinterest'), net('threads')], disclaimer: 'Confidential.' };
@@ -1498,11 +1505,16 @@ describe('signature-core round 3: LinkedIn\'s logo, the logo size, the minimums 
     expect(tables[0]!.startsWith(spacerRow(13, 8))).toBe(true);
     expect(tables[1]!.startsWith(spacerRow(5, 24))).toBe(true);
     expect(tables[1]!.endsWith(`</tr>${spacerRow(5, 24 - 10)}`)).toBe(true);
-    // Without a disclaimer, nothing after the row; without LinkedIn, the round 2 spacers (8, then half the size).
+    // Without a disclaimer, nothing after the row. Without LinkedIn: Instagram at its minimum (30, c 15) in row 0 sets
+    // the spacer above row 1 (BRA-2: its clear space is half the glyph on all sides), not half the slider (13).
     expect(logoTables(core.buildSignature({ ...data, disclaimer: '' }, { ...R3, template: 'stacked', logoPx: 24 }) as string)[1]!.endsWith('</td></tr>')).toBe(true);
     const plain = logoTables(core.buildSignature({ ...data, social: [...seven, net('pinterest'), net('threads')] }, { ...R3, template: 'stacked', logoPx: 25 }) as string);
-    expect(plain[1]!.startsWith(spacerRow(3, 13))).toBe(true);
+    expect(plain[1]!.startsWith(spacerRow(3, 15))).toBe(true);
     expect(plain[1]!.endsWith('</td></tr>')).toBe(true);
+    // Instagram as a word: every item is at the slider's size, so round 2's spacers (8, then half the size).
+    const words = logoTables(core.buildSignature({ ...data, social: [...seven, net('pinterest'), net('threads')] }, { ...R3, template: 'stacked', logoPx: 25, logoMin: { instagram: 'word' } }) as string);
+    expect(words[0]!.startsWith(spacerRow(13, 8))).toBe(true);
+    expect(words[1]!.startsWith(spacerRow(3, 13))).toBe(true);
     // LinkedIn in row 0 (seven items: 5 x 30 + 4 x 15 + 30 + 36 + 30 + 30 = 336): the spacer above row 0 is its c, and so
     // is the one above row 1 (LinkedIn in row r - 1), which holds Threads alone.
     const firstRow = logoTables(core.buildSignature({ name: 'Alex', social: ['x', 'facebook', 'github', 'tiktok', 'whatsapp', 'linkedin', 'pinterest', 'threads'].map(net) }, { ...R3, template: 'stacked', logoPx: 30 }) as string);
@@ -1510,6 +1522,22 @@ describe('signature-core round 3: LinkedIn\'s logo, the logo size, the minimums 
     expect(firstRow[0]!.startsWith(spacerRow(13, 30))).toBe(true);
     expect(firstRow[0]).toContain('alt="LinkedIn"');
     expect(firstRow[1]!.startsWith(spacerRow(1, 30))).toBe(true);
+  });
+
+  it('a logo at its minimum keeps its clear space above and below its row (BRA-2, OUT-3): the spacers between rows take every item\'s c', () => {
+    // Divider, a long name, slider 16: rows [X, Facebook], [Instagram at 30], [GitHub]. Instagram's c is 15, so both
+    // spacers next to its row are 15, not 8; the spacer above row 0 stays 8.
+    const data = { name: 'Maximiliana-Theodorakopoulou', social: ['x', 'facebook', 'instagram', 'github'].map(net) };
+    const rows = logoTables(core.buildSignature(data, { ...R3, template: 'divider', logoPx: 16 }) as string);
+    expect(rows.map((t) => [...t.matchAll(/\/i\/s1\/([a-z]+-[0-9a-f]{6}-\d+)\.png/g)].map((m) => m[1]))).toEqual([['x-000000-16', 'facebook-0866ff-16'], ['instagram-ff0069-30'], ['github-181717-16']]);
+    expect(rows.map((t) => /height="(\d+)" style="height:\d+px;font-size:1px;line-height:1px">&nbsp;<\/td><\/tr>/.exec(t)![1])).toEqual(['8', '15', '15']);
+    // Stacked, with Website and Other: the link icons of row 1 sit under Instagram (row 0) 15 px down, not 8.
+    const nine = ['x', 'facebook', 'instagram', 'github', 'tiktok', 'whatsapp', 'telegram', 'pinterest', 'threads'].map(net);
+    const links = [{ id: 'website', name: 'Website', href: 'https://example.com' }, { id: 'custom', name: 'Other', href: 'https://example.org' }];
+    const stacked = logoTables(core.buildSignature({ name: 'Alex', social: [...nine, ...links] }, { ...R3, template: 'stacked', logoPx: 16 }) as string);
+    expect(stacked).toHaveLength(2);
+    expect(stacked[0]).toContain('instagram-ff0069-30.png');
+    expect(stacked[1]!.startsWith(spacerRow(7, 15))).toBe(true);
   });
 
   it('counts rows with LinkedIn\'s width and clear space: a square logo in its place would leave room for one more', () => {
@@ -1551,12 +1579,17 @@ describe('signature-core round 3: LinkedIn\'s logo, the logo size, the minimums 
     expect(ids({ iconColour: 'custom', iconHex: '#333333' })).toEqual(['x', 'instagram', 'github', 'tiktok', 'threads']);
     expect(ids({ iconColour: 'white' })).toEqual(['threads']);
     expect(ids({ iconColour: 'accent' })).toEqual(['x', 'github', 'tiktok', 'threads']);
-    const black = core.darkLogos(data, { ...R3, iconColour: 'black' }) as Array<{ id: string; name: string; hex: string; ratio: number; white: boolean; tile: string }>;
-    expect(black.map((e) => [e.id, e.name, e.hex, e.ratio.toFixed(2), e.white, e.tile])).toEqual([
-      ['linkedin', 'LinkedIn', '#000000', '1.12', true, 'forbidden'], ['x', 'X', '#000000', '1.12', true, 'unknown'], ['instagram', 'Instagram', '#000000', '1.12', true, 'unknown'],
-      ['github', 'GitHub', '#181717', '1.05', true, 'unknown'], ['tiktok', 'TikTok', '#000000', '1.12', true, 'unknown'], ['pinterest', 'Pinterest', '#000000', '1.12', false, 'forbidden'],
-      ['threads', 'Threads', '#000000', '1.12', false, 'unknown'],
+    const black = core.darkLogos(data, { ...R3, iconColour: 'black' }) as Array<{ id: string; name: string; hex: string; ratio: number; white: boolean; tile: string; tilePx: number | null }>;
+    // Instagram's rules allow its logo on a tile (icons.md 2.3; BRA-1): 'allowed', with the smallest tile its clear space
+    // allows: 30 + 2 x 15 = 60, more than the largest logo size, so no tile is offered (W-I96).
+    expect(black.map((e) => [e.id, e.name, e.hex, e.ratio.toFixed(2), e.white, e.tile, e.tilePx])).toEqual([
+      ['linkedin', 'LinkedIn', '#000000', '1.12', true, 'forbidden', null], ['x', 'X', '#000000', '1.12', true, 'unknown', null], ['instagram', 'Instagram', '#000000', '1.12', true, 'allowed', 60],
+      ['github', 'GitHub', '#181717', '1.05', true, 'unknown', null], ['tiktok', 'TikTok', '#000000', '1.12', true, 'unknown', null], ['pinterest', 'Pinterest', '#000000', '1.12', false, 'forbidden', null],
+      ['threads', 'Threads', '#000000', '1.12', false, 'unknown', null],
     ]);
+    // Every network whose rules allow a tile needs one taller than the slider's largest size: W-I96 says so, and no tile
+    // is built (spec-round3.md 2.5). If this fails, a tile fits and W-I96 is no longer true.
+    for (const entry of black.filter((e) => e.tile === 'allowed')) expect(entry.tilePx!, entry.id).toBeGreaterThan(SIGNATURE.logoMaxPx);
     // The ratios of 1.3: LinkedIn's blue passes (3.28), Facebook 3.88 (1.3 says 3.89; this formula gives 3.8849), Pinterest 3.92, Instagram 4.87.
     expect(['#2867b2', '#0866ff', '#e60023', '#ff0069', '#26a5e4', '#25d366'].map((hex) => core.contrastRatio(hex, '#121212').toFixed(2))).toEqual(['3.28', '3.88', '3.92', '4.87', '6.77', '9.45']);
     // Not listed: a logo made a word below its minimum, words, boxes, compact; and without the 3:1 in the options.

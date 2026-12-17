@@ -449,7 +449,7 @@ describe('the wording', () => {
     // "(0)" of a phone number written with a trunk prefix; W-B26, W-B27, W-B27b, W-I33 and W-I34 the "to 1" of a contrast
     // ratio (the thresholds are {min}); W-I10 and W-I60 an example number; W-I61 Telegram's username rule; W-I90 (round 3)
     // the "to 1" of a contrast ratio.
-    const ALLOWED = ['W-L36', 'W-L36s', 'W-M13', 'W-I55', 'W-M41', 'W-B82', 'W-B16', 'W-B26', 'W-B27', 'W-B27b', 'W-I33', 'W-I34', 'W-I10', 'W-I60', 'W-I61', 'W-I90'];
+    const ALLOWED = ['W-L36', 'W-L36s', 'W-M13', 'W-I55', 'W-M41', 'W-B82', 'W-B16', 'W-B26', 'W-B27', 'W-B27b', 'W-I33', 'W-I34', 'W-I10', 'W-I60', 'W-I61', 'W-I90', 'W-I90s'];
     const bare = (text: string): string => text.replace(/\{[A-Za-z0-9]+\}/g, '');
     for (const [id, text] of Object.entries(messages.MESSAGES)) if (/\d/.test(bare(text))) expect(ALLOWED, `${id}: ${text}`).toContain(id);
     const guideNumbers = Object.values(guides.GUIDES).flatMap((guide) => [...guide.paste, ...guide.picture, ...guide.source, ...guide.notes]).filter((text) => /\d/.test(text));
@@ -1397,7 +1397,8 @@ describe('round 2: counts on the page take the form of their number (spec-round2
 const ROUND3 = {
   'W-I23': 'Logo size: {px}',
   'W-I80': 'The height of each logo, from {min} to {max} pixels. Contact icons follow the text size instead.',
-  'W-I81': 'At this size, {names} would be smaller than their brand rules allow. Choose below how to show each one; the other logos keep your size.',
+  // W-I81 as changed in the round 3 review (OUT-4): "Round 3 review fixes" in wording.md.
+  'W-I81': 'At this size, {names} would be smaller than the smallest sizes we use for them, which are based on their brand rules. Choose below how to show each one; the other logos keep your size.',
   'W-I82': '{name} (at least {px})',
   'W-I83': '{name} at this size',
   'W-I84': 'At its smallest size / As a word',
@@ -1413,6 +1414,11 @@ const ROUND3 = {
   'W-I70': "The contact icons are Google's Material Symbols (Apache License 2.0), the flags come from flag-icons (MIT licence) and the logos are drawn from Simple Icons (CC0), except LinkedIn's, which is LinkedIn's own artwork. Licences of the icons and flags.",
   'W-I61': 'A Telegram username has 5 to 32 letters (a to z), digits or underscores, and it does not end with an underscore. Or paste your t.me link.',
   'W-P14': 'Shown at {percent} to fit this box. The signature itself keeps its size.',
+  // "Round 3 review fixes" in wording.md: the singular forms (PAG-2) and Instagram's tile sentence (BRA-1, OUT-2).
+  'W-I81s': 'At this size, {names} would be smaller than the smallest size we use for it, which is based on its brand rules. Choose below how to show it; the other logos keep your size.',
+  'W-I90s': "On a dark background ({dark}) this logo is hard to see: {names}. Its contrast with that background is below {min} to 1. A signature cannot swap its pictures when a reader's mail app turns dark, so what you choose below is what every reader sees.",
+  'W-I94s': '{names}: its brand rules do not allow a shape around the logo, so we do not offer a light tile behind it.',
+  'W-I96': "{name}: its rules allow its logo on a tile in a row of icons. With the clear space they ask for around the logo, the tile would be {tile} tall at the logo's smallest size here, more than the largest logo size ({max}), so we do not offer one.",
 } as const;
 /** The page's text as a reader gets it: tags taken out (a link's words stay in their sentence), white space collapsed. */
 const pageText = (html: string): string => html.replace(/^---[\s\S]*?\n---\n/, '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ');
@@ -1476,7 +1482,7 @@ describe('round 3: the page file (spec-round3.md 3.6, B6)', () => {
     expect(text).not.toMatch(/LinkedIn, YouTube, Snapchat and Discord/);
     expect(text).not.toContain('we keep them as the networks draw them');
     // The script's sentences are the drafts, verbatim.
-    for (const id of ['W-I61', 'W-I81', 'W-I82', 'W-I90', 'W-I94', 'W-I95', 'W-P14'] as const) expect(messages.MESSAGES[id], id).toBe(ROUND3[id]);
+    for (const id of ['W-I61', 'W-I81', 'W-I81s', 'W-I82', 'W-I90', 'W-I90s', 'W-I94', 'W-I94s', 'W-I95', 'W-I96', 'W-P14'] as const) expect(messages.MESSAGES[id], id).toBe(ROUND3[id]);
   });
 });
 
@@ -1520,7 +1526,8 @@ describe('round 3: the page script (spec-round3.md 3.5)', () => {
     // The note and the group stay, so the choice can be changed back.
     expect(shown(o, 'sig-logo-min-instagram')).toBe(true);
     await o.set('social_icon_px', '25');
-    expect(o.$('sig-logo-min-note').textContent).toBe(say('W-I81', { names: say('W-I82', { name: 'Instagram', px: '30 pixels' }) }));
+    // One network: the singular form (PAG-2).
+    expect(o.$('sig-logo-min-note').textContent).toBe(say('W-I81s', { names: say('W-I82', { name: 'Instagram', px: '30 pixels' }) }));
     expect([shown(o, 'sig-logo-min-linkedin'), shown(o, 'sig-logo-min-instagram')]).toEqual([false, true]);
     await o.set('social_icon_px', '30');
     expect(shown(o, 'sig-logo-min')).toBe(false);
@@ -1543,7 +1550,10 @@ describe('round 3: the page script (spec-round3.md 3.5)', () => {
     await o.choose('icon_colour', 'black');
     expect(o.$('sig-logo-dark-note').textContent).toBe(darkNote('LinkedIn, X, Instagram, Pinterest, Threads'));
     expect(groups()).toEqual(['linkedin', 'x', 'instagram', 'pinterest', 'threads']);
-    expect(o.$('sig-logo-tile-note').textContent).toBe(`${say('W-I94', { names: 'LinkedIn, Pinterest' })} ${say('W-I95', { names: 'X, Instagram, Threads' })}`);
+    // Instagram's rules allow its logo on a tile, but with its clear space the smallest tile is 60 px (W-I96; BRA-1).
+    const instagramTile = say('W-I96', { name: 'Instagram', tile: '60 pixels', max: `${SIGNATURE.logoMaxPx} pixels` });
+    expect(o.$('sig-logo-tile-note').textContent).toBe(`${say('W-I94', { names: 'LinkedIn, Pinterest' })} ${say('W-I95', { names: 'X, Threads' })} ${instagramTile}`);
+    expect(o.$('sig-logo-tile-note').textContent).not.toMatch(/Instagram[^:]*: we found no rule/);
     // White for LinkedIn: its white file, W-I93, and no colour warning for it (it is not the Look colour).
     await o.choose('logo_dark_linkedin', 'white');
     expect(o.$('sig-source-code').textContent).toContain('/i/s1/linkedinwhite-ffffff-36.png" width="39" height="36"');
@@ -1558,6 +1568,27 @@ describe('round 3: the page script (spec-round3.md 3.5)', () => {
     // No logo row: nothing of this shows.
     await o.choose('social_style', 'text');
     expect(shown(o, 'sig-logo-options')).toBe(false);
+  });
+
+  it('one network in a note: the singular sentence (W-I81s, W-I90s, W-I94s; PAG-2); two: the plural', async () => {
+    const o = open();
+    await withLogos(o, { name: 'Alex', social_x: 'x.com/alex' });
+    const darkNote = (id: string, names: string): string => say(id, { dark: '#121212', names, min: String(SIGNATURE.iconContrastMin) });
+    expect(o.$('sig-logo-dark-note').textContent).toBe(darkNote('W-I90s', 'X'));
+    expect(o.$('sig-logo-dark-note').textContent).toMatch(/^On a dark background \(#121212\) this logo is hard to see: X\. Its contrast/);
+    await o.set('social_github', 'github.com/alex');
+    expect(o.$('sig-logo-dark-note').textContent).toBe(darkNote('W-I90', 'X, GitHub'));
+    // Pinterest alone in Black: one network whose rules forbid a shape around the logo.
+    const p = open();
+    await withLogos(p, { name: 'Alex', social_pinterest: 'pinterest.com/alex' });
+    await p.choose('icon_colour', 'black');
+    expect(p.$('sig-logo-tile-note').textContent).toBe(say('W-I94s', { names: 'Pinterest' }));
+    // Instagram alone at 20: the minimum note in the singular; with LinkedIn too, the plural.
+    const q = open();
+    await withLogos(q, { name: 'Alex', social_instagram: 'instagram.com/alex' });
+    await q.set('social_icon_px', '20');
+    expect(q.$('sig-logo-min-note').textContent).toBe(say('W-I81s', { names: say('W-I82', { name: 'Instagram', px: '30 pixels' }) }));
+    expect(q.$('sig-logo-min-note').textContent).toMatch(/smallest size we use for it, which is based on its brand rules\. Choose below how to show it;/);
   });
 
   it('a white logo chosen for the dark background is left out of the icon colour check (W-I33/W-I34)', async () => {

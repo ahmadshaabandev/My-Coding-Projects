@@ -60,11 +60,16 @@ export const MESSAGES = Object.freeze({
   'W-I33': 'Icons in this colour are hard to see on a white background (contrast {ratio} to 1; our check asks for at least {min}).',
   'W-I34': 'Icons in this colour are hard to see on a dark background ({dark}): contrast {ratio} to 1; our check asks for at least {min}.',
   // Logo size and dark backgrounds (spec-round3.md 1.2, 1.3)
-  'W-I81': 'At this size, {names} would be smaller than their brand rules allow. Choose below how to show each one; the other logos keep your size.',
+  // W-I81 changed and the singular forms W-I81s, W-I90s, W-I94s in the round 3 review (OUT-4, PAG-2); W-I96 (BRA-1).
+  'W-I81': 'At this size, {names} would be smaller than the smallest sizes we use for them, which are based on their brand rules. Choose below how to show each one; the other logos keep your size.',
+  'W-I81s': 'At this size, {names} would be smaller than the smallest size we use for it, which is based on its brand rules. Choose below how to show it; the other logos keep your size.',
   'W-I82': '{name} (at least {px})',
   'W-I90': "On a dark background ({dark}) these logos are hard to see: {names}. Their contrast with it is below {min} to 1. A signature cannot swap its pictures when a reader's mail app turns dark, so what you choose below is what every reader sees.",
+  'W-I90s': "On a dark background ({dark}) this logo is hard to see: {names}. Its contrast with that background is below {min} to 1. A signature cannot swap its pictures when a reader's mail app turns dark, so what you choose below is what every reader sees.",
   'W-I94': '{names}: their brand rules do not allow a shape around the logo, so we do not offer a light tile behind it.',
+  'W-I94s': '{names}: its brand rules do not allow a shape around the logo, so we do not offer a light tile behind it.',
   'W-I95': '{names}: we found no rule that allows a tile behind the logo, so we do not offer one.',
+  'W-I96': '{name}: its rules allow its logo on a tile in a row of icons. With the clear space they ask for around the logo, the tile would be {tile} tall at the logo\'s smallest size here, more than the largest logo size ({max}), so we do not offer one.',
   // Social links
   'W-B33b': '{links}: about {chars} of HTML.',
   // The picture

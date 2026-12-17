@@ -822,7 +822,8 @@ export function start(deps = {}) {
    * The logo size and the choices of round 3 (spec-round3.md 1.2, 1.3): the slider's value; one note naming the networks
    * below their smallest size (W-I81, each W-I82) and their groups; one warning naming the logos that would nearly
    * disappear on the dark background (W-I90) and their groups, W-I93 when a shown group has its white logo chosen, and
-   * W-I94 / W-I95 on why no light tile is offered. Each group of the page shows only for a network the core lists.
+   * W-I94 / W-I95 / W-I96 on why no light tile is offered. Each group of the page shows only for a network the core
+   * lists. A sentence about one network takes its singular form (W-I81s, W-I90s, W-I94s; PAG-2).
    */
   function renderLogoChoices(norm) {
     ui.logoPx.textContent = many(norm.options.logoPx, COUNT.px);
@@ -835,18 +836,26 @@ export function start(deps = {}) {
     const below = state.html ? d.core.belowMinimum(norm.data, norm.options) : [];
     ui.logoMin.hidden = below.length === 0;
     ui.logoMinNote.textContent = below.length > 0
-      ? message('W-I81', { names: below.map((entry) => message('W-I82', { name: entry.name, px: many(entry.minPx, COUNT.px) })).join(', ') })
+      ? counted(below.length, 'W-I81s', 'W-I81', { names: below.map((entry) => message('W-I82', { name: entry.name, px: many(entry.minPx, COUNT.px) })).join(', ') })
       : '';
     showGroups('sig-logo-min-', below);
     const dark = state.html ? d.core.darkLogos(norm.data, norm.options) : [];
     ui.logoDark.hidden = dark.length === 0;
     ui.logoDarkNote.textContent = dark.length > 0
-      ? message('W-I90', { dark: DARK_PAPER, names: dark.map((entry) => entry.name).join(', '), min: String(limits.iconContrastMin) })
+      ? counted(dark.length, 'W-I90s', 'W-I90', { dark: DARK_PAPER, names: dark.map((entry) => entry.name).join(', '), min: String(limits.iconContrastMin) })
       : '';
     showGroups('sig-logo-dark-', dark);
     ui.logoWhiteNote.hidden = !dark.some((entry) => entry.white && radio(form, `logo_dark_${entry.id}`) === 'white');
-    const names = (tile) => dark.filter((entry) => entry.tile === tile).map((entry) => entry.name).join(', ');
-    const tile = [names('forbidden') ? message('W-I94', { names: names('forbidden') }) : '', names('unknown') ? message('W-I95', { names: names('unknown') }) : ''].filter(Boolean).join(' ');
+    const byTile = (tile) => dark.filter((entry) => entry.tile === tile);
+    const names = (list) => list.map((entry) => entry.name).join(', ');
+    const forbidden = byTile('forbidden');
+    const unknown = byTile('unknown');
+    const tile = [
+      forbidden.length > 0 ? counted(forbidden.length, 'W-I94s', 'W-I94', { names: names(forbidden) }) : '',
+      unknown.length > 0 ? message('W-I95', { names: names(unknown) }) : '',
+      // Allowed (Instagram): one sentence per network, with the smallest tile its clear space allows (BRA-1).
+      ...byTile('allowed').map((entry) => message('W-I96', { name: entry.name, tile: many(entry.tilePx, COUNT.px), max: many(limits.logoMaxPx, COUNT.px) })),
+    ].filter(Boolean).join(' ');
     ui.logoTileNote.textContent = tile;
     ui.logoTileNote.hidden = !tile;
   }

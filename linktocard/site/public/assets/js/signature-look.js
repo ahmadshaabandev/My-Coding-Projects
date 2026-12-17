@@ -196,10 +196,21 @@ export function frameContentSize(frame) {
   return { width: Math.ceil(root.scrollWidth), height: Math.ceil(root.getBoundingClientRect().height) };
 }
 
+/** Block-level boxes: as wide as their container whatever they hold, so their own edge says nothing of the content. */
+const STRETCHED = /^(?:block|list-item|flex|grid|flow-root|table-caption)$/;
+/** Elements with a size of their own (a picture) even when they are laid out as a block. */
+const REPLACED = /^(?:img|svg|video|canvas|object|embed|iframe|input|button|select|textarea)$/i;
+
 /**
  * The signature's own width in a loaded frame (spec-round3.md 1.4): from the body's left content edge to the right edge
- * of its widest child, rounded up. Unlike frameContentSize's width (the root's scrollWidth, never less than the frame),
- * it does not grow with the frame. 0 before load or without children.
+ * of what it shows, rounded up. Unlike frameContentSize's width (the root's scrollWidth, never less than the frame),
+ * it does not grow with the frame. 0 before load or without content.
+ *
+ * What it shows (OUT-1, PAG-1): every element and every run of text inside the body, at any depth. A block element
+ * without a width of its own (Gmail's <div dir="ltr">, Outlook's <div class=WordSection1>, a <p>) is only as wide as the
+ * body, so its own edge is not counted, only what it holds; a picture, and an element with a width in its style or its
+ * width attribute, count. What an element with overflow other than visible hides is not counted. When the document is
+ * wider than the frame, its scroll width is a lower bound (content that sticks out of a box it is in).
  */
 export function signatureWidth(frame) {
   const doc = frame && frame.contentDocument;
@@ -207,10 +218,31 @@ export function signatureWidth(frame) {
   if (!body) return 0;
   const box = body.getBoundingClientRect();
   const view = doc.defaultView;
-  const cs = view ? view.getComputedStyle(body) : null;
+  const styleOf = (element) => (view && typeof view.getComputedStyle === 'function' ? view.getComputedStyle(element) : null);
+  const cs = styleOf(body);
   const left = box.left + (cs ? (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0) : 0);
   let right = left;
-  for (const child of Array.from(body.children)) right = Math.max(right, child.getBoundingClientRect().right);
+  const range = typeof doc.createRange === 'function' ? doc.createRange() : null;
+  const walk = (parent) => {
+    for (const node of Array.from(parent.childNodes || parent.children || [])) {
+      if (node.nodeType === 3) {
+        if (!range || !/\S/.test(node.nodeValue || '')) continue;
+        range.selectNodeContents(node);
+        for (const rect of Array.from(range.getClientRects())) if (rect.width > 0) right = Math.max(right, rect.right);
+        continue;
+      }
+      if (node.nodeType !== undefined && node.nodeType !== 1) continue;
+      const style = styleOf(node);
+      if (style && style.display === 'none') continue;
+      const ownWidth = REPLACED.test(String(node.tagName || '')) || Boolean(node.style && (node.style.width || node.style.minWidth))
+        || Boolean(typeof node.getAttribute === 'function' && node.getAttribute('width'));
+      if (!style || !STRETCHED.test(style.display) || ownWidth) right = Math.max(right, node.getBoundingClientRect().right);
+      if (!style || !style.overflowX || style.overflowX === 'visible') walk(node);
+    }
+  };
+  walk(body);
+  const root = doc.documentElement;
+  if (root && root.scrollWidth > root.clientWidth) right = Math.max(right, root.scrollWidth - ((view && view.scrollX) || 0));
   return Math.max(0, Math.ceil(right - left - 0.001));
 }
 

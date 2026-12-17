@@ -81,7 +81,7 @@ page was opened):
 | No circle, no extra container; must stand alone | official page, via search | `tile: 'forbidden'`: no light tile is built for LinkedIn |
 | Minimum 21 px tall on screen, measured on the [in] box | official page, via search | `logoNetworkMinPx.linkedin` 22 (the blue file's box is 536 of its 540 rows); no size below 22 is served |
 | Clear space: one [in] width/height | third party, unverified | `logoNetworkClearRatio.linkedin` 1: the page keeps the logo's height free around it |
-| Not the most prominent element | official page, via search | the same height as the other logos |
+| Not the most prominent element | official page, via search | the same height as the other logos when the logo size is 22 px or more (a little wider: the file includes the registered mark). Below 22 px with "At its smallest size" (the page's default there) LinkedIn is drawn at 22 px, taller than the other logos and with 22 px of space around it: then it is the most prominent logo of the row. Whether that meets the rule, or "As a word" should be the default there, is the owner's decision (round 3 review, BRA-3) |
 | Link from a signature to a profile, company or group page | official page, via search | links only to linkedin.com (round 2's `socialHostOk`) |
 
 The switch is `SIGNATURE.linkedinLogo` in `src/config.ts` (true since 2026-12-17). False: LinkedIn is a word in the logo

@@ -50,8 +50,11 @@ export interface SignatureGlyph {
   versions: Readonly<{ black?: string; white?: string }>;
   /** A raster source's size and sha256 (its pixels are the recipe); null: an SVG drawn square. */
   art: Readonly<{ width: number; height: number; sha256: string }> | null;
-  /** What the network's rules say about a light tile behind the logo (spec-round3.md 1.3); null for contact and own. */
-  tile: 'forbidden' | 'unknown' | null;
+  /**
+   * What the network's rules say about a tile behind the logo (spec-round3.md 1.3): 'forbidden', 'unknown' (no rule
+   * found), or 'allowed' (Instagram: its white glyph on a grey or solid tile, icons.md 2.3; BRA-1). null for contact and own.
+   */
+  tile: 'forbidden' | 'unknown' | 'allowed' | null;
   source: Readonly<{ set: 'material-symbols' | 'simple-icons' | 'own' | 'linkedin'; file: string; version: string; licence: string }>;
 }
 
@@ -76,7 +79,7 @@ function contact(id: string, file: string): SignatureGlyph {
   };
 }
 
-function social(id: string, brand: string, tile: 'forbidden' | 'unknown', options: { variants?: { black?: string; white?: string }; anyColour?: boolean; plate?: 'circle' } = {}): SignatureGlyph {
+function social(id: string, brand: string, tile: 'forbidden' | 'unknown' | 'allowed', options: { variants?: { black?: string; white?: string }; anyColour?: boolean; plate?: 'circle' } = {}): SignatureGlyph {
   return {
     id,
     kind: 'social',
@@ -144,8 +147,10 @@ export const SIGNATURE_GLYPHS: readonly SignatureGlyph[] = Object.freeze(
     social('x', '000000', 'unknown', { variants: { white: 'ffffff' } }),
     // Facebook: the blue circle with a white "f"; no recolouring. Tile: official circle only.
     social('facebook', '0866ff', 'forbidden', { plate: 'circle' }),
-    // Instagram: "You can change the glyph to any solid color". Tile: no rule found for a logo on a light tile.
-    social('instagram', 'ff0069', 'unknown', { anyColour: true }),
+    // Instagram: "You can change the glyph to any solid color". Tile: allowed in a lineup ("Using a white glyph on a gray
+    // background. Using the white glyph with a solid background"); with its clear space inside, a tile is too large for
+    // the slider, so none is built (the page says so, W-I96).
+    social('instagram', 'ff0069', 'allowed', { anyColour: true }),
     // GitHub: black (its near-black) or white. Tile: no rule found.
     social('github', '181717', 'unknown', { variants: { black: '181717', white: 'ffffff' } }),
     // TikTok: colour, black or white; the one-colour mark is black. Tile: no rule found.

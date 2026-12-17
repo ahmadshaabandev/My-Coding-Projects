@@ -120,7 +120,8 @@ describe('the glyph catalogue (spec-round2.md 1.2 and 1.3, spec-round3.md 1.1 an
       link: contact,
       x: svg('x', 'unknown'),
       facebook: svg('facebook', 'forbidden'),
-      instagram: svg('instagram', 'unknown'),
+      // Instagram: its rules allow its logo on a tile in a lineup (icons.md 2.3; round 3 review, BRA-1).
+      instagram: svg('instagram', 'allowed'),
       github: svg('github', 'unknown'),
       tiktok: svg('tiktok', 'unknown'),
       whatsapp: svg('whatsapp', 'unknown'),

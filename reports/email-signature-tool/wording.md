@@ -647,3 +647,27 @@ Notes for the owner (not drafts):
 - The round 2 note about Telegram usernames that end with "_" is settled by your item 5: they are refused.
 - When `SIGNATURE.linkedinLogo` is turned off, W-I24, W-D3 item 5, W-F7 and W-I70 as changed here are no longer true;
   a test then fails until they are changed back.
+
+### Round 3 review fixes (2026-12-17)
+
+Drafts added or changed by the fixes of the round 3 review. **None is approved.** "(changed)" replaces the draft of
+the same id in "Round 3" above, which stays there for comparison. Placeholders as in "Round 3", plus `{tile}` a
+W-N11/W-N12 fragment.
+
+| id | Where | Draft | Added by | In the code |
+|---|---|---|---|---|
+| W-I81 (changed) | note when the slider is below the smallest size of two or more networks [OUT-4: 30 for Instagram is the owner's figure (Instagram's rule says 29) and 22 for LinkedIn is ours (its rule is 21 px on the [in] box), so the sentence no longer says the brand rules forbid the size] | At this size, {names} would be smaller than the smallest sizes we use for them, which are based on their brand rules. Choose below how to show each one; the other logos keep your size. | round 3 review fixer | yes (`signature-messages.js`) |
+| W-I81s | singular of W-I81, one network [PAG-2] | At this size, {names} would be smaller than the smallest size we use for it, which is based on its brand rules. Choose below how to show it; the other logos keep your size. | round 3 review fixer | yes (`signature-messages.js`, chosen by `counted()`) |
+| W-I90s | singular of W-I90, one logo [PAG-2] | On a dark background ({dark}) this logo is hard to see: {names}. Its contrast with that background is below {min} to 1. A signature cannot swap its pictures when a reader's mail app turns dark, so what you choose below is what every reader sees. | round 3 review fixer | yes (`signature-messages.js`, chosen by `counted()`) |
+| W-I94s | singular of W-I94, one network [PAG-2] | {names}: its brand rules do not allow a shape around the logo, so we do not offer a light tile behind it. **VERIFY AT SOURCE** (icons.md 2.1, 2.10) | round 3 review fixer | yes (`signature-messages.js`, chosen by `counted()`) |
+| W-I95 (changed) | the same note, networks for which no rule was found: X, GitHub, TikTok, Threads [BRA-1, OUT-2: Instagram is no longer named here; its rules allow a tile, W-I96]. Text unchanged | {names}: we found no rule that allows a tile behind the logo, so we do not offer one. **VERIFY AT SOURCE** (icons.md 2.4, 2.5, 2.9, 2.12) | round 3 review fixer | yes (`signature-messages.js`) |
+| W-I96 | the same note, a network whose rules allow its logo on a tile (Instagram), one sentence per network; {tile} is its smallest size (30) plus its clear space (half the logo's size) on both sides, {max} is `logoMaxPx` [BRA-1, OUT-2] | {name}: its rules allow its logo on a tile in a row of icons. With the clear space they ask for around the logo, the tile would be {tile} tall at the logo's smallest size here, more than the largest logo size ({max}), so we do not offer one. **VERIFY AT SOURCE** (icons.md 2.3: "Using a white glyph on a gray background. Using the white glyph with a solid background"; clear space "half the glyph's size on all sides") | round 3 review fixer | yes (`signature-messages.js`) |
+
+Notes for the owner on these fixes (not drafts):
+- Instagram's rules allow its logo on a tile in a row of icons (its white glyph on a grey or solid tile). A tile that
+  keeps Instagram's clear space inside it and Instagram at its smallest size (30) is 60 pixels tall, more than the
+  slider's largest size (40), so no tile is built and W-I96 says why. A tile for Instagram needs your decision (a
+  larger tile, or the clear space counted outside the tile).
+- Below 22 pixels with "At its smallest size" (the default), LinkedIn is drawn at 22 pixels, taller than the other
+  logos, with 22 pixels of space around it. LinkedIn's rules say its logo must not be the most prominent element:
+  whether "As a word" should be LinkedIn's default below 22 is your decision.
