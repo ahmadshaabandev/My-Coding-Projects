@@ -55,7 +55,7 @@ export const MESSAGES = Object.freeze({
   'W-B27b': 'No text colour reaches {min} to 1 on both a white background and {dark}, so the starting colours are chosen for white. A mail app\'s dark mode may also change your colours, so readers may see other ones.',
   'W-B28': 'These colours pass our reading check on a white background.',
   // Icons and logos (1.4)
-  'W-I32': 'In their own colours, as their brand rules ask: {names}.',
+  'W-I32': 'These logos keep their own colours: {names}. Their brand rules do not allow the colour you chose, or we found no rule that allows it.',
   'W-I33': 'Icons in this colour are hard to see on a white background (contrast {ratio} to 1; our check asks for at least {min}).',
   'W-I34': 'Icons in this colour are hard to see on a dark background ({dark}): contrast {ratio} to 1; our check asks for at least {min}.',
   // Social links
@@ -118,8 +118,11 @@ export const MESSAGES = Object.freeze({
   'W-M43': 'For the year figures, type up to {maxEmails} emails a day, up to {maxDays} days a year and a mailbox size up to {maxGb} GB.', // added: a year number out of range
   // Icons, logos and flags in the meter (spec-round2.md 1.15)
   'W-I20': '{pictures} from our server, {bytes} together. Measured: these are the files\' exact sizes. Each different picture is counted once.',
+  'W-I20s': '{pictures} from our server, {bytes}. Measured: this is the file\'s exact size. Each different picture is counted once.',
   'W-I51': 'If your mail app keeps the pictures as links: about {linked} in each email. If it copies them into each email: about {embedded}. Thunderbird keeps links unless you changed its settings. For other mail apps we have not confirmed which happens.',
   'W-I52': 'About {linked} in each email. Thunderbird keeps pictures from a website, such as these icons, as links unless you changed its settings.',
+  'W-I54': 'Thunderbird keeps pictures from a website, such as these icons, as links unless you changed its settings.',
+  'W-I55': 'A picture inside an email is coded into letters and digits for sending. That takes about 37% more room than the file, plus a few hundred bytes of header lines for each picture.',
 
   // Actions
   'W-A3': 'Copied: {chars}. Now paste it into your mail app.',
@@ -160,7 +163,8 @@ export const MESSAGES = Object.freeze({
   'W-S25': 'A picture had an address this page does not accept (for example an SVG picture stored in the code). It was taken out. Its description, if it had one, was left as text.',
   'W-S26': 'Choose the file',
   'W-S27': 'Your file: {before}. Smaller copy: {after}. Download it and put it where the old file was, as {name}.',
-  'W-I53': "{pictures} from Link To Card's server ({host}): {bytes} together. If your mail app keeps the links, they are not inside your emails.",
+  'W-I53': "{pictures} from Link To Card's server ({host}): {bytes} together. Each different picture is counted once. If your mail app keeps the links, they are not inside your emails.",
+  'W-I53s': "{pictures} from Link To Card's server ({host}): {bytes}. Each different picture is counted once. If your mail app keeps the link, it is not inside your emails.",
   'W-S66': 'This picture is animated. It was left as it is: this version does not shorten animations.',
   'W-S67': 'This picture is a {type} file that goes back under its old name, so it cannot be saved as another type here. It was left as it is.',
   'W-S69': 'The size this picture is shown at could not be read from the code, so it was saved again at its own size.',

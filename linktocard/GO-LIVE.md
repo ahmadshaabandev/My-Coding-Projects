@@ -2405,8 +2405,12 @@ What it adds:
 - The flags are static files of the site feature `signature`, `/assets/signature-flags/v1/{cc}-{16|20}.png` (504
   files), with their own `_headers` rule (`public, max-age=31536000, immutable`, inside `# feature:signature`
   markers); the licences of icons and flags are served as `/assets/signature-licences.txt`.
-- **Before production signatures exist, the owner decides** whether production gets the icons and flags at all
-  (step 1 of "How production would get it" below). **Once a signature made in production exists** (it points at
+- **Icons, logos and flags come with the page.** The page has no mode without them: it always offers the icon, logo
+  and flag choices, and the flags are files of the same site feature. So publishing the page in production means
+  `SIGNATURE_ICONS_ENABLED = "true"` there from then on (`tests/node/production-site.test.ts` fails a build that
+  publishes `signature` with the switch off, because every `/i/s1/` address in a copied signature would then be a
+  broken picture). A production page without them would first need a build change that removes those choices; there
+  is none today. **Once a signature made in production exists** (it points at
   `https://linktocard.com/i/s1/...` and `/assets/signature-flags/v1/...`), `SIGNATURE_ICONS_ENABLED` stays `"true"` in
   production for ever, and the feature's flag files stay published for ever: sent emails cannot be changed, and
   readers' mail apps load those addresses when a message is opened (Gmail through its image proxy, which may keep a
@@ -2436,10 +2440,10 @@ Then do the manual checks below on staging.
 **How production would get it** (only with the owner's OK; the model is commit `4446539`, which turned Office on):
 
 1. Add `signature` to `SITE_FEATURES` of `deploy:production` in `package.json`; the rest of the script is unchanged.
-   Icons and flags (round 2) are the owner's decision: to offer them in production, also set
-   `SIGNATURE_ICONS_ENABLED = "true"` in `[env.production.vars]` of `wrangler.toml` and in `PRODUCTION_SWITCHES`, and
-   move the pins that say production has it `"false"` (`signature-site` and `production-site` in `tests/node/`). From
-   the first production signature on, this cannot be undone (see "Round 2" above).
+   In the same commit set `SIGNATURE_ICONS_ENABLED = "true"` in `[env.production.vars]` of `wrangler.toml` and in
+   `PRODUCTION_SWITCHES`, and move the pins that say production has it `"false"` (`signature-site` and
+   `production-site` in `tests/node/`): the page always offers icons, logos and flags, so the two go together (see
+   "Round 2" above). From the first production signature on, this cannot be undone.
 2. In `tests/node/helpers/production-switches.ts`, empty `STAGING_ONLY_SITE_FEATURES`, `STAGING_ONLY_TOOLS` and
    `STAGING_ONLY_PAGES`, and add `signature` to `PRODUCTION_SITE_FEATURES`. Move the pins that say production has no
    signature tool to say it has it: `signature-site`, `production-site`, `home-tools`, `site-features`, `whop-site` and
@@ -2452,7 +2456,7 @@ Then do the manual checks below on staging.
 5. `npm run typecheck`, `npm test`, `npm run check:golive`, `npm run build:dry`; staging first; then
    `npm run deploy:production` from a clean checkout of that commit.
 6. Check on production: `/tools/email-signature-generator` answers 200, the tile and the `/tools` block are there, both
-   bundles answer 200, the icon and flag curl checks above pass (if step 1 turned the icons on), and the
+   bundles answer 200, the icon and flag curl checks above pass, and the
    Content-Security-Policy is the one production sent before.
 
 **The way back.** The tool adds no Durable Object class and stores nothing, so a `wrangler rollback` to the version

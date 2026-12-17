@@ -73,8 +73,16 @@ export const SOCIAL_NETWORKS = Object.freeze([
 ]);
 
 export const BOXES_PER_ROW = 3;
-/** At most this many logos (or words) in one row of the logo row: 7 x 42 px plus the gaps is 420 px. */
+/** At most this many logos (or words) in one row of the logo row; a row also ends before it would be wider than
+ * LOGO_ROW_MAX_PX. */
 export const ICONS_PER_ROW = 7;
+/** The widest a row of logos may be, in CSS px, with what stands beside it (the picture's column, the bar): a phone's
+ * mail app shows about 343 px (a 375 px screen less 16 px on each side). So 5 logos to a row at large (294 px), 6 at
+ * medium (306 px), 7 at small (300 px), fewer next to a picture. */
+const LOGO_ROW_MAX_PX = 343;
+/** A word in the logo row (LinkedIn, YouTube, Snapchat, Discord, Other's label) is counted 0.65 of the font size wide
+ * per character, more than Verdana's (the widest font offered) average. */
+const WORD_EM = 0.65;
 /** The grey of "Grey" for icons and logos (the default colour of the smaller lines). */
 export const ICON_GREY = '#767676';
 /** Where icon and flag addresses point when the page's own origin is not one we serve the tool from. */
@@ -531,6 +539,9 @@ function clampInt(value, min, max, fallback) {
 const INLINE_URI = /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/;
 /** A value typed into the WhatsApp box that is a phone number, not an address: digits and the signs of a number only. */
 const NUMBER_LIKE = /^[+\d\s()./-]+$/;
+/** A value typed into the WhatsApp box that starts like a phone number ("+", "00" or a digit, also full width): it is
+ * read as a number (and refused as one, 'bad-whatsapp'), never as an address. */
+const NUMBER_START = /^[+\uFF0B0-9\uFF10-\uFF19]/;
 /** A value typed into the Telegram box that is a username, not an address: no dot, slash or colon. */
 const USERNAME_LIKE = /^@?[A-Za-z0-9_]+$/;
 
@@ -625,7 +636,7 @@ export function normalizeFields(fields, limits) {
     const key = 'social_' + item.id;
     const value = cleanText(raw(key));
     let href = null;
-    if (item.id === 'whatsapp' && value !== '' && NUMBER_LIKE.test(value)) {
+    if (item.id === 'whatsapp' && value !== '' && (NUMBER_LIKE.test(value) || NUMBER_START.test(value))) {
       if (codePoints(value) > limits.maxPhoneChars) fail(key, 'too-long');
       else href = whatsappHref(value, limits) || fail(key, 'bad-whatsapp');
       if (href && whatsappShow !== 'social') whatsapp = { text: value, href };
@@ -634,13 +645,16 @@ export function normalizeFields(fields, limits) {
     } else {
       href = address(key);
       if (href && !socialHostOk(item.id, href)) href = fail(key, 'wrong-network');
+      // wa.me takes the number as digits only: https://wa.me/+15550101 becomes https://wa.me/15550101.
+      if (href && item.id === 'whatsapp') href = href.replace(/^(https:\/\/wa\.me\/)\+(\d+\/?(?:[?#]|$))/i, '$1$2');
       if (href && item.id === 'whatsapp' && whatsappShow !== 'social') {
         const number = waNumber(href, limits);
         if (number) whatsapp = { text: number, href };
         else notes.push({ field: key, code: 'whatsapp-no-number' });
       }
     }
-    if (!href || (item.id === 'whatsapp' && whatsappShow === 'line')) continue;
+    // With "a contact line", a WhatsApp link that holds no number stays with the social links (W-I62 says so).
+    if (!href || (item.id === 'whatsapp' && whatsappShow === 'line' && whatsapp)) continue;
     social.push({ id: item.id, name: item.name, href });
   }
   if (raw('social_website') === 'on' && website) social.push({ id: 'website', name: CONTACT_WORDS.website, href: website.href });
@@ -978,9 +992,21 @@ function assemble(data, options, preview, pictures) {
       return `<td height="${s}" valign="middle" style="height:${s}px;padding:0;vertical-align:middle;${FS}">${link(item.href, item.name, o.accent, false)}</td>`;
     });
     const gapIcons = `<td width="${g}" style="width:${g}px;font-size:1px;line-height:1px">&nbsp;</td>`;
-    for (let i = 0; i < cells.length; i += ICONS_PER_ROW) {
-      const row = cells.slice(i, i + ICONS_PER_ROW);
+    // Rows that fit a phone (LOGO_ROW_MAX_PX) with the column beside them: the picture's in side, bar and divider,
+    // the bar itself, and the paddings and border of those layouts (LEAD-1, PAG-4).
+    const pictureWidth = d.image && !compact ? positive(d.image.width) || 0 : 0;
+    const beside = o.template === 'side' ? (pictureWidth ? pictureWidth + 12 : 0)
+      : o.template === 'bar' ? 16 + (pictureWidth ? pictureWidth + 16 : 0)
+      : o.template === 'divider' ? 26 + (pictureWidth ? pictureWidth + 12 : 0) : 0;
+    const room = LOGO_ROW_MAX_PX - beside;
+    const widths = social.map((item, index) => (/^<td width=/.test(cells[index]) ? s : Math.ceil(codePoints(str(item.name)) * fs * WORD_EM)));
+    for (let i = 0; i < cells.length; ) {
+      let end = i + 1;
+      let width = widths[i];
+      while (end < cells.length && end - i < ICONS_PER_ROW && width + g + widths[end] <= room) width += g + widths[end++];
+      const row = cells.slice(i, end);
       after += `${TABLE}${spacer(row.length * 2 - 1, i === 0 ? 8 : g)}<tr>${row.join(gapIcons)}</tr></table>`;
+      i = end;
     }
   }
 
@@ -1141,13 +1167,31 @@ export function colourChecks(options, limits) {
 }
 
 /**
- * Our check of the colour the contact icons and our link icon are drawn in (non-text contrast, WCAG 1.4.11) on the
- * two preview backgrounds, against iconContrastMin. Logos in their brand colours are not checked: their colour is not
- * the visitor's to change.
+ * Our check of the colour the visitor chose for icons and logos (non-text contrast, WCAG 1.4.11) on the two preview
+ * backgrounds, against iconContrastMin. Without `pictures`: the colour our contact icons and our link icon are drawn in.
+ * With `pictures` (signaturePictures' list): every picture drawn in a colour the visitor chose, that is our own icons
+ * and each logo drawn in another colour than its brand colour (Instagram in any colour; X, TikTok and GitHub in White;
+ * Pinterest in Black); onLight and onDark are the lowest of them, `hex` the colour with the lowest, and `shown` says
+ * whether there is one. Logos in their brand colours are not checked: their colour is not the visitor's to change.
  */
-export function iconColourCheck(options, limits) {
-  const hex = resolveColour('link', settings(options)).hex;
-  const onLight = contrastRatio(hex, LIGHT_BACKGROUND);
-  const onDark = contrastRatio(hex, DARK_BACKGROUND);
-  return { hex, onLight, onDark, ok: onLight >= limits.iconContrastMin && onDark >= limits.iconContrastMin };
+export function iconColourCheck(options, limits, pictures) {
+  const o = settings(options);
+  let hexes = [resolveColour('link', o).hex];
+  let shown = true;
+  if (Array.isArray(pictures)) {
+    hexes = [];
+    for (const item of pictures) {
+      const found = item && item.type === 'icon' ? ICON_PATH.exec(String(item.src).replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, '')) : null;
+      const glyph = found ? glyphOf(found[2]) : null;
+      if (!glyph || (glyph.kind === 'social' && found[3] === glyph.brand)) continue;
+      if (hexes.indexOf('#' + found[3]) === -1) hexes.push('#' + found[3]);
+    }
+    shown = hexes.length > 0;
+    if (!shown) hexes = [resolveColour('link', o).hex];
+  }
+  const checks = hexes.map((hex) => ({ hex, onLight: contrastRatio(hex, LIGHT_BACKGROUND), onDark: contrastRatio(hex, DARK_BACKGROUND) }));
+  const onLight = Math.min(...checks.map((c) => c.onLight));
+  const onDark = Math.min(...checks.map((c) => c.onDark));
+  const worst = checks.reduce((a, b) => (Math.min(b.onLight, b.onDark) < Math.min(a.onLight, a.onDark) ? b : a));
+  return { hex: worst.hex, onLight, onDark, ok: onLight >= limits.iconContrastMin && onDark >= limits.iconContrastMin, shown };
 }

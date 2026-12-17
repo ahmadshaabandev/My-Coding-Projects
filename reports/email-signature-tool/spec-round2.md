@@ -164,16 +164,25 @@ Version 1's colour controls (accent swatches, text colour, colour of the smaller
   WhatsApp and Telegram never change; X and TikTok are black and take White; GitHub is near-black (`181717`) and
   takes White; Threads stays black; Pinterest takes Black; Instagram takes every choice.
 
-Contrast (non-text, WCAG 1.4.11): `iconColourCheck(options, limits)` checks the colour the contact icons and our link
-icon use against `#ffffff` and `#121212`, minimum `SIGNATURE.iconContrastMin` = 3; below it the page shows W-I33
-(white) or W-I34 (dark) under the icon colour. Brand-colour logos are never checked: their colour is not the
-visitor's to change (WhatsApp is 1.98:1 on white, Telegram 2.77:1, measured in icons.md 1.4).
+Contrast (non-text, WCAG 1.4.11): `iconColourCheck(options, limits, pictures)` checks every picture of the signature
+drawn in a colour the visitor chose against `#ffffff` and `#121212`, minimum `SIGNATURE.iconContrastMin` = 3: the
+contact icons, our link icon, and each logo drawn in another colour than its brand colour (Instagram in any colour; X,
+TikTok and GitHub in White; Pinterest in Black). Below it the page shows W-I33 (white) or W-I34 (dark) under the icon
+colour, with the lowest ratio (review fix ICO-2: the check used to run only when a contact or link icon was shown).
+Brand-colour logos are never checked: their colour is not the visitor's to change (WhatsApp is 1.98:1 on white,
+Telegram 2.77:1, measured in icons.md 1.4). A ratio printed in any contrast note is rounded down when rounding would
+make it read as the minimum ("4.4 to 1", not "4.5 to 1", for 4.488; review fix EMA-4).
 
 ### 1.5 Sizes, shapes and spacing
 
 - Logos: `social_icon_size` small, medium, large = `SIGNATURE.socialIconPx` `[30, 36, 42]` (Instagram's minimum is
   29 px; no smaller size is offered). Gap between logos = half the size (15, 18, 21 px: Instagram asks for half the
-  glyph as clear space, Facebook for half its width). At most `ICONS_PER_ROW = 7` per row (420 px at large).
+  glyph as clear space, Facebook for half its width). At most `ICONS_PER_ROW = 7` per row, and a row ends before it
+  would be wider than 343 px (a 375 px phone less 16 px on each side) together with what stands beside it: the
+  picture's column in side (width + 12), bar (16, plus width + 16) and divider (26, plus width + 12; the name column's
+  width is not known and not counted). Logos only, nothing beside: 7 at small (300 px), 6 at medium (306 px), 5 at
+  large (294 px). A word (LinkedIn, YouTube, Snapchat, Discord, Other's label) is counted 0.65 of the text size per
+  character, wider than Verdana in Chromium (review fixes LEAD-1, PAG-4).
 - Contact icons follow the text size: small, medium, large = `SIGNATURE.contactIconPx` `[14, 16, 18]` (line heights
   16, 18, 20). Each sits in a cell 6 px wider than the icon.
 - Flags: 16 x 12 before numbers and the address, 20 x 15 after the name (`SIGNATURE.flagPx` `[16, 20]`, the width;
@@ -205,7 +214,10 @@ New fields: `fax` (tel, `maxPhoneChars`, shown as typed, never linked), `booking
 `social_whatsapp` box takes a link or a number, and a radio `whatsapp_show` says where it goes: `social` (default:
 the social row only, version 1), `line` (a contact line only), `both`. The contact line shows the number: the cleaned
 typed text when a number was typed, `+` + the digits of a `https://wa.me/<digits>` link, and otherwise no line and the
-note `whatsapp-no-number` (W-I62). Its link is the `wa.me` address (`target="_blank" rel="noopener"`).
+note `whatsapp-no-number` (W-I62); with `line`, such a link then stays in the social row, as W-I62 says (review fix
+EMA-2). Its link is the `wa.me` address (`target="_blank" rel="noopener"`). A `https://wa.me/+<digits>` link is written
+without the "+" (wa.me takes digits only), and a typed value that starts with "+", "00" or a digit (full width too) is
+read as a number, so it is refused as one (`bad-whatsapp`), never as an address (review fix ICO-7).
 
 Markers: `contact_marks` = `none` (default; version 1's output), `labels` or `icons`; per line a checkbox
 `mark_<line>` (default on; the page sends `'on'` or `'off'`, and a missing value counts as on).
@@ -358,6 +370,16 @@ The words are `CONTACT_WORDS` (W-I5) + ": ". Typed phone labels are not used in 
 So `LinkedIn | X | Instagram` becomes three lines `LinkedIn: https://...`, and a pasted icon row gives
 `LinkedIn: ...` lines from the alt texts. `textOf` (the look check) does not change.
 
+Review fix ICO-1 (BUILD's own contact rows put the icon, the flag and the text each in its own link to the same
+address): a picture link (no text of its own) whose address is also the address of a link with text, anywhere in the
+signature, is not written; a `label: address` line is not written when another link gives the same address in place
+(BUILD's Website entry); a `https://wa.me/<digits>` link written as its own number counts as a number, like `tel:`;
+table cells without a block inside share one line with the cells next to them ("T: +1 555 0100"); and a word picture
+(`options.wordPicture`, which SHRINK sets for our contact icons other than the company's, on `iconHosts`) gives its alt
+text as "Phone: " before the next text of its row written in place. A BUILD signature read back then gives each
+address once, no flag's country, and in icons mode BUILD's own lines ("Phone: +961 1 234 567"); an address with a map
+link is written "1 Main St, Springfield: https://maps...".
+
 ### 1.13 `rel="noopener"` (owner item 7)
 
 - BUILD: every link with `target="_blank"` (http and https links: names, website, booking, WhatsApp line, social
@@ -431,13 +453,16 @@ that only the listed parts went.
   colour). The page passes each as `{ bytes, kind: pictureKind('hosted', mailApp) }` (`either`; `linked` for
   Thunderbird) to `measure`, next to the picture. Facts get a row "Icons and flags" (W-M4 item 4) with W-I20; the
   per-email line becomes W-I51 (either) or W-I52 (linked) whenever icons or flags are present, followed by W-M13b for
-  Outlook classic and W-M11; the size guide counts their bytes in "All pictures" and in "Added to each email"
+  Outlook classic and W-M11; with the picture in the signature's code it is W-M15 followed by W-I54 (Thunderbird), and
+  with the picture added in the mail app W-I55 (W-M13's explanation) follows W-I51 (review fix PAG-8). W-I20 has a
+  singular, W-I20s, for one picture (PAG-6); the size guide counts their bytes in "All pictures" and in "Added to each email"
   (`budget(..., { iconBytes })`), with no row per icon. Each different picture is counted once (the wording says so).
 - **Fonts** are part of the HTML: a font change changes the characters and bytes the meter shows, and the look check
   sees it as a `style` difference (runs are keyed by font family and weight).
 - **SHRINK.** `analyse(..., { iconHosts })` recognises our pictures by host (`location.host` and `linktocard.com`) and
   path (`/i/s1/...`, `/assets/signature-flags/v1/...`) and fills their bytes from `ICON_DATA`; they count as `either`
-  with bytes, so the meter measures them. The SHRINK picture list shows them as one row (W-I53). No step changes them:
+  with bytes, so the meter measures them. As in BUILD, each of our pictures counts once per address (the meter, the
+  size guide and W-I53; review fix EMA-5). The SHRINK picture list shows them as one row (W-I53). No step changes them:
   the `images` step skips remote pictures, no tree step touches `img` attributes, and the sanitiser keeps `https` src,
   `width`, `height`, `border`, `alt` and the wrapping link with `rel`. The look check's layer 1 (`imageRefs`) and
   layer 2 (image boxes) count them. Tests prove all of it (4.3).
@@ -498,7 +523,7 @@ LOGOCELL(item) = <td width="{s}" height="{s}" valign="middle" style="width:{s}px
 WORDCELL(item) = <td height="{s}" valign="middle" style="height:{s}px;padding:0;vertical-align:middle;font-family:{stack};font-size:{fs}px;line-height:{lh}px;mso-line-height-rule:exactly;color:{text}">LINK(item.href, item.name, {accent}, none)</td>
                  for linkedin, youtube, snapchat, discord
 GAPI           = <td width="{g}" style="width:{g}px;font-size:1px;line-height:1px">&nbsp;</td>
-LOGOS          = for each row of up to ICONS_PER_ROW (7) items, k items in the row:
+LOGOS          = for each row of up to ICONS_PER_ROW (7) items that fits 343 px with what stands beside it (1.5), k items in the row:
                  TABLE SPACER(2k-1, 8 for the first row, {g} for later rows) <tr> CELL GAPI CELL ... </tr></table>
 ```
 LOGOS takes the place of BOXES in AFTER (spec.md 3.2): `AFTER = BUTTON + (BOXES | LOGOS)`. The compact layout writes

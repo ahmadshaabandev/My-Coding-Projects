@@ -430,10 +430,10 @@ describe('the wording', () => {
   });
 
   it('the sentences the script writes take every limit from `limits`: the only literal numbers are measured examples, a date and an example colour', () => {
-    // W-L36 (and W-L36s) and W-M13 report measured figures; W-M41 the date it was read; W-B82 an example colour; W-B16 the
+    // W-L36 (and W-L36s), W-M13 and W-I55 (W-M13's sentences) report measured figures; W-M41 the date it was read; W-B82 an example colour; W-B16 the
     // "(0)" of a phone number written with a trunk prefix; W-B26, W-B27, W-B27b, W-I33 and W-I34 the "to 1" of a contrast
     // ratio (the thresholds are {min}); W-I10 and W-I60 an example number; W-I61 Telegram's username rule.
-    const ALLOWED = ['W-L36', 'W-L36s', 'W-M13', 'W-M41', 'W-B82', 'W-B16', 'W-B26', 'W-B27', 'W-B27b', 'W-I33', 'W-I34', 'W-I10', 'W-I60', 'W-I61'];
+    const ALLOWED = ['W-L36', 'W-L36s', 'W-M13', 'W-I55', 'W-M41', 'W-B82', 'W-B16', 'W-B26', 'W-B27', 'W-B27b', 'W-I33', 'W-I34', 'W-I10', 'W-I60', 'W-I61'];
     const bare = (text: string): string => text.replace(/\{[A-Za-z0-9]+\}/g, '');
     for (const [id, text] of Object.entries(messages.MESSAGES)) if (/\d/.test(bare(text))) expect(ALLOWED, `${id}: ${text}`).toContain(id);
     const guideNumbers = Object.values(guides.GUIDES).flatMap((guide) => [...guide.paste, ...guide.picture, ...guide.source, ...guide.notes]).filter((text) => /\d/.test(text));
@@ -1059,6 +1059,12 @@ describe('round 2: colour notes (spec-round2.md 1.4, 1.10)', () => {
       expect(o.$('sig-note-muted_colour').textContent).toBe(say('W-B27', { dark: '#121212', ratio: '4.1', min: '4.5' }));
       await o.set('muted_colour', '#7d7d7d');
       expect(o.$('sig-note-muted_colour').textContent).toBe(say('W-B26', { ratio: '4.1', min: '4.5' }));
+      // A ratio just below the minimum is rounded down, never shown as the minimum itself (EMA-4): 4.488 and 4.478.
+      // (No colour that passes on white comes near 4.5 on #121212, so #7c7c7c also warns on white.)
+      await o.set('text_colour', '#7c7c7c');
+      expect(o.$('sig-note-text_colour').textContent).toContain(say('W-B27', { dark: '#121212', ratio: '4.4', min: '4.5' }));
+      await o.set('text_colour', '#777777');
+      expect(o.$('sig-note-text_colour').textContent).toContain(say('W-B26', { ratio: '4.4', min: '4.5' }));
     }
   });
 
@@ -1079,6 +1085,30 @@ describe('round 2: colour notes (spec-round2.md 1.4, 1.10)', () => {
     await o.set('icon_hex', '#0f766e');
     const check = o.core.iconColourCheck(o.core.normalizeFields(lastFields(o), SIGNATURE).options, SIGNATURE);
     expect(o.$('sig-icon-colour-note').children).toHaveLength((check.onLight < SIGNATURE.iconContrastMin ? 1 : 0) + (check.onDark < SIGNATURE.iconContrastMin ? 1 : 0));
+  });
+
+  it('logos drawn in the chosen colour rather than their brand colour are checked too, with no contact icon (ICO-2)', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    await o.set('social_x', 'x.com/ada');
+    await o.set('social_github', 'github.com/ada');
+    await o.choose('social_style', 'icons');
+    const min = String(SIGNATURE.iconContrastMin);
+    // Brand colours: nothing to check.
+    expect(o.$('sig-icon-colour-note').children).toHaveLength(0);
+    // White X and GitHub are invisible on white paper.
+    await o.choose('icon_colour', 'white');
+    expect(builtPictures(o).map((item) => item.src).filter((src) => /-ffffff-/.test(src))).toHaveLength(2);
+    expect(o.$('sig-icon-colour-note').textContent).toBe(say('W-I33', { ratio: '1.0', min }));
+    // Black: X and GitHub stay in their (black) brand colours, which are not checked; a black Instagram is.
+    await o.choose('icon_colour', 'black');
+    expect(o.$('sig-icon-colour-note').children).toHaveLength(0);
+    await o.set('social_instagram', 'instagram.com/ada');
+    expect(o.$('sig-icon-colour-note').textContent).toBe(say('W-I34', { dark: '#121212', ratio: '1.1', min }));
+    // A light colour of the visitor's own on Instagram.
+    await o.choose('icon_colour', 'custom');
+    await o.set('icon_hex', '#f4f4f4');
+    expect(o.$('sig-icon-colour-note').textContent).toBe(say('W-I33', { ratio: '1.1', min }));
   });
 
   it('logos whose rules keep their colours are named under the colour choice (W-I32)', async () => {
@@ -1125,9 +1155,43 @@ describe('round 2: the meter counts our icons, logos and flags (spec-round2.md 1
     await o.set('mail_app', 'thunderbird');
     expect(factRows(o, 'sig-meter-facts')[3]![1]).toMatch(/^About .* in each email\. Thunderbird keeps pictures from a website, such as these icons, as links/);
     expect(o.fakes.meter.measure.mock.calls.at(-1)![0].images[0].kind).toBe(o.core.pictureKind('hosted', 'thunderbird', SIGNATURE));
-    // One picture: "1 picture".
+    // One picture: "1 picture", in the singular sentence (PAG-6).
     await o.set('email', '');
-    if (builtPictures(o).length === 1) expect(factRows(o, 'sig-meter-facts')[2]![1]).toMatch(/^1 picture from our server, /);
+    expect(builtPictures(o)).toHaveLength(1);
+    expect(factRows(o, 'sig-meter-facts')[2]![1]).toBe(say('W-I20s', { pictures: '1 picture', bytes: meter.formatBytes(sum(builtPictures(o))) }));
+  });
+
+  it('a picture in the code or added in the mail app keeps its own sentence next to the icons\' (PAG-8)', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    await o.set('mail_app', 'thunderbird');
+    await o.pickPicture();
+    await o.choose('image_delivery', 'inline');
+    await o.flush();
+    const perEmail = (): string => factRows(o, 'sig-meter-facts').find(([label]) => label === messages.part('W-M4', 3))?.[1] ?? '';
+    expect(perEmail()).toMatch(/^About .* in each email\. The picture is stored in the signature's code/);
+    await o.set('phone', '+1 555 0100');
+    await o.choose('contact_marks', 'icons');
+    expect(builtPictures(o).length).toBeGreaterThan(0);
+    expect(perEmail()).toMatch(/^About .* in each email\. The picture is stored in the signature's code/);
+    expect(perEmail()).toContain(say('W-I54'));
+    // Outlook for Windows (classic), the picture added in the mail app: W-I51, then W-M13's explanation (W-I55) and W-M13b.
+    await o.set('mail_app', 'outlook-classic');
+    await o.choose('image_delivery', 'mailapp');
+    await o.flush();
+    expect(perEmail()).toMatch(/^If your mail app keeps the pictures as links: about /);
+    expect(perEmail()).toContain(say('W-I55'));
+    expect(perEmail()).toContain(say('W-M13b'));
+  });
+});
+
+describe('round 2: the form\'s layout reuses the site\'s classes', () => {
+  it('every group of the form with more than its grid keeps its parts apart with the existing .stack (PAG-7)', () => {
+    const groups = PAGE_SOURCE.split('<fieldset class="pdf-group">').slice(1).map((part) => part.replace(/^\s*<legend>[^<]*<\/legend>\s*/, ''));
+    expect(groups.length).toBeGreaterThan(3);
+    const contact = PAGE_SOURCE.split('<fieldset class="pdf-group">').find((part) => /^\s*<legend>Contact<\/legend>/.test(part))!;
+    expect(contact).toMatch(/^\s*<legend>Contact<\/legend>\s*<div class="stack">\s*<div class="pdf-grid">/);
+    for (const group of groups) if (/<fieldset class="field"/.test(group)) expect(group.startsWith('<div class="stack"'), group.slice(0, 80)).toBe(true);
   });
 });
 
@@ -1207,6 +1271,18 @@ describe('round 2: SHRINK keeps our icons and flags in one row (spec-round2.md 1
     const budget = o.fakes.meter.budget.mock.calls.at(-1)!;
     expect(budget[1]).toMatchObject({ iconBytes: 460, perImageBytes: [null] });
     expect(o.fakes.meter.measure.mock.calls.at(-1)![0].images.slice(0, 2)).toEqual([{ bytes: 160, kind: 'either' }, { bytes: 300, kind: 'either' }]);
+  });
+
+  it('each of our pictures counts once per address, as in BUILD; one picture takes the singular (EMA-5, PAG-6)', async () => {
+    const twice = { ...OURS[1]!, alt: 'Lebanon' };
+    const o = open(withImages([OURS[0], OURS[1], twice, OTHER]));
+    await pasteInto(o);
+    expect(o.$('sig-shrink-images').children[0]!.textContent).toContain(say('W-I53', { pictures: '2 pictures', host: 'linktocard.com', bytes: meter.formatBytes(460) }));
+    expect(o.fakes.meter.budget.mock.calls.at(-1)![1]).toMatchObject({ iconBytes: 460, perImageBytes: [null] });
+    expect(o.fakes.meter.measure.mock.calls.at(-1)![0].images).toEqual([{ bytes: 160, kind: 'either' }, { bytes: 300, kind: 'either' }, { bytes: null, kind: 'either' }]);
+    const one = open(withImages([OURS[1], twice]));
+    await pasteInto(one);
+    expect(one.$('sig-shrink-images').children[0]!.textContent).toContain(say('W-I53s', { pictures: '1 picture', host: 'linktocard.com', bytes: meter.formatBytes(300) }));
   });
 
   it('after the Word step, W-S80 says why a style block stays', async () => {

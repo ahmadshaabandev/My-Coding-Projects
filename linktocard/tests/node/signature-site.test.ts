@@ -349,7 +349,7 @@ describe('the email signature tool: the site feature', () => {
     const mine = head(need(staging, PAGE));
     expect(unescape(mine.title)).toBe(`Free email signature generator with a size meter - ${staging.config.name}`);
     expect(unescape(mine.description)).toBe(
-      'Make an HTML email signature for free, without an account. See its size in characters and bytes, and shrink a signature you already use. It runs in your browser: what you type is not sent to us.',
+      'Make an HTML email signature for free, without an account. See its size in characters and bytes, and shrink a signature you already use. It runs in your browser: your name, numbers and links are not sent to us.',
     );
     const heads = staging.pages.map((entry) => head(entry.html));
     expect(heads.filter((other) => other.title === mine.title)).toHaveLength(1);

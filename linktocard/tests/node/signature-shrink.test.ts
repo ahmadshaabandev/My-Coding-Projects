@@ -543,6 +543,39 @@ describe('our icons, logos and flags through SHRINK (spec-round2.md 1.12, 1.15)'
     }
     expect(text).not.toMatch(/\uFFFC/);
   });
+
+  it('"Copy as plain text" of a BUILD signature with contact icons, labels or flags gives each address once, as BUILD does (ICO-1)', async () => {
+    const read = async (extra: Record<string, string>): Promise<{ text: string; build: string }> => {
+      const { data, options, errors } = core.normalizeFields({
+        name: 'Ada Example', title: 'Sales', phone: '+961 1 234 567', mobile: '+1 555 0101', fax: '+1 555 0102', email: 'ada@example.com',
+        website: 'example.com', booking: 'cal.com/ada', address: '1 Main St\nSpringfield', map_url: 'maps.example.com/x', social_whatsapp: '+1 555 0103', whatsapp_show: 'line',
+        social_x: 'x.com/ada', social_instagram: 'instagram.com/ada', social_website: 'on', social_style: 'icons', flags: 'on', flag_phone: 'lb', flag_mobile: 'us',
+        image: { delivery: 'hosted', url: 'https://example.com/ada.png', width: 80, height: 80, alt: 'Ada Example' }, ...extra,
+      }, LIMITS);
+      expect(errors).toEqual([]);
+      const html = core.buildSignature(data, options);
+      const { analysis, result } = await run(html, { steps: { whitespace: true } }, {}, { iconHosts: ['linktocard.com'] });
+      const text = (analysis as Analysis & { baselineText: string }).baselineText;
+      expect(result.text).toBe(text);
+      return { text, build: core.buildPlainText(data, options) };
+    };
+    const icons = await read({ contact_marks: 'icons' });
+    expect(icons.text).toBe([
+      'Ada Example', 'Sales', 'Phone: +961 1 234 567', 'Mobile: +1 555 0101', 'WhatsApp: +1 555 0103', 'Fax: +1 555 0102', 'Email: ada@example.com',
+      'Website: https://example.com/', 'Booking: https://cal.com/ada', '1 Main St, Springfield: https://maps.example.com/x', 'X: https://x.com/ada', 'Instagram: https://instagram.com/ada',
+    ].join('\n'));
+    // Every line of BUILD's own plain text is there, but the address (written with its map link instead).
+    for (const line of icons.build.split('\n').filter((line) => !line.startsWith('Address: '))) expect(icons.text.split('\n'), line).toContain(line);
+    const labels = await read({ contact_marks: 'labels' });
+    expect(labels.text.split('\n').slice(2, 10)).toEqual(['T: +961 1 234 567', 'M: +1 555 0101', 'WA: +1 555 0103', 'F: +1 555 0102', 'E: ada@example.com', 'W: https://example.com/', 'B: https://cal.com/ada', 'A:']);
+    for (const { text } of [icons, labels, await read({ contact_marks: 'none' })]) {
+      // No flag gives its country, no address is written twice, and the photo and the Website logo add nothing.
+      expect(text).not.toMatch(/Lebanon|United States|Ada Example:/);
+      for (const address of ['+961 1 234 567', '+1 555 0101', '+1 555 0103', 'ada@example.com', 'https://example.com/', 'https://maps.example.com/x', 'https://x.com/ada']) {
+        expect(text.split(address).length - 1, address).toBe(1);
+      }
+    }
+  });
 });
 
 /* ------------------------------------------------------------------ the rules of 7.1 for these page scripts */

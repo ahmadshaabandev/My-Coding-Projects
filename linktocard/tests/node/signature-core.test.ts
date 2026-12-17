@@ -62,7 +62,8 @@ const ALL_FIELDS: Record<string, string> = {
   disclaimer: 'This email is for the person it is addressed to.\nExample Co, registered in Springfield.', social_style: 'text', template: 'side',
 };
 
-/** icons.html: the logo row in brand colours, medium, two rows (7 + 5): every logo, the words, the website and other link. */
+/** icons.html: the logo row in brand colours, medium, beside a 64 px picture (three rows of 4: each fits 343 px less
+ * the picture's column): every logo, the words, the website and other link. */
 const LOGO_ROW = [
   { id: 'linkedin', name: 'LinkedIn', href: 'https://www.linkedin.com/in/alex-example' }, { id: 'x', name: 'X', href: 'https://x.com/alexexample' },
   { id: 'facebook', name: 'Facebook', href: 'https://facebook.com/alexexample' }, { id: 'instagram', name: 'Instagram', href: 'https://instagram.com/alexexample' },
@@ -252,6 +253,51 @@ describe('signature-core: the builder (3.2, 3.3)', () => {
     }
     expect(core.buildSignature(ICON_DATA_SET, ICON_OPTIONS), 'icons.html').toBe(fixture('icons.html'));
     expect(core.buildSignature(DETAIL_DATA, DETAIL_OPTIONS), 'details.html').toBe(fixture('details.html'));
+  });
+
+  it('splits the logo row so that each row, with what stands beside it, fits a phone\'s 343 px (LEAD-1, PAG-4)', () => {
+    const all = core.normalizeFields({
+      name: 'Alex Example', website: 'example.com', social_website: 'on', social_custom_label: 'Portfolio', social_custom_url: 'portfolio.example.com',
+      ...Object.fromEntries(core.SOCIAL_NETWORKS.map((n: { id: string; hosts: string[] }) => [`social_${n.id}`, n.id === 'whatsapp' ? '+1 555 0100' : n.id === 'telegram' ? '@alexexample' : `${n.hosts[0]}/alexexample`])),
+    }, limits);
+    expect(all.errors).toEqual([]);
+    expect(all.data.social).toHaveLength(SIGNATURE.maxSocialLinks);
+    /** Each logo row's width: logos and gaps by their width attributes, words at 0.65 of their font size per character. */
+    const rows = (html: string): number[] => {
+      const out: number[] = [];
+      for (const table of html.split('<table').slice(1)) {
+        const row = table.split('</tr>')[1] ?? '';
+        if (!/\/i\/s1\/|<td height=/.test(row)) continue;
+        let width = 0;
+        for (const cell of row.split('<td').slice(1)) {
+          const fixed = /^ width="(\d+)"/.exec(cell);
+          const word = /font-size:(\d+)px.*<span[^>]*>([^<]*)<\/span>/.exec(cell);
+          width += fixed ? Number(fixed[1]) : word ? Math.ceil([...word[2]!].length * Number(word[1]) * 0.65) : 0;
+        }
+        out.push(width);
+      }
+      return out;
+    };
+    const expected: Record<string, number> = { small: 7, medium: 6, large: 5 };
+    for (const iconSize of ['small', 'medium', 'large']) {
+      for (const size of ['small', 'medium', 'large']) {
+        // Logos only, nothing beside: 7, 6 and 5 to a row.
+        const logos = { ...all.data, social: all.data.social.filter((item: { id: string }) => !['linkedin', 'youtube', 'snapchat', 'discord', 'custom'].includes(item.id)) };
+        const plain = core.buildSignature(logos, { ...all.options, template: 'stacked', socialStyle: 'icons', iconSize, size }) as string;
+        expect(plain.split('<table').slice(1).filter((t: string) => /\/i\/s1\//.test(t)).map((t: string) => (t.match(/\/i\/s1\//g) ?? []).length)[0], iconSize).toBe(Math.min(expected[iconSize]!, logos.social.length));
+        for (const [template, image, beside] of [['stacked', null, 0], ['side', null, 0], ['side', 80, 92], ['side', 240, 252], ['bar', 80, 112], ['divider', 80, 118]] as const) {
+          const data = { ...all.data, image: image ? { src: 'https://example.com/me.png', width: image, height: image, alt: 'Alex', linkHref: null } : null };
+          const html = core.buildSignature(data, { ...all.options, template, socialStyle: 'icons', iconSize, size, font: 'verdana' });
+          const widths = rows(html);
+          expect(widths.length, `${template} ${iconSize}`).toBeGreaterThan(1);
+          for (const width of widths) {
+            // A single logo or word wider than the room is alone in its row.
+            if (width > 343 - beside) expect(width, `${template} ${image} ${iconSize} ${size}`).toBeLessThanOrEqual(Math.ceil('Portfolio'.length * 14 * 0.65));
+            else expect(width).toBeLessThanOrEqual(343 - beside);
+          }
+        }
+      }
+    }
   });
 
   it('has the measured sizes of 3.3', () => {
@@ -938,6 +984,22 @@ describe('signature-core round 2: networks and what is typed into them (1.3, 1.7
     expect(channel.notes).toEqual([{ field: 'social_whatsapp', code: 'whatsapp-no-number' }]);
     expect(channel.data.social).toHaveLength(1);
     expect(at('social', 'https://whatsapp.com/channel/abc').notes).toEqual([]);
+    // With "a contact line", a link that holds no number stays with the social links, as W-I62 says (EMA-2).
+    for (const link of ['https://whatsapp.com/channel/abc', 'https://wa.me/message/ABCDEF123', 'https://api.whatsapp.com/send?phone=15550101']) {
+      const line = at('line', link);
+      expect(line.notes, link).toEqual([{ field: 'social_whatsapp', code: 'whatsapp-no-number' }]);
+      expect(line.data.whatsapp, link).toBeNull();
+      expect(line.data.social, link).toEqual([{ id: 'whatsapp', name: 'WhatsApp', href: link }]);
+      expect(core.buildSignature(line.data, line.options), link).toContain(`href="${link.replace(/&/g, '&amp;')}"`);
+    }
+    // wa.me takes digits only: a "+" before them is dropped, for the social link and the contact line alike (ICO-7).
+    expect(at('both', 'https://wa.me/+15550101').data).toMatchObject({ whatsapp: { text: '+15550101', href: 'https://wa.me/15550101' }, social: [{ href: 'https://wa.me/15550101' }] });
+    expect(at('both', 'https://wa.me/+15550101').notes).toEqual([]);
+    expect(at('social', 'wa.me/+15550101?text=Hi').data.social[0].href).toBe('https://wa.me/15550101?text=Hi');
+    // A value that starts like a number is refused as a number (W-I60's hint), not as an address (ICO-7).
+    for (const typed of ['+1 555 0101 ext 2', '+\uff11\uff15\uff15\uff15\uff10\uff11\uff10\uff11', '\uff0b1 555 0101', '00 1 555 0101 x2']) {
+      expect(at('social', typed).errors, typed).toEqual([{ field: 'social_whatsapp', code: 'bad-whatsapp' }]);
+    }
     expect(at('nonsense', '+1 555 0101').options.whatsappShow).toBe('social');
   });
 
@@ -1066,13 +1128,17 @@ describe('signature-core round 2: contact lines, markers, flags and the logo row
     expect(html).not.toContain('fax-0f766e');
   });
 
-  it('puts at most seven items in a logo row, with half the logo size between them and below the first row', () => {
+  it('puts at most seven items in a logo row (fewer when a row would not fit a phone), with half the logo size between them and below the first row', () => {
     const html = fixture('icons.html');
-    expect(html.match(/<tr><td colspan="13" height="8"/g)).toHaveLength(1);
-    expect(html.match(/<tr><td colspan="9" height="18"/g)).toHaveLength(1);
+    // Beside SMALL's 64 px picture: three rows of four.
+    expect(html.match(/<tr><td colspan="7" height="8"/g)).toHaveLength(1);
+    expect(html.match(/<tr><td colspan="7" height="18"/g)).toHaveLength(2);
     // SMALL's own picture and ten logos (twelve links, two of them words).
     expect(html.match(/<img /g)).toHaveLength(1 + 10);
-    expect(html.match(/<td width="18" style="width:18px;font-size:1px;line-height:1px">&nbsp;<\/td>/g)).toHaveLength(6 + 4);
+    expect(html.match(/<td width="18" style="width:18px;font-size:1px;line-height:1px">&nbsp;<\/td>/g)).toHaveLength(3 + 3 + 3);
+    // Without the picture or the words, small logos: seven in the first row.
+    const logosOnly = LOGO_ROW.filter((item) => item.id !== 'linkedin' && item.id !== 'youtube');
+    expect(core.buildSignature({ ...ICON_DATA_SET, image: null, social: logosOnly }, { ...ICON_OPTIONS, iconSize: 'small' })).toMatch(/<tr><td colspan="13" height="8"/);
     for (const [size, px] of [['small', 30], ['medium', 36], ['large', 42]] as const) {
       const sized = core.buildSignature(ICON_DATA_SET, { ...ICON_OPTIONS, iconSize: size }) as string;
       expect(sized).toContain(`<img src="https://linktocard.com/i/s1/x-000000-${px}.png" width="${px}" height="${px}" alt="X"`);
@@ -1166,6 +1232,19 @@ describe('signature-core round 2: colours of icons and logos (1.4)', () => {
     expect([grey.onLight.toFixed(2), grey.onDark.toFixed(2), grey.ok]).toEqual(['4.54', '4.12', true]);
     // Brand colours: the contact icons take the main colour.
     expect(core.iconColourCheck(OPTIONS, limits).hex).toBe('#2563eb');
+    // With the signature's pictures: a logo drawn in the chosen colour rather than its brand colour is checked, a
+    // brand-colour logo is not, and `shown` says whether any picture is in a chosen colour (ICO-2).
+    const logos = (fields: Record<string, string>) => {
+      const norm = core.normalizeFields({ name: 'A', social_x: 'x.com/a', social_facebook: 'facebook.com/a', social_style: 'icons', ...fields }, limits);
+      return core.iconColourCheck(norm.options, limits, core.signaturePictures(norm.data, norm.options)) as { hex: string; onLight: number; onDark: number; ok: boolean; shown: boolean };
+    };
+    expect(logos({ icon_colour: 'brand' }).shown).toBe(false);
+    expect(logos({ icon_colour: 'grey' }).shown).toBe(false);
+    expect(logos({ icon_colour: 'white' })).toMatchObject({ shown: true, hex: '#ffffff', onLight: 1, ok: false });
+    expect(logos({ icon_colour: 'black' }).shown).toBe(false);
+    expect(logos({ icon_colour: 'black', social_instagram: 'instagram.com/a' })).toMatchObject({ shown: true, hex: '#000000', ok: false });
+    expect(logos({ icon_colour: 'custom', icon_hex: '#0f766e', social_instagram: 'instagram.com/a' })).toMatchObject({ shown: true, hex: '#0f766e', ok: true });
+    expect(logos({ icon_colour: 'white', contact_marks: 'icons', phone: '+1 555 0100' })).toMatchObject({ shown: true, hex: '#ffffff' });
   });
 });
 

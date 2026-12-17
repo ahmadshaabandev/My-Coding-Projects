@@ -1,6 +1,6 @@
 ---
 title: Free email signature generator with a size meter
-description: Make an HTML email signature for free, without an account. See its size in characters and bytes, and shrink a signature you already use. It runs in your browser: what you type is not sent to us.
+description: Make an HTML email signature for free, without an account. See its size in characters and bytes, and shrink a signature you already use. It runs in your browser: your name, numbers and links are not sent to us.
 scripts: signature
 styles: signature
 feature: signature
@@ -12,9 +12,9 @@ feature: signature
 <div class="section-head">
 <p class="eyebrow">Free tool</p>
 <h1>Email signature generator.</h1>
-<p>Build a signature, see how big it is, and make an old one smaller. <strong>What you type or paste here is not sent to us:</strong> the page does the work in your browser. No account.</p>
+<p>Build a signature, see how big it is, and make an old one smaller. <strong>What you type or paste here is not sent to us,</strong> except which icons, colours and flags you choose: the page does the work in your browser. No account.</p>
 <p class="hint">HTML is the code a mail app reads to draw your signature.</p>
-<p class="hint">If you add icons, logos or flags, the preview loads those small pictures from our server, and readers' mail apps load them from there when they show your emails. Their addresses name only the icon, its colour and size, or a flag's country, never your name, numbers or links. Our code does not record these requests.</p>
+<p class="hint">If you add icons, logos or flags, the preview loads those small pictures from our server, and readers' mail apps, or their providers' servers, load them from there; Apple Mail may load them when an email arrives, before it is opened. Their addresses name only the icon, its colour and size, or a flag's country, never your name, numbers or links. Our code does not record these requests.</p>
 </div>
 <noscript><p class="alert alert-warn">This page needs JavaScript: it builds and measures the signature in your browser. Without JavaScript nothing here works.</p></noscript>
 
@@ -102,12 +102,13 @@ feature: signature
 <div class="alert alert-danger" id="sig-error" role="alert" tabindex="-1" hidden></div>
 <p class="hint">"Copy the signature" is for pasting into your mail app's signature box. "Copy the HTML" is the code itself, for mail apps that ask for it.</p>
 <p class="hint">Copy with the buttons. If you select the preview and copy it by hand, your browser adds its own styling and the signature gets larger (38% and 51% larger in our two tests in Chrome).</p>
-<p class="hint">The signature has no link to our website, no "made with" line and no tracking picture. Icons, logos and flags you add are small pictures on our server, the same files for everyone.</p>
+<p class="hint">The signature has no link to our website, no "made with" line and no tracking picture. Icons, logos and flags you add are small pictures on our server: the same file for everyone who picks the same icon, colour and size, or the same flag.</p>
 </div>
 
 <div class="stack">
 <fieldset class="pdf-group">
 <legend>Contact</legend>
+<div class="stack">
 <div class="pdf-grid">
 <div class="field"><label class="label" for="sig-f-phone">Phone</label><input class="input" id="sig-f-phone" name="phone" type="tel" maxlength="[[signature.raw.maxPhoneChars]]" autocomplete="off" aria-describedby="sig-h-phone"><p class="hint" id="sig-h-phone">Written as you type it. It becomes a link that starts a call when it is a plain phone number: digits, spaces and a plus sign in front.</p></div>
 <div class="field"><label class="label" for="sig-f-phone_label">Label for the phone number</label><input class="input" id="sig-f-phone_label" name="phone_label" maxlength="[[signature.raw.maxLabelChars]]" autocomplete="off" aria-describedby="sig-h-labels"></div>
@@ -162,6 +163,7 @@ feature: signature
 </div>
 </fieldset>
 <div class="field" id="sig-flag-place-country" hidden><label class="label" for="sig-f-flag_place_country">Country of that flag</label><select class="select" id="sig-f-flag_place_country" name="flag_place_country"><option value="" selected>No flag</option></select></div>
+</div>
 </fieldset>
 
 <fieldset class="pdf-group">
@@ -570,7 +572,7 @@ feature: signature
 <div class="tool-columns">
 <div class="prose">
 <h3>What stays in your browser</h3>
-<p>What you type or paste, and the picture you pick, is worked on in this browser tab, with your device's own memory. The page does not send it to us or to anyone else, and it does not save it: not on our server and not in your browser's storage. It leaves the page only when you copy or download it yourself. If you add icons, logos or flags, the preview loads those small pictures from our server; their addresses name only the icon, its colour and size, or a flag's country, and our code does not record these requests. The page, and two helper files it loads when you first shrink a signature or pick a picture, come from our server like any web page, and our visitor statistics count page views. They do not include what you type.</p>
+<p>What you type or paste, and the picture you pick, is worked on in this browser tab, with your device's own memory. The page does not send it to us or to anyone else, and it does not save it: not on our server and not in your browser's storage. It leaves the page only when you copy or download it yourself. The one exception: if you add icons, logos or flags, the preview loads those small pictures from our server, and their addresses name the icon, its colour and size, or a flag's country (so a colour you type, or a country taken from your number, is in them). Our code does not record these requests. The page, and two helper files it loads when you first shrink a signature or pick a picture, come from our server like any web page, and our visitor statistics count page views. They do not include what you type.</p>
 </div>
 <div class="prose">
 <h3>Why size matters, and when it does not</h3>
@@ -584,7 +586,7 @@ feature: signature
 <div class="container faq-grid">
 <div class="section-head"><p class="eyebrow">FAQ</p><h2>Questions about email signatures.</h2></div>
 <div class="faq">
-<details class="faq-item"><summary>Is what I type sent anywhere?</summary><div><p>No. The page builds, measures and shrinks the signature in your browser. What you type or paste, and the picture you pick, is not sent to us or to anyone else, and the page does not save it. If you add icons, logos or flags, the preview loads them from our server; their addresses name only the icon, its colour and size, or a flag's country. The website counts page views, as on every page.</p></div></details>
+<details class="faq-item"><summary>Is what I type sent anywhere?</summary><div><p>No, except which icons, colours and flags you choose. The page builds, measures and shrinks the signature in your browser. What you type or paste, and the picture you pick, is not sent to us or to anyone else, and the page does not save it. If you add icons, logos or flags, the preview loads them from our server; their addresses name only the icon, its colour and size, or a flag's country. The website counts page views, as on every page.</p></div></details>
 <details class="faq-item"><summary>How big should an email signature be?</summary><div><p>There is no single rule. Gmail is reported to allow [[signature.gmailChars]] characters, and Microsoft documents [[signature.exchangeChars]] characters for a signature that a company adds to every email by a rule. We did not find a published limit for other mail apps. Our own guide: up to [[signature.htmlGoodChars]] characters of HTML, each picture up to [[signature.imageGoodKb]] KB, all pictures together up to [[signature.imagesGoodKb]] KB. The meter shows where yours stands.</p></div></details>
 <details class="faq-item"><summary>What size should the picture be?</summary><div><p>As many pixels as it is shown at, or twice that for a linked picture so it stays sharp on phone screens. A logo shown 120 pixels wide needs a file 120 or 240 pixels wide. In our tests with two test pictures such files were 2 to 6 KB. The page makes that copy for you.</p></div></details>
 <details class="faq-item"><summary>Does a smaller signature save storage?</summary><div><p>When pictures travel inside your emails, yes: each email is smaller, in your sent email and in each reader's mailbox. The meter multiplies the size by the emails you say you send. When your mail app keeps pictures as links, they were never inside the emails, so making them smaller saves no mailbox storage; it only makes them load faster. How many bytes a mail service stores on its own disks is not public, and this page does not guess.</p></div></details>
@@ -594,7 +596,7 @@ feature: signature
 <details class="faq-item"><summary>Why PNG and JPEG only?</summary><div><p>They are the two picture types that mail apps in general show. Newer types such as WebP, AVIF and SVG are not shown everywhere; Microsoft's documentation says SVG is not supported in mail signatures.</p></div></details>
 <details class="faq-item"><summary>Will it look the same in Outlook, Gmail and Apple Mail?</summary><div><p>We cannot promise that. The signature is written the cautious way (tables, simple styles, fixed picture sizes, common fonts), but each mail app draws HTML in its own way, and we have not tested every one. Send yourself an email and look at it on a computer and on a phone.</p></div></details>
 <details class="faq-item"><summary>What does the look check do?</summary><div><p>After each optional step that makes a signature smaller, the page draws the old and the new version, out of sight, and compares the words, the links, the pictures' places, the text styles, borders and backgrounds, and the position of each part. If anything differs, the step is not applied. The check uses this browser. It cannot tell how another mail app draws the signature. The first clean-up (hidden data, parts a signature cannot use) is not compared; the page lists what it removed.</p></div></details>
-<details class="faq-item"><summary>Does the signature contain a link to you or a tracker?</summary><div><p>No link to our website and no tracker. A signature you build here holds what you typed and, if you add icons, logos or flags, the addresses of those small pictures on our server. Readers' mail apps load them from there; the addresses name only the icon, its colour and size, or a flag's country, and our code does not record these requests. A signature you shrink keeps what was in it; the page lists the tracking pictures it finds.</p></div></details>
+<details class="faq-item"><summary>Does the signature contain a link to you or a tracker?</summary><div><p>No link to our website and no tracker. A signature you build here holds what you typed and, if you add icons, logos or flags, the addresses of those small pictures on our server. Readers' mail apps, or their providers' servers, load them from there (Apple Mail may do so when an email arrives, before it is opened); the addresses name only the icon, its colour and size, or a flag's country, and our code does not record these requests. A signature you shrink keeps what was in it; the page lists the tracking pictures it finds.</p></div></details>
 <details class="faq-item"><summary>Is it free?</summary><div><p>Yes. No account, no payment, no limit on how often you use it.</p></div></details>
 </div>
 </div>

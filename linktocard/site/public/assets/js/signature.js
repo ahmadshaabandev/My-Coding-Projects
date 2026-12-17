@@ -78,8 +78,10 @@ const FLAG_LINES = ['phone', 'mobile', 'whatsapp', 'fax'];
 const COUNTRY_SELECTS = ['flag_phone', 'flag_mobile', 'flag_whatsapp', 'flag_fax', 'flag_place_country'];
 /** A note under a font list for the fonts that need one (spec-round2.md 1.9). */
 const FONT_NOTE = { helvetica: 'W-I43', segoe: 'W-I44', system: 'W-I45' };
-/** The glyph of one of our icon addresses (spec-round2.md 3.3: /i/s1/{glyph}-{rrggbb}-{px}.png). */
-const ICON_GLYPH = /\/i\/[a-z0-9]+\/([a-z][a-z0-9]*)-[0-9a-f]{6}-[0-9]+\.png$/;
+/** A contrast ratio below a minimum, with one decimal; rounded down when rounding would make it read as the minimum
+ * (4.488 is "4.4", not "4.5", under a minimum of 4.5; 3.25 stays "3.3"). */
+const ratioBelow = (ratio, min) => (Number(ratio.toFixed(1)) >= min ? (Math.floor(ratio * 10) / 10).toFixed(1) : ratio.toFixed(1));
+
 const DELIVERY_WORD = { hosted: 0, mailapp: 1, inline: 2 };
 const BAND_INDEX = { good: 0, warn: 1, heavy: 2 };
 const BAND_CLASS = { good: 'cl-pass', warn: 'cl-warn', heavy: 'cl-fail' };
@@ -479,11 +481,11 @@ export function start(deps = {}) {
       const lines = [];
       if (check.onLight < limits.contrastLightMin) {
         lightOk = false;
-        lines.push(message('W-B26', { ratio: check.onLight.toFixed(1), min: String(limits.contrastLightMin) }));
+        lines.push(message('W-B26', { ratio: ratioBelow(check.onLight, limits.contrastLightMin), min: String(limits.contrastLightMin) }));
       }
       if (check.onDark < limits.contrastDarkMin) {
         darkWarned = true;
-        lines.push(message('W-B27', { dark: DARK_PAPER, ratio: check.onDark.toFixed(1), min: String(limits.contrastDarkMin) }));
+        lines.push(message('W-B27', { dark: DARK_PAPER, ratio: ratioBelow(check.onDark, limits.contrastDarkMin), min: String(limits.contrastDarkMin) }));
       }
       if (lines.length > 0) notes[COLOUR_FIELD[check.role]] = { text: lines.join(' ') };
     }
@@ -789,16 +791,14 @@ export function start(deps = {}) {
     const nameFont = value(form, 'name_font');
     fontNote(ui.nameFontNote, nameFont !== 'same' ? FONT_NOTE[nameFont] || '' : '');
 
-    // Our own icons (contact icons and the link icon) take the chosen colour on any paper: checked on both (1.4).
-    const own = new Set(['link']);
-    for (const line of Object.keys(d.core.CONTACT_GLYPHS)) own.add(d.core.CONTACT_GLYPHS[line]);
-    const ownShown = state.pictures.some((item) => item.type === 'icon' && own.has((ICON_GLYPH.exec(item.src) || [])[1]));
+    // Every picture drawn in the colour the visitor chose (our own icons, and logos drawn in it rather than in their
+    // brand colour: Instagram, White X, TikTok and GitHub, Black Pinterest) is checked on both papers (1.4).
     const iconLines = [];
-    if (ownShown) {
-      const check = d.core.iconColourCheck(norm.options, limits);
+    const check = d.core.iconColourCheck(norm.options, limits, state.pictures);
+    if (check.shown) {
       const min = String(limits.iconContrastMin);
-      if (check.onLight < limits.iconContrastMin) iconLines.push(para(message('W-I33', { ratio: check.onLight.toFixed(1), min }), 'hint'));
-      if (check.onDark < limits.iconContrastMin) iconLines.push(para(message('W-I34', { dark: DARK_PAPER, ratio: check.onDark.toFixed(1), min }), 'hint'));
+      if (check.onLight < limits.iconContrastMin) iconLines.push(para(message('W-I33', { ratio: ratioBelow(check.onLight, limits.iconContrastMin), min }), 'hint'));
+      if (check.onDark < limits.iconContrastMin) iconLines.push(para(message('W-I34', { dark: DARK_PAPER, ratio: ratioBelow(check.onDark, limits.iconContrastMin), min }), 'hint'));
     }
     ui.iconColourNote.replaceChildren(...iconLines);
     const kept = state.html ? d.core.officialColourNetworks(norm.data, norm.options) : [];
@@ -904,15 +904,19 @@ export function start(deps = {}) {
         : message('W-M7', { w: count(r.pixelWidth), h: count(r.pixelHeight), bytes: size(pic.bytes), delivery: word })], false));
     }
     if (icons.length > 0) {
-      rows.push(...fact(part('W-M4', 4), [message('W-I20', { pictures: many(icons.length, COUNT.pictures), bytes: size(iconBytes) })], false));
+      rows.push(...fact(part('W-M4', 4), [counted(icons.length, 'W-I20s', 'W-I20', { pictures: many(icons.length, COUNT.pictures), bytes: size(iconBytes) })], false));
     }
     const linked = size(m.minPerEmail);
     const embedded = size(m.maxPerEmail);
     let perEmail;
-    if (icons.length > 0) {
+    if (icons.length > 0 && pic && pic.delivery === 'inline') {
+      // The picture in the signature's code keeps its own sentence; the icons' follows (PAG-8).
+      perEmail = [message('W-M15', { embedded, chars: count(m.chars) }), ...(iconKind === 'linked' ? [message('W-I54')] : [message('W-I51', { linked, embedded }), message('W-M11')])];
+    } else if (icons.length > 0) {
+      // A picture added in the mail app is counted with the icons in W-I51; W-I55 keeps W-M13's explanation of it (PAG-8).
       perEmail = iconKind === 'linked'
         ? [message('W-I52', { linked })]
-        : [message('W-I51', { linked, embedded }), ...(app === 'outlook-classic' ? [message('W-M13b')] : []), message('W-M11')];
+        : [message('W-I51', { linked, embedded }), ...(pic && pic.delivery === 'mailapp' ? [message('W-I55')] : []), ...(app === 'outlook-classic' ? [message('W-M13b')] : []), message('W-M11')];
     } else if (!pic) perEmail = [message('W-M10', { linked })];
     else if (pic.delivery === 'hosted') perEmail = [pic.kind === 'linked' ? message('W-M12b', { linked }) : message('W-M12', { linked, embedded })];
     else if (pic.delivery === 'inline') perEmail = [message('W-M15', { embedded, chars: count(m.chars) })];
@@ -1313,11 +1317,22 @@ export function start(deps = {}) {
 
   /* ---------------- the report (5.3) */
 
+  /** The pictures SHRINK's figures count: every picture, but each of our icons and flags once per address, as BUILD
+   * counts them (W-I20, W-I53; spec-round2.md 1.15). */
+  function meteredImages(model) {
+    const seen = new Set();
+    return model.images.filter((image) => {
+      if (!image.ours) return true;
+      if (seen.has(image.src)) return false;
+      seen.add(image.src);
+      return true;
+    });
+  }
   function lintMeasurement(analysis) {
     const model = analysis.model;
     return d.meter.measure({
       html: analysis.baselineHtml, text: analysis.baselineText, dataUris: model.dataUris, hiddenBytes: analysis.hiddenBytes,
-      images: model.images.map((image) => ({ bytes: image.bytes, kind: d.meter.meterKind(image.kind) })),
+      images: meteredImages(model).map((image) => ({ bytes: image.bytes, kind: d.meter.meterKind(image.kind) })),
     }, limits);
   }
   function cleanupLines(analysis) {
@@ -1479,7 +1494,7 @@ export function start(deps = {}) {
     const entries = result && Array.isArray(result.pictures) ? result.pictures : [];
     const rows = [];
     // Our own icons and flags are one row (W-I53): the same small files for everyone, measured, never made smaller.
-    const ours = model.images.filter((image) => image.ours);
+    const ours = meteredImages(model).filter((image) => image.ours);
     if (ours.length > 0) {
       const hosts = [];
       for (const image of ours) {
@@ -1488,7 +1503,7 @@ export function start(deps = {}) {
       }
       const bytes = ours.reduce((sum, image) => sum + (typeof image.bytes === 'number' ? image.bytes : 0), 0);
       const host = hosts.join(', ');
-      rows.push(pictureRow(host, [message('W-I53', { pictures: many(ours.length, COUNT.pictures), host, bytes: size(bytes) })], []));
+      rows.push(pictureRow(host, [counted(ours.length, 'W-I53s', 'W-I53', { pictures: many(ours.length, COUNT.pictures), host, bytes: size(bytes) })], []));
     }
     model.images.forEach((image, index) => {
       if (image.ours) return;
@@ -1539,7 +1554,7 @@ export function start(deps = {}) {
   /* ---------------- the result (5.6) */
 
   function shrinkKinds(model) {
-    return model.images.map((image) => ({ bytes: typeof image.bytes === 'number' ? image.bytes : null, kind: d.meter.meterKind(image.kind) }));
+    return meteredImages(model).map((image) => ({ bytes: typeof image.bytes === 'number' ? image.bytes : null, kind: d.meter.meterKind(image.kind) }));
   }
   function wire(bytes) {
     return d.meter.base64WireBytes(bytes) + limits.mimeHeaderBytes;
@@ -1637,7 +1652,7 @@ export function start(deps = {}) {
     sm.facts.replaceChildren(...rows);
     renderYear(sm.year, m, number(sf, 'shrink_emails_per_day'), number(sf, 'shrink_days_per_year'), number(sf, 'shrink_mailbox_gb'));
     // As in BUILD: our icons and flags count in the totals, with no row each (spec-round2.md 1.15).
-    const own = result.model.images.map((image) => Boolean(image.ours));
+    const own = meteredImages(result.model).map((image) => Boolean(image.ours));
     const pictures = kinds.filter((item, index) => !own[index]);
     const iconBytes = kinds.reduce((sum, item, index) => sum + (own[index] && typeof item.bytes === 'number' ? item.bytes : 0), 0);
     renderBudget(sm.budget, m, { widthPx: ss.widthPx, perImageBytes: pictures.map((item) => item.bytes), iconBytes }, pictures.map((item) => item.kind));

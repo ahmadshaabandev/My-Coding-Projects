@@ -1136,11 +1136,29 @@ function sameAddress(label: string, address: string, tel: boolean): boolean {
   return plain(label) === plain(address);
 }
 
+/** Whether a label is the number of a tel: or wa.me link: the same digits (a leading "+" or "00" and any spaces,
+ * brackets, dots, dashes and slashes aside). */
+function sameNumber(label: string, href: string): boolean {
+  const digits = (text: string): string => text.replace(/^[a-z][a-z0-9+.-]*:(\/\/)?(wa\.me\/)?/i, '').replace(/[\s().\-/+]/g, '').replace(/^00/, '');
+  const value = digits(label);
+  return /^\d+$/.test(value) && value === digits(href);
+}
+
 const HTTP_HREF = /^https?:/i;
 const SEPARATORS = '|\u00b7\u2022\\-\u2013\u2014/,';
 const SEPARATOR_LINE = new RegExp(`^[\\s\u00a0${SEPARATORS}]*$`);
 const LEADING_SEPARATOR = new RegExp(`^[\\s\u00a0]*[${SEPARATORS}]+(?:[\\s\u00a0]+|$)`);
 const TRAILING_SEPARATOR = new RegExp(`(?:^|[\\s\u00a0]+)[${SEPARATORS}]+[\\s\u00a0]*$`);
+
+/** linkedTextOf's options. */
+export interface LinkedTextOptions {
+  /**
+   * True for a picture that stands for a word, such as one of our contact icons (alt "Phone", "Email" ...): its alt
+   * text is written before the text that follows it in its table row, "Phone: +1 555 0100", the way BUILD's plain text
+   * writes the word. Without it, or when it is false, a picture outside a written link gives no text.
+   */
+  wordPicture?: (src: string) => boolean;
+}
 
 /**
  * The plain text of SHRINK's "Copy as plain text" (spec-round2.md 1.12): textOf, with each link's address written the
@@ -1149,47 +1167,118 @@ const TRAILING_SEPARATOR = new RegExp(`(?:^|[\\s\u00a0]+)[${SEPARATORS}]+[\\s\u0
  * as written); an empty
  * label is replaced by the address; any other link becomes a line "label: address". Lines made only of separators
  * (| · • - – — / , and spaces) are then dropped, and such separators at the start or end of a line are trimmed.
+ *
+ * A picture link (no text of its own) whose address is also the address of a link with text, anywhere in the
+ * signature, is not written: the text link already gives it. So BUILD's contact rows (an icon, a flag and the text,
+ * each in its own link to the same address) give the address once, a flag never gives its country as a label, and
+ * the website's logo or photo link is not written again. A word picture (options.wordPicture) gives its alt text as
+ * "word: " before the next text in its table row that is written in place; a link that becomes its own
+ * "label: address" line drops the word.
  */
-export function linkedTextOf(tree: SNode[]): string {
+export function linkedTextOf(tree: SNode[], options: LinkedTextOptions = {}): string {
+  const isWord = options.wordPicture ?? ((): boolean => false);
   const parts: string[] = [];
-  const label = (node: ElNode): string => {
+  const blank = (value: string): boolean => value.replace(/\u00a0/g, ' ').trim() === '';
+  const labelOf = (node: ElNode): { text: string; alts: string[]; word: string | null } => {
     const words: string[] = [];
     const alts: string[] = [];
+    let word: string | null = null;
     const go = (nodes: readonly SNode[]): void => {
       for (const child of nodes) {
         if (child.t === 'text') words.push(collapse(child.data));
         else {
           if (child.name === 'img') {
             const alt = collapse(attrOf(child, 'alt') ?? '').trim();
-            if (alt !== '') alts.push(alt);
+            if (alt !== '') {
+              alts.push(alt);
+              if (word === null && isWord(attrOf(child, 'src') ?? '')) word = alt;
+            }
           } else if (TEXT_BLOCK.has(child.name)) words.push(' ');
           go(child.children);
         }
       }
     };
     go(node.children);
-    const text = words.join('').replace(/ +/g, ' ').trim();
-    return text.replace(/\u00a0/g, ' ').trim() === '' ? alts.join(' ') : text;
+    return { text: words.join('').replace(/ +/g, ' ').trim(), alts, word };
   };
+  /** How a link is written: its text (or alt texts), and whether that is its address (written in place). */
+  const WA_NUMBER = /^https:\/\/wa\.me\/\d+\/?$/i;
+  const classify = (node: ElNode, href: string): { found: ReturnType<typeof labelOf>; text: string; address: string; inPlace: string | null } => {
+    // A WhatsApp link (https://wa.me/<digits>) written as its own number counts as a phone number, as tel: does.
+    const tel = /^tel:/i.test(href) || WA_NUMBER.test(href);
+    const address = linkAddress(href);
+    const found = labelOf(node);
+    const text = blank(found.text) ? found.alts.join(' ') : found.text;
+    let inPlace: string | null = null;
+    if (blank(text)) inPlace = address;
+    // An http or https label that is its address becomes the full address; a mailto, tel or wa.me one stays as written.
+    else if (sameAddress(text, address, tel) || (tel && sameNumber(text, href))) inPlace = HTTP_HREF.test(href) && !WA_NUMBER.test(href) ? address : text;
+    return { found, text, address, inPlace };
+  };
+  // The addresses of the links that have text of their own, and of those written in place.
+  const texted = new Set<string>();
+  const inPlace = new Set<string>();
+  const collect = (nodes: readonly SNode[]): void => {
+    for (const node of nodes) {
+      if (node.t !== 'el') continue;
+      const href = node.name === 'a' ? attrOf(node, 'href') : null;
+      if (href !== null) {
+        const link = classify(node, href);
+        if (!blank(link.found.text)) texted.add(href);
+        if (link.inPlace !== null) inPlace.add(href);
+      }
+      collect(node.children);
+    }
+  };
+  collect(tree);
+  let word: string | null = null;
+  // A table cell with no block inside is one line; cells like that next to each other in a row share it, as they do
+  // on screen ("T:", a flag and "+1 555 0100" in a contact row). A cell with blocks inside starts and ends its lines.
+  const hasBlock = (nodes: readonly SNode[]): boolean => nodes.some((child) => child.t === 'el' && (TEXT_BLOCK.has(child.name) || hasBlock(child.children)));
+  let rowLine = false;
   const go = (nodes: readonly SNode[]): void => {
     for (const node of nodes) {
       if (node.t === 'text') {
-        parts.push(collapse(node.data));
+        const data = collapse(node.data);
+        if (word !== null && !blank(data)) {
+          parts.push(`${word}: `);
+          word = null;
+        }
+        parts.push(data);
         continue;
       }
-      const block = TEXT_BLOCK.has(node.name);
-      if (block) parts.push('\n');
+      const cell = (node.name === 'td' || node.name === 'th') && !hasBlock(node.children);
+      const block = !cell && TEXT_BLOCK.has(node.name);
+      if (cell) parts.push(rowLine ? ' ' : '\n');
+      if (block) {
+        parts.push('\n');
+        rowLine = false;
+      }
       const href = node.name === 'a' ? attrOf(node, 'href') : null;
       if (href !== null) {
-        const tel = /^tel:/i.test(href);
-        const address = linkAddress(href);
-        const text = label(node);
-        if (text.replace(/\u00a0/g, ' ').trim() === '') parts.push(address);
-        // An http or https label that is its address becomes the full address; a mailto or tel one stays as written.
-        else if (sameAddress(text, address, tel)) parts.push(HTTP_HREF.test(href) ? address : text);
-        else parts.push(`\n${text}: ${address}\n`);
+        const link = classify(node, href);
+        if (blank(link.found.text) && texted.has(href)) {
+          // A picture link next to (or elsewhere than) the text link with its address: only its word, if any.
+          if (link.found.word !== null) word = link.found.word;
+        } else if (link.inPlace !== null) {
+          parts.push((word !== null ? `${word}: ` : '') + link.inPlace);
+          word = null;
+        } else {
+          word = null;
+          // A "label: address" line is left out when another link gives the same address in place (BUILD's Website entry).
+          if (!inPlace.has(href)) parts.push(`\n${link.text}: ${link.address}\n`);
+        }
+      } else if (node.name === 'img') {
+        const alt = collapse(attrOf(node, 'alt') ?? '').trim();
+        if (alt !== '' && isWord(attrOf(node, 'src') ?? '')) word = alt;
       } else go(node.children);
-      if (block) parts.push('\n');
+      // The end of a table row, or of a block that is not a cell, drops a word nothing followed.
+      if (block && node.name !== 'td' && node.name !== 'th') word = null;
+      if (cell) rowLine = true;
+      if (block) {
+        parts.push('\n');
+        rowLine = false;
+      }
     }
   };
   go(tree);

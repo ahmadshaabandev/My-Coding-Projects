@@ -72,6 +72,15 @@ describe('pluralForm and counted', () => {
     }
   });
 
+  it('the icon rows of the meter and of SHRINK (W-I20, W-I53) take the singular for 1 picture (PAG-6)', () => {
+    const pictures = (n: number): string => m.counted(n, 'W-N15', 'W-N16');
+    const at = (n: number, one: string, other: string): string => m.counted(n, one, other, { pictures: pictures(n), bytes: '308 bytes', host: 'linktocard.com' });
+    expect(at(1, 'W-I20s', 'W-I20')).toBe("1 picture from our server, 308 bytes. Measured: this is the file's exact size. Each different picture is counted once.");
+    for (const n of [0, 2]) expect(at(n, 'W-I20s', 'W-I20')).toMatch(new RegExp(`^${n} pictures from our server, 308 bytes together\\. Measured: these are the files' exact sizes\\.`));
+    expect(at(1, 'W-I53s', 'W-I53')).toMatch(/^1 picture from Link To Card's server \(linktocard\.com\): 308 bytes\. .*If your mail app keeps the link, it is not inside your emails\.$/);
+    for (const n of [0, 2]) expect(at(n, 'W-I53s', 'W-I53')).toMatch(new RegExp(`^${n} pictures from Link To Card's server \\(linktocard\\.com\\): 308 bytes together\\. .*they are not inside your emails\\.$`));
+  });
+
   it('CODE_IDS.ruleOne gives every counting finding its singular sentence, and each is in MESSAGES', () => {
     const { rule, ruleOne } = m.CODE_IDS as { rule: Record<string, string>; ruleOne: Record<string, string> };
     for (const [key, id] of Object.entries(ruleOne)) {

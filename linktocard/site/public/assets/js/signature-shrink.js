@@ -14,7 +14,7 @@
 
 import { compare } from './signature-look.js';
 import { bytesToDataUri, dataUriToBytes, sniffImage } from './signature-images.js';
-import { ourPicture } from './signature-core.js';
+import { CONTACT_GLYPHS, ourPicture } from './signature-core.js';
 
 /** The HTML engine, relative to this module. */
 export const HTML_ENGINE_URL = './vendor/signature-html.js';
@@ -124,14 +124,22 @@ function fillOurs(model, iconHosts) {
   return model;
 }
 
+/** The glyphs of our contact icons whose alt text BUILD's plain text writes as a word ("Phone: ..."); the company's is not. */
+const WORD_GLYPHS = new Set(Object.keys(CONTACT_GLYPHS).filter((line) => line !== 'company').map((line) => CONTACT_GLYPHS[line]));
+
 /**
  * The plain text of a tree for "Copy plain text", the text/plain part of "Copy the signature" and the meter: the
  * bundle's linkedTextOf (the text with each link's address, as BUILD writes it, spec-round2.md 1.12) without the lines
- * that held nothing else.
+ * that held nothing else. Our contact icons (recognised on `iconHosts`) give their word before the text, as BUILD does.
  */
-export function plainTextOf(engine, tree) {
+export function plainTextOf(engine, tree, iconHosts) {
+  const hosts = Array.isArray(iconHosts) ? iconHosts : [];
+  const wordPicture = (src) => {
+    const found = hosts.length > 0 ? ourPicture(src, hosts) : null;
+    return Boolean(found) && found.type === 'icon' && WORD_GLYPHS.has(found.glyph);
+  };
   return engine
-    .linkedTextOf(tree)
+    .linkedTextOf(tree, { wordPicture })
     .split('\n')
     .map((line) => line.replace(/\uFFFC/g, '').replace(/ +/g, ' ').replace(/^ | $/g, ''))
     .filter((line) => line !== '')
@@ -182,7 +190,7 @@ export async function analyse(html, deps) {
       hiddenBytes: office ? office.bytes : 0,
       baselineHtml: engine.serialize(sanitized),
       baselinePreview: engine.serialize(sanitized, { preview: true, placeholderImages }),
-      baselineText: plainTextOf(engine, sanitized.tree),
+      baselineText: plainTextOf(engine, sanitized.tree, iconHosts),
       placeholderImages,
       iconHosts,
     };
@@ -464,7 +472,7 @@ export async function shrink(analysis, choices, deps) {
       image.pixelHeight = sniffed ? sniffed.height : null;
       image.frames = sniffed ? sniffed.frames : null;
     }
-    return { ok: true, sanitized: current, html: engine.serialize(current), previewHtml: previewOf(current), text: plainTextOf(engine, current.tree), model, steps, pictures };
+    return { ok: true, sanitized: current, html: engine.serialize(current), previewHtml: previewOf(current), text: plainTextOf(engine, current.tree, analysis.iconHosts), model, steps, pictures };
   } catch {
     return { ok: false, error: 'failed' };
   }

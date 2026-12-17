@@ -829,6 +829,22 @@ describe('the six tree steps', () => {
       .toBe('X: https://x.com/alex\nhttps://example.com/');
     // Separators at the edge of a line are trimmed, lines of separators dropped; a URL's own final "/" stays.
     expect(text('<p>Alex \u2014 <a href="https://x.com/alex">X</a> \u00b7 </p><p>|</p><p>see https://example.com/</p>')).toBe('Alex\nX: https://x.com/alex\nsee https://example.com/');
+    // A picture link whose address a text link also gives is left out (a flag never gives its country); a word
+    // picture gives its word before the text of its row; one-line cells of a row share a line; a "label: address" line
+    // is left out when the same address is written in place; a wa.me link written as its number counts as a number.
+    const flag = '<img src="https://linktocard.com/assets/signature-flags/v1/lb-16.png" width="16" height="12" alt="Lebanon">';
+    const phone = '<img src="https://linktocard.com/i/s1/phone-767676-16.png" width="16" height="16" alt="Phone">';
+    const row = (mark: string): string => `<table><tr><td>${mark}</td><td><a href="tel:+9611234567">${flag}</a></td><td><a href="tel:+9611234567">+961 1 234 567</a></td></tr></table>`;
+    const words = (html: string): string => engine.linkedTextOf(clean(html).tree, { wordPicture: (src) => src.includes('/i/s1/phone-') });
+    expect(text(row(''))).toBe('+961 1 234 567');
+    expect(text(row('T:'))).toBe('T: +961 1 234 567');
+    expect(text(row(`<a href="tel:+9611234567">${phone}</a>`))).toBe('+961 1 234 567');
+    expect(words(row(`<a href="tel:+9611234567">${phone}</a>`))).toBe('Phone: +961 1 234 567');
+    expect(words(`<table><tr><td>${phone}</td><td>+1 555 0102</td></tr></table>`)).toBe('Phone: +1 555 0102');
+    expect(words(`<table><tr><td><a href="https://maps.example/x">${phone}</a></td><td><a href="https://maps.example/x">1 Main St</a></td></tr></table>`)).toBe('1 Main St: https://maps.example/x');
+    expect(text('<table><tr><td>Ada<br>Sales</td><td>Phone</td></tr></table>')).toBe('Ada\nSales\nPhone');
+    expect(text('<p><a href="https://example.com/">example.com</a> | <a href="https://example.com/">Website</a> | <a href="https://example.com/"><img src="https://linktocard.com/i/s1/link-767676-36.png" alt="Website"></a></p>')).toBe('https://example.com/');
+    expect(text('<p><a href="https://wa.me/15550103">+1 555 0103</a></p><p><a href="https://wa.me/15550103">Chat</a></p>')).toBe('+1 555 0103');
     // The look check's text is not changed.
     expect(engine.textOf(clean(`<p><a href="https://x.com/alex">X</a>${sep}<a href="https://y.example/">Y</a></p>`).tree)).toBe('X\u00a0|\u00a0Y');
   });
