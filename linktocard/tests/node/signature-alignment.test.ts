@@ -164,6 +164,22 @@ function problems(html: string, want: Expect, template: string): string[] {
     const nameSpan = kids(first)[0];
     if (!(first.attribs.style ?? '').startsWith('padding:1px 0 0 0;') || styleOf(first)['line-height'] !== `${L}px` || !nameSpan || styleOf(nameSpan)['line-height'] !== `${L - 4}px` || ownText(first).includes('@')) say('compact\'s first line not in its own padded cell');
   }
+  // Divider (polish 2): the name line is L + 1, so the right column's first block, when it holds text lines (the contact
+  // block or the links line), has 1 px of top padding on its own cell and every line beside the divider shares its
+  // baseline with the left column's; a button, boxes or logos first have none.
+  if (template === 'divider') {
+    const cells = kids(kids(outer)[0]!);
+    const rightTable = kids(cells[cells.length - 1]!).find((element) => element.name === 'table');
+    const firstCell = rightTable ? kids(kids(rightTable)[0]!)[0] : undefined;
+    if (firstCell) {
+      const held = kids(firstCell).find((element) => element.name === 'table');
+      const heldCells = held ? kids(kids(held)[0]!) : [];
+      const textFirst = held ? heldCells.some((td) => hasText(td) && !isRowCell(td) && !(td.attribs.style ?? '').startsWith('border:1px solid') && td.attribs.bgcolor === undefined) : hasText(firstCell);
+      // L1 - L = 1 at every text size (SPACING: nameLine = line + 1, checked in signature-core.test.ts)
+      const padding = textFirst ? 'padding:1px 0 0 0;' : 'padding:0;';
+      if (!(firstCell.attribs.style ?? '').startsWith(padding)) say(`divider's right column starts without ${padding}`);
+    }
+  }
   // Text cells (M1, M3, M14) and the marker.
   for (const td of tds) {
     const style = styleOf(td);
@@ -338,6 +354,15 @@ describe('signature alignment: the rules of spec-round4.md 5.2 B6 on the markup'
     expect(compact).toContain('&nbsp;| </span>');
     expect(problems(compact.split('&nbsp;| </span>').join('&nbsp;|&nbsp;</span>'), expectedRow('A', 24, 'medium', 'compact'), 'compact').join('\n')).toMatch(/no-break space after its bar/);
     expect(problems(compact.replace('padding:1px 0 0 0;', 'padding:0;'), expectedRow('A', 24, 'medium', 'compact'), 'compact').join('\n')).toMatch(/compact's first line not in its own padded cell/);
+    // Divider's right column without its 1 px (polish 2), and a divider whose right column starts with the logos.
+    const divider = build({ ...BASE, ...SETS.A, template: 'divider', size: 'medium', social_icon_px: '24' }, MIXES.all!).html;
+    const dividerWant = expectedRow('A', 24, 'medium', 'divider');
+    expect(problems(divider, dividerWant, 'divider')).toEqual([]);
+    expect(divider).toContain('border-left:2px solid #2563eb;font-size:1px;line-height:1px"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt"><tr><td style="padding:1px 0 0 0;font-size:1px;line-height:1px"><table');
+    expect(problems(divider.replace('<tr><td style="padding:1px 0 0 0;', '<tr><td style="padding:0;'), dividerWant, 'divider').join('\n')).toMatch(/divider's right column starts without padding:1px 0 0 0;/);
+    const logosFirst = build({ name: 'Alex Example', title: 'Sales Manager', ...SETS.A, template: 'divider', size: 'medium', social_style: 'icons', social_icon_px: '24' }, MIXES.none!).html;
+    expect(logosFirst).not.toContain('padding:1px');
+    expect(problems(logosFirst, { ...dividerWant, logos: true }, 'divider')).toEqual([]);
     const padded = html.replace('<td width="22" valign="middle" style="width:22px;min-width:22px;padding:0;', '<td width="22" valign="middle" style="width:22px;min-width:22px;padding:1px 0 0 0;');
     expect(problems(padded, want, 'side').join('\n')).toMatch(/vertical padding on a cell that shares its row/);
     const lead = html.replace(/(<tr>)(<td width="30" height="30" valign="middle")/, '$1<td width="12" style="width:12px;min-width:12px;font-size:1px;line-height:1px">&nbsp;</td>$2');

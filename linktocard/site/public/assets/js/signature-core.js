@@ -1298,8 +1298,9 @@ function assemble(data, options, preview, pictures) {
     }
   }
 
-  // The blocks after the contact block (2.1, 1.6): the links line, the button, the rows of boxes, the logo rows.
-  const after = [{ rows: textRow(lines([socialText, ctaLink])), gap: V }];
+  // The blocks after the contact block (2.1, 1.6): the links line, the button, the rows of boxes, the logo rows. `text`:
+  // a block of text lines (the contact block, the links line), which divider aligns with its left column.
+  const after = [{ rows: textRow(lines([socialText, ctaLink])), gap: V, text: true }];
   if (cta && cta.style === 'button') {
     after.push({ rows: hold(`${TABLE}<tr><td bgcolor="${o.accent}" style="background-color:${o.accent};padding:6px 12px;font-family:${stack};font-size:${fs}px;line-height:${lh}px;mso-line-height-rule:exactly;font-weight:bold">${link(cta.href, cta.text, '#ffffff', false)}</td></tr></table>`), gap: V });
   }
@@ -1365,7 +1366,15 @@ function assemble(data, options, preview, pictures) {
   } else if (o.template === 'divider') {
     cols = img ? 3 : 2;
     const left = column([{ rows: nameRow + textRow(muted(title)) + textRow(companyRow ? '' : muted(company)) + textRow(extra), gap: 0 }]);
-    const right = column([{ rows: details ? contactBlock : textRow(lines([phone, mobile, whatsapp, fax, email, web, book, addr])), gap: V }, ...after]);
+    // The name line is L + 1 (1.6), so each line of the left column sat 1 px below the line beside it on the right. When
+    // the right column starts with text lines (the contact block or the links line), that block's own cell gets the
+    // difference as top padding (it is alone in its row, so Outlook pads no other cell, mail-rules.md F11): the lines on
+    // both sides of the divider share their baselines (polish 2). A button, boxes or logos first stay at the top.
+    const rightBlocks = [{ rows: details ? contactBlock : textRow(lines([phone, mobile, whatsapp, fax, email, web, book, addr])), gap: V, text: true }, ...after].filter((block) => block.rows);
+    if (rightBlocks.length > 0 && rightBlocks[0].text) {
+      rightBlocks[0] = { ...rightBlocks[0], rows: rightBlocks[0].rows.replace('<tr><td style="padding:0;', `<tr><td style="padding:${scale.nameLine - lh}px 0 0 0;`) };
+    }
+    const right = column(rightBlocks);
     rows = `<tr>${pictureCell('0 12px 0 0')}${holder('0 12px 0 0')}${left}</td><td valign="top" style="padding:0 0 0 12px;vertical-align:top;border-left:2px solid ${o.accent};font-size:1px;line-height:1px">${right}</td></tr>`;
   } else if (o.template === 'bar') {
     cols = img ? 3 : 2;

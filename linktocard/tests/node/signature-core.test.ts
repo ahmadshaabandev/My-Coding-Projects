@@ -373,7 +373,7 @@ describe('signature-core: the builder (3.2, 3.3)', () => {
 
   it('has the measured sizes of round 4 (spec-round4.md 7.3: each block in its own row costs characters)', () => {
     const sizes = Object.fromEntries(TEMPLATES.map((template) => [template, [core.buildSignature(SMALL, { ...OPTIONS, template }).length, core.buildSignature(FULL, { ...OPTIONS, template, socialStyle: 'boxes' }).length]]));
-    expect(sizes).toEqual({ side: [2653, 4542], stacked: [2673, 4538], divider: [3003, 4892], bar: [2792, 4681], compact: [1634, 2140] });
+    expect(sizes).toEqual({ side: [2653, 4542], stacked: [2673, 4538], divider: [3011, 4900], bar: [2792, 4681], compact: [1634, 2140] });
     const labelled = { ...SMALL, phone: { ...SMALL.phone, label: 'T' }, mobile: { label: 'M', text: '+1 555 0101', href: 'tel:+15550101' }, extra: 'Mon to Fri, 9 to 5' };
     expect(core.buildSignature(labelled, OPTIONS)).toHaveLength(3121);
     expect(core.buildSignature({ ...SMALL, image: { ...SMALL.image, src: null } }, OPTIONS)).toHaveLength(2419);
@@ -1486,8 +1486,9 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
       expect(core.buildPreview(data, options, 'blob:https://x.example/1'), `preview ${template}`).toBe(preview);
     }
     // The lengths 2.2 gives (side 8,657 against round 3's 7,714 with the same fields; polish 1 added min-width to the
-    // picture cells, a plain space after each separator's bar and compact's first line in its own padded cell).
-    expect(TEMPLATES.map((template) => fixture(`round4-${template}.html`).length)).toEqual([8657, 8237, 8499, 8432, 2321]);
+    // picture cells, a plain space after each separator's bar and compact's first line in its own padded cell; polish 2
+    // the 1 px top padding of divider's right column, 8 characters).
+    expect(TEMPLATES.map((template) => fixture(`round4-${template}.html`).length)).toEqual([8657, 8237, 8507, 8432, 2321]);
   });
 
   it('writes the raise and the word of spec-round4.md 2.3 byte for byte, as the logo block at the end of the column (B1)', () => {
