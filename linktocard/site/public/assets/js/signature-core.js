@@ -1,8 +1,9 @@
 // /tools/email-signature-generator: the pure core of the tool (clean and check what was typed, build the
 // signature's HTML, its preview and its plain text, check the colours). No DOM, no network, no storage.
 //
-// Build spec sections 3 and 7.2 (reports/email-signature-tool/spec.md) and the round 2 addendum
-// (reports/email-signature-tool/spec-round2.md, which wins where they differ). Every limit comes from the `limits`
+// Build spec sections 3 and 7.2 (reports/email-signature-tool/spec.md) and the round 2 and round 3 addenda
+// (reports/email-signature-tool/spec-round2.md and spec-round3.md: LinkedIn's logo, the logo size slider, the network
+// minimums, the dark-background choices, Telegram; the later wins where they differ). Every limit comes from the `limits`
 // argument, the SIGNATURE object of src/config.ts that the page receives through the signature.raw.config token; the
 // icon, logo and flag sizes come from ICON_DATA (signature-icon-data.js, generated from the same config); no limit is
 // written here. The output has no line or link of Link To Card (owner decision of 2026-12-16): what the visitor typed
@@ -52,37 +53,57 @@ export const ACCENTS = Object.freeze([
 const network = (id, name, hosts, logo) => Object.freeze({ id, name, hosts: Object.freeze(hosts), logo });
 
 /**
- * The networks of the form, in the order their links are written (3.1, spec-round2.md 1.3); the website entry and the
- * "other" link come after them. `logo` is the glyph of the logo row, or null: that network is a word in the logo row
- * (its rules restrict its logo). Turning one into a logo is this line plus a glyph in the icon catalogue.
+ * The networks of the form, in the order their links are written (3.1, spec-round2.md 1.3), for an ICON_DATA-like object
+ * (`logos.linkedinLogo` is the LinkedIn switch, spec-round3.md 1.1); the website entry and the "other" link come after
+ * them. `logo` is the glyph of the logo row, or null: that network is a word in the logo row (its rules restrict its
+ * logo; LinkedIn while the switch is off). Turning one into a logo is this line plus a glyph in the icon catalogue.
  */
-export const SOCIAL_NETWORKS = Object.freeze([
-  network('linkedin', 'LinkedIn', ['linkedin.com'], null),
-  network('x', 'X', ['x.com', 'twitter.com'], 'x'),
-  network('facebook', 'Facebook', ['facebook.com', 'fb.com'], 'facebook'),
-  network('instagram', 'Instagram', ['instagram.com'], 'instagram'),
-  network('youtube', 'YouTube', ['youtube.com', 'youtu.be'], null),
-  network('github', 'GitHub', ['github.com'], 'github'),
-  network('tiktok', 'TikTok', ['tiktok.com'], 'tiktok'),
-  network('whatsapp', 'WhatsApp', ['wa.me', 'whatsapp.com'], 'whatsapp'),
-  network('telegram', 'Telegram', ['t.me', 'telegram.me'], 'telegram'),
-  network('pinterest', 'Pinterest', ['pinterest.com', 'pin.it', 'pinterest.ca', 'pinterest.co.uk', 'pinterest.com.au', 'pinterest.de', 'pinterest.fr', 'pinterest.es', 'pinterest.it', 'pinterest.jp', 'pinterest.com.mx'], 'pinterest'),
-  network('snapchat', 'Snapchat', ['snapchat.com'], null),
-  network('threads', 'Threads', ['threads.com', 'threads.net'], 'threads'),
-  network('discord', 'Discord', ['discord.com', 'discord.gg'], null),
-]);
+export function socialNetworks(iconData) {
+  const linkedin = Boolean(iconData && iconData.logos && iconData.logos.linkedinLogo);
+  return Object.freeze([
+    network('linkedin', 'LinkedIn', ['linkedin.com'], linkedin ? 'linkedin' : null),
+    network('x', 'X', ['x.com', 'twitter.com'], 'x'),
+    network('facebook', 'Facebook', ['facebook.com', 'fb.com'], 'facebook'),
+    network('instagram', 'Instagram', ['instagram.com'], 'instagram'),
+    network('youtube', 'YouTube', ['youtube.com', 'youtu.be'], null),
+    network('github', 'GitHub', ['github.com'], 'github'),
+    network('tiktok', 'TikTok', ['tiktok.com'], 'tiktok'),
+    network('whatsapp', 'WhatsApp', ['wa.me', 'whatsapp.com'], 'whatsapp'),
+    network('telegram', 'Telegram', ['t.me', 'telegram.me'], 'telegram'),
+    network('pinterest', 'Pinterest', ['pinterest.com', 'pin.it', 'pinterest.ca', 'pinterest.co.uk', 'pinterest.com.au', 'pinterest.de', 'pinterest.fr', 'pinterest.es', 'pinterest.it', 'pinterest.jp', 'pinterest.com.mx'], 'pinterest'),
+    network('snapchat', 'Snapchat', ['snapchat.com'], null),
+    network('threads', 'Threads', ['threads.com', 'threads.net'], 'threads'),
+    network('discord', 'Discord', ['discord.com', 'discord.gg'], null),
+  ]);
+}
+
+/** The networks of this page (socialNetworks of the generated ICON_DATA). */
+export const SOCIAL_NETWORKS = socialNetworks(ICON_DATA);
 
 export const BOXES_PER_ROW = 3;
 /** At most this many logos (or words) in one row of the logo row; a row also ends before it would be wider than
  * LOGO_ROW_MAX_PX. */
 export const ICONS_PER_ROW = 7;
 /** The widest a row of logos may be, in CSS px, with what stands beside it (the picture's column, the bar): a phone's
- * mail app shows about 343 px (a 375 px screen less 16 px on each side). So 5 logos to a row at large (294 px), 6 at
- * medium (306 px), 7 at small (300 px), fewer next to a picture. */
+ * mail app shows about 343 px (a 375 px screen less 16 px on each side). So 5 logos to a row at 42 px (294 px), 6 at
+ * 36 (306 px), 7 at 30 (300 px), fewer next to a picture. */
 const LOGO_ROW_MAX_PX = 343;
-/** A word in the logo row (LinkedIn, YouTube, Snapchat, Discord, Other's label) is counted 0.65 of the font size wide
- * per character, more than Courier New's 0.6 (an estimate: a label in capitals can be wider). */
+/** A word in the logo row (YouTube, Snapchat, Discord, Other's label, a logo the visitor shows as a word) is counted
+ * 0.65 of the font size wide per character, more than Courier New's 0.6 (an estimate: a label in capitals can be wider). */
 const WORD_EM = 0.65;
+/** The padding a layout puts between the logo row's column and what stands left of it (the picture's cell in side and
+ * divider, the bar's column, divider's line) and right of it (the picture's cell in bar): spec-round3.md 2.2 LEAD and
+ * TRAIL. These are the paddings the layouts below write. */
+const COLUMN_LEFT_PADDING = 12;
+const PICTURE_RIGHT_PADDING = 16;
+/** The disclaimer's cell has this much padding on top (2.2: the space under LinkedIn's last row). */
+const DISCLAIMER_TOP_PADDING = 10;
+/** The spacer above the first row of logos (round 2). */
+const FIRST_ROW_SPACER = 8;
+/** The choices for a logo below its network's smallest size (spec-round3.md 1.2) and for a logo that is hard to see on
+ * a dark background (1.3); the first of each is the default. */
+export const LOGO_MIN_CHOICES = Object.freeze(['min', 'word']);
+export const LOGO_DARK_CHOICES = Object.freeze(['keep', 'white', 'word']);
 /** The grey of "Grey" for icons and logos (the default colour of the smaller lines). */
 export const ICON_GREY = '#767676';
 /** Where icon and flag addresses point when the page's own origin is not one we serve the tool from. */
@@ -97,6 +118,7 @@ export const CONTACT_WORDS = Object.freeze({ company: 'Company', phone: 'Phone',
 export const CONTACT_LABELS = Object.freeze({ company: '', phone: 'T:', mobile: 'M:', whatsapp: 'WA:', fax: 'F:', email: 'E:', website: 'W:', booking: 'B:', address: 'A:' });
 export const CONTACT_MARKS = Object.freeze(['none', 'labels', 'icons']);
 export const ICON_COLOURS = Object.freeze(['brand', 'accent', 'grey', 'black', 'white', 'custom']);
+/** The text sizes, in the order the contact icon sizes (contactIconPx) follow them (spec-round2.md 1.5). */
 export const ICON_SIZES = Object.freeze(['small', 'medium', 'large']);
 const WHATSAPP_SHOW = ['social', 'line', 'both'];
 const NAME_WEIGHTS = ['bold', 'regular'];
@@ -107,10 +129,37 @@ export const PICTURE_MARKER = '[Put your picture here]';
 
 const ALL_MARKS = Object.freeze(Object.fromEntries(CONTACT_LINES.map((line) => [line, true])));
 
+const glyphOf = (id) => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(ICON_DATA.glyphs, id) ? ICON_DATA.glyphs[id] : null);
+/** The networks drawn as logos whose logo has a smallest size (`logo_min_<id>`), and every network drawn as a logo
+ * (`logo_dark_<id>`), in field order (spec-round3.md 3.5). */
+const MIN_NETWORKS = SOCIAL_NETWORKS.filter((n) => n.logo && glyphOf(n.logo).minPx > 0).map((n) => n.id);
+const LOGO_NETWORKS = SOCIAL_NETWORKS.filter((n) => n.logo).map((n) => n.id);
+
+/** Each network's choice from `given`, as `allowed(id, value)` accepts it; anything else is `choices[0]`. */
+function choicesOf(given, ids, choices, allowed) {
+  const source = given && typeof given === 'object' ? given : {};
+  const out = {};
+  for (const id of ids) {
+    const value = Object.prototype.hasOwnProperty.call(source, id) ? source[id] : undefined;
+    out[id] = choices.indexOf(value) !== -1 && allowed(id, value) ? value : choices[0];
+  }
+  return Object.freeze(out);
+}
+/** logoMin: 'min' or 'word' per network with a smallest size; anything else 'min'. */
+const logoMinOf = (given) => choicesOf(given, MIN_NETWORKS, LOGO_MIN_CHOICES, () => true);
+/** logoDark: 'keep', 'white' or 'word' per network with a logo; anything else, and 'white' for a network without a white
+ * version, 'keep'. */
+const logoDarkOf = (given) => choicesOf(given, LOGO_NETWORKS, LOGO_DARK_CHOICES, (id, value) => value !== 'white' || whiteVersion(SOCIAL_NETWORKS.find((n) => n.id === id).logo) !== null);
+
+/**
+ * Every option at its default. `logoPx` is the logo size slider (spec-round3.md 1.2); `logoMin` and `logoDark` the
+ * choices of 1.2 and 1.3 per network; `iconContrastMin` the 3:1 of the dark check (1.3): normalizeFields copies
+ * SIGNATURE.iconContrastMin into it, and without it no logo is checked or changed for a dark background.
+ */
 export const DEFAULT_OPTIONS = Object.freeze({
   template: 'side', font: 'arial', nameFont: 'same', nameWeight: 'bold', size: 'medium', accent: '#2563eb', text: '#666666', muted: '#767676',
-  socialStyle: 'text', iconSize: 'medium', iconColour: 'brand', iconHex: '#2563eb', contactMarks: 'none', marks: ALL_MARKS,
-  whatsappShow: 'social', iconBase: DEFAULT_ICON_BASE,
+  socialStyle: 'text', logoPx: ICON_DATA.logos.defaultPx, logoMin: logoMinOf(null), logoDark: logoDarkOf(null), iconContrastMin: null,
+  iconColour: 'brand', iconHex: '#2563eb', contactMarks: 'none', marks: ALL_MARKS, whatsappShow: 'social', iconBase: DEFAULT_ICON_BASE,
 });
 
 /** "Fill in an example": fictional values, keyed by the form's name attributes. */
@@ -129,10 +178,10 @@ const DARK_BACKGROUND = '#121212';
 const HEX = /^#[0-9a-f]{6}$/i;
 const SOCIAL_STYLES = ['text', 'boxes', 'icons'];
 
-/** The CSS sizes of the pictures, smallest first, as the generated data module has them (spec-round2.md 1.5). */
+/** The CSS sizes of the pictures, smallest first, as the generated data module has them (spec-round2.md 1.5); the logo
+ * sizes come from the slider (ICON_DATA.logos, spec-round3.md 1.2). */
 const sizesOf = (bytes) => Object.keys(bytes).map(Number).sort((a, b) => a - b);
 const CONTACT_PX = sizesOf(ICON_DATA.glyphs.phone.bytes);
-const LOGO_PX = sizesOf(ICON_DATA.glyphs.link.bytes);
 const FLAG_PX = sizesOf(ICON_DATA.flags[Object.keys(ICON_DATA.flags)[0]].bytes);
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -371,11 +420,37 @@ export function whatsappHref(value, limits) {
   return 'https://wa.me/' + digits;
 }
 
-/** A Telegram username, typed with or without "@", as its t.me address; null when it is not a username (5 to 32
- * letters, digits and underscores, starting with a letter). */
+/**
+ * Whether a text is a Telegram username by the owner's rule (spec-round3.md 1.5): 5 to 32 characters, each an ASCII
+ * letter, a digit or "_", and not ending with "_". No other rule is applied ("starts with a letter" is unconfirmed).
+ */
+export function telegramName(text) {
+  return typeof text === 'string' && /^[A-Za-z0-9_]{5,32}$/.test(text) && text.charAt(text.length - 1) !== '_';
+}
+
+/** A Telegram username, typed with or without "@", as its t.me address; null when it is not a username (telegramName). */
 export function telegramHref(value) {
   const text = cleanText(value).replace(/^@/, '');
-  return /^[A-Za-z][A-Za-z0-9_]{4,31}$/.test(text) ? 'https://t.me/' + text : null;
+  return telegramName(text) ? 'https://t.me/' + text : null;
+}
+
+/**
+ * Whether a Telegram address is acceptable (spec-round3.md 1.5): on t.me or telegram.me (or www. of them), a path of one
+ * segment (a final "/" allowed) that does not start with "+" is a profile, and that segment must be a username; every
+ * other path (an invite link /+..., /joinchat/..., /s/<name>, a post /<name>/<n>) and every other host is not checked here.
+ */
+function telegramProfileOk(href) {
+  let url;
+  try {
+    url = new URL(href);
+  } catch {
+    return true;
+  }
+  const host = url.hostname.toLowerCase().replace(/^www\./, '');
+  if (host !== 't.me' && host !== 'telegram.me') return true;
+  const found = /^\/([^/]+)\/?$/.exec(url.pathname);
+  if (!found || found[1].charAt(0) === '+') return true;
+  return telegramName(found[1]);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -385,7 +460,6 @@ export function telegramHref(value) {
 const ICON_PATH = /^\/i\/([a-z0-9]+)\/([a-z][a-z0-9]{0,15})-([0-9a-f]{6})-([0-9]{2})\.png$/;
 const FLAG_PATH = /^\/assets\/signature-flags\/([a-z0-9]+)\/([a-z]{2}(?:-[a-z]{2})?)-([0-9]{2})\.png$/;
 
-const glyphOf = (id) => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(ICON_DATA.glyphs, id) ? ICON_DATA.glyphs[id] : null);
 const flagOf = (cc) => (typeof cc === 'string' && Object.prototype.hasOwnProperty.call(ICON_DATA.flags, cc) ? ICON_DATA.flags[cc] : null);
 const bare = (hex) => String(hex == null ? '' : hex).replace(/^#/, '').toLowerCase();
 
@@ -393,6 +467,10 @@ const bare = (hex) => String(hex == null ? '' : hex).replace(/^#/, '').toLowerCa
 function colourAllowed(glyph, hex) {
   return glyph.anyColour || hex === glyph.brand || Object.keys(glyph.variants).some((key) => glyph.variants[key] === hex);
 }
+
+/** Whether the icon route serves this glyph at all: LinkedIn's three only while the LinkedIn switch is on
+ * (spec-round3.md 1.1, the route's glyphServed). */
+const served = (glyph) => glyph.network !== 'linkedin' || Boolean(ICON_DATA.logos.linkedinLogo);
 
 /** ICONSRC of 2.1: `{base}/i/s1/{glyph}-{rrggbb}-{px}.png`; the hex with or without "#", written in lower case without it. */
 export function iconSrc(base, glyph, hex, px) {
@@ -434,7 +512,7 @@ export function ourPicture(src, hosts) {
   if (icon && icon[1] === ICON_DATA.iconSet) {
     const glyph = glyphOf(icon[2]);
     const px = Number(icon[4]);
-    if (!glyph || !Object.prototype.hasOwnProperty.call(glyph.bytes, px) || !colourAllowed(glyph, icon[3])) return null;
+    if (!glyph || !served(glyph) || !Object.prototype.hasOwnProperty.call(glyph.bytes, px) || !colourAllowed(glyph, icon[3])) return null;
     return { type: 'icon', glyph: icon[2], hex: icon[3], px, bytes: glyph.bytes[px] };
   }
   const flag = FLAG_PATH.exec(url.pathname);
@@ -519,7 +597,10 @@ function settings(options) {
     text: hexOr(o.text, DEFAULT_OPTIONS.text),
     muted: hexOr(o.muted, DEFAULT_OPTIONS.muted),
     socialStyle: oneOf(o.socialStyle, SOCIAL_STYLES, DEFAULT_OPTIONS.socialStyle),
-    iconSize: oneOf(o.iconSize, ICON_SIZES, DEFAULT_OPTIONS.iconSize),
+    logoPx: clampInt(o.logoPx, ICON_DATA.logos.minPx, ICON_DATA.logos.maxPx, ICON_DATA.logos.defaultPx),
+    logoMin: logoMinOf(o.logoMin),
+    logoDark: logoDarkOf(o.logoDark),
+    iconContrastMin: typeof o.iconContrastMin === 'number' && Number.isFinite(o.iconContrastMin) && o.iconContrastMin > 0 ? o.iconContrastMin : null,
     iconColour: oneOf(o.iconColour, ICON_COLOURS, DEFAULT_OPTIONS.iconColour),
     iconHex: hexOr(o.iconHex, accent),
     contactMarks: oneOf(o.contactMarks, CONTACT_MARKS, DEFAULT_OPTIONS.contactMarks),
@@ -542,8 +623,8 @@ const NUMBER_LIKE = /^[+\d\s()./-]+$/;
 /** A value typed into the WhatsApp box that starts like a phone number ("+", "00" or a digit, also full width): it is
  * read as a number (and refused as one, 'bad-whatsapp'), never as an address. */
 const NUMBER_START = /^[+\uFF0B0-9\uFF10-\uFF19]/;
-/** A value typed into the Telegram box that is a username, not an address: no dot, slash or colon. */
-const USERNAME_LIKE = /^@?[A-Za-z0-9_]+$/;
+/** A value typed into the Telegram box that is read as a username, not an address: no slash, dot or colon (1.5). */
+const ADDRESS_SIGN = /[/.:]/;
 
 /** "+" and the digits of a https://wa.me/<digits> address, or '' for any other WhatsApp address. */
 function waNumber(href, limits) {
@@ -640,11 +721,12 @@ export function normalizeFields(fields, limits) {
       if (codePoints(value) > limits.maxPhoneChars) fail(key, 'too-long');
       else href = whatsappHref(value, limits) || fail(key, 'bad-whatsapp');
       if (href && whatsappShow !== 'social') whatsapp = { text: value, href };
-    } else if (item.id === 'telegram' && value !== '' && USERNAME_LIKE.test(value)) {
+    } else if (item.id === 'telegram' && value !== '' && !ADDRESS_SIGN.test(value)) {
       href = telegramHref(value) || fail(key, 'bad-telegram');
     } else {
       href = address(key);
       if (href && !socialHostOk(item.id, href)) href = fail(key, 'wrong-network');
+      if (href && item.id === 'telegram' && !telegramProfileOk(href)) href = fail(key, 'bad-telegram');
       // wa.me takes the number as digits only: https://wa.me/+15550101 becomes https://wa.me/15550101.
       if (href && item.id === 'whatsapp') href = href.replace(/^(https:\/\/wa\.me\/)\+(\d+\/?(?:[?#]|$))/i, '$1$2');
       if (href && item.id === 'whatsapp' && whatsappShow !== 'social') {
@@ -696,7 +778,10 @@ export function normalizeFields(fields, limits) {
     text: textColour,
     muted: mutedColour,
     socialStyle: raw('social_style'),
-    iconSize: raw('social_icon_size'),
+    logoPx: raw('social_icon_px'),
+    logoMin: Object.fromEntries(MIN_NETWORKS.map((id) => [id, raw('logo_min_' + id)])),
+    logoDark: Object.fromEntries(LOGO_NETWORKS.map((id) => [id, raw('logo_dark_' + id)])),
+    iconContrastMin: limits.iconContrastMin,
     iconColour,
     iconHex,
     contactMarks: raw('contact_marks'),
@@ -773,16 +858,34 @@ function requestedColour(o) {
   return o.accent;
 }
 
+/** The id of a glyph's official version in `colour` ('black' or 'white': LinkedIn's own files, spec-round3.md 1.1), or
+ * null. */
+function versionOf(glyph, colour) {
+  if (colour !== 'black' && colour !== 'white') return null;
+  const id = glyph.versions ? glyph.versions[colour] : undefined;
+  return id && glyphOf(id) ? id : null;
+}
+
 /** resolveIconColour on options that settings() has already checked. */
 function resolveColour(id, o) {
   const glyph = glyphOf(id);
   if (!glyph || glyph.kind !== 'social') return { hex: requestedColour(o), kept: false };
   const brand = '#' + glyph.brand;
   if (o.iconColour === 'brand') return { hex: brand, kept: false };
+  const version = versionOf(glyph, o.iconColour);
+  if (version) return { hex: '#' + glyphOf(version).brand, kept: false };
   const wanted = requestedColour(o);
   const variant = o.iconColour === 'black' || o.iconColour === 'white' ? glyph.variants[o.iconColour] : undefined;
   const hex = glyph.anyColour ? wanted : variant ? '#' + variant : brand;
   return { hex, kept: !(glyph.anyColour || variant || brand === wanted) };
+}
+
+/** resolveLogo on options that settings() has already checked. */
+function logoColour(id, o) {
+  const glyph = glyphOf(id);
+  const version = glyph && glyph.kind === 'social' && o.iconColour !== 'brand' ? versionOf(glyph, o.iconColour) : null;
+  const { hex, kept } = resolveColour(id, o);
+  return { glyph: version || id, hex, kept };
 }
 
 /**
@@ -794,17 +897,123 @@ export function resolveIconColour(glyph, options) {
   return resolveColour(glyph, settings(options));
 }
 
+/**
+ * The glyph and colour a logo is drawn with for the colour choice (spec-round2.md 1.4, spec-round3.md 1.1): as
+ * resolveIconColour, and for a network with official versions (LinkedIn) Black and White draw that version's own file
+ * (linkedinblack, linkedinwhite); every other choice keeps the network's own logo. { glyph, hex: '#rrggbb', kept }.
+ */
+export function resolveLogo(glyph, options) {
+  return logoColour(glyph, settings(options));
+}
+
+/**
+ * A logo's white version as the brand rules allow it (spec-round3.md 1.3): the network's own white file (LinkedIn),
+ * its white variant (X, GitHub, TikTok), or white for a logo allowed in any colour (Instagram); null for the others
+ * (Facebook, WhatsApp, Telegram, Pinterest, Threads) and for an unknown glyph. { glyph, hex: '#ffffff' }.
+ */
+export function whiteVersion(glyph) {
+  const found = glyphOf(glyph);
+  if (!found) return null;
+  const version = versionOf(found, 'white');
+  if (version) return { glyph: version, hex: '#' + glyphOf(version).brand };
+  if (found.variants && found.variants.white) return { glyph, hex: '#' + found.variants.white };
+  if (found.anyColour) return { glyph, hex: '#ffffff' };
+  return null;
+}
+
+/** The social links the signature writes: each with a name. */
+const socialOf = (data) => (data && Array.isArray(data.social) ? data.social.filter((item) => item && str(item.name)) : []);
+/** Whether the signature has a logo row: a name, the logos style, not compact. */
+const rowDrawn = (data, o) => Boolean(data) && str(data.name) !== '' && o.template !== 'compact' && o.socialStyle === 'icons';
+
+/**
+ * The items of the logo row (spec-round3.md 2.1), in the order of the links: { kind: 'logo' | 'word', item, network,
+ * glyph, hex, px, w, c, below, dark, white, kept }. A word: a network without a logo, or one the visitor shows as a word
+ * (below its smallest size, 1.2, or for a dark background, 1.3); it stands at the slider's size. A logo: glyph and colour
+ * from the colour choice, then the dark choice; at its network's smallest size when the slider is below it (and the
+ * choice is 'min'); its CSS width from ICON_DATA (LinkedIn is wider than tall); its clear space `c` from its own share
+ * of its height. `below`: the slider is below the network's smallest size. `dark`: { hex, ratio } when the logo, as the
+ * colour choice draws it, has a contrast below iconContrastMin with the dark preview background (null otherwise or
+ * without iconContrastMin). `white`: drawn in its white version by the dark choice. `kept`: W-I32 names it.
+ */
+function logoEntries(social, o) {
+  const fs = SIZES[o.size][0];
+  const s = o.logoPx;
+  const wordClear = Math.ceil(s * ICON_DATA.logos.clearRatio);
+  return social.map((item) => {
+    const network = SOCIAL_NETWORKS.find((n) => n.id === item.id) || null;
+    const logo = network ? network.logo : item.id === 'website' || item.id === 'custom' ? 'link' : null;
+    const word = { kind: 'word', item, network, glyph: null, hex: null, px: s, w: Math.ceil(codePoints(str(item.name)) * fs * WORD_EM), c: wordClear, below: false, dark: null, white: false, kept: false };
+    if (!logo) return word;
+    const chosen = logoColour(logo, o);
+    const minPx = network ? glyphOf(chosen.glyph).minPx : 0;
+    const below = minPx > s;
+    if (below && o.logoMin[network.id] === 'word') return { ...word, below };
+    let drawn = chosen;
+    let dark = null;
+    let white = false;
+    if (network && o.iconContrastMin !== null) {
+      const ratio = contrastRatio(chosen.hex, DARK_BACKGROUND);
+      if (ratio < o.iconContrastMin) {
+        dark = { hex: chosen.hex, ratio };
+        const choice = o.logoDark[network.id];
+        if (choice === 'word') return { ...word, below, dark };
+        const version = choice === 'white' ? whiteVersion(logo) : null;
+        if (version) {
+          drawn = { glyph: version.glyph, hex: version.hex, kept: false };
+          white = true;
+        }
+      }
+    }
+    const glyph = glyphOf(drawn.glyph);
+    const px = below ? minPx : s;
+    const share = network ? glyph.clearRatio : ICON_DATA.logos.clearRatio;
+    return { kind: 'logo', item, network, glyph: drawn.glyph, hex: drawn.hex, px, w: glyph.widths[px] || px, c: Math.ceil(px * share), below, dark, white, kept: drawn.kept };
+  });
+}
+
 /** The names of the networks whose logos stay in their own colours although another colour is chosen (W-I32), in the
- * order of the links; [] when no logo row is written. */
+ * order of the links; [] when no logo row is written. A network written as a word, or drawn in its white version for a
+ * dark background, is not named: it is not shown in its own colours. */
 export function officialColourNetworks(data, options) {
   const o = settings(options);
   if (!data || o.template === 'compact' || o.socialStyle !== 'icons' || o.iconColour === 'brand') return [];
   const names = [];
-  for (const item of Array.isArray(data.social) ? data.social : []) {
-    const known = item && SOCIAL_NETWORKS.find((n) => n.id === item.id);
-    if (known && known.logo && resolveColour(known.logo, o).kept && names.indexOf(known.name) === -1) names.push(known.name);
+  for (const entry of logoEntries(socialOf(data), o)) {
+    if (entry.kind === 'logo' && entry.network && entry.kept && names.indexOf(entry.network.name) === -1) names.push(entry.network.name);
   }
   return names;
+}
+
+/**
+ * The networks drawn as logos whose smallest size is above the slider (spec-round3.md 1.2: Instagram below 30, LinkedIn
+ * below 22), in the order of the links, whatever the visitor chose for them: [{ id, name, minPx }]. [] unless the logo
+ * row is drawn.
+ */
+export function belowMinimum(data, options) {
+  const o = settings(options);
+  if (!rowDrawn(data, o)) return [];
+  return logoEntries(socialOf(data), o)
+    .filter((entry) => entry.below && entry.network)
+    .map((entry) => ({ id: entry.network.id, name: entry.network.name, minPx: glyphOf(entry.network.logo).minPx }));
+}
+
+/**
+ * The network logos the row draws (after the choice of belowMinimum, before the dark choice) that would nearly disappear
+ * on the dark preview background (spec-round3.md 1.3): a contrast below iconContrastMin with #121212, in the order of the
+ * links: [{ id, name, hex, ratio, white, tile }]. `white`: the network has a white version the rules allow (whiteVersion);
+ * `tile`: what its rules say about a light tile ('forbidden' or 'unknown'). [] unless the logo row is drawn, and without
+ * iconContrastMin in the options.
+ */
+export function darkLogos(data, options) {
+  const o = settings(options);
+  if (!rowDrawn(data, o)) return [];
+  return logoEntries(socialOf(data), o)
+    .filter((entry) => entry.dark && entry.network)
+    .map((entry) => ({
+      id: entry.network.id, name: entry.network.name, hex: entry.dark.hex, ratio: entry.dark.ratio,
+      white: whiteVersion(entry.network.logo) !== null, tile: glyphOf(entry.network.logo).tile,
+    }));
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -850,14 +1059,16 @@ function assemble(data, options, preview, pictures) {
     return LINKABLE.test(target) ? `${opening(target)} style="text-decoration:none">${inner}</a>` : inner;
   };
   const altStyle = `font-family:${stack};font-size:12px;line-height:14px;color:${o.muted}`;
-  const picture = (src, bytes, type) => {
-    if (pictures) pictures.push({ src, bytes, type });
+  /** `dark`: a logo drawn in its white version by the dark choice (spec-round3.md 1.3), which iconColourCheck leaves out. */
+  const picture = (src, bytes, type, dark) => {
+    if (pictures) pictures.push(dark ? { src, bytes, type, dark: true } : { src, bytes, type });
     return escapeAttr(src);
   };
-  /** ICONIMG(ICONSRC(glyph, hex, n), n, alt) of 2.1. */
-  const iconImg = (glyph, hex, n, alt) => {
-    const src = picture(iconSrc(base, glyph, hex, n), glyphOf(glyph).bytes[n], 'icon');
-    return `<img src="${src}" width="${n}" height="${n}" alt="${escapeAttr(alt)}" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:${n}px;height:${n}px;${altStyle}">`;
+  /** ICONIMG(ICONSRC(glyph, hex, n), n, alt) of 2.1; LOGOIMG of spec-round3.md 2.2 with a width `w` (LinkedIn is wider
+   * than tall). */
+  const iconImg = (glyph, hex, n, alt, w = n, dark = false) => {
+    const src = picture(iconSrc(base, glyph, hex, n), glyphOf(glyph).bytes[n], 'icon', dark);
+    return `<img src="${src}" width="${w}" height="${n}" alt="${escapeAttr(alt)}" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:${w}px;height:${n}px;${altStyle}">`;
   };
   /** FLAGIMG (before a number or the address) and NAMEFLAG (after the name, inline) of 2.1. */
   const flagImg = (cc, inline) => {
@@ -978,24 +1189,34 @@ function assemble(data, options, preview, pictures) {
     }
   }
   if (style === 'icons') {
-    // LOGOS of 2.2: a logo per network that has one, our link icon for the website and the other link, a word for
-    // the networks whose rules restrict their logo.
-    const s = LOGO_PX[ICON_SIZES.indexOf(o.iconSize)];
-    const g = s / 2;
-    const cells = social.map((item) => {
-      const known = SOCIAL_NETWORKS.find((n) => n.id === item.id);
-      const glyph = known ? known.logo : item.id === 'website' || item.id === 'custom' ? 'link' : null;
-      if (glyph) {
-        const img = iconImg(glyph, resolveColour(glyph, o).hex, s, item.name);
-        return `<td width="${s}" height="${s}" valign="middle" style="width:${s}px;height:${s}px;padding:0;vertical-align:middle;font-size:1px;line-height:1px">${wrap(item.href, img)}</td>`;
+    // LOGOS of spec-round3.md 2.2: a logo per network that has one (at its smallest size when the slider is below it,
+    // in its white version when chosen for a dark background), our link icon for the website and the other link, a word
+    // for the networks whose rules restrict their logo and for each logo the visitor shows as a word.
+    const s = o.logoPx;
+    const entries = logoEntries(social, o);
+    const cells = entries.map((entry) => {
+      const item = entry.item;
+      if (entry.kind === 'logo') {
+        const img = iconImg(entry.glyph, entry.hex, entry.px, item.name, entry.w, entry.white);
+        return `<td width="${entry.w}" height="${entry.px}" valign="middle" style="width:${entry.w}px;height:${entry.px}px;padding:0;vertical-align:middle;font-size:1px;line-height:1px">${wrap(item.href, img)}</td>`;
       }
       return `<td height="${s}" valign="middle" style="height:${s}px;padding:0;vertical-align:middle;${FS}">${link(item.href, item.name, o.accent, false)}</td>`;
     });
     // min-width keeps the gap when a narrow window squeezes the row (browsers shrink an empty cell first; PAG-4).
-    const gapIcons = `<td width="${g}" style="width:${g}px;min-width:${g}px;font-size:1px;line-height:1px">&nbsp;</td>`;
+    const gapCell = (n) => `<td width="${n}" style="width:${n}px;min-width:${n}px;font-size:1px;line-height:1px">&nbsp;</td>`;
+    const between = (a, b) => Math.max(a.c, b.c);
+    // LinkedIn's clear space (spec-round3.md 1.1) on every side the signature controls: LEAD where the layout puts
+    // something left of the column (side with a picture, bar, divider: 12 px of padding there), TRAIL where the picture
+    // is right of it (bar: 16 px of padding before it), the spacers above, between and after the rows.
+    const pictureBeside = Boolean(d.image) && !compact;
+    const leftOfColumn = (o.template === 'side' && pictureBeside) || o.template === 'bar' || o.template === 'divider';
+    const rightOfColumn = o.template === 'bar' && pictureBeside;
+    const isLinkedin = (entry) => entry.kind === 'logo' && glyphOf(entry.glyph).network === 'linkedin';
+    const lead = (entry) => (leftOfColumn && isLinkedin(entry) ? Math.max(0, entry.c - COLUMN_LEFT_PADDING) : 0);
+    const trail = (entry) => (rightOfColumn && isLinkedin(entry) ? Math.max(0, entry.c - PICTURE_RIGHT_PADDING) : 0);
     // Rows that fit a phone (LOGO_ROW_MAX_PX) with the column beside them: the picture's in side, bar and divider,
     // the bar itself, the paddings and border of those layouts, and divider's name column at its narrowest (its
-    // longest word; LEAD-1, PAG-4).
+    // longest word; LEAD-1, PAG-4). A row's width counts the real widths, gaps, LEAD and TRAIL.
     const pictureWidth = d.image && !compact ? positive(d.image.width) || 0 : 0;
     const longestWord = (text, size) => Math.max(0, ...str(text).split(/\s+/).map((word) => Math.ceil(codePoints(word) * size * WORD_EM)));
     const nameColumn = Math.max(longestWord(d.name, fs + 2) + (flags.name ? 24 : 0), longestWord(d.title, fs), longestWord(d.company, fs), longestWord(d.extra, fs));
@@ -1003,13 +1224,32 @@ function assemble(data, options, preview, pictures) {
       : o.template === 'bar' ? 16 + (pictureWidth ? pictureWidth + 16 : 0)
       : o.template === 'divider' ? nameColumn + 26 + (pictureWidth ? pictureWidth + 12 : 0) : 0;
     const room = LOGO_ROW_MAX_PX - beside;
-    const widths = social.map((item, index) => (/^<td width=/.test(cells[index]) ? s : Math.ceil(codePoints(str(item.name)) * fs * WORD_EM)));
-    for (let i = 0; i < cells.length; ) {
+    const disclaimerBelow = str(d.disclaimer) !== '';
+    let previous = null;
+    for (let i = 0; i < entries.length; ) {
       let end = i + 1;
-      let width = widths[i];
-      while (end < cells.length && end - i < ICONS_PER_ROW && width + g + widths[end] <= room) width += g + widths[end++];
-      const row = cells.slice(i, end);
-      after += `${TABLE}${spacer(row.length * 2 - 1, i === 0 ? 8 : g)}<tr>${row.join(gapIcons)}</tr></table>`;
+      let width = lead(entries[i]) + entries[i].w;
+      while (end < entries.length && end - i < ICONS_PER_ROW && width + between(entries[end - 1], entries[end]) + entries[end].w + trail(entries[end]) <= room) {
+        width += between(entries[end - 1], entries[end]) + entries[end].w;
+        end += 1;
+      }
+      const row = entries.slice(i, end);
+      const linkedin = row.find(isLinkedin) || null;
+      const parts = [];
+      const leadPx = lead(row[0]);
+      if (leadPx > 0) parts.push(gapCell(leadPx));
+      row.forEach((entry, k) => {
+        if (k > 0) parts.push(gapCell(between(row[k - 1], entry)));
+        parts.push(cells[i + k]);
+      });
+      const trailPx = trail(row[row.length - 1]);
+      if (trailPx > 0) parts.push(gapCell(trailPx));
+      const above = i === 0
+        ? Math.max(FIRST_ROW_SPACER, linkedin ? linkedin.c : 0)
+        : Math.max(Math.ceil(s * ICON_DATA.logos.clearRatio), linkedin ? linkedin.c : 0, previous ? previous.c : 0);
+      const under = end === entries.length && linkedin && disclaimerBelow ? Math.max(0, linkedin.c - DISCLAIMER_TOP_PADDING) : 0;
+      after += `${TABLE}${spacer(parts.length, above)}<tr>${parts.join('')}</tr>${under > 0 ? spacer(parts.length, under) : ''}</table>`;
+      previous = linkedin;
       i = end;
     }
   }
@@ -1175,8 +1415,9 @@ export function colourChecks(options, limits) {
  * backgrounds, against iconContrastMin. Without `pictures`: the colour our contact icons and our link icon are drawn in.
  * With `pictures` (signaturePictures' list): every picture drawn in a colour the visitor chose, that is our own icons
  * and each logo drawn in another colour than its brand colour (Instagram in any colour; X, TikTok and GitHub in White;
- * Pinterest in Black); onLight and onDark are the lowest of them, `hex` the colour with the lowest, and `shown` says
- * whether there is one. Logos in their brand colours are not checked: their colour is not the visitor's to change.
+ * Pinterest in Black; LinkedIn's black or white file); onLight and onDark are the lowest of them, `hex` the colour with
+ * the lowest, and `shown` says whether there is one. Logos in their brand colours are not checked: their colour is not
+ * the visitor's to change. Nor is a white logo chosen for a dark background (`dark: true`, spec-round3.md 1.3).
  */
 export function iconColourCheck(options, limits, pictures) {
   const o = settings(options);
@@ -1185,9 +1426,13 @@ export function iconColourCheck(options, limits, pictures) {
   if (Array.isArray(pictures)) {
     hexes = [];
     for (const item of pictures) {
-      const found = item && item.type === 'icon' ? ICON_PATH.exec(String(item.src).replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, '')) : null;
+      // A white logo chosen for a dark background (spec-round3.md 1.3) is not the Look colour: it is not checked here.
+      if (!item || item.dark) continue;
+      const found = item.type === 'icon' ? ICON_PATH.exec(String(item.src).replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, '')) : null;
       const glyph = found ? glyphOf(found[2]) : null;
-      if (!glyph || (glyph.kind === 'social' && found[3] === glyph.brand)) continue;
+      // A logo in its network's own colour is not checked; LinkedIn's black and white files are the colour chosen.
+      const own = glyph && glyph.network ? glyphOf(glyph.network) || glyph : glyph;
+      if (!glyph || (glyph.kind === 'social' && found[3] === own.brand)) continue;
       if (hexes.indexOf('#' + found[3]) === -1) hexes.push('#' + found[3]);
     }
     shown = hexes.length > 0;

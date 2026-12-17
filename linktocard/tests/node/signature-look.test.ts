@@ -290,3 +290,57 @@ describe('renderSnapshot: the frame handling (the snapshot itself needs a browse
     expect(order(calls).filter((step) => step === 'remove')).toHaveLength(1);
   });
 });
+
+/* ------------------------------------------------------------------ round 3 (spec-round3.md 1.4, test B5) */
+
+describe('fitScale and signatureWidth: a preview never cuts the signature (spec-round3.md 1.4)', () => {
+  it('fitScale: 1 and 100 when it fits or nothing is measured; else available / need, the percent rounded down', () => {
+    expect(look.fitScale(300, 351)).toEqual({ scale: 1, percent: 100 });
+    expect(look.fitScale(351, 351)).toEqual({ scale: 1, percent: 100 });
+    expect(look.fitScale(400, 340)).toEqual({ scale: 0.85, percent: 85 });
+    // Rounded down, never up: 340 / 373 = 0.9115... is 91 %, and 339 / 340 = 0.997 is 99 %, not 100 %.
+    expect(look.fitScale(373, 340)).toEqual({ scale: 340 / 373, percent: 91 });
+    expect(look.fitScale(340, 339).percent).toBe(99);
+    // The same answer whatever the box: only the two numbers count (the lead checks a 375 px page in Chromium).
+    expect(look.fitScale(800, 400)).toEqual({ scale: 0.5, percent: 50 });
+    // A box of no width (not laid out, hidden) or numbers that are not numbers: no scaling.
+    for (const [need, available] of [[400, 0], [400, -5], [Number.NaN, 300], [400, Number.POSITIVE_INFINITY], [undefined, 300], ['400', 300]]) {
+      expect(look.fitScale(need, available), `${need} ${available}`).toEqual({ scale: 1, percent: 100 });
+    }
+  });
+
+  /** A loaded frame whose body (margin 12, content edge at 12) holds children with these right edges. */
+  const frameWith = (rights: number[], body: { left?: number; paddingLeft?: string; borderLeftWidth?: string } = {}) => {
+    const children = rights.map((right) => ({ getBoundingClientRect: () => ({ right }) }));
+    const element = { children, getBoundingClientRect: () => ({ left: body.left ?? 12 }) };
+    const style = { paddingLeft: body.paddingLeft ?? '0px', borderLeftWidth: body.borderLeftWidth ?? '0px' };
+    return { contentDocument: { body: element, defaultView: { getComputedStyle: () => style } } };
+  };
+
+  it('signatureWidth: from the body\'s left content edge to its widest child\'s right edge, rounded up; 0 before load', () => {
+    expect(look.signatureWidth(frameWith([355]))).toBe(343);
+    expect(look.signatureWidth(frameWith([200.2, 412.5, 90]))).toBe(401);
+    // A child wider than the frame counts in full (getBoundingClientRect is not clipped by the frame).
+    expect(look.signatureWidth(frameWith([1012]))).toBe(1000);
+    // Padding and border of the body move its content edge.
+    expect(look.signatureWidth(frameWith([355], { paddingLeft: '4px', borderLeftWidth: '1px' }))).toBe(338);
+    expect(look.signatureWidth(frameWith([]))).toBe(0);
+    expect(look.signatureWidth({ contentDocument: null })).toBe(0);
+    expect(look.signatureWidth(null)).toBe(0);
+  });
+
+  it('innerWidth: the box\'s clientWidth less its left and right padding; 0 when it is not laid out', () => {
+    const box = (clientWidth: unknown, padding: string) => ({ clientWidth, ownerDocument: { defaultView: { getComputedStyle: () => ({ paddingLeft: padding, paddingRight: padding }) } } });
+    expect(look.innerWidth(box(351, '12px'))).toBe(327);
+    expect(look.innerWidth(box(351.6, '12px'))).toBe(327);
+    expect(look.innerWidth(box(0, '12px'))).toBe(0);
+    expect(look.innerWidth(box(undefined, '12px'))).toBe(0);
+    expect(look.innerWidth({ clientWidth: 300, ownerDocument: null })).toBe(300);
+    expect(look.innerWidth(null)).toBe(0);
+  });
+
+  it('the preview document\'s margin is PREVIEW_MARGIN_PX on each side, the 24 px a fitted frame adds to the signature\'s width', () => {
+    expect(look.PREVIEW_MARGIN_PX).toBe(12);
+    expect(look.previewDocument('<b>x</b>', 'light')).toContain(`<body style="margin:${look.PREVIEW_MARGIN_PX}px;`);
+  });
+});

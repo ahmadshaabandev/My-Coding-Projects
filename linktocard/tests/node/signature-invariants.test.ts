@@ -171,6 +171,32 @@ describe('signature tool: the builder invariant (8.5)', () => {
     }
     expect(checked).toBe(5 * 3 * 3 + 5 * 3 * 3 * 3);
   });
+
+  it('round 3: the invariant holds and lint finds nothing above "info" at the slider\'s ends and an odd size, with LinkedIn\'s files, minimums and dark choices (spec-round3.md 1.6)', async () => {
+    const LOGOS = { ...FULL, social_threads: 'threads.net/@alexexample', social_tiktok: 'tiktok.com/@alexexample' };
+    const CHOICES: Array<Record<string, string>> = [
+      {},
+      { logo_min_instagram: 'word', logo_min_linkedin: 'word', logo_dark_x: 'white', logo_dark_linkedin: 'white', logo_dark_instagram: 'white', logo_dark_tiktok: 'white' },
+      { logo_dark_x: 'word', logo_dark_threads: 'word', logo_dark_pinterest: 'word', logo_dark_github: 'white' },
+    ];
+    let checked = 0;
+    for (const template of core.TEMPLATES as string[]) {
+      for (const px of ['16', '23', '40']) {
+        for (const colour of ['brand', 'black']) {
+          for (const choices of CHOICES) {
+            const { html } = built({ ...LOGOS, social_icon_px: px, icon_colour: colour, ...choices }, template, 'icons', 'hosted', 'link', 'icons', 'on');
+            const where = `${template} ${px} ${colour} ${JSON.stringify(choices)}`;
+            if (template !== 'compact') expect(html, where).toContain(`-${px}.png`);
+            expect(engine.serialize(engine.sanitize(html, LIMITS, { pictureMarker: core.PICTURE_MARKER })), where).toBe(html);
+            if (px !== '23' || colour !== 'black') continue;
+            expect((await findings(html)).filter((f) => f.severity !== 'info').map((f) => f.rule), where).toEqual([]);
+            checked += 1;
+          }
+        }
+      }
+    }
+    expect(checked).toBe(5 * CHOICES.length);
+  });
 });
 
 describe('signature tool: the preview makes no request to another origin (5.2, 8.5, spec-round2.md 1.1)', () => {

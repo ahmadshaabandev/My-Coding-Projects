@@ -3,7 +3,8 @@
 //
 // Build spec 5.2 (the preview) and 5.5 (layer 2 of the look check), 7.3 (reports/email-signature-tool/spec.md);
 // carried over from the prototype SIG/scripts/final/look2.mjs. previewDocument and compare are pure and run in Node
-// tests. snapshot needs a rendered document; mountPreview, frameContentSize and renderSnapshot need a page.
+// tests. snapshot needs a rendered document; mountPreview, frameContentSize, signatureWidth, innerWidth and renderSnapshot
+// need a page; fitScale is pure (spec-round3.md 1.4: a preview wider than its box is scaled down to fit it).
 //
 // Every frame made here is sandboxed with "allow-same-origin" and nothing else, set before srcdoc and before the frame
 // is attached: no script can run in it, and this page can still measure it. The HTML put into a frame is always the
@@ -13,6 +14,9 @@
 
 const LIGHT = '#ffffff';
 const DARK = '#121212';
+/** The body margin of a preview document, on each side: a frame shows the signature uncut when it is the signature's
+ * width plus twice this (spec-round3.md 1.4). */
+export const PREVIEW_MARGIN_PX = 12;
 
 /**
  * The srcdoc of a preview frame (5.2): a fixed document around the preview string. `background` is one of the two
@@ -22,7 +26,7 @@ const DARK = '#121212';
 export function previewDocument(previewHtml, background, snapshotMode = false) {
   const colour = background === DARK || background === 'dark' ? DARK : LIGHT;
   const root = snapshotMode ? '<html style="overflow:hidden">' : '<html>';
-  const body = `<body style="margin:12px;background:${colour};font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#222222">`;
+  const body = `<body style="margin:${PREVIEW_MARGIN_PX}px;background:${colour};font-family:Arial,Helvetica,sans-serif;font-size:13px;color:#222222">`;
   return `<!doctype html>${root}<head><meta charset="utf-8"></head>${body}${previewHtml == null ? '' : String(previewHtml)}</body></html>`;
 }
 
@@ -190,6 +194,46 @@ export function frameContentSize(frame) {
   const root = doc && doc.documentElement;
   if (!root) return { width: 0, height: 0 };
   return { width: Math.ceil(root.scrollWidth), height: Math.ceil(root.getBoundingClientRect().height) };
+}
+
+/**
+ * The signature's own width in a loaded frame (spec-round3.md 1.4): from the body's left content edge to the right edge
+ * of its widest child, rounded up. Unlike frameContentSize's width (the root's scrollWidth, never less than the frame),
+ * it does not grow with the frame. 0 before load or without children.
+ */
+export function signatureWidth(frame) {
+  const doc = frame && frame.contentDocument;
+  const body = doc && doc.body;
+  if (!body) return 0;
+  const box = body.getBoundingClientRect();
+  const view = doc.defaultView;
+  const cs = view ? view.getComputedStyle(body) : null;
+  const left = box.left + (cs ? (parseFloat(cs.borderLeftWidth) || 0) + (parseFloat(cs.paddingLeft) || 0) : 0);
+  let right = left;
+  for (const child of Array.from(body.children)) right = Math.max(right, child.getBoundingClientRect().right);
+  return Math.max(0, Math.ceil(right - left - 0.001));
+}
+
+/**
+ * How much a preview is scaled down to fit its box (spec-round3.md 1.4): scale 1 and percent 100 when `need` fits
+ * `available` (or either is not a positive number); otherwise available / need and that share in whole percent, rounded
+ * down ("Shown at 85% to fit").
+ */
+export function fitScale(need, available) {
+  const fits = !(typeof need === 'number' && typeof available === 'number' && Number.isFinite(need) && Number.isFinite(available)) || need <= available || available <= 0;
+  if (fits) return { scale: 1, percent: 100 };
+  const scale = available / need;
+  return { scale, percent: Math.floor(scale * 100) };
+}
+
+/** The inner width of a preview box: its clientWidth less its left and right padding (spec-round3.md 1.4); 0 when it
+ * is not laid out. */
+export function innerWidth(element) {
+  if (!element || typeof element.clientWidth !== 'number') return 0;
+  const view = element.ownerDocument && element.ownerDocument.defaultView;
+  const cs = view && typeof view.getComputedStyle === 'function' ? view.getComputedStyle(element) : null;
+  const padding = cs ? (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0) : 0;
+  return Math.max(0, Math.floor(element.clientWidth - padding));
 }
 
 /**

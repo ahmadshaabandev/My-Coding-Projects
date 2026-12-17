@@ -11,8 +11,8 @@
 // Several entries hold a list of short items separated by " / " (labels, band words, reasons): part() picks one.
 //
 // Ids marked "added" were missing from the wording file; they are drafts of lane 3, listed in its report for the
-// owner, like every other sentence here. Round 2 (spec-round2.md, wording.md "Round 2"): where a draft was changed, the
-// round 2 text is the one here; none of it is approved.
+// owner, like every other sentence here. Round 2 (spec-round2.md, wording.md "Round 2") and round 3 (spec-round3.md,
+// wording.md "Round 3"): where a draft was changed, the latest text is the one here; none of it is approved.
 //
 // Counts (spec-round2.md 1.11): a sentence never writes "{n} things" itself. A count is either a fragment chosen by
 // counted() from the number ("1 character", "2 characters": W-N1 to W-N16), or the sentence has a singular form of its
@@ -24,6 +24,7 @@ export const MESSAGES = Object.freeze({
   // The preview
   'W-P3': 'Preview of your signature',
   'W-P13': 'The picture is shown here so you can judge the look. It is not part of what you copy: you add it in your mail app.',
+  'W-P14': 'Shown at {percent} to fit this box. The signature itself keeps its size.',
 
   // BUILD: errors and notes next to a field
   'W-B11': 'Type your name.',
@@ -40,7 +41,7 @@ export const MESSAGES = Object.freeze({
   'W-B83': 'Fill in both the name and the web address, or leave both empty.', // added
   'W-I10': 'Paste your wa.me link, or type your number with + and the country code, for example +1 555 0101.',
   'W-I60': 'Type the number with + and the country code, for example +1 555 0101, or paste a wa.me link.',
-  'W-I61': 'A Telegram username has 5 to 32 letters, digits or underscores and starts with a letter. Or paste your t.me link.',
+  'W-I61': 'A Telegram username has 5 to 32 letters (a to z), digits or underscores, and it does not end with an underscore. Or paste your t.me link.',
   'W-I62': 'This link holds no phone number, so WhatsApp is shown with the social links only.',
   // Flags (spec-round2.md 1.8)
   'W-I15': 'Flag taken from +{code}: {country}. Change it here if it is not right.',
@@ -58,6 +59,12 @@ export const MESSAGES = Object.freeze({
   'W-I32': 'These logos keep their own colours: {names}. Their brand rules do not allow the colour you chose, or we found no rule that allows it.',
   'W-I33': 'Icons in this colour are hard to see on a white background (contrast {ratio} to 1; our check asks for at least {min}).',
   'W-I34': 'Icons in this colour are hard to see on a dark background ({dark}): contrast {ratio} to 1; our check asks for at least {min}.',
+  // Logo size and dark backgrounds (spec-round3.md 1.2, 1.3)
+  'W-I81': 'At this size, {names} would be smaller than their brand rules allow. Choose below how to show each one; the other logos keep your size.',
+  'W-I82': '{name} (at least {px})',
+  'W-I90': "On a dark background ({dark}) these logos are hard to see: {names}. Their contrast with it is below {min} to 1. A signature cannot swap its pictures when a reader's mail app turns dark, so what you choose below is what every reader sees.",
+  'W-I94': '{names}: their brand rules do not allow a shape around the logo, so we do not offer a light tile behind it.',
+  'W-I95': '{names}: we found no rule that allows a tile behind the logo, so we do not offer one.',
   // Social links
   'W-B33b': '{links}: about {chars} of HTML.',
   // The picture

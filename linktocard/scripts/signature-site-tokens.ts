@@ -49,6 +49,10 @@ export function signatureSiteTokens(): Record<string, string> {
     'signature.raw.maxDaysPerYear': String(SIGNATURE.maxDaysPerYear),
     'signature.raw.maxMailboxGb': String(SIGNATURE.maxMailboxGb),
     'signature.raw.defaultDaysPerYear': String(SIGNATURE.defaultDaysPerYear),
+    // The logo size slider (spec-round3.md 1.2): its min, max and value attributes, and the numbers of its hint.
+    'signature.raw.logoMinPx': String(SIGNATURE.logoMinPx),
+    'signature.raw.logoMaxPx': String(SIGNATURE.logoMaxPx),
+    'signature.raw.logoDefaultPx': String(SIGNATURE.logoDefaultPx),
     // For sentences.
     'signature.maxInputMb': whole(SIGNATURE.maxInputBytes, MB, 'maxInputBytes'),
     'signature.maxImageMb': whole(SIGNATURE.maxImageFileBytes, MB, 'maxImageFileBytes'),

@@ -55,3 +55,10 @@
   /* The two tabs share a phone's width and wrap their words, instead of the second one running off the screen. */
   .sig-tabs > .tab { flex: 0 1 auto; min-width: 0; }
 }
+
+/* The logo size slider is the browser's own control (the site has no slider style): it only takes the field's width.
+ * A preview wider than its box is drawn smaller inside a wrapper that clips it (spec-round3.md 1.4); the script sets
+ * the sizes and the scale through the CSSOM. */
+#sig-f-social_icon_px { width: 100%; }
+.sig-preview-fit { overflow: hidden; }
+.sig-preview-fit > .sig-preview-frame { transform-origin: 0 0; }

@@ -1,7 +1,9 @@
 // /tools/email-signature-generator: the page script. Wiring only: it connects the form, the preview, the meter, the
 // copy buttons and the "Shrink a signature you have" panel to the signature-*.js modules, which do the work.
-// Build spec sections 3 to 6 and 7.5 (reports/email-signature-tool/spec.md), and the round 2 addendum
-// (reports/email-signature-tool/spec-round2.md 3.6: contact icons and labels, flags, logos, fonts, colour notes, plurals).
+// Build spec sections 3 to 6 and 7.5 (reports/email-signature-tool/spec.md), the round 2 addendum
+// (reports/email-signature-tool/spec-round2.md 3.6: contact icons and labels, flags, logos, fonts, colour notes, plurals)
+// and the round 3 addendum (spec-round3.md 3.5: the logo size slider, the choices below a network's smallest size and for
+// a dark background, previews scaled down to fit their box).
 //
 // Nothing the visitor types, pastes or picks leaves the page: there is no request in this file, no storage, and every
 // text is set with textContent. The one thing the page loads because of a choice is the icon, logo and flag pictures
@@ -41,11 +43,11 @@ const TEXT_FIELDS = [
 ];
 /** The lists and colour boxes the builder reads (by value). */
 const VALUE_FIELDS = [
-  'mail_app', 'font', 'name_font', 'accent', 'text_colour', 'muted_colour', 'icon_hex',
+  'mail_app', 'font', 'name_font', 'accent', 'text_colour', 'muted_colour', 'icon_hex', 'social_icon_px',
   'flag_phone', 'flag_mobile', 'flag_whatsapp', 'flag_fax', 'flag_place_country',
 ];
 /** The choices the builder reads (by the checked radio). */
-const RADIO_FIELDS = ['template', 'size', 'name_weight', 'social_style', 'social_icon_size', 'icon_colour', 'cta_style', 'contact_marks', 'whatsapp_show', 'flag_place'];
+const RADIO_FIELDS = ['template', 'size', 'name_weight', 'social_style', 'icon_colour', 'cta_style', 'contact_marks', 'whatsapp_show', 'flag_place'];
 /** The tick boxes the builder reads, sent as 'on' or 'off' (a missing mark counts as on in the builder). */
 const CHECK_FIELDS = [
   'social_website', 'flags',
@@ -234,6 +236,8 @@ export function start(deps = {}) {
       panels[i].hidden = !on;
     });
     if (focus) tabs[index].focus();
+    // A preview that loaded while its panel was hidden had no box to fit: the shown ones are fitted again.
+    refitFrames();
   }
   tabs.forEach((tab, index) => {
     tab.addEventListener('click', () => selectTab(index, false));
@@ -379,6 +383,8 @@ export function start(deps = {}) {
     marksLines: $('sig-marks-lines'), flagsPickers: $('sig-flags-pickers'), flagPlaceCountry: $('sig-flag-place-country'),
     flagNotes: { phone: $('sig-flag-note-phone'), mobile: $('sig-flag-note-mobile'), whatsapp: $('sig-flag-note-whatsapp'), fax: $('sig-flag-note-fax') },
     logoOptions: $('sig-logo-options'), iconHexRow: $('sig-icon-hex-row'), iconColourNote: $('sig-icon-colour-note'), iconKeptNote: $('sig-icon-kept-note'),
+    logoPx: $('sig-logo-px'), logoMin: $('sig-logo-min'), logoMinNote: $('sig-logo-min-note'), logoDark: $('sig-logo-dark'), logoDarkNote: $('sig-logo-dark-note'),
+    logoWhiteNote: $('sig-logo-white-note'), logoTileNote: $('sig-logo-tile-note'), previewFitNote: $('sig-preview-fit-note'),
     fontNote: $('sig-font-note'), nameFontNote: $('sig-name-font-note'), whatsappHint: $('sig-h-social_whatsapp'),
     preview: $('sig-preview'), previewEmpty: $('sig-preview-empty'), previewNote: $('sig-preview-note'),
     meter: $('sig-meter'), meterMore: $('sig-meter-more'), bar: $('sig-meter-bar'), headline: $('sig-meter-headline'), gmail: $('sig-meter-gmail'), facts: $('sig-meter-facts'),
@@ -683,6 +689,12 @@ export function start(deps = {}) {
     for (const name of VALUE_FIELDS) fields[name] = value(form, name);
     for (const name of RADIO_FIELDS) fields[name] = radio(form, name);
     for (const name of CHECK_FIELDS) fields[name] = checked(form, name) ? 'on' : 'off';
+    // The choices per network below its smallest size and for a dark background (spec-round3.md 1.2, 1.3): '' for a
+    // network the page has no group for, which the core reads as the default.
+    for (const network of d.core.SOCIAL_NETWORKS) {
+      fields[`logo_min_${network.id}`] = radio(form, `logo_min_${network.id}`);
+      fields[`logo_dark_${network.id}`] = radio(form, `logo_dark_${network.id}`);
+    }
     // Where the signature's icons and flags point: this page's own origin (core.iconBase checks it).
     fields.icon_base = d.origin;
     const result = picture.result;
@@ -806,6 +818,39 @@ export function start(deps = {}) {
     ui.iconKeptNote.hidden = kept.length === 0;
   }
 
+  /**
+   * The logo size and the choices of round 3 (spec-round3.md 1.2, 1.3): the slider's value; one note naming the networks
+   * below their smallest size (W-I81, each W-I82) and their groups; one warning naming the logos that would nearly
+   * disappear on the dark background (W-I90) and their groups, W-I93 when a shown group has its white logo chosen, and
+   * W-I94 / W-I95 on why no light tile is offered. Each group of the page shows only for a network the core lists.
+   */
+  function renderLogoChoices(norm) {
+    ui.logoPx.textContent = many(norm.options.logoPx, COUNT.px);
+    const showGroups = (prefix, listed) => {
+      for (const network of d.core.SOCIAL_NETWORKS) {
+        const group = $(`${prefix}${network.id}`);
+        if (group) group.hidden = !listed.some((entry) => entry.id === network.id);
+      }
+    };
+    const below = state.html ? d.core.belowMinimum(norm.data, norm.options) : [];
+    ui.logoMin.hidden = below.length === 0;
+    ui.logoMinNote.textContent = below.length > 0
+      ? message('W-I81', { names: below.map((entry) => message('W-I82', { name: entry.name, px: many(entry.minPx, COUNT.px) })).join(', ') })
+      : '';
+    showGroups('sig-logo-min-', below);
+    const dark = state.html ? d.core.darkLogos(norm.data, norm.options) : [];
+    ui.logoDark.hidden = dark.length === 0;
+    ui.logoDarkNote.textContent = dark.length > 0
+      ? message('W-I90', { dark: DARK_PAPER, names: dark.map((entry) => entry.name).join(', '), min: String(limits.iconContrastMin) })
+      : '';
+    showGroups('sig-logo-dark-', dark);
+    ui.logoWhiteNote.hidden = !dark.some((entry) => entry.white && radio(form, `logo_dark_${entry.id}`) === 'white');
+    const names = (tile) => dark.filter((entry) => entry.tile === tile).map((entry) => entry.name).join(', ');
+    const tile = [names('forbidden') ? message('W-I94', { names: names('forbidden') }) : '', names('unknown') ? message('W-I95', { names: names('unknown') }) : ''].filter(Boolean).join(' ');
+    ui.logoTileNote.textContent = tile;
+    ui.logoTileNote.hidden = !tile;
+  }
+
   function update(kind) {
     const app = value(form, 'mail_app');
     let switched = '';
@@ -840,6 +885,7 @@ export function start(deps = {}) {
     ui.plain.textContent = text;
 
     renderFieldMessages(norm, kind);
+    renderLogoChoices(norm);
     renderLookNotes(norm);
     renderSocialTotal(norm);
     renderBuildMeter();
@@ -974,20 +1020,92 @@ export function start(deps = {}) {
     if (state.previewTimer !== null) d.cancel(state.previewTimer);
     state.previewTimer = d.later(drawPreview, PREVIEW_DELAY_MS);
   }
-  function mountFrame(container, previewHtml, background, onSize) {
+  /**
+   * The mounted preview frames by their box (BUILD's and SHRINK's two), so that a window resize fits them again
+   * (spec-round3.md 1.4).
+   */
+  const mounted = new Map();
+  /**
+   * Mounts a preview frame in `container`, inside a wrapper that clips it, and fits it once it has loaded. `note` is the
+   * W-P14 line under that box; `onSize` receives the signature's own width (look.signatureWidth), for the meter.
+   */
+  function mountFrame(container, previewHtml, background, note, onSize) {
     const page = d.look.previewDocument(previewHtml, background);
-    const frame = d.look.mountPreview(container, page, message('W-P3'));
+    const wrapper = el('div', 'sig-preview-fit');
+    container.replaceChildren(wrapper);
+    const frame = d.look.mountPreview(wrapper, page, message('W-P3'));
     if (!frame) return;
     frame.className = 'sig-preview-frame';
     frame.setAttribute('tabindex', '-1');
+    const entry = { container, wrapper, frame, note, onSize, loaded: false };
+    mounted.set(container, entry);
+    // The note of the frame this one replaces stays until this one has loaded and been fitted: no flicker while typing.
     frame.addEventListener('load', () => {
-      try {
-        const measured = d.look.frameContentSize(frame);
-        frame.setAttribute('height', String(Math.min(Math.ceil(measured.height), limits.maxPreviewHeightPx)));
-        onSize(measured);
-      } catch {
-        // The frame keeps its own height.
+      entry.loaded = true;
+      fitFrame(entry);
+    });
+  }
+  function unmount(container, note) {
+    container.replaceChildren();
+    mounted.delete(container);
+    setFitNote(note, '');
+  }
+  function setFitNote(note, text) {
+    if (!note) return;
+    note.textContent = text;
+    note.hidden = !text;
+  }
+  /** The frame's height: what it shows, at most maxPreviewHeightPx. */
+  function frameHeight(frame) {
+    return Math.min(Math.ceil(d.look.frameContentSize(frame).height), limits.maxPreviewHeightPx);
+  }
+  /**
+   * Fits a loaded frame to its box (spec-round3.md 1.4): drawn as wide as the box, the frame shows the signature uncut
+   * when the signature and the body's margins fit; otherwise the frame becomes that wide (its height measured again:
+   * text may unwrap) and is drawn smaller, with one scale, in its wrapper the width of the box, and W-P14 says so. The
+   * sizes and the scale are set through the CSSOM; the signature itself is not changed.
+   */
+  function fitFrame(entry) {
+    const { container, wrapper, frame, note } = entry;
+    try {
+      frame.style.width = '';
+      frame.style.transform = '';
+      wrapper.style.width = '';
+      wrapper.style.height = '';
+      frame.setAttribute('height', String(frameHeight(frame)));
+      const width = d.look.signatureWidth(frame);
+      const need = width + 2 * d.look.PREVIEW_MARGIN_PX;
+      const available = d.look.innerWidth(container);
+      const fit = d.look.fitScale(need, available);
+      if (fit.scale < 1) {
+        frame.style.width = `${need}px`;
+        const height = frameHeight(frame);
+        frame.setAttribute('height', String(height));
+        frame.style.transform = `scale(${fit.scale})`;
+        wrapper.style.width = `${available}px`;
+        wrapper.style.height = `${Math.ceil(height * fit.scale)}px`;
+        setFitNote(note, message('W-P14', { percent: `${fit.percent}%` }));
+      } else {
+        setFitNote(note, '');
       }
+      entry.onSize(width);
+    } catch {
+      // The frame keeps its own size.
+    }
+  }
+  /** Fits every loaded frame again, without reloading it. */
+  function refitFrames() {
+    for (const entry of mounted.values()) if (entry.loaded) fitFrame(entry);
+  }
+  /** A window resize fits the frames again once the resizing pauses. */
+  let resizeTimer = null;
+  if (typeof window !== 'undefined' && window && typeof window.addEventListener === 'function') {
+    window.addEventListener('resize', () => {
+      if (resizeTimer !== null) d.cancel(resizeTimer);
+      resizeTimer = d.later(() => {
+        resizeTimer = null;
+        refitFrames();
+      }, PREVIEW_DELAY_MS);
     });
   }
   function drawPreview() {
@@ -999,19 +1117,19 @@ export function start(deps = {}) {
     ui.preview.hidden = !previewHtml;
     ui.previewEmpty.hidden = Boolean(previewHtml);
     if (!previewHtml) {
-      ui.preview.replaceChildren();
+      unmount(ui.preview, ui.previewFitNote);
       return;
     }
     try {
-      mountFrame(ui.preview, previewHtml, background, (measured) => {
-        const width = Math.round(measured.width);
+      // The meter's width is the signature's own width (spec-round3.md 1.4), not the frame's.
+      mountFrame(ui.preview, previewHtml, background, ui.previewFitNote, (width) => {
         if (width !== state.widthPx) {
           state.widthPx = width;
           renderBuildMeter();
         }
       });
     } catch {
-      ui.preview.replaceChildren();
+      unmount(ui.preview, ui.previewFitNote);
     }
   }
 
@@ -1173,6 +1291,7 @@ export function start(deps = {}) {
     report: $('sig-shrink-report'), weightsHead: $('sig-shrink-weights-head'), weights: $('sig-shrink-weights'), cleanup: $('sig-shrink-cleanup'),
     findings: $('sig-shrink-findings'), images: $('sig-shrink-images'), options: $('sig-shrink-options'), steps: $('sig-shrink-steps'),
     before: $('sig-shrink-before'), after: $('sig-shrink-after'), result: $('sig-shrink-result'), meter: $('sig-shrink-meter'),
+    beforeFitNote: $('sig-shrink-before-fit-note'), afterFitNote: $('sig-shrink-after-fit-note'),
     copyRendered: $('sig-shrink-copy-rendered'), copyHtml: $('sig-shrink-copy-html'), copyText: $('sig-shrink-copy-text'),
     downloadHtm: $('sig-shrink-download-htm'), files: $('sig-shrink-files'), note: $('sig-shrink-note'), code: $('sig-shrink-code'),
   };
@@ -1593,14 +1712,14 @@ export function start(deps = {}) {
     su.steps.replaceChildren(...stepLines.map((line) => el('li', '', line)));
     renderPictures(analysis, result);
     try {
-      mountFrame(su.before, analysis.baselinePreview, 'light', () => undefined);
-      mountFrame(su.after, result.previewHtml, 'light', (measured) => {
-        ss.widthPx = Math.round(measured.width);
+      mountFrame(su.before, analysis.baselinePreview, 'light', su.beforeFitNote, () => undefined);
+      mountFrame(su.after, result.previewHtml, 'light', su.afterFitNote, (width) => {
+        ss.widthPx = width;
         renderShrinkMeter();
       });
     } catch {
-      su.before.replaceChildren();
-      su.after.replaceChildren();
+      unmount(su.before, su.beforeFitNote);
+      unmount(su.after, su.afterFitNote);
     }
     const before = analysis.input.bytes;
     const after = d.meter.utf8Bytes(result.html);

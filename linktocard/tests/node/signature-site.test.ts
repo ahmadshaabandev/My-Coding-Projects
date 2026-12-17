@@ -125,7 +125,7 @@ const KEYS = {
 const MAIL_APPS = ['any', 'gmail', 'outlook-classic', 'outlook-new', 'outlook-mac', 'apple-mail', 'iphone', 'thunderbird'];
 
 /** The tokens of scripts/signature-site-tokens.ts (section 7.4): unformatted ones for attributes, and the ones for sentences. */
-const RAW_TOKENS = ['maxNameChars', 'maxLineChars', 'maxLabelChars', 'maxPhoneChars', 'maxEmailChars', 'maxUrlChars', 'maxAddressChars', 'maxCustomLabelChars', 'maxCtaChars', 'maxDisclaimerChars', 'maxAltChars', 'imageMinWidthPx', 'imageMaxWidthPx', 'imageDefaultWidthPx', 'maxEmailsPerDay', 'maxDaysPerYear', 'maxMailboxGb', 'defaultDaysPerYear'] as const;
+const RAW_TOKENS = ['maxNameChars', 'maxLineChars', 'maxLabelChars', 'maxPhoneChars', 'maxEmailChars', 'maxUrlChars', 'maxAddressChars', 'maxCustomLabelChars', 'maxCtaChars', 'maxDisclaimerChars', 'maxAltChars', 'imageMinWidthPx', 'imageMaxWidthPx', 'imageDefaultWidthPx', 'maxEmailsPerDay', 'maxDaysPerYear', 'maxMailboxGb', 'defaultDaysPerYear', 'logoMinPx', 'logoMaxPx', 'logoDefaultPx'] as const;
 const KB = 1024;
 const MB = 1024 * 1024;
 const SENTENCE_TOKENS: Record<string, number> = {
@@ -164,12 +164,17 @@ const IDS = {
     'sig-marks-lines', 'sig-flags-pickers', 'sig-flag-note-phone', 'sig-flag-note-mobile', 'sig-flag-note-whatsapp', 'sig-flag-note-fax',
     'sig-flag-place-country', 'sig-logo-options', 'sig-icon-hex-row', 'sig-icon-colour-note', 'sig-icon-kept-note', 'sig-font-note',
     'sig-name-font-note', 'sig-h-social_whatsapp',
+    // round 3 (spec-round3.md 3.6)
+    'sig-logo-px', 'sig-logo-min', 'sig-logo-min-note', 'sig-logo-dark', 'sig-logo-dark-note', 'sig-logo-white-note', 'sig-logo-tile-note',
+    'sig-preview-fit-note',
   ],
   shrink: [
     'sig-shrink-form', 'sig-shrink-input', 'sig-shrink-file', 'sig-shrink-drop', 'sig-shrink-error', 'sig-shrink-notice', 'sig-shrink-report',
     'sig-shrink-weights', 'sig-shrink-cleanup', 'sig-shrink-findings', 'sig-shrink-images', 'sig-shrink-options', 'sig-shrink-steps', 'sig-shrink-before',
     'sig-shrink-after', 'sig-shrink-result', 'sig-shrink-meter', 'sig-shrink-copy-rendered', 'sig-shrink-copy-html', 'sig-shrink-copy-text',
     'sig-shrink-download-htm', 'sig-shrink-note',
+    // round 3 (spec-round3.md 3.6)
+    'sig-shrink-before-fit-note', 'sig-shrink-after-fit-note',
   ],
 } as const;
 
@@ -184,11 +189,13 @@ const PAGE_SCRIPT_EXPORTS: Record<string, readonly string[]> = {
     'ICONS_PER_ROW', 'ICON_GREY', 'DEFAULT_ICON_BASE', 'CONTACT_LINES', 'CONTACT_GLYPHS', 'CONTACT_WORDS', 'CONTACT_LABELS', 'CONTACT_MARKS',
     'ICON_COLOURS', 'ICON_SIZES', 'iconSrc', 'flagSrc', 'iconBase', 'ourPicture', 'whatsappHref', 'telegramHref', 'detectCountry',
     'flagCountries', 'resolveIconColour', 'officialColourNetworks', 'iconColourCheck', 'signaturePictures',
+    // round 3 (spec-round3.md 3.5)
+    'socialNetworks', 'LOGO_MIN_CHOICES', 'LOGO_DARK_CHOICES', 'telegramName', 'resolveLogo', 'whiteVersion', 'belowMinimum', 'darkLogos',
   ],
   'signature-meter.js': ['utf8Bytes', 'qpBytes', 'base64WireBytes', 'dataUriBytes', 'meterKind', 'measure', 'perYear', 'shareOfMailbox', 'band', 'budget', 'formatBytes', 'formatCount', 'formatPercent'],
   'signature-lint.js': ['RULES', 'lint'],
   'signature-images.js': ['PNG_ENGINE_URL', 'sniffImage', 'planImage', 'analysePixels', 'chooseCandidates', 'mayKeepOriginal', 'stripJpegMetadata', 'stripPngMetadata', 'dataUriToBytes', 'bytesToDataUri', 'optimiseImage'],
-  'signature-look.js': ['previewDocument', 'compare', 'snapshot', 'mountPreview', 'frameContentSize', 'renderSnapshot'],
+  'signature-look.js': ['previewDocument', 'compare', 'snapshot', 'mountPreview', 'frameContentSize', 'renderSnapshot', 'PREVIEW_MARGIN_PX', 'signatureWidth', 'fitScale', 'innerWidth'],
   'signature-shrink.js': ['HTML_ENGINE_URL', 'loadEngine', 'analyse', 'shrink'],
   'signature-clipboard.js': ['copyRich', 'copyPlain', 'download'],
   'signature-guides.js': ['GUIDES', 'guideFor'],
