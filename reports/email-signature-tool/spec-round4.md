@@ -595,7 +595,8 @@ against the code and sends that list).
      `border:0` and no margin;
    - no ancestor `<td>` of an `<img>` has `mso-line-height-rule` or a line height above 1 px;
    - every cell with text has a px `font-size`, a px `line-height` and `mso-line-height-rule:exactly`, and no `<img>` or
-     `<table>` inside; no `<td>` has two tables, or text and a table;
+     `<table>` inside (a cell whose only text is `&nbsp;`, such as a spacer, gap or empty cell, is not a text cell); no
+     `<td>` has two tables, or text and a table;
    - for every row with a contact icon or flag: the text cell's line height minus the picture's height is even and at
      least 0; for the name flag: the name cell's line height minus 15 is even;
    - every spacer row matches SPACER with N from 1.6's gap table for those settings; no `em`, `%`, unitless or
