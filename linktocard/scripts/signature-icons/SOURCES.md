@@ -41,9 +41,49 @@ files (a later revision). The npm files are the ones used.
 | Pinterest | business.pinterest.com/en/brand-guidelines | the badge must link to your own account; black or white "when color usage is limited"; no colour change, no outline | brand `e60023` (the current red; Simple Icons still has the old `bd081c`) with a white "P", black |
 | Threads | meta.com/brand/resources/threads | no permission needed below print size; colours not stated | brand `000000` only |
 
-Not drawn as logos (spec-round2.md 6.1): LinkedIn (removed from Simple Icons at LinkedIn's request; LinkedIn requires
-its own unaltered artwork and acceptance of its brand terms), YouTube (every use "must be approved"), Snapchat (needs
-Snap's own ghost artwork), Discord (the symbol alone is restricted). They are words in the logo row.
+Not drawn as logos (spec-round2.md 6.1): YouTube (every use "must be approved"), Snapchat (needs Snap's own ghost
+artwork), Discord (the symbol alone is restricted). They are words in the logo row. LinkedIn was one of them in round 2
+(removed from Simple Icons at LinkedIn's request; LinkedIn requires its own unaltered artwork and acceptance of its
+brand terms); since round 3 it is drawn from LinkedIn's own files (next section) while `SIGNATURE.linkedinLogo` is
+true, and is a word again when it is false.
 
 Two-tone logos (Facebook, Telegram, Pinterest): Simple Icons draws the mark as a hole in the disc. The generator fills
 a circle (centre 12, 12, radius 12 on the 24 grid) behind it and paints the hole white, as these networks ask.
+
+## LinkedIn (round 3, 2026-12-17; `reports/email-signature-tool/spec-round3.md` 1.1)
+
+**The files.** The owner downloaded LinkedIn's brand kit after accepting LinkedIn's brand terms and provided it on
+2026-12-17. Three of its files are vendored in `linkedin/`, byte for byte (copied with `cp`); the kit's other file
+(`LI-China-In-Bug.png`) and the zip are not in the repository and are never published. They are LinkedIn's trademark
+artwork, used under those terms; the repository's licence does not cover them (`linkedin/NOTICE`). Nothing under
+`scripts/` is published: the site build publishes `site/public` only, and the icon route serves our scaled renders.
+
+| File here | sha256 | Pixels (opened) | Colour of every pixel with alpha > 0 (opened) | [in] box | Registered mark | Glyph |
+|---|---|---|---|---|---|---|
+| `linkedin/LI-In-Bug.png` | `3c0149f26168b5fe0f43e68664abe40341a6443b3cd435d18a73e12f64f8b600` | 635 x 540, 8-bit RGBA, not interlaced | `#2867b2` only | x 0-536, y 0-535 | x 560-634, y 466-539 | `linkedin` |
+| `linkedin/InBug-Black.png` | `b80ab65537aad1b5013da98fe82d1c36c1bb4ca896fe7829a880cc5f307693ca` | 840 x 779, same format | `#000000` only | x 0-779, y 0-778 | x 798-839, y 627-668 | `linkedinblack` |
+| `linkedin/InBug-White.png` | `ed22a5ab46c171e3449708ff34923de7298da00ac204c7f85444db05bf888791` | 840 x 779, same format | `#ffffff` only | as black | as black | `linkedinwhite` |
+
+All three have 17 alpha levels (0, 16, 32 ... 240, 255); the letters "in" are transparent (the square is opaque around
+them), as LinkedIn drew them. The blue is the file's `#2867b2`, not the `#0A66C2` that palette sites give.
+`scripts/build-signature-icons.ts` checks each file's sha256, size and single colour on every run, then scales its
+alpha with an exact-area box filter to 2x of each size (height 2 x px, width 2 x ceil(px x W / H): the aspect ratio
+is kept and the registered mark stays) and keeps the 16 coverage levels every glyph uses. Nothing is recoloured,
+reshaped or redrawn: each glyph is drawn only in its file's colour.
+
+**LinkedIn's rules as we apply them** (icons.md 2.1 of the round 2 research; evidence labels as there; no official
+page was opened):
+
+| Rule | Evidence | How it is applied |
+|---|---|---|
+| Use the artwork provided, never recreate it | official page, via search | only these files; the Font Awesome redraw is never used |
+| Only the approved colour variations (blue, black, white); do not modify colour or shape | official page, via search (that the variations are blue, black and white: third party) | three glyphs, each in its file's only colour; other colours answer 404 |
+| No circle, no extra container; must stand alone | official page, via search | `tile: 'forbidden'`: no light tile is built for LinkedIn |
+| Minimum 21 px tall on screen, measured on the [in] box | official page, via search | `logoNetworkMinPx.linkedin` 22 (the blue file's box is 536 of its 540 rows); no size below 22 is served |
+| Clear space: one [in] width/height | third party, unverified | `logoNetworkClearRatio.linkedin` 1: the page keeps the logo's height free around it |
+| Not the most prominent element | official page, via search | the same height as the other logos |
+| Link from a signature to a profile, company or group page | official page, via search | links only to linkedin.com (round 2's `socialHostOk`) |
+
+The switch is `SIGNATURE.linkedinLogo` in `src/config.ts` (true since 2026-12-17). False: LinkedIn is a word in the logo
+row and the route answers every `/i/s1/linkedin*` URL like an unknown image; the recipes stay (an `s1` recipe is never
+removed), so turning it off after production emails use the logo breaks those logos.

@@ -5232,6 +5232,11 @@ What that means in practice:
     served licence file.
   - Calling codes (which flag a "+<code>" number gets): from the metadata of libphonenumber-js 1.13.18 (MIT), whose
     data comes from Google's libphonenumber (Apache-2.0); both notices are in the served licence file.
+  - LinkedIn logo: LinkedIn's own files (`LI-In-Bug.png`, `InBug-Black.png` and `InBug-White.png` of LinkedIn's
+    brand kit, round 3, 2026-12-17) in `scripts/signature-icons/linkedin/`, LinkedIn's trademark, used under LinkedIn's
+    brand terms that the owner accepted when downloading them; the repository's licence does not cover them
+    (`scripts/signature-icons/linkedin/NOTICE`). The generator only scales them; section 3a of the served licence file
+    says so. Only these three files are in the repository.
   - Rasterised by `scripts/build-signature-icons.ts` with resvg-wasm (above); no package was added for them.
 - Emoji graphics: [Twemoji](https://github.com/jdecked/twemoji), CC-BY 4.0. The site
   footer carries the attribution.

@@ -12,6 +12,10 @@
  * in the variants its brand rules allow (Instagram: any solid colour), so our server never hands out a recoloured mark,
  * even for a hand-made URL. The logos are the networks' own marks, unmodified, used only to link to a visitor's own
  * profiles (reports/email-signature-tool/spec-round2.md 6.1; scripts/signature-icons/SOURCES.md).
+ *
+ * Round 3 (spec-round3.md 1.1 and 1.2): LinkedIn's logo is drawn from LinkedIn's own files (blue, black and white, each
+ * its own glyph and its file's only colour) while SIGNATURE.linkedinLogo is true; logos exist at every size of the logo
+ * size slider, never below their network's minimum.
  */
 import { SIGNATURE } from '../config';
 
@@ -30,7 +34,7 @@ export type GlyphKind = 'contact' | 'own' | 'social';
 export interface SignatureGlyph {
   /** URL id, /^[a-z][a-z0-9]{0,15}$/ (the glyph part of ICON_FILE_PATTERN). */
   id: string;
-  /** contact: sizes from SIGNATURE.contactIconPx; own and social: SIGNATURE.socialIconPx. */
+  /** contact: sizes from SIGNATURE.contactIconPx; own and social: glyphSizes (the logo sizes). */
   kind: GlyphKind;
   /** Any 'rrggbb' may be drawn (ours, and Instagram's "any solid color"). */
   anyColour: boolean;
@@ -40,11 +44,21 @@ export interface SignatureGlyph {
   variants: Readonly<{ black?: string; white?: string }>;
   /** Two-tone: a white mark on a coloured disc; the white share of a pixel is plate coverage minus glyph coverage. */
   plate: 'circle' | null;
-  source: Readonly<{ set: 'material-symbols' | 'simple-icons' | 'own'; file: string; version: string; licence: string }>;
+  /** The network id (its minimum size and clear space in SIGNATURE); null for contact glyphs and our link icon. */
+  network: string | null;
+  /** Other glyphs that are this logo in black or white (LinkedIn: one file per colour). */
+  versions: Readonly<{ black?: string; white?: string }>;
+  /** A raster source's size and sha256 (its pixels are the recipe); null: an SVG drawn square. */
+  art: Readonly<{ width: number; height: number; sha256: string }> | null;
+  /** What the network's rules say about a light tile behind the logo (spec-round3.md 1.3); null for contact and own. */
+  tile: 'forbidden' | 'unknown' | null;
+  source: Readonly<{ set: 'material-symbols' | 'simple-icons' | 'own' | 'linkedin'; file: string; version: string; licence: string }>;
 }
 
 const MATERIAL_VERSION = '0.51.0';
 const SIMPLE_ICONS_VERSION = '16.41.0';
+const LINKEDIN_VERSION = 'LinkedIn brand kit, given by the owner 2026-12-17';
+const LINKEDIN_LICENCE = "LinkedIn trademark; LinkedIn brand terms (accepted by the owner); not covered by the repository's licence";
 
 function contact(id: string, file: string): SignatureGlyph {
   return {
@@ -54,11 +68,15 @@ function contact(id: string, file: string): SignatureGlyph {
     brand: null,
     variants: Object.freeze({}),
     plate: null,
+    network: null,
+    versions: Object.freeze({}),
+    art: null,
+    tile: null,
     source: Object.freeze({ set: 'material-symbols', file: `rounded/${file}.svg`, version: MATERIAL_VERSION, licence: 'Apache-2.0' }),
   };
 }
 
-function social(id: string, brand: string, options: { variants?: { black?: string; white?: string }; anyColour?: boolean; plate?: 'circle' } = {}): SignatureGlyph {
+function social(id: string, brand: string, tile: 'forbidden' | 'unknown', options: { variants?: { black?: string; white?: string }; anyColour?: boolean; plate?: 'circle' } = {}): SignatureGlyph {
   return {
     id,
     kind: 'social',
@@ -66,11 +84,35 @@ function social(id: string, brand: string, options: { variants?: { black?: strin
     brand,
     variants: Object.freeze({ ...options.variants }),
     plate: options.plate ?? null,
+    network: id,
+    versions: Object.freeze({}),
+    art: null,
+    tile,
     source: Object.freeze({ set: 'simple-icons', file: `icons/${id}.svg`, version: SIMPLE_ICONS_VERSION, licence: 'CC0-1.0' }),
   };
 }
 
-/** The 19 glyphs of spec-round2.md 1.2, in that order. */
+/**
+ * One of LinkedIn's own files (spec-round3.md 1.1): drawn only in the file's single colour, scaled from its pixels; no
+ * container (its rules forbid one).
+ */
+function linkedin(id: string, file: string, brand: string, art: { width: number; height: number; sha256: string }, versions: { black?: string; white?: string } = {}): SignatureGlyph {
+  return {
+    id,
+    kind: 'social',
+    anyColour: false,
+    brand,
+    variants: Object.freeze({}),
+    plate: null,
+    network: 'linkedin',
+    versions: Object.freeze({ ...versions }),
+    art: Object.freeze({ ...art }),
+    tile: 'forbidden',
+    source: Object.freeze({ set: 'linkedin', file: `linkedin/${file}`, version: LINKEDIN_VERSION, licence: LINKEDIN_LICENCE }),
+  };
+}
+
+/** The 19 glyphs of spec-round2.md 1.2, in that order, then LinkedIn's three of spec-round3.md 1.1. */
 export const SIGNATURE_GLYPHS: readonly SignatureGlyph[] = Object.freeze(
   ([
     contact('office', 'apartment-fill'),
@@ -92,26 +134,36 @@ export const SIGNATURE_GLYPHS: readonly SignatureGlyph[] = Object.freeze(
       brand: null,
       variants: Object.freeze({}),
       plate: null,
+      network: null,
+      versions: Object.freeze({}),
+      art: null,
+      tile: null,
       source: Object.freeze({ set: 'own', file: 'own/link.svg', version: 's1', licence: 'ours' }),
     },
-    // X: black or white only.
-    social('x', '000000', { variants: { white: 'ffffff' } }),
-    // Facebook: the blue circle with a white "f"; no recolouring.
-    social('facebook', '0866ff', { plate: 'circle' }),
-    // Instagram: "You can change the glyph to any solid color".
-    social('instagram', 'ff0069', { anyColour: true }),
-    // GitHub: black (its near-black) or white.
-    social('github', '181717', { variants: { black: '181717', white: 'ffffff' } }),
-    // TikTok: colour, black or white; the one-colour mark is black.
-    social('tiktok', '000000', { variants: { white: 'ffffff' } }),
-    // WhatsApp: "You shouldn't modify any colors in our logos".
-    social('whatsapp', '25d366'),
-    // Telegram: a white plane on its blue disc; no colour rule found, so brand only.
-    social('telegram', '26a5e4', { plate: 'circle' }),
+    // X: black or white only. Tile: no rule found.
+    social('x', '000000', 'unknown', { variants: { white: 'ffffff' } }),
+    // Facebook: the blue circle with a white "f"; no recolouring. Tile: official circle only.
+    social('facebook', '0866ff', 'forbidden', { plate: 'circle' }),
+    // Instagram: "You can change the glyph to any solid color". Tile: no rule found for a logo on a light tile.
+    social('instagram', 'ff0069', 'unknown', { anyColour: true }),
+    // GitHub: black (its near-black) or white. Tile: no rule found.
+    social('github', '181717', 'unknown', { variants: { black: '181717', white: 'ffffff' } }),
+    // TikTok: colour, black or white; the one-colour mark is black. Tile: no rule found.
+    social('tiktok', '000000', 'unknown', { variants: { white: 'ffffff' } }),
+    // WhatsApp: "You shouldn't modify any colors in our logos". Tile: no rule found.
+    social('whatsapp', '25d366', 'unknown'),
+    // Telegram: a white plane on its blue disc; no colour rule found, so brand only. Tile: no rule found.
+    social('telegram', '26a5e4', 'unknown', { plate: 'circle' }),
     // Pinterest: a white "P" on its red disc (the current red, not Simple Icons' old bd081c); black when colour is limited.
-    social('pinterest', 'e60023', { variants: { black: '000000' }, plate: 'circle' }),
-    // Threads: the black logo; no other colour stated.
-    social('threads', '000000'),
+    // Tile: "Do not outline our logo"; official circle only.
+    social('pinterest', 'e60023', 'forbidden', { variants: { black: '000000' }, plate: 'circle' }),
+    // Threads: the black logo; no other colour stated. Tile: no rule found.
+    social('threads', '000000', 'unknown'),
+    // LinkedIn (round 3): LinkedIn's own files, each in its only colour. Blue: the file's #2867b2 (not the #0A66C2 of
+    // palette sites). The ids are in every URL and never change.
+    linkedin('linkedin', 'LI-In-Bug.png', '2867b2', { width: 635, height: 540, sha256: '3c0149f26168b5fe0f43e68664abe40341a6443b3cd435d18a73e12f64f8b600' }, { black: 'linkedinblack', white: 'linkedinwhite' }),
+    linkedin('linkedinblack', 'InBug-Black.png', '000000', { width: 840, height: 779, sha256: 'b80ab65537aad1b5013da98fe82d1c36c1bb4ca896fe7829a880cc5f307693ca' }),
+    linkedin('linkedinwhite', 'InBug-White.png', 'ffffff', { width: 840, height: 779, sha256: 'ed22a5ab46c171e3449708ff34923de7298da00ac204c7f85444db05bf888791' }),
   ] satisfies SignatureGlyph[]).map((glyph: SignatureGlyph) => Object.freeze(glyph)),
 );
 
@@ -121,9 +173,47 @@ export function glyphById(id: string): SignatureGlyph | undefined {
   return BY_ID.get(id);
 }
 
-/** The CSS sizes a glyph is drawn at (its files are 2x). */
+const own = <T>(table: Readonly<Record<string, T>>, name: string | null): T | undefined =>
+  name !== null && Object.prototype.hasOwnProperty.call(table, name) ? table[name] : undefined;
+
+/** The smallest logo height the glyph's network allows (SIGNATURE.logoNetworkMinPx); 0 when none is known. */
+export function glyphMinPx(glyph: SignatureGlyph): number {
+  return own<number>(SIGNATURE.logoNetworkMinPx, glyph.network) ?? 0;
+}
+
+/** Clear space around the glyph as a share of its height: 0 for contact glyphs, else its network's or the default. */
+export function glyphClearRatio(glyph: SignatureGlyph): number {
+  if (glyph.kind === 'contact') return 0;
+  return own<number>(SIGNATURE.logoNetworkClearRatio, glyph.network) ?? SIGNATURE.logoClearRatio;
+}
+
+/** The CSS width of the glyph at a CSS height: square, or a raster source's aspect ratio rounded up (LinkedIn). */
+export function glyphWidth(glyph: SignatureGlyph, px: number): number {
+  return glyph.art ? Math.ceil((px * glyph.art.width) / glyph.art.height) : px;
+}
+
+/** Whether the route serves the glyph: LinkedIn's only while SIGNATURE.linkedinLogo is true. */
+export function glyphServed(glyph: SignatureGlyph, switches: Readonly<{ linkedinLogo: boolean }> = { linkedinLogo: SIGNATURE.linkedinLogo }): boolean {
+  return glyph.network !== 'linkedin' || switches.linkedinLogo;
+}
+
+const SIZES = new Map<string, readonly number[]>();
+
+/**
+ * The CSS sizes a glyph is drawn at (its files are 2x). Contact glyphs: SIGNATURE.contactIconPx. Logos and our link
+ * icon (spec-round3.md 1.2): round 2's socialIconPx and every whole size from logoMinPx to logoMaxPx, sorted, without
+ * the sizes below the network's minimum.
+ */
 export function glyphSizes(glyph: SignatureGlyph): readonly number[] {
-  return glyph.kind === 'contact' ? SIGNATURE.contactIconPx : SIGNATURE.socialIconPx;
+  if (glyph.kind === 'contact') return SIGNATURE.contactIconPx;
+  const known = SIZES.get(glyph.id);
+  if (known) return known;
+  const all = new Set<number>(SIGNATURE.socialIconPx);
+  for (let px = SIGNATURE.logoMinPx; px <= SIGNATURE.logoMaxPx; px++) all.add(px);
+  const min = glyphMinPx(glyph);
+  const sizes = Object.freeze([...all].filter((px) => px >= min).sort((a, b) => a - b));
+  SIZES.set(glyph.id, sizes);
+  return sizes;
 }
 
 /** Whether our server may draw the glyph in this colour ('rrggbb', lower case, no '#'): anyColour, its brand, or a variant. */

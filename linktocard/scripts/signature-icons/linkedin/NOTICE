@@ -1,0 +1,6 @@
+LinkedIn logo files
+
+LI-In-Bug.png, InBug-Black.png and InBug-White.png are LinkedIn's trademark artwork, unmodified, from LinkedIn's
+brand kit. The owner of this repository downloaded them after accepting LinkedIn's brand terms and provided them on
+2026-12-17. They are used under those terms, only to draw the LinkedIn logo of the email signature tool
+(scripts/build-signature-icons.ts). The licence of this repository does not cover them.

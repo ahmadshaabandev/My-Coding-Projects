@@ -10,6 +10,11 @@
  * indices: the bytes a sent email points at never change. If a drawing or the rasteriser changes what a committed
  * recipe holds, the run stops: a redraw belongs in a new set ("s2"), not in "s1".
  *
+ * LinkedIn's logo (spec-round3.md 1.1) is not an SVG: its three glyphs come from LinkedIn's own PNG files in
+ * scripts/signature-icons/linkedin/ (sha256 checked, decoded with node:zlib, one colour checked), scaled with an exact
+ * area box filter in integers to 2x of each size, keeping the artwork's aspect ratio (2w x 2px, w rounded up), then
+ * quantised to the same 16 coverage levels as every glyph.
+ *
  * Flags (--flags): the 4:3 flags of flag-icons at 32 x 24 and 40 x 30 (shown at 16 x 12 and 20 x 15), with a baked
  * hairline of one device pixel (black at 18 % opacity, on opaque edge pixels only) so that white flags show on white
  * paper; the smaller of a truecolour or an exact palette PNG, zlib level 9. A flag file that exists is never changed:
@@ -25,6 +30,7 @@
  *                                                                from what the inputs give (compressed bytes are never
  *                                                                compared, so a newer zlib cannot fail it)
  */
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -32,7 +38,7 @@ import { deflateSync, inflateSync } from 'node:zlib';
 import { Resvg, initWasm } from '@resvg/resvg-wasm';
 import { SIGNATURE } from '../src/config';
 import { crc32 } from '../src/render/png-writer';
-import { FLAG_SET, ICON_SET, SIGNATURE_GLYPHS, glyphById, glyphSizes, type SignatureGlyph } from '../src/signature/icon-catalog';
+import { FLAG_SET, ICON_SET, SIGNATURE_GLYPHS, glyphById, glyphClearRatio, glyphMinPx, glyphSizes, glyphWidth, type SignatureGlyph } from '../src/signature/icon-catalog';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const INPUTS = join(ROOT, 'scripts/signature-icons');
@@ -86,9 +92,10 @@ export function glyphSvg(glyph: SignatureGlyph): string {
 const PLATE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="12"/></svg>';
 
 export interface GlyphRaster {
-  /** Device pixels per side (2x the CSS size). */
-  size: number;
-  /** Coverage of the whole picture, 0 to 255 per pixel. */
+  /** Device pixels: 2x the CSS width and height (square, except for a raster source such as LinkedIn's files). */
+  width: number;
+  height: number;
+  /** Coverage of the whole picture, 0 to 255 per pixel, row by row. */
   alpha: Uint8Array;
   /** Share of white in a covered pixel, 0 to 255 (always 0 for one-colour glyphs). */
   white: Uint8Array;
@@ -99,12 +106,18 @@ export async function rasterGlyph(id: string, px: number): Promise<GlyphRaster> 
   const glyph = glyphById(id);
   if (!glyph) throw new Error(`unknown glyph "${id}"`);
   if (!glyphSizes(glyph).includes(px)) throw new Error(`glyph "${id}" has no size ${px}`);
-  await resvgReady();
   const size = px * 2;
+  if (glyph.art !== null) {
+    // A raster source (spec-round3.md 1.1 steps 4 and 5): one scale factor, the artwork at the left of 2w x 2px.
+    const width = 2 * glyphWidth(glyph, px);
+    const alpha = scaleArt(artAlpha(glyph), glyph.art.width, glyph.art.height, width, size);
+    return { width, height: size, alpha, white: new Uint8Array(alpha.length) };
+  }
+  await resvgReady();
   const drawn = rasterSvg(glyphSvg(glyph), size);
   if (drawn.width !== size || drawn.height !== size) throw new Error(`glyph "${id}" is not square: ${drawn.width} x ${drawn.height}`);
   const glyphAlpha = alphaOf(drawn.rgba);
-  if (glyph.plate === null) return { size, alpha: glyphAlpha, white: new Uint8Array(glyphAlpha.length) };
+  if (glyph.plate === null) return { width: size, height: size, alpha: glyphAlpha, white: new Uint8Array(glyphAlpha.length) };
   // Two-tone: the disc is coloured, the glyph's cut-out is painted white (its rules ask for a white mark, not a hole).
   const plateAlpha = alphaOf(rasterSvg(PLATE_SVG, size).rgba);
   const alpha = new Uint8Array(glyphAlpha.length);
@@ -114,13 +127,127 @@ export async function rasterGlyph(id: string, px: number): Promise<GlyphRaster> 
     alpha[i] = total;
     white[i] = total === 0 ? 0 : Math.round((255 * Math.max(0, plateAlpha[i]! - glyphAlpha[i]!)) / total);
   }
-  return { size, alpha, white };
+  return { width: size, height: size, alpha, white };
+}
+
+// ------------------------------------------------------------------ raster sources (LinkedIn's files)
+
+/** The pixels of an 8-bit RGBA, non-interlaced PNG, decoded with node:zlib (no package); any other PNG stops the run. */
+export function decodeRgbaPng(bytes: Uint8Array): { width: number; height: number; rgba: Uint8Array } {
+  if (bytes.length < 8 || !Buffer.from(bytes.subarray(0, 8)).equals(Buffer.from(PNG_SIGNATURE))) throw new Error('not a PNG file');
+  const chunks = chunksOf(bytes, 8);
+  const head = chunks[0];
+  if (!head || head[0] !== 'IHDR' || head[1].length !== 13) throw new Error('a PNG without IHDR first');
+  const view = new DataView(head[1].buffer, head[1].byteOffset, 13);
+  const width = view.getUint32(0);
+  const height = view.getUint32(4);
+  const [depth, colourType, compression, filter, interlace] = head[1].subarray(8, 13);
+  if (depth !== 8 || colourType !== 6 || compression !== 0 || filter !== 0 || interlace !== 0) {
+    throw new Error(`a PNG that is not 8-bit RGBA without interlacing (depth ${depth}, colour type ${colourType}, interlace ${interlace})`);
+  }
+  const data = new Uint8Array(inflateSync(concat(chunks.filter(([type]) => type === 'IDAT').map(([, part]) => part))));
+  const bpp = 4;
+  const stride = width * bpp;
+  if (data.length !== height * (stride + 1)) throw new Error(`a PNG whose image data has ${data.length} bytes, not ${height * (stride + 1)}`);
+  const rgba = new Uint8Array(height * stride);
+  for (let y = 0; y < height; y++) {
+    const type = data[y * (stride + 1)]!;
+    const line = y * (stride + 1) + 1;
+    const out = y * stride;
+    for (let i = 0; i < stride; i++) {
+      const a = i >= bpp ? rgba[out + i - bpp]! : 0;
+      const b = y > 0 ? rgba[out - stride + i]! : 0;
+      const c = i >= bpp && y > 0 ? rgba[out - stride + i - bpp]! : 0;
+      let predictor: number;
+      if (type === 0) predictor = 0;
+      else if (type === 1) predictor = a;
+      else if (type === 2) predictor = b;
+      else if (type === 3) predictor = (a + b) >> 1;
+      else if (type === 4) {
+        const p = a + b - c;
+        const pa = Math.abs(p - a);
+        const pb = Math.abs(p - b);
+        const pc = Math.abs(p - c);
+        predictor = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      } else throw new Error(`a PNG row with filter type ${type}`);
+      rgba[out + i] = (data[line + i]! + predictor) & 255;
+    }
+  }
+  return { width, height, rgba };
+}
+
+const artCache = new Map<string, Uint8Array>();
+
+/**
+ * The coverage (alpha) of a glyph's raster source, decoded once per process (spec-round3.md 1.1 steps 1 to 3): the run
+ * stops unless the file's sha256 and size are the catalogue's and every visible pixel has the glyph's one colour.
+ */
+export function artAlpha(glyph: SignatureGlyph): Uint8Array {
+  const art = glyph.art;
+  if (art === null) throw new Error(`glyph "${glyph.id}" has no raster source`);
+  const path = join(INPUTS, glyph.source.set, glyph.source.file.split('/').pop()!);
+  const known = artCache.get(path);
+  if (known) return known;
+  const bytes = new Uint8Array(readFileSync(path));
+  const hash = createHash('sha256').update(bytes).digest('hex');
+  if (hash !== art.sha256) throw new Error(`${path}: sha256 ${hash}, not the catalogue's ${art.sha256}`);
+  const image = decodeRgbaPng(bytes);
+  if (image.width !== art.width || image.height !== art.height) throw new Error(`${path}: ${image.width} x ${image.height}, not ${art.width} x ${art.height}`);
+  const rgb = [0, 2, 4].map((at) => parseInt(glyph.brand!.slice(at, at + 2), 16));
+  const alpha = new Uint8Array(art.width * art.height);
+  for (let i = 0; i < alpha.length; i++) {
+    alpha[i] = image.rgba[i * 4 + 3]!;
+    if (alpha[i] === 0) continue;
+    if (image.rgba[i * 4] !== rgb[0] || image.rgba[i * 4 + 1] !== rgb[1] || image.rgba[i * 4 + 2] !== rgb[2]) {
+      throw new Error(`${path}: pixel ${i % art.width}, ${Math.floor(i / art.width)} is not #${glyph.brand}`);
+    }
+  }
+  artCache.set(path, alpha);
+  return alpha;
+}
+
+/**
+ * An exact-area box filter in integers (spec-round3.md 1.1 step 5): the source (W x H coverage) scaled by Hd / H on
+ * both axes into the left of an outWidth x Hd canvas. In units of 1 / Hd of a source pixel, source column x spans
+ * [x * Hd, (x + 1) * Hd) and target column i spans [i * H, (i + 1) * H), so every overlap is an integer (rows the same);
+ * a target pixel is the overlap-weighted sum divided by its area H * H, rounded. Columns past the artwork stay 0.
+ */
+export function scaleArt(alpha: Uint8Array, W: number, H: number, outWidth: number, Hd: number): Uint8Array {
+  if (Hd > H) throw new Error('the box filter only scales down');
+  const rows = new Float64Array(H * outWidth);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const a = alpha[y * W + x]!;
+      if (a === 0) continue;
+      const start = x * Hd;
+      const end = start + Hd;
+      for (let i = Math.floor(start / H); i < outWidth && i * H < end; i++) {
+        const at = y * outWidth + i;
+        rows[at] = rows[at]! + a * (Math.min(end, (i + 1) * H) - Math.max(start, i * H));
+      }
+    }
+  }
+  const out = new Uint8Array(outWidth * Hd);
+  const area = H * H;
+  for (let j = 0; j < Hd; j++) {
+    const top = j * H;
+    const bottom = top + H;
+    for (let i = 0; i < outWidth; i++) {
+      let total = 0;
+      for (let y = Math.floor(top / Hd); y < H && y * Hd < bottom; y++) {
+        total += rows[y * outWidth + i]! * (Math.min(bottom, (y + 1) * Hd) - Math.max(top, y * Hd));
+      }
+      out[j * outWidth + i] = Math.round(total / area);
+    }
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------ palette images
 
 interface Indexed {
-  size: number;
+  width: number;
+  height: number;
   depth: 4 | 8;
   /** Per palette entry: its alpha (tRNS) and its white share (0 to 255). */
   alpha: number[];
@@ -151,15 +278,15 @@ function indexGlyph(raster: GlyphRaster, twoTone: boolean): Indexed {
   if (alpha.length > 256) throw new Error('more than 256 palette entries');
   const depth = alpha.length <= 16 ? 4 : 8;
   const perByte = 8 / depth;
-  const stride = Math.ceil(raster.size / perByte);
-  const rows = new Uint8Array(raster.size * (stride + 1));
-  for (let y = 0; y < raster.size; y++) {
-    for (let x = 0; x < raster.size; x++) {
+  const stride = Math.ceil(raster.width / perByte);
+  const rows = new Uint8Array(raster.height * (stride + 1));
+  for (let y = 0; y < raster.height; y++) {
+    for (let x = 0; x < raster.width; x++) {
       const at = y * (stride + 1) + 1 + Math.floor(x / perByte);
-      rows[at] = rows[at]! | (indices[y * raster.size + x]! << (8 - depth * ((x % perByte) + 1)));
+      rows[at] = rows[at]! | (indices[y * raster.width + x]! << (8 - depth * ((x % perByte) + 1)));
     }
   }
-  return { size: raster.size, depth, alpha, white, rows };
+  return { width: raster.width, height: raster.height, depth, alpha, white, rows };
 }
 
 /** The palette index rows of a glyph at a CSS size, before compression (what a recipe's IDAT inflates to). */
@@ -221,7 +348,7 @@ const unb64 = (text: string): Uint8Array => new Uint8Array(Buffer.from(text, 'ba
 
 function recipeOf(indexed: Indexed): Recipe {
   return {
-    head: b64(concat([PNG_SIGNATURE, ihdr(indexed.size, indexed.size, indexed.depth, 3)])),
+    head: b64(concat([PNG_SIGNATURE, ihdr(indexed.width, indexed.height, indexed.depth, 3)])),
     trns: b64(chunk('tRNS', Uint8Array.from(indexed.alpha))),
     tail: b64(concat([chunk('IDAT', zlib(indexed.rows)), chunk('IEND', new Uint8Array(0))])),
     white: indexed.white,
@@ -411,7 +538,8 @@ export function iconDataText(recipes: Readonly<Recipes>): string {
   lines.push(`// ${GENERATED}`);
   lines.push('// The recipes of the email signature icons (set "s1", spec-round2.md 1.1 and 3.2): per glyph and CSS size, the fixed');
   lines.push('// chunks of its palette PNG as base64 (signature + IHDR, tRNS, IDAT + IEND) and the white share of each palette entry.');
-  lines.push('// src/signature/icon-png.ts adds the PLTE chunk in the requested colour. What a recipe gives never changes.');
+  lines.push('// src/signature/icon-png.ts adds the PLTE chunk in the requested colour. What a recipe gives never changes. Round 3');
+  lines.push('// (spec-round3.md 1.1 and 1.2): every logo size from 16 to 40, and LinkedIn\'s three glyphs from LinkedIn\'s own files.');
   lines.push('export interface IconRecipe { head: string; trns: string; tail: string; white: readonly number[] }');
   lines.push('');
   lines.push('export const ICON_RECIPES: Readonly<Record<string, Readonly<Record<number, IconRecipe>>>> = {');
@@ -450,18 +578,28 @@ export function flagOrder(flags: Readonly<Record<string, string>>): string[] {
 export function pageModuleText(recipes: Readonly<Recipes>, flags: Readonly<Record<string, string>>, callingCodes: Readonly<Record<string, readonly string[]>>, flagBytes: (cc: string, cssWidth: number) => number): string {
   const lines: string[] = [];
   lines.push(`// ${GENERATED}`);
-  lines.push('// What the email signature page knows about its pictures (spec-round2.md 3.2): each glyph\'s colour policy and the');
-  lines.push('// size of its PNG in bytes per CSS size (the same for every colour), each flag\'s English name and file sizes, and the');
-  lines.push('// calling codes that pick a flag from "+<code>". No picture is in here: a signature points at the files on our domain.');
+  lines.push('// What the email signature page knows about its pictures (spec-round2.md 3.2, spec-round3.md 3.3): the logo size');
+  lines.push('// slider and the LinkedIn switch; each glyph\'s network, colour policy, other versions, light-tile rule, minimum size,');
+  lines.push('// clear space, and per CSS size (the sizes the route serves) the bytes of its PNG (the same for every colour) and its');
+  lines.push('// CSS width; each flag\'s English name and file sizes, and the calling codes that pick a flag from "+<code>". No');
+  lines.push('// picture is in here: a signature points at the files on our domain.');
   lines.push('export const ICON_DATA = Object.freeze({');
   lines.push(`  iconSet: ${js(ICON_SET)},`);
   lines.push(`  flagSet: ${js(FLAG_SET)},`);
+  lines.push(
+    `  logos: Object.freeze({ minPx: ${SIGNATURE.logoMinPx}, maxPx: ${SIGNATURE.logoMaxPx}, defaultPx: ${SIGNATURE.logoDefaultPx}, clearRatio: ${SIGNATURE.logoClearRatio}, linkedinLogo: ${SIGNATURE.linkedinLogo} }),`,
+  );
   lines.push('  glyphs: Object.freeze({');
+  const frozen = (table: Readonly<Record<string, string>>): string => {
+    const entries = Object.entries(table).map(([name, value]) => `${name}: ${js(value)}`).join(', ');
+    return `Object.freeze({${entries === '' ? '' : ` ${entries} `}})`;
+  };
+  const nullable = (value: string | null): string => (value === null ? 'null' : js(value));
   for (const glyph of SIGNATURE_GLYPHS) {
-    const variants = Object.entries(glyph.variants).map(([name, hex]) => `${name}: ${js(hex)}`).join(', ');
     const bytes = glyphSizes(glyph).map((px) => `${px}: ${recipeBytes(recipes[glyph.id]![px]!)}`).join(', ');
+    const widths = glyphSizes(glyph).map((px) => `${px}: ${glyphWidth(glyph, px)}`).join(', ');
     lines.push(
-      `    ${key(glyph.id)}: Object.freeze({ kind: ${js(glyph.kind)}, anyColour: ${glyph.anyColour}, brand: ${glyph.brand === null ? 'null' : js(glyph.brand)}, variants: Object.freeze({${variants === '' ? '' : ` ${variants} `}}), bytes: Object.freeze({ ${bytes} }) }),`,
+      `    ${key(glyph.id)}: Object.freeze({ kind: ${js(glyph.kind)}, network: ${nullable(glyph.network)}, anyColour: ${glyph.anyColour}, brand: ${nullable(glyph.brand)}, variants: ${frozen(glyph.variants)}, versions: ${frozen(glyph.versions)}, tile: ${nullable(glyph.tile)}, minPx: ${glyphMinPx(glyph)}, clearRatio: ${glyphClearRatio(glyph)}, bytes: Object.freeze({ ${bytes} }), widths: Object.freeze({ ${widths} }) }),`,
     );
   }
   lines.push('  }),');
@@ -589,7 +727,8 @@ async function main(argv: readonly string[]): Promise<number> {
   writeFileSync(ICON_DATA_FILE, iconDataText(recipes));
   mkdirSync(dirname(PAGE_MODULE_FILE), { recursive: true });
   writeFileSync(PAGE_MODULE_FILE, pageModuleText(recipes, flags, readCallingCodes(), flagBytesOnDisk));
-  console.log(`${SIGNATURE_GLYPHS.length} glyphs, ${Object.keys(flags).length} flags (${newFlags.length} flag files written)`);
+  const recipeCount = Object.values(recipes).reduce((sum, sizes) => sum + Object.keys(sizes).length, 0);
+  console.log(`${SIGNATURE_GLYPHS.length} glyphs, ${recipeCount} recipes, ${Object.keys(flags).length} flags (${newFlags.length} flag files written)`);
   return 0;
 }
 

@@ -754,9 +754,18 @@ export const SIGNATURE = {
   lookTolerancePx: 1, lookFrameWidthPx: 600, lookTimeoutMs: 5000, maxPreviewHeightPx: 1200,
   // round 2: icons, logos and flags (spec-round2.md 1.5); sizes in CSS px, files are 2x
   contactIconPx: [14, 16, 18],   // small, medium, large text
-  socialIconPx: [30, 36, 42],    // logo size small, medium, large (Instagram's minimum is 29)
+  socialIconPx: [30, 36, 42],    // round 2's three logo sizes: still served for signatures made with them, no longer offered (round 3 uses logoMinPx to logoMaxPx)
   flagPx: [16, 20],              // flag widths: before numbers and the address, after the name (height = 3/4)
   iconContrastMin: 3,            // our check for icon colours (WCAG 1.4.11, graphics)
+  // round 3 (spec-round3.md 1.2): the logo size slider, in CSS px of a logo's height. Every whole size from logoMinPx
+  // to logoMaxPx is drawn (2x) for every logo and our link icon, as well as socialIconPx's sizes.
+  logoMinPx: 16, logoMaxPx: 40, logoDefaultPx: 36,
+  // the smallest logo height a network's rules allow (spec-round3.md 1.2); a network without a known minimum has none
+  logoNetworkMinPx: { instagram: 30, linkedin: 22, facebook: 16 },
+  // clear space around a logo as a share of its height: half by default, one [in] for LinkedIn (spec-round3.md 1.1)
+  logoClearRatio: 0.5, logoNetworkClearRatio: { linkedin: 1 },
+  // LinkedIn's logo from LinkedIn's own files (owner, 2026-12-17); false: a word, and /i/s1/linkedin* answers 404
+  linkedinLogo: true,
 } as const;
 
 /*

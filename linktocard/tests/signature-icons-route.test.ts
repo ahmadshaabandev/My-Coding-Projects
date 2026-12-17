@@ -11,13 +11,20 @@
 //     string is ignored (same bytes, one cache entry);
 //   - the copy in caches.default answers later requests; nothing is written to the console.
 //
+// Round 3 (spec-round3.md 1.1, 1.2, 3.4, test A7): every logo size from 16 to 40 (never below a network's minimum) and
+// LinkedIn's three glyphs, each only in its file's colour, pinned by tests/node/fixtures/signature/icons-s1-r3-sha256.json;
+// parseIconFile refuses LinkedIn's glyphs while SIGNATURE.linkedinLogo is false.
+//
 // Through the real Worker app (tests/app-helpers.ts call()).
 import { env } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { glyphById, glyphWidth } from '../src/signature/icon-catalog';
+import { ICON_BYTES } from '../src/signature/icon-data';
 import { iconPng } from '../src/signature/icon-png';
 import { parseIconFile } from '../src/signature/route';
 import type { Env } from '../src/types';
 import pinned from './node/fixtures/signature/icons-s1-sha256.json';
+import pinnedR3 from './node/fixtures/signature/icons-s1-r3-sha256.json';
 import { bytesOf, call, isPng, pngDimensions } from './app-helpers';
 
 const ON = { ...env, SIGNATURE_ICONS_ENABLED: 'true' } as Env;
@@ -119,14 +126,15 @@ describe('the icon route while SIGNATURE_ICONS_ENABLED is "true"', () => {
       'phone-25e-16.png', // three-digit hex
       'phone-2563eb-15.png', // not a size of src/config.ts
       'phone-2563eb-36.png', // a logo size, not a contact icon size
-      'x-000000-16.png', // a contact icon size, not a logo size
+      'phone-2563eb-17.png', // a logo size of the slider, not a contact icon size
+      'x-000000-15.png', // below the logo size slider
       'facebook-000000-36.png', // a colour Facebook's rules do not allow
       'whatsapp-2563eb-30.png', // WhatsApp: brand colour only
       'x-2563eb-36.png', // X: black or white only
       'pinterest-bd081c-36.png', // Simple Icons' old Pinterest red, not the current one
       'nope-2563eb-16.png', // not in the catalogue
       'constructor-2563eb-16.png', // not an own property that happens to exist on objects
-      'linkedin-0a66c2-36.png', // a word in the logo row, never a drawn logo
+      'linkedin-0a66c2-36.png', // not LinkedIn's blue: its file is #2867b2
       'phone-2563eb-16.PNG',
       'phone-2563eb-16.jpg',
       'phone-2563eb-016.png',
@@ -187,6 +195,86 @@ describe('the icon route while SIGNATURE_ICONS_ENABLED is "true"', () => {
   });
 });
 
+describe('round 3: logo sizes and LinkedIn (spec-round3.md 1.1, 1.2, test A7)', () => {
+  it('draws a new logo size, LinkedIn\'s three files and a round 2 size with their pinned bytes, at 2x their width and height', async () => {
+    const table = { ...(pinned as Record<string, string>), ...(pinnedR3 as Record<string, string>) };
+    for (const name of ['x-000000-24', 'linkedin-2867b2-36', 'linkedinblack-000000-22', 'linkedinwhite-ffffff-40', 'x-000000-42']) {
+      expect(table[name], name).toMatch(/^[0-9a-f]{64}$/);
+      const response = await call(`/i/s1/${name}.png`, {}, ON);
+      expect(response.status, name).toBe(200);
+      expect(response.headers.get('content-type'), name).toBe('image/png');
+      expect(response.headers.get('cache-control'), name).toBe(IMMUTABLE);
+      const bytes = await bytesOf(response);
+      expect(response.headers.get('content-length'), name).toBe(String(bytes.length));
+      expect(await sha256(bytes), name).toBe(table[name]);
+      const [glyph, , size] = name.split('-') as [string, string, string];
+      const px = Number(size);
+      expect(pngDimensions(bytes), name).toEqual({ width: 2 * glyphWidth(glyphById(glyph)!, px), height: 2 * px });
+    }
+    // LinkedIn is wider than tall: 36 px tall is 43 px wide (the blue file), 22 px tall is 24 px wide (black and white).
+    expect(pngDimensions(await bytesOf(await call('/i/s1/linkedin-2867b2-36.png', {}, ON)))).toEqual({ width: 86, height: 72 });
+    expect(pngDimensions(await bytesOf(await call('/i/s1/linkedinblack-000000-22.png', {}, ON)))).toEqual({ width: 48, height: 44 });
+    // Our link icon at a size of the slider, in any colour.
+    const link = await call('/i/s1/link-0f766e-17.png', {}, ON);
+    expect(link.status).toBe(200);
+    const linkBytes = await bytesOf(link);
+    expect(linkBytes.length).toBe(ICON_BYTES.link![17]);
+    expect(link.headers.get('content-length')).toBe(String(ICON_BYTES.link![17]));
+    expect(linkBytes).toEqual(iconPng('link', '0f766e', 17));
+  });
+
+  it('every round 2 pinned URL still parses and answers its pinned bytes; every round 3 pin parses and matches iconPng', async () => {
+    const round2 = pinned as Record<string, string>;
+    const round3 = pinnedR3 as Record<string, string>;
+    expect(Object.keys(round2)).toHaveLength(138);
+    for (const [name, hash] of Object.entries(round2)) {
+      const [glyph, hex, size] = name.split('-') as [string, string, string];
+      expect(parseIconFile(`${name}.png`), name).toEqual({ glyph, hex, px: Number(size) });
+      const response = await call(`/i/s1/${name}.png`, {}, ON);
+      expect(response.status, name).toBe(200);
+      expect(await sha256(await bytesOf(response)), name).toBe(hash);
+    }
+    for (const [name, hash] of Object.entries(round3)) {
+      const [glyph, hex, size] = name.split('-') as [string, string, string];
+      expect(name in round2, name).toBe(false);
+      expect(parseIconFile(`${name}.png`), name).toEqual({ glyph, hex, px: Number(size) });
+      expect(await sha256(iconPng(glyph, hex, Number(size))!), name).toBe(hash);
+    }
+  });
+
+  it('refuses a logo below its network\'s minimum, LinkedIn in any colour but its file\'s, and sizes off the slider', async () => {
+    const unknown = await answer(UNKNOWN, ON);
+    expect(unknown.status).toBe(404);
+    for (const file of [
+      'instagram-ff0069-29.png', // Instagram's minimum is 30
+      'linkedin-2867b2-21.png', // LinkedIn's minimum is 22
+      'linkedin-0a66c2-36.png', // the blue of palette sites, not the file's
+      'linkedin-000000-36.png', // black is its own file (linkedinblack)
+      'linkedinblack-2867b2-36.png', // the black file is drawn only in black
+      'x-000000-41.png', // above the slider, not a round 2 size
+      'x-000000-15.png', // below the slider
+      'x-000000-43.png',
+    ]) {
+      expect(await answer(`/i/s1/${file}`, ON), file).toEqual(unknown);
+      expect(parseIconFile(file), file).toBeNull();
+    }
+  });
+
+  it('parseIconFile refuses LinkedIn\'s three glyphs while the switch is off, and nothing else', () => {
+    const files = ['linkedin-2867b2-36.png', 'linkedinblack-000000-22.png', 'linkedinwhite-ffffff-40.png'];
+    for (const file of files) {
+      expect(parseIconFile(file, { linkedinLogo: false }), file).toBeNull();
+      expect(parseIconFile(file, { linkedinLogo: true }), file).not.toBeNull();
+      expect(parseIconFile(file), file).not.toBeNull();
+    }
+    expect(parseIconFile('linkedin-2867b2-36.png')).toEqual({ glyph: 'linkedin', hex: '2867b2', px: 36 });
+    for (const file of ['x-000000-24.png', 'instagram-123abc-30.png', 'link-0f766e-17.png', 'phone-2563eb-16.png']) {
+      expect(parseIconFile(file, { linkedinLogo: false }), file).toEqual(parseIconFile(file));
+      expect(parseIconFile(file), file).not.toBeNull();
+    }
+  });
+});
+
 describe('parseIconFile', () => {
   it('reads glyph, colour and size of a valid file name, and nothing else', () => {
     expect(parseIconFile('phone-2563eb-16.png')).toEqual({ glyph: 'phone', hex: '2563eb', px: 16 });
@@ -194,7 +282,7 @@ describe('parseIconFile', () => {
     expect(parseIconFile('instagram-123abc-36.png')).toEqual({ glyph: 'instagram', hex: '123abc', px: 36 });
     expect(parseIconFile('github-181717-30.png')).toEqual({ glyph: 'github', hex: '181717', px: 30 });
     expect(parseIconFile('pinterest-000000-30.png')).toEqual({ glyph: 'pinterest', hex: '000000', px: 30 });
-    for (const file of ['', 'phone', 'phone-2563eb-16', 'phone-2563eb-16.png ', ' phone-2563eb-16.png', 'threads-ffffff-30.png', 'telegram-000000-30.png', 'tiktok-ff0050-30.png', 'link-2563eb-16.png', 'toString-2563eb-16.png', '__proto__-2563eb-16.png']) {
+    for (const file of ['', 'phone', 'phone-2563eb-16', 'phone-2563eb-16.png ', ' phone-2563eb-16.png', 'threads-ffffff-30.png', 'telegram-000000-30.png', 'tiktok-ff0050-30.png', 'link-2563eb-14.png', 'toString-2563eb-16.png', '__proto__-2563eb-16.png']) {
       expect(parseIconFile(file), file).toBeNull();
     }
   });

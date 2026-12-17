@@ -2437,6 +2437,16 @@ What it adds:
   `curl -sI https://<host>/assets/signature-flags/v1/lb-16.png` (200, `image/png`, the same cache rule). In production
   while the switch is `"false"`, the icon answers 404 like any unknown image, and the flag answers 404 while the
   feature is not in `SITE_FEATURES`.
+- **Round 3: LinkedIn's logo and its switch** (`reports/email-signature-tool/spec-round3.md` 1.1). While
+  `SIGNATURE.linkedinLogo` in `src/config.ts` is `true` (since 2026-12-17), LinkedIn is a logo drawn from LinkedIn's own
+  files in `scripts/signature-icons/linkedin/` (`LI-In-Bug.png`, `InBug-Black.png`, `InBug-White.png`: the owner's
+  download from LinkedIn's brand kit, used under LinkedIn's brand terms, not covered by the repository's licence, see
+  `NOTICE` there; the generator stops if their sha256 changes), served as `/i/s1/linkedin-2867b2-{px}.png`,
+  `linkedinblack-000000-{px}.png` and `linkedinwhite-ffffff-{px}.png` for 22 to 40 and 42 px (pinned, with every new
+  logo size, in `tests/node/fixtures/signature/icons-s1-r3-sha256.json`). Set to `false`, LinkedIn is a word again and
+  those URLs answer 404 like any unknown image, so **once production signatures use the logo it stays `true`**. Before
+  production, someone should open LinkedIn's brand page and confirm the minimum size (21 px on the [in] box) and the
+  clear space (one [in], third party) that the code applies (`scripts/signature-icons/SOURCES.md`, LinkedIn).
 
 **How staging gets it.** `deploy:staging` has built `signature` since the scaffold (`87e902d`). Run
 `npm run deploy:staging` from a clean checkout of the reviewed commit, after `npm run typecheck` and `npm test` there.
