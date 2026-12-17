@@ -744,3 +744,70 @@ rows they come from.
 | W-I71 | served licence file, section 3a | 3a. LinkedIn logo / The LinkedIn logo is LinkedIn's own artwork, from the [in] logo files of LinkedIn's brand kit (blue, black and white). Link To Card uses only the [in] square of each file: the registered-trademark sign beside it is cropped off, because it cannot be read at the sizes of an email signature. Nothing else is changed: the square keeps LinkedIn's shape, colour and proportions and is scaled down. It is a link to the LinkedIn page entered by the person who makes the signature. It is LinkedIn's trademark, used under LinkedIn's brand terms. The licences in this file do not cover it. |
 | W-I61 | error in the Telegram box | A Telegram username has 5 to 32 letters (a to z), digits or underscores, and it does not end with an underscore. Or paste your t.me link. |
 | W-P14 | note under a preview drawn smaller to fit its box | Shown at {percent} to fit this box. The signature itself keeps its size. |
+
+### Round 5 (2026-12-17): no logo minimums
+
+Drafts of the round 5 addendum (`reports/email-signature-tool/spec-round5.md`). **NOT APPROVED: none of them is
+approved.** "(changed)" replaces the latest draft of the same id above, which stays there for comparison. "Retired in
+round 5" means the sentence is taken out of the page and its scripts; its earlier rows above stay as history and are
+not deleted. Placeholders as in round 4. Sentences marked **VERIFY AT SOURCE** rest on search summaries only (no brand
+page could be opened; `.../scratchpad/sig-r4/audit/brand.md`). "In the code" says where each sentence is once round 5's
+orders A and B are committed; the final stage checks every cell against the code.
+
+The owner's request (2026-12-17, verbatim): "Insta should has a logo too. And logo minimum size looks big, can you make
+minimim size smaller?" The owner's choice, asked which minimum (verbatim): "No minimums at all - Every logo, LinkedIn
+included, follows the slider from 16 px. Breaks both Instagram's 29 px and LinkedIn's 21 px guidelines; no raise note
+ever shows." So every logo is drawn at the slider's size, and the sentences below that said or implied that the logos
+follow the networks' smallest sizes, or that LinkedIn's artwork is used under LinkedIn's brand terms, are made true.
+
+| id | Where | Draft | Added by | In the code |
+|---|---|---|---|---|
+| W-D3 (changed), item 5 | "What it does not do" [round 5: "beyond what their brand rules allow" is no longer true, because every logo now follows the slider, also below Instagram's 29 px and LinkedIn's 21 px; the sentence now speaks only of shape and colour] | It does not reshape or recolour the networks' logos beyond what each network allows: a logo keeps its own colours unless the network allows another one, and LinkedIn's logo is only the [in] square of LinkedIn's own blue, black or white file, without the small registered-trademark sign beside it, which cannot be read at signature sizes. YouTube, Snapchat and Discord are written as words. **VERIFY AT SOURCE** (each network's colour rules, icons.md section 2; LinkedIn's logo page on the trademark symbol, brand.md 1) | round 5 spec | `site/pages/tools/email-signature-generator.html`, "What it does not do", fifth item, verbatim (order B); checked by `tests/node/signature-page.test.ts` |
+| W-F7 (changed) | question and answer [round 5: no logo is written as a word because of its size any more; "below its smallest size" is dropped] | Why are some networks written as words in the logo row? / YouTube, Snapchat and Discord restrict how their logos may be used, and we have not cleared those uses. Until then they are written as words. A logo is also written as a word when you choose that for a dark background. Apart from LinkedIn's, the logos are the networks' own marks, unchanged, in their own colours unless a network allows another one, and they link only to your own page. LinkedIn's logo is the [in] square from LinkedIn's own file, without the small registered-trademark sign beside it, which cannot be read at these sizes. **VERIFY AT SOURCE** (each network's brand page, icons.md section 2; LinkedIn's logo page, brand.md 1) | round 5 spec | `site/pages/tools/email-signature-generator.html`, FAQ, question and answer verbatim (order B); checked by `tests/node/signature-page.test.ts` |
+| W-I71 (changed) | served licence file `site/public/assets/signature-licences.txt`, section 3a [round 5: "used under LinkedIn's brand terms" is dropped: the owner accepted those terms, but the logo is now also drawn below the 21 px minimum of LinkedIn's guidelines] | 3a. LinkedIn logo / The LinkedIn logo is LinkedIn's own artwork, from the [in] logo files of LinkedIn's brand kit (blue, black and white). Link To Card uses only the [in] square of each file: the registered-trademark sign beside it is cropped off, because it cannot be read at the sizes of an email signature. Nothing else is changed: the square keeps LinkedIn's shape, colour and proportions and is scaled down. It is a link to the LinkedIn page entered by the person who makes the signature. It is LinkedIn's trademark. The licences in this file do not cover it. | round 5 spec | `site/public/assets/signature-licences.txt` section 3a, verbatim (heading line, then the text wrapped at the file's width of 116 characters, indented by three spaces; order A); checked by `tests/node/signature-icons.test.ts`, "LinkedIn licences" |
+| W-I96 (changed) | note under the dark choices, a network whose rules allow its logo on a tile (Instagram); one sentence per network, so it has no plural form [round 5: its reason, a tile taller than the largest logo at the logo's smallest size (60 px against 40), is no longer true: at 16 px a tile with Instagram's clear space would be 32 px; the owner decided in round 4 to offer no tile] | {name}: its rules allow its logo on a tile in a row of icons, but we do not offer a tile behind it. **VERIFY AT SOURCE** (icons.md 2.3: "Using a white glyph on a gray background. Using the white glyph with a solid background") | round 5 spec | `site/public/assets/js/signature-messages.js` MESSAGES['W-I96'], verbatim; shown by `signature.js` (renderLogoChoices) in `#sig-logo-tile-note` with {name} only (order B); checked by `tests/node/signature-messages.test.ts` and `signature-page.test.ts` |
+
+Retired in round 5 (taken out of the page and its scripts by order B; their rows above stay):
+
+| id | Where it was | Its last draft |
+|---|---|---|
+| W-I81 | note, two or more networks below their smallest size | At this size, {names} would be smaller than the smallest sizes we use for them, which are based on their brand rules. Choose below how to show each one. |
+| W-I81s | the same, one network | At this size, {names} would be smaller than the smallest size we use for it, which is based on its brand rules. Choose below how to show it. |
+| W-I82 | each name in W-I81 | {name} (at least {px}) |
+| W-I83 | legend of the choice per network (LinkedIn, Instagram) | {name} at this size |
+| W-I84 | its two options | All logos at least {px} / As a word |
+| W-I85 | note, the row raised by two or more networks | So that every logo stays the same size, all logos are shown at {px} instead of {slider}. To keep {slider}, show these as words below: {names}. |
+| W-I85s | the same, one network | So that every logo stays the same size, all logos are shown at {px} instead of {slider}. To keep {slider}, show {names} as a word below. |
+
+Unchanged and still true after round 5 (no new draft): W-I23, W-I24, W-I70, W-I80 (now true at every size: every logo
+is the slider's height), W-I90, W-I90s, W-I91, W-I92, W-I93, W-I94, W-I94s, W-I95, W-P14, W-I61. No new sentence is
+added.
+
+Notes for the owner (not drafts):
+- No sentence of the page says any more that the logos follow the networks' smallest sizes, and none says that they do
+  not. Instagram's logo at 16 to 28 pixels and LinkedIn's at 16 to 20 pixels are below the smallest sizes their
+  guidelines give (29 pixels; 21 pixels on the [in]; both from search summaries of their official pages). A sentence
+  telling visitors so is not drafted here; it is offered to you separately.
+- LinkedIn at 16, 17 and 19 pixels: the blue between the "i" and the "n" is one pixel wide, so on screens without high
+  resolution the "in" looks softer than at 21 pixels. It is LinkedIn's file scaled down, nothing redrawn.
+- Default size unchanged (36 pixels): only a visitor who moves the slider below 30 or 21 pixels gets smaller logos than
+  round 4 drew.
+
+#### The round 5 drafts to approve, with their current text
+
+Every visitor-visible sentence round 5 changed or retired, at its latest version (R6). The final stage of round 5
+checks each against the code and sends this list. **NOT APPROVED.**
+
+| id | Where it shows | Round 5 | Current draft |
+|---|---|---|---|
+| W-D3, item 5 | "What it does not do" | changed | It does not reshape or recolour the networks' logos beyond what each network allows: a logo keeps its own colours unless the network allows another one, and LinkedIn's logo is only the [in] square of LinkedIn's own blue, black or white file, without the small registered-trademark sign beside it, which cannot be read at signature sizes. YouTube, Snapchat and Discord are written as words. **VERIFY AT SOURCE** |
+| W-F7 | question and answer | changed | Why are some networks written as words in the logo row? / YouTube, Snapchat and Discord restrict how their logos may be used, and we have not cleared those uses. Until then they are written as words. A logo is also written as a word when you choose that for a dark background. Apart from LinkedIn's, the logos are the networks' own marks, unchanged, in their own colours unless a network allows another one, and they link only to your own page. LinkedIn's logo is the [in] square from LinkedIn's own file, without the small registered-trademark sign beside it, which cannot be read at these sizes. **VERIFY AT SOURCE** |
+| W-I71 | served licence file, section 3a | changed | 3a. LinkedIn logo / The LinkedIn logo is LinkedIn's own artwork, from the [in] logo files of LinkedIn's brand kit (blue, black and white). Link To Card uses only the [in] square of each file: the registered-trademark sign beside it is cropped off, because it cannot be read at the sizes of an email signature. Nothing else is changed: the square keeps LinkedIn's shape, colour and proportions and is scaled down. It is a link to the LinkedIn page entered by the person who makes the signature. It is LinkedIn's trademark. The licences in this file do not cover it. |
+| W-I96 | note, Instagram's tile | changed | {name}: its rules allow its logo on a tile in a row of icons, but we do not offer a tile behind it. **VERIFY AT SOURCE** |
+| W-I81 | note, networks below their smallest size | retired in round 5 | (no longer shown) |
+| W-I81s | the same, one network | retired in round 5 | (no longer shown) |
+| W-I82 | each name in W-I81 | retired in round 5 | (no longer shown) |
+| W-I83 | legend "{name} at this size" | retired in round 5 | (no longer shown) |
+| W-I84 | "All logos at least {px} / As a word" | retired in round 5 | (no longer shown) |
+| W-I85 | note, the row raised | retired in round 5 | (no longer shown) |
+| W-I85s | the same, one network | retired in round 5 | (no longer shown) |
