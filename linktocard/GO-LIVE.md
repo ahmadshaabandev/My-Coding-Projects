@@ -2366,6 +2366,18 @@ README changelog, 2026-12-16 "The email signature tool", with the recorded brows
 after the review. **Production needs the owner's OK, given after the wording is approved (every sentence of the tool is
 a draft, NOT APPROVED) and after the manual checks below.** Production's build has no trace of it today.
 
+**Round 3 on staging since 2026-12-17 about 15:25 UTC:** version `629feac8-cf49-404a-834b-229c544c9e5a`, built from
+`5e55d86` with deploy:production's SITE_* values plus `signature` (65 pages), `SIGNATURE_ICONS_ENABLED` "true" on
+staging. Page, home page and the changed signature scripts served by staging are byte-identical to that build. New
+sizes and LinkedIn's files answer 200 (`linkedin-2867b2-22`, `linkedinblack-000000-30`, `linkedinwhite-ffffff-36`,
+`x-000000-16`, `instagram-ff0069-30`, `x-000000-42`) with `public, max-age=31536000, immutable`; below a network's
+minimum (`linkedin-2867b2-21`, `instagram-ff0069-29`), LinkedIn in another colour, a white Threads and size 41 answer
+404. 31 sampled icons, round 2 ones included, match their pinned sha256. For about a minute after the deploy some
+requests for new sizes still got the old version's 404 (not cached: `no-store`). A Chromium run against staging (logo
+sizes 20 and 40, dark background, iPhone 13) saw no request to another host, no policy violation, no console error and
+no failed picture (90 icon and 9 flag requests). The staging container reported no changes; the cron stayed
+`17 * * * *`.
+
 **Round 2 on staging since 2026-12-17 01:35 UTC:** version `1388e0b8-bf08-4616-a2a8-cadd7af354ed`, built from `f16c500`
 with deploy:production's SITE_* values plus `signature` (65 pages, 504 flag files), `SIGNATURE_ICONS_ENABLED` "true" on
 staging. Page and home page served by staging are byte-identical to that build; `/i/s1/x-000000-36.png` answers 200
