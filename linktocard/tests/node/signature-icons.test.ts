@@ -3,14 +3,20 @@
 // from (src/signature/icon-data.ts, src/signature/icon-png.ts), the static flags (site/public/assets/signature-flags/v1),
 // and the page module that tells the page their sizes (site/public/assets/js/signature-icon-data.js).
 //
-// Sent emails point at these files for years, so what an "s1" icon URL or a "v1" flag file gives never changes: every
-// byte is pinned by sha256 (fixtures/signature/icons-s1-sha256.json and flags-v1-sha256.json). A failing pin means a
-// drawing, the rasteriser or the assembler changed: that belongs in a new set ("s2", "v2"), not in an edit of the pins.
+// Sent emails point at these files for years, so what an "s2" icon URL or a "v1" flag file gives never changes: every
+// byte is pinned by sha256 (fixtures/signature/icons-s2-sha256.json and flags-v1-sha256.json). A failing pin means a
+// drawing, the rasteriser or the assembler changed: that belongs in a new set ("s3", "v2"), not in an edit of the pins.
 //
 // Round 3 (2026-12-17; reports/email-signature-tool/spec-round3.md 1.1, 1.2, 3.1 to 3.4, tests A1 to A8): LinkedIn's
 // logo from LinkedIn's own files (scripts/signature-icons/linkedin/), every logo size of the slider (16 to 40, never
-// below a network's minimum), and the page module's new fields. The round 2 pins file stays byte for byte as it was;
-// fixtures/signature/icons-s1-r3-sha256.json pins everything round 3 adds.
+// below a network's minimum), and the page module's new fields.
+//
+// Round 4 (2026-12-17; reports/email-signature-tool/spec-round4.md 1.1, 1.5, 3.1 to 3.4, tests A1 to A8): the set moved
+// to "s2" before production (s1 was only ever on staging): the two-tone rim drawn in the logo's own colour (s1 had a
+// pale halo on #121212), LinkedIn the [in] square of each file (glyphs li, liblack, liwhite; the registered-trademark
+// sign cropped off at the owner's decision), our link icon fitted to its square, logos at 16 to 40 px only. Every byte
+// of s2 is pinned in fixtures/signature/icons-s2-sha256.json; the two s1 pins files are gone. From now on s2 never
+// changes: a redraw goes to "s3", and a failing pin is never "fixed" by updating it.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,6 +24,7 @@ import { fileURLToPath } from 'node:url';
 import UPNG from '@pdf-lib/upng';
 import { describe, expect, it } from 'vitest';
 import { SIGNATURE } from '../../src/config';
+import * as catalogue from '../../src/signature/icon-catalog';
 import {
   FLAG_SET,
   ICON_FILE_PATTERN,
@@ -29,26 +36,27 @@ import {
   glyphMinPx,
   glyphServed,
   glyphSizes,
-  glyphWidth,
   type SignatureGlyph,
 } from '../../src/signature/icon-catalog';
-import { ICON_BYTES, ICON_RECIPES } from '../../src/signature/icon-data';
+import { ICON_BYTES, ICON_DATA_SET, ICON_RECIPES } from '../../src/signature/icon-data';
 import { iconPng } from '../../src/signature/icon-png';
-import { check, decodeRgbaPng, flagOrder, glyphIndices, rasterGlyph, readCallingCodes, readFlags, recipeRows } from '../../scripts/build-signature-icons';
+import { artSquare, check, decodeRgbaPng, flagOrder, glyphIndices, rasterGlyph, readCallingCodes, readFlags, recipeRows } from '../../scripts/build-signature-icons';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
 const json = <T>(path: string): T => JSON.parse(read(path)) as T;
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const FLAG_DIR = join(ROOT, 'site/public/assets/signature-flags/v1');
-const ICON_PINS = json<Record<string, string>>('tests/node/fixtures/signature/icons-s1-sha256.json');
-const ICON_PINS_R3 = json<Record<string, string>>('tests/node/fixtures/signature/icons-s1-r3-sha256.json');
+const ICON_PINS = json<Record<string, string>>('tests/node/fixtures/signature/icons-s2-sha256.json');
 const LINKEDIN_DIR = join(ROOT, 'scripts/signature-icons/linkedin');
-/** spec-round3.md 1.1, measured on the owner's files: sha256, size, the [in] box's right edge and the registered mark's box. */
+/**
+ * spec-round3.md 1.1 and spec-round4.md 1.1, measured on the owner's files: sha256, size, the [in] square's crop box and
+ * canvas side, the number of 8-connected parts and the pixels outside the square (the registered-trademark sign).
+ */
 const LINKEDIN_FILES = {
-  linkedin: { file: 'LI-In-Bug.png', sha256: '3c0149f26168b5fe0f43e68664abe40341a6443b3cd435d18a73e12f64f8b600', width: 635, height: 540, brand: '2867b2', boxRight: 537, mark: { x0: 560, x1: 635, y0: 466, y1: 540 } },
-  linkedinblack: { file: 'InBug-Black.png', sha256: 'b80ab65537aad1b5013da98fe82d1c36c1bb4ca896fe7829a880cc5f307693ca', width: 840, height: 779, brand: '000000', boxRight: 780, mark: { x0: 798, x1: 840, y0: 627, y1: 669 } },
-  linkedinwhite: { file: 'InBug-White.png', sha256: 'ed22a5ab46c171e3449708ff34923de7298da00ac204c7f85444db05bf888791', width: 840, height: 779, brand: 'ffffff', boxRight: 780, mark: { x0: 798, x1: 840, y0: 627, y1: 669 } },
+  li: { file: 'LI-In-Bug.png', sha256: '3c0149f26168b5fe0f43e68664abe40341a6443b3cd435d18a73e12f64f8b600', width: 635, height: 540, brand: '2867b2', crop: { x: 0, y: 0, w: 537, h: 536 }, side: 537, parts: 3, dropped: 1849 },
+  liblack: { file: 'InBug-Black.png', sha256: 'b80ab65537aad1b5013da98fe82d1c36c1bb4ca896fe7829a880cc5f307693ca', width: 840, height: 779, brand: '000000', crop: { x: 0, y: 0, w: 780, h: 779 }, side: 780, parts: 3, dropped: 750 },
+  liwhite: { file: 'InBug-White.png', sha256: 'ed22a5ab46c171e3449708ff34923de7298da00ac204c7f85444db05bf888791', width: 840, height: 779, brand: 'ffffff', crop: { x: 0, y: 0, w: 780, h: 779 }, side: 780, parts: 3, dropped: 747 },
 } as const;
 const LINKEDIN_IDS = Object.keys(LINKEDIN_FILES) as Array<keyof typeof LINKEDIN_FILES>;
 const FLAG_PINS = json<Record<string, string>>('tests/node/fixtures/signature/flags-v1-sha256.json');
@@ -64,9 +72,158 @@ function decode(png: Uint8Array): { width: number; height: number; rgba: Uint8Ar
 
 /** The colours each glyph's pins cover: black, white and a blue where allowed, and its brand colour. */
 const pinnedColours = (glyph: SignatureGlyph): string[] => [...new Set(['000000', 'ffffff', '2563eb', ...(glyph.brand === null ? [] : [glyph.brand])])].filter((hex) => colourAllowed(glyph, hex));
+const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
-describe('the glyph catalogue (spec-round2.md 1.2 and 1.3, spec-round3.md 1.1 and 3.2)', () => {
-  it('has the 22 glyphs, in order: round 2\'s 19 unchanged, then LinkedIn\'s three, with their kinds, brand colours, variants and plates', () => {
+/**
+ * The 8-connected parts of a file's pixels with alpha > 0, written here independently of the generator: per pixel its
+ * part (-1: transparent), and per part its pixel count and box.
+ */
+function partsOf(alpha: Uint8Array, W: number, H: number): { label: Int32Array; parts: Array<{ count: number; x0: number; y0: number; x1: number; y1: number }> } {
+  const label = new Int32Array(W * H).fill(-1);
+  const parts: Array<{ count: number; x0: number; y0: number; x1: number; y1: number }> = [];
+  for (let start = 0; start < W * H; start++) {
+    if (alpha[start] === 0 || label[start] !== -1) continue;
+    const part = { count: 0, x0: W, y0: H, x1: -1, y1: -1 };
+    const queue = [start];
+    label[start] = parts.length;
+    for (let k = 0; k < queue.length; k++) {
+      const at = queue[k]!;
+      const x = at % W;
+      const y = Math.floor(at / W);
+      part.count += 1;
+      [part.x0, part.x1, part.y0, part.y1] = [Math.min(part.x0, x), Math.max(part.x1, x), Math.min(part.y0, y), Math.max(part.y1, y)];
+      for (const [dx, dy] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]] as const) {
+        const [nx, ny] = [x + dx, y + dy];
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        const next = ny * W + nx;
+        if (alpha[next] !== 0 && label[next] === -1) {
+          label[next] = parts.length;
+          queue.push(next);
+        }
+      }
+    }
+    parts.push(part);
+  }
+  return { label, parts };
+}
+
+/**
+ * A port of analyseGlyph of the round 4 audit (AUD measure.cjs, spec-round4.md 5.1 test A5), unchanged in what it
+ * counts: the ink box with sub-pixel edges (its offset from the centre in device px, its larger dimension as a share of
+ * the side); blur pixels (partial coverage without a fully transparent and without a fully opaque 8-neighbour); halo
+ * pixels on a background (an edge pixel, composited, more than 4 of 255 away from the segment between the background
+ * and the solid colour near it, or the triangle of both solid colours of a two-tone logo).
+ */
+function glyphFigures(image: { width: number; height: number; rgba: Uint8Array }, hex: string): { offsetX: number; offsetY: number; fraction: number; blur: number; halo: Record<'white' | 'dark', number> } {
+  const { width: w, height: h, rgba } = image;
+  const A = (x: number, y: number): number => (x < 0 || y < 0 || x >= w || y >= h ? 0 : rgba[(y * w + x) * 4 + 3]!);
+  const colMax = new Array<number>(w).fill(0);
+  const rowMax = new Array<number>(h).fill(0);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      colMax[x] = Math.max(colMax[x]!, A(x, y));
+      rowMax[y] = Math.max(rowMax[y]!, A(x, y));
+    }
+  }
+  const extent = (max: number[]): { size: number; before: number; after: number } => {
+    const first = max.findIndex((v) => v > 0);
+    let last = max.length - 1;
+    while (max[last] === 0) last--;
+    const lo = first + (1 - max[first]! / 255);
+    const hi = last + 1 - (1 - max[last]! / 255);
+    return { size: hi - lo, before: lo, after: max.length - hi };
+  };
+  const ex = extent(colMax);
+  const ey = extent(rowMax);
+  const offsetX = (ex.before - ex.after) / 2;
+  const offsetY = (ey.before - ey.after) / 2;
+  const fraction = Math.max(ex.size, ey.size) / Math.max(w, h);
+
+  let blur = 0;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const a = A(x, y);
+      if (a === 0 || a === 255) continue;
+      let clear = false;
+      let solid = false;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const b = A(x + dx, y + dy);
+          if (b === 0) clear = true;
+          if (b === 255) solid = true;
+        }
+      }
+      if (!clear && !solid) blur += 1;
+    }
+  }
+
+  type Rgb = [number, number, number];
+  const C: Rgb = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16)) as Rgb;
+  const counts = new Map<string, number>();
+  let opaque = 0;
+  for (let i = 0; i < w * h; i++) {
+    if (rgba[i * 4 + 3] !== 255) continue;
+    opaque += 1;
+    const key = `${rgba[i * 4]},${rgba[i * 4 + 1]},${rgba[i * 4 + 2]}`;
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([key, n]) => ({ rgb: key.split(',').map(Number) as Rgb, n }));
+  const dist = (a: readonly number[], b: readonly number[]): number => Math.hypot(a[0]! - b[0]!, a[1]! - b[1]!, a[2]! - b[2]!);
+  const solids: Rgb[] = ranked.length > 0 ? [ranked[0]!.rgb] : [C];
+  const second = ranked.find((c) => dist(c.rgb, solids[0]!) > 64 && c.n >= opaque * 0.05);
+  if (second) solids.push(second.rgb);
+  const nearest = (rgb: Rgb): number => {
+    let best = 0;
+    for (let k = 1; k < solids.length; k++) if (dist(rgb, solids[k]!) < dist(rgb, solids[best]!)) best = k;
+    return best;
+  };
+  const segDist = (Q: Rgb, S: Rgb, BG: Rgb): number => {
+    const seg = S.map((v, k) => v - BG[k]!);
+    const len2 = seg.reduce((t, v) => t + v * v, 0);
+    const q = Q.map((v, k) => v - BG[k]!);
+    const t = len2 > 0 ? Math.min(1, Math.max(0, q.reduce((sum, v, k) => sum + v * seg[k]!, 0) / len2)) : 0;
+    return Math.sqrt(q.reduce((sum, v, k) => sum + (v - t * seg[k]!) ** 2, 0));
+  };
+  const triDist = (Q: Rgb, S1: Rgb, S2: Rgb, BG: Rgb): number => {
+    let best = Infinity;
+    for (let a = 0; a <= 50; a++) {
+      for (let b = 0; a + b <= 50; b++) best = Math.min(best, dist(Q, [0, 1, 2].map((k) => BG[k]! + (a / 50) * (S1[k]! - BG[k]!) + (b / 50) * (S2[k]! - BG[k]!))));
+    }
+    return best;
+  };
+  const halo = { white: 0, dark: 0 };
+  for (const [name, BG] of [['white', [255, 255, 255]], ['dark', [0x12, 0x12, 0x12]]] as Array<['white' | 'dark', Rgb]>) {
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const a = rgba[i + 3]!;
+        if (a === 0) continue;
+        if (!(a < 255 || A(x - 1, y) === 0 || A(x + 1, y) === 0 || A(x, y - 1) === 0 || A(x, y + 1) === 0)) continue;
+        const near = new Set<number>();
+        for (let dy = -2; dy <= 2; dy++) {
+          for (let dx = -2; dx <= 2; dx++) {
+            const [xx, yy] = [x + dx, y + dy];
+            if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+            const j = (yy * w + xx) * 4;
+            if (rgba[j + 3] === 255) near.add(nearest([rgba[j]!, rgba[j + 1]!, rgba[j + 2]!]));
+          }
+        }
+        if (near.size === 0) for (let k = 0; k < solids.length; k++) near.add(k);
+        const al = a / 255;
+        const Q: Rgb = [0, 1, 2].map((k) => al * rgba[i + k]! + (1 - al) * BG[k]!) as Rgb;
+        const list = [...near];
+        let d = Math.min(...list.map((k) => segDist(Q, solids[k]!, BG)));
+        if (list.length > 1 && d > 2) d = Math.min(d, triDist(Q, solids[0]!, solids[1]!, BG));
+        if (d > 4) halo[name] += 1;
+      }
+    }
+  }
+  return { offsetX, offsetY, fraction, blur, halo };
+}
+
+describe('the glyph catalogue (spec-round2.md 1.2 and 1.3, spec-round3.md 3.2, spec-round4.md 3.2, test A1)', () => {
+  it('has the 22 glyphs, in order: round 2\'s 19, then LinkedIn\'s three [in] squares, with their kinds, brand colours, variants and plates; the set is s2', () => {
     const rows = SIGNATURE_GLYPHS.map((glyph) => [glyph.id, glyph.kind, glyph.anyColour, glyph.brand, { ...glyph.variants }, glyph.plate]);
     expect(rows).toEqual([
       ['office', 'contact', true, null, {}, null],
@@ -88,22 +245,26 @@ describe('the glyph catalogue (spec-round2.md 1.2 and 1.3, spec-round3.md 1.1 an
       ['telegram', 'social', false, '26a5e4', {}, 'circle'],
       ['pinterest', 'social', false, 'e60023', { black: '000000' }, 'circle'],
       ['threads', 'social', false, '000000', {}, null],
-      ['linkedin', 'social', false, '2867b2', {}, null],
-      ['linkedinblack', 'social', false, '000000', {}, null],
-      ['linkedinwhite', 'social', false, 'ffffff', {}, null],
+      ['li', 'social', false, '2867b2', {}, null],
+      ['liblack', 'social', false, '000000', {}, null],
+      ['liwhite', 'social', false, 'ffffff', {}, null],
     ]);
+    // Round 3's glyphs (the whole files, registered mark included) are gone: no id starts with "linkedin".
+    expect(SIGNATURE_GLYPHS.filter((glyph) => glyph.id.startsWith('linkedin'))).toEqual([]);
+    for (const id of ['linkedin', 'linkedinblack', 'linkedinwhite']) expect(glyphById(id), id).toBeUndefined();
     for (const glyph of SIGNATURE_GLYPHS) {
       expect(glyph.id, glyph.id).toMatch(/^[a-z][a-z0-9]{0,15}$/);
       expect(glyphById(glyph.id)).toBe(glyph);
       expect(Object.isFrozen(glyph) && Object.isFrozen(glyph.variants) && Object.isFrozen(glyph.versions) && Object.isFrozen(glyph.source), glyph.id).toBe(true);
-      if (glyph.art) expect(Object.isFrozen(glyph.art), glyph.id).toBe(true);
+      if (glyph.art) expect(Object.isFrozen(glyph.art) && Object.isFrozen(glyph.art.crop), glyph.id).toBe(true);
     }
     expect(glyphById('nope')).toBeUndefined();
     expect(glyphById('constructor')).toBeUndefined();
-    expect([ICON_SET, FLAG_SET]).toEqual(['s1', 'v1']);
+    expect([ICON_SET, FLAG_SET]).toEqual(['s2', 'v1']);
+    expect(ICON_DATA_SET).toBe('s2');
   });
 
-  it('round 3: every glyph has its network, other versions, raster source and light-tile rule (spec-round3.md 3.2)', () => {
+  it('every glyph has its network, other versions, raster source (LinkedIn: crop box and side) and light-tile rule (spec-round4.md 1.1, 3.2)', () => {
     const rows = Object.fromEntries(SIGNATURE_GLYPHS.map((glyph) => [glyph.id, [glyph.network, { ...glyph.versions }, glyph.art && { ...glyph.art }, glyph.tile]]));
     const contact = [null, {}, null, null];
     const svg = (network: string, tile: string): unknown[] => [network, {}, null, tile];
@@ -128,9 +289,9 @@ describe('the glyph catalogue (spec-round2.md 1.2 and 1.3, spec-round3.md 1.1 an
       telegram: svg('telegram', 'unknown'),
       pinterest: svg('pinterest', 'forbidden'),
       threads: svg('threads', 'unknown'),
-      linkedin: ['linkedin', { black: 'linkedinblack', white: 'linkedinwhite' }, { width: 635, height: 540, sha256: LINKEDIN_FILES.linkedin.sha256 }, 'forbidden'],
-      linkedinblack: ['linkedin', {}, { width: 840, height: 779, sha256: LINKEDIN_FILES.linkedinblack.sha256 }, 'forbidden'],
-      linkedinwhite: ['linkedin', {}, { width: 840, height: 779, sha256: LINKEDIN_FILES.linkedinwhite.sha256 }, 'forbidden'],
+      li: ['linkedin', { black: 'liblack', white: 'liwhite' }, { width: 635, height: 540, sha256: LINKEDIN_FILES.li.sha256, crop: { x: 0, y: 0, w: 537, h: 536 }, side: 537 }, 'forbidden'],
+      liblack: ['linkedin', {}, { width: 840, height: 779, sha256: LINKEDIN_FILES.liblack.sha256, crop: { x: 0, y: 0, w: 780, h: 779 }, side: 780 }, 'forbidden'],
+      liwhite: ['linkedin', {}, { width: 840, height: 779, sha256: LINKEDIN_FILES.liwhite.sha256, crop: { x: 0, y: 0, w: 780, h: 779 }, side: 780 }, 'forbidden'],
     });
     // Each version is a glyph of the same network, in the colour its name says, and LinkedIn is drawn only in its files' colours.
     for (const glyph of SIGNATURE_GLYPHS) {
@@ -157,7 +318,7 @@ describe('the glyph catalogue (spec-round2.md 1.2 and 1.3, spec-round3.md 1.1 an
       web: 'material-symbols/rounded/language.svg 0.51.0 Apache-2.0',
       calendar: 'material-symbols/rounded/event-fill.svg 0.51.0 Apache-2.0',
       pin: 'material-symbols/rounded/location_on-fill.svg 0.51.0 Apache-2.0',
-      link: 'own/own/link.svg s1 ours',
+      link: 'own/own/link.svg s2 ours',
       x: 'simple-icons/icons/x.svg 16.41.0 CC0-1.0',
       facebook: 'simple-icons/icons/facebook.svg 16.41.0 CC0-1.0',
       instagram: 'simple-icons/icons/instagram.svg 16.41.0 CC0-1.0',
@@ -167,11 +328,15 @@ describe('the glyph catalogue (spec-round2.md 1.2 and 1.3, spec-round3.md 1.1 an
       telegram: 'simple-icons/icons/telegram.svg 16.41.0 CC0-1.0',
       pinterest: 'simple-icons/icons/pinterest.svg 16.41.0 CC0-1.0',
       threads: 'simple-icons/icons/threads.svg 16.41.0 CC0-1.0',
-      linkedin: "linkedin/linkedin/LI-In-Bug.png LinkedIn brand kit, given by the owner 2026-12-17 LinkedIn trademark; LinkedIn brand terms (accepted by the owner); not covered by the repository's licence",
-      linkedinblack: "linkedin/linkedin/InBug-Black.png LinkedIn brand kit, given by the owner 2026-12-17 LinkedIn trademark; LinkedIn brand terms (accepted by the owner); not covered by the repository's licence",
-      linkedinwhite: "linkedin/linkedin/InBug-White.png LinkedIn brand kit, given by the owner 2026-12-17 LinkedIn trademark; LinkedIn brand terms (accepted by the owner); not covered by the repository's licence",
+      li: "linkedin/linkedin/LI-In-Bug.png LinkedIn brand kit, given by the owner 2026-12-17 LinkedIn trademark; LinkedIn brand terms (accepted by the owner); not covered by the repository's licence",
+      liblack: "linkedin/linkedin/InBug-Black.png LinkedIn brand kit, given by the owner 2026-12-17 LinkedIn trademark; LinkedIn brand terms (accepted by the owner); not covered by the repository's licence",
+      liwhite: "linkedin/linkedin/InBug-White.png LinkedIn brand kit, given by the owner 2026-12-17 LinkedIn trademark; LinkedIn brand terms (accepted by the owner); not covered by the repository's licence",
     });
     for (const glyph of SIGNATURE_GLYPHS) expect(existsSync(join(ROOT, 'scripts/signature-icons', glyph.source.set, glyph.source.file.split('/').pop()!)), glyph.id).toBe(true);
+    // Our link icon since s2: the viewBox fitted to its chain (spec-round4.md 1.5 item 3), nothing else of the drawing changed.
+    expect(read('scripts/signature-icons/own/link.svg')).toBe(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="1 1 22 22" fill="none" stroke="#000" stroke-width="2"><rect x="2" y="8" width="12" height="8" rx="4"/><rect x="10" y="8" width="12" height="8" rx="4"/></svg>\n',
+    );
     for (const licence of ['simple-icons/LICENSE.md', 'material-symbols/LICENSE', 'flag-icons/LICENSE', 'libphonenumber-js/LICENSE', 'libphonenumber-js/LICENSE.Apache', 'linkedin/NOTICE', 'SOURCES.md']) {
       expect(existsSync(join(ROOT, 'scripts/signature-icons', licence)), licence).toBe(true);
     }
@@ -183,37 +348,36 @@ describe('the glyph catalogue (spec-round2.md 1.2 and 1.3, spec-round3.md 1.1 an
     expect(read('site/public/assets/signature-licences.txt')).toContain(indented);
   });
 
-  it('sizes (spec-round3.md 1.2): contact glyphs follow the text size; logos and our link icon every slider size and round 2\'s, never below the network\'s minimum', () => {
+  it('sizes (spec-round4.md 1.5, 3.1, 3.2, test A3): contact glyphs follow the text size; logos and our link icon every slider size from the network\'s minimum, nothing else', () => {
     expect(SIGNATURE.contactIconPx).toEqual([14, 16, 18]);
-    expect(SIGNATURE.socialIconPx).toEqual([30, 36, 42]);
+    // Round 2's 30, 36 and 42 are gone: nothing serves 42 any more.
+    expect('socialIconPx' in SIGNATURE).toBe(false);
     expect(SIGNATURE.flagPx).toEqual([16, 20]);
     expect(SIGNATURE.iconContrastMin).toBe(3);
     expect([SIGNATURE.logoMinPx, SIGNATURE.logoMaxPx, SIGNATURE.logoDefaultPx]).toEqual([16, 40, 36]);
-    expect(SIGNATURE.logoNetworkMinPx).toEqual({ instagram: 30, linkedin: 22, facebook: 16 });
-    expect([SIGNATURE.logoClearRatio, SIGNATURE.logoNetworkClearRatio]).toEqual([0.5, { linkedin: 1 }]);
+    // LinkedIn 21 px: its minimum is measured on the [in], which is now the whole picture (spec-round4.md 1.1).
+    expect(SIGNATURE.logoNetworkMinPx).toEqual({ instagram: 30, linkedin: 21, facebook: 16 });
+    // LinkedIn's clear space: "2x the i-stroke" (official via search), measured 0.295 of the square.
+    expect([SIGNATURE.logoClearRatio, SIGNATURE.logoNetworkClearRatio]).toEqual([0.5, { linkedin: 0.3 }]);
     expect(SIGNATURE.linkedinLogo).toBe(true);
-    const range = (from: number, to: number): number[] => Array.from({ length: to - from + 1 }, (_, i) => from + i);
     const table: Record<string, number[]> = {};
     for (const id of ['office', 'phone', 'mobile', 'chat', 'fax', 'email', 'web', 'calendar', 'pin']) table[id] = [14, 16, 18];
-    for (const id of ['link', 'x', 'facebook', 'github', 'tiktok', 'whatsapp', 'telegram', 'pinterest', 'threads']) table[id] = [...range(16, 40), 42];
-    table.instagram = [...range(30, 40), 42];
-    for (const id of LINKEDIN_IDS) table[id] = [...range(22, 40), 42];
+    for (const id of ['link', 'x', 'facebook', 'github', 'tiktok', 'whatsapp', 'telegram', 'pinterest', 'threads']) table[id] = range(16, 40);
+    table.instagram = range(30, 40);
+    for (const id of LINKEDIN_IDS) table[id] = range(21, 40);
     expect(Object.fromEntries(SIGNATURE_GLYPHS.map((glyph) => [glyph.id, [...glyphSizes(glyph)]]))).toEqual(table);
-    expect(SIGNATURE_GLYPHS.reduce((sum, glyph) => sum + glyphSizes(glyph).length, 0)).toBe(333);
-    // Round 2's sizes are all still there (existing URLs keep their meaning).
-    for (const glyph of SIGNATURE_GLYPHS.slice(0, 19)) for (const px of glyph.kind === 'contact' ? SIGNATURE.contactIconPx : SIGNATURE.socialIconPx) expect(glyphSizes(glyph), `${glyph.id} ${px}`).toContain(px);
+    // 27 contact + 25 link + 8 networks x 25 + 11 Instagram + 60 LinkedIn.
+    expect(SIGNATURE_GLYPHS.reduce((sum, glyph) => sum + glyphSizes(glyph).length, 0)).toBe(323);
+    for (const glyph of SIGNATURE_GLYPHS) expect(glyphSizes(glyph), glyph.id).not.toContain(42);
     const g = (id: string): SignatureGlyph => glyphById(id)!;
     expect(SIGNATURE_GLYPHS.map((glyph) => [glyph.id, glyphMinPx(glyph), glyphClearRatio(glyph)]).filter(([, min, ratio]) => min !== 0 || ratio !== 0.5)).toEqual([
       ...['office', 'phone', 'mobile', 'chat', 'fax', 'email', 'web', 'calendar', 'pin'].map((id) => [id, 0, 0]),
       ['facebook', 16, 0.5],
       ['instagram', 30, 0.5],
-      ...LINKEDIN_IDS.map((id) => [id, 22, 1]),
+      ...LINKEDIN_IDS.map((id) => [id, 21, 0.3]),
     ]);
-    // Widths: square, or LinkedIn's aspect ratio rounded up (spec-round3.md 1.1).
-    expect([22, 24, 30, 36, 40, 42].map((px) => glyphWidth(g('linkedin'), px))).toEqual([26, 29, 36, 43, 48, 50]);
-    for (const id of ['linkedinblack', 'linkedinwhite']) expect([22, 24, 30, 36, 40, 42].map((px) => glyphWidth(g(id), px)), id).toEqual([24, 26, 33, 39, 44, 46]);
-    expect(glyphWidth(g('x'), 24)).toBe(24);
-    expect(glyphWidth(g('phone'), 14)).toBe(14);
+    // Every glyph is square since s2: there is no width of its own any more.
+    expect('glyphWidth' in catalogue).toBe(false);
     // The switch: LinkedIn's glyphs are served only while it is on; nothing else depends on it.
     for (const glyph of SIGNATURE_GLYPHS) {
       expect(glyphServed(glyph), glyph.id).toBe(true);
@@ -237,8 +401,8 @@ describe('the glyph catalogue (spec-round2.md 1.2 and 1.3, spec-round3.md 1.1 an
   });
 });
 
-describe('the recipes and iconPng (spec-round2.md 3.2)', () => {
-  it('there is a recipe for every glyph and size (333), and nothing else; ICON_BYTES is the length of the PNG in any colour', () => {
+describe('the recipes and iconPng (spec-round2.md 3.2, spec-round4.md 1.1, 1.5, 3.3)', () => {
+  it('there is a recipe for every glyph and size (323), and nothing else; ICON_BYTES is the length of the PNG in any colour', () => {
     expect(Object.keys(ICON_RECIPES)).toEqual(SIGNATURE_GLYPHS.map((glyph) => glyph.id));
     expect(Object.keys(ICON_BYTES)).toEqual(SIGNATURE_GLYPHS.map((glyph) => glyph.id));
     for (const glyph of SIGNATURE_GLYPHS) {
@@ -251,19 +415,21 @@ describe('the recipes and iconPng (spec-round2.md 3.2)', () => {
     expect(iconPng('phone', '2563eb', 15)).toBeNull();
     expect(iconPng('phone', '25e', 16)).toBeNull();
     expect(iconPng('constructor', '2563eb', 16)).toBeNull();
+    expect(Object.values(ICON_RECIPES).reduce((sum, sizes) => sum + Object.keys(sizes).length, 0)).toBe(323);
+    for (const [id, px] of [['x', 42], ['link', 42], ['linkedin', 36], ['li', 20], ['instagram', 29]] as const) expect(iconPng(id, '000000', px), `${id} ${px}`).toBeNull();
   });
 
-  it('each PNG decodes to 2x its width and height; every visible pixel is exactly the colour (two-tone: the colour mixed with white); alpha is within 8 of the drawing', async () => {
+  it('each PNG decodes to 2px x 2px (square); every visible pixel is exactly the colour (two-tone: the colour mixed with white); alpha is within 8 of the drawing', async () => {
     const mix = (c: number, w: number): number => Math.round((c * (255 - w)) / 255 + w);
     for (const glyph of SIGNATURE_GLYPHS) {
       for (const px of glyphSizes(glyph)) {
         const raster = await rasterGlyph(glyph.id, px);
-        expect([raster.width, raster.height], `${glyph.id} ${px}`).toEqual([2 * glyphWidth(glyph, px), 2 * px]);
+        expect([raster.width, raster.height], `${glyph.id} ${px}`).toEqual([2 * px, 2 * px]);
         for (const hex of ['0f766e', glyph.brand ?? '767676']) {
           const rgb = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
           const allowed = new Set((glyph.plate === null ? [0] : [0, 85, 170, 255]).map((w) => rgb.map((c) => mix(c, w)).join(',')));
           const image = decode(iconPng(glyph.id, hex, px)!);
-          expect([image.width, image.height], `${glyph.id} ${px}`).toEqual([2 * glyphWidth(glyph, px), 2 * px]);
+          expect([image.width, image.height], `${glyph.id} ${px}`).toEqual([2 * px, 2 * px]);
           let worst = 0;
           let visible = 0;
           let whiteSeen = false;
@@ -285,13 +451,13 @@ describe('the recipes and iconPng (spec-round2.md 3.2)', () => {
     }
   });
 
-  it('LinkedIn: the committed files are the owner\'s, one colour each; nothing else of the brand kit is in the repository; NOTICE says whose they are', () => {
+  it('LinkedIn (test A2): the committed files are the owner\'s, unmodified, one colour each; three parts each, the largest the [in] square of art.crop; nothing else of the brand kit is in the repository; NOTICE', () => {
     expect(readdirSync(LINKEDIN_DIR).sort()).toEqual(['InBug-Black.png', 'InBug-White.png', 'LI-In-Bug.png', 'NOTICE']);
     for (const id of LINKEDIN_IDS) {
       const facts = LINKEDIN_FILES[id];
       const bytes = new Uint8Array(readFileSync(join(LINKEDIN_DIR, facts.file)));
       expect(sha256(bytes), facts.file).toBe(facts.sha256);
-      expect(glyphById(id)!.art, id).toEqual({ width: facts.width, height: facts.height, sha256: facts.sha256 });
+      expect(glyphById(id)!.art, id).toEqual({ width: facts.width, height: facts.height, sha256: facts.sha256, crop: facts.crop, side: facts.side });
       // Decoded twice, by the generator's own decoder and by UPNG: the same pixels, the catalogue's size, one colour.
       const ours = decodeRgbaPng(bytes);
       const theirs = decode(bytes);
@@ -305,6 +471,29 @@ describe('the recipes and iconPng (spec-round2.md 3.2)', () => {
       }
       expect([...colours], facts.file).toEqual([facts.brand]);
       expect(levels.size, facts.file).toBe(17);
+      // The crop (spec-round4.md 1.1), counted here independently of the generator: three 8-connected parts (the square,
+      // the ring and the "R" of the registered-trademark sign); the largest one's box is art.crop, the side max(w, h);
+      // the pixels of the other two are the dropped ones, and every one of them lies outside the square's box.
+      const alpha = Uint8Array.from({ length: facts.width * facts.height }, (_, i) => theirs.rgba[i * 4 + 3]!);
+      const { label, parts } = partsOf(alpha, facts.width, facts.height);
+      expect(parts.length, facts.file).toBe(facts.parts);
+      const largest = parts.reduce((best, part, index) => (part.count > parts[best]!.count ? index : best), 0);
+      const kept = parts[largest]!;
+      const box = { x: kept.x0, y: kept.y0, w: kept.x1 - kept.x0 + 1, h: kept.y1 - kept.y0 + 1 };
+      expect(box, facts.file).toEqual(facts.crop);
+      expect(Math.max(box.w, box.h), facts.file).toBe(facts.side);
+      expect(parts.filter((_, index) => index !== largest).reduce((sum, part) => sum + part.count, 0), facts.file).toBe(facts.dropped);
+      for (const [index, part] of parts.entries()) if (index !== largest) expect(part.x0 > kept.x1 || part.y0 > kept.y1, `${facts.file} part ${index}`).toBe(true);
+      // The generator measures the same and holds the square's own pixels, at the top left of an S x S canvas.
+      const square = artSquare(glyphById(id)!);
+      expect([square.parts, square.box, square.side, square.dropped], id).toEqual([facts.parts, facts.crop, facts.side, facts.dropped]);
+      for (let y = 0; y < facts.side; y++) {
+        for (let x = 0; x < facts.side; x++) {
+          const inside = x < box.w && y < box.h && label[(box.y + y) * facts.width + box.x + x] === largest;
+          const expected = inside ? alpha[(box.y + y) * facts.width + box.x + x]! : 0;
+          if (square.alpha[y * facts.side + x] !== expected) throw new Error(`${id}: square pixel ${x}, ${y} is ${square.alpha[y * facts.side + x]}, not ${expected}`);
+        }
+      }
     }
     // No China file and no zip anywhere under linktocard/ (installed packages aside).
     const found: string[] = [];
@@ -326,48 +515,95 @@ describe('the recipes and iconPng (spec-round2.md 3.2)', () => {
         '2026-12-17. They are used under those terms, only to draw the LinkedIn logo of the email signature tool',
         '(scripts/build-signature-icons.ts). The licence of this repository does not cover them.',
         '',
+        "The files here are kept unmodified. The generator uses only the [in] square of each: at the owner's decision of",
+        '2026-12-17 the registered-trademark sign beside the square is cropped off, because it cannot be read at email',
+        "signature sizes. Nothing else is changed: the square keeps LinkedIn's shape, colour and proportions, scaled down.",
+        '',
       ].join('\n'),
     );
   });
 
-  it('LinkedIn renders: the file scaled (within 9 of a float area average), transparent right of the artwork, the registered mark kept', () => {
+  it('LinkedIn renders (test A5): the [in] square alone scaled to 2px x 2px, within 9 of a float area average of the square (largest part only)', () => {
     for (const id of LINKEDIN_IDS) {
       const facts = LINKEDIN_FILES[id];
       const source = decode(new Uint8Array(readFileSync(join(LINKEDIN_DIR, facts.file))));
       const W = facts.width;
-      const H = facts.height;
+      const alpha = Uint8Array.from({ length: W * facts.height }, (_, i) => source.rgba[i * 4 + 3]!);
+      const { label, parts } = partsOf(alpha, W, facts.height);
+      const largest = parts.reduce((best, part, index) => (part.count > parts[best]!.count ? index : best), 0);
+      // The square: the largest part's own pixels, its box at the top left of an S x S canvas (spec-round4.md 1.1 step 3).
+      const S = facts.side;
+      const square = new Float64Array(S * S);
+      for (let y = 0; y < facts.crop.h; y++) {
+        for (let x = 0; x < facts.crop.w; x++) {
+          const at = (facts.crop.y + y) * W + facts.crop.x + x;
+          if (label[at] === largest) square[y * S + x] = alpha[at]!;
+        }
+      }
       for (const px of glyphSizes(glyphById(id)!)) {
         const image = decode(iconPng(id, facts.brand, px)!);
-        const Hd = 2 * px;
-        const scale = H / Hd; // source pixels per device pixel
-        expect(image.width, `${id} ${px}`).toBe(2 * Math.ceil((px * W) / H));
+        const n = 2 * px;
+        expect([image.width, image.height], `${id} ${px}`).toEqual([n, n]);
+        const scale = S / n; // source pixels per device pixel, the same on both axes
         let worst = 0;
-        for (let j = 0; j < Hd; j++) {
-          for (let i = 0; i < image.width; i++) {
+        for (let j = 0; j < n; j++) {
+          for (let i = 0; i < n; i++) {
             const [x0, x1, y0, y1] = [i * scale, (i + 1) * scale, j * scale, (j + 1) * scale];
             let sum = 0;
-            for (let y = Math.floor(y0); y < Math.min(H, Math.ceil(y1)); y++) {
+            for (let y = Math.floor(y0); y < Math.min(S, Math.ceil(y1)); y++) {
               const wy = Math.min(y1, y + 1) - Math.max(y0, y);
-              for (let x = Math.floor(x0); x < Math.min(W, Math.ceil(x1)); x++) sum += source.rgba[(y * W + x) * 4 + 3]! * wy * (Math.min(x1, x + 1) - Math.max(x0, x));
+              for (let x = Math.floor(x0); x < Math.min(S, Math.ceil(x1)); x++) sum += square[y * S + x]! * wy * (Math.min(x1, x + 1) - Math.max(x0, x));
             }
-            worst = Math.max(worst, Math.abs(image.rgba[(j * image.width + i) * 4 + 3]! - sum / (scale * scale)));
+            worst = Math.max(worst, Math.abs(image.rgba[(j * n + i) * 4 + 3]! - sum / (scale * scale)));
           }
         }
         expect(worst, `${id} ${px}`).toBeLessThanOrEqual(9);
-        // The columns right of the artwork (under 2 device pixels) are transparent.
-        for (let i = Math.ceil((Hd * W) / H); i < image.width; i++) {
-          for (let j = 0; j < Hd; j++) expect(image.rgba[(j * image.width + i) * 4 + 3], `${id} ${px} column ${i}`).toBe(0);
+      }
+    }
+  });
+
+  it('crisp pictures (test A5, the round 4 audit\'s checks): no halo on #ffffff or #121212 and no blur, every glyph, size and pin colour; every logo centred; LinkedIn and the link icon fill the side', () => {
+    const failures: string[] = [];
+    let renders = 0;
+    for (const glyph of SIGNATURE_GLYPHS) {
+      for (const px of glyphSizes(glyph)) {
+        for (const hex of pinnedColours(glyph)) {
+          const name = `${glyph.id}-${hex}-${px}`;
+          const figures = glyphFigures(decode(iconPng(glyph.id, hex, px)!), hex);
+          renders += 1;
+          if (figures.halo.white > 0 || figures.halo.dark > 0) failures.push(`${name}: halo ${figures.halo.white} on #ffffff, ${figures.halo.dark} on #121212`);
+          if (figures.blur > 0) failures.push(`${name}: ${figures.blur} blur pixels`);
+          // Logos and our link icon: the ink centred in its square within 0.5 device px (contact icons keep Material's own padding).
+          if (glyph.kind !== 'contact' && (Math.abs(figures.offsetX) > 0.5 || Math.abs(figures.offsetY) > 0.5)) failures.push(`${name}: ink off centre by ${figures.offsetX}, ${figures.offsetY}`);
+          // LinkedIn's square and our link icon fill the square in their larger dimension (Simple Icons draws to the full box).
+          if ((glyph.art !== null || glyph.id === 'link') && figures.fraction < 0.99) failures.push(`${name}: ink fills ${figures.fraction} of the side`);
         }
       }
-      // At 40 px the registered mark (right of the [in] box) still has visible pixels.
-      const image = decode(iconPng(id, facts.brand, 40)!);
-      const s = 80 / H;
-      let mark = 0;
-      for (let j = Math.floor(facts.mark.y0 * s); j < Math.ceil(facts.mark.y1 * s); j++) {
-        for (let i = Math.max(Math.floor(facts.mark.x0 * s), Math.ceil(facts.boxRight * s)); i < Math.ceil(facts.mark.x1 * s); i++) if (image.rgba[(j * image.width + i) * 4 + 3]! > 0) mark += 1;
-      }
-      expect(mark, id).toBeGreaterThan(3);
     }
+    expect(failures).toEqual([]);
+    expect(renders).toBe(560);
+  });
+
+  it('the port of the audit\'s checks finds what it looks for: a pale opaque rim pixel is a halo on #121212, a partial pixel among partial ones is blur', () => {
+    // 10 x 10, Facebook blue, opaque inside a ring of about half coverage; one rim pixel opaque and pre-mixed with white
+    // (s1's defect), or the inside soft (every pixel partial).
+    const N = 10;
+    const make = (pale: boolean, soft: boolean): { width: number; height: number; rgba: Uint8Array } => {
+      const rgba = new Uint8Array(N * N * 4);
+      for (let y = 0; y < N; y++) {
+        for (let x = 0; x < N; x++) {
+          const edge = x === 0 || y === 0 || x === N - 1 || y === N - 1;
+          rgba.set([0x08, 0x66, 0xff, edge || soft ? 136 : 255], (y * N + x) * 4);
+        }
+      }
+      if (pale) rgba.set([0x5a, 0x99, 0xff, 255], (0 * N + 4) * 4);
+      return { width: N, height: N, rgba };
+    };
+    const clean = glyphFigures(make(false, false), '0866ff');
+    expect(clean).toMatchObject({ blur: 0, halo: { white: 0, dark: 0 } });
+    expect([clean.offsetX, clean.offsetY].map((v) => Math.abs(v) < 1e-9)).toEqual([true, true]);
+    expect(glyphFigures(make(true, false), '0866ff').halo.dark).toBeGreaterThan(0);
+    expect(glyphFigures(make(false, true), '0866ff').blur).toBeGreaterThan(0);
   });
 
   it('a fresh rasterisation gives the palette indices the committed recipes inflate to (pixels, not zlib bytes)', async () => {
@@ -379,24 +615,18 @@ describe('the recipes and iconPng (spec-round2.md 3.2)', () => {
     }
   });
 
-  it('the output of every s1 URL is pinned: every glyph, size and allowed colour of the pins, in the round 2 file or the round 3 file, never both', () => {
-    // The round 2 file is byte for byte as at 8a00dc1: round 3 only adds a second file.
-    expect(sha256(readFileSync(join(ROOT, 'tests/node/fixtures/signature/icons-s1-sha256.json')))).toBe('4192d68d8df4577becbc94922ad391ccebdfa23e83402e5c663648529b51c7cf');
+  it('the output of every s2 URL is pinned (test A4): every glyph, size and pin colour (560, derived from the catalogue); the s1 pins files are gone', () => {
+    for (const gone of ['icons-s1-sha256.json', 'icons-s1-r3-sha256.json']) expect(existsSync(join(ROOT, 'tests/node/fixtures/signature', gone)), gone).toBe(false);
     const now: Record<string, string> = {};
     for (const glyph of SIGNATURE_GLYPHS) {
       for (const px of glyphSizes(glyph)) {
         for (const hex of pinnedColours(glyph)) now[`${glyph.id}-${hex}-${px}`] = sha256(iconPng(glyph.id, hex, px)!);
       }
     }
-    expect(Object.keys(ICON_PINS)).toHaveLength(138);
-    expect(Object.keys(ICON_PINS_R3).filter((name) => name in ICON_PINS)).toEqual([]);
-    expect(Object.keys(now).sort()).toEqual([...Object.keys(ICON_PINS), ...Object.keys(ICON_PINS_R3)].sort());
-    // Round 3's file holds every LinkedIn render and every new size.
-    for (const id of LINKEDIN_IDS) for (const px of glyphSizes(glyphById(id)!)) expect(ICON_PINS_R3, `${id} ${px}`).toHaveProperty(`${id}-${LINKEDIN_FILES[id].brand}-${px}`);
-    expect(ICON_PINS_R3).toHaveProperty('x-000000-24');
-    expect(ICON_PINS_R3).toHaveProperty('link-2563eb-17');
+    expect(Object.keys(now)).toHaveLength(560);
+    expect(Object.keys(ICON_PINS)).toEqual(Object.keys(now));
     // Each pinned name is a file name the URL pattern accepts, and gives back its glyph, colour and size (the one-letter
-    // "x" included). That the route still serves every round 2 name with its pinned bytes is checked through the Worker
+    // "x" included). That the route serves every pinned name with its pinned bytes is checked through the Worker
     // (tests/signature-icons-route.test.ts).
     for (const name of Object.keys(now)) {
       const match = ICON_FILE_PATTERN.exec(`${name}.png`);
@@ -406,10 +636,11 @@ describe('the recipes and iconPng (spec-round2.md 3.2)', () => {
     for (const bad of ['Phone-2563eb-16.png', 'phone-2563EB-16.png', 'phone-#2563eb-16.png', 'phone-25e-16.png', 'phone-2563eb-6.png', '-2563eb-16.png', 'a/phone-2563eb-16.png']) {
       expect(ICON_FILE_PATTERN.test(bad), bad).toBe(false);
     }
-    for (const [name, hash] of Object.entries({ ...ICON_PINS, ...ICON_PINS_R3 })) expect(now[name], name).toBe(hash);
-    // The four the icon route's own test pins too (work order SERVER), and round 3's (spec-round3.md test A7).
-    for (const name of ['phone-2563eb-16', 'facebook-0866ff-36', 'instagram-2563eb-30', 'link-ffffff-42', 'x-000000-42']) expect(ICON_PINS[name], name).toMatch(/^[0-9a-f]{64}$/);
-    for (const name of ['x-000000-24', 'linkedin-2867b2-36', 'linkedinblack-000000-22', 'linkedinwhite-ffffff-40']) expect(ICON_PINS_R3[name], name).toMatch(/^[0-9a-f]{64}$/);
+    for (const [name, hash] of Object.entries(ICON_PINS)) expect(now[name], name).toBe(hash);
+    // The ones the icon route's own test fetches (spec-round4.md test A7).
+    for (const name of ['phone-2563eb-16', 'facebook-0866ff-36', 'instagram-2563eb-30', 'link-ffffff-40', 'li-2867b2-21', 'liblack-000000-30', 'liwhite-ffffff-40', 'facebook-0866ff-24', 'x-000000-16']) {
+      expect(ICON_PINS[name], name).toMatch(/^[0-9a-f]{64}$/);
+    }
   });
 
   it('scripts/build-signature-icons.ts --check finds nothing to change', async () => {
@@ -465,11 +696,12 @@ describe('the flags (spec-round2.md 1.8)', () => {
   });
 });
 
-describe('the page module (site/public/assets/js/signature-icon-data.js)', () => {
-  it('is the logo sizes and the LinkedIn switch, the catalogue with the bytes and CSS width of each PNG, the flags with their names and file sizes, and the calling codes', async () => {
+describe('the page module (site/public/assets/js/signature-icon-data.js; spec-round4.md 3.3, test A6)', () => {
+  it('is the set s2, the logo sizes and the LinkedIn switch, the catalogue with the bytes of each PNG (no widths: every glyph is square), the flags with their names and file sizes, and the calling codes', async () => {
     const { ICON_DATA } = await loadPageModule();
     expect(Object.isFrozen(ICON_DATA)).toBe(true);
     expect(ICON_DATA.iconSet).toBe(ICON_SET);
+    expect(ICON_DATA.iconSet).toBe('s2');
     expect(ICON_DATA.flagSet).toBe(FLAG_SET);
     expect(ICON_DATA.logos).toEqual({ minPx: SIGNATURE.logoMinPx, maxPx: SIGNATURE.logoMaxPx, defaultPx: SIGNATURE.logoDefaultPx, clearRatio: SIGNATURE.logoClearRatio, linkedinLogo: SIGNATURE.linkedinLogo });
     expect(Object.isFrozen(ICON_DATA.logos)).toBe(true);
@@ -488,15 +720,18 @@ describe('the page module (site/public/assets/js/signature-icon-data.js)', () =>
             minPx: glyphMinPx(glyph),
             clearRatio: glyphClearRatio(glyph),
             bytes: Object.fromEntries(glyphSizes(glyph).map((px) => [px, ICON_BYTES[glyph.id]![px]])),
-            widths: Object.fromEntries(glyphSizes(glyph).map((px) => [px, glyphWidth(glyph, px)])),
           },
         ]),
       ),
     );
-    const glyphs = ICON_DATA.glyphs as Record<string, { versions: object; bytes: object; widths: Record<number, number> }>;
-    for (const glyph of Object.values(glyphs)) expect(Object.isFrozen(glyph) && Object.isFrozen(glyph.versions) && Object.isFrozen(glyph.bytes) && Object.isFrozen(glyph.widths)).toBe(true);
-    expect(glyphs.linkedin!.widths[22]).toBe(26);
-    expect(glyphs.linkedinblack!.widths[24]).toBe(26);
+    const glyphs = ICON_DATA.glyphs as Record<string, { versions: object; bytes: Record<number, number>; minPx: number; clearRatio: number }>;
+    for (const glyph of Object.values(glyphs)) {
+      expect(Object.isFrozen(glyph) && Object.isFrozen(glyph.versions) && Object.isFrozen(glyph.bytes)).toBe(true);
+      expect('widths' in glyph).toBe(false);
+    }
+    expect([glyphs.li!.minPx, glyphs.li!.clearRatio, Object.keys(glyphs.li!.bytes).map(Number)]).toEqual([21, 0.3, range(21, 40)]);
+    expect(glyphs.li!.versions).toEqual({ black: 'liblack', white: 'liwhite' });
+    expect(Object.keys(glyphs.link!.bytes).map(Number)).toEqual(range(16, 40));
     expect(Object.keys(ICON_DATA.glyphs as object)).toEqual(SIGNATURE_GLYPHS.map((glyph) => glyph.id));
     const flags = readFlags();
     expect(ICON_DATA.flags).toEqual(
@@ -516,17 +751,28 @@ describe('the page module (site/public/assets/js/signature-icon-data.js)', () =>
   });
 });
 
-describe('round 3 licences (spec-round3.md 1.1 and 3.6, test A8)', () => {
-  it('the served licence file holds section 3a (W-I71) after section 3, and README names LinkedIn\'s files and terms', () => {
+describe('LinkedIn licences (spec-round3.md 3.6, spec-round4.md 3.6, test A8)', () => {
+  it('the served licence file holds section 3a (W-I71, changed in round 4) after section 3, and README names LinkedIn\'s files, terms and the crop', () => {
     const text = read('site/public/assets/signature-licences.txt');
     const flat = text.replace(/\s+/g, ' ');
     expect(flat).toContain(
-      "3a. LinkedIn logo The LinkedIn logo is LinkedIn's own artwork (the [in] logo files of LinkedIn's brand kit, in blue, black and white), scaled down by Link To Card and otherwise unchanged, as a link to the LinkedIn page entered by the person who makes the signature. It is LinkedIn's trademark, used under LinkedIn's brand terms. The licences in this file do not cover it.",
+      "3a. LinkedIn logo The LinkedIn logo is LinkedIn's own artwork, from the [in] logo files of LinkedIn's brand kit (blue, black and white). Link To Card uses only the [in] square of each file: the registered-trademark sign beside it is cropped off, because it cannot be read at the sizes of an email signature. Nothing else is changed: the square keeps LinkedIn's shape, colour and proportions and is scaled down. It is a link to the LinkedIn page entered by the person who makes the signature. It is LinkedIn's trademark, used under LinkedIn's brand terms. The licences in this file do not cover it.",
     );
+    expect(flat).not.toContain('otherwise unchanged');
+    // Wrapped at the file's width (116 characters), indented by three spaces.
+    const section = text.slice(text.indexOf('\n3a. LinkedIn logo') + 1, text.indexOf('\n4. Calling codes'));
+    for (const line of section.trimEnd().split('\n').slice(1)) {
+      expect(line.length, line).toBeLessThanOrEqual(116);
+      expect(line, line).toMatch(/^ {3}\S/);
+    }
     expect(text.indexOf('\n3. Network logos')).toBeLessThan(text.indexOf('\n3a. LinkedIn logo'));
     expect(text.indexOf('\n3a. LinkedIn logo')).toBeLessThan(text.indexOf('\n4. Calling codes'));
     const readme = read('README.md').replace(/\s+/g, ' ');
     expect(readme).toContain('LinkedIn logo: LinkedIn\'s own files');
     expect(readme).toContain('scripts/signature-icons/linkedin/NOTICE');
+    expect(readme).toContain(
+      "The generator uses only the [in] square of each file: the registered-trademark sign is cropped off at the owner's decision (2026-12-17), nothing else is changed; section 3a of the served licence file says so.",
+    );
+    expect(readme).not.toContain('The generator only scales them');
   });
 });

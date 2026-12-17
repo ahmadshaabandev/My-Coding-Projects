@@ -15,7 +15,7 @@ No brand rule below was read first-hand. Before production someone should open e
 |---|---|---|---|
 | `simple-icons/{x,facebook,instagram,github,tiktok,whatsapp,telegram,pinterest,threads}.svg` | `simple-icons` 16.41.0 (npm) | `icons/{id}.svg`, byte for byte | CC0-1.0 (`simple-icons/LICENSE.md`); trademarks are not licensed (CC0 4.1; the package's `DISCLAIMER.md` asks users to "seek the correct permissions") |
 | `material-symbols/{apartment-fill,call-fill,mobile,chat-fill,fax-fill,mail-fill,language,event-fill,location_on-fill}.svg` | `@material-symbols/svg-400` 0.51.0 (npm; marella's packaging of Google's Material Symbols) | `rounded/{name}.svg`, byte for byte | Apache-2.0 (`material-symbols/LICENSE`) |
-| `own/link.svg` | ours | the drawing `link` of `site/tool-icons.ts` (`TOOL_ICONS.link`, two links of a chain) as of 2026-12-16, its class attributes removed, drawn with `fill="none" stroke="#000" stroke-width="2"` | ours; a copy, so a later change of the site's tool icon does not change the `s1` icon |
+| `own/link.svg` | ours | the drawing `link` of `site/tool-icons.ts` (`TOOL_ICONS.link`, two links of a chain) as of 2026-12-16, its class attributes removed, drawn with `fill="none" stroke="#000" stroke-width="2"`; since `s2` (round 4, `spec-round4.md` 1.5) with `viewBox="1 1 22 22"` (was `0 0 24 24`): the chain spans 22 of 24 units, so it now fills the square in its larger dimension like every Simple Icons glyph, centred, scaled uniformly; nothing else of the drawing changed | ours; a copy, so a later change of the site's tool icon does not change the `s2` icon |
 | `flags.json` | `flag-icons` 7.8.0 (npm) by lipis | `country.json`: code and English name of every entry with `iso: true` (249) plus `xk`, `sh-ac`, `sh-ta` (252), sorted by code | MIT (`flag-icons/LICENSE`) |
 | (flag drawings, not vendored) | `flag-icons` 7.8.0 | `flags/4x3/{code}.svg`, rasterised once into `site/public/assets/signature-flags/v1/` | MIT |
 | `calling-codes.json` | `libphonenumber-js` 1.13.18 (npm) | `metadata.min.json`, `country_calling_codes`, regions as flag codes (AC, TA, XK to `sh-ac`, `sh-ta`, `xk`; region 001 left out; it has none in this version) | MIT (`libphonenumber-js/LICENSE`, verbatim); the data comes from Google's libphonenumber, Apache-2.0 (`libphonenumber-js/LICENSE.Apache`) |
@@ -48,9 +48,17 @@ brand terms); since round 3 it is drawn from LinkedIn's own files (next section)
 true, and is a word again when it is false.
 
 Two-tone logos (Facebook, Telegram, Pinterest): Simple Icons draws the mark as a hole in the disc. The generator fills
-a circle (centre 12, 12, radius 12 on the 24 grid) behind it and paints the hole white, as these networks ask.
+a circle (centre 12, 12, radius 12 on the 24 grid) behind it and paints the hole white, as these networks ask. At 2x, P
+is the circle's coverage of a pixel and G the logo's. A pixel is interior when P = 255 at it and at its 8 neighbours
+(outside the picture counts as 0): alpha 255, white share (P - G) / P. Every other pixel is the rim (since `s2`, round 4,
+`reports/email-signature-tool/spec-round4.md` 1.5): when one of its 4 neighbours is interior with a white share of at
+least 1/2 and here 2G < P, it is the white mark reaching the rim (Facebook's stem, Pinterest's "P"): alpha P, white
+share (P - G) / P; otherwise alpha G and no white, the logo's own outline in its own colour. In `s1` every pixel had
+white share (P - G) / max(P, G); the circle is not exactly each logo's outline (Facebook's is centred at 12, 12.044,
+Pinterest's radius is 11.97), so some rim pixels got a share of white, a pale ring on dark backgrounds. That is why
+the set moved to `s2` before production.
 
-## LinkedIn (round 3, 2026-12-17; `reports/email-signature-tool/spec-round3.md` 1.1)
+## LinkedIn (round 3, 2026-12-17, `reports/email-signature-tool/spec-round3.md` 1.1; round 4, the [in] square, `spec-round4.md` 1.1)
 
 **The files.** The owner downloaded LinkedIn's brand kit after accepting LinkedIn's brand terms and provided it on
 2026-12-17. Three of its files are vendored in `linkedin/`, byte for byte (copied with `cp`); the kit's other file
@@ -58,18 +66,26 @@ a circle (centre 12, 12, radius 12 on the 24 grid) behind it and paints the hole
 artwork, used under those terms; the repository's licence does not cover them (`linkedin/NOTICE`). Nothing under
 `scripts/` is published: the site build publishes `site/public` only, and the icon route serves our scaled renders.
 
-| File here | sha256 | Pixels (opened) | Colour of every pixel with alpha > 0 (opened) | [in] box | Registered mark | Glyph |
-|---|---|---|---|---|---|---|
-| `linkedin/LI-In-Bug.png` | `3c0149f26168b5fe0f43e68664abe40341a6443b3cd435d18a73e12f64f8b600` | 635 x 540, 8-bit RGBA, not interlaced | `#2867b2` only | x 0-536, y 0-535 | x 560-634, y 466-539 | `linkedin` |
-| `linkedin/InBug-Black.png` | `b80ab65537aad1b5013da98fe82d1c36c1bb4ca896fe7829a880cc5f307693ca` | 840 x 779, same format | `#000000` only | x 0-779, y 0-778 | x 798-839, y 627-668 | `linkedinblack` |
-| `linkedin/InBug-White.png` | `ed22a5ab46c171e3449708ff34923de7298da00ac204c7f85444db05bf888791` | 840 x 779, same format | `#ffffff` only | as black | as black | `linkedinwhite` |
+| File here | sha256 | Pixels (opened) | Colour of every pixel with alpha > 0 (opened) | Parts (8-connected, alpha > 0) | [in] square: crop box (`art.crop`) | Canvas side (`art.side`) | Registered mark (dropped) | Glyph |
+|---|---|---|---|---|---|---|---|---|
+| `linkedin/LI-In-Bug.png` | `3c0149f26168b5fe0f43e68664abe40341a6443b3cd435d18a73e12f64f8b600` | 635 x 540, 8-bit RGBA, not interlaced | `#2867b2` only | 3 | x 0-536, y 0-535 (537 x 536) | 537 | ring x 560-634, y 466-539 and "R": 1,849 pixels | `li` |
+| `linkedin/InBug-Black.png` | `b80ab65537aad1b5013da98fe82d1c36c1bb4ca896fe7829a880cc5f307693ca` | 840 x 779, same format | `#000000` only | 3 | x 0-779, y 0-778 (780 x 779) | 780 | ring x 798-839, y 627-668 and "R": 750 pixels | `liblack` |
+| `linkedin/InBug-White.png` | `ed22a5ab46c171e3449708ff34923de7298da00ac204c7f85444db05bf888791` | 840 x 779, same format | `#ffffff` only | 3 | as black | 780 | the same boxes: 747 pixels | `liwhite` |
 
 All three have 17 alpha levels (0, 16, 32 ... 240, 255); the letters "in" are transparent (the square is opaque around
 them), as LinkedIn drew them. The blue is the file's `#2867b2`, not the `#0A66C2` that palette sites give.
-`scripts/build-signature-icons.ts` checks each file's sha256, size and single colour on every run, then scales its
-alpha with an exact-area box filter to 2x of each size (height 2 x px, width 2 x ceil(px x W / H): the aspect ratio
-is kept and the registered mark stays) and keeps the 16 coverage levels every glyph uses. Nothing is recoloured,
-reshaped or redrawn: each glyph is drawn only in its file's colour.
+`scripts/build-signature-icons.ts` (`artSquare`) checks each file's sha256, size and single colour on every run. It
+then uses only the [in] square, at the owner's decision of 2026-12-17: the file's alpha is labelled in 8-connected parts
+of alpha > 0; the largest part (the square) is kept and every other pixel is set to 0, which removes exactly the
+registered-trademark sign (its ring and its "R"; it cannot be read at signature sizes: at 36 px the "R" is 2.7 CSS px
+tall in the blue file and 1.1 px in the black and white files); the part's box must equal the catalogue's `art.crop`, otherwise the run stops. The box is one column
+wider than tall only through anti-aliasing, so it goes into the smallest square that holds it (side `art.side`, the
+box at the top left, one transparent row left over, nothing cut). That square is scaled with an exact-area box filter,
+one factor on both axes, to 2x of each size (2 x px by 2 x px, served as px by px like every other logo), and keeps the
+16 coverage levels every glyph uses. Nothing else is changed: nothing is recoloured, reshaped or redrawn, the square
+keeps LinkedIn's shape, colour and proportions, and each glyph is drawn only in its file's colour. The files here stay
+unmodified. Measured on the renders (21 to 40 px): the ink is off centre by at most 0.10 device px and fills 0.996 to
+0.999 of the square in its larger dimension; no halo, no blur pixel.
 
 **LinkedIn's rules as we apply them** (icons.md 2.1 of the round 2 research; evidence labels as there; no official
 page was opened):
@@ -79,11 +95,14 @@ page was opened):
 | Use the artwork provided, never recreate it | official page, via search | only these files; the Font Awesome redraw is never used |
 | Only the approved colour variations (blue, black, white); do not modify colour or shape | official page, via search (that the variations are blue, black and white: third party) | three glyphs, each in its file's only colour; other colours answer 404 |
 | No circle, no extra container; must stand alone | official page, via search | `tile: 'forbidden'`: no light tile is built for LinkedIn |
-| Minimum 21 px tall on screen, measured on the [in] box | official page, via search | `logoNetworkMinPx.linkedin` 22 (the blue file's box is 536 of its 540 rows); no size below 22 is served |
-| Clear space: one [in] width/height | third party, unverified | `logoNetworkClearRatio.linkedin` 1: the page keeps the logo's height free around it |
-| Not the most prominent element | official page, via search | the same height as the other logos when the logo size is 22 px or more (a little wider: the file includes the registered mark). Below 22 px with "At its smallest size" (the page's default there) LinkedIn is drawn at 22 px, taller than the other logos and with 22 px of space around it: then it is the most prominent logo of the row. Whether that meets the rule, or "As a word" should be the default there, is the owner's decision (round 3 review, BRA-3) |
+| Minimum 21 px tall on screen, measured on the [in] box | official page, via search | `logoNetworkMinPx.linkedin` 21 px, the [in] square is the whole picture (it fills 536 of 537 rows in blue, 779 of 780 in black and white: 20.96 px at 21); no size below 21 is served (round 3 had 22, for the whole file's 540 rows) |
+| Clear space: 2x, x the width of the vertical stroke of the letter "i" | official via search (the logo page and the policies page; defined on the full logo, applied to the [in] alone by inference) | `logoNetworkClearRatio.linkedin` 0.3, measured 0.295 on these files (the i-stroke is 79 of 536 px, 115 of 779); the third-party "one [in]" of round 3 is dropped (an official statement wins) |
+| Not the most prominent element | official page, via search | every logo is the same size (`reports/email-signature-tool/spec-round4.md` 1.2): below a network's minimum the whole logo row is raised, or that network is a word |
+| Registered mark: shown unless too small to be legible | official via search (the exception "would no longer be visible or legible") | cropped off, it cannot be read at signature sizes; no text found that allows or forbids cropping the provided file (`reports/email-signature-tool/spec-round4.md` 1.1). LinkedIn could confirm (trademarkrequest@linkedin.com) |
 | Link from a signature to a profile, company or group page | official page, via search | links only to linkedin.com (round 2's `socialHostOk`) |
 
 The switch is `SIGNATURE.linkedinLogo` in `src/config.ts` (true since 2026-12-17). False: LinkedIn is a word in the logo
-row and the route answers every `/i/s1/linkedin*` URL like an unknown image; the recipes stay (an `s1` recipe is never
-removed), so turning it off after production emails use the logo breaks those logos.
+row and the route answers every `/i/s2/li*` URL like an unknown image; the recipes stay (an `s2` recipe is never
+removed), so turning it off after production emails use the logo breaks those logos. Round 3's glyphs `linkedin`,
+`linkedinblack` and `linkedinwhite` (the whole files, only ever on staging under `/i/s1/`) are gone; the new ids `li`,
+`liblack` and `liwhite` make sure no cache holds round 3's artwork under them.

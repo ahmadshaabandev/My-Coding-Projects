@@ -8,12 +8,18 @@
  * written to src/signature/icon-data.ts as a recipe; the icon route (src/signature/icon-png.ts) adds the palette in the
  * requested colour. A recipe that is committed is kept as long as the glyph still rasterises to the same palette
  * indices: the bytes a sent email points at never change. If a drawing or the rasteriser changes what a committed
- * recipe holds, the run stops: a redraw belongs in a new set ("s2"), not in "s1".
+ * recipe holds, the run stops: a redraw belongs in a new set ("s3"), not in "s2".
  *
- * LinkedIn's logo (spec-round3.md 1.1) is not an SVG: its three glyphs come from LinkedIn's own PNG files in
- * scripts/signature-icons/linkedin/ (sha256 checked, decoded with node:zlib, one colour checked), scaled with an exact
- * area box filter in integers to 2x of each size, keeping the artwork's aspect ratio (2w x 2px, w rounded up), then
- * quantised to the same 16 coverage levels as every glyph.
+ * Set "s2" (spec-round4.md 1.5) replaced "s1" before production: icon-data.ts names its set (ICON_DATA_SET), and the
+ * recipes of another set are not kept, so the first run of a new set writes every recipe. What s2 draws differently:
+ * the rim of a two-tone logo is the logo's own outline in its own colour (no white share from the plate), LinkedIn is
+ * its [in] square, our link icon's viewBox is fitted to its chain, and logos exist at 16 to 40 px only.
+ *
+ * LinkedIn's logo (spec-round3.md 1.1, spec-round4.md 1.1) is not an SVG: its three glyphs come from LinkedIn's own PNG
+ * files in scripts/signature-icons/linkedin/ (sha256 checked, decoded with node:zlib, one colour checked). Only the
+ * file's largest connected part is kept, the [in] square (the registered-trademark sign is cropped off at the owner's
+ * decision of 2026-12-17); its box is placed in a square canvas, scaled with an exact-area box filter in integers to
+ * 2x of each size (one factor on both axes), then quantised to the same 16 coverage levels as every glyph.
  *
  * Flags (--flags): the 4:3 flags of flag-icons at 32 x 24 and 40 x 30 (shown at 16 x 12 and 20 x 15), with a baked
  * hairline of one device pixel (black at 18 % opacity, on opaque edge pixels only) so that white flags show on white
@@ -38,7 +44,7 @@ import { deflateSync, inflateSync } from 'node:zlib';
 import { Resvg, initWasm } from '@resvg/resvg-wasm';
 import { SIGNATURE } from '../src/config';
 import { crc32 } from '../src/render/png-writer';
-import { FLAG_SET, ICON_SET, SIGNATURE_GLYPHS, glyphById, glyphClearRatio, glyphMinPx, glyphSizes, glyphWidth, type SignatureGlyph } from '../src/signature/icon-catalog';
+import { FLAG_SET, ICON_SET, SIGNATURE_GLYPHS, glyphById, glyphClearRatio, glyphMinPx, glyphSizes, type SignatureGlyph } from '../src/signature/icon-catalog';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const INPUTS = join(ROOT, 'scripts/signature-icons');
@@ -92,7 +98,7 @@ export function glyphSvg(glyph: SignatureGlyph): string {
 const PLATE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="12"/></svg>';
 
 export interface GlyphRaster {
-  /** Device pixels: 2x the CSS width and height (square, except for a raster source such as LinkedIn's files). */
+  /** Device pixels: 2x the CSS width and height (every glyph is square since s2). */
   width: number;
   height: number;
   /** Coverage of the whole picture, 0 to 255 per pixel, row by row. */
@@ -108,10 +114,10 @@ export async function rasterGlyph(id: string, px: number): Promise<GlyphRaster> 
   if (!glyphSizes(glyph).includes(px)) throw new Error(`glyph "${id}" has no size ${px}`);
   const size = px * 2;
   if (glyph.art !== null) {
-    // A raster source (spec-round3.md 1.1 steps 4 and 5): one scale factor, the artwork at the left of 2w x 2px.
-    const width = 2 * glyphWidth(glyph, px);
-    const alpha = scaleArt(artAlpha(glyph), glyph.art.width, glyph.art.height, width, size);
-    return { width, height: size, alpha, white: new Uint8Array(alpha.length) };
+    // A raster source (spec-round4.md 1.1 steps 4 and 5): the [in] square, one scale factor on both axes, 2px x 2px.
+    const square = artSquare(glyph);
+    const alpha = scaleArt(square.alpha, square.side, square.side, size, size);
+    return { width: size, height: size, alpha, white: new Uint8Array(alpha.length) };
   }
   await resvgReady();
   const drawn = rasterSvg(glyphSvg(glyph), size);
@@ -120,14 +126,54 @@ export async function rasterGlyph(id: string, px: number): Promise<GlyphRaster> 
   if (glyph.plate === null) return { width: size, height: size, alpha: glyphAlpha, white: new Uint8Array(glyphAlpha.length) };
   // Two-tone: the disc is coloured, the glyph's cut-out is painted white (its rules ask for a white mark, not a hole).
   const plateAlpha = alphaOf(rasterSvg(PLATE_SVG, size).rgba);
-  const alpha = new Uint8Array(glyphAlpha.length);
-  const white = new Uint8Array(glyphAlpha.length);
-  for (let i = 0; i < alpha.length; i++) {
-    const total = Math.max(plateAlpha[i]!, glyphAlpha[i]!);
-    alpha[i] = total;
-    white[i] = total === 0 ? 0 : Math.round((255 * Math.max(0, plateAlpha[i]! - glyphAlpha[i]!)) / total);
-  }
+  const { alpha, white } = twoTone(plateAlpha, glyphAlpha, size);
   return { width: size, height: size, alpha, white };
+}
+
+/**
+ * Coverage and white share of a two-tone logo from the plate's coverage P and the glyph's G (spec-round4.md 1.5 item 1).
+ * A pixel is interior when P = 255 at it and at its 8 neighbours (outside the canvas counts as 0): alpha 255, white
+ * share (P - G) / P. Any other pixel is the rim: when one of its 4 neighbours is interior with a white share of at least
+ * 1/2 and here 2G < P, it is the white mark reaching the rim (Facebook's stem, Pinterest's "P"): alpha P, white share
+ * (P - G) / P; otherwise alpha G and no white, the logo's own outline in its own colour. (The plate, a circle, is not
+ * exactly each logo's outline, so s1's white share of P - G gave rim pixels a pale ring on dark backgrounds.)
+ */
+export function twoTone(plate: Uint8Array, glyph: Uint8Array, size: number): { alpha: Uint8Array; white: Uint8Array } {
+  const P = (x: number, y: number): number => (x < 0 || y < 0 || x >= size || y >= size ? 0 : plate[y * size + x]!);
+  const interior = new Uint8Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let all = true;
+      for (let dy = -1; dy <= 1 && all; dy++) for (let dx = -1; dx <= 1 && all; dx++) all = P(x + dx, y + dy) === 255;
+      interior[y * size + x] = all ? 1 : 0;
+    }
+  }
+  const markAt = (x: number, y: number): boolean => {
+    if (x < 0 || y < 0 || x >= size || y >= size) return false;
+    const i = y * size + x;
+    return interior[i] === 1 && 2 * (plate[i]! - glyph[i]!) >= plate[i]!;
+  };
+  const alpha = new Uint8Array(size * size);
+  const white = new Uint8Array(size * size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      const p = plate[i]!;
+      const g = glyph[i]!;
+      if (interior[i] === 1) {
+        const total = Math.max(p, g);
+        alpha[i] = total;
+        white[i] = total === 0 ? 0 : Math.round((255 * Math.max(0, p - g)) / total);
+      } else if (2 * g < p && (markAt(x + 1, y) || markAt(x - 1, y) || markAt(x, y + 1) || markAt(x, y - 1))) {
+        alpha[i] = p;
+        white[i] = Math.round((255 * (p - g)) / p);
+      } else {
+        alpha[i] = g;
+        white[i] = 0;
+      }
+    }
+  }
+  return { alpha, white };
 }
 
 // ------------------------------------------------------------------ raster sources (LinkedIn's files)
@@ -176,13 +222,29 @@ export function decodeRgbaPng(bytes: Uint8Array): { width: number; height: numbe
   return { width, height, rgba };
 }
 
-const artCache = new Map<string, Uint8Array>();
+/** A raster source cut to its largest connected part, in a square canvas (spec-round4.md 1.1). */
+export interface ArtSquare {
+  /** The canvas side S = max(w, h) of the part's box. */
+  side: number;
+  /** S x S coverage: the part's own pixels at offset (floor((S - w) / 2), floor((S - h) / 2)), every other pixel 0. */
+  alpha: Uint8Array;
+  /** The 8-connected parts of the file's pixels with alpha > 0, and the largest one's box in the file. */
+  parts: number;
+  box: { x: number; y: number; w: number; h: number };
+  /** Pixels with alpha > 0 outside the largest part (set to 0: the registered-trademark sign). */
+  dropped: number;
+}
+
+const artCache = new Map<string, ArtSquare>();
 
 /**
- * The coverage (alpha) of a glyph's raster source, decoded once per process (spec-round3.md 1.1 steps 1 to 3): the run
- * stops unless the file's sha256 and size are the catalogue's and every visible pixel has the glyph's one colour.
+ * The [in] square of a glyph's raster source, decoded once per process (spec-round4.md 1.1 recipe steps 1 to 3, after
+ * spec-round3.md 1.1 steps 1 to 3). The run stops unless the file's sha256 and size are the catalogue's and every visible
+ * pixel has the glyph's one colour. The file's alpha is labelled in 8-connected parts of alpha > 0; the largest part is
+ * kept and every other pixel set to 0 (nothing is recoloured); its bounding box must equal the catalogue's `art.crop`
+ * and the canvas side `art.side`, otherwise the run stops. The box is copied into an S x S canvas of zeros.
  */
-export function artAlpha(glyph: SignatureGlyph): Uint8Array {
+export function artSquare(glyph: SignatureGlyph): ArtSquare {
   const art = glyph.art;
   if (art === null) throw new Error(`glyph "${glyph.id}" has no raster source`);
   const path = join(INPUTS, glyph.source.set, glyph.source.file.split('/').pop()!);
@@ -192,23 +254,87 @@ export function artAlpha(glyph: SignatureGlyph): Uint8Array {
   const hash = createHash('sha256').update(bytes).digest('hex');
   if (hash !== art.sha256) throw new Error(`${path}: sha256 ${hash}, not the catalogue's ${art.sha256}`);
   const image = decodeRgbaPng(bytes);
-  if (image.width !== art.width || image.height !== art.height) throw new Error(`${path}: ${image.width} x ${image.height}, not ${art.width} x ${art.height}`);
+  const W = image.width;
+  const H = image.height;
+  if (W !== art.width || H !== art.height) throw new Error(`${path}: ${W} x ${H}, not ${art.width} x ${art.height}`);
   const rgb = [0, 2, 4].map((at) => parseInt(glyph.brand!.slice(at, at + 2), 16));
-  const alpha = new Uint8Array(art.width * art.height);
+  const alpha = new Uint8Array(W * H);
   for (let i = 0; i < alpha.length; i++) {
     alpha[i] = image.rgba[i * 4 + 3]!;
     if (alpha[i] === 0) continue;
     if (image.rgba[i * 4] !== rgb[0] || image.rgba[i * 4 + 1] !== rgb[1] || image.rgba[i * 4 + 2] !== rgb[2]) {
-      throw new Error(`${path}: pixel ${i % art.width}, ${Math.floor(i / art.width)} is not #${glyph.brand}`);
+      throw new Error(`${path}: pixel ${i % W}, ${Math.floor(i / W)} is not #${glyph.brand}`);
     }
   }
-  artCache.set(path, alpha);
-  return alpha;
+  // The 8-connected parts of alpha > 0 (label -1: not visited), with their size and box.
+  const label = new Int32Array(W * H).fill(-1);
+  const stack = new Int32Array(W * H);
+  const parts: Array<{ count: number; x0: number; y0: number; x1: number; y1: number }> = [];
+  for (let start = 0; start < alpha.length; start++) {
+    if (alpha[start] === 0 || label[start] !== -1) continue;
+    const part = { count: 0, x0: W, y0: H, x1: -1, y1: -1 };
+    const id = parts.length;
+    let top = 0;
+    stack[top++] = start;
+    label[start] = id;
+    while (top > 0) {
+      const at = stack[--top]!;
+      const x = at % W;
+      const y = (at - x) / W;
+      part.count += 1;
+      part.x0 = Math.min(part.x0, x);
+      part.x1 = Math.max(part.x1, x);
+      part.y0 = Math.min(part.y0, y);
+      part.y1 = Math.max(part.y1, y);
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+          const next = ny * W + nx;
+          if (alpha[next] !== 0 && label[next] === -1) {
+            label[next] = id;
+            stack[top++] = next;
+          }
+        }
+      }
+    }
+    parts.push(part);
+  }
+  if (parts.length === 0) throw new Error(`${path}: no visible pixel`);
+  let best = 0;
+  for (let id = 1; id < parts.length; id++) if (parts[id]!.count > parts[best]!.count) best = id;
+  const kept = parts[best]!;
+  const box = { x: kept.x0, y: kept.y0, w: kept.x1 - kept.x0 + 1, h: kept.y1 - kept.y0 + 1 };
+  const crop = art.crop;
+  if (box.x !== crop.x || box.y !== crop.y || box.w !== crop.w || box.h !== crop.h) {
+    throw new Error(`${path}: the largest part's box is x ${box.x}, y ${box.y}, ${box.w} x ${box.h}, not the catalogue's crop x ${crop.x}, y ${crop.y}, ${crop.w} x ${crop.h}`);
+  }
+  const side = Math.max(box.w, box.h);
+  if (side !== art.side) throw new Error(`${path}: the square side is ${side}, not the catalogue's ${art.side}`);
+  const ox = Math.floor((side - box.w) / 2);
+  const oy = Math.floor((side - box.h) / 2);
+  const square = new Uint8Array(side * side);
+  let dropped = 0;
+  for (let i = 0; i < alpha.length; i++) {
+    if (alpha[i] === 0) continue;
+    if (label[i] !== best) {
+      dropped += 1;
+      continue;
+    }
+    const x = i % W;
+    const y = (i - x) / W;
+    square[(y - box.y + oy) * side + (x - box.x + ox)] = alpha[i]!;
+  }
+  const out: ArtSquare = { side, alpha: square, parts: parts.length, box, dropped };
+  artCache.set(path, out);
+  return out;
 }
 
 /**
- * An exact-area box filter in integers (spec-round3.md 1.1 step 5): the source (W x H coverage) scaled by Hd / H on
- * both axes into the left of an outWidth x Hd canvas. In units of 1 / Hd of a source pixel, source column x spans
+ * An exact-area box filter in integers (spec-round3.md 1.1 step 5; since s2 always square, spec-round4.md 1.1 step 4):
+ * the source (W x H coverage) scaled by Hd / H on both axes into the left of an outWidth x Hd canvas (for the [in]
+ * square W = H and outWidth = Hd). In units of 1 / Hd of a source pixel, source column x spans
  * [x * Hd, (x + 1) * Hd) and target column i spans [i * H, (i + 1) * H), so every overlap is an integer (rows the same);
  * a target pixel is the overlap-weighted sum divided by its area H * H, rounded. Columns past the artwork stay 0.
  */
@@ -536,11 +662,15 @@ const GENERATED = 'Generated by scripts/build-signature-icons.ts; do not edit.';
 export function iconDataText(recipes: Readonly<Recipes>): string {
   const lines: string[] = [];
   lines.push(`// ${GENERATED}`);
-  lines.push('// The recipes of the email signature icons (set "s1", spec-round2.md 1.1 and 3.2): per glyph and CSS size, the fixed');
-  lines.push('// chunks of its palette PNG as base64 (signature + IHDR, tRNS, IDAT + IEND) and the white share of each palette entry.');
-  lines.push('// src/signature/icon-png.ts adds the PLTE chunk in the requested colour. What a recipe gives never changes. Round 3');
-  lines.push('// (spec-round3.md 1.1 and 1.2): every logo size from 16 to 40, and LinkedIn\'s three glyphs from LinkedIn\'s own files.');
+  lines.push(`// The recipes of the email signature icons (set "${ICON_SET}", spec-round2.md 1.1 and 3.2, spec-round4.md 1.5): per glyph`);
+  lines.push('// and CSS size, the fixed chunks of its palette PNG as base64 (signature + IHDR, tRNS, IDAT + IEND) and the white share');
+  lines.push('// of each palette entry. src/signature/icon-png.ts adds the PLTE chunk in the requested colour. What a recipe gives');
+  lines.push('// never changes. Every logo size from 16 to 40 (never below a network\'s minimum), and LinkedIn\'s [in] square from');
+  lines.push('// LinkedIn\'s own files (spec-round4.md 1.1).');
   lines.push('export interface IconRecipe { head: string; trns: string; tail: string; white: readonly number[] }');
+  lines.push('');
+  lines.push('/** The icon set these recipes belong to: the generator keeps no recipe of another set. */');
+  lines.push(`export const ICON_DATA_SET = ${js(ICON_SET)};`);
   lines.push('');
   lines.push('export const ICON_RECIPES: Readonly<Record<string, Readonly<Record<number, IconRecipe>>>> = {');
   for (const [glyph, sizes] of Object.entries(recipes)) {
@@ -578,11 +708,11 @@ export function flagOrder(flags: Readonly<Record<string, string>>): string[] {
 export function pageModuleText(recipes: Readonly<Recipes>, flags: Readonly<Record<string, string>>, callingCodes: Readonly<Record<string, readonly string[]>>, flagBytes: (cc: string, cssWidth: number) => number): string {
   const lines: string[] = [];
   lines.push(`// ${GENERATED}`);
-  lines.push('// What the email signature page knows about its pictures (spec-round2.md 3.2, spec-round3.md 3.3): the logo size');
-  lines.push('// slider and the LinkedIn switch; each glyph\'s network, colour policy, other versions, light-tile rule, minimum size,');
-  lines.push('// clear space, and per CSS size (the sizes the route serves) the bytes of its PNG (the same for every colour) and its');
-  lines.push('// CSS width; each flag\'s English name and file sizes, and the calling codes that pick a flag from "+<code>". No');
-  lines.push('// picture is in here: a signature points at the files on our domain.');
+  lines.push('// What the email signature page knows about its pictures (spec-round2.md 3.2, spec-round3.md 3.3, spec-round4.md');
+  lines.push('// 3.3): the logo size slider and the LinkedIn switch; each glyph\'s network, colour policy, other versions, light-tile');
+  lines.push('// rule, minimum size, clear space, and per CSS size (the sizes the route serves) the bytes of its PNG (the same for');
+  lines.push('// every colour; every glyph is square); each flag\'s English name and file sizes, and the calling codes that pick a');
+  lines.push('// flag from "+<code>". No picture is in here: a signature points at the files on our domain.');
   lines.push('export const ICON_DATA = Object.freeze({');
   lines.push(`  iconSet: ${js(ICON_SET)},`);
   lines.push(`  flagSet: ${js(FLAG_SET)},`);
@@ -597,9 +727,8 @@ export function pageModuleText(recipes: Readonly<Recipes>, flags: Readonly<Recor
   const nullable = (value: string | null): string => (value === null ? 'null' : js(value));
   for (const glyph of SIGNATURE_GLYPHS) {
     const bytes = glyphSizes(glyph).map((px) => `${px}: ${recipeBytes(recipes[glyph.id]![px]!)}`).join(', ');
-    const widths = glyphSizes(glyph).map((px) => `${px}: ${glyphWidth(glyph, px)}`).join(', ');
     lines.push(
-      `    ${key(glyph.id)}: Object.freeze({ kind: ${js(glyph.kind)}, network: ${nullable(glyph.network)}, anyColour: ${glyph.anyColour}, brand: ${nullable(glyph.brand)}, variants: ${frozen(glyph.variants)}, versions: ${frozen(glyph.versions)}, tile: ${nullable(glyph.tile)}, minPx: ${glyphMinPx(glyph)}, clearRatio: ${glyphClearRatio(glyph)}, bytes: Object.freeze({ ${bytes} }), widths: Object.freeze({ ${widths} }) }),`,
+      `    ${key(glyph.id)}: Object.freeze({ kind: ${js(glyph.kind)}, network: ${nullable(glyph.network)}, anyColour: ${glyph.anyColour}, brand: ${nullable(glyph.brand)}, variants: ${frozen(glyph.variants)}, versions: ${frozen(glyph.versions)}, tile: ${nullable(glyph.tile)}, minPx: ${glyphMinPx(glyph)}, clearRatio: ${glyphClearRatio(glyph)}, bytes: Object.freeze({ ${bytes} }) }),`,
     );
   }
   lines.push('  }),');
@@ -618,10 +747,11 @@ export function pageModuleText(recipes: Readonly<Recipes>, flags: Readonly<Recor
 
 // ------------------------------------------------------------------ the run
 
+/** The committed recipes of the current set; none when icon-data.ts holds another set (s1's recipes are not kept). */
 async function committedRecipes(): Promise<Recipes> {
   if (!existsSync(ICON_DATA_FILE)) return {};
-  const module = (await import(pathToFileURL(ICON_DATA_FILE).href)) as { ICON_RECIPES: Recipes };
-  return module.ICON_RECIPES;
+  const module = (await import(pathToFileURL(ICON_DATA_FILE).href)) as { ICON_RECIPES: Recipes; ICON_DATA_SET?: string };
+  return module.ICON_DATA_SET === ICON_SET ? module.ICON_RECIPES : {};
 }
 
 /** Recipes for every glyph and size: the committed one where it still matches, a new one where there is none. */

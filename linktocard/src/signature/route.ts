@@ -1,19 +1,19 @@
 /**
- * GET|HEAD /i/s1/{glyph}-{rrggbb}-{px}.png - an email signature icon or network logo (spec-round2.md 1.1 and 3.3),
- * drawn from its recipe in the requested colour at 2x of a CSS size. Copied signatures point at these URLs, so readers'
- * mail apps (and the tool's preview, same-origin) load them.
+ * GET|HEAD /i/s2/{glyph}-{rrggbb}-{px}.png - an email signature icon or network logo (spec-round2.md 1.1 and 3.3,
+ * spec-round4.md 1.5), drawn from its recipe in the requested colour at 2x of a CSS size. Copied signatures point at
+ * these URLs, so readers' mail apps (and the tool's preview, same-origin) load them.
  *
  * - On only while SIGNATURE_ICONS_ENABLED is "true" (development and staging; production "false" until the owner
- *   approves the tool). Off, or for anything that is not a valid s1 icon, the handler calls next(): the URL then gets
+ *   approves the tool). Off, or for anything that is not a valid s2 icon, the handler calls next(): the URL then gets
  *   exactly the answer of any unknown /i/{a}/{b}.png (404 "Image not found ..."), with no word about the tool.
  * - Strict: one canonical URL per image. Lower case only, six hex digits, a size the glyph has (glyphSizes: never a
  *   logo below its network's minimum), a glyph from the catalogue that is served (LinkedIn's only while
  *   SIGNATURE.linkedinLogo is true), and a colour the glyph may be drawn in (a logo only in its brand colour or a
  *   variant its rules allow), so our server never hands out a recoloured mark, even for a hand-made URL. The query
  *   string is ignored.
- * - Permanent: what a URL under /i/s1/ returns never changes and is never removed (sent emails point at it); a redraw
- *   goes to /i/s2/. tests/node/fixtures/signature/icons-s1-sha256.json (round 2) and icons-s1-r3-sha256.json (round 3:
- *   the slider's sizes and LinkedIn) pin the bytes.
+ * - Permanent: what a URL under /i/s2/ returns never changes and is never removed (sent emails point at it); a redraw
+ *   goes to /i/s3/. tests/node/fixtures/signature/icons-s2-sha256.json pins the bytes. s2 replaced s1 before production
+ *   (s1 was only ever served on staging): /i/s1/ is no longer registered and answers like any unknown image.
  * - Cached for a year everywhere (public, immutable) and in caches.default. No console output, no rate limit, no D1,
  *   R2 or KV access: our code records nothing about these requests. No Cross-Origin-Resource-Policy, which would
  *   block web mail.
@@ -29,7 +29,7 @@ import { iconPng } from './icon-png';
 const CACHE_CONTROL = 'public, max-age=31536000, immutable';
 
 /**
- * The glyph, colour ('rrggbb', lower case) and CSS size of a valid s1 file name; null for anything else. `switches`
+ * The glyph, colour ('rrggbb', lower case) and CSS size of a valid s2 file name; null for anything else. `switches`
  * defaults to src/config.ts (SIGNATURE.linkedinLogo); tests pass their own.
  */
 export function parseIconFile(file: string, switches?: Readonly<{ linkedinLogo: boolean }>): { glyph: string; hex: string; px: number } | null {
@@ -71,7 +71,7 @@ function keep(waitUntil: (work: Promise<unknown>) => void, key: string, copy: Re
   }
 }
 
-/** GET|HEAD /i/s1/:file; calls next() when SIGNATURE_ICONS_ENABLED is not "true" or the file is not a valid s1 icon. */
+/** GET|HEAD /i/s2/:file; calls next() when SIGNATURE_ICONS_ENABLED is not "true" or the file is not a valid s2 icon. */
 export const signatureIconHandler: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!featureEnabled(c.env, 'signatureicons')) return next();
   const icon = parseIconFile(c.req.param('file') ?? '');

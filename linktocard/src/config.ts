@@ -672,8 +672,9 @@ export const FEATURE_FLAGS = {
   charts: 'CHARTS_ENABLED',
   ai: 'AI_ENABLED',
   office: 'OFFICE_ENABLED',
-  // The email signature tool's icon route, GET /i/s1/{glyph}-{rrggbb}-{px}.png (src/signature, spec-round2.md 1.1).
-  // Off, it answers like any unknown image. Once a signature made in production points at it, it must stay on.
+  // The email signature tool's icon route, GET /i/s2/{glyph}-{rrggbb}-{px}.png (src/signature, spec-round2.md 1.1,
+  // spec-round4.md 1.5). Off, it answers like any unknown image. Once a signature made in production points at it, it
+  // must stay on.
   signatureicons: 'SIGNATURE_ICONS_ENABLED',
 } as const;
 export type FeatureName = keyof typeof FEATURE_FLAGS;
@@ -754,17 +755,19 @@ export const SIGNATURE = {
   lookTolerancePx: 1, lookFrameWidthPx: 600, lookTimeoutMs: 5000, maxPreviewHeightPx: 1200,
   // round 2: icons, logos and flags (spec-round2.md 1.5); sizes in CSS px, files are 2x
   contactIconPx: [14, 16, 18],   // small, medium, large text
-  socialIconPx: [30, 36, 42],    // round 2's three logo sizes: still served for signatures made with them, no longer offered (round 3 uses logoMinPx to logoMaxPx)
   flagPx: [16, 20],              // flag widths: before numbers and the address, after the name (height = 3/4)
   iconContrastMin: 3,            // our check for icon colours (WCAG 1.4.11, graphics)
   // round 3 (spec-round3.md 1.2): the logo size slider, in CSS px of a logo's height. Every whole size from logoMinPx
-  // to logoMaxPx is drawn (2x) for every logo and our link icon, as well as socialIconPx's sizes.
+  // to logoMaxPx is drawn (2x) for every logo and our link icon, and no other logo size (spec-round4.md 1.5).
   logoMinPx: 16, logoMaxPx: 40, logoDefaultPx: 36,
-  // the smallest logo height a network's rules allow (spec-round3.md 1.2); a network without a known minimum has none
-  logoNetworkMinPx: { instagram: 30, linkedin: 22, facebook: 16 },
-  // clear space around a logo as a share of its height: half by default, one [in] for LinkedIn (spec-round3.md 1.1)
-  logoClearRatio: 0.5, logoNetworkClearRatio: { linkedin: 1 },
-  // LinkedIn's logo from LinkedIn's own files (owner, 2026-12-17); false: a word, and /i/s1/linkedin* answers 404
+  // the smallest logo height a network's rules allow (spec-round4.md 1.1, 1.2): LinkedIn 21 px on its [in] square,
+  // Instagram the owner's 30, Facebook 16; below it the whole logo row is raised, or that network is a word
+  logoNetworkMinPx: { instagram: 30, linkedin: 21, facebook: 16 },
+  // clear space around a logo as a share of its height: half by default; LinkedIn "2x the i-stroke" (official via
+  // search; measured 0.295 on its files, spec-round4.md 1.1). The gap between logos is the largest of these.
+  logoClearRatio: 0.5, logoNetworkClearRatio: { linkedin: 0.3 },
+  // LinkedIn's logo from LinkedIn's own files, the [in] square only (owner, 2026-12-17); false: a word, and
+  // /i/s2/li* answers 404
   linkedinLogo: true,
 } as const;
 

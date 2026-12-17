@@ -39,10 +39,12 @@ Licences of the icons and flags of the email signature tool (https://linktocard.
    LinkedIn, X, Facebook, Instagram, YouTube, GitHub, TikTok, WhatsApp, Telegram, Pinterest, Snapchat, Threads, Discord, Gmail, Outlook, Apple Mail and Thunderbird are trademarks of their respective owners. Link To Card is not affiliated with them.
 
 3a. LinkedIn logo
-   The LinkedIn logo is LinkedIn's own artwork (the [in] logo files of LinkedIn's brand kit, in blue, black and
-   white), scaled down by Link To Card and otherwise unchanged, as a link to the LinkedIn page entered by the person
-   who makes the signature. It is LinkedIn's trademark, used under LinkedIn's brand terms. The licences in this file
-   do not cover it.
+   The LinkedIn logo is LinkedIn's own artwork, from the [in] logo files of LinkedIn's brand kit (blue, black and
+   white). Link To Card uses only the [in] square of each file: the registered-trademark sign beside it is cropped
+   off, because it cannot be read at the sizes of an email signature. Nothing else is changed: the square keeps
+   LinkedIn's shape, colour and proportions and is scaled down. It is a link to the LinkedIn page entered by the
+   person who makes the signature. It is LinkedIn's trademark, used under LinkedIn's brand terms. The licences in
+   this file do not cover it.
 
 4. Calling codes (which country a "+<code>" number belongs to)
    From the metadata of libphonenumber-js 1.13.18 (https://gitlab.com/catamphetamine/libphonenumber-js), whose
