@@ -2364,7 +2364,10 @@ On staging the same holds: to switch it off there, set `OFFICE_ENABLED = "false"
 `reports/email-signature-tool/spec.md` at the repository root; proposal `docs/proposals/2026-12-email-signature-tool.md`;
 README changelog, 2026-12-16 "The email signature tool", with the recorded browser run). The lead deploys it to staging
 after the review. **Production needs the owner's OK, given after the wording is approved (every sentence of the tool is
-a draft, NOT APPROVED) and after the manual checks below.** Production's build has no trace of it today.
+a draft, NOT APPROVED, except round 5's four changed sentences and seven retirements, approved by the owner on
+2026-12-17) and after the manual checks below.** On 2026-12-17 the owner said production waits for their go-ahead
+after their own tests in Gmail, Outlook and Apple Mail, with no further staging round unless those tests find
+something. Production's build has no trace of it today.
 
 **Round 5 on staging since 2026-12-17 about 22:40 UTC:** version `c41d9d20-0684-4e30-a4b1-ac441355c610`, built from
 `8c3779a` with deploy:production's SITE_* values plus `signature` (65 pages), `SIGNATURE_ICONS_ENABLED` "true" on
@@ -2511,7 +2514,8 @@ What it adds:
   nothing raises the logo row and nothing turns a logo into a word because of its size. This does not follow
   Instagram's guideline (never smaller than 29 px) or LinkedIn's (21 px on screen, measured on the [in]), both found
   via search (`scripts/signature-icons/SOURCES.md`); the page no longer says that the logos follow the networks'
-  smallest sizes. The set stays `s3`: 71 renders were added (Instagram at 16 to 29 px in `ff0069`, `000000`, `ffffff`
+  smallest sizes, and, at the owner's decision of 2026-12-17, no sentence says that they do not. The owner approved
+  round 5's wording on 2026-12-17 (W-D3 item 5, W-F7, W-I71 and W-I96, and the seven retirements). The set stays `s3`: 71 renders were added (Instagram at 16 to 29 px in `ff0069`, `000000`, `ffffff`
   and `2563eb`: 56; `li-2867b2`, `liblack-000000` and `liwhite-ffffff` at 16 to 20 px: 15) and no existing render
   changed: `tests/node/fixtures/signature/icons-s3-sha256.json` is round 4's file plus these 71 keys (631 renders).
   Those URLs answered 404 with `no-store` before round 5 and answer 200 from its deploy on. The Worker bundle grows by

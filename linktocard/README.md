@@ -21,12 +21,14 @@ on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
-- **Built, not deployed: the free email signature tool** (branch `signature-1216`, finished 2026-12-16; changelog,
-  2026-12-16 "The email signature tool"; GO-LIVE.md section 22; `docs/proposals/2026-12-email-signature-tool.md`). One
+- **On staging only, not in production: the free email signature tool** (branch `signature-1216`, finished
+  2026-12-16; round 5 on staging since 2026-12-17 as `c41d9d20`; changelog, 2026-12-16 "The email signature tool";
+  GO-LIVE.md section 22; `docs/proposals/2026-12-email-signature-tool.md`). One
   page, `/tools/email-signature-generator`, behind the site feature `signature`: build a signature, measure it, and
   shrink one the visitor already has, all in the visitor's browser. `deploy:staging` builds it and `deploy:production`
-  does not. Staging after the review; production only with the owner's OK, after the wording is approved (every
-  sentence of the tool is NOT APPROVED) and after the manual checks of GO-LIVE.md section 22. Since round 2
+  does not. Production only with the owner's OK, after the wording is approved (every
+  sentence of the tool is NOT APPROVED, except round 5's four changed sentences and seven retirements, which the owner
+  approved on 2026-12-17) and after the manual checks of GO-LIVE.md section 22. Since round 2
   (`reports/email-signature-tool/spec-round2.md`) one Worker route serves its icons and logos, `GET /i/s3/...` (since
   round 4's polish 3; `/i/s1/` and `/i/s2/` were retired before production, `reports/email-signature-tool/spec-round4.md`
   1.5), behind
@@ -1569,11 +1571,18 @@ it if it is wrong.
     only when needed: `signature-html.js` (89,971 bytes, 36,013 gzipped) on the first use of SHRINK, `signature-png.js`
     (74,591 bytes, 25,081 gzipped) when a PNG picture is first made. `@pdf-lib/upng` 1.0.1 is declared as a development
     dependency (it was already installed through `pdf-lib`). Limits are `SIGNATURE` in `src/config.ts`.
-  - **Every visible sentence of the tool is NOT APPROVED.** The page uses the drafts of
+  - **Every visible sentence of the tool was NOT APPROVED in this build** (for the round 5 sentences and retirements the
+    owner approved on 2026-12-17, see the next item). The page uses the drafts of
     `reports/email-signature-tool/wording.md` by id, unchanged; the thirty to read first are in `wording-key.md`. Drafts
     the builders added are listed at the end of `wording.md` under "Added during the build" (W-B42b, W-H4, W-A14,
     W-B82, W-B83, W-B84, W-F0, W-S59c, W-S59d, W-S70 to W-S79). The Terms and Privacy drafts W-X1 and W-X2 are not
     applied in this build.
+  - **Wording approved since (2026-12-17):** round 5's four changed sentences (W-D3 item 5, W-F7, W-I71, W-I96) and
+    its seven retirements (W-I81, W-I81s, W-I82, W-I83, W-I84, W-I85, W-I85s), at their text in `wording.md`, "Round
+    5"; the owner declined the optional sentence under the logo slider saying that small logos do not follow
+    Instagram's and LinkedIn's guidelines. Every other sentence of the tool is still NOT APPROVED, and W-D3 item 5,
+    W-F7 and W-I96 keep their VERIFY AT SOURCE marks. Production waits for the owner's go-ahead after their own tests
+    in Gmail, Outlook and Apple Mail.
   - Tests: `tests/node/signature-core.test.ts`, `signature-meter.test.ts`, `signature-lint.test.ts`,
     `signature-html.test.ts`, `signature-images.test.ts`, `signature-look.test.ts`, `signature-shrink.test.ts`,
     `signature-page.test.ts`, `signature-own-output.test.ts`, `signature-site.test.ts`, and

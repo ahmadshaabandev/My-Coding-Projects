@@ -1,6 +1,8 @@
 # Email signature tool: every sentence a visitor can see (drafts, final spec version)
 
-Written 2026-12-16. **None of these sentences is approved.** Each one is a draft for the owner to approve, change or
+Written 2026-12-16. **None of these sentences is approved, except the eleven round 5 items the owner approved on
+2026-12-17: the changed W-D3 item 5, W-F7, W-I71 and W-I96, and the retirement of W-I81, W-I81s, W-I82, W-I83, W-I84,
+W-I85 and W-I85s (section "Round 5" at the end).** Every other one is a draft for the owner to approve, change or
 reject. The ids (W-...) are the ones the build spec refers to
 (`/tmp/claude-0/-home-user-My-Coding-Projects/70f133a4-117f-556d-9972-d1c5365e2e92/scratchpad/sig/spec.md`).
 The thirty sentences to read first are in `wording-key.md` in the same folder.
@@ -414,8 +416,8 @@ photo-like test picture) and the "2 to 6 KB" in W-F3 (two test pictures); "167 K
 ## Added during the build
 
 Drafts the builders added because a sentence the page needs was missing above (2026-12-16, branch `signature-1216`).
-**None of them is approved**; like every sentence of this file they are drafts for the owner to approve, change or
-reject. "In the code" says whether the page shows the draft at the finishing commit.
+**None of them is approved**; like every sentence of this file except the eleven round 5 items the owner approved on
+2026-12-17 (section "Round 5" below), they are drafts for the owner to approve, change or reject. "In the code" says whether the page shows the draft at the finishing commit.
 
 | id | Where | Draft | Added by | In the code |
 |---|---|---|---|---|
@@ -747,8 +749,9 @@ rows they come from.
 
 ### Round 5 (2026-12-17): no logo minimums
 
-Drafts of the round 5 addendum (`reports/email-signature-tool/spec-round5.md`). **NOT APPROVED: none of them is
-approved.** "(changed)" replaces the latest draft of the same id above, which stays there for comparison. "Retired in
+Drafts of the round 5 addendum (`reports/email-signature-tool/spec-round5.md`). **APPROVED by the owner on 2026-12-17:
+the four changed drafts below and the seven retirements** (see "The round 5 drafts to approve" below). Approval is of
+the wording; the **VERIFY AT SOURCE** marks stay until those facts are checked at the source. "(changed)" replaces the latest draft of the same id above, which stays there for comparison. "Retired in
 round 5" means the sentence is taken out of the page and its scripts; its earlier rows above stay as history and are
 not deleted. Placeholders as in round 4. Sentences marked **VERIFY AT SOURCE** rest on search summaries only (no brand
 page could be opened; `.../scratchpad/sig-r4/audit/brand.md`). "In the code" says where each sentence is once round 5's
@@ -781,13 +784,14 @@ Retired in round 5 (taken out of the page and its scripts by order B; their rows
 
 Unchanged and still true after round 5 (no new draft): W-I23, W-I24, W-I70, W-I80 (now true at every size: every logo
 is the slider's height), W-I90, W-I90s, W-I91, W-I92, W-I93, W-I94, W-I94s, W-I95, W-P14, W-I61. No new sentence is
-added.
+added. These fourteen are not approved: of round 5, only the eleven rows of "The round 5 drafts to approve" are.
 
 Notes for the owner (not drafts):
 - No sentence of the page says any more that the logos follow the networks' smallest sizes, and none says that they do
   not. Instagram's logo at 16 to 28 pixels and LinkedIn's at 16 to 20 pixels are below the smallest sizes their
   guidelines give (29 pixels; 21 pixels on the [in]; both from search summaries of their official pages). A sentence
-  telling visitors so is not drafted here; it is offered to you separately.
+  telling visitors so is not drafted here; it was offered to the owner separately, and the owner declined it on
+  2026-12-17 (verbatim: "Leave out the optional guideline line under the size slider.").
 - LinkedIn at 16, 17 and 19 pixels: the blue between the "i" and the "n" is one pixel wide, so on screens without high
   resolution the "in" looks softer than at 21 pixels. It is LinkedIn's file scaled down, nothing redrawn.
 - Default size unchanged (36 pixels): only a visitor who moves the slider below 30 or 21 pixels gets smaller logos than
@@ -796,7 +800,9 @@ Notes for the owner (not drafts):
 #### The round 5 drafts to approve, with their current text
 
 Every visitor-visible sentence round 5 changed or retired, at its latest version (R6). The final stage of round 5
-checks each against the code and sends this list. **NOT APPROVED.**
+checks each against the code and sends this list. **APPROVED by the owner on 2026-12-17, all eleven rows** (verbatim:
+"Approved: 1. All four wording changes (W-D3 item 5, W-F7, W-I71, W-I96) and the seven retired items."). The
+**VERIFY AT SOURCE** marks of W-D3 item 5, W-F7 and W-I96 stay: approving the wording does not check those facts.
 
 | id | Where it shows | Round 5 | Current draft |
 |---|---|---|---|
