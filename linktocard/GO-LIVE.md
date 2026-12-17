@@ -2360,13 +2360,24 @@ On staging the same holds: to switch it off there, set `OFFICE_ENABLED = "false"
 
 ## 22. Email signature tool (staging only; production only with the owner's OK)
 
-**State: staging only, and not deployed yet.** Built on branch `signature-1216` (2026-12-16; spec
+**State: staging only.** Built on branch `signature-1216` (2026-12-16; spec
 `reports/email-signature-tool/spec.md` at the repository root; proposal `docs/proposals/2026-12-email-signature-tool.md`;
 README changelog, 2026-12-16 "The email signature tool", with the recorded browser run). The lead deploys it to staging
 after the review. **Production needs the owner's OK, given after the wording is approved (every sentence of the tool is
 a draft, NOT APPROVED) and after the manual checks below.** Production's build has no trace of it today.
 
-**Round 3 on staging since 2026-12-17 about 15:25 UTC:** version `629feac8-cf49-404a-834b-229c544c9e5a`, built from
+**Round 4 on staging since 2026-12-17 about 20:35 UTC:** version `a5eb91a1-9888-4c18-a5a1-40e92661a2ec`, built from
+`bf88295` with deploy:production's SITE_* values plus `signature` (65 pages), `SIGNATURE_ICONS_ENABLED` "true" on
+staging. Page, home page and the changed signature scripts and licence file served by staging are byte-identical to
+that build. 14 sampled `/i/s3/` icons (LinkedIn's square at 21 and 40 px, its black and white versions, Facebook,
+Pinterest, white X and GitHub, size 16) answer 200 with `public, max-age=31536000, immutable` and match their pinned
+sha256; `li-2867b2-20`, `instagram-ff0069-29`, `linkedin-2867b2-22`, LinkedIn in another colour, a white Threads, sizes
+41 and 42, and every `/i/s1/` and `/i/s2/` address answer 404 with `no-store`. A Chromium run against staging (logo
+sizes 16, 24 and 36, light and dark, desktop 1280 and iPhone 13, the five layouts, white X and GitHub) saw no request
+to another host, no policy violation, no console error and no failed picture; all 251 pictures are exactly 2x their
+size. The staging container reported no changes; the cron stayed `17 * * * *`.
+
+**Round 3 on staging from 2026-12-17 about 15:25 UTC:** version `629feac8-cf49-404a-834b-229c544c9e5a`, built from
 `5e55d86` with deploy:production's SITE_* values plus `signature` (65 pages), `SIGNATURE_ICONS_ENABLED` "true" on
 staging. Page, home page and the changed signature scripts served by staging are byte-identical to that build. New
 sizes and LinkedIn's files answer 200 (`linkedin-2867b2-22`, `linkedinblack-000000-30`, `linkedinwhite-ffffff-36`,
