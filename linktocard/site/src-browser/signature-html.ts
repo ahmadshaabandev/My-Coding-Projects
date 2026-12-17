@@ -99,6 +99,8 @@ export interface SigImage {
   pixelWidth: number | null;
   pixelHeight: number | null;
   frames: number | null;
+  /** Set by analyse() for our own icon, logo and flag pictures (spec-round2.md 1.15), whose bytes it knows. */
+  ours?: 'icon' | 'flag';
 }
 
 export interface SigModel {
@@ -182,12 +184,12 @@ function classOf(name: string): ElementClass {
 const ATTR_GLOBAL = words('style width height border cellpadding cellspacing colspan rowspan align valign dir nowrap bgcolor role class lang title');
 /** Attributes allowed on one element only. */
 const ATTR_ON = new Map<string, Set<string>>([
-  ['a', words('href target')],
+  ['a', words('href target rel')],
   ['img', words('src alt')],
   ['font', words('color face size')],
 ]);
 /** Every allowed attribute name except `class` (the 'attributes' row of weigh). */
-const ATTR_NAMES = new Set<string>([...ATTR_GLOBAL, 'href', 'target', 'src', 'alt', 'color', 'face', 'size']);
+const ATTR_NAMES = new Set<string>([...ATTR_GLOBAL, 'href', 'target', 'rel', 'src', 'alt', 'color', 'face', 'size']);
 ATTR_NAMES.delete('class');
 
 function attrAllowed(name: string, element: string): boolean {
@@ -810,12 +812,37 @@ function dropElement(element: Element, ctx: Context): void {
   walk(element.children, SILENT.has(element.name) || isOfficeName(element.name));
 }
 
+/** The link types kept in a rel attribute (spec-round2.md 1.13); every other one is dropped. */
+const REL_KEPT = words('noopener noreferrer nofollow');
+
+/** A rel value filtered: tokens in lower case, only those of REL_KEPT, each once, in written order. */
+function relValue(raw: string): string {
+  const kept: string[] = [];
+  for (const token of raw.toLowerCase().split(/[ \t\r\n\f]+/)) if (REL_KEPT.has(token) && !kept.includes(token)) kept.push(token);
+  return kept.join(' ');
+}
+
+/** A link kept with target="_blank" gets rel="noopener": appended to its rel, or as a new rel right after target. */
+function withNoopener(attrs: Array<[string, string]>): void {
+  const target = attrs.findIndex(([key]) => key === 'target');
+  if (target < 0) return;
+  const rel = attrs.findIndex(([key]) => key === 'rel');
+  if (rel < 0) attrs.splice(target + 1, 0, ['rel', 'noopener']);
+  else if (!attrs[rel]![1].split(' ').includes('noopener')) attrs[rel] = ['rel', `${attrs[rel]![1]} noopener`];
+}
+
 function cleanAttrs(element: Element, name: string, ctx: Context, src: string | null): Array<[string, string]> {
   const report = ctx.report;
   const attrs: Array<[string, string]> = [];
   const attribs = element.attribs;
   for (const key of Object.keys(attribs)) {
     const raw = attribs[key]!;
+    if (key === 'rel' && name === 'a') {
+      const value = relValue(raw);
+      if (value !== '') attrs.push(['rel', value]);
+      else report.attrsDropped += 1;
+      continue;
+    }
     if (key === 'style') {
       const kept = declText(safeDecls(raw, report, true));
       if (kept !== '') attrs.push(['style', kept]);
@@ -847,6 +874,7 @@ function cleanAttrs(element: Element, name: string, ctx: Context, src: string | 
     }
     attrs.push([key, rule.ignoreCase ? value.toLowerCase() : value]);
   }
+  if (name === 'a') withNoopener(attrs);
   return attrs;
 }
 
@@ -973,7 +1001,7 @@ function serializeNodes(nodes: readonly SNode[], preview: boolean, placeholders:
         if (!attrAllowed(key, name)) continue;
         let written = value;
         if (preview) {
-          if (key === 'target') continue;
+          if (key === 'target' || key === 'rel') continue;
           if (key === 'href') written = '#';
           else if (key === 'src' && (!/^data:/i.test(value) || placeholders.has(imageIndex))) written = PLACEHOLDER;
         }
@@ -993,7 +1021,7 @@ function serializeNodes(nodes: readonly SNode[], preview: boolean, placeholders:
 
 /**
  * Writes a Sanitized value: one <style> first while rules remain, then the tree. The preview form (5.2) changes
- * every href to "#", drops target, gives every <a> tabindex="-1", and shows the grey placeholder for every src that
+ * every href to "#", drops target and rel, gives every <a> tabindex="-1", and shows the grey placeholder for every src that
  * is not data: and for the data: pictures listed in placeholderImages (positions in SigModel.images).
  */
 export function serialize(s: Sanitized, options: { preview?: boolean; placeholderImages?: number[] } = {}): string {
@@ -1081,6 +1109,103 @@ export function linksOf(tree: SNode[]): string[] {
   };
   go(tree);
   return links;
+}
+
+/** The address a link stands for in plain text: the http or https address, the address of a mailto: link (decoded,
+ * without its ?query), the number of a tel: link. */
+function linkAddress(href: string): string {
+  if (/^mailto:/i.test(href)) {
+    const value = href.slice(7).split('?')[0]!;
+    try {
+      return decodeURIComponent(value);
+    } catch {
+      return value;
+    }
+  }
+  if (/^tel:/i.test(href)) return href.slice(4);
+  return href;
+}
+
+/** A label or address compared as the reader sees it: lower case, without a leading `scheme:` or `scheme://`, a
+ * leading `www.` and a final `/`; a phone number also without spaces and ( ) . - /. */
+function sameAddress(label: string, address: string, tel: boolean): boolean {
+  const plain = (text: string): string => {
+    const value = text.trim().toLowerCase().replace(/^[a-z][a-z0-9+.-]*:(\/\/)?/, '').replace(/^www\./, '').replace(/\/$/, '');
+    return tel ? value.replace(/[\s().\-/]/g, '') : value;
+  };
+  return plain(label) === plain(address);
+}
+
+const HTTP_HREF = /^https?:/i;
+const SEPARATORS = '|\u00b7\u2022\\-\u2013\u2014/,';
+const SEPARATOR_LINE = new RegExp(`^[\\s\u00a0${SEPARATORS}]*$`);
+const LEADING_SEPARATOR = new RegExp(`^[\\s\u00a0]*[${SEPARATORS}]+(?:[\\s\u00a0]+|$)`);
+const TRAILING_SEPARATOR = new RegExp(`(?:^|[\\s\u00a0]+)[${SEPARATORS}]+[\\s\u00a0]*$`);
+
+/**
+ * The plain text of SHRINK's "Copy as plain text" (spec-round2.md 1.12): textOf, with each link's address written the
+ * way BUILD writes it. A link's label is its text, or the alt texts of its pictures when it has none; a label that is
+ * its address stays in place, written once (an http or https link as its address, an email address or a phone number
+ * as written); an empty
+ * label is replaced by the address; any other link becomes a line "label: address". Lines made only of separators
+ * (| · • - – — / , and spaces) are then dropped, and such separators at the start or end of a line are trimmed.
+ */
+export function linkedTextOf(tree: SNode[]): string {
+  const parts: string[] = [];
+  const label = (node: ElNode): string => {
+    const words: string[] = [];
+    const alts: string[] = [];
+    const go = (nodes: readonly SNode[]): void => {
+      for (const child of nodes) {
+        if (child.t === 'text') words.push(collapse(child.data));
+        else {
+          if (child.name === 'img') {
+            const alt = collapse(attrOf(child, 'alt') ?? '').trim();
+            if (alt !== '') alts.push(alt);
+          } else if (TEXT_BLOCK.has(child.name)) words.push(' ');
+          go(child.children);
+        }
+      }
+    };
+    go(node.children);
+    const text = words.join('').replace(/ +/g, ' ').trim();
+    return text.replace(/\u00a0/g, ' ').trim() === '' ? alts.join(' ') : text;
+  };
+  const go = (nodes: readonly SNode[]): void => {
+    for (const node of nodes) {
+      if (node.t === 'text') {
+        parts.push(collapse(node.data));
+        continue;
+      }
+      const block = TEXT_BLOCK.has(node.name);
+      if (block) parts.push('\n');
+      const href = node.name === 'a' ? attrOf(node, 'href') : null;
+      if (href !== null) {
+        const tel = /^tel:/i.test(href);
+        const address = linkAddress(href);
+        const text = label(node);
+        if (text.replace(/\u00a0/g, ' ').trim() === '') parts.push(address);
+        // An http or https label that is its address becomes the full address; a mailto or tel one stays as written.
+        else if (sameAddress(text, address, tel)) parts.push(HTTP_HREF.test(href) ? address : text);
+        else parts.push(`\n${text}: ${address}\n`);
+      } else go(node.children);
+      if (block) parts.push('\n');
+    }
+  };
+  go(tree);
+  return finishLines(parts.join(''))
+    .split('\n')
+    .filter((line) => !SEPARATOR_LINE.test(line))
+    .map((line) => {
+      let out = line;
+      for (let before = ''; before !== out; ) {
+        before = out;
+        out = out.replace(LEADING_SEPARATOR, '').replace(TRAILING_SEPARATOR, '');
+      }
+      return out.replace(/^ +| +$/g, '');
+    })
+    .filter((line) => line !== '')
+    .join('\n');
 }
 
 /** For each img: its source kind and its width and height attributes. */
@@ -1398,8 +1523,58 @@ const COPY_RESIDUE = words('font-variant-ligatures:normal font-variant-caps:norm
 
 /** The editor-only Office declarations of size-and-storage.md 6.4 (tab-stops is kept: Word's engine uses it). */
 const EDITOR_ONLY = /^(mso-no-proof|mso-style-[a-z-]+|mso-theme(color|shade|tint)|mso-yfti-[a-z-]+|mso-pagination|mso-ligatures|mso-font-(charset|pitch|signature|alt|kerning)|mso-generic-font-family|mso-outline-level|mso-layout-grid-align|mso-header-margin|mso-footer-margin|mso-paper-source|mso-default-props|mso-bookmark|panose-1)$/;
-/** Removed only when the text is Latin script only. */
-const LANGUAGE_ONLY = /^(mso-(fareast|ansi|bidi)-language|mso-(ascii|hansi|bidi|fareast)-theme-font)$/;
+/** Removed always (spec-round2.md 1.14): Word's spelling and grammar marks, and `page`, which names an @page rule the
+ * clean-up has always removed. */
+const EDITOR_MARKS = /^(mso-spl-e|mso-gram-e|page)$/;
+/** Removed only when the text is Latin script only: the languages, theme fonts and fonts Word keeps for East Asian
+ * and right-to-left scripts. */
+const LANGUAGE_ONLY = /^(mso-(fareast|ansi|bidi)-language|mso-(ascii|hansi|bidi|fareast)-theme-font|mso-(fareast|bidi)-font-family|mso-bidi-font-(size|weight|style))$/;
+/** Word's own name for the font of Latin letters: removed when the same declarations' font-family starts with it. */
+const FONT_ALIAS = /^mso-(ascii|hansi)-font-family$/;
+
+const unquoted = (value: string): string => value.trim().replace(/^(["'])(.*)\1$/, '$2').trim().toLowerCase();
+
+/** The first family of the last font-family declaration, without quotes, in lower case ('' without one). */
+function firstFamily(decls: ReadonlyArray<readonly [string, string]>): string {
+  let family = '';
+  for (const [p, v] of decls) if (p === 'font-family') family = unquoted(v.split(',')[0] ?? '');
+  return family;
+}
+
+/** A selector the dead-rule test can read: an optional tag, one or more classes, an optional pseudo-class. */
+const CLASS_SELECTOR = /^([a-z][a-z0-9]*)?((?:\.[\w-]+)+)(?::[\w-]+)?$/i;
+
+/**
+ * Removes from the style block the selectors that match no element of the tree (spec-round2.md 1.14 item 4): a
+ * selector `tag.class` (tag optional, one or more classes, an optional pseudo-class) is dead when no element has that
+ * tag and all those classes. A rule left with no selector goes. A selector list with quotes or brackets, and every
+ * selector of another form, is kept. Returns the new style block and how many selectors went.
+ */
+function withoutDeadSelectors(tree: readonly SNode[], css: string): { css: string; removed: number } {
+  const elements: Array<{ tag: string; classes: Set<string> }> = [];
+  eachElement(tree, (node) => {
+    const names = (attrOf(node, 'class') ?? '').toLowerCase().split(/\s+/).filter((part) => part !== '');
+    elements.push({ tag: node.name, classes: new Set(names) });
+  });
+  const alive = (selector: string): boolean => {
+    const found = CLASS_SELECTOR.exec(selector);
+    if (!found) return true;
+    const tag = found[1]?.toLowerCase();
+    const classes = found[2]!.slice(1).toLowerCase().split('.');
+    return elements.some((element) => (tag === undefined || element.tag === tag) && classes.every((name) => element.classes.has(name)));
+  };
+  let removed = 0;
+  const rules = rulesOf(css).filter((rule) => {
+    if (/["'[\]]/.test(rule.selector)) return true;
+    const parts = rule.selector.split(',').map((part) => part.trim());
+    const kept = parts.filter(alive);
+    removed += parts.length - kept.length;
+    if (kept.length === parts.length) return true;
+    rule.selector = kept.join(', ');
+    return kept.length > 0;
+  });
+  return removed > 0 ? { css: rulesText(rules), removed } : { css, removed: 0 };
+}
 const LATIN_LANG = /^(en|fr|de|es|it|pt|nl|sv|da|nb|nn|no|fi|pl|cs|sk|sl|hr|hu|ro|ca|et|lv|lt|ga|cy|is|mt|tr|id|ms|sq|eu|gl|af|sw)(-|$)/i;
 
 /** Left as written by the unit tidy: Outlook (Word's engine) reads them, and the tool's own layouts hold them on purpose. */
@@ -1577,8 +1752,9 @@ export function reduce(s: Sanitized, option: ReduceOption): { result: Sanitized;
     const result = mapDeclarations(tree, css, (decls) => {
       let count = 0;
       const kept: Array<[string, string]> = [];
+      const family = firstFamily(decls);
       for (const [p, v] of decls) {
-        if (EDITOR_ONLY.test(p) || (latin && LANGUAGE_ONLY.test(p))) {
+        if (EDITOR_ONLY.test(p) || EDITOR_MARKS.test(p) || (latin && LANGUAGE_ONLY.test(p)) || (FONT_ALIAS.test(p) && family !== '' && unquoted(v) === family)) {
           count += 1;
           continue;
         }
@@ -1588,8 +1764,9 @@ export function reduce(s: Sanitized, option: ReduceOption): { result: Sanitized;
       }
       return { decls: kept, changed: count };
     });
-    css = result.css;
-    changed = result.changed;
+    const dead = withoutDeadSelectors(tree, result.css);
+    css = dead.css;
+    changed = result.changed + dead.removed;
     if (latin) {
       eachElement(tree, (node) => {
         const at = node.attrs.findIndex(([key, value]) => key === 'lang' && LATIN_LANG.test(value));

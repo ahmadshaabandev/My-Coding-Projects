@@ -729,7 +729,7 @@ export const SIGNATURE = {
   // the form
   maxNameChars: 80, maxLineChars: 120, maxLabelChars: 12, maxPhoneChars: 40, maxEmailChars: 254, maxUrlChars: 2000,
   maxAddressChars: 200, maxAddressLines: 3, maxCustomLabelChars: 20, maxCtaChars: 60, maxDisclaimerChars: 2000,
-  maxAltChars: 120, maxSocialLinks: 9, telMinDigits: 5, telMaxDigits: 15,
+  maxAltChars: 120, maxSocialLinks: 15, telMinDigits: 5, telMaxDigits: 15,
   // the picture
   imageMinWidthPx: 24, imageMaxWidthPx: 240, imageDefaultWidthPx: 80,
   maxImageFileBytes: 15 * 1024 * 1024, maxImagePixels: 30_000_000, maxOutputPixels: 1_000_000, maxOutputSidePx: 4096,
@@ -747,7 +747,7 @@ export const SIGNATURE = {
   htmlGoodChars: 5_000, htmlHeavyChars: 10_000,
   imageGoodBytes: 10 * 1024, imageHeavyBytes: 30 * 1024, imagesGoodBytes: 30 * 1024, imagesHeavyBytes: 100 * 1024,
   perEmailGoodBytes: 45 * 1024, perEmailHeavyBytes: 140 * 1024, maxWidthPx: 600,
-  contrastLightMin: 4.5, contrastDarkMin: 3,
+  contrastLightMin: 4.5, contrastDarkMin: 4.5,   // on #ffffff and on the preview's dark #121212 (spec-round2.md 1.10)
   // estimates and the yearly inputs
   mimeHeaderBytes: 330, defaultDaysPerYear: 230, maxEmailsPerDay: 1000, maxDaysPerYear: 366, maxMailboxGb: 1000,
   // the look check and the preview

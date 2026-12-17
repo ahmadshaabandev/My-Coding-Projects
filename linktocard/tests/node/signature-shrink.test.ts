@@ -17,6 +17,10 @@ import * as pipeline from '../../site/public/assets/js/signature-shrink.js';
 import * as images from '../../site/public/assets/js/signature-images.js';
 // @ts-expect-error - a plain browser module without types
 import * as meter from '../../site/public/assets/js/signature-meter.js';
+// @ts-expect-error - a plain browser module without types
+import * as core from '../../site/public/assets/js/signature-core.js';
+// @ts-expect-error - a plain browser module without types
+import { ICON_DATA } from '../../site/public/assets/js/signature-icon-data.js';
 
 type Engine = typeof EngineModule;
 type Step = { step: string; applied: boolean; savedChars: number; reason: string | null; diffs: Array<{ kind: string; [key: string]: unknown }> };
@@ -435,6 +439,109 @@ describe('shrink: the images step (5.4, 5.5)', () => {
   it('works with the real sniffing of signature-images.js on the result', () => {
     expect(images.sniffImage(SMALL_JPEG)).toMatchObject({ mime: 'image/jpeg', width: 30, height: 10 });
     expect(images.sniffImage(PHOTO)).toMatchObject({ mime: 'image/png', width: 60, height: 20 });
+  });
+});
+
+/* ------------------------------------------------------------------ round 2: icons, logos, flags and plain text */
+
+describe('our icons, logos and flags through SHRINK (spec-round2.md 1.12, 1.15)', () => {
+  /** A BUILD signature with six logos, LinkedIn as a word, the website icon, contact icons, phone and address flags and a name flag. */
+  function iconSignature(): { html: string; data: Record<string, unknown>; options: Record<string, unknown> } {
+    const { data, options, errors } = core.normalizeFields({
+      name: 'Alex Example', title: 'Sales Manager', company: 'Example Co', phone: '+961 1 234 567', mobile: '+1 555 0101', email: 'alex@example.com',
+      website: 'example.com', address: '1 Example Street\nSpringfield', map_url: 'maps.example.com/?q=1',
+      social_linkedin: 'linkedin.com/in/alex-example', social_x: 'x.com/alexexample', social_facebook: 'facebook.com/alexexample', social_instagram: 'instagram.com/alexexample',
+      social_github: 'github.com/alexexample', social_tiktok: 'tiktok.com/@alexexample', social_telegram: '@alex_example', social_website: 'on',
+      social_style: 'icons', contact_marks: 'icons', icon_colour: 'custom', icon_hex: '#0f766e', flags: 'on', flag_phone: 'lb', flag_mobile: 'us',
+      flag_place: 'name', flag_place_country: 'lb', name_font: 'georgia', font: 'verdana',
+    }, LIMITS);
+    expect(errors).toEqual([]);
+    // The form offers one more flag, after the name or before the address; this hand-made signature has both.
+    data.flags.address = 'lb';
+    return { html: core.buildSignature(data, options), data, options };
+  }
+  /** Every img with its attributes and the link around it. */
+  const pictures = (html: string): Array<Record<string, string | null>> => {
+    const doc = engine.sanitize(html, LIMITS);
+    const out: Array<Record<string, string | null>> = [];
+    const walk = (nodes: EngineModule.SNode[], link: Record<string, string> | null): void => {
+      for (const node of nodes) {
+        if (node.t !== 'el') continue;
+        const attrs = Object.fromEntries(node.attrs);
+        if (node.name === 'img') out.push({ src: attrs.src ?? null, width: attrs.width ?? null, height: attrs.height ?? null, alt: attrs.alt ?? null, border: attrs.border ?? null, href: link?.href ?? null, target: link?.target ?? null, rel: link?.rel ?? null });
+        walk(node.children, node.name === 'a' ? attrs : link);
+      }
+    };
+    walk(doc.tree, null);
+    return out;
+  };
+
+  it('every step but images keeps every picture (src, width, height, alt, border) inside the same link with its rel', async () => {
+    const { html, data, options } = iconSignature();
+    const before = pictures(html);
+    expect(before.length).toBe(17);
+    expect(before.filter((p) => p.target === '_blank').every((p) => p.rel === 'noopener')).toBe(true);
+    const ours = core.signaturePictures(data, options) as Array<{ src: string }>;
+    expect(new Set(before.map((p) => p.src))).toEqual(new Set(ours.map((p) => p.src)));
+    for (const step of engine.REDUCE_ORDER.filter((id) => id !== 'images')) {
+      const { analysis, result } = await run(html, { steps: { [step]: true } }, {}, { iconHosts: ['linktocard.com'] });
+      expect(result.ok, step).toBe(true);
+      expect(pictures(result.html), step).toEqual(before);
+      expect(engine.sameContent(analysis.sanitized as EngineModule.Sanitized, result.sanitized), step).toEqual([]);
+    }
+    const all = await run(html, { steps: Object.fromEntries(engine.REDUCE_ORDER.filter((id) => id !== 'images').map((id) => [id, true])) }, {}, { iconHosts: ['linktocard.com'] });
+    expect(pictures(all.result.html)).toEqual(before);
+    // The builder's own output is already in the sanitiser's form: no step finds anything to do.
+    expect(all.result.html).toBe(html);
+    // With the images step ticked too: our pictures have no file the page holds, so the step has nothing to do.
+    const images = await run(html, {}, { optimiseImage: async () => { throw new Error('not called'); } }, { iconHosts: ['linktocard.com'] });
+    expect(stepOf(images.result, 'images')).toMatchObject({ applied: false, reason: 'not-applicable' });
+    expect(pictures(images.result.html)).toEqual(before);
+  });
+
+  it('analyse gives each of our pictures its file\'s bytes and pixel size, so that the meter measures them ("either")', async () => {
+    const { html, data, options } = iconSignature();
+    const analysis = (await analyse(html, { iconHosts: ['linktocard.com'] })) as Analysis & { model: EngineModule.SigModel; baselineHtml: string; baselineText: string };
+    const images = analysis.model.images as Array<EngineModule.SigImage & { ours?: string }>;
+    expect(images.length).toBe(17);
+    for (const image of images) {
+      const found = core.ourPicture(image.src, ['linktocard.com']);
+      expect(found, image.src).not.toBeNull();
+      expect(image.ours).toBe(found.type);
+      expect(image.bytes).toBe(found.type === 'icon' ? ICON_DATA.glyphs[found.glyph].bytes[found.px] : ICON_DATA.flags[found.cc].bytes[found.width]);
+      expect([image.pixelWidth, image.pixelHeight]).toEqual([2 * image.widthAttr!, 2 * image.heightAttr!]);
+    }
+    const m = meter.measure({ html: analysis.baselineHtml, text: analysis.baselineText, dataUris: analysis.model.dataUris, hiddenBytes: analysis.hiddenBytes, images: images.map((image) => ({ bytes: image.bytes, kind: meter.meterKind(image.kind) })) }, LIMITS);
+    expect(m.unmeasuredImages).toBe(0);
+    expect(m.mode).toBe('either');
+    expect(m.imageBytes).toBe(images.reduce((sum, image) => sum + image.bytes!, 0));
+    // The same address twice (the flag before the phone and before the address) is two pictures in the HTML; BUILD's list counts it once.
+    const distinct = (core.signaturePictures(data, options) as Array<{ bytes: number }>).reduce((sum, p) => sum + p.bytes, 0);
+    expect(m.imageBytes).toBeGreaterThanOrEqual(distinct);
+    // Without iconHosts, or on another host, they are remote pictures of unknown size, as in version 1.
+    const plain = (await analyse(html)) as Analysis & { model: EngineModule.SigModel };
+    expect(plain.model.images.every((image) => image.bytes === null && !('ours' in image))).toBe(true);
+    const staging = (await analyse(html.split('https://linktocard.com/').join('https://staging.example.workers.dev/'), { iconHosts: ['staging.example.workers.dev', 'linktocard.com'] })) as Analysis & { model: EngineModule.SigModel };
+    expect(staging.model.images.every((image) => typeof image.bytes === 'number')).toBe(true);
+    // shrink's result model keeps them measured.
+    const { result } = await run(html, { steps: { whitespace: true } }, {}, { iconHosts: ['linktocard.com'] });
+    expect(result.model.images.map((image) => image.bytes)).toEqual(images.map((image) => image.bytes));
+  });
+
+  it('"Copy as plain text" writes each link with its address, the way BUILD does', async () => {
+    const sep = '<span style="color:#767676">&nbsp;|&nbsp;</span>';
+    const pasted = `<div>Alex Example<br>Sales Manager<br><a href="tel:+15550100">+1 555 0100</a>${sep}<a href="mailto:alex@example.com">alex@example.com</a><br><a href="https://example.com/">example.com</a><br><a href="https://www.linkedin.com/in/alex">LinkedIn</a>${sep}<a href="https://x.com/alex">X</a>${sep}<a href="https://instagram.com/alex">Instagram</a></div>`;
+    const { analysis, result } = await run(pasted, { steps: {} });
+    const expected = 'Alex Example\nSales Manager\n+1 555 0100 | alex@example.com\nhttps://example.com/\nLinkedIn: https://www.linkedin.com/in/alex\nX: https://x.com/alex\nInstagram: https://instagram.com/alex';
+    expect((analysis as Analysis & { baselineText: string }).baselineText).toBe(expected.replace(' | ', '\u00a0|\u00a0'));
+    expect(result.text).toBe((analysis as Analysis & { baselineText: string }).baselineText);
+    // A BUILD signature with logos, read back: one "Name: address" line per logo, from the alt texts.
+    const { html } = iconSignature();
+    const text = ((await analyse(html, { iconHosts: ['linktocard.com'] })) as Analysis & { baselineText: string }).baselineText;
+    for (const line of ['X: https://x.com/alexexample', 'Facebook: https://facebook.com/alexexample', 'Telegram: https://t.me/alex_example', 'LinkedIn: https://linkedin.com/in/alex-example', 'Website: https://example.com/']) {
+      expect(text.split('\n'), line).toContain(line);
+    }
+    expect(text).not.toMatch(/\uFFFC/);
   });
 });
 

@@ -34,8 +34,9 @@ describe('signature-meter: bytes (4.1)', () => {
     expect(meter.qpBytes('ab \ncd')).toBe(9);
     expect(meter.qpBytes('ab\r\ncd')).toBe(6);
     expect(meter.qpBytes('')).toBe(0);
-    expect(meter.qpBytes(fixture('side.small.html'))).toBe(1953);
-    expect(meter.qpBytes(fixture('side.boxes.html'))).toBe(3943);
+    // Version 1's 1,953 and 3,943, plus about 17 for each ` rel="noopener"` of round 2 (15 characters, "=" written as "=3D").
+    expect(meter.qpBytes(fixture('side.small.html'))).toBe(2021);
+    expect(meter.qpBytes(fixture('side.boxes.html'))).toBe(4048);
   });
 
   it('base64WireBytes is base64 in lines of 76 characters with CR LF (research experiment c)', () => {
@@ -75,7 +76,7 @@ describe('signature-meter: measure (4.1, 4.5)', () => {
   it('no picture: one figure, mode none', () => {
     const m = meter.measure({ html, text, dataUris: [], hiddenBytes: 0, images: [] }, limits);
     expect(m).toEqual({
-      chars: 1798, htmlBytes: 1798, textBytes: text.length, htmlWire: 1953, textWire: meter.qpBytes(text), imageBytes: 0, unmeasuredImages: 0,
+      chars: 1858, htmlBytes: 1858, textBytes: text.length, htmlWire: 2021, textWire: meter.qpBytes(text), imageBytes: 0, unmeasuredImages: 0,
       picturesInside: 0, picturesMaybe: 0, minPerEmail: base, maxPerEmail: base, mode: 'none', comparable: true, hiddenBytes: 0,
     });
   });
@@ -201,6 +202,41 @@ describe('signature-meter: the year, the mailbox, the bands (4.2, 4.3)', () => {
     // Hidden data: no per-email figure, so no per-email row.
     const hidden = meter.measure({ html: 'x', text: '', dataUris: [], hiddenBytes: 10, images: [{ bytes: 100, kind: 'embedded' }] }, limits);
     expect(meter.budget(hidden, { widthPx: null, perImageBytes: [100] }, limits).map((r: { id: string }) => r.id)).toEqual(['html', 'image', 'images', 'width']);
+  });
+});
+
+describe('signature-meter: icons, logos and flags (spec-round2.md 1.15)', () => {
+  const sized = (images: Array<{ bytes: number | null; kind: string }>) => meter.measure({ html: 'x'.repeat(3000), text: 'x', dataUris: [], hiddenBytes: 0, images }, limits);
+
+  it('budget counts iconBytes in "all pictures" without a row of its own; icons alone bring the total and per-email rows', () => {
+    // Three icons (308, 240 and 959 bytes) as linked pictures the mail app may copy in ("either"), no picture of the visitor's.
+    const icons = [{ bytes: 308, kind: 'either' }, { bytes: 240, kind: 'either' }, { bytes: 959, kind: 'either' }];
+    const m = sized(icons);
+    expect(m.imageBytes).toBe(308 + 240 + 959);
+    expect(m.mode).toBe('either');
+    expect(m.maxPerEmail - m.minPerEmail).toBe(icons.reduce((sum, icon) => sum + meter.base64WireBytes(icon.bytes) + limits.mimeHeaderBytes, 0));
+    expect(meter.budget(m, { widthPx: 300, perImageBytes: [], iconBytes: 1507 }, limits)).toEqual([
+      { id: 'html', index: null, value: 3000, band: 'good' },
+      { id: 'images', index: null, value: 1507, band: 'good' },
+      { id: 'per-email', index: null, value: m.maxPerEmail, band: 'good' },
+      { id: 'width', index: null, value: 300, band: 'good' },
+    ]);
+    // With the visitor's picture: one row for it, the icons in the total.
+    const both = sized([{ bytes: 12 * KB, kind: 'either' }, ...icons]);
+    expect(meter.budget(both, { widthPx: 300, perImageBytes: [12 * KB], iconBytes: 1507 }, limits)).toEqual([
+      { id: 'html', index: null, value: 3000, band: 'good' },
+      { id: 'image', index: 0, value: 12 * KB, band: 'warn' },
+      { id: 'images', index: null, value: 12 * KB + 1507, band: 'good' },
+      { id: 'per-email', index: null, value: both.maxPerEmail, band: 'good' },
+      { id: 'width', index: null, value: 300, band: 'good' },
+    ]);
+    // Thunderbird keeps linked pictures as links: no per-email row.
+    const linked = sized(icons.map((icon) => ({ ...icon, kind: 'linked' })));
+    expect(meter.budget(linked, { widthPx: 300, perImageBytes: [], iconBytes: 1507 }, limits).map((r: { id: string }) => r.id)).toEqual(['html', 'images', 'width']);
+    // No icon bytes, or a value that is not a byte count: as before.
+    for (const iconBytes of [0, -1, Number.NaN, '1507', undefined]) {
+      expect(meter.budget(sized([]), { widthPx: 300, perImageBytes: [], iconBytes }, limits).map((r: { id: string }) => r.id), String(iconBytes)).toEqual(['html', 'width']);
+    }
   });
 });
 

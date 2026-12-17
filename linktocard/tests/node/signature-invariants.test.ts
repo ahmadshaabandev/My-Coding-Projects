@@ -63,9 +63,18 @@ const FULL: Record<string, string> = {
   ...core.EXAMPLE_FIELDS, extra: 'Mon to Fri, 9 to 5', phone_label: 'T', mobile_label: 'M', mobile: '+1 555 0101',
   website: 'https://example.com/', address: '1 Example Street\nSpringfield', map_url: 'https://maps.example.com/?q=1',
   social_linkedin: 'https://linkedin.com/in/alex-example', social_x: 'x.com/alexexample', social_github: 'github.com/alexexample',
+  social_instagram: 'instagram.com/alexexample', social_whatsapp: '+961 3 123 456', whatsapp_show: 'both', social_telegram: '@alex_example',
+  social_pinterest: 'pinterest.com/alexexample', social_snapchat: 'snapchat.com/add/alexexample', social_website: 'on', fax: '+1 555 0199', booking: 'https://cal.example.com/alex',
   social_custom_label: 'Blog', social_custom_url: 'https://blog.example.com', cta_text: 'Book a call', cta_url: 'https://example.com/call',
-  disclaimer: 'This email is for the person it is addressed to.\nExample Co, registered in Springfield.',
+  disclaimer: 'This email is for the person it is addressed to.\nExample Co, registered in Springfield.', name_font: 'georgia', font: 'system',
 };
+/** Flags before the numbers and after the name (spec-round2.md 1.8), or none. */
+const FLAGS: Record<string, Record<string, string>> = {
+  off: {},
+  on: { flags: 'on', flag_phone: 'us', flag_mobile: 'ca', flag_whatsapp: 'lb', flag_fax: 'us', flag_place: 'name', flag_place_country: 'lb' },
+};
+const SOCIAL_STYLES = ['text', 'boxes', 'icons'];
+const CONTACT_MARKS = ['none', 'labels', 'icons'];
 const DELIVERIES: Record<string, { mailApp: string; image: null | Record<string, unknown> }> = {
   none: { mailApp: 'any', image: null },
   hosted: { mailApp: 'any', image: { delivery: 'hosted', url: 'https://example.com/logo-128.png', dataUri: '', width: 64, height: 32, alt: 'Example Co' } },
@@ -73,16 +82,16 @@ const DELIVERIES: Record<string, { mailApp: string; image: null | Record<string,
   inline: { mailApp: 'thunderbird', image: { delivery: 'inline', url: '', dataUri: INLINE_PNG, width: 64, height: 32, alt: 'Example Co' } },
 };
 
-function built(fields: Record<string, string>, template: string, socialStyle: string, delivery: string, cta = 'link') {
+function built(fields: Record<string, string>, template: string, socialStyle: string, delivery: string, cta = 'link', marks = 'none', flags = 'off') {
   const { mailApp, image } = DELIVERIES[delivery];
-  const { data, options, errors } = core.normalizeFields({ ...fields, mail_app: mailApp, template, social_style: socialStyle, cta_style: cta, image }, LIMITS);
+  const { data, options, errors } = core.normalizeFields({ ...fields, ...FLAGS[flags], mail_app: mailApp, template, social_style: socialStyle, contact_marks: marks, cta_style: cta, image }, LIMITS);
   expect(errors, `${template} ${socialStyle} ${delivery}`).toEqual([]);
   return { data, options, html: core.buildSignature(data, options) as string };
 }
 
 /** What the page reports for a signature: analyse(), the meter, then lint() (5.3). */
 async function findings(html: string): Promise<Finding[]> {
-  const analysis = await pipeline.analyse(html, { engine, limits: LIMITS, pictureMarker: core.PICTURE_MARKER, files: {} });
+  const analysis = await pipeline.analyse(html, { engine, limits: LIMITS, pictureMarker: core.PICTURE_MARKER, files: {}, iconHosts: ['linktocard.com'] });
   expect(analysis.ok).toBe(true);
   const model = analysis.model as EngineModule.SigModel;
   const measurement = meter.measure({
@@ -104,50 +113,75 @@ function literals(text: string, line: RegExp): string[] {
 const hasMessage = (id: string): boolean => Object.prototype.hasOwnProperty.call(MESSAGES, id);
 
 describe('signature tool: the builder invariant (8.5)', () => {
-  it('serialize(sanitize(buildSignature(...))) is the builder output, for every layout, social style and delivery', () => {
+  it('serialize(sanitize(buildSignature(...))) is the builder output, for every layout, social style, delivery, contact mark and flag choice', () => {
     let checked = 0;
-    for (const fields of [{ ...core.EXAMPLE_FIELDS }, FULL]) {
+    for (const [fields, marksList, flagsList] of [[{ ...core.EXAMPLE_FIELDS }, ['none'], ['off']], [FULL, CONTACT_MARKS, Object.keys(FLAGS)]] as const) {
       for (const template of core.TEMPLATES as string[]) {
-        for (const socialStyle of ['text', 'boxes']) {
+        for (const socialStyle of SOCIAL_STYLES) {
           for (const cta of ['link', 'button']) {
             for (const delivery of Object.keys(DELIVERIES)) {
-              const { html } = built(fields, template, socialStyle, delivery, cta);
-              expect(html.length).toBeGreaterThan(0);
-              const sanitized = engine.sanitize(html, LIMITS, { pictureMarker: core.PICTURE_MARKER });
-              expect(engine.serialize(sanitized), `${template} ${socialStyle} ${cta} ${delivery}`).toBe(html);
+              for (const marks of marksList) {
+                for (const flags of flagsList) {
+                  const { html } = built(fields, template, socialStyle, delivery, cta, marks, flags);
+                  expect(html.length).toBeGreaterThan(0);
+                  const sanitized = engine.sanitize(html, LIMITS, { pictureMarker: core.PICTURE_MARKER });
+                  expect(engine.serialize(sanitized), `${template} ${socialStyle} ${cta} ${delivery} ${marks} ${flags}`).toBe(html);
+                  checked += 1;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    // The example: 5 layouts x 3 social styles x 2 calls to action x 4 deliveries; FULL also x 3 contact marks x flags on and off.
+    expect(checked).toBe(5 * 3 * 2 * 4 + 5 * 3 * 2 * 4 * 3 * 2);
+  });
+
+  it('a font change is not a content difference (layer 1), and every font gives the builder invariant (spec-round2.md 1.15)', () => {
+    const base = built(FULL, 'side', 'icons', 'hosted', 'link', 'icons', 'on');
+    const clean = (html: string) => engine.sanitize(html, LIMITS, { pictureMarker: core.PICTURE_MARKER });
+    for (const font of Object.keys(core.FONTS)) {
+      for (const nameFont of ['same', 'times']) {
+        const html = core.buildSignature(base.data, { ...base.options, font, nameFont, nameWeight: 'regular' }) as string;
+        expect(engine.serialize(clean(html)), `${font} ${nameFont}`).toBe(html);
+        // Layer 1 compares words, links and pictures: a font change passes it, and layer 2 (the rendered runs) catches it.
+        expect(engine.sameContent(clean(base.html), clean(html)), `${font} ${nameFont}`).toEqual([]);
+      }
+    }
+  });
+
+  it('lint finds nothing above "info" in the example and the full data with delivery hosted and mailapp, and exactly L4 with inline', async () => {
+    let checked = 0;
+    for (const [fields, marksList] of [[{ ...core.EXAMPLE_FIELDS }, ['none']], [FULL, CONTACT_MARKS]] as const) {
+      for (const template of core.TEMPLATES as string[]) {
+        for (const socialStyle of SOCIAL_STYLES) {
+          for (const delivery of ['hosted', 'mailapp', 'inline']) {
+            for (const marks of marksList) {
+              const { html } = built(fields, template, socialStyle, delivery, 'link', marks, fields === FULL ? 'on' : 'off');
+              const serious = (await findings(html)).filter((f) => f.severity !== 'info').map((f) => f.rule);
+              // The compact layout has no picture slot (3.3), so its inline signature holds no data: picture.
+              const expected = delivery === 'inline' && template !== 'compact' ? ['L4'] : [];
+              expect(serious, `${template} ${socialStyle} ${delivery} ${marks}`).toEqual(expected);
               checked += 1;
             }
           }
         }
       }
     }
-    expect(checked).toBe(2 * 5 * 2 * 2 * 4);
-  });
-
-  it('lint finds nothing above "info" in the example data with delivery hosted and mailapp, and exactly L4 with inline', async () => {
-    for (const template of core.TEMPLATES as string[]) {
-      for (const socialStyle of ['text', 'boxes']) {
-        for (const delivery of ['hosted', 'mailapp', 'inline']) {
-          const { html } = built({ ...core.EXAMPLE_FIELDS }, template, socialStyle, delivery);
-          const serious = (await findings(html)).filter((f) => f.severity !== 'info').map((f) => f.rule);
-          // The compact layout has no picture slot (3.3), so its inline signature holds no data: picture.
-          const expected = delivery === 'inline' && template !== 'compact' ? ['L4'] : [];
-          expect(serious, `${template} ${socialStyle} ${delivery}`).toEqual(expected);
-        }
-      }
-    }
+    expect(checked).toBe(5 * 3 * 3 + 5 * 3 * 3 * 3);
   });
 });
 
-describe('signature tool: the preview makes no request (5.2, 8.5)', () => {
+describe('signature tool: the preview makes no request to another origin (5.2, 8.5, spec-round2.md 1.1)', () => {
   const HTTP = /https?:/i;
-  it('previewDocument(buildPreview(...)) holds no http address, whatever the fields and the picture hold', () => {
+  it('previewDocument(buildPreview(...)) holds no http address, whatever the fields and the picture hold; our pictures are root-relative', () => {
     const sources = [INLINE_PNG, 'https://example.com/logo-128.png', 'http://example.com/logo.png', '//example.com/logo.png', '', null];
     for (const template of core.TEMPLATES as string[]) {
-      for (const socialStyle of ['text', 'boxes']) {
+      for (const socialStyle of SOCIAL_STYLES) {
         for (const cta of ['link', 'button']) {
           for (const delivery of Object.keys(DELIVERIES)) {
-            const { data, options, html } = built(FULL, template, socialStyle, delivery, cta);
+            const { data, options, html } = built(FULL, template, socialStyle, delivery, cta, template === 'compact' ? 'labels' : 'icons', 'on');
             expect(html).toMatch(HTTP); // the signature itself does link to the fields' addresses
             for (const src of sources) {
               for (const background of ['#ffffff', '#121212']) {
@@ -156,6 +190,7 @@ describe('signature tool: the preview makes no request (5.2, 8.5)', () => {
                 expect(doc, where).toMatch(/^<!doctype html>/);
                 expect(doc, where).not.toMatch(HTTP);
                 expect(doc, where).not.toMatch(/(?:src|href)="\/\//i);
+                for (const [, src] of doc.matchAll(/src="([^"]*)"/g)) expect(src, where).toMatch(/^(?:blob:|data:image\/|\/i\/s1\/|\/assets\/signature-flags\/v1\/)/);
               }
             }
           }
