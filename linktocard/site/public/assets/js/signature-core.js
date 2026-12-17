@@ -81,7 +81,7 @@ export const ICONS_PER_ROW = 7;
  * medium (306 px), 7 at small (300 px), fewer next to a picture. */
 const LOGO_ROW_MAX_PX = 343;
 /** A word in the logo row (LinkedIn, YouTube, Snapchat, Discord, Other's label) is counted 0.65 of the font size wide
- * per character, more than Verdana's (the widest font offered) average. */
+ * per character, more than Courier New's 0.6 (an estimate: a label in capitals can be wider). */
 const WORD_EM = 0.65;
 /** The grey of "Grey" for icons and logos (the default colour of the smaller lines). */
 export const ICON_GREY = '#767676';
@@ -991,13 +991,17 @@ function assemble(data, options, preview, pictures) {
       }
       return `<td height="${s}" valign="middle" style="height:${s}px;padding:0;vertical-align:middle;${FS}">${link(item.href, item.name, o.accent, false)}</td>`;
     });
-    const gapIcons = `<td width="${g}" style="width:${g}px;font-size:1px;line-height:1px">&nbsp;</td>`;
+    // min-width keeps the gap when a narrow window squeezes the row (browsers shrink an empty cell first; PAG-4).
+    const gapIcons = `<td width="${g}" style="width:${g}px;min-width:${g}px;font-size:1px;line-height:1px">&nbsp;</td>`;
     // Rows that fit a phone (LOGO_ROW_MAX_PX) with the column beside them: the picture's in side, bar and divider,
-    // the bar itself, and the paddings and border of those layouts (LEAD-1, PAG-4).
+    // the bar itself, the paddings and border of those layouts, and divider's name column at its narrowest (its
+    // longest word; LEAD-1, PAG-4).
     const pictureWidth = d.image && !compact ? positive(d.image.width) || 0 : 0;
+    const longestWord = (text, size) => Math.max(0, ...str(text).split(/\s+/).map((word) => Math.ceil(codePoints(word) * size * WORD_EM)));
+    const nameColumn = Math.max(longestWord(d.name, fs + 2) + (flags.name ? 24 : 0), longestWord(d.title, fs), longestWord(d.company, fs), longestWord(d.extra, fs));
     const beside = o.template === 'side' ? (pictureWidth ? pictureWidth + 12 : 0)
       : o.template === 'bar' ? 16 + (pictureWidth ? pictureWidth + 16 : 0)
-      : o.template === 'divider' ? 26 + (pictureWidth ? pictureWidth + 12 : 0) : 0;
+      : o.template === 'divider' ? nameColumn + 26 + (pictureWidth ? pictureWidth + 12 : 0) : 0;
     const room = LOGO_ROW_MAX_PX - beside;
     const widths = social.map((item, index) => (/^<td width=/.test(cells[index]) ? s : Math.ceil(codePoints(str(item.name)) * fs * WORD_EM)));
     for (let i = 0; i < cells.length; ) {

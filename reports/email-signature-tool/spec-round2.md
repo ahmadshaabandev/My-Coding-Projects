@@ -179,10 +179,13 @@ make it read as the minimum ("4.4 to 1", not "4.5 to 1", for 4.488; review fix E
   29 px; no smaller size is offered). Gap between logos = half the size (15, 18, 21 px: Instagram asks for half the
   glyph as clear space, Facebook for half its width). At most `ICONS_PER_ROW = 7` per row, and a row ends before it
   would be wider than 343 px (a 375 px phone less 16 px on each side) together with what stands beside it: the
-  picture's column in side (width + 12), bar (16, plus width + 16) and divider (26, plus width + 12; the name column's
-  width is not known and not counted). Logos only, nothing beside: 7 at small (300 px), 6 at medium (306 px), 5 at
-  large (294 px). A word (LinkedIn, YouTube, Snapchat, Discord, Other's label) is counted 0.65 of the text size per
-  character, wider than Verdana in Chromium (review fixes LEAD-1, PAG-4).
+  picture's column in side (width + 12), bar (16, plus width + 16) and divider (26, plus width + 12, plus the name
+  column at its narrowest: its longest word, 0.65 of its size per character, + 24 px with a name flag). The gap
+  cells carry `min-width`, so a window narrower than the row makes it scroll instead of closing the gaps.
+  Logos only, nothing beside: 7 at small (300 px), 6 at medium (306 px), 5 at large (294 px). A word (LinkedIn,
+  YouTube, Snapchat, Discord, Other's label) is counted 0.65 of the text size per character, more than Courier New's
+  0.6 (measured in Chromium here; Verdana was not installed, so it was not measured). A label in capitals can be wider
+  than counted (review fixes LEAD-1, PAG-4).
 - Contact icons follow the text size: small, medium, large = `SIGNATURE.contactIconPx` `[14, 16, 18]` (line heights
   16, 18, 20). Each sits in a cell 6 px wider than the icon.
 - Flags: 16 x 12 before numbers and the address, 20 x 15 after the name (`SIGNATURE.flagPx` `[16, 20]`, the width;
@@ -522,7 +525,7 @@ LOGOCELL(item) = <td width="{s}" height="{s}" valign="middle" style="width:{s}px
                  glyph: the network's logo; `link` for Website and Other; alt: the network's name, "Website", or Other's label
 WORDCELL(item) = <td height="{s}" valign="middle" style="height:{s}px;padding:0;vertical-align:middle;font-family:{stack};font-size:{fs}px;line-height:{lh}px;mso-line-height-rule:exactly;color:{text}">LINK(item.href, item.name, {accent}, none)</td>
                  for linkedin, youtube, snapchat, discord
-GAPI           = <td width="{g}" style="width:{g}px;font-size:1px;line-height:1px">&nbsp;</td>
+GAPI           = <td width="{g}" style="width:{g}px;min-width:{g}px;font-size:1px;line-height:1px">&nbsp;</td>   (min-width keeps the gap in a narrow window; PAG-4)
 LOGOS          = for each row of up to ICONS_PER_ROW (7) items that fits 343 px with what stands beside it (1.5), k items in the row:
                  TABLE SPACER(2k-1, 8 for the first row, {g} for later rows) <tr> CELL GAPI CELL ... </tr></table>
 ```
@@ -530,7 +533,7 @@ LOGOS takes the place of BOXES in AFTER (spec.md 3.2): `AFTER = BUTTON + (BOXES 
 the words style whatever is chosen (version 1). Example, medium (36), one row, Brand colours, accent `#2563eb`,
 base `https://linktocard.com`, signature form:
 ```
-<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt"><tr><td colspan="5" height="8" style="height:8px;font-size:1px;line-height:1px">&nbsp;</td></tr><tr><td width="36" height="36" valign="middle" style="width:36px;height:36px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="https://x.com/alex" target="_blank" rel="noopener" style="text-decoration:none"><img src="https://linktocard.com/i/s1/x-000000-36.png" width="36" height="36" alt="X" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:36px;height:36px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td><td width="18" style="width:18px;font-size:1px;line-height:1px">&nbsp;</td><td height="36" valign="middle" style="height:36px;padding:0;vertical-align:middle;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;mso-line-height-rule:exactly;color:#666666"><a href="https://www.linkedin.com/in/alex" target="_blank" rel="noopener" style="color:#2563eb;text-decoration:none"><span style="color:#2563eb;text-decoration:none">LinkedIn</span></a></td><td width="18" style="width:18px;font-size:1px;line-height:1px">&nbsp;</td><td width="36" height="36" valign="middle" style="width:36px;height:36px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="https://example.com/" target="_blank" rel="noopener" style="text-decoration:none"><img src="https://linktocard.com/i/s1/link-2563eb-36.png" width="36" height="36" alt="Website" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:36px;height:36px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td></tr></table>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt"><tr><td colspan="5" height="8" style="height:8px;font-size:1px;line-height:1px">&nbsp;</td></tr><tr><td width="36" height="36" valign="middle" style="width:36px;height:36px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="https://x.com/alex" target="_blank" rel="noopener" style="text-decoration:none"><img src="https://linktocard.com/i/s1/x-000000-36.png" width="36" height="36" alt="X" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:36px;height:36px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td><td width="18" style="width:18px;min-width:18px;font-size:1px;line-height:1px">&nbsp;</td><td height="36" valign="middle" style="height:36px;padding:0;vertical-align:middle;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;mso-line-height-rule:exactly;color:#666666"><a href="https://www.linkedin.com/in/alex" target="_blank" rel="noopener" style="color:#2563eb;text-decoration:none"><span style="color:#2563eb;text-decoration:none">LinkedIn</span></a></td><td width="18" style="width:18px;min-width:18px;font-size:1px;line-height:1px">&nbsp;</td><td width="36" height="36" valign="middle" style="width:36px;height:36px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="https://example.com/" target="_blank" rel="noopener" style="text-decoration:none"><img src="https://linktocard.com/i/s1/link-2563eb-36.png" width="36" height="36" alt="Website" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:36px;height:36px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td></tr></table>
 ```
 Styles: "Brand colours" gives each logo its brand hex; "Main colour", "Grey", "Black", "White", "Your own" change only
 the hex in ICONSRC as 1.4 resolves it. Shapes: none to choose (1.5).
