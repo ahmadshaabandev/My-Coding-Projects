@@ -2366,7 +2366,19 @@ README changelog, 2026-12-16 "The email signature tool", with the recorded brows
 after the review. **Production needs the owner's OK, given after the wording is approved (every sentence of the tool is
 a draft, NOT APPROVED) and after the manual checks below.** Production's build has no trace of it today.
 
-**Round 4 on staging since 2026-12-17 about 20:35 UTC:** version `a5eb91a1-9888-4c18-a5a1-40e92661a2ec`, built from
+**Round 5 on staging since 2026-12-17 about 22:40 UTC:** version `c41d9d20-0684-4e30-a4b1-ac441355c610`, built from
+`8c3779a` with deploy:production's SITE_* values plus `signature` (65 pages), `SIGNATURE_ICONS_ENABLED` "true" on
+staging. Page, home page and the changed signature scripts and licence file served by staging are byte-identical to
+that build. 16 sampled `/i/s3/` icons, among them nine new ones (LinkedIn's blue square at 16 and 20 px, black at 16,
+white at 18; Instagram pink at 16 and 29, black at 16, white at 22, blue at 28), answer 200 with
+`public, max-age=31536000, immutable` and match their pinned sha256; size 15, Instagram and X at 41, LinkedIn in another colour, a white Threads,
+`linkedin-2867b2-22` and the `/i/s1/` and `/i/s2/` addresses answer 404 with `no-store`. A Chromium run against
+staging (logo sizes 16, 24 and 36, light and dark, desktop 1280 and iPhone 13, the five layouts, white X and GitHub)
+saw no request to another host, no policy violation, no console error, no failed picture and no minimum choice on the
+page; every logo was at the slider's size, LinkedIn's and Instagram's included; all 264 pictures are exactly 2x their
+size. The staging container reported no changes; the cron stayed `17 * * * *`.
+
+**Round 4 on staging from 2026-12-17 about 20:35 UTC:** version `a5eb91a1-9888-4c18-a5a1-40e92661a2ec`, built from
 `bf88295` with deploy:production's SITE_* values plus `signature` (65 pages), `SIGNATURE_ICONS_ENABLED` "true" on
 staging. Page, home page and the changed signature scripts and licence file served by staging are byte-identical to
 that build. 14 sampled `/i/s3/` icons (LinkedIn's square at 21 and 40 px, its black and white versions, Facebook,
