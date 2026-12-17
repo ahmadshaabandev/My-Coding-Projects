@@ -2503,8 +2503,10 @@ What it adds:
   and `2563eb`: 56; `li-2867b2`, `liblack-000000` and `liwhite-ffffff` at 16 to 20 px: 15) and no existing render
   changed: `tests/node/fixtures/signature/icons-s3-sha256.json` is round 4's file plus these 71 keys (631 renders).
   Those URLs answered 404 with `no-store` before round 5 and answer 200 from its deploy on. The Worker bundle grows by
-  17.05 KiB, 9,676.63 to 9,693.68 KiB, and by 4.81 KiB gzipped, 3,559.63 to 3,564.44 KiB
-  (`wrangler deploy --dry-run`).
+  17.05 KiB, 9,676.63 to 9,693.68 KiB (`wrangler deploy --dry-run`, "Total Upload"; `index.js` 5,150,003 to 5,167,464
+  bytes). Compressed, `index.js` grows by 8.89 KiB, 1,431.67 to 1,440.56 KiB (`gzip -9 -n`, GNU gzip 1.12, on the
+  `--outdir` files of `2b74d79` and `a9d520d`). Wrangler's own gzip total is not used here: dry runs of a byte-identical
+  `index.js` printed totals from 3,562.76 to 3,574.74 KiB.
 
 **How staging gets it.** `deploy:staging` has built `signature` since the scaffold (`87e902d`). Run
 `npm run deploy:staging` from a clean checkout of the reviewed commit, after `npm run typecheck` and `npm test` there.
