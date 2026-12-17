@@ -81,6 +81,22 @@ describe('pluralForm and counted', () => {
     for (const n of [0, 2]) expect(at(n, 'W-I53s', 'W-I53')).toMatch(new RegExp(`^${n} pictures from Link To Card's server \\(linktocard\\.com\\): 308 bytes together\\. .*they are not inside your emails\\.$`));
   });
 
+  it('round 4: W-I81, W-I81s, W-I85 and W-I85s are their wording.md drafts ("Round 4"); one network takes the singular (spec-round4.md 1.2)', () => {
+    // Copied verbatim from reports/email-signature-tool/wording.md, "Round 4".
+    const ROUND4: Record<string, string> = {
+      'W-I81': 'At this size, {names} would be smaller than the smallest sizes we use for them, which are based on their brand rules. Choose below how to show each one.',
+      'W-I81s': 'At this size, {names} would be smaller than the smallest size we use for it, which is based on its brand rules. Choose below how to show it.',
+      'W-I85': 'So that every logo stays the same size, all logos are shown at {px} instead of {slider}. To keep {slider}, show these as words below: {names}.',
+      'W-I85s': 'So that every logo stays the same size, all logos are shown at {px} instead of {slider}. To keep {slider}, show {names} as a word below.',
+    };
+    for (const [id, draft] of Object.entries(ROUND4)) expect(m.MESSAGES[id], id).toBe(draft);
+    const px = (n: number): string => m.counted(n, 'W-N11', 'W-N12');
+    const raise = (names: string[]): string => m.counted(names.length, 'W-I85s', 'W-I85', { px: px(30), slider: px(16), names: names.join(', ') });
+    expect(raise(['Instagram'])).toBe('So that every logo stays the same size, all logos are shown at 30 pixels instead of 16 pixels. To keep 16 pixels, show Instagram as a word below.');
+    expect(raise(['LinkedIn', 'Instagram'])).toBe('So that every logo stays the same size, all logos are shown at 30 pixels instead of 16 pixels. To keep 16 pixels, show these as words below: LinkedIn, Instagram.');
+    expect(m.counted(1, 'W-I81s', 'W-I81', { names: 'Instagram (at least 30 pixels)' })).toBe('At this size, Instagram (at least 30 pixels) would be smaller than the smallest size we use for it, which is based on its brand rules. Choose below how to show it.');
+  });
+
   it('CODE_IDS.ruleOne gives every counting finding its singular sentence, and each is in MESSAGES', () => {
     const { rule, ruleOne } = m.CODE_IDS as { rule: Record<string, string>; ruleOne: Record<string, string> };
     for (const [key, id] of Object.entries(ruleOne)) {

@@ -53,6 +53,10 @@ export function signatureSiteTokens(): Record<string, string> {
     'signature.raw.logoMinPx': String(SIGNATURE.logoMinPx),
     'signature.raw.logoMaxPx': String(SIGNATURE.logoMaxPx),
     'signature.raw.logoDefaultPx': String(SIGNATURE.logoDefaultPx),
+    // The smallest logo size of LinkedIn and Instagram, in the labels of their "below the smallest size" choice
+    // (spec-round4.md 3.6, W-I84).
+    'signature.raw.logoNetworkMinPx.linkedin': String(SIGNATURE.logoNetworkMinPx.linkedin),
+    'signature.raw.logoNetworkMinPx.instagram': String(SIGNATURE.logoNetworkMinPx.instagram),
     // For sentences.
     'signature.maxInputMb': whole(SIGNATURE.maxInputBytes, MB, 'maxInputBytes'),
     'signature.maxImageMb': whole(SIGNATURE.maxImageFileBytes, MB, 'maxImageFileBytes'),

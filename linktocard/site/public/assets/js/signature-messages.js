@@ -61,9 +61,12 @@ export const MESSAGES = Object.freeze({
   'W-I34': 'Icons in this colour are hard to see on a dark background ({dark}): contrast {ratio} to 1; our check asks for at least {min}.',
   // Logo size and dark backgrounds (spec-round3.md 1.2, 1.3)
   // W-I81 changed and the singular forms W-I81s, W-I90s, W-I94s in the round 3 review (OUT-4, PAG-2); W-I96 (BRA-1).
-  'W-I81': 'At this size, {names} would be smaller than the smallest sizes we use for them, which are based on their brand rules. Choose below how to show each one; the other logos keep your size.',
-  'W-I81s': 'At this size, {names} would be smaller than the smallest size we use for it, which is based on its brand rules. Choose below how to show it; the other logos keep your size.',
+  // W-I81 and W-I81s changed in round 4, W-I85 and W-I85s new (spec-round4.md 1.2: the whole logo row is raised).
+  'W-I81': 'At this size, {names} would be smaller than the smallest sizes we use for them, which are based on their brand rules. Choose below how to show each one.',
+  'W-I81s': 'At this size, {names} would be smaller than the smallest size we use for it, which is based on its brand rules. Choose below how to show it.',
   'W-I82': '{name} (at least {px})',
+  'W-I85': 'So that every logo stays the same size, all logos are shown at {px} instead of {slider}. To keep {slider}, show these as words below: {names}.',
+  'W-I85s': 'So that every logo stays the same size, all logos are shown at {px} instead of {slider}. To keep {slider}, show {names} as a word below.',
   'W-I90': "On a dark background ({dark}) these logos are hard to see: {names}. Their contrast with it is below {min} to 1. A signature cannot swap its pictures when a reader's mail app turns dark, so what you choose below is what every reader sees.",
   'W-I90s': "On a dark background ({dark}) this logo is hard to see: {names}. Its contrast with that background is below {min} to 1. A signature cannot swap its pictures when a reader's mail app turns dark, so what you choose below is what every reader sees.",
   'W-I94': '{names}: their brand rules do not allow a shape around the logo, so we do not offer a light tile behind it.',

@@ -172,7 +172,7 @@ describe('signature tool: the builder invariant (8.5)', () => {
     expect(checked).toBe(5 * 3 * 3 + 5 * 3 * 3 * 3);
   });
 
-  it('round 3: the invariant holds and lint finds nothing above "info" at the slider\'s ends and an odd size, with LinkedIn\'s files, minimums and dark choices (spec-round3.md 1.6)', async () => {
+  it('rounds 3 and 4: the invariant holds and lint finds nothing above "info" at the slider\'s ends and an odd size, with LinkedIn\'s [in] square, the raised row, minimums and dark choices (spec-round3.md 1.6, spec-round4.md 1.2)', async () => {
     const LOGOS = { ...FULL, social_threads: 'threads.net/@alexexample', social_tiktok: 'tiktok.com/@alexexample' };
     const CHOICES: Array<Record<string, string>> = [
       {},
@@ -184,9 +184,12 @@ describe('signature tool: the builder invariant (8.5)', () => {
       for (const px of ['16', '23', '40']) {
         for (const colour of ['brand', 'black']) {
           for (const choices of CHOICES) {
-            const { html } = built({ ...LOGOS, social_icon_px: px, icon_colour: colour, ...choices }, template, 'icons', 'hosted', 'link', 'icons', 'on');
+            const { data, options, html } = built({ ...LOGOS, social_icon_px: px, icon_colour: colour, ...choices }, template, 'icons', 'hosted', 'link', 'icons', 'on');
             const where = `${template} ${px} ${colour} ${JSON.stringify(choices)}`;
-            if (template !== 'compact') expect(html, where).toContain(`-${px}.png`);
+            // Every logo at the row's one size: the slider's, or 30 when Instagram raises it (spec-round4.md 1.2).
+            const E = core.logoRowSize(data, options).px as number;
+            expect(E, where).toBe(template === 'compact' || px === '40' || choices.logo_min_instagram === 'word' ? Number(px) : 30);
+            if (template !== 'compact') expect(html, where).toContain(`-${E}.png`);
             expect(engine.serialize(engine.sanitize(html, LIMITS, { pictureMarker: core.PICTURE_MARKER })), where).toBe(html);
             if (px !== '23' || colour !== 'black') continue;
             expect((await findings(html)).filter((f) => f.severity !== 'info').map((f) => f.rule), where).toEqual([]);
@@ -216,7 +219,7 @@ describe('signature tool: the preview makes no request to another origin (5.2, 8
                 expect(doc, where).toMatch(/^<!doctype html>/);
                 expect(doc, where).not.toMatch(HTTP);
                 expect(doc, where).not.toMatch(/(?:src|href)="\/\//i);
-                for (const [, src] of doc.matchAll(/src="([^"]*)"/g)) expect(src, where).toMatch(/^(?:blob:|data:image\/|\/i\/s1\/|\/assets\/signature-flags\/v1\/)/);
+                for (const [, src] of doc.matchAll(/src="([^"]*)"/g)) expect(src, where).toMatch(/^(?:blob:|data:image\/|\/i\/s2\/|\/assets\/signature-flags\/v1\/)/);
               }
             }
           }

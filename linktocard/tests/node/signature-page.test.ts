@@ -112,12 +112,12 @@ function roundTwoCore(real: Loose): Loose {
       if (!data || !data.name) return [];
       const out: Array<{ src: string; bytes: number; type: string }> = [];
       const hex = wanted(o).slice(1);
-      if (o.contactMarks === 'icons') for (const line of ['phone', 'mobile', 'email']) if (data[line]) out.push({ src: `${o.iconBase}/i/s1/${STAND_IN_GLYPHS[line as 'phone']}-${hex}-16.png`, bytes: 150 + out.length, type: 'icon' });
+      if (o.contactMarks === 'icons') for (const line of ['phone', 'mobile', 'email']) if (data[line]) out.push({ src: `${o.iconBase}/i/s2/${STAND_IN_GLYPHS[line as 'phone']}-${hex}-16.png`, bytes: 150 + out.length, type: 'icon' });
       if (data.flags && data.flags.phone) out.push({ src: `${o.iconBase}/assets/signature-flags/v1/${data.flags.phone}-16.png`, bytes: 120, type: 'flag' });
       if (o.socialStyle === 'icons' && o.template !== 'compact') {
         for (const item of data.social) {
           const logo = STAND_IN_LOGOS[item.id];
-          if (logo) out.push({ src: `${o.iconBase}/i/s1/${logo[0]}-${o.iconColour === 'brand' || !logo[2] ? logo[1] : hex}-36.png`, bytes: 400, type: 'icon' });
+          if (logo) out.push({ src: `${o.iconBase}/i/s2/${logo[0]}-${o.iconColour === 'brand' || !logo[2] ? logo[1] : hex}-36.png`, bytes: 400, type: 'icon' });
         }
       }
       return out;
@@ -311,8 +311,9 @@ const FORM_DEFAULTS = {
   contact_marks: 'none', whatsapp_show: 'social', flags: 'off', flag_place: 'none', flag_phone: '', flag_mobile: '', flag_whatsapp: '', flag_fax: '',
   flag_place_country: '', social_website: 'off', mark_company: 'on', mark_phone: 'on', mark_mobile: 'on', mark_whatsapp: 'on', mark_fax: 'on',
   mark_email: 'on', mark_website: 'on', mark_booking: 'on', mark_address: 'on', icon_base: ORIGIN,
-  // Round 3 (spec-round3.md 3.6): the groups of the page at their defaults; a network without a group gives ''.
-  logo_min_linkedin: 'min', logo_min_instagram: 'min', logo_min_facebook: '',
+  // Round 3 (spec-round3.md 3.6): the groups of the page at their defaults; a network without a group gives ''. Round 4
+  // (spec-round4.md 3.6): the default is "raise".
+  logo_min_linkedin: 'raise', logo_min_instagram: 'raise', logo_min_facebook: '',
   logo_dark_linkedin: 'keep', logo_dark_x: 'keep', logo_dark_instagram: 'keep', logo_dark_github: 'keep', logo_dark_tiktok: 'keep', logo_dark_pinterest: 'keep',
   logo_dark_threads: 'keep', logo_dark_facebook: '', logo_dark_whatsapp: '', logo_dark_telegram: '',
 };
@@ -1256,7 +1257,7 @@ describe('round 2: errors and notes of the new fields', () => {
 
 describe('round 2: SHRINK keeps our icons and flags in one row (spec-round2.md 1.15)', () => {
   const OURS = [
-    { kind: 'remote', src: 'https://linktocard.com/i/s1/phone-0f766e-16.png', host: 'linktocard.com', bytes: 160, ours: 'icon', width: 16, height: 16, alt: 'Phone' },
+    { kind: 'remote', src: 'https://linktocard.com/i/s2/phone-0f766e-16.png', host: 'linktocard.com', bytes: 160, ours: 'icon', width: 16, height: 16, alt: 'Phone' },
     { kind: 'remote', src: 'https://linktocard.com/assets/signature-flags/v1/lb-16.png', host: 'linktocard.com', bytes: 300, ours: 'flag', width: 16, height: 12, alt: 'Lebanon' },
   ];
   const OTHER = { kind: 'remote', src: 'https://example.com/logo.png', host: 'example.com', width: 80, height: 40, alt: 'Logo' };
@@ -1420,6 +1421,18 @@ const ROUND3 = {
   'W-I94s': '{names}: its brand rules do not allow a shape around the logo, so we do not offer a light tile behind it.',
   'W-I96': "{name}: its rules allow its logo on a tile in a row of icons. With the clear space they ask for around the logo, the tile would be {tile} tall at the logo's smallest size here, more than the largest logo size ({max}), so we do not offer one.",
 } as const;
+/** The round 4 drafts of wording.md ("Round 4"), verbatim: new, or replacing round 3's of the same id. */
+const ROUND4 = {
+  'W-I81': 'At this size, {names} would be smaller than the smallest sizes we use for them, which are based on their brand rules. Choose below how to show each one.',
+  'W-I81s': 'At this size, {names} would be smaller than the smallest size we use for it, which is based on its brand rules. Choose below how to show it.',
+  'W-I84': 'All logos at least {px} / As a word',
+  'W-I85': 'So that every logo stays the same size, all logos are shown at {px} instead of {slider}. To keep {slider}, show these as words below: {names}.',
+  'W-I85s': 'So that every logo stays the same size, all logos are shown at {px} instead of {slider}. To keep {slider}, show {names} as a word below.',
+  'W-D3-5': "It does not change the networks' logos beyond what their brand rules allow: a logo keeps its own colours unless the network allows another one, and LinkedIn's logo is only the [in] square of LinkedIn's own blue, black or white file, without the small registered-trademark sign beside it, which cannot be read at signature sizes. YouTube, Snapchat and Discord are written as words.",
+  'W-F7': "Why are some networks written as words in the logo row? / YouTube, Snapchat and Discord restrict how their logos may be used, and we have not cleared those uses. Until then they are written as words. A logo is also written as a word when you choose that, below its smallest size or for a dark background. Apart from LinkedIn's, the logos are the networks' own marks, unchanged, in their own colours unless a network allows another one, and they link only to your own page. LinkedIn's logo is the [in] square from LinkedIn's own file, without the small registered-trademark sign beside it, which cannot be read at these sizes.",
+} as const;
+/** Every visitor-visible draft of rounds 3 and 4 at its latest version. */
+const LATEST = { ...ROUND3, ...ROUND4 } as const;
 /** The page's text as a reader gets it: tags taken out (a link's words stay in their sentence), white space collapsed. */
 const pageText = (html: string): string => html.replace(/^---[\s\S]*?\n---\n/, '').replace(/<[^>]*>/g, '').replace(/\s+/g, ' ');
 
@@ -1453,12 +1466,22 @@ describe('round 3: the page file (spec-round3.md 3.6, B6)', () => {
     expect(dark).toEqual(['linkedin', 'x', 'instagram', 'github', 'tiktok', 'pinterest', 'threads']);
     expect(groupIds('min')).toEqual(below);
     expect(groupIds('dark')).toEqual(dark);
-    const [atMin, asWord] = ROUND3['W-I84'].split(' / ');
+    const [atLeast, asWord] = ROUND4['W-I84'].split(' / ');
     const [keep, white, word] = ROUND3['W-I92'].split(' / ');
     for (const id of below) {
       const name = networks().find((n) => n.id === id)!.name;
-      expect(PAGE_SOURCE, id).toContain(`<fieldset class="field" id="sig-logo-min-${id}" hidden><legend class="label">${ROUND3['W-I83'].replace('{name}', name)}</legend><div class="segmented"><label><input type="radio" name="logo_min_${id}" value="min" checked><span>${atMin}</span></label><label><input type="radio" name="logo_min_${id}" value="word"><span>${asWord}</span></label></div></fieldset>`);
+      // spec-round4.md 3.6: "raise" (checked) and "word"; W-I84 with that network's smallest size from a token.
+      const label = atLeast!.replace('{px}', `[[signature.raw.logoNetworkMinPx.${id}]] pixels`);
+      expect(PAGE_SOURCE, id).toContain(`<fieldset class="field" id="sig-logo-min-${id}" hidden><legend class="label">${ROUND3['W-I83'].replace('{name}', name)}</legend><div class="segmented"><label><input type="radio" name="logo_min_${id}" value="raise" checked><span>${label}</span></label><label><input type="radio" name="logo_min_${id}" value="word"><span>${asWord}</span></label></div></fieldset>`);
+      const px = SIGNATURE.logoNetworkMinPx[id as 'linkedin' | 'instagram'];
+      expect(builtPage, id).toContain(`<input type="radio" name="logo_min_${id}" value="raise" checked><span>${atLeast!.replace('{px}', say('W-N12', { n: px }))}</span>`);
     }
+    // The tokens resolve to 21 and 30 (src/config.ts).
+    expect([SIGNATURE.logoNetworkMinPx.linkedin, SIGNATURE.logoNetworkMinPx.instagram]).toEqual([21, 30]);
+    expect(pageText(builtPage)).toContain('All logos at least 21 pixels');
+    expect(pageText(builtPage)).toContain('All logos at least 30 pixels');
+    // The raise note (W-I85 / W-I85s) has its own paragraph after the minimum note, with the hint class only.
+    expect(PAGE_SOURCE).toContain('<p class="hint" id="sig-logo-min-note"></p>\n<p class="hint" id="sig-logo-raise-note" hidden></p>\n<fieldset class="field" id="sig-logo-min-linkedin"');
     for (const id of dark) {
       const n = networks().find((item) => item.id === id)!;
       const whiteOption = core.whiteVersion(n.logo) !== null ? `<label><input type="radio" name="logo_dark_${id}" value="white"><span>${white}</span></label>` : '';
@@ -1474,15 +1497,19 @@ describe('round 3: the page file (spec-round3.md 3.6, B6)', () => {
 
   it('the sentences that say LinkedIn is a logo are in the page only while SIGNATURE.linkedinLogo is on; every round 3 sentence is its draft', () => {
     const text = pageText(builtPage);
-    const [question, answer] = ROUND3['W-F7'].split(' / ');
+    const [question, answer] = LATEST['W-F7'].split(' / ');
     expect(PAGE_SOURCE).toContain(`<summary>${question}</summary><div><p>${answer}</p></div>`);
-    const linkedinSentences = [ROUND3['W-I24'], ROUND3['W-D3-5'], answer!, ROUND3['W-I70']];
+    expect(PAGE_SOURCE).toContain(`<li>${LATEST['W-D3-5']}</li>`);
+    const linkedinSentences = [LATEST['W-I24'], LATEST['W-D3-5'], answer!, LATEST['W-I70']];
     for (const sentence of linkedinSentences) expect(text.includes(sentence), sentence).toBe(SIGNATURE.linkedinLogo);
     // Round 2's sentences that called LinkedIn a word are gone.
     expect(text).not.toMatch(/LinkedIn, YouTube, Snapchat and Discord/);
     expect(text).not.toContain('we keep them as the networks draw them');
     // The script's sentences are the drafts, verbatim.
-    for (const id of ['W-I61', 'W-I81', 'W-I81s', 'W-I82', 'W-I90', 'W-I90s', 'W-I94', 'W-I94s', 'W-I95', 'W-I96', 'W-P14'] as const) expect(messages.MESSAGES[id], id).toBe(ROUND3[id]);
+    for (const id of ['W-I61', 'W-I81', 'W-I81s', 'W-I82', 'W-I85', 'W-I85s', 'W-I90', 'W-I90s', 'W-I94', 'W-I94s', 'W-I95', 'W-I96', 'W-P14'] as const) expect(messages.MESSAGES[id], id).toBe(LATEST[id]);
+    // Round 3's "the other logos keep your size" is no longer true (spec-round4.md 1.2) and is gone.
+    expect(Object.values(messages.MESSAGES).some((sentence) => /keep your size/.test(String(sentence)))).toBe(false);
+    expect(text).not.toContain('At its smallest size');
   });
 });
 
@@ -1501,37 +1528,55 @@ describe('round 3: the page script (spec-round3.md 3.5)', () => {
     await o.set('social_icon_px', '31', 'input');
     expect(lastFields(o).social_icon_px).toBe('31');
     expect(o.$('sig-logo-px').textContent).toBe('31 pixels');
-    expect(o.$('sig-source-code').textContent).toContain('/i/s1/x-000000-31.png');
+    expect(o.$('sig-source-code').textContent).toContain('/i/s2/x-000000-31.png');
     expect(o.$('sig-source-code').textContent).toBe(expected({ ...LOGOS, social_style: 'icons', social_icon_px: '31' }).html);
-    // The meter counts the files actually written: LinkedIn's at 31, X's at 31, Instagram's at 31.
-    expect(builtPictures(o).map((p) => p.src.replace(`${ORIGIN}/i/s1/`, ''))).toEqual(['linkedin-2867b2-31.png', 'x-000000-31.png', 'instagram-ff0069-31.png']);
+    // The meter counts the files actually written: LinkedIn's [in] square at 31, X's at 31, Instagram's at 31.
+    expect(builtPictures(o).map((p) => p.src.replace(`${ORIGIN}/i/s2/`, ''))).toEqual(['li-2867b2-31.png', 'x-000000-31.png', 'instagram-ff0069-31.png']);
     expect(o.$('sig-meter-facts').textContent).toContain(counted3(builtPictures(o)));
   });
 
-  it('below a network\'s minimum: one note names them (W-I81, W-I82), each gets its choice, and "As a word" makes it a word', async () => {
+  it('below a network\'s minimum: one note names them (W-I81, W-I82), each gets its choice, the whole row is raised with W-I85, and "As a word" makes it a word', async () => {
     const o = open();
     await withLogos(o);
     expect(shown(o, 'sig-logo-min')).toBe(false);
     await o.set('social_icon_px', '20');
     expect(shown(o, 'sig-logo-min')).toBe(true);
-    expect(o.$('sig-logo-min-note').textContent).toBe(say('W-I81', { names: `${say('W-I82', { name: 'LinkedIn', px: '22 pixels' })}, ${say('W-I82', { name: 'Instagram', px: '30 pixels' })}` }));
+    expect(o.$('sig-logo-min-note').textContent).toBe(say('W-I81', { names: `${say('W-I82', { name: 'LinkedIn', px: '21 pixels' })}, ${say('W-I82', { name: 'Instagram', px: '30 pixels' })}` }));
     expect([shown(o, 'sig-logo-min-linkedin'), shown(o, 'sig-logo-min-instagram')]).toEqual([true, true]);
+    // spec-round4.md 1.2: both raise the row (the default); every logo is 30, and W-I85 names both, in link order.
+    expect(shown(o, 'sig-logo-raise-note')).toBe(true);
+    expect(o.$('sig-logo-raise-note').textContent).toBe(say('W-I85', { px: '30 pixels', slider: '20 pixels', names: 'LinkedIn, Instagram' }));
+    expect(o.$('sig-logo-raise-note').textContent).toBe(LATEST['W-I85'].replace('{px}', '30 pixels').replace(/\{slider\}/g, '20 pixels').replace('{names}', 'LinkedIn, Instagram'));
     const html = (): string => o.$('sig-source-code').textContent;
-    expect(html()).toContain('/i/s1/instagram-ff0069-30.png');
-    expect(html()).toContain('/i/s1/linkedin-2867b2-22.png');
+    for (const file of ['li-2867b2-30.png', 'x-000000-30.png', 'instagram-ff0069-30.png']) expect(html()).toContain(`/i/s2/${file}" width="30" height="30"`);
+    // The slider keeps the visitor's value.
+    expect([lastFields(o).social_icon_px, o.$('sig-logo-px').textContent]).toEqual(['20', '20 pixels']);
     await o.choose('logo_min_instagram', 'word');
     expect(lastFields(o).logo_min_instagram).toBe('word');
-    expect(html()).not.toContain('/i/s1/instagram-');
+    expect(html()).not.toContain('/i/s2/instagram-');
     expect(html()).toContain('>Instagram</span></a></td>');
+    // LinkedIn alone raises the row now: 21, W-I85s.
+    expect(html()).toContain('/i/s2/li-2867b2-21.png" width="21" height="21"');
+    expect(html()).toContain('/i/s2/x-000000-21.png');
+    expect(o.$('sig-logo-raise-note').textContent).toBe(say('W-I85s', { px: '21 pixels', slider: '20 pixels', names: 'LinkedIn' }));
+    await o.choose('logo_min_linkedin', 'word');
+    expect(shown(o, 'sig-logo-raise-note')).toBe(false);
+    expect(html()).toContain('/i/s2/x-000000-20.png');
+    await o.choose('logo_min_linkedin', 'raise');
     // The note and the group stay, so the choice can be changed back.
     expect(shown(o, 'sig-logo-min-instagram')).toBe(true);
     await o.set('social_icon_px', '25');
-    // One network: the singular form (PAG-2).
+    // One network: the singular form (PAG-2). Instagram is still a word, so nothing raises the row.
     expect(o.$('sig-logo-min-note').textContent).toBe(say('W-I81s', { names: say('W-I82', { name: 'Instagram', px: '30 pixels' }) }));
     expect([shown(o, 'sig-logo-min-linkedin'), shown(o, 'sig-logo-min-instagram')]).toEqual([false, true]);
+    expect(shown(o, 'sig-logo-raise-note')).toBe(false);
+    expect(o.$('sig-logo-raise-note').textContent).toBe('');
+    await o.choose('logo_min_instagram', 'raise');
+    expect(o.$('sig-logo-raise-note').textContent).toBe(say('W-I85s', { px: '30 pixels', slider: '25 pixels', names: 'Instagram' }));
     await o.set('social_icon_px', '30');
     expect(shown(o, 'sig-logo-min')).toBe(false);
-    expect(html()).toContain('/i/s1/instagram-ff0069-30.png');
+    expect(shown(o, 'sig-logo-raise-note')).toBe(false);
+    expect(html()).toContain('/i/s2/instagram-ff0069-30.png');
     // Nothing is refused and no error is shown.
     expect(o.$('sig-copy-html').disabled).toBe(false);
   });
@@ -1556,14 +1601,14 @@ describe('round 3: the page script (spec-round3.md 3.5)', () => {
     expect(o.$('sig-logo-tile-note').textContent).not.toMatch(/Instagram[^:]*: we found no rule/);
     // White for LinkedIn: its white file, W-I93, and no colour warning for it (it is not the Look colour).
     await o.choose('logo_dark_linkedin', 'white');
-    expect(o.$('sig-source-code').textContent).toContain('/i/s1/linkedinwhite-ffffff-36.png" width="39" height="36"');
+    expect(o.$('sig-source-code').textContent).toContain('/i/s2/liwhite-ffffff-36.png" width="36" height="36"');
     expect(shown(o, 'sig-logo-white-note')).toBe(true);
     await o.choose('logo_dark_x', 'word');
     expect(o.$('sig-source-code').textContent).toContain('>X</span></a></td>');
     // Back to Brand colours: LinkedIn's blue is not listed, its group hides and its white file goes; W-I93 goes with it.
     await o.choose('icon_colour', 'brand');
     expect(groups()).toEqual(['x', 'threads']);
-    expect(o.$('sig-source-code').textContent).toContain('/i/s1/linkedin-2867b2-36.png');
+    expect(o.$('sig-source-code').textContent).toContain('/i/s2/li-2867b2-36.png');
     expect(shown(o, 'sig-logo-white-note')).toBe(false);
     // No logo row: nothing of this shows.
     await o.choose('social_style', 'text');
@@ -1588,14 +1633,16 @@ describe('round 3: the page script (spec-round3.md 3.5)', () => {
     await withLogos(q, { name: 'Alex', social_instagram: 'instagram.com/alex' });
     await q.set('social_icon_px', '20');
     expect(q.$('sig-logo-min-note').textContent).toBe(say('W-I81s', { names: say('W-I82', { name: 'Instagram', px: '30 pixels' }) }));
-    expect(q.$('sig-logo-min-note').textContent).toMatch(/smallest size we use for it, which is based on its brand rules\. Choose below how to show it;/);
+    expect(q.$('sig-logo-min-note').textContent).toMatch(/smallest size we use for it, which is based on its brand rules\. Choose below how to show it\.$/);
+    expect(q.$('sig-logo-raise-note').textContent).toBe(say('W-I85s', { px: '30 pixels', slider: '20 pixels', names: 'Instagram' }));
+    expect(q.$('sig-logo-raise-note').textContent).toMatch(/To keep 20 pixels, show Instagram as a word below\.$/);
   });
 
   it('a white logo chosen for the dark background is left out of the icon colour check (W-I33/W-I34)', async () => {
     const o = open();
     await withLogos(o, { name: 'Alex', social_x: 'x.com/alex' });
     await o.choose('logo_dark_x', 'white');
-    expect(o.$('sig-source-code').textContent).toContain('/i/s1/x-ffffff-36.png');
+    expect(o.$('sig-source-code').textContent).toContain('/i/s2/x-ffffff-36.png');
     expect(o.$('sig-icon-colour-note').children).toHaveLength(0);
     // The same file chosen as the Look colour is checked: white on white warns.
     await o.choose('logo_dark_x', 'keep');
@@ -1656,7 +1703,18 @@ describe('round 3: the page script (spec-round3.md 3.5)', () => {
     for (const frame of o.frames) await frame.fire('load');
     expect(o.$('sig-shrink-before-fit-note').textContent).toBe(say('W-P14', { percent: '41%' }));
     expect(o.$('sig-shrink-after-fit-note').textContent).toBe(say('W-P14', { percent: '41%' }));
+    expect([shown(o, 'sig-shrink-before-fit-note'), shown(o, 'sig-shrink-after-fit-note')]).toEqual([true, true]);
     expect(o.frames.map((frame) => frame.parentElement!.parentElement!.id)).toEqual(['sig-shrink-before', 'sig-shrink-after']);
+    // spec-round4.md 1.4 (R4): when both fit, both notes are hidden; narrower again, each shows its own percent.
+    o.fakes.look.innerWidth.mockReturnValue(800);
+    await o.fake.dispatch('window', 'resize', {});
+    await o.flush();
+    expect([shown(o, 'sig-shrink-before-fit-note'), shown(o, 'sig-shrink-after-fit-note')]).toEqual([false, false]);
+    o.fakes.look.innerWidth.mockReturnValue(362);
+    await o.fake.dispatch('window', 'resize', {});
+    await o.flush();
+    expect([o.$('sig-shrink-before-fit-note').textContent, o.$('sig-shrink-after-fit-note').textContent]).toEqual([say('W-P14', { percent: '50%' }), say('W-P14', { percent: '50%' })]);
+    expect([shown(o, 'sig-shrink-before-fit-note'), shown(o, 'sig-shrink-after-fit-note')]).toEqual([true, true]);
   });
 
   it('Telegram: a username that ends with "_" or has another character gets W-I61 (changed)', async () => {

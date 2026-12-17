@@ -383,7 +383,8 @@ export function start(deps = {}) {
     marksLines: $('sig-marks-lines'), flagsPickers: $('sig-flags-pickers'), flagPlaceCountry: $('sig-flag-place-country'),
     flagNotes: { phone: $('sig-flag-note-phone'), mobile: $('sig-flag-note-mobile'), whatsapp: $('sig-flag-note-whatsapp'), fax: $('sig-flag-note-fax') },
     logoOptions: $('sig-logo-options'), iconHexRow: $('sig-icon-hex-row'), iconColourNote: $('sig-icon-colour-note'), iconKeptNote: $('sig-icon-kept-note'),
-    logoPx: $('sig-logo-px'), logoMin: $('sig-logo-min'), logoMinNote: $('sig-logo-min-note'), logoDark: $('sig-logo-dark'), logoDarkNote: $('sig-logo-dark-note'),
+    logoPx: $('sig-logo-px'), logoMin: $('sig-logo-min'), logoMinNote: $('sig-logo-min-note'), logoRaiseNote: $('sig-logo-raise-note'),
+    logoDark: $('sig-logo-dark'), logoDarkNote: $('sig-logo-dark-note'),
     logoWhiteNote: $('sig-logo-white-note'), logoTileNote: $('sig-logo-tile-note'), previewFitNote: $('sig-preview-fit-note'),
     fontNote: $('sig-font-note'), nameFontNote: $('sig-name-font-note'), whatsappHint: $('sig-h-social_whatsapp'),
     preview: $('sig-preview'), previewEmpty: $('sig-preview-empty'), previewNote: $('sig-preview-note'),
@@ -823,7 +824,9 @@ export function start(deps = {}) {
    * below their smallest size (W-I81, each W-I82) and their groups; one warning naming the logos that would nearly
    * disappear on the dark background (W-I90) and their groups, W-I93 when a shown group has its white logo chosen, and
    * W-I94 / W-I95 / W-I96 on why no light tile is offered. Each group of the page shows only for a network the core
-   * lists. A sentence about one network takes its singular form (W-I81s, W-I90s, W-I94s; PAG-2).
+   * lists. A sentence about one network takes its singular form (W-I81s, W-I90s, W-I94s; PAG-2). Round 4
+   * (spec-round4.md 1.2): while the whole logo row is shown larger than the slider, W-I85 / W-I85s says so and names
+   * the networks that raise it.
    */
   function renderLogoChoices(norm) {
     ui.logoPx.textContent = many(norm.options.logoPx, COUNT.px);
@@ -839,6 +842,12 @@ export function start(deps = {}) {
       ? counted(below.length, 'W-I81s', 'W-I81', { names: below.map((entry) => message('W-I82', { name: entry.name, px: many(entry.minPx, COUNT.px) })).join(', ') })
       : '';
     showGroups('sig-logo-min-', below);
+    const size = state.html ? d.core.logoRowSize(norm.data, norm.options) : null;
+    const raised = Boolean(size) && size.px > size.slider;
+    ui.logoRaiseNote.textContent = raised
+      ? counted(size.raisedBy.length, 'W-I85s', 'W-I85', { px: many(size.px, COUNT.px), slider: many(size.slider, COUNT.px), names: size.raisedBy.map((entry) => entry.name).join(', ') })
+      : '';
+    ui.logoRaiseNote.hidden = !raised;
     const dark = state.html ? d.core.darkLogos(norm.data, norm.options) : [];
     ui.logoDark.hidden = dark.length === 0;
     ui.logoDarkNote.textContent = dark.length > 0

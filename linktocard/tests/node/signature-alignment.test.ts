@@ -1,0 +1,312 @@
+// Email signature tool, round 4 (reports/email-signature-tool/spec-round4.md 1.6, 2 and test 5.2 B6): the alignment
+// rules of the signature's HTML, checked on the markup alone (htmlparser2 and domhandler, no browser) over about a
+// thousand signatures: five layouts x three text sizes x six logo sizes x three link sets (the audit's sets A and B, and
+// A with Instagram and LinkedIn as words below their smallest sizes) x four mixes of the picture, the name flag, a
+// contact flag and a two-line address; then the other link styles, contact marks and the button. What a mail app does
+// with this markup is not tested here (no mail app can run in this environment; spec-round4.md 1.6, "Not tested").
+import { type ChildNode, Element, isTag } from 'domhandler';
+import { parseDocument } from 'htmlparser2';
+import { describe, expect, it } from 'vitest';
+import { SIGNATURE } from '../../src/config';
+// @ts-expect-error - a plain browser module without types
+import * as core from '../../site/public/assets/js/signature-core.js';
+// @ts-expect-error - a plain browser module without types
+import { ICON_DATA } from '../../site/public/assets/js/signature-icon-data.js';
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- plain browser modules without types */
+type Glyph = { clearRatio: number };
+const GLYPHS = ICON_DATA.glyphs as Record<string, Glyph>;
+
+const SET_A = ['linkedin', 'x', 'instagram', 'github', 'whatsapp', 'telegram'];
+const SET_B = ['facebook', 'tiktok', 'threads', 'pinterest'];
+const SLIDERS = [16, 21, 24, 30, 36, 40];
+const SIZES = ['small', 'medium', 'large'] as const;
+const LINK: Record<string, string> = {
+  linkedin: 'linkedin.com/in/alex-example', x: 'x.com/alexexample', instagram: 'instagram.com/alexexample', github: 'github.com/alexexample',
+  whatsapp: '+1 555 0100', telegram: '@alexexample', facebook: 'facebook.com/alexexample', tiktok: 'tiktok.com/@alexexample',
+  threads: 'threads.net/@alexexample', pinterest: 'pinterest.com/alexexample',
+};
+const BASE: Record<string, string> = {
+  name: 'Alex Example', title: 'Sales Manager', company: 'Example Co', phone: '+1 555 0100', email: 'alex@example.com', website: 'example.com',
+  contact_marks: 'icons', social_style: 'icons', disclaimer: 'This email is confidential.',
+};
+const SETS: Record<string, Record<string, string>> = {
+  A: Object.fromEntries(SET_A.map((id) => [`social_${id}`, LINK[id]!])),
+  B: { ...Object.fromEntries(SET_B.map((id) => [`social_${id}`, LINK[id]!])), social_website: 'on', social_custom_label: 'Portfolio', social_custom_url: 'portfolio.example.com' },
+  'A-word': { ...Object.fromEntries(SET_A.map((id) => [`social_${id}`, LINK[id]!])), logo_min_linkedin: 'word', logo_min_instagram: 'word' },
+};
+/** The four mixes of the picture, the name flag, a contact flag (before the phone number) and a two-line address. */
+const MIXES: Record<string, { picture: boolean; nameFlag: boolean; contactFlag: boolean; address: boolean }> = {
+  none: { picture: false, nameFlag: false, contactFlag: false, address: false },
+  all: { picture: true, nameFlag: true, contactFlag: true, address: true },
+  'picture and address': { picture: true, nameFlag: false, contactFlag: false, address: true },
+  flags: { picture: false, nameFlag: true, contactFlag: true, address: false },
+};
+
+function build(fields: Record<string, string>, mix: (typeof MIXES)[string]): { html: string; data: any; options: any } {
+  const norm = core.normalizeFields({ ...fields, ...(mix.address ? { address: '1 Example Street\nSpringfield' } : {}) }, SIGNATURE);
+  expect(norm.errors).toEqual([]);
+  const data = norm.data;
+  data.flags = { ...data.flags, name: mix.nameFlag ? 'gb' : null, phone: mix.contactFlag ? 'us' : null, address: mix.contactFlag && mix.address ? 'gb' : null };
+  if (mix.picture) data.image = { src: 'https://example.com/alex.png', width: 80, height: 80, alt: 'Alex Example' };
+  return { html: core.buildSignature(data, norm.options) as string, data, options: norm.options };
+}
+
+/* ------------------------------------------------------------------ reading the markup */
+
+function elementsOf(nodes: ChildNode[], out: Element[] = []): Element[] {
+  for (const node of nodes) {
+    if (!isTag(node)) continue;
+    out.push(node);
+    elementsOf(node.children, out);
+  }
+  return out;
+}
+const styleOf = (element: Element): Record<string, string> =>
+  Object.fromEntries((element.attribs.style ?? '').split(';').filter(Boolean).map((part) => [part.slice(0, part.indexOf(':')), part.slice(part.indexOf(':') + 1)]));
+const kids = (element: Element): Element[] => element.children.filter(isTag) as Element[];
+const textData = (node: ChildNode): string => (node.type === 'text' ? (node as unknown as { data: string }).data : '');
+/** The text of an element outside nested tables (a container cell's table is a block of its own). */
+function ownText(element: Element): string {
+  let text = '';
+  for (const node of element.children) {
+    if (node.type === 'text') text += textData(node);
+    else if (isTag(node) && node.name !== 'table') text += ownText(node);
+  }
+  return text;
+}
+/** Text that is more than white space and no-break spaces (a spacer, gap or empty cell holds only &nbsp;). */
+const hasText = (element: Element): boolean => ownText(element).replace(/[\s\u00a0]/g, '') !== '';
+const ancestors = (element: Element): Element[] => {
+  const out: Element[] = [];
+  for (let node = element.parent; node && isTag(node as ChildNode); node = node.parent) out.push(node as Element);
+  return out;
+};
+const closestTd = (element: Element): Element => ancestors(element).find((node) => node.name === 'td')!;
+const px = (value: string | undefined): number => (value && /^\d+px$/.test(value) ? Number(value.slice(0, -2)) : Number.NaN);
+const isOurs = (src: string): boolean => /\/i\/s2\/[a-z]+-[0-9a-f]{6}-\d+\.png$/.test(src);
+const isFlag = (src: string): boolean => /\/assets\/signature-flags\/v1\/[a-z-]+-\d+\.png$/.test(src);
+/** A cell of a logo row: it has both height and valign (a spacer has no valign, a contact cell no height). */
+const isRowCell = (td: Element): boolean => td.attribs.height !== undefined && td.attribs.valign !== undefined;
+
+/* ------------------------------------------------------------------ the rules of spec-round4.md 5.2 B6 */
+
+interface Expect {
+  /** E and G as 1.6 computes them, and the vertical gap V of the text size. */
+  E: number;
+  G: number;
+  V: number;
+  logos: boolean;
+}
+
+/** Every rule of 5.2 B6 that `html` breaks, as readable lines. */
+function problems(html: string, want: Expect, template: string): string[] {
+  const out: string[] = [];
+  const say = (text: string): void => {
+    if (out.length < 12) out.push(text);
+  };
+  if (/<style|\sclass=/i.test(html)) say('a style element or a class attribute');
+  const doc = parseDocument(html);
+  const all = elementsOf(doc.children);
+  const outer = all[0]!;
+  // Line heights and font sizes: px only (M16).
+  for (const element of all) {
+    const style = styleOf(element);
+    if (style['line-height'] !== undefined && !/^\d+px$/.test(style['line-height'])) say(`line-height ${style['line-height']}`);
+    if (style['font-size'] !== undefined && !/^\d+px$/.test(style['font-size'])) say(`font-size ${style['font-size']}`);
+  }
+  // Pictures and their cells (M2, M5, M7).
+  const imgs = all.filter((element) => element.name === 'img');
+  for (const img of imgs) {
+    const src = img.attribs.src ?? '';
+    const style = styleOf(img);
+    const where = src.slice(-30);
+    if (img.attribs.border !== '0' || style.width !== `${img.attribs.width}px` || style.height !== `${img.attribs.height}px` || !/^\d+$/.test(img.attribs.width ?? '') || !/^\d+$/.test(img.attribs.height ?? '')) say(`img sizes or border: ${where}`);
+    if (style.display !== 'block' || style.border !== '0' || Object.keys(style).some((name) => name.startsWith('margin'))) say(`img display, border or margin: ${where}`);
+    const cell = closestTd(img);
+    const cellStyle = styleOf(cell);
+    const main = !isOurs(src) && !isFlag(src);
+    if (elementsOf(cell.children).filter((element) => element.name === 'img').length !== 1 || hasText(cell)) say(`a picture cell with more than its picture: ${where}`);
+    if (cellStyle['font-size'] !== '1px' || cellStyle['line-height'] !== '1px' || (cell.attribs.style ?? '').includes('mso-line-height-rule')) say(`a picture cell without 1 px lines: ${where}`);
+    // The main picture is top-aligned; in stacked its cell is alone in its row and, as 2.1's frame writes it, has no valign.
+    const align = main ? 'top' : 'middle';
+    const stackedPicture = main && template === 'stacked';
+    if (!stackedPicture && (cell.attribs.valign !== align || cellStyle['vertical-align'] !== align)) say(`a picture cell not ${align}: ${where}`);
+    for (const td of ancestors(img).filter((node) => node.name === 'td')) {
+      const tdStyle = styleOf(td);
+      if ((td.attribs.style ?? '').includes('mso-line-height-rule') || px(tdStyle['line-height'] ?? '1px') > 1) say(`an ancestor cell of a picture with a line height: ${where}`);
+    }
+  }
+  // Text cells (M1, M3, M14) and the marker.
+  const tds = all.filter((element) => element.name === 'td');
+  for (const td of tds) {
+    const style = styleOf(td);
+    const tables = kids(td).filter((element) => element.name === 'table');
+    if (tables.length > 1 || (tables.length === 1 && (hasText(td) || kids(td).length > 1))) say('a cell with two tables, or text and a table');
+    if (!hasText(td)) continue;
+    const marker = ownText(td) === core.PICTURE_MARKER;
+    if (marker) {
+      const span = kids(td)[0]!;
+      if (styleOf(span)['line-height'] !== '15px' || (td.attribs.style ?? '').includes('mso-line-height-rule') || style['line-height'] !== '1px') say('the marker without its 15 px line in a picture cell');
+      continue;
+    }
+    if (Number.isNaN(px(style['font-size'])) || Number.isNaN(px(style['line-height'])) || style['mso-line-height-rule'] !== 'exactly') say(`a text cell without px sizes and the exact rule: ${ownText(td).slice(0, 20)}`);
+    if (elementsOf(td.children).some((element) => element.name === 'img' || element.name === 'table')) say(`a text cell with a picture or a table: ${ownText(td).slice(0, 20)}`);
+  }
+  // Parity (M8): a picture centred on a text line sits on whole pixels.
+  for (const tr of all.filter((element) => element.name === 'tr')) {
+    const cells = kids(tr);
+    const text = cells.find((td) => hasText(td) && px(styleOf(td)['line-height']) > 1);
+    const pictures = cells.flatMap((td) => elementsOf(td.children).filter((element) => element.name === 'img'));
+    if (!text || pictures.length === 0 || cells.some(isRowCell)) continue;
+    const line = px(styleOf(text)['line-height']);
+    for (const img of pictures) {
+      const diff = line - Number(img.attribs.height);
+      if (diff < 0 || diff % 2 !== 0) say(`line ${line} with a picture of ${img.attribs.height}`);
+    }
+  }
+  // The logo rows (M11 to M13; 1.6).
+  const rows = all.filter((element) => element.name === 'tr' && kids(element).some(isRowCell));
+  if (want.logos !== rows.length > 0) say(`logo rows: ${rows.length}`);
+  const holders = new Set<Element>();
+  const counts: number[] = [];
+  for (const tr of rows) {
+    const cells = kids(tr);
+    if (!isRowCell(cells[0]!)) say('a row that does not start with a logo or a word');
+    let items = 0;
+    cells.forEach((td, k) => {
+      const style = styleOf(td);
+      if (k % 2 === 1) {
+        if (td.attribs.width !== String(want.G) || style.width !== `${want.G}px` || style['min-width'] !== `${want.G}px` || td.attribs.height !== undefined) say(`a gap cell of ${td.attribs.width}, G is ${want.G}`);
+        return;
+      }
+      items += 1;
+      if (td.attribs.height !== String(want.E) || style.height !== `${want.E}px`) say(`a row cell of height ${td.attribs.height}, E is ${want.E}`);
+      const img = elementsOf(td.children).find((element) => element.name === 'img');
+      if (img) {
+        if (td.attribs.width !== String(want.E) || img.attribs.width !== String(want.E) || img.attribs.height !== String(want.E)) say(`a logo of ${img.attribs.width} x ${img.attribs.height}, E is ${want.E}`);
+      } else if (style['line-height'] !== `${want.E}px` || style['mso-line-height-rule'] !== 'exactly' || td.attribs.width !== undefined) say(`a word cell without line-height ${want.E}px`);
+    });
+    counts.push(items);
+    if (items > core.ICONS_PER_ROW) say(`a row of ${items}`);
+    // One left edge: every row's table is the only content of a container cell of the same column.
+    const table = tr.parent as Element;
+    const hold = table.parent as Element;
+    if (hold.name !== 'td' || hold.attribs.style !== 'padding:0;font-size:1px;line-height:1px' || kids(hold).length !== 1) say('a logo row outside its own container cell');
+    holders.add(((hold.parent as Element).parent as Element));
+  }
+  if (holders.size > 1) say('logo rows in more than one column');
+  if (counts.length > 0 && (Math.max(...counts) - Math.min(...counts) > 1 || counts.some((n, k) => k > 0 && n > counts[k - 1]!))) say(`rows not balanced: ${counts.join(', ')}`);
+  // Spacers (M4; 1.6's gap table).
+  /** The cells of the one row of a HOLD's table (a block of the column), or []. */
+  const heldCells = (tr: Element | undefined): Element[] => {
+    const table = tr ? kids(kids(tr)[0] ?? tr).find((element) => element.name === 'table') : undefined;
+    const rows = table ? kids(table) : [];
+    return rows.length === 1 ? kids(rows[0]!) : [];
+  };
+  const logoHold = (tr: Element | undefined): boolean => heldCells(tr).some(isRowCell);
+  const boxHold = (tr: Element | undefined): boolean => heldCells(tr).some((td) => (td.attribs.style ?? '').startsWith('border:1px solid'));
+  const spacers = all.filter((element) => element.name === 'tr' && kids(element).length === 1 && kids(element)[0]!.attribs.height !== undefined && kids(element)[0]!.attribs.valign === undefined);
+  for (const tr of spacers) {
+    const td = kids(tr)[0]!;
+    const n = Number(td.attribs.height);
+    const colspan = td.attribs.colspan ? ` colspan="${td.attribs.colspan}"` : '';
+    const markup = `<td${colspan} height="${n}" style="height:${n}px;font-size:1px;line-height:1px">&nbsp;</td>`;
+    if (td.children.length !== 1 || textData(td.children[0]!) !== '\u00a0' || !html.includes(markup)) say(`a spacer not written as SPACER: ${n}`);
+    const siblings = kids(tr.parent as Element);
+    const at = siblings.indexOf(tr);
+    const next = siblings[at + 1];
+    const previous = siblings[at - 1];
+    let expected = want.V;
+    if (logoHold(next)) expected = logoHold(previous) ? want.G : Math.max(want.V, want.G);
+    else if (boxHold(next) && boxHold(previous)) expected = core.BOX_ROW_GAP;
+    else if (next && (tr.parent as Element) === outer && kids(next).length === 1 && styleOf(kids(next)[0]!)['font-size'] === '11px') expected = want.logos ? Math.max(want.V, want.G) : want.V;
+    if (n !== expected) say(`a spacer of ${n}, the gap table says ${expected}`);
+    if (!previous) say('a spacer above the first block of a column');
+  }
+  return out;
+}
+
+/** E and G of spec-round4.md 1.2 and 1.6, worked out here from the config and the generated data, not by the builder. */
+function expectedRow(set: string, slider: number, size: string, template: string): Expect {
+  const V = ({ small: 16, medium: 18, large: 20 } as Record<string, number>)[size]! / 2;
+  const min = SIGNATURE.logoNetworkMinPx as Record<string, number>;
+  const ids = set === 'B' ? SET_B : SET_A;
+  const raisers = set === 'A-word' ? [] : ids.filter((id) => (min[id] ?? 0) > slider);
+  const E = Math.max(slider, ...raisers.map((id) => min[id]!));
+  const glyphs = ids.filter((id) => !(set === 'A-word' && (min[id] ?? 0) > slider)).map((id) => (id === 'linkedin' ? 'li' : id));
+  if (set === 'B') glyphs.push('link', 'link');
+  const G = Math.max(Math.ceil(E * ICON_DATA.logos.clearRatio), ...glyphs.map((glyph) => Math.ceil(E * GLYPHS[glyph]!.clearRatio)));
+  return { E, G, V, logos: template !== 'compact' };
+}
+
+describe('signature alignment: the rules of spec-round4.md 5.2 B6 on the markup', () => {
+  it('holds on every layout, text size, logo size, link set and mix of the picture, flags and a two-line address', () => {
+    let built = 0;
+    for (const template of core.TEMPLATES as string[]) {
+      for (const size of SIZES) {
+        for (const slider of SLIDERS) {
+          for (const set of Object.keys(SETS)) {
+            for (const [mixName, mix] of Object.entries(MIXES)) {
+              const { html, data, options } = build({ ...BASE, ...SETS[set], template, size, social_icon_px: String(slider) }, mix);
+              const want = expectedRow(set, slider, size, template);
+              const where = `${template} ${size} ${slider} ${set} ${mixName}`;
+              if (want.logos) expect(core.logoRowSize(data, options).px, where).toBe(want.E);
+              expect(problems(html, want, template), where).toEqual([]);
+              built += 1;
+            }
+          }
+        }
+      }
+    }
+    expect(built).toBe(5 * 3 * 6 * 3 * 4);
+  });
+
+  it('holds with words and boxes for the links, the labels and no marks, the button and the link, and in the preview', () => {
+    let built = 0;
+    for (const template of core.TEMPLATES as string[]) {
+      for (const size of SIZES) {
+        for (const socialStyle of ['text', 'boxes']) {
+          for (const marks of ['labels', 'none']) {
+            for (const cta of ['button', 'link']) {
+              const fields = { ...BASE, ...SETS.B, ...SETS.A, template, size, social_style: socialStyle, contact_marks: marks, cta_text: 'Book a call', cta_url: 'example.com/call', cta_style: cta, extra: 'Mon to Fri' };
+              const mix = MIXES[built % 2 === 0 ? 'all' : 'none']!;
+              const { html, data, options } = build(fields, mix);
+              const want = { E: 0, G: 0, V: expectedRow('A', 16, size, template).V, logos: false };
+              const where = `${template} ${size} ${socialStyle} ${marks} ${cta}`;
+              expect(problems(html, want, template), where).toEqual([]);
+              expect(problems(core.buildPreview(data, options, 'blob:https://x.example/1') as string, want, template), `preview ${where}`).toEqual([]);
+              built += 1;
+            }
+          }
+        }
+      }
+    }
+    expect(built).toBe(5 * 3 * 2 * 2 * 2);
+  });
+
+  it('the checker finds what it is meant to find', () => {
+    const { html } = build({ ...BASE, ...SETS.A, template: 'side', size: 'medium', social_icon_px: '24' }, MIXES.all!);
+    const want = expectedRow('A', 24, 'medium', 'side');
+    expect(want).toEqual({ E: 30, G: 15, V: 9, logos: true });
+    expect(problems(html, want, 'side')).toEqual([]);
+    // A gap of the wrong width, a logo of another size, an exact rule above a picture, a text cell without it, a spacer
+    // off the scale, a class, an em line height and a lead cell are each found.
+    const broken: Array<[string, string, RegExp]> = [
+      ['width="15" style="width:15px;min-width:15px', 'width="14" style="width:14px;min-width:14px', /a gap cell of 14/],
+      ['/x-000000-30.png" width="30" height="30"', '/x-000000-30.png" width="29" height="30"', /a logo of 29 x 30/],
+      ['<td style="padding:0;font-size:1px;line-height:1px"><table', '<td style="padding:0;font-size:1px;line-height:18px;mso-line-height-rule:exactly"><table', /ancestor cell of a picture/],
+      ['line-height:18px;mso-line-height-rule:exactly;color:#666666"><span style="color:#767676">Sales Manager', 'line-height:18px;color:#666666"><span style="color:#767676">Sales Manager', /a text cell without px sizes/],
+      ['<tr><td height="9" style="height:9px;font-size:1px;line-height:1px">', '<tr><td height="8" style="height:8px;font-size:1px;line-height:1px">', /a spacer of 8, the gap table says 9/],
+      ['<table role=', '<table class="x" role=', /a class attribute/],
+      ['font-size:11px;line-height:15px', 'font-size:11px;line-height:1.4em', /line-height 1\.4em/],
+    ];
+    for (const [from, to, found] of broken) {
+      expect(html.includes(from), from).toBe(true);
+      expect(problems(html.replace(from, to), want, 'side').join('\n'), from).toMatch(found);
+    }
+    const lead = html.replace(/(<tr>)(<td width="30" height="30" valign="middle")/, '$1<td width="12" style="width:12px;min-width:12px;font-size:1px;line-height:1px">&nbsp;</td>$2');
+    expect(lead).not.toBe(html);
+    expect(problems(lead, want, 'side').join('\n')).toMatch(/does not start with a logo or a word/);
+  });
+});

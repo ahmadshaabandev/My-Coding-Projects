@@ -1,9 +1,10 @@
 // /tools/email-signature-generator: the pure core of the tool (clean and check what was typed, build the
 // signature's HTML, its preview and its plain text, check the colours). No DOM, no network, no storage.
 //
-// Build spec sections 3 and 7.2 (reports/email-signature-tool/spec.md) and the round 2 and round 3 addenda
-// (reports/email-signature-tool/spec-round2.md and spec-round3.md: LinkedIn's logo, the logo size slider, the network
-// minimums, the dark-background choices, Telegram; the later wins where they differ). Every limit comes from the `limits`
+// Build spec sections 3 and 7.2 (reports/email-signature-tool/spec.md) and the round 2, round 3 and round 4 addenda
+// (reports/email-signature-tool/spec-round2.md, spec-round3.md: LinkedIn's logo, the logo size slider, the network
+// minimums, the dark-background choices, Telegram; spec-round4.md: LinkedIn's [in] square, one size for the whole logo
+// row, one gap, the email-safe structure with one vertical spacing scale; the later wins where they differ). Every limit comes from the `limits`
 // argument, the SIGNATURE object of src/config.ts that the page receives through the signature.raw.config token; the
 // icon, logo and flag sizes come from ICON_DATA (signature-icon-data.js, generated from the same config); no limit is
 // written here. The output has no line or link of Link To Card (owner decision of 2026-12-16): what the visitor typed
@@ -41,6 +42,20 @@ export const FONTS = Object.freeze({
 /** font-size and line-height in pixels (3.4). */
 export const SIZES = Object.freeze({ small: Object.freeze([12, 16]), medium: Object.freeze([13, 18]), large: Object.freeze([14, 20]) });
 
+/**
+ * The one vertical scale of every layout (spec-round4.md 1.6), from the text size: the text's font and line height
+ * (SIZES), the name's font (fs + 2) and line (line + 1: odd, so that the 15 px name flag sits on whole pixels), the gap V
+ * between blocks (line / 2), and compact's name span line height (line - 4: keeps compact's first line exactly `line`).
+ * Every line height minus the height of the picture centred on it is even.
+ */
+export const SPACING = Object.freeze({
+  small: Object.freeze({ fs: 12, line: 16, nameFs: 14, nameLine: 17, block: 8, compactNameLine: 12 }),
+  medium: Object.freeze({ fs: 13, line: 18, nameFs: 15, nameLine: 19, block: 9, compactNameLine: 14 }),
+  large: Object.freeze({ fs: 14, line: 20, nameFs: 16, nameLine: 21, block: 10, compactNameLine: 16 }),
+});
+/** The gap between two rows of boxes: the boxes' own horizontal gap (round 2). */
+export const BOX_ROW_GAP = 6;
+
 export const ACCENTS = Object.freeze([
   Object.freeze({ id: 'blue', hex: '#2563eb' }),
   Object.freeze({ id: 'teal', hex: '#0f766e' }),
@@ -54,14 +69,14 @@ const network = (id, name, hosts, logo) => Object.freeze({ id, name, hosts: Obje
 
 /**
  * The networks of the form, in the order their links are written (3.1, spec-round2.md 1.3), for an ICON_DATA-like object
- * (`logos.linkedinLogo` is the LinkedIn switch, spec-round3.md 1.1); the website entry and the "other" link come after
+ * (`logos.linkedinLogo` is the LinkedIn switch, spec-round3.md 1.1; its logo is the [in] square `li`, spec-round4.md 1.1); the website entry and the "other" link come after
  * them. `logo` is the glyph of the logo row, or null: that network is a word in the logo row (its rules restrict its
  * logo; LinkedIn while the switch is off). Turning one into a logo is this line plus a glyph in the icon catalogue.
  */
 export function socialNetworks(iconData) {
   const linkedin = Boolean(iconData && iconData.logos && iconData.logos.linkedinLogo);
   return Object.freeze([
-    network('linkedin', 'LinkedIn', ['linkedin.com'], linkedin ? 'linkedin' : null),
+    network('linkedin', 'LinkedIn', ['linkedin.com'], linkedin ? 'li' : null),
     network('x', 'X', ['x.com', 'twitter.com'], 'x'),
     network('facebook', 'Facebook', ['facebook.com', 'fb.com'], 'facebook'),
     network('instagram', 'Instagram', ['instagram.com'], 'instagram'),
@@ -85,24 +100,16 @@ export const BOXES_PER_ROW = 3;
  * LOGO_ROW_MAX_PX. */
 export const ICONS_PER_ROW = 7;
 /** The widest a row of logos may be, in CSS px, with what stands beside it (the picture's column, the bar): a phone's
- * mail app shows about 343 px (a 375 px screen less 16 px on each side). So 5 logos to a row at 42 px (294 px), 6 at
- * 36 (306 px), 7 at 30 (300 px), fewer next to a picture. */
+ * mail app shows about 343 px (a 375 px screen less 16 px on each side). So 6 logos to a row at 36 px with their gaps
+ * (6 x 36 + 5 x 18 = 306 px), 7 at 30 (7 x 30 + 6 x 15 = 300 px), fewer next to a picture. */
 const LOGO_ROW_MAX_PX = 343;
 /** A word in the logo row (YouTube, Snapchat, Discord, Other's label, a logo the visitor shows as a word) is counted
  * 0.65 of the font size wide per character, more than Courier New's 0.6 (an estimate: a label in capitals can be wider). */
 const WORD_EM = 0.65;
-/** The padding a layout puts between the logo row's column and what stands left of it (the picture's cell in side and
- * divider, the bar's column, divider's line) and right of it (the picture's cell in bar): spec-round3.md 2.2 LEAD and
- * TRAIL. These are the paddings the layouts below write. */
-const COLUMN_LEFT_PADDING = 12;
-const PICTURE_RIGHT_PADDING = 16;
-/** The disclaimer's cell has this much padding on top (2.2: the space under LinkedIn's last row). */
-const DISCLAIMER_TOP_PADDING = 10;
-/** The spacer above the first row of logos (round 2). */
-const FIRST_ROW_SPACER = 8;
-/** The choices for a logo below its network's smallest size (spec-round3.md 1.2) and for a logo that is hard to see on
- * a dark background (1.3); the first of each is the default. */
-export const LOGO_MIN_CHOICES = Object.freeze(['min', 'word']);
+/** The choices for a logo below its network's smallest size (spec-round4.md 1.2: raise the whole logo row to that size,
+ * or show that network as a word) and for a logo that is hard to see on a dark background (spec-round3.md 1.3); the
+ * first of each is the default, and anything else reads as it. */
+export const LOGO_MIN_CHOICES = Object.freeze(['raise', 'word']);
 export const LOGO_DARK_CHOICES = Object.freeze(['keep', 'white', 'word']);
 /** The grey of "Grey" for icons and logos (the default colour of the smaller lines). */
 export const ICON_GREY = '#767676';
@@ -145,7 +152,7 @@ function choicesOf(given, ids, choices, allowed) {
   }
   return Object.freeze(out);
 }
-/** logoMin: 'min' or 'word' per network with a smallest size; anything else 'min'. */
+/** logoMin: 'raise' or 'word' per network with a smallest size; anything else (round 3's 'min' too) 'raise'. */
 const logoMinOf = (given) => choicesOf(given, MIN_NETWORKS, LOGO_MIN_CHOICES, () => true);
 /** logoDark: 'keep', 'white' or 'word' per network with a logo; anything else, and 'white' for a network without a white
  * version, 'keep'. */
@@ -488,7 +495,7 @@ function colourAllowed(glyph, hex) {
  * (spec-round3.md 1.1, the route's glyphServed). */
 const served = (glyph) => glyph.network !== 'linkedin' || Boolean(ICON_DATA.logos.linkedinLogo);
 
-/** ICONSRC of 2.1: `{base}/i/s1/{glyph}-{rrggbb}-{px}.png`; the hex with or without "#", written in lower case without it. */
+/** ICONSRC of 2.1: `{base}/i/{set}/{glyph}-{rrggbb}-{px}.png` (set s2 since round 4); the hex with or without "#", written in lower case without it. */
 export function iconSrc(base, glyph, hex, px) {
   return `${base}/i/${ICON_DATA.iconSet}/${glyph}-${bare(hex)}-${px}.png`;
 }
@@ -916,7 +923,8 @@ export function resolveIconColour(glyph, options) {
 /**
  * The glyph and colour a logo is drawn with for the colour choice (spec-round2.md 1.4, spec-round3.md 1.1): as
  * resolveIconColour, and for a network with official versions (LinkedIn) Black and White draw that version's own file
- * (linkedinblack, linkedinwhite); every other choice keeps the network's own logo. { glyph, hex: '#rrggbb', kept }.
+ * (liblack, liwhite: the [in] square, spec-round4.md 1.1); every other choice keeps the network's own logo.
+ * { glyph, hex: '#rrggbb', kept }.
  */
 export function resolveLogo(glyph, options) {
   return logoColour(glyph, settings(options));
@@ -943,23 +951,25 @@ const socialOf = (data) => (data && Array.isArray(data.social) ? data.social.fil
 const rowDrawn = (data, o) => Boolean(data) && str(data.name) !== '' && o.template !== 'compact' && o.socialStyle === 'icons';
 
 /**
- * The items of the logo row (spec-round3.md 2.1), in the order of the links: { kind: 'logo' | 'word', item, network,
- * glyph, hex, px, w, c, below, dark, white, kept }. A word: a network without a logo, or one the visitor shows as a word
- * (below its smallest size, 1.2, or for a dark background, 1.3); it stands at the slider's size. A logo: glyph and colour
- * from the colour choice, then the dark choice; at its network's smallest size when the slider is below it (and the
- * choice is 'min'); its CSS width from ICON_DATA (LinkedIn is wider than tall); its clear space `c` from its own share
- * of its height. `below`: the slider is below the network's smallest size. `dark`: { hex, ratio } when the logo, as the
- * colour choice draws it, has a contrast below iconContrastMin with the dark preview background (null otherwise or
- * without iconContrastMin). `white`: drawn in its white version by the dark choice. `kept`: W-I32 names it.
+ * The logo row (spec-round4.md 1.2): { entries, px, gap, raisedBy }. `entries` are its items in the order of the links:
+ * { kind: 'logo' | 'word', item, network, glyph, hex, px, w, below, dark, white, kept }. The words are decided first: a
+ * network without a logo, one the visitor shows as a word below its smallest size (`logoMin` 'word') or for a dark
+ * background (`logoDark` 'word', spec-round3.md 1.3). Then the one size E (`px`): the slider's value, raised to the
+ * smallest size of every network drawn as a logo whose smallest size is above the slider (`raisedBy`, in link order:
+ * those whose choice is 'raise'). Then every item at E: a logo is E x E (`px` = `w` = E; glyph and colour from the colour
+ * choice, then the dark choice); a word is E high and keeps round 2's width estimate `w`. Then the one gap G (`gap`):
+ * the largest clear space at E of the row's own share (logos.clearRatio) and of every logo's network. `below`: the
+ * slider is below the network's smallest size. `dark`: { hex, ratio } when the logo, as the colour choice draws it, has a
+ * contrast below iconContrastMin with the dark preview background (null otherwise or without iconContrastMin). `white`:
+ * drawn in its white version by the dark choice. `kept`: W-I32 names it.
  */
-function logoEntries(social, o) {
-  const fs = SIZES[o.size][0];
+function logoRow(social, o) {
+  const fs = SPACING[o.size].fs;
   const s = o.logoPx;
-  const wordClear = Math.ceil(s * ICON_DATA.logos.clearRatio);
-  return social.map((item) => {
+  const decided = social.map((item) => {
     const network = SOCIAL_NETWORKS.find((n) => n.id === item.id) || null;
     const logo = network ? network.logo : item.id === 'website' || item.id === 'custom' ? 'link' : null;
-    const word = { kind: 'word', item, network, glyph: null, hex: null, px: s, w: Math.ceil(codePoints(str(item.name)) * fs * WORD_EM), c: wordClear, below: false, dark: null, white: false, kept: false };
+    const word = { kind: 'word', item, network, glyph: null, hex: null, w: Math.ceil(codePoints(str(item.name)) * fs * WORD_EM), below: false, dark: null, white: false, kept: false, minPx: 0 };
     if (!logo) return word;
     const chosen = logoColour(logo, o);
     const minPx = network ? glyphOf(chosen.glyph).minPx : 0;
@@ -981,11 +991,50 @@ function logoEntries(social, o) {
         }
       }
     }
-    const glyph = glyphOf(drawn.glyph);
-    const px = below ? minPx : s;
-    const share = network ? glyph.clearRatio : ICON_DATA.logos.clearRatio;
-    return { kind: 'logo', item, network, glyph: drawn.glyph, hex: drawn.hex, px, w: glyph.widths[px] || px, c: Math.ceil(px * share), below, dark, white, kept: drawn.kept };
+    return { kind: 'logo', item, network, glyph: drawn.glyph, hex: drawn.hex, w: 0, below, dark, white, kept: drawn.kept, minPx };
   });
+  const raisers = decided.filter((entry) => entry.kind === 'logo' && entry.below);
+  const px = Math.max(s, ...raisers.map((entry) => entry.minPx));
+  const entries = decided.map(({ minPx, ...entry }) => (entry.kind === 'logo' ? { ...entry, px, w: px } : { ...entry, px }));
+  const share = (entry) => (entry.network ? glyphOf(entry.glyph).clearRatio : ICON_DATA.logos.clearRatio);
+  const gap = Math.max(Math.ceil(px * ICON_DATA.logos.clearRatio), ...entries.filter((entry) => entry.kind === 'logo').map((entry) => Math.ceil(px * share(entry))));
+  const raisedBy = raisers.map((entry) => ({ id: entry.network.id, name: entry.network.name, minPx: entry.minPx }));
+  return { entries, px, gap, raisedBy };
+}
+
+/**
+ * The rows of the logo row (spec-round4.md 1.6): at most ICONS_PER_ROW items, each row at most `room` px wide (its
+ * items' widths and a gap between each two). With n items the number of rows r starts at ceil(n / ICONS_PER_ROW); the
+ * items are split in link order into r rows of floor(n / r), the first (n mod r) rows one more; while a row is wider than
+ * the room r grows by one (at r = n every item has its own row). So the counts differ by at most 1 and an earlier row is
+ * never shorter. An array of arrays of entries.
+ */
+function logoRows(entries, gap, room) {
+  const n = entries.length;
+  if (n === 0) return [];
+  const width = (row) => row.reduce((sum, entry) => sum + entry.w, 0) + gap * (row.length - 1);
+  for (let r = Math.ceil(n / ICONS_PER_ROW); ; r += 1) {
+    const rows = [];
+    const size = Math.floor(n / r);
+    for (let k = 0, start = 0; k < r; k += 1) {
+      const count = size + (k < n % r ? 1 : 0);
+      rows.push(entries.slice(start, start + count));
+      start += count;
+    }
+    if (r >= n || rows.every((row) => width(row) <= room)) return rows;
+  }
+}
+
+/**
+ * The size every logo of the signature is drawn at (spec-round4.md 1.2): { px: E, slider: the slider's value, raisedBy:
+ * [{ id, name, minPx }] the networks drawn as logos whose smallest size is above the slider and so raise E, in the order
+ * of the links }. { px: slider, slider, raisedBy: [] } when no logo row is drawn.
+ */
+export function logoRowSize(data, options) {
+  const o = settings(options);
+  if (!rowDrawn(data, o)) return { px: o.logoPx, slider: o.logoPx, raisedBy: [] };
+  const row = logoRow(socialOf(data), o);
+  return { px: row.px, slider: o.logoPx, raisedBy: row.raisedBy };
 }
 
 /** The names of the networks whose logos stay in their own colours although another colour is chosen (W-I32), in the
@@ -995,21 +1044,21 @@ export function officialColourNetworks(data, options) {
   const o = settings(options);
   if (!data || o.template === 'compact' || o.socialStyle !== 'icons' || o.iconColour === 'brand') return [];
   const names = [];
-  for (const entry of logoEntries(socialOf(data), o)) {
+  for (const entry of logoRow(socialOf(data), o).entries) {
     if (entry.kind === 'logo' && entry.network && entry.kept && names.indexOf(entry.network.name) === -1) names.push(entry.network.name);
   }
   return names;
 }
 
 /**
- * The networks drawn as logos whose smallest size is above the slider (spec-round3.md 1.2: Instagram below 30, LinkedIn
- * below 22), in the order of the links, whatever the visitor chose for them: [{ id, name, minPx }]. [] unless the logo
- * row is drawn.
+ * The networks drawn as logos whose smallest size is above the slider (spec-round3.md 1.2, spec-round4.md 1.2: Instagram
+ * below 30, LinkedIn below 21), in the order of the links, whatever the visitor chose for them: [{ id, name, minPx }].
+ * [] unless the logo row is drawn.
  */
 export function belowMinimum(data, options) {
   const o = settings(options);
   if (!rowDrawn(data, o)) return [];
-  return logoEntries(socialOf(data), o)
+  return logoRow(socialOf(data), o).entries
     .filter((entry) => entry.below && entry.network)
     .map((entry) => ({ id: entry.network.id, name: entry.network.name, minPx: glyphOf(entry.network.logo).minPx }));
 }
@@ -1034,7 +1083,7 @@ function smallestTilePx(glyph) {
 export function darkLogos(data, options) {
   const o = settings(options);
   if (!rowDrawn(data, o)) return [];
-  return logoEntries(socialOf(data), o)
+  return logoRow(socialOf(data), o).entries
     .filter((entry) => entry.dark && entry.network)
     .map((entry) => {
       const glyph = glyphOf(entry.network.logo);
@@ -1060,13 +1109,18 @@ const multilineHtml = (value) => escapeText(value).replace(/\n/g, '<br>');
 const positive = (value) => (typeof value === 'number' && Number.isFinite(value) && value >= 1 ? Math.round(value) : null);
 
 /**
- * The signature or its preview. `pictures`, when given, receives { src, bytes, type } for every icon, logo and flag
- * picture in the order they are written (signaturePictures).
+ * The signature or its preview (spec-round4.md 2: every block of a layout column in its own row of the column's table,
+ * text only in text cells with the exact line height, every picture in its own cell, one vertical spacing scale).
+ * `pictures`, when given, receives { src, bytes, type } for every icon, logo and flag picture in the order they are
+ * written (signaturePictures).
  */
 function assemble(data, options, preview, pictures) {
   const d = data;
   const o = settings(options);
-  const [fs, lh] = SIZES[o.size];
+  const scale = SPACING[o.size];
+  const fs = scale.fs;
+  const lh = scale.line;
+  const V = scale.block;
   const stack = FONTS[o.font];
   const compact = o.template === 'compact';
   const base = preview ? '' : o.iconBase;
@@ -1093,34 +1147,43 @@ function assemble(data, options, preview, pictures) {
     if (pictures) pictures.push(dark ? { src, bytes, type, dark: true } : { src, bytes, type });
     return escapeAttr(src);
   };
-  /** ICONIMG(ICONSRC(glyph, hex, n), n, alt) of 2.1; LOGOIMG of spec-round3.md 2.2 with a width `w` (LinkedIn is wider
-   * than tall). */
-  const iconImg = (glyph, hex, n, alt, w = n, dark = false) => {
-    const src = picture(iconSrc(base, glyph, hex, n), glyphOf(glyph).bytes[n], 'icon', dark);
-    return `<img src="${src}" width="${w}" height="${n}" alt="${escapeAttr(alt)}" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:${w}px;height:${n}px;${altStyle}">`;
-  };
-  /** FLAGIMG (before a number or the address) and NAMEFLAG (after the name, inline) of 2.1. */
-  const flagImg = (cc, inline) => {
-    const w = inline ? FLAG_PX[FLAG_PX.length - 1] : FLAG_PX[0];
-    const h = (w * 3) / 4;
-    const src = picture(flagSrc(base, cc, w), flagOf(cc).bytes[w], 'flag');
-    const display = inline ? '' : 'display:block;';
-    const align = inline ? 'vertical-align:middle;' : '';
-    return `<img src="${src}" width="${w}" height="${h}" alt="${escapeAttr(flagOf(cc).name)}" border="0" style="${display}border:0;outline:none;text-decoration:none;width:${w}px;height:${h}px;${align}${altStyle}">`;
+  /** IMG of spec-round4.md 2.1: width, height and border as attributes and the same in the style, display:block. */
+  const imgTag = (src, w, h, alt) => `<img src="${src}" width="${w}" height="${h}" alt="${escapeAttr(alt)}" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:${w}px;height:${h}px;${altStyle}">`;
+  /** An icon or logo of ours, `n` x `n` (every glyph is square, spec-round4.md 1.1). */
+  const iconImg = (glyph, hex, n, alt, dark = false) => imgTag(picture(iconSrc(base, glyph, hex, n), glyphOf(glyph).bytes[n], 'icon', dark), n, n, alt);
+  /** A flag: 16 x 12 before a contact line, 20 x 15 after the name (NAMEFLAGIMG). */
+  const flagImg = (cc, large) => {
+    const w = large ? FLAG_PX[FLAG_PX.length - 1] : FLAG_PX[0];
+    return imgTag(picture(flagSrc(base, cc, w), flagOf(cc).bytes[w], 'flag'), w, (w * 3) / 4, flagOf(cc).name);
   };
   const FS = `font-family:${stack};font-size:${fs}px;line-height:${lh}px;mso-line-height-rule:exactly;color:${o.text}`;
   const sep = `<span style="color:${o.muted}">&nbsp;|&nbsp;</span>`;
   const muted = (value) => (value ? `<span style="color:${o.muted}">${escapeText(value)}</span>` : '');
+  // The building blocks of spec-round4.md 2.1.
   const spacer = (n, h) => `<tr><td${n > 1 ? ` colspan="${n}"` : ''} height="${h}" style="height:${h}px;font-size:1px;line-height:1px">&nbsp;</td></tr>`;
-  const gap = '<td width="6" style="width:6px;font-size:1px;line-height:1px">&nbsp;</td>';
+  const hold = (table) => `<tr><td style="padding:0;font-size:1px;line-height:1px">${table}</td></tr>`;
+  const textRow = (html) => (html ? `<tr><td style="padding:0;${FS}">${html}</td></tr>` : '');
+  const picCell = (w, img) => `<td width="${w}" valign="middle" style="width:${w}px;padding:0;vertical-align:middle;font-size:1px;line-height:1px">${img}</td>`;
+  // min-width keeps the gap when a narrow window squeezes the row (browsers shrink an empty cell first; PAG-4).
+  const gapCell = (n) => `<td width="${n}" style="width:${n}px;min-width:${n}px;font-size:1px;line-height:1px">&nbsp;</td>`;
+  const emptyCell = (w) => `<td width="${w}" style="width:${w}px;padding:0;font-size:1px;line-height:1px">&nbsp;</td>`;
+  const boxGap = '<td width="6" style="width:6px;font-size:1px;line-height:1px">&nbsp;</td>';
   const flags = d.flags && typeof d.flags === 'object' && !compact ? d.flags : {};
   const flagFor = (key) => (flagOf(flags[key]) ? flags[key] : null);
+  /** One column of a layout (COLUMN of 2.1): its blocks in order, each { rows, gap } with `gap` the spacer above it
+   * (spec-round4.md 1.6); the first block of a column has none. '' for a column without blocks. */
+  const column = (blocks) => {
+    const shown = blocks.filter((block) => block.rows);
+    return shown.length === 0 ? '' : `${TABLE}${shown.map((block, k) => (k > 0 ? spacer(1, block.gap) : '') + block.rows).join('')}</table>`;
+  };
 
-  // The name (2.4): version 1's span with the same font and bold; the name's own stack when it has another font.
-  const nameFamily = o.nameFont !== 'same' && o.nameFont !== o.font ? `font-family:${FONTS[o.nameFont]};` : '';
-  const name = `<span style="${nameFamily}font-size:${fs + 2}px;font-weight:${o.nameWeight === 'regular' ? 'normal' : 'bold'};color:${o.accent}">${escapeText(d.name)}</span>`;
+  // The name (NAME of 2.1): its own text cell, in the name's own font when it has one; with the name flag, a nested
+  // one-row table of the name cell, a 6 px gap and the flag's picture cell.
+  const nameStack = o.nameFont !== 'same' ? FONTS[o.nameFont] : stack;
+  const weight = o.nameWeight === 'regular' ? 'normal' : 'bold';
+  const nameCell = `<td style="padding:0;font-family:${nameStack};font-size:${scale.nameFs}px;line-height:${scale.nameLine}px;mso-line-height-rule:exactly;font-weight:${weight};color:${o.accent}">${escapeText(d.name)}</td>`;
   const nameFlag = flagFor('name');
-  const namex = nameFlag ? `${name}&nbsp;${flagImg(nameFlag, true)}` : name;
+  const nameRow = nameFlag ? hold(`${TABLE}<tr>${nameCell}${gapCell(6)}${picCell(20, flagImg(nameFlag, true))}</tr></table>`) : `<tr>${nameCell}</tr>`;
 
   // The contact lines and what each holds (spec-round2.md 1.7, 2.3).
   const filled = (p) => Boolean(p && str(p.text));
@@ -1170,32 +1233,44 @@ function assemble(data, options, preview, pictures) {
   const contactFlags = ['phone', 'mobile', 'whatsapp', 'fax', 'address'].filter((line) => present[line] && flagFor(line));
   const anyLine = CONTACT_LINES.some((line) => line !== 'company' && present[line]);
   const companyRow = !compact && mode === 'icons' && o.marks.company && present.company;
-  // A table only when it has a row: otherwise the lines are written as in version 1.
+  // A table only when it has a row: otherwise the lines are one text cell, as in version 1.
   const details = !compact && (mode === 'icons' || contactFlags.length > 0) && (anyLine || companyRow);
 
-  /** DETAILS of 2.3: one row per line, a mark cell (icons or labels mode), a flag cell (when a row has a flag). */
-  let detailRows = '';
+  /** The contact block with icons or flags (2.1): one row per line, a mark cell (icons or labels mode), a flag cell (when
+   * a row has a flag), the text cell; an address without a map link one row per line, the pictures on its first. */
+  let contactBlock = '';
   if (details) {
     const ip = CONTACT_PX[sizeIndex];
     const iconHex = resolveColour(CONTACT_GLYPHS.phone, o).hex;
+    const textCell = (span, content) => `<td${span} valign="middle" style="padding:0;vertical-align:middle;${FS}">${content}</td>`;
+    let detailRows = '';
     for (const line of CONTACT_LINES) {
       if (!present[line] || (line === 'company' && !companyRow)) continue;
+      const iconMark = mode === 'icons' && o.marks[line];
       let mark = '';
-      if (mode === 'icons' && o.marks[line]) {
-        mark = `<td width="${ip + 6}" valign="middle" style="width:${ip + 6}px;padding:0;vertical-align:middle;font-size:1px;line-height:1px">${wrap(hrefOf[line], iconImg(CONTACT_GLYPHS[line], iconHex, ip, CONTACT_WORDS[line]))}</td>`;
+      if (iconMark) {
+        mark = picCell(ip + 6, wrap(hrefOf[line], iconImg(CONTACT_GLYPHS[line], iconHex, ip, CONTACT_WORDS[line])));
       } else if (labelled(line) && shortLabel(line)) {
         mark = `<td valign="middle" style="padding:0 6px 0 0;vertical-align:middle;font-family:${stack};font-size:${fs}px;line-height:${lh}px;mso-line-height-rule:exactly;color:${o.muted}">${escapeText(shortLabel(line))}</td>`;
       } else if (mode !== 'none') {
         mark = '<td style="padding:0;font-size:1px;line-height:1px">&nbsp;</td>';
       }
       const cc = line !== 'company' ? flagFor(line) : null;
-      const flag = cc ? `<td width="22" valign="middle" style="width:22px;padding:0;vertical-align:middle;font-size:1px;line-height:1px">${wrap(hrefOf[line], flagImg(cc, false))}</td>` : '';
+      const flag = cc ? picCell(22, wrap(hrefOf[line], flagImg(cc, false))) : '';
       const span = contactFlags.length > 0 && !cc ? ' colspan="2"' : '';
+      if (line === 'address' && !d.mapUrl && street.indexOf('\n') !== -1) {
+        // M9: one row per line of the address, so that the icon and the flag are centred on its first line.
+        const later = (iconMark ? emptyCell(ip + 6) : mode !== 'none' ? '<td style="padding:0;font-size:1px;line-height:1px">&nbsp;</td>' : '') + (cc ? emptyCell(22) : '');
+        street.split('\n').forEach((part, k) => {
+          detailRows += `<tr>${k === 0 ? mark + flag : later}${textCell(span, escapeText(part))}</tr>`;
+        });
+        continue;
+      }
       const content = (labelled(line) || !typedLabel(line) ? '' : label(typedLabel(line))) + body[line]();
-      detailRows += `<tr>${mark}${flag}<td${span} valign="middle" style="padding:0;vertical-align:middle;${FS}">${content}</td></tr>`;
+      detailRows += `<tr>${mark}${flag}${textCell(span, content)}</tr>`;
     }
+    contactBlock = hold(`${TABLE}${detailRows}</table>`);
   }
-  const detailsTable = details ? `${TABLE}${detailRows}</table>` : '';
 
   const title = str(d.title);
   const role = muted([title, companyRow ? '' : company].filter(Boolean).join(', '));
@@ -1206,99 +1281,58 @@ function assemble(data, options, preview, pictures) {
   const cta = !compact && d.cta && str(d.cta.text) ? d.cta : null;
   const ctaLink = cta && cta.style !== 'button' ? `<span style="font-weight:bold">${link(cta.href, cta.text, o.accent, true)}</span>` : '';
 
-  let after = '';
-  if (cta && cta.style === 'button') {
-    after += `${TABLE}${spacer(1, 8)}<tr><td bgcolor="${o.accent}" style="background-color:${o.accent};padding:6px 12px;font-family:${stack};font-size:${fs}px;line-height:${lh}px;mso-line-height-rule:exactly;font-weight:bold">${link(cta.href, cta.text, '#ffffff', false)}</td></tr></table>`;
-  }
-  if (style === 'boxes') {
-    const boxes = social.map((s) => `<td style="border:1px solid ${o.accent};padding:2px 8px;font-family:${stack};font-size:${fs - 1}px;line-height:${lh}px;mso-line-height-rule:exactly">${link(s.href, s.name, o.accent, false)}</td>`);
-    for (let i = 0; i < boxes.length; i += BOXES_PER_ROW) {
-      const row = boxes.slice(i, i + BOXES_PER_ROW);
-      after += `${TABLE}${spacer(row.length * 2 - 1, i === 0 ? 8 : 6)}<tr>${row.join(gap)}</tr></table>`;
-    }
-  }
-  if (style === 'icons') {
-    // LOGOS of spec-round3.md 2.2: a logo per network that has one (at its smallest size when the slider is below it,
-    // in its white version when chosen for a dark background), our link icon for the website and the other link, a word
-    // for the networks whose rules restrict their logo and for each logo the visitor shows as a word.
-    const s = o.logoPx;
-    const entries = logoEntries(social, o);
-    const cells = entries.map((entry) => {
-      const item = entry.item;
-      if (entry.kind === 'logo') {
-        const img = iconImg(entry.glyph, entry.hex, entry.px, item.name, entry.w, entry.white);
-        return `<td width="${entry.w}" height="${entry.px}" valign="middle" style="width:${entry.w}px;height:${entry.px}px;padding:0;vertical-align:middle;font-size:1px;line-height:1px">${wrap(item.href, img)}</td>`;
-      }
-      return `<td height="${s}" valign="middle" style="height:${s}px;padding:0;vertical-align:middle;${FS}">${link(item.href, item.name, o.accent, false)}</td>`;
-    });
-    // min-width keeps the gap when a narrow window squeezes the row (browsers shrink an empty cell first; PAG-4).
-    const gapCell = (n) => `<td width="${n}" style="width:${n}px;min-width:${n}px;font-size:1px;line-height:1px">&nbsp;</td>`;
-    const between = (a, b) => Math.max(a.c, b.c);
-    // LinkedIn's clear space (spec-round3.md 1.1) on every side the signature controls: LEAD where the layout puts
-    // something left of the column (side with a picture, bar, divider: 12 px of padding there), TRAIL where the picture
-    // is right of it (bar: 16 px of padding before it), the spacers above, between and after the rows.
-    const pictureBeside = Boolean(d.image) && !compact;
-    const leftOfColumn = (o.template === 'side' && pictureBeside) || o.template === 'bar' || o.template === 'divider';
-    const rightOfColumn = o.template === 'bar' && pictureBeside;
-    const isLinkedin = (entry) => entry.kind === 'logo' && glyphOf(entry.glyph).network === 'linkedin';
-    const lead = (entry) => (leftOfColumn && isLinkedin(entry) ? Math.max(0, entry.c - COLUMN_LEFT_PADDING) : 0);
-    const trail = (entry) => (rightOfColumn && isLinkedin(entry) ? Math.max(0, entry.c - PICTURE_RIGHT_PADDING) : 0);
-    // Rows that fit a phone (LOGO_ROW_MAX_PX) with the column beside them: the picture's in side, bar and divider,
-    // the bar itself, the paddings and border of those layouts, and divider's name column at its narrowest (its
-    // longest word; LEAD-1, PAG-4). A row's width counts the real widths, gaps, LEAD and TRAIL.
-    const pictureWidth = d.image && !compact ? positive(d.image.width) || 0 : 0;
-    const longestWord = (text, size) => Math.max(0, ...str(text).split(/\s+/).map((word) => Math.ceil(codePoints(word) * size * WORD_EM)));
-    const nameColumn = Math.max(longestWord(d.name, fs + 2) + (flags.name ? 24 : 0), longestWord(d.title, fs), longestWord(d.company, fs), longestWord(d.extra, fs));
-    const beside = o.template === 'side' ? (pictureWidth ? pictureWidth + 12 : 0)
-      : o.template === 'bar' ? 16 + (pictureWidth ? pictureWidth + 16 : 0)
-      : o.template === 'divider' ? nameColumn + 26 + (pictureWidth ? pictureWidth + 12 : 0) : 0;
-    const room = LOGO_ROW_MAX_PX - beside;
-    const disclaimerBelow = str(d.disclaimer) !== '';
-    let previous = 0;
-    for (let i = 0; i < entries.length; ) {
-      let end = i + 1;
-      let width = lead(entries[i]) + entries[i].w;
-      while (end < entries.length && end - i < ICONS_PER_ROW && width + between(entries[end - 1], entries[end]) + entries[end].w + trail(entries[end]) <= room) {
-        width += between(entries[end - 1], entries[end]) + entries[end].w;
-        end += 1;
-      }
-      const row = entries.slice(i, end);
-      const linkedin = row.find(isLinkedin) || null;
-      const parts = [];
-      const leadPx = lead(row[0]);
-      if (leadPx > 0) parts.push(gapCell(leadPx));
-      row.forEach((entry, k) => {
-        if (k > 0) parts.push(gapCell(between(row[k - 1], entry)));
-        parts.push(cells[i + k]);
-      });
-      const trailPx = trail(row[row.length - 1]);
-      if (trailPx > 0) parts.push(gapCell(trailPx));
-      // Between two rows, the larger clear space of every item in both rows (BRA-2): LinkedIn's, and a logo drawn at its
-      // network's smallest size (Instagram at 30 when the slider is below it). With every item at the slider's size this
-      // is round 2's half-size spacer.
-      const rowClear = Math.max(...row.map((entry) => entry.c));
-      const above = i === 0
-        ? Math.max(FIRST_ROW_SPACER, linkedin ? linkedin.c : 0)
-        : Math.max(Math.ceil(s * ICON_DATA.logos.clearRatio), rowClear, previous);
-      const under = end === entries.length && linkedin && disclaimerBelow ? Math.max(0, linkedin.c - DISCLAIMER_TOP_PADDING) : 0;
-      after += `${TABLE}${spacer(parts.length, above)}<tr>${parts.join('')}</tr>${under > 0 ? spacer(parts.length, under) : ''}</table>`;
-      previous = rowClear;
-      i = end;
-    }
-  }
-
   let img = '';
   if (d.image && !compact) {
     const width = positive(d.image.width);
     const height = positive(d.image.height);
     const src = str(d.image.src);
     if (width && height && (preview ? PREVIEW_SRC : SIGNATURE_SRC).test(src)) {
-      const tag = `<img src="${escapeAttr(src)}" width="${width}" height="${height}" alt="${escapeAttr(str(d.image.alt))}" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:${width}px;height:${height}px;${altStyle}">`;
-      img = wrap(d.image.linkHref, tag);
+      img = wrap(d.image.linkHref, imgTag(escapeAttr(src), width, height, str(d.image.alt)));
     } else {
-      // No line-height here and none on the cell: Word's engine can clip a picture put on an exact-height line.
-      img = `<span style="font-family:${stack};font-size:11px;color:${o.muted}">${escapeText(PICTURE_MARKER)}</span>`;
+      // No exact rule here: the marker sits in a picture cell (Word's engine can clip a picture on an exact line).
+      img = `<span style="font-family:${stack};font-size:11px;line-height:15px;color:${o.muted}">${escapeText(PICTURE_MARKER)}</span>`;
     }
+  }
+
+  // The blocks after the contact block (2.1, 1.6): the links line, the button, the rows of boxes, the logo rows.
+  const after = [{ rows: textRow(lines([socialText, ctaLink])), gap: V }];
+  if (cta && cta.style === 'button') {
+    after.push({ rows: hold(`${TABLE}<tr><td bgcolor="${o.accent}" style="background-color:${o.accent};padding:6px 12px;font-family:${stack};font-size:${fs}px;line-height:${lh}px;mso-line-height-rule:exactly;font-weight:bold">${link(cta.href, cta.text, '#ffffff', false)}</td></tr></table>`), gap: V });
+  }
+  if (style === 'boxes') {
+    const boxes = social.map((s) => `<td style="border:1px solid ${o.accent};padding:2px 8px;font-family:${stack};font-size:${fs - 1}px;line-height:${lh}px;mso-line-height-rule:exactly">${link(s.href, s.name, o.accent, false)}</td>`);
+    for (let i = 0; i < boxes.length; i += BOXES_PER_ROW) {
+      after.push({ rows: hold(`${TABLE}<tr>${boxes.slice(i, i + BOXES_PER_ROW).join(boxGap)}</tr></table>`), gap: i === 0 ? V : BOX_ROW_GAP });
+    }
+  }
+  let logoRowDrawn = false;
+  let logoGap = 0;
+  if (style === 'icons') {
+    // The logo row (spec-round4.md 1.2, 1.6, 2.1): every logo E x E, every word E high, one gap G between every two
+    // items, no lead or trail cell, balanced rows that fit a phone (LOGO_ROW_MAX_PX) with the column beside them: the
+    // picture's in side, bar and divider, the bar itself, the paddings and border of those layouts, and divider's name
+    // column at its narrowest (its longest word; LEAD-1, PAG-4).
+    const row = logoRow(social, o);
+    const E = row.px;
+    const G = row.gap;
+    const cell = (entry) => {
+      const item = entry.item;
+      if (entry.kind === 'logo') {
+        return `<td width="${E}" height="${E}" valign="middle" style="width:${E}px;height:${E}px;padding:0;vertical-align:middle;font-size:1px;line-height:1px">${wrap(item.href, iconImg(entry.glyph, entry.hex, E, item.name, entry.white))}</td>`;
+      }
+      return `<td height="${E}" valign="middle" style="height:${E}px;padding:0;vertical-align:middle;font-family:${stack};font-size:${fs}px;line-height:${E}px;mso-line-height-rule:exactly;color:${o.text}">${link(item.href, item.name, o.accent, false)}</td>`;
+    };
+    const pictureWidth = d.image && !compact ? positive(d.image.width) || 0 : 0;
+    const longestWord = (text, size) => Math.max(0, ...str(text).split(/\s+/).map((word) => Math.ceil(codePoints(word) * size * WORD_EM)));
+    const nameColumn = Math.max(longestWord(d.name, scale.nameFs) + (nameFlag ? 26 : 0), longestWord(d.title, fs), longestWord(d.company, fs), longestWord(d.extra, fs));
+    const beside = o.template === 'side' ? (pictureWidth ? pictureWidth + 12 : 0)
+      : o.template === 'bar' ? 16 + (pictureWidth ? pictureWidth + 16 : 0)
+      : o.template === 'divider' ? nameColumn + 26 + (pictureWidth ? pictureWidth + 12 : 0) : 0;
+    logoRows(row.entries, G, LOGO_ROW_MAX_PX - beside).forEach((items, k) => {
+      after.push({ rows: hold(`${TABLE}<tr>${items.map(cell).join(gapCell(G))}</tr></table>`), gap: k === 0 ? Math.max(V, G) : G });
+    });
+    logoRowDrawn = row.entries.length > 0;
+    logoGap = G;
   }
 
   const phone = inline('phone');
@@ -1310,33 +1344,40 @@ function assemble(data, options, preview, pictures) {
   const book = inline('booking');
   const addr = inline('address');
   const contact = [phone, mobile, whatsapp, fax, email].filter(Boolean).join(sep);
-  const main = details
-    ? lines([namex, role, extra]) + detailsTable + lines([socialText, ctaLink]) + after
-    : lines([namex, role, extra, contact, web, book, addr, socialText, ctaLink]) + after;
-  const imageCell = (padding) => (img ? `<td valign="top" style="padding:${padding};vertical-align:top">${img}</td>` : '');
+  const nameBlock = { rows: nameRow + textRow(role) + textRow(extra), gap: 0 };
+  /** The contact block of side, stacked and bar: the table, or the text lines of round 2 in one text cell. */
+  const contactOf = (text) => ({ rows: details ? contactBlock : textRow(text), gap: V });
+  // The layout frames of 2.1; `cols` is the outer table's number of columns.
+  const pictureCell = (padding) => (img ? `<td valign="top" style="padding:${padding};vertical-align:top;font-size:1px;line-height:1px">${img}</td>` : '');
+  const holder = (padding) => `<td valign="top" style="padding:${padding};vertical-align:top;font-size:1px;line-height:1px">`;
   let rows = '';
   let cols = 1;
   if (o.template === 'side') {
     cols = img ? 2 : 1;
-    rows = `<tr>${imageCell('0 12px 0 0')}<td valign="top" style="padding:0;vertical-align:top;${FS}">${main}</td></tr>`;
+    rows = `<tr>${pictureCell('0 12px 0 0')}${holder('0')}${column([nameBlock, contactOf(lines([contact, web, book, addr])), ...after])}</td></tr>`;
   } else if (o.template === 'stacked') {
-    rows = `${img ? `<tr><td style="padding:0 0 8px 0">${img}</td></tr>` : ''}<tr><td style="padding:0;${FS}">${main}</td></tr>`;
+    const top = img ? `<tr><td style="padding:0;font-size:1px;line-height:1px">${img}</td></tr>${spacer(1, V)}` : '';
+    rows = `${top}<tr><td style="padding:0;font-size:1px;line-height:1px">${column([nameBlock, contactOf(lines([contact, web, book, addr])), ...after])}</td></tr>`;
   } else if (o.template === 'divider') {
     cols = img ? 3 : 2;
-    const left = lines([namex, muted(title), companyRow ? '' : muted(company), extra]);
-    const right = (details ? detailsTable + lines([socialText, ctaLink]) : lines([phone, mobile, whatsapp, fax, email, web, book, addr, socialText, ctaLink])) + after;
-    rows = `<tr>${imageCell('0 12px 0 0')}<td valign="top" style="padding:0 12px 0 0;vertical-align:top;${FS}">${left}</td><td valign="top" style="padding:0 0 0 12px;vertical-align:top;border-left:2px solid ${o.accent};${FS}">${right}</td></tr>`;
+    const left = column([{ rows: nameRow + textRow(muted(title)) + textRow(companyRow ? '' : muted(company)) + textRow(extra), gap: 0 }]);
+    const right = column([{ rows: details ? contactBlock : textRow(lines([phone, mobile, whatsapp, fax, email, web, book, addr])), gap: V }, ...after]);
+    rows = `<tr>${pictureCell('0 12px 0 0')}${holder('0 12px 0 0')}${left}</td><td valign="top" style="padding:0 0 0 12px;vertical-align:top;border-left:2px solid ${o.accent};font-size:1px;line-height:1px">${right}</td></tr>`;
   } else if (o.template === 'bar') {
     cols = img ? 3 : 2;
-    rows = `<tr><td width="4" bgcolor="${o.accent}" style="width:4px;background-color:${o.accent};font-size:1px;line-height:1px">&nbsp;</td><td valign="top" style="padding:0 0 0 12px;vertical-align:top;${FS}">${main}</td>${imageCell('0 0 0 16px')}</tr>`;
+    rows = `<tr><td width="4" bgcolor="${o.accent}" style="width:4px;background-color:${o.accent};font-size:1px;line-height:1px">&nbsp;</td>${holder('0 0 0 12px')}${column([nameBlock, contactOf(lines([contact, web, book, addr])), ...after])}</td>${pictureCell('0 0 0 16px')}</tr>`;
   } else {
+    // Compact keeps name and title on one line (its design): the name span's line height keeps that line exactly L.
+    const nameFamily = o.nameFont !== 'same' && o.nameFont !== o.font ? `font-family:${FONTS[o.nameFont]};` : '';
+    const name = `<span style="${nameFamily}font-size:${scale.nameFs}px;line-height:${scale.compactNameLine}px;font-weight:${weight};color:${o.accent}">${escapeText(d.name)}</span>`;
     const first = [name, role].filter(Boolean).join(sep);
     const second = [phone, mobile, whatsapp, fax, email, web].filter(Boolean).join(sep);
     rows = `<tr><td style="padding:0;${FS}">${lines([first, second, socialText])}</td></tr>`;
   }
   const disclaimer = str(d.disclaimer);
   if (disclaimer) {
-    rows += `<tr><td${cols > 1 ? ` colspan="${cols}"` : ''} style="padding:10px 0 0 0;font-family:${stack};font-size:11px;line-height:15px;mso-line-height-rule:exactly;color:${o.muted}">${multilineHtml(disclaimer)}</td></tr>`;
+    rows += spacer(cols, logoRowDrawn ? Math.max(V, logoGap) : V);
+    rows += `<tr><td${cols > 1 ? ` colspan="${cols}"` : ''} style="padding:0;font-family:${stack};font-size:11px;line-height:15px;mso-line-height-rule:exactly;color:${o.muted}">${multilineHtml(disclaimer)}</td></tr>`;
   }
   return `${TABLE}${rows}</table>`;
 }
@@ -1463,8 +1504,10 @@ export function iconColourCheck(options, limits, pictures) {
       if (!item || item.dark) continue;
       const found = item.type === 'icon' ? ICON_PATH.exec(String(item.src).replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, '')) : null;
       const glyph = found ? glyphOf(found[2]) : null;
-      // A logo in its network's own colour is not checked; LinkedIn's black and white files are the colour chosen.
-      const own = glyph && glyph.network ? glyphOf(glyph.network) || glyph : glyph;
+      // A logo in its network's own colour is not checked; LinkedIn's black and white files are the colour chosen (its
+      // own colour is that of its network's logo, `li`, spec-round4.md 1.1).
+      const network = glyph && glyph.network ? SOCIAL_NETWORKS.find((n) => n.id === glyph.network) : null;
+      const own = network && network.logo ? glyphOf(network.logo) || glyph : glyph;
       if (!glyph || (glyph.kind === 'social' && found[3] === own.brand)) continue;
       if (hexes.indexOf('#' + found[3]) === -1) hexes.push('#' + found[3]);
     }

@@ -38,9 +38,9 @@ describe('signature-meter: bytes (4.1)', () => {
     expect(meter.qpBytes('ab \ncd')).toBe(9);
     expect(meter.qpBytes('ab\r\ncd')).toBe(6);
     expect(meter.qpBytes('')).toBe(0);
-    // Version 1's 1,953 and 3,943, plus about 17 for each ` rel="noopener"` of round 2 (15 characters, "=" written as "=3D").
-    expect(meter.qpBytes(fixture('side.small.html'))).toBe(2021);
-    expect(meter.qpBytes(fixture('side.boxes.html'))).toBe(4048);
+    // Round 4's structure (spec-round4.md 2): 2,663 and 4,519 characters, "=" written as "=3D" and the soft line breaks.
+    expect(meter.qpBytes(fixture('side.small.html'))).toBe(2886);
+    expect(meter.qpBytes(fixture('side.boxes.html'))).toBe(4889);
   });
 
   it('base64WireBytes is base64 in lines of 76 characters with CR LF (research experiment c)', () => {
@@ -80,7 +80,7 @@ describe('signature-meter: measure (4.1, 4.5)', () => {
   it('no picture: one figure, mode none', () => {
     const m = meter.measure({ html, text, dataUris: [], hiddenBytes: 0, images: [] }, limits);
     expect(m).toEqual({
-      chars: 1858, htmlBytes: 1858, textBytes: text.length, htmlWire: 2021, textWire: meter.qpBytes(text), imageBytes: 0, unmeasuredImages: 0,
+      chars: 2663, htmlBytes: 2663, textBytes: text.length, htmlWire: 2886, textWire: meter.qpBytes(text), imageBytes: 0, unmeasuredImages: 0,
       picturesInside: 0, picturesMaybe: 0, minPerEmail: base, maxPerEmail: base, mode: 'none', comparable: true, hiddenBytes: 0,
     });
   });
@@ -243,7 +243,7 @@ describe('signature-meter: icons, logos and flags (spec-round2.md 1.15)', () => 
     }
   });
 
-  it('round 3: counts the logos actually written, at the slider\'s new sizes, a minimum size, LinkedIn\'s file and a white version (spec-round3.md 1.2, B3)', () => {
+  it('rounds 3 and 4: counts the logos actually written, at the one size E the row is raised to, LinkedIn\'s [in] square and a white version (spec-round4.md 1.2, B3)', () => {
     const data = {
       name: 'Alex', social: [
         { id: 'linkedin', name: 'LinkedIn', href: 'https://www.linkedin.com/in/alex' }, { id: 'x', name: 'X', href: 'https://x.com/alex' },
@@ -251,18 +251,22 @@ describe('signature-meter: icons, logos and flags (spec-round2.md 1.15)', () => 
       ],
     };
     const options = { socialStyle: 'icons', logoPx: 19, iconContrastMin: limits.iconContrastMin, logoDark: { x: 'white' } };
+    // Instagram raises the whole row to 30 (the default choice): every logo is drawn, and counted, at 30.
     const pictures = core.signaturePictures(data, options) as Array<{ src: string; bytes: number }>;
-    expect(pictures.map((p) => p.src.replace('https://linktocard.com/i/s1/', ''))).toEqual(['linkedin-2867b2-22.png', 'x-ffffff-19.png', 'instagram-ff0069-30.png', 'github-181717-19.png']);
-    const exact = ICON_DATA.glyphs.linkedin.bytes[22] + ICON_DATA.glyphs.x.bytes[19] + ICON_DATA.glyphs.instagram.bytes[30] + ICON_DATA.glyphs.github.bytes[19];
+    expect(pictures.map((p) => p.src.replace('https://linktocard.com/i/s2/', ''))).toEqual(['li-2867b2-30.png', 'x-ffffff-30.png', 'instagram-ff0069-30.png', 'github-181717-30.png']);
+    const exact = ICON_DATA.glyphs.li.bytes[30] + ICON_DATA.glyphs.x.bytes[30] + ICON_DATA.glyphs.instagram.bytes[30] + ICON_DATA.glyphs.github.bytes[30];
     expect(pictures.reduce((sum, p) => sum + p.bytes, 0)).toBe(exact);
     const m = sized(pictures.map((p) => ({ bytes: p.bytes, kind: 'either' })));
     expect(m.imageBytes).toBe(exact);
     expect(m.unmeasuredImages).toBe(0);
     expect(m.maxPerEmail - m.minPerEmail).toBe(pictures.reduce((sum, p) => sum + meter.base64WireBytes(p.bytes) + limits.mimeHeaderBytes, 0));
-    // Another size is another file with its own bytes.
+    // Another size is another file with its own bytes; with Instagram a word, LinkedIn raises the row to 21 at 19.
     expect(core.signaturePictures(data, { ...options, logoPx: 40 }).map((p: { bytes: number }) => p.bytes)).toEqual([
-      ICON_DATA.glyphs.linkedin.bytes[40], ICON_DATA.glyphs.x.bytes[40], ICON_DATA.glyphs.instagram.bytes[40], ICON_DATA.glyphs.github.bytes[40],
+      ICON_DATA.glyphs.li.bytes[40], ICON_DATA.glyphs.x.bytes[40], ICON_DATA.glyphs.instagram.bytes[40], ICON_DATA.glyphs.github.bytes[40],
     ]);
+    const word = core.signaturePictures(data, { ...options, logoMin: { instagram: 'word' } }) as Array<{ src: string; bytes: number }>;
+    expect(word.map((p) => p.src.replace('https://linktocard.com/i/s2/', ''))).toEqual(['li-2867b2-21.png', 'x-ffffff-21.png', 'github-181717-21.png']);
+    expect(sized(word.map((p) => ({ bytes: p.bytes, kind: 'either' }))).imageBytes).toBe(ICON_DATA.glyphs.li.bytes[21] + ICON_DATA.glyphs.x.bytes[21] + ICON_DATA.glyphs.github.bytes[21]);
   });
 });
 

@@ -126,6 +126,8 @@ const MAIL_APPS = ['any', 'gmail', 'outlook-classic', 'outlook-new', 'outlook-ma
 
 /** The tokens of scripts/signature-site-tokens.ts (section 7.4): unformatted ones for attributes, and the ones for sentences. */
 const RAW_TOKENS = ['maxNameChars', 'maxLineChars', 'maxLabelChars', 'maxPhoneChars', 'maxEmailChars', 'maxUrlChars', 'maxAddressChars', 'maxCustomLabelChars', 'maxCtaChars', 'maxDisclaimerChars', 'maxAltChars', 'imageMinWidthPx', 'imageMaxWidthPx', 'imageDefaultWidthPx', 'maxEmailsPerDay', 'maxDaysPerYear', 'maxMailboxGb', 'defaultDaysPerYear', 'logoMinPx', 'logoMaxPx', 'logoDefaultPx'] as const;
+/** The networks whose smallest logo size the page prints (spec-round4.md 3.6). */
+const MIN_TOKENS = ['linkedin', 'instagram'] as const;
 const KB = 1024;
 const MB = 1024 * 1024;
 const SENTENCE_TOKENS: Record<string, number> = {
@@ -394,9 +396,11 @@ describe('the email signature tool: SIGNATURE and its tokens', () => {
 
   it('every token resolves: the ones section 7.4 names are defined, each from SIGNATURE, and the build knows them', () => {
     const tokens = signatureSiteTokens();
-    const names = ['raw.config', ...RAW_TOKENS.map((name) => `raw.${name}`), ...Object.keys(SENTENCE_TOKENS)].map((name) => `signature.${name}`);
+    const names = ['raw.config', ...RAW_TOKENS.map((name) => `raw.${name}`), ...MIN_TOKENS.map((id) => `raw.logoNetworkMinPx.${id}`), ...Object.keys(SENTENCE_TOKENS)].map((name) => `signature.${name}`);
     expect(Object.keys(tokens).sort()).toEqual([...names].sort());
     for (const name of RAW_TOKENS) expect(tokens[`signature.raw.${name}`], name).toBe(String(SIGNATURE[name]));
+    // spec-round4.md 3.6: the smallest sizes in the labels of the "below the smallest size" choice (W-I84).
+    for (const id of MIN_TOKENS) expect(tokens[`signature.raw.logoNetworkMinPx.${id}`], id).toBe(String(SIGNATURE.logoNetworkMinPx[id]));
     for (const [name, value] of Object.entries(SENTENCE_TOKENS)) {
       expect(Number.isInteger(value), name).toBe(true);
       expect(tokens[`signature.${name}`], name).toBe(formatCount(value));
