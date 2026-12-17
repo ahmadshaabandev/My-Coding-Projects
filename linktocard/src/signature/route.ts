@@ -6,9 +6,9 @@
  * - On only while SIGNATURE_ICONS_ENABLED is "true" (development and staging; production "false" until the owner
  *   approves the tool). Off, or for anything that is not a valid s3 icon, the handler calls next(): the URL then gets
  *   exactly the answer of any unknown /i/{a}/{b}.png (404 "Image not found ..."), with no word about the tool.
- * - Strict: one canonical URL per image. Lower case only, six hex digits, a size the glyph has (glyphSizes: never a
- *   logo below its network's minimum), a glyph from the catalogue that is served (LinkedIn's only while
- *   SIGNATURE.linkedinLogo is true), and a colour the glyph may be drawn in (a logo only in its brand colour or a
+ * - Strict: one canonical URL per image. Lower case only, six hex digits, a size the glyph has (glyphSizes: 16 to 40
+ *   for every logo, the contact sizes for contact icons), a glyph from the catalogue that is served (LinkedIn's only
+ *   while SIGNATURE.linkedinLogo is true), and a colour the glyph may be drawn in (a logo only in its brand colour or a
  *   variant its rules allow), so our server never hands out a recoloured mark, even for a hand-made URL. The query
  *   string is ignored.
  * - Permanent: what a URL under /i/s3/ returns never changes and is never removed (sent emails point at it); a redraw

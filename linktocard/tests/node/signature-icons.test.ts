@@ -8,8 +8,8 @@
 // drawing, the rasteriser or the assembler changed: that belongs in a new set ("s4", "v2"), not in an edit of the pins.
 //
 // Round 3 (2026-12-17; reports/email-signature-tool/spec-round3.md 1.1, 1.2, 3.1 to 3.4, tests A1 to A8): LinkedIn's
-// logo from LinkedIn's own files (scripts/signature-icons/linkedin/), every logo size of the slider (16 to 40, never
-// below a network's minimum), and the page module's new fields.
+// logo from LinkedIn's own files (scripts/signature-icons/linkedin/), every logo size of the slider (16 to 40, until
+// round 5 never below a network's minimum), and the page module's new fields.
 //
 // Round 4 (2026-12-17; reports/email-signature-tool/spec-round4.md 1.1, 1.5, 3.1 to 3.4, tests A1 to A8): the set moved
 // to "s2" before production (s1 was only ever on staging): the two-tone rim drawn in the logo's own colour (s1 had a
@@ -23,6 +23,12 @@
 // (Facebook 25, Pinterest red and black 25 each). Every byte of s3 is pinned in fixtures/signature/icons-s3-sha256.json;
 // the s2 pins file is gone. From now on s3 never changes: a redraw goes to "s4", and a failing pin is never "fixed" by
 // updating it.
+//
+// Round 5 (2026-12-17; reports/email-signature-tool/spec-round5.md 1.1, 1.3, 5.1): no network has a smallest logo size
+// any more (the owner's decision): every logo, LinkedIn's three glyphs and Instagram included, exists at every slider
+// size, 16 to 40 px. The 71 renders that were missing (Instagram 16 to 29 in its four pin colours, li, liblack and
+// liwhite 16 to 20) are added to s3 and pinned; no existing render changed, and a test checks that the pins file is
+// round 4's plus these additions only ("s3 only grows").
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -39,7 +45,6 @@ import {
   colourAllowed,
   glyphById,
   glyphClearRatio,
-  glyphMinPx,
   glyphServed,
   glyphSizes,
   type SignatureGlyph,
@@ -268,6 +273,9 @@ describe('the glyph catalogue (spec-round2.md 1.2 and 1.3, spec-round3.md 3.2, s
     expect(glyphById('constructor')).toBeUndefined();
     expect([ICON_SET, FLAG_SET]).toEqual(['s3', 'v1']);
     expect(ICON_DATA_SET).toBe('s3');
+    // Round 5: the catalogue has no smallest size per network any more. The removed name is built from parts, so that a
+    // search of the code for it (spec-round5.md 6.1, done when) finds nothing.
+    expect(`glyphMin${'Px'}` in catalogue).toBe(false);
   });
 
   it('every glyph has its network, other versions, raster source (LinkedIn: crop box and side) and light-tile rule (spec-round4.md 1.1, 3.2)', () => {
@@ -334,9 +342,9 @@ describe('the glyph catalogue (spec-round2.md 1.2 and 1.3, spec-round3.md 3.2, s
       telegram: 'simple-icons/icons/telegram.svg 16.41.0 CC0-1.0',
       pinterest: 'simple-icons/icons/pinterest.svg 16.41.0 CC0-1.0',
       threads: 'simple-icons/icons/threads.svg 16.41.0 CC0-1.0',
-      li: "linkedin/linkedin/LI-In-Bug.png LinkedIn brand kit, given by the owner 2026-12-17 LinkedIn trademark; LinkedIn brand terms (accepted by the owner); not covered by the repository's licence",
-      liblack: "linkedin/linkedin/InBug-Black.png LinkedIn brand kit, given by the owner 2026-12-17 LinkedIn trademark; LinkedIn brand terms (accepted by the owner); not covered by the repository's licence",
-      liwhite: "linkedin/linkedin/InBug-White.png LinkedIn brand kit, given by the owner 2026-12-17 LinkedIn trademark; LinkedIn brand terms (accepted by the owner); not covered by the repository's licence",
+      li: "linkedin/linkedin/LI-In-Bug.png LinkedIn brand kit, given by the owner 2026-12-17 LinkedIn trademark; LinkedIn brand terms accepted by the owner, whose 21 px minimum is not applied since round 5 (owner decision 2026-12-17); not covered by the repository's licence",
+      liblack: "linkedin/linkedin/InBug-Black.png LinkedIn brand kit, given by the owner 2026-12-17 LinkedIn trademark; LinkedIn brand terms accepted by the owner, whose 21 px minimum is not applied since round 5 (owner decision 2026-12-17); not covered by the repository's licence",
+      liwhite: "linkedin/linkedin/InBug-White.png LinkedIn brand kit, given by the owner 2026-12-17 LinkedIn trademark; LinkedIn brand terms accepted by the owner, whose 21 px minimum is not applied since round 5 (owner decision 2026-12-17); not covered by the repository's licence",
     });
     for (const glyph of SIGNATURE_GLYPHS) expect(existsSync(join(ROOT, 'scripts/signature-icons', glyph.source.set, glyph.source.file.split('/').pop()!)), glyph.id).toBe(true);
     // Our link icon since s2: the viewBox fitted to its chain (spec-round4.md 1.5 item 3), nothing else of the drawing changed.
@@ -354,33 +362,31 @@ describe('the glyph catalogue (spec-round2.md 1.2 and 1.3, spec-round3.md 3.2, s
     expect(read('site/public/assets/signature-licences.txt')).toContain(indented);
   });
 
-  it('sizes (spec-round4.md 1.5, 3.1, 3.2, test A3): contact glyphs follow the text size; logos and our link icon every slider size from the network\'s minimum, nothing else', () => {
+  it('sizes (spec-round4.md 1.5, 3.1, 3.2, spec-round5.md 1.3, test A3): contact glyphs follow the text size; logos and our link icon every slider size, 16 to 40, nothing else', () => {
     expect(SIGNATURE.contactIconPx).toEqual([14, 16, 18]);
     // Round 2's 30, 36 and 42 are gone: nothing serves 42 any more.
     expect('socialIconPx' in SIGNATURE).toBe(false);
     expect(SIGNATURE.flagPx).toEqual([16, 20]);
     expect(SIGNATURE.iconContrastMin).toBe(3);
     expect([SIGNATURE.logoMinPx, SIGNATURE.logoMaxPx, SIGNATURE.logoDefaultPx]).toEqual([16, 40, 36]);
-    // LinkedIn 21 px: its minimum is measured on the [in], which is now the whole picture (spec-round4.md 1.1).
-    expect(SIGNATURE.logoNetworkMinPx).toEqual({ instagram: 30, linkedin: 21, facebook: 16 });
+    // Round 5: no network has a smallest size of its own (spec-round5.md 1.1); round 4's per-network minimum table is
+    // gone (its name built from parts, as above).
+    expect(`logoNetworkMin${'Px'}` in SIGNATURE).toBe(false);
     // LinkedIn's clear space: "2x the i-stroke" (official via search), measured 0.295 of the square.
     expect([SIGNATURE.logoClearRatio, SIGNATURE.logoNetworkClearRatio]).toEqual([0.5, { linkedin: 0.3 }]);
     expect(SIGNATURE.linkedinLogo).toBe(true);
     const table: Record<string, number[]> = {};
     for (const id of ['office', 'phone', 'mobile', 'chat', 'fax', 'email', 'web', 'calendar', 'pin']) table[id] = [14, 16, 18];
-    for (const id of ['link', 'x', 'facebook', 'github', 'tiktok', 'whatsapp', 'telegram', 'pinterest', 'threads']) table[id] = range(16, 40);
-    table.instagram = range(30, 40);
-    for (const id of LINKEDIN_IDS) table[id] = range(21, 40);
+    // Round 5: Instagram (round 4: 30 to 40) and LinkedIn's three (round 4: 21 to 40) at every slider size too.
+    for (const id of ['link', 'x', 'facebook', 'instagram', 'github', 'tiktok', 'whatsapp', 'telegram', 'pinterest', 'threads', ...LINKEDIN_IDS]) table[id] = range(16, 40);
     expect(Object.fromEntries(SIGNATURE_GLYPHS.map((glyph) => [glyph.id, [...glyphSizes(glyph)]]))).toEqual(table);
-    // 27 contact + 25 link + 8 networks x 25 + 11 Instagram + 60 LinkedIn.
-    expect(SIGNATURE_GLYPHS.reduce((sum, glyph) => sum + glyphSizes(glyph).length, 0)).toBe(323);
-    for (const glyph of SIGNATURE_GLYPHS) expect(glyphSizes(glyph), glyph.id).not.toContain(42);
+    // 27 contact + 25 link + 9 networks x 25 + 75 LinkedIn (round 4: 323, Instagram 11 and LinkedIn 60).
+    expect(SIGNATURE_GLYPHS.reduce((sum, glyph) => sum + glyphSizes(glyph).length, 0)).toBe(352);
+    for (const glyph of SIGNATURE_GLYPHS) for (const px of [15, 41, 42]) expect(glyphSizes(glyph), glyph.id).not.toContain(px);
     const g = (id: string): SignatureGlyph => glyphById(id)!;
-    expect(SIGNATURE_GLYPHS.map((glyph) => [glyph.id, glyphMinPx(glyph), glyphClearRatio(glyph)]).filter(([, min, ratio]) => min !== 0 || ratio !== 0.5)).toEqual([
-      ...['office', 'phone', 'mobile', 'chat', 'fax', 'email', 'web', 'calendar', 'pin'].map((id) => [id, 0, 0]),
-      ['facebook', 16, 0.5],
-      ['instagram', 30, 0.5],
-      ...LINKEDIN_IDS.map((id) => [id, 21, 0.3]),
+    expect(SIGNATURE_GLYPHS.map((glyph) => [glyph.id, glyphClearRatio(glyph)]).filter(([, ratio]) => ratio !== 0.5)).toEqual([
+      ...['office', 'phone', 'mobile', 'chat', 'fax', 'email', 'web', 'calendar', 'pin'].map((id) => [id, 0]),
+      ...LINKEDIN_IDS.map((id) => [id, 0.3]),
     ]);
     // Every glyph is square since s2: there is no width of its own any more.
     expect('glyphWidth' in catalogue).toBe(false);
@@ -408,7 +414,7 @@ describe('the glyph catalogue (spec-round2.md 1.2 and 1.3, spec-round3.md 3.2, s
 });
 
 describe('the recipes and iconPng (spec-round2.md 3.2, spec-round4.md 1.1, 1.5, 3.3)', () => {
-  it('there is a recipe for every glyph and size (323), and nothing else; ICON_BYTES is the length of the PNG in any colour', () => {
+  it('there is a recipe for every glyph and size (352), and nothing else; ICON_BYTES is the length of the PNG in any colour', () => {
     expect(Object.keys(ICON_RECIPES)).toEqual(SIGNATURE_GLYPHS.map((glyph) => glyph.id));
     expect(Object.keys(ICON_BYTES)).toEqual(SIGNATURE_GLYPHS.map((glyph) => glyph.id));
     for (const glyph of SIGNATURE_GLYPHS) {
@@ -421,8 +427,12 @@ describe('the recipes and iconPng (spec-round2.md 3.2, spec-round4.md 1.1, 1.5, 
     expect(iconPng('phone', '2563eb', 15)).toBeNull();
     expect(iconPng('phone', '25e', 16)).toBeNull();
     expect(iconPng('constructor', '2563eb', 16)).toBeNull();
-    expect(Object.values(ICON_RECIPES).reduce((sum, sizes) => sum + Object.keys(sizes).length, 0)).toBe(323);
-    for (const [id, px] of [['x', 42], ['link', 42], ['linkedin', 36], ['li', 20], ['instagram', 29]] as const) expect(iconPng(id, '000000', px), `${id} ${px}`).toBeNull();
+    expect(Object.values(ICON_RECIPES).reduce((sum, sizes) => sum + Object.keys(sizes).length, 0)).toBe(352);
+    for (const [id, px] of [['li', 15], ['li', 41], ['instagram', 15], ['instagram', 41], ['x', 42], ['link', 42], ['linkedin', 36]] as const) expect(iconPng(id, '000000', px), `${id} ${px}`).toBeNull();
+    // Round 5 (spec-round5.md 1.3): the sizes a network's minimum withheld exist now.
+    for (const [id, hex, px] of [['li', '2867b2', 16], ['li', '2867b2', 20], ['liblack', '000000', 16], ['liwhite', 'ffffff', 16], ['instagram', 'ff0069', 16], ['instagram', 'ff0069', 29]] as const) {
+      expect(iconPng(id, hex, px)?.length, `${id} ${hex} ${px}`).toBe(ICON_BYTES[id]![px]);
+    }
   });
 
   it('each PNG decodes to 2px x 2px (square); every visible pixel is exactly the colour (two-tone: the colour mixed with white); alpha is within 8 of the drawing', async () => {
@@ -518,12 +528,17 @@ describe('the recipes and iconPng (spec-round2.md 3.2, spec-round4.md 1.1, 1.5, 
         '',
         "LI-In-Bug.png, InBug-Black.png and InBug-White.png are LinkedIn's trademark artwork, unmodified, from LinkedIn's",
         'brand kit. The owner of this repository downloaded them after accepting LinkedIn\'s brand terms and provided them on',
-        '2026-12-17. They are used under those terms, only to draw the LinkedIn logo of the email signature tool',
+        // Round 5 (spec-round5.md 6.1 step 8, C19): not "used under those terms" any more, and a paragraph on sizes.
+        '2026-12-17. They are used only to draw the LinkedIn logo of the email signature tool',
         '(scripts/build-signature-icons.ts). The licence of this repository does not cover them.',
         '',
         "The files here are kept unmodified. The generator uses only the [in] square of each: at the owner's decision of",
         '2026-12-17 the registered-trademark sign beside the square is cropped off, because it cannot be read at email',
         "signature sizes. Nothing else is changed: the square keeps LinkedIn's shape, colour and proportions, scaled down.",
+        '',
+        "Sizes: at the owner's decision of 2026-12-17 (round 5) the logo is drawn at every size of the tool's logo slider,",
+        "16 to 40 px, including 16 to 20 px, below the 21 px minimum that LinkedIn's brand guidelines give (found through",
+        'web search; the page itself was not opened). Those sizes do not follow that guideline.',
         '',
       ].join('\n'),
     );
@@ -632,7 +647,8 @@ describe('the recipes and iconPng (spec-round2.md 3.2, spec-round4.md 1.1, 1.5, 
       }
     }
     expect(failures).toEqual([]);
-    expect(renders).toBe(560);
+    // Round 5: 631 (round 4's 560 and the 71 added below a former network minimum, spec-round5.md 1.3).
+    expect(renders).toBe(631);
   });
 
   it('the port of the audit\'s checks finds what it looks for: a pale opaque rim pixel is a halo on #121212, a partial pixel among partial ones is blur', () => {
@@ -666,7 +682,7 @@ describe('the recipes and iconPng (spec-round2.md 3.2, spec-round4.md 1.1, 1.5, 
     }
   });
 
-  it('the output of every s3 URL is pinned (test A4): every glyph, size and pin colour (560, derived from the catalogue); the s1 and s2 pins files are gone', () => {
+  it('the output of every s3 URL is pinned (test A4): every glyph, size and pin colour (631, derived from the catalogue); the s1 and s2 pins files are gone', () => {
     for (const gone of ['icons-s1-sha256.json', 'icons-s1-r3-sha256.json', 'icons-s2-sha256.json']) expect(existsSync(join(ROOT, 'tests/node/fixtures/signature', gone)), gone).toBe(false);
     const now: Record<string, string> = {};
     for (const glyph of SIGNATURE_GLYPHS) {
@@ -674,7 +690,7 @@ describe('the recipes and iconPng (spec-round2.md 3.2, spec-round4.md 1.1, 1.5, 
         for (const hex of pinnedColours(glyph)) now[`${glyph.id}-${hex}-${px}`] = sha256(iconPng(glyph.id, hex, px)!);
       }
     }
-    expect(Object.keys(now)).toHaveLength(560);
+    expect(Object.keys(now)).toHaveLength(631);
     expect(Object.keys(ICON_PINS)).toEqual(Object.keys(now));
     // Each pinned name is a file name the URL pattern accepts, and gives back its glyph, colour and size (the one-letter
     // "x" included). That the route serves every pinned name with its pinned bytes is checked through the Worker
@@ -688,10 +704,51 @@ describe('the recipes and iconPng (spec-round2.md 3.2, spec-round4.md 1.1, 1.5, 
       expect(ICON_FILE_PATTERN.test(bad), bad).toBe(false);
     }
     for (const [name, hash] of Object.entries(ICON_PINS)) expect(now[name], name).toBe(hash);
-    // The ones the icon route's own test fetches (spec-round4.md test A7).
-    for (const name of ['phone-2563eb-16', 'facebook-0866ff-36', 'instagram-2563eb-30', 'link-ffffff-40', 'li-2867b2-21', 'liblack-000000-30', 'liwhite-ffffff-40', 'facebook-0866ff-24', 'x-000000-16']) {
+    // The ones the icon route's own test fetches (spec-round4.md test A7; round 5's added sizes, spec-round5.md 5.1 item 8).
+    for (const name of [
+      'phone-2563eb-16',
+      'facebook-0866ff-36',
+      'instagram-2563eb-30',
+      'link-ffffff-40',
+      'li-2867b2-21',
+      'liblack-000000-30',
+      'liwhite-ffffff-40',
+      'facebook-0866ff-24',
+      'x-000000-16',
+      'li-2867b2-16',
+      'li-2867b2-20',
+      'liblack-000000-16',
+      'liblack-000000-20',
+      'liwhite-ffffff-16',
+      'liwhite-ffffff-20',
+      'instagram-ff0069-16',
+      'instagram-2563eb-29',
+      'instagram-000000-16',
+      'instagram-ffffff-20',
+    ]) {
       expect(ICON_PINS[name], name).toMatch(/^[0-9a-f]{64}$/);
     }
+  });
+
+  it('s3 only grows (spec-round5.md 1.3, 5.1 item 4): the pins are round 4\'s file plus the 71 renders a network minimum withheld, none changed', () => {
+    // The sha256 of round 4's pins file, tests/node/fixtures/signature/icons-s3-sha256.json at commit 2b74d79 (560 pins).
+    const ROUND4_PINS_SHA256 = 'a69847fdbbad0532e36964ad417fba01b40cde0cb2ae57882f1258006032b4ac';
+    // The additions, derived here: Instagram at 16 to 29 (round 4 started at 30) and LinkedIn's three at 16 to 20 (round 4
+    // started at 21), each in its pin colours.
+    const added = new Set<string>();
+    for (const glyph of SIGNATURE_GLYPHS) {
+      const below = glyph.id === 'instagram' ? 30 : glyph.network === 'linkedin' ? 21 : SIGNATURE.logoMinPx;
+      for (const px of range(SIGNATURE.logoMinPx, below - 1)) for (const hex of pinnedColours(glyph)) added.add(`${glyph.id}-${hex}-${px}`);
+    }
+    expect(added.size).toBe(71);
+    expect([...added].filter((name) => name.startsWith('instagram-'))).toHaveLength(56);
+    expect([...added].filter((name) => !name.startsWith('instagram-')).sort()).toEqual(
+      ['li-2867b2', 'liblack-000000', 'liwhite-ffffff'].flatMap((stem) => range(16, 20).map((px) => `${stem}-${px}`)).sort(),
+    );
+    for (const name of added) expect(ICON_PINS[name], name).toMatch(/^[0-9a-f]{64}$/);
+    const round4 = Object.fromEntries(Object.entries(ICON_PINS).filter(([name]) => !added.has(name)));
+    expect(Object.keys(round4)).toHaveLength(560);
+    expect(sha256(new TextEncoder().encode(JSON.stringify(round4, null, 2) + '\n'))).toBe(ROUND4_PINS_SHA256);
   });
 
   it('scripts/build-signature-icons.ts --check finds nothing to change', async () => {
@@ -747,7 +804,7 @@ describe('the flags (spec-round2.md 1.8)', () => {
   });
 });
 
-describe('the page module (site/public/assets/js/signature-icon-data.js; spec-round4.md 3.3, test A6)', () => {
+describe('the page module (site/public/assets/js/signature-icon-data.js; spec-round4.md 3.3, spec-round5.md 5.1 item 6, test A6)', () => {
   it('is the set s3, the logo sizes and the LinkedIn switch, the catalogue with the bytes of each PNG (no widths: every glyph is square), the flags with their names and file sizes, and the calling codes', async () => {
     const { ICON_DATA } = await loadPageModule();
     expect(Object.isFrozen(ICON_DATA)).toBe(true);
@@ -768,19 +825,23 @@ describe('the page module (site/public/assets/js/signature-icon-data.js; spec-ro
             variants: { ...glyph.variants },
             versions: { ...glyph.versions },
             tile: glyph.tile,
-            minPx: glyphMinPx(glyph),
             clearRatio: glyphClearRatio(glyph),
             bytes: Object.fromEntries(glyphSizes(glyph).map((px) => [px, ICON_BYTES[glyph.id]![px]])),
           },
         ]),
       ),
     );
-    const glyphs = ICON_DATA.glyphs as Record<string, { versions: object; bytes: Record<number, number>; minPx: number; clearRatio: number }>;
+    const glyphs = ICON_DATA.glyphs as Record<string, { versions: object; bytes: Record<number, number>; clearRatio: number }>;
     for (const glyph of Object.values(glyphs)) {
       expect(Object.isFrozen(glyph) && Object.isFrozen(glyph.versions) && Object.isFrozen(glyph.bytes)).toBe(true);
       expect('widths' in glyph).toBe(false);
+      // Round 5: no glyph has a smallest size of its own (spec-round5.md 1.1); the slider's lower end is logos.minPx.
+      expect('minPx' in glyph).toBe(false);
     }
-    expect([glyphs.li!.minPx, glyphs.li!.clearRatio, Object.keys(glyphs.li!.bytes).map(Number)]).toEqual([21, 0.3, range(21, 40)]);
+    expect([glyphs.li!.clearRatio, Object.keys(glyphs.li!.bytes).map(Number)]).toEqual([0.3, range(16, 40)]);
+    expect([glyphs.instagram!.clearRatio, Object.keys(glyphs.instagram!.bytes).map(Number)]).toEqual([0.5, range(16, 40)]);
+    for (const id of ['liblack', 'liwhite']) expect(Object.keys(glyphs[id]!.bytes).map(Number), id).toEqual(range(16, 40));
+    expect([glyphs.instagram!.bytes[16], glyphs.instagram!.bytes[29], glyphs.li!.bytes[16], glyphs.li!.bytes[20]]).toEqual([411, 658, 284, 324]);
     expect(glyphs.li!.versions).toEqual({ black: 'liblack', white: 'liwhite' });
     expect(Object.keys(glyphs.link!.bytes).map(Number)).toEqual(range(16, 40));
     expect(Object.keys(ICON_DATA.glyphs as object)).toEqual(SIGNATURE_GLYPHS.map((glyph) => glyph.id));
@@ -802,13 +863,14 @@ describe('the page module (site/public/assets/js/signature-icon-data.js; spec-ro
   });
 });
 
-describe('LinkedIn licences (spec-round3.md 3.6, spec-round4.md 3.6, test A8)', () => {
-  it('the served licence file holds section 3a (W-I71, changed in round 4) after section 3, and README names LinkedIn\'s files, terms and the crop', () => {
+describe('LinkedIn licences (spec-round3.md 3.6, spec-round4.md 3.6, spec-round5.md 5.1 item 7, test A8)', () => {
+  it('the served licence file holds section 3a (W-I71, changed in round 5) after section 3, and README names LinkedIn\'s files, terms, the crop and the sizes', () => {
     const text = read('site/public/assets/signature-licences.txt');
     const flat = text.replace(/\s+/g, ' ');
     expect(flat).toContain(
-      "3a. LinkedIn logo The LinkedIn logo is LinkedIn's own artwork, from the [in] logo files of LinkedIn's brand kit (blue, black and white). Link To Card uses only the [in] square of each file: the registered-trademark sign beside it is cropped off, because it cannot be read at the sizes of an email signature. Nothing else is changed: the square keeps LinkedIn's shape, colour and proportions and is scaled down. It is a link to the LinkedIn page entered by the person who makes the signature. It is LinkedIn's trademark, used under LinkedIn's brand terms. The licences in this file do not cover it.",
+      "3a. LinkedIn logo The LinkedIn logo is LinkedIn's own artwork, from the [in] logo files of LinkedIn's brand kit (blue, black and white). Link To Card uses only the [in] square of each file: the registered-trademark sign beside it is cropped off, because it cannot be read at the sizes of an email signature. Nothing else is changed: the square keeps LinkedIn's shape, colour and proportions and is scaled down. It is a link to the LinkedIn page entered by the person who makes the signature. It is LinkedIn's trademark. The licences in this file do not cover it.",
     );
+    expect(text).toContain("\n   person who makes the signature. It is LinkedIn's trademark. The licences in this file do not cover it.\n\n4. Calling codes");
     expect(flat).not.toContain('otherwise unchanged');
     // Wrapped at the file's width (116 characters), indented by three spaces.
     const section = text.slice(text.indexOf('\n3a. LinkedIn logo') + 1, text.indexOf('\n4. Calling codes'));
@@ -825,5 +887,17 @@ describe('LinkedIn licences (spec-round3.md 3.6, spec-round4.md 3.6, test A8)', 
       "The generator uses only the [in] square of each file: the registered-trademark sign is cropped off at the owner's decision (2026-12-17), nothing else is changed; section 3a of the served licence file says so.",
     );
     expect(readme).not.toContain('The generator only scales them');
+    // Round 5 (spec-round5.md 3, C26 and C27): the sizes below the networks' minimums are said, the "used under" claim is gone.
+    expect(readme).toContain(
+      "CC0 licenses no trademark: the logos stay their owners' marks, and each network's brand rules decide where and in which colours we show them (`src/signature/icon-catalog.ts`; brand pages listed in `SOURCES.md`). Their size is the slider's: since round 5 (owner's decision, 2026-12-17) every logo is drawn at 16 to 40 px, also below the smallest sizes that Instagram (29 px) and LinkedIn (21 px) give.",
+    );
+    expect(readme).toContain(
+      "LinkedIn's trademark; the owner accepted LinkedIn's brand terms when downloading them, and since round 5 (owner's decision, 2026-12-17) the logo is also drawn at 16 to 20 px, below the 21 px minimum of LinkedIn's guidelines (found via search); the repository's licence does not cover them",
+    );
+    // Drawing the logo below LinkedIn's minimum may be outside its brand terms, so nothing says it is "used under" them.
+    for (const file of ['README.md', 'GO-LIVE.md', 'scripts/signature-icons/SOURCES.md', 'scripts/signature-icons/linkedin/NOTICE', 'site/public/assets/signature-licences.txt']) {
+      const flatFile = read(file).replace(/\s+/g, ' ');
+      for (const claim of ["used under LinkedIn's brand terms", 'used under those terms']) expect(flatFile, `${file}: ${claim}`).not.toContain(claim);
+    }
   });
 });

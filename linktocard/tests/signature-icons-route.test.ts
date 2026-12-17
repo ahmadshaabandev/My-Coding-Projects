@@ -11,13 +11,20 @@
 //     string is ignored (same bytes, one cache entry);
 //   - the copy in caches.default answers later requests; nothing is written to the console.
 //
-// Round 3 (spec-round3.md 1.1, 1.2, 3.4): every logo size from 16 to 40 (never below a network's minimum) and LinkedIn's
-// glyphs, each only in its file's colour; parseIconFile refuses LinkedIn's glyphs while SIGNATURE.linkedinLogo is false.
+// Round 3 (spec-round3.md 1.1, 1.2, 3.4): every logo size from 16 to 40 (until round 5 never below a network's minimum)
+// and LinkedIn's glyphs, each only in its file's colour; parseIconFile refuses LinkedIn's glyphs while
+// SIGNATURE.linkedinLogo is false.
 //
 // Round 4 (spec-round4.md 1.1, 1.5, 3.4, test A7): /i/s1/ is no longer registered and answers like any unknown image;
-// LinkedIn is li, liblack and liwhite (the [in] square, 21 to 40 px, square); round 3's linkedin* ids and the size 42
-// are gone. Polish 3: the set is s3 (s2 stopped the white mark of Facebook and Pinterest one device pixel short of the
-// disc's edge and was never served); /i/s3/ is not registered either; the ETag reads "s3-...".
+// LinkedIn is li, liblack and liwhite (the [in] square, 21 to 40 px in round 4, square); round 3's linkedin* ids and the
+// size 42 are gone. Polish 3: the set is s3 (s2 stopped the white mark of Facebook and Pinterest one device pixel short
+// of the disc's edge and was never served); /i/s2/ is not registered either; the ETag reads "s3-...".
+//
+// Round 5 (spec-round5.md 1.3, 5.1 item 8): no network has a smallest logo size any more (the owner's decision of
+// 2026-12-17). Instagram at 16 to 29 px and LinkedIn's li, liblack and liwhite at 16 to 20 px are new s3 URLs (71 renders,
+// 631 pinned in all), served 200 with the year-long immutable caching like every other; no existing render changed.
+// Sizes 15 and 41 (and 42), LinkedIn in another colour, a white Threads and every /i/s1/ and /i/s2/ address still answer
+// like any unknown image, 404 with no-store.
 //
 // Through the real Worker app (tests/app-helpers.ts call()).
 import { env } from 'cloudflare:workers';
@@ -56,7 +63,7 @@ describe('the icon route while SIGNATURE_ICONS_ENABLED is off', () => {
       expect(unknown.status).toBe(404);
       expect(JSON.parse(unknown.body).error.code).toBe('not_found');
       expect(unknown.body).not.toMatch(/signature|icon/i);
-      for (const path of ['/i/s3/phone-2563eb-16.png', '/i/s3/facebook-0866ff-36.png', '/i/s3/link-ffffff-40.png', '/i/s3/li-2867b2-21.png']) {
+      for (const path of ['/i/s3/phone-2563eb-16.png', '/i/s3/facebook-0866ff-36.png', '/i/s3/link-ffffff-40.png', '/i/s3/li-2867b2-21.png', '/i/s3/li-2867b2-16.png', '/i/s3/instagram-ff0069-16.png']) {
         expect(await answer(path, bindings), path).toEqual(unknown);
         const head = await call(path, { method: 'HEAD' }, bindings);
         expect(head.status, path).toBe(404);
@@ -228,7 +235,8 @@ describe('round 4: the set s3, LinkedIn\'s [in] square, sizes 16 to 40 (spec-rou
   });
 
   it('every pinned s3 name parses and answers its pinned bytes through the route', async () => {
-    expect(Object.keys(PINS)).toHaveLength(560);
+    // Round 4's 560 and round 5's 71 (spec-round5.md 1.3).
+    expect(Object.keys(PINS)).toHaveLength(631);
     for (const [name, hash] of Object.entries(PINS)) {
       const [glyph, hex, size] = name.split('-') as [string, string, string];
       expect(parseIconFile(`${name}.png`), name).toEqual({ glyph, hex, px: Number(size) });
@@ -238,7 +246,7 @@ describe('round 4: the set s3, LinkedIn\'s [in] square, sizes 16 to 40 (spec-rou
     }
   });
 
-  it('answers /i/s1/ and /i/s3/, round 3\'s LinkedIn glyphs, LinkedIn below 21 or in another colour, Instagram below 30 and sizes off the slider like any unknown image', async () => {
+  it('answers /i/s1/ and /i/s2/, round 3\'s LinkedIn glyphs, LinkedIn in another colour and sizes off the slider like any unknown image', async () => {
     const unknown = await answer(UNKNOWN, ON);
     expect(unknown.status).toBe(404);
     for (const path of [
@@ -248,12 +256,10 @@ describe('round 4: the set s3, LinkedIn\'s [in] square, sizes 16 to 40 (spec-rou
       '/i/s2/facebook-0866ff-24.png',
       '/i/s3/linkedin-2867b2-36.png', // round 3's id: gone under s3 too
       '/i/s3/linkedinblack-000000-30.png',
-      '/i/s3/li-2867b2-20.png', // LinkedIn's minimum is 21
       '/i/s3/li-0a66c2-24.png', // the blue of palette sites, not the file's
       '/i/s3/li-000000-24.png', // black is its own file (liblack)
       '/i/s3/liblack-2867b2-24.png', // the black file is drawn only in black
       '/i/s3/liwhite-000000-24.png',
-      '/i/s3/instagram-ff0069-29.png', // Instagram's minimum is 30
       '/i/s3/x-000000-42.png', // round 2's 42 is gone
       '/i/s3/x-000000-15.png', // below the slider
       '/i/s3/x-000000-41.png', // above the slider
@@ -281,6 +287,63 @@ describe('round 4: the set s3, LinkedIn\'s [in] square, sizes 16 to 40 (spec-rou
     for (const file of ['x-000000-24.png', 'instagram-123abc-30.png', 'link-0f766e-17.png', 'phone-2563eb-16.png', 'facebook-0866ff-16.png']) {
       expect(parseIconFile(file, { linkedinLogo: false }), file).toEqual(parseIconFile(file));
       expect(parseIconFile(file), file).not.toBeNull();
+    }
+  });
+});
+
+describe('round 5: every logo at every slider size, 16 to 40 (spec-round5.md 1.3, 5.1 item 8, test A7)', () => {
+  it('draws the sizes a network minimum withheld until round 5 (LinkedIn 16 to 20, Instagram 16 to 29): 200, a year of immutable caching, an "s3-..." ETag, the pinned bytes, square at 2x', async () => {
+    for (const name of ['li-2867b2-16', 'li-2867b2-20', 'liblack-000000-16', 'liwhite-ffffff-20', 'instagram-ff0069-16', 'instagram-2563eb-29', 'instagram-000000-16', 'instagram-ffffff-20']) {
+      expect(PINS[name], name).toMatch(/^[0-9a-f]{64}$/);
+      const [glyph, hex, size] = name.split('-') as [string, string, string];
+      expect(parseIconFile(`${name}.png`), name).toEqual({ glyph, hex, px: Number(size) });
+      const response = await call(`/i/s3/${name}.png`, {}, ON);
+      expect(response.status, name).toBe(200);
+      expect(response.headers.get('content-type'), name).toBe('image/png');
+      expect(response.headers.get('cache-control'), name).toBe(IMMUTABLE);
+      expect(response.headers.get('etag'), name).toBe(`"s3-${name}"`);
+      const bytes = await bytesOf(response);
+      expect(response.headers.get('content-length'), name).toBe(String(bytes.length));
+      expect(bytes.length, name).toBe(ICON_BYTES[glyph]![Number(size)]);
+      expect(await sha256(bytes), name).toBe(PINS[name]);
+      expect(pngDimensions(bytes), name).toEqual({ width: 2 * Number(size), height: 2 * Number(size) });
+    }
+  });
+
+  it('still answers sizes off the slider, LinkedIn in another colour, a white Threads and every /i/s1/ and /i/s2/ address like any unknown image, 404 with no-store', async () => {
+    const unknown = await answer(UNKNOWN, ON);
+    expect(unknown.status).toBe(404);
+    expect(unknown.cache).toBe('no-store');
+    expect(JSON.parse(unknown.body).error.code).toBe('not_found');
+    for (const path of [
+      '/i/s3/li-2867b2-15.png', // below the slider
+      '/i/s3/li-2867b2-41.png', // above the slider
+      '/i/s3/instagram-ff0069-15.png',
+      '/i/s3/instagram-ff0069-41.png',
+      '/i/s3/x-000000-15.png',
+      '/i/s3/x-000000-41.png',
+      '/i/s3/x-000000-42.png', // round 2's 42 is gone
+      '/i/s3/li-0a66c2-16.png', // the blue of palette sites, not the file's
+      '/i/s3/li-000000-16.png', // black is its own file (liblack)
+      '/i/s3/liblack-2867b2-16.png', // the black file is drawn only in black
+      '/i/s3/liwhite-000000-20.png', // the white file only in white
+      '/i/s3/threads-ffffff-16.png', // Threads: its black logo only
+      '/i/s3/threads-ffffff-24.png',
+      '/i/s1/li-2867b2-16.png', // the old sets are not registered, new sizes included
+      '/i/s1/instagram-ff0069-16.png',
+      '/i/s2/li-2867b2-16.png',
+      '/i/s2/instagram-ff0069-20.png',
+      '/i/s1/x-000000-36.png', // round 4's entries
+      '/i/s1/linkedin-2867b2-36.png',
+      '/i/s2/x-000000-36.png',
+      '/i/s2/facebook-0866ff-24.png',
+    ]) {
+      const got = await answer(path, ON);
+      expect(got.status, path).toBe(404);
+      expect(got.cache, path).toBe('no-store');
+      expect(got, path).toEqual(unknown);
+      const file = path.split('/').pop()!;
+      if (path.startsWith('/i/s3/')) expect(parseIconFile(file), file).toBeNull();
     }
   });
 });

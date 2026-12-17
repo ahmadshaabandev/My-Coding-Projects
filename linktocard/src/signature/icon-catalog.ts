@@ -17,11 +17,15 @@
  *
  * Round 3 (spec-round3.md 1.1 and 1.2): LinkedIn's logo is drawn from LinkedIn's own files (blue, black and white, each
  * its own glyph and its file's only colour) while SIGNATURE.linkedinLogo is true; logos exist at every size of the logo
- * size slider, never below their network's minimum.
+ * size slider (until round 5 never below their network's minimum).
  *
  * Round 4 (spec-round4.md 1.1 and 1.5): LinkedIn is the [in] square of each file only (glyphs li, liblack, liwhite; the
  * registered-trademark sign is cropped off at the owner's decision), so every glyph is square; logos exist at 16 to 40
  * px only.
+ *
+ * Round 5 (spec-round5.md 1.1, 1.3): no network has a smallest size any more (owner, 2026-12-17): every logo, LinkedIn's
+ * three glyphs and Instagram included, exists at every slider size, 16 to 40 px. The renders that were missing
+ * (Instagram 16 to 29, LinkedIn 16 to 20) are new s3 URLs; no existing one changed.
  */
 import { SIGNATURE } from '../config';
 
@@ -50,7 +54,7 @@ export interface SignatureGlyph {
   variants: Readonly<{ black?: string; white?: string }>;
   /** Two-tone: a white mark on a coloured disc; the white share of a pixel is plate coverage minus glyph coverage. */
   plate: 'circle' | null;
-  /** The network id (its minimum size and clear space in SIGNATURE); null for contact glyphs and our link icon. */
+  /** The network id (its clear space in SIGNATURE); null for contact glyphs and our link icon. */
   network: string | null;
   /** Other glyphs that are this logo in black or white (LinkedIn: one file per colour). */
   versions: Readonly<{ black?: string; white?: string }>;
@@ -71,7 +75,8 @@ export interface SignatureGlyph {
 const MATERIAL_VERSION = '0.51.0';
 const SIMPLE_ICONS_VERSION = '16.41.0';
 const LINKEDIN_VERSION = 'LinkedIn brand kit, given by the owner 2026-12-17';
-const LINKEDIN_LICENCE = "LinkedIn trademark; LinkedIn brand terms (accepted by the owner); not covered by the repository's licence";
+const LINKEDIN_LICENCE =
+  "LinkedIn trademark; LinkedIn brand terms accepted by the owner, whose 21 px minimum is not applied since round 5 (owner decision 2026-12-17); not covered by the repository's licence";
 
 function contact(id: string, file: string): SignatureGlyph {
   return {
@@ -165,8 +170,8 @@ export const SIGNATURE_GLYPHS: readonly SignatureGlyph[] = Object.freeze(
     // Facebook: the blue circle with a white "f"; no recolouring. Tile: official circle only.
     social('facebook', '0866ff', 'forbidden', { plate: 'circle' }),
     // Instagram: "You can change the glyph to any solid color". Tile: allowed in a lineup ("Using a white glyph on a gray
-    // background. Using the white glyph with a solid background"); with its clear space inside, a tile is too large for
-    // the slider, so none is built (the page says so, W-I96).
+    // background. Using the white glyph with a solid background"); no tile is built (the owner's decision, round 4; the
+    // page says that we do not offer one, W-I96).
     social('instagram', 'ff0069', 'allowed', { anyColour: true }),
     // GitHub: black (its near-black) or white. Tile: no rule found.
     social('github', '181717', 'unknown', { variants: { black: '181717', white: 'ffffff' } }),
@@ -205,11 +210,6 @@ export function glyphById(id: string): SignatureGlyph | undefined {
 const own = <T>(table: Readonly<Record<string, T>>, name: string | null): T | undefined =>
   name !== null && Object.prototype.hasOwnProperty.call(table, name) ? table[name] : undefined;
 
-/** The smallest logo height the glyph's network allows (SIGNATURE.logoNetworkMinPx); 0 when none is known. */
-export function glyphMinPx(glyph: SignatureGlyph): number {
-  return own<number>(SIGNATURE.logoNetworkMinPx, glyph.network) ?? 0;
-}
-
 /** Clear space around the glyph as a share of its height: 0 for contact glyphs, else its network's or the default. */
 export function glyphClearRatio(glyph: SignatureGlyph): number {
   if (glyph.kind === 'contact') return 0;
@@ -225,14 +225,15 @@ const SIZES = new Map<string, readonly number[]>();
 
 /**
  * The CSS sizes a glyph is drawn at (its files are 2x, square). Contact glyphs: SIGNATURE.contactIconPx. Logos and our
- * link icon (spec-round4.md 3.2): every whole size from max(logoMinPx, the network's minimum) to logoMaxPx.
+ * link icon: every whole size from logoMinPx to logoMaxPx (spec-round5.md 1.3; until round 5 from the network's
+ * minimum).
  */
 export function glyphSizes(glyph: SignatureGlyph): readonly number[] {
   if (glyph.kind === 'contact') return SIGNATURE.contactIconPx;
   const known = SIZES.get(glyph.id);
   if (known) return known;
   const sizes: number[] = [];
-  for (let px = Math.max(SIGNATURE.logoMinPx, glyphMinPx(glyph)); px <= SIGNATURE.logoMaxPx; px++) sizes.push(px);
+  for (let px = SIGNATURE.logoMinPx; px <= SIGNATURE.logoMaxPx; px++) sizes.push(px);
   const frozen = Object.freeze(sizes);
   SIZES.set(glyph.id, frozen);
   return frozen;

@@ -32,8 +32,8 @@ files (a later revision). The npm files are the ones used.
 | Network | Brand page | What it permits for a link from a signature | Colours used here (catalogue: `src/signature/icon-catalog.ts`) |
 |---|---|---|---|
 | X | about.x.com/en/who-we-are/brand-toolkit | not stated; black or white only (third party) | brand `000000`, white |
-| Facebook | meta.com/brand/resources/facebook/logo | the "f" logo "to drive to your presence on Facebook"; complete circle, no recolouring, white "f"; min 16 px | brand `0866ff` with a white "f" |
-| Instagram | meta.com/brand/resources/instagram | glyph "in any solid color"; a row of social icons needs no call to action; min 29 px; half the glyph as clear space | any colour (brand `ff0069`) |
+| Facebook | meta.com/brand/resources/facebook/logo | the "f" logo "to drive to your presence on Facebook"; complete circle, no recolouring, white "f"; min 16 px (the slider's smallest size; no network minimum is applied since round 5, owner decision 2026-12-17) | brand `0866ff` with a white "f" |
+| Instagram | meta.com/brand/resources/instagram | glyph "in any solid color"; a row of social icons needs no call to action; min 29 px (a fact of its rules; not applied since round 5, owner decision 2026-12-17: the logo follows the slider from 16 px); half the glyph as clear space | any colour (brand `ff0069`) |
 | GitHub | github.com/logos | "as a social button to link to your GitHub profile"; black or white; no altering | brand `181717`, white |
 | TikTok | TikTok brand guidelines (third-party copy) | not stated; colour, black or white; no recolouring | brand `000000`, white |
 | WhatsApp | meta.com/brand/resources/whatsapp/whatsapp-brand | "You shouldn't modify any colors in our logos" | brand `25d366` only |
@@ -61,13 +61,15 @@ white mark had no interior neighbour, so Facebook's stem and Pinterest's "P" sto
 disc's edge, with a nub of white where the row above was interior; that is why the set moved to `s3` before `s2` was
 ever served (polish 3).
 
-## LinkedIn (round 3, 2026-12-17, `reports/email-signature-tool/spec-round3.md` 1.1; round 4, the [in] square, `spec-round4.md` 1.1)
+## LinkedIn (round 3, 2026-12-17, `reports/email-signature-tool/spec-round3.md` 1.1; round 4, the [in] square, `spec-round4.md` 1.1; round 5, every slider size, `spec-round5.md` 1.3)
 
 **The files.** The owner downloaded LinkedIn's brand kit after accepting LinkedIn's brand terms and provided it on
 2026-12-17. Three of its files are vendored in `linkedin/`, byte for byte (copied with `cp`); the kit's other file
 (`LI-China-In-Bug.png`) and the zip are not in the repository and are never published. They are LinkedIn's trademark
-artwork, used under those terms; the repository's licence does not cover them (`linkedin/NOTICE`). Nothing under
-`scripts/` is published: the site build publishes `site/public` only, and the icon route serves our scaled renders.
+artwork; the repository's licence does not cover them (`linkedin/NOTICE`). Since round 5 the tool also draws the logo
+below the 21 px minimum of LinkedIn's guidelines (rules table below), at the owner's decision of 2026-12-17. Nothing
+under `scripts/` is published: the site build publishes `site/public` only, and the icon route serves our scaled
+renders.
 
 | File here | sha256 | Pixels (opened) | Colour of every pixel with alpha > 0 (opened) | Parts (8-connected, alpha > 0) | [in] square: crop box (`art.crop`) | Canvas side (`art.side`) | Registered mark (dropped) | Glyph |
 |---|---|---|---|---|---|---|---|---|
@@ -87,8 +89,10 @@ box at the top left, one transparent row left over, nothing cut). That square is
 one factor on both axes, to 2x of each size (2 x px by 2 x px, served as px by px like every other logo), and keeps the
 16 coverage levels every glyph uses. Nothing else is changed: nothing is recoloured, reshaped or redrawn, the square
 keeps LinkedIn's shape, colour and proportions, and each glyph is drawn only in its file's colour. The files here stay
-unmodified. Measured on the renders (21 to 40 px): the ink is off centre by at most 0.10 device px and fills 0.996 to
-0.999 of the square in its larger dimension; no halo, no blur pixel.
+unmodified. Measured on the renders (21 to 40 px in round 4; 16 to 20 px added in round 5): the ink is off centre by
+at most 0.10 device px and fills 0.996 to 1.000 of the square in its larger dimension; no halo, no blur pixel. At
+16 px (32 device px) the letters stay open: the i's stem and the n's legs are 4 fully transparent device px wide, and the
+blue between the i and the n is 2 fully opaque device px (also at 17 and 19 px; 3 at 18, 20 and 21 px).
 
 **LinkedIn's rules as we apply them** (icons.md 2.1 of the round 2 research; evidence labels as there; no official
 page was opened):
@@ -98,9 +102,9 @@ page was opened):
 | Use the artwork provided, never recreate it | official page, via search | only these files; the Font Awesome redraw is never used |
 | Only the approved colour variations (blue, black, white); do not modify colour or shape | official page, via search (that the variations are blue, black and white: third party) | three glyphs, each in its file's only colour; other colours answer 404 |
 | No circle, no extra container; must stand alone | official page, via search | `tile: 'forbidden'`: no light tile is built for LinkedIn |
-| Minimum 21 px tall on screen, measured on the [in] box | official page, via search | `logoNetworkMinPx.linkedin` 21 px, the [in] square is the whole picture (it fills 536 of 537 rows in blue, 779 of 780 in black and white: 20.96 px at 21); no size below 21 is served (round 3 had 22, for the whole file's 540 rows) |
+| Minimum 21 px tall on screen, measured on the [in] box | official page, via search | **not applied since round 5, owner decision 2026-12-17**: the logo follows the slider, 16 to 40 px, so at 16 to 20 px it is below this minimum. Round 4 applied 21 (`logoNetworkMinPx.linkedin`; the [in] square fills 536 of 537 rows, 20.96 px at 21), round 3 22 (the whole file's 540 rows) |
 | Clear space: 2x, x the width of the vertical stroke of the letter "i" | official via search (the logo page and the policies page; defined on the full logo, applied to the [in] alone by inference) | `logoNetworkClearRatio.linkedin` 0.3, measured 0.295 on these files (the i-stroke is 79 of 536 px, 115 of 779); the third-party "one [in]" of round 3 is dropped (an official statement wins) |
-| Not the most prominent element | official page, via search | every logo is the same size (`reports/email-signature-tool/spec-round4.md` 1.2): below a network's minimum the whole logo row is raised, or that network is a word |
+| Not the most prominent element | official page, via search | every logo is the same size, the slider's (`reports/email-signature-tool/spec-round5.md` 1.1) |
 | Registered mark: shown unless too small to be legible | official via search (the exception "would no longer be visible or legible") | cropped off, it cannot be read at signature sizes; no text found that allows or forbids cropping the provided file (`reports/email-signature-tool/spec-round4.md` 1.1). LinkedIn could confirm (trademarkrequest@linkedin.com) |
 | Which symbol: the ® version for "digital materials served on product microsites and ads", the ™ version for "print and digital materials not served on sites like emails, case studies, and presentations" | official via search (the same page; the sentence can be read more than one way) | the files here carry the ®; on a plain reading LinkedIn's rule for emails names the ™ version. With the crop neither is shown, which the legibility exception allows; if a symbol is ever wanted in emails it would be the ™ artwork (ask LinkedIn), not these files |
 | Link from a signature to a profile, company or group page | official page, via search | links only to linkedin.com (round 2's `socialHostOk`) |

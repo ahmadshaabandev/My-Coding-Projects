@@ -2464,34 +2464,47 @@ What it adds:
   while the switch is `"false"`, the icon answers 404 like any unknown image, and the flag answers 404 while the
   feature is not in `SITE_FEATURES`.
 - **Round 3: LinkedIn's logo and its switch** (`reports/email-signature-tool/spec-round3.md` 1.1). While
-  `SIGNATURE.linkedinLogo` in `src/config.ts` is `true` (since 2026-12-17), LinkedIn is a logo drawn from LinkedIn's own
-  files in `scripts/signature-icons/linkedin/` (`LI-In-Bug.png`, `InBug-Black.png`, `InBug-White.png`: the owner's
-  download from LinkedIn's brand kit, used under LinkedIn's brand terms, not covered by the repository's licence, see
-  `NOTICE` there; the generator stops if their sha256 changes). Round 3 served the whole files as
+  `SIGNATURE.linkedinLogo` in `src/config.ts` is `true` (since 2026-12-17), LinkedIn is a logo drawn from LinkedIn's
+  own files in `scripts/signature-icons/linkedin/` (`LI-In-Bug.png`, `InBug-Black.png`, `InBug-White.png`: the owner's
+  download from LinkedIn's brand kit after accepting LinkedIn's brand terms, not covered by the repository's licence,
+  see `NOTICE` there; the generator stops if their sha256 changes). Round 3 served the whole files as
   `/i/s1/linkedin-2867b2-{px}.png`, `linkedinblack-000000-{px}.png` and `linkedinwhite-ffffff-{px}.png`; since round 4
   (next item) they are `/i/s3/li-2867b2-{px}.png`, `liblack-000000-{px}.png` and `liwhite-ffffff-{px}.png`. Set to
   `false`, LinkedIn is a word again and those URLs answer 404 like any unknown image, so **once production signatures
-  use the logo it stays `true`**. Before production, someone should open LinkedIn's brand page and confirm the minimum
-  size (21 px on the [in] box) and the clear space (2x the i-stroke, official via search) that the code applies
-  (`scripts/signature-icons/SOURCES.md`, LinkedIn).
+  use the logo it stays `true`**. Before production, someone should open LinkedIn's brand page and confirm the clear
+  space (2x the i-stroke, official via search) that the code applies (`scripts/signature-icons/SOURCES.md`, LinkedIn);
+  LinkedIn's minimum size (21 px on the [in] box) is not applied since round 5 (below).
 - **Round 4: the icon set `s2` and LinkedIn's [in] square** (`reports/email-signature-tool/spec-round4.md` 1.1, 1.5).
   `s2` replaced `s1` before production: the audit found a halo in `s1`, a pale rim on Facebook, Pinterest and Telegram
   on dark backgrounds (`#121212`), where the two-tone rim mixed the brand colour with white. `s2` draws that rim in the
   logo's own colour, fits our link icon to its square, and serves logos at 16 to 40 px only (no 42). `/i/s1/` is no
   longer registered and answers 404 like any unknown image; staging signatures made before round 4 lose their icons
   (staging only). LinkedIn is `li`, `liblack` and `liwhite` (`/i/s3/li-2867b2-{px}.png`, `liblack-000000-{px}.png`,
-  `liwhite-ffffff-{px}.png`) at 21 to 40 px, square like every logo, with clear space 0.3 of its height
-  (`logoNetworkClearRatio.linkedin`). The generator uses only the [in] square of each file: the registered-trademark
-  sign is cropped off at the owner's decision of 2026-12-17, because it cannot be read at signature sizes; nothing
-  else is changed, and the three files stay byte-identical. LinkedIn's guidelines (via search) let the logo go without
-  the sign when it would not be legible, but no LinkedIn text found says whether the provided file may be cropped: that
-  question to LinkedIn (its trademark address: `reports/email-signature-tool/spec-round4.md` 7.1) is open.
+  `liwhite-ffffff-{px}.png`) at 21 to 40 px (16 to 40 since round 5, below), square like every logo, with clear space
+  0.3 of its height (`logoNetworkClearRatio.linkedin`). The generator uses only the [in] square of each file: the
+  registered-trademark sign is cropped off at the owner's decision of 2026-12-17, because it cannot be read at
+  signature sizes; nothing else is changed, and the three files stay byte-identical. LinkedIn's guidelines (via
+  search) let the logo go without the sign when it would not be legible, but no LinkedIn text found says whether the
+  provided file may be cropped: that question to LinkedIn (its trademark address:
+  `reports/email-signature-tool/spec-round4.md` 7.1) is open.
   **Polish 3: the set `s3`.** `s3` replaced `s2` before
   `s2` was ever served (round 4 had not been deployed): where the white mark of a two-tone logo meets the disc's edge
   (Facebook's stem, Pinterest's "P"), `s2` stopped it one device pixel short with a nub of white in the middle, visible
   on dark backgrounds; `s3` follows the disc's arc there. Only those 75 renders differ (Facebook, Pinterest red and
   black, every size); everything else is drawn as in `s2`. `/i/s2/` is not registered and answers 404 like any unknown
-  image. Every `s3` URL is pinned in `tests/node/fixtures/signature/icons-s3-sha256.json` (560 renders).
+  image. Every `s3` URL is pinned in `tests/node/fixtures/signature/icons-s3-sha256.json` (560 renders; 631 since
+  round 5).
+- **Round 5: no logo minimums** (`reports/email-signature-tool/spec-round5.md`). At the owner's decision of 2026-12-17
+  every logo of a signature, LinkedIn's and Instagram's included, is drawn at the logo slider's value, 16 to 40 px;
+  nothing raises the logo row and nothing turns a logo into a word because of its size. This does not follow
+  Instagram's guideline (never smaller than 29 px) or LinkedIn's (21 px on screen, measured on the [in]), both found
+  via search (`scripts/signature-icons/SOURCES.md`); the page no longer says that the logos follow the networks'
+  smallest sizes. The set stays `s3`: 71 renders were added (Instagram at 16 to 29 px in `ff0069`, `000000`, `ffffff`
+  and `2563eb`: 56; `li-2867b2`, `liblack-000000` and `liwhite-ffffff` at 16 to 20 px: 15) and no existing render
+  changed: `tests/node/fixtures/signature/icons-s3-sha256.json` is round 4's file plus these 71 keys (631 renders).
+  Those URLs answered 404 with `no-store` before round 5 and answer 200 from its deploy on. The Worker bundle grows by
+  17.05 KiB, 9,676.63 to 9,693.68 KiB, and by 4.81 KiB gzipped, 3,559.63 to 3,564.44 KiB
+  (`wrangler deploy --dry-run`).
 
 **How staging gets it.** `deploy:staging` has built `signature` since the scaffold (`87e902d`). Run
 `npm run deploy:staging` from a clean checkout of the reviewed commit, after `npm run typecheck` and `npm test` there.

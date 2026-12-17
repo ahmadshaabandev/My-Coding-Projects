@@ -5230,7 +5230,9 @@ What that means in practice:
   notices sit beside the drawings in `scripts/signature-icons/`.
   - Network logos: drawn from [Simple Icons](https://simpleicons.org) 16.41.0, CC0-1.0, so no attribution is owed for
     the drawings. CC0 licenses no trademark: the logos stay their owners' marks, and each network's brand rules decide
-    where and in which colours we may show them (`src/signature/icon-catalog.ts`; brand pages listed in `SOURCES.md`).
+    where and in which colours we show them (`src/signature/icon-catalog.ts`; brand pages listed in `SOURCES.md`).
+    Their size is the slider's: since round 5 (owner's decision, 2026-12-17) every logo is drawn at 16 to 40 px, also
+    below the smallest sizes that Instagram (29 px) and LinkedIn (21 px) give.
   - Contact icons: Google's Material Symbols (Rounded, weight 400) from `@material-symbols/svg-400` 0.51.0,
     Apache-2.0. The licence text travels in the served licence file, which also says that we rasterised and
     recoloured them.
@@ -5238,12 +5240,13 @@ What that means in practice:
     served licence file.
   - Calling codes (which flag a "+<code>" number gets): from the metadata of libphonenumber-js 1.13.18 (MIT), whose
     data comes from Google's libphonenumber (Apache-2.0); both notices are in the served licence file.
-  - LinkedIn logo: LinkedIn's own files (`LI-In-Bug.png`, `InBug-Black.png` and `InBug-White.png` of LinkedIn's
-    brand kit, round 3, 2026-12-17) in `scripts/signature-icons/linkedin/`, LinkedIn's trademark, used under LinkedIn's
-    brand terms that the owner accepted when downloading them; the repository's licence does not cover them
-    (`scripts/signature-icons/linkedin/NOTICE`). The generator uses only the [in] square of each file: the
-    registered-trademark sign is cropped off at the owner's decision (2026-12-17), nothing else is changed; section 3a
-    of the served licence file says so. Only these three files are in the repository, unmodified.
+  - LinkedIn logo: LinkedIn's own files (`LI-In-Bug.png`, `InBug-Black.png` and `InBug-White.png` of LinkedIn's brand
+    kit, round 3, 2026-12-17) in `scripts/signature-icons/linkedin/`, LinkedIn's trademark; the owner accepted
+    LinkedIn's brand terms when downloading them, and since round 5 (owner's decision, 2026-12-17) the logo is also
+    drawn at 16 to 20 px, below the 21 px minimum of LinkedIn's guidelines (found via search); the repository's
+    licence does not cover them (`scripts/signature-icons/linkedin/NOTICE`). The generator uses only the [in] square
+    of each file: the registered-trademark sign is cropped off at the owner's decision (2026-12-17), nothing else is
+    changed; section 3a of the served licence file says so. Only these three files are in the repository, unmodified.
   - Rasterised by `scripts/build-signature-icons.ts` with resvg-wasm (above); no package was added for them.
 - Emoji graphics: [Twemoji](https://github.com/jdecked/twemoji), CC-BY 4.0. The site
   footer carries the attribution.

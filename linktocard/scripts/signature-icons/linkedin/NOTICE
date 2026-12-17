@@ -2,9 +2,13 @@ LinkedIn logo files
 
 LI-In-Bug.png, InBug-Black.png and InBug-White.png are LinkedIn's trademark artwork, unmodified, from LinkedIn's
 brand kit. The owner of this repository downloaded them after accepting LinkedIn's brand terms and provided them on
-2026-12-17. They are used under those terms, only to draw the LinkedIn logo of the email signature tool
+2026-12-17. They are used only to draw the LinkedIn logo of the email signature tool
 (scripts/build-signature-icons.ts). The licence of this repository does not cover them.
 
 The files here are kept unmodified. The generator uses only the [in] square of each: at the owner's decision of
 2026-12-17 the registered-trademark sign beside the square is cropped off, because it cannot be read at email
 signature sizes. Nothing else is changed: the square keeps LinkedIn's shape, colour and proportions, scaled down.
+
+Sizes: at the owner's decision of 2026-12-17 (round 5) the logo is drawn at every size of the tool's logo slider,
+16 to 40 px, including 16 to 20 px, below the 21 px minimum that LinkedIn's brand guidelines give (found through
+web search; the page itself was not opened). Those sizes do not follow that guideline.

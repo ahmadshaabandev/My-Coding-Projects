@@ -758,11 +758,10 @@ export const SIGNATURE = {
   flagPx: [16, 20],              // flag widths: before numbers and the address, after the name (height = 3/4)
   iconContrastMin: 3,            // our check for icon colours (WCAG 1.4.11, graphics)
   // round 3 (spec-round3.md 1.2): the logo size slider, in CSS px of a logo's height. Every whole size from logoMinPx
-  // to logoMaxPx is drawn (2x) for every logo and our link icon, and no other logo size (spec-round4.md 1.5).
+  // to logoMaxPx is drawn (2x) for every logo and our link icon, and no other logo size (spec-round4.md 1.5). Since
+  // round 5 no network has a smallest size of its own: every logo, LinkedIn's and Instagram's included, is drawn at
+  // the slider's value (owner, 2026-12-17; spec-round5.md 1.1)
   logoMinPx: 16, logoMaxPx: 40, logoDefaultPx: 36,
-  // the smallest logo height a network's rules allow (spec-round4.md 1.1, 1.2): LinkedIn 21 px on its [in] square,
-  // Instagram the owner's 30, Facebook 16; below it the whole logo row is raised, or that network is a word
-  logoNetworkMinPx: { instagram: 30, linkedin: 21, facebook: 16 },
   // clear space around a logo as a share of its height: half by default; LinkedIn "2x the i-stroke" (official via
   // search; measured 0.295 on its files, spec-round4.md 1.1). The gap between logos is the largest of these.
   logoClearRatio: 0.5, logoNetworkClearRatio: { linkedin: 0.3 },

@@ -47,7 +47,7 @@ import { deflateSync, inflateSync } from 'node:zlib';
 import { Resvg, initWasm } from '@resvg/resvg-wasm';
 import { SIGNATURE } from '../src/config';
 import { crc32 } from '../src/render/png-writer';
-import { FLAG_SET, ICON_SET, SIGNATURE_GLYPHS, glyphById, glyphClearRatio, glyphMinPx, glyphSizes, type SignatureGlyph } from '../src/signature/icon-catalog';
+import { FLAG_SET, ICON_SET, SIGNATURE_GLYPHS, glyphById, glyphClearRatio, glyphSizes, type SignatureGlyph } from '../src/signature/icon-catalog';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 export const INPUTS = join(ROOT, 'scripts/signature-icons');
@@ -670,7 +670,7 @@ export function iconDataText(recipes: Readonly<Recipes>): string {
   lines.push(`// The recipes of the email signature icons (set "${ICON_SET}", spec-round2.md 1.1 and 3.2, spec-round4.md 1.5): per glyph`);
   lines.push('// and CSS size, the fixed chunks of its palette PNG as base64 (signature + IHDR, tRNS, IDAT + IEND) and the white share');
   lines.push('// of each palette entry. src/signature/icon-png.ts adds the PLTE chunk in the requested colour. What a recipe gives');
-  lines.push('// never changes. Every logo size from 16 to 40 (never below a network\'s minimum), and LinkedIn\'s [in] square from');
+  lines.push('// never changes. Every logo size from 16 to 40, and LinkedIn\'s [in] square from');
   lines.push('// LinkedIn\'s own files (spec-round4.md 1.1).');
   lines.push('export interface IconRecipe { head: string; trns: string; tail: string; white: readonly number[] }');
   lines.push('');
@@ -715,7 +715,7 @@ export function pageModuleText(recipes: Readonly<Recipes>, flags: Readonly<Recor
   lines.push(`// ${GENERATED}`);
   lines.push('// What the email signature page knows about its pictures (spec-round2.md 3.2, spec-round3.md 3.3, spec-round4.md');
   lines.push('// 3.3): the logo size slider and the LinkedIn switch; each glyph\'s network, colour policy, other versions, light-tile');
-  lines.push('// rule, minimum size, clear space, and per CSS size (the sizes the route serves) the bytes of its PNG (the same for');
+  lines.push('// rule, clear space, and per CSS size (the sizes the route serves) the bytes of its PNG (the same for');
   lines.push('// every colour; every glyph is square); each flag\'s English name and file sizes, and the calling codes that pick a');
   lines.push('// flag from "+<code>". No picture is in here: a signature points at the files on our domain.');
   lines.push('export const ICON_DATA = Object.freeze({');
@@ -733,7 +733,7 @@ export function pageModuleText(recipes: Readonly<Recipes>, flags: Readonly<Recor
   for (const glyph of SIGNATURE_GLYPHS) {
     const bytes = glyphSizes(glyph).map((px) => `${px}: ${recipeBytes(recipes[glyph.id]![px]!)}`).join(', ');
     lines.push(
-      `    ${key(glyph.id)}: Object.freeze({ kind: ${js(glyph.kind)}, network: ${nullable(glyph.network)}, anyColour: ${glyph.anyColour}, brand: ${nullable(glyph.brand)}, variants: ${frozen(glyph.variants)}, versions: ${frozen(glyph.versions)}, tile: ${nullable(glyph.tile)}, minPx: ${glyphMinPx(glyph)}, clearRatio: ${glyphClearRatio(glyph)}, bytes: Object.freeze({ ${bytes} }) }),`,
+      `    ${key(glyph.id)}: Object.freeze({ kind: ${js(glyph.kind)}, network: ${nullable(glyph.network)}, anyColour: ${glyph.anyColour}, brand: ${nullable(glyph.brand)}, variants: ${frozen(glyph.variants)}, versions: ${frozen(glyph.versions)}, tile: ${nullable(glyph.tile)}, clearRatio: ${glyphClearRatio(glyph)}, bytes: Object.freeze({ ${bytes} }) }),`,
     );
   }
   lines.push('  }),');
