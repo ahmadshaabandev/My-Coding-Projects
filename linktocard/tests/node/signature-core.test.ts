@@ -373,7 +373,8 @@ describe('signature-core: the builder (3.2, 3.3)', () => {
 
   it('has the measured sizes of round 4 (spec-round4.md 7.3: each block in its own row costs characters)', () => {
     const sizes = Object.fromEntries(TEMPLATES.map((template) => [template, [core.buildSignature(SMALL, { ...OPTIONS, template }).length, core.buildSignature(FULL, { ...OPTIONS, template, socialStyle: 'boxes' }).length]]));
-    expect(sizes).toEqual({ side: [2653, 4542], stacked: [2673, 4538], divider: [3011, 4900], bar: [2792, 4681], compact: [1634, 2140] });
+    // polish 3: with a disclaimer, side (with its picture), divider and bar gain the one-column wrapper (195 characters).
+    expect(sizes).toEqual({ side: [2653, 4737], stacked: [2673, 4538], divider: [3011, 5095], bar: [2792, 4876], compact: [1634, 2140] });
     const labelled = { ...SMALL, phone: { ...SMALL.phone, label: 'T' }, mobile: { label: 'M', text: '+1 555 0101', href: 'tel:+15550101' }, extra: 'Mon to Fri, 9 to 5' };
     expect(core.buildSignature(labelled, OPTIONS)).toHaveLength(3121);
     expect(core.buildSignature({ ...SMALL, image: { ...SMALL.image, src: null } }, OPTIONS)).toHaveLength(2419);
@@ -1487,8 +1488,9 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
     }
     // The lengths 2.2 gives (side 8,657 against round 3's 7,714 with the same fields; polish 1 added min-width to the
     // picture cells, a plain space after each separator's bar and compact's first line in its own padded cell; polish 2
-    // the 1 px top padding of divider's right column, 8 characters).
-    expect(TEMPLATES.map((template) => fixture(`round4-${template}.html`).length)).toEqual([8657, 8237, 8507, 8432, 2321]);
+    // the 1 px top padding of divider's right column, 8 characters; polish 3 the one-column wrapper that keeps the
+    // disclaimer out of the layout's columns in side, divider and bar, 195 characters).
+    expect(TEMPLATES.map((template) => fixture(`round4-${template}.html`).length)).toEqual([8852, 8237, 8702, 8627, 2321]);
   });
 
   it('writes the raise and the word of spec-round4.md 2.3 byte for byte, as the logo block at the end of the column (B1)', () => {
@@ -1632,9 +1634,42 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
       const words = core.buildSignature({ name: 'Alex', social: many, disclaimer: 'Confidential.' }, { ...R3, socialStyle: 'text', template: 'stacked', logoPx: E, size }) as string;
       expect(words, `${E} ${size}`).toContain(`</table></td></tr>${SPACER(V)}<tr><td style="padding:0;`);
     }
-    // Divider: the logo rows in the right column, the disclaimer under all three columns.
+    // Divider: the logo rows in the right column, the disclaimer under all three columns, in the wrapper (polish 3).
     const divider = core.buildSignature({ name: 'Alex', image: { src: 'https://example.com/me.png', width: 40, height: 40, alt: 'A', linkHref: null }, social: [X], disclaimer: 'C.' }, { ...R3, template: 'divider', logoPx: 30 }) as string;
-    expect(divider).toContain(`${SPACER(15, 3)}<tr><td colspan="3" style="padding:0;`);
+    expect(divider).toContain(`</table></td></tr></table></td></tr>${SPACER(15)}<tr><td style="padding:0;`);
+    expect(divider).not.toContain('colspan="3"');
+  });
+
+  it('a disclaimer never widens the layout\'s columns: below several columns it is a row of a one-column wrapper (polish 3)', () => {
+    // As a row of the layout's own table spanning its columns (rounds 1 to 3), a disclaimer wider than the signature (legal
+    // text usually is; up to maxDisclaimerChars) widened those columns: side's text moved away from the picture, divider's
+    // line away from the name, bar's picture to the right (Chromium, a 231-character disclaimer: 271 px from the picture
+    // instead of 12, 217 px from the name column instead of 13, 542 px from the column instead of 16).
+    const LONG = 'This email and any files transmitted with it are confidential and intended solely for the use of the individual or entity to whom they are addressed. If you have received it in error, please tell the sender and delete it.';
+    const image = { src: 'https://example.com/me.png', width: 80, height: 80, alt: 'A', linkHref: null };
+    const person = { name: 'Alex Example', title: 'Sales Manager', social: [X, LI], image };
+    const hold = `<tr><td style="padding:0;font-size:1px;line-height:1px">`;
+    for (const [template, columns, picture] of [['side', 2, true], ['divider', 3, true], ['divider', 2, false], ['bar', 3, true], ['bar', 2, false]] as const) {
+      const data = picture ? person : { ...person, image: null };
+      const without = core.buildSignature(data, { ...R3, template, logoPx: 24 }) as string;
+      expect(without.startsWith(`${TABLE_OPEN}<tr>`), template).toBe(true);
+      expect(without.slice(TABLE_OPEN.length).startsWith(hold), template).toBe(false);
+      for (const disclaimer of ['C.', LONG]) {
+        const html = core.buildSignature({ ...data, disclaimer }, { ...R3, template, logoPx: 24 }) as string;
+        const where = `${template} ${columns} ${disclaimer.length}`;
+        // The layout, byte for byte as without the disclaimer, alone in the wrapper's first row; then the spacer and the
+        // disclaimer, neither spanning anything.
+        expect(html, where).toBe(`${TABLE_OPEN}${hold}${without}</td></tr>${SPACER(12)}<tr><td style="padding:0;${ARIAL};font-size:11px;line-height:15px;mso-line-height-rule:exactly;color:#767676">${disclaimer}</td></tr></table>`);
+        expect(html, where).not.toMatch(new RegExp(`colspan="${columns}"`));
+      }
+    }
+    // One column (stacked, compact, side without a picture): nothing to widen, the disclaimer stays a row of the table.
+    for (const [template, data] of [['stacked', person], ['compact', person], ['side', { ...person, image: null }]] as const) {
+      const html = core.buildSignature({ ...data, disclaimer: LONG }, { ...R3, template, logoPx: 24 }) as string;
+      expect(html.slice(TABLE_OPEN.length).startsWith(`${hold}${TABLE_OPEN}<tr><td valign`), template).toBe(false);
+      expect(html.endsWith(`${LONG}</td></tr></table>`), template).toBe(true);
+      expect(html, template).not.toContain('colspan');
+    }
   });
 
   it('LinkedIn\'s colour table (spec-round3.md 1.1): the [in] square of its blue, black or white file, square at every size; `kept` for the other choices', async () => {

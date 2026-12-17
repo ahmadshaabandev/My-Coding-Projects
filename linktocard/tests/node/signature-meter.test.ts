@@ -38,10 +38,10 @@ describe('signature-meter: bytes (4.1)', () => {
     expect(meter.qpBytes('ab \ncd')).toBe(9);
     expect(meter.qpBytes('ab\r\ncd')).toBe(6);
     expect(meter.qpBytes('')).toBe(0);
-    // Round 4's structure (spec-round4.md 2, polish 1): 2,653 and 4,542 characters, "=" written as "=3D" and the soft
-    // line breaks.
+    // Round 4's structure (spec-round4.md 2, polish 1; polish 3: the boxes fixture has a disclaimer, so its layout is in
+    // the one-column wrapper): 2,653 and 4,737 characters, "=" written as "=3D" and the soft line breaks.
     expect(meter.qpBytes(fixture('side.small.html'))).toBe(2873);
-    expect(meter.qpBytes(fixture('side.boxes.html'))).toBe(4915);
+    expect(meter.qpBytes(fixture('side.boxes.html'))).toBe(5124);
   });
 
   it('base64WireBytes is base64 in lines of 76 characters with CR LF (research experiment c)', () => {

@@ -88,6 +88,21 @@ const isOurs = (src: string): boolean => /\/i\/s2\/[a-z]+-[0-9a-f]{6}-\d+\.png$/
 const isFlag = (src: string): boolean => /\/assets\/signature-flags\/v1\/[a-z-]+-\d+\.png$/.test(src);
 /** A cell of a logo row: it has both height and valign (a spacer has no valign, a contact cell no height). */
 const isRowCell = (td: Element): boolean => td.attribs.height !== undefined && td.attribs.valign !== undefined;
+/** The disclaimer's cell: the one text cell on 11 px / 15 px without a border (a box at the small size is 11 px too). */
+const isDisclaimer = (td: Element): boolean => styleOf(td)['font-size'] === '11px' && styleOf(td)['line-height'] === '15px' && styleOf(td).border === undefined && hasText(td);
+/**
+ * The table of the layout's columns (polish 3): the signature's table, or, when a layout of several columns has a
+ * disclaimer, the table in the first row of the one-column wrapper around it.
+ */
+function layoutTableOf(outer: Element): Element {
+  const first = kids(outer)[0];
+  const cells = first ? kids(first) : [];
+  const inner = cells.length === 1 ? kids(cells[0]!).filter((element) => element.name === 'table') : [];
+  const wrapper = inner.length === 1 && kids(cells[0]!).length === 1 && kids(outer).some((tr) => kids(tr).some(isDisclaimer)) && kids(kids(inner[0]!)[0]!).length > 1;
+  return wrapper ? inner[0]! : outer;
+}
+
+const TABLE_OPEN = '<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt">';
 
 /* ------------------------------------------------------------------ the rules of spec-round4.md 5.2 B6 */
 
@@ -164,11 +179,21 @@ function problems(html: string, want: Expect, template: string): string[] {
     const nameSpan = kids(first)[0];
     if (!(first.attribs.style ?? '').startsWith('padding:1px 0 0 0;') || styleOf(first)['line-height'] !== `${L}px` || !nameSpan || styleOf(nameSpan)['line-height'] !== `${L - 4}px` || ownText(first).includes('@')) say('compact\'s first line not in its own padded cell');
   }
+  // A disclaimer below a layout of several columns (polish 3): never a row of the layout's own table spanning its
+  // columns (a disclaimer wider than the signature widened them: the text moved away from the picture, the divider line
+  // away from the name, bar's picture to the right), but a row of a one-column wrapper whose first row holds the layout.
+  const layout = layoutTableOf(outer);
+  const columns = kids(kids(layout)[0]!).length;
+  if (columns > 1 && kids(layout).length !== 1) say('the layout\'s table has a row below its columns');
+  if (tds.some((td) => td.attribs.colspan !== undefined && (td.parent as Element).parent === layout)) say('a cell spanning the layout\'s columns');
+  const disclaimers = tds.filter(isDisclaimer);
+  if (disclaimers.length > 1 || disclaimers.some((td) => (td.parent as Element).parent !== outer || td.attribs.colspan !== undefined)) say('a disclaimer outside its own row of the outer table');
+  if (layout !== outer && (kids(outer).length !== 3 || !disclaimers.length)) say('a wrapper without exactly the layout, a spacer and the disclaimer');
   // Divider (polish 2): the name line is L + 1, so the right column's first block, when it holds text lines (the contact
   // block or the links line), has 1 px of top padding on its own cell and every line beside the divider shares its
   // baseline with the left column's; a button, boxes or logos first have none.
   if (template === 'divider') {
-    const cells = kids(kids(outer)[0]!);
+    const cells = kids(kids(layout)[0]!);
     const rightTable = kids(cells[cells.length - 1]!).find((element) => element.name === 'table');
     const firstCell = rightTable ? kids(kids(rightTable)[0]!)[0] : undefined;
     if (firstCell) {
@@ -363,6 +388,14 @@ describe('signature alignment: the rules of spec-round4.md 5.2 B6 on the markup'
     const logosFirst = build({ name: 'Alex Example', title: 'Sales Manager', ...SETS.A, template: 'divider', size: 'medium', social_style: 'icons', social_icon_px: '24' }, MIXES.none!).html;
     expect(logosFirst).not.toContain('padding:1px');
     expect(problems(logosFirst, { ...dividerWant, logos: true }, 'divider')).toEqual([]);
+    // The disclaimer as a row of the layout's own table, spanning its columns (rounds 1 to 3, polish 2), is found.
+    expect(html.startsWith(`${TABLE_OPEN}<tr><td style="padding:0;font-size:1px;line-height:1px">${TABLE_OPEN}<tr><td valign="top"`)).toBe(true);
+    const end = html.lastIndexOf('</table></td></tr><tr><td height="15"');
+    const spanning = html.slice(0, end).replace(`${TABLE_OPEN}<tr><td style="padding:0;font-size:1px;line-height:1px">${TABLE_OPEN}`, TABLE_OPEN)
+      + html.slice(end + '</table></td></tr>'.length).replace('<tr><td height="15"', '<tr><td colspan="2" height="15"').replace('<tr><td style="padding:0;font-family:Arial', '<tr><td colspan="2" style="padding:0;font-family:Arial');
+    expect(spanning.length).toBe(html.length - TABLE_OPEN.length - '<tr><td style="padding:0;font-size:1px;line-height:1px">'.length - '</table></td></tr>'.length + 2 * ' colspan="2"'.length);
+    expect(spanning).toMatch(/<tr><td colspan="2" height="15"[^>]*>&nbsp;<\/td><\/tr><tr><td colspan="2" style="padding:0;font-family:Arial[^>]*>This email is confidential\.<\/td><\/tr><\/table>$/);
+    expect(problems(spanning, want, 'side').join('\n')).toMatch(/the layout's table has a row below its columns/);
     const padded = html.replace('<td width="22" valign="middle" style="width:22px;min-width:22px;padding:0;', '<td width="22" valign="middle" style="width:22px;min-width:22px;padding:1px 0 0 0;');
     expect(problems(padded, want, 'side').join('\n')).toMatch(/vertical padding on a cell that shares its row/);
     const lead = html.replace(/(<tr>)(<td width="30" height="30" valign="middle")/, '$1<td width="12" style="width:12px;min-width:12px;font-size:1px;line-height:1px">&nbsp;</td>$2');

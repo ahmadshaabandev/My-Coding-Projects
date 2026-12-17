@@ -1394,8 +1394,14 @@ function assemble(data, options, preview, pictures) {
   }
   const disclaimer = str(d.disclaimer);
   if (disclaimer) {
-    rows += spacer(cols, logoRowDrawn ? Math.max(V, logoGap) : V);
-    rows += `<tr><td${cols > 1 ? ` colspan="${cols}"` : ''} style="padding:0;font-family:${stack};font-size:11px;line-height:15px;mso-line-height-rule:exactly;color:${o.muted}">${multilineHtml(disclaimer)}</td></tr>`;
+    const below = spacer(1, logoRowDrawn ? Math.max(V, logoGap) : V)
+      + `<tr><td style="padding:0;font-family:${stack};font-size:11px;line-height:15px;mso-line-height-rule:exactly;color:${o.muted}">${multilineHtml(disclaimer)}</td></tr>`;
+    // A layout of several columns (the picture, divider's two columns, the bar) is the first row of a one-column wrapper
+    // and the disclaimer a row below it (polish 3). As a row of the layout's own table spanning its columns, a disclaimer
+    // wider than the signature (legal text usually is) widened those columns: the text moved away from the picture, the
+    // divider line away from the name, bar's picture to the right. In the wrapper the layout keeps its own width.
+    if (cols > 1) return `${TABLE}${hold(`${TABLE}${rows}</table>`)}${below}</table>`;
+    rows += below;
   }
   return `${TABLE}${rows}</table>`;
 }
