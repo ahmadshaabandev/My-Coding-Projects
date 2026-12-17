@@ -160,6 +160,10 @@ const IDS = {
     'sig-delivery-note', 'sig-social-total', 'sig-preview', 'sig-preview-empty', 'sig-preview-note', 'sig-meter', 'sig-meter-bar', 'sig-meter-headline',
     'sig-meter-facts', 'sig-meter-year', 'sig-meter-budget', 'sig-meter-limits', 'sig-steps', 'sig-steps-download', 'sig-copy-rendered', 'sig-copy-html',
     'sig-copy-text', 'sig-download-htm', 'sig-action-note', 'sig-error', 'sig-guide', 'sig-guide-title', 'sig-source-code', 'sig-plain-code',
+    // round 2 (spec-round2.md 3.6)
+    'sig-marks-lines', 'sig-flags-pickers', 'sig-flag-note-phone', 'sig-flag-note-mobile', 'sig-flag-note-whatsapp', 'sig-flag-note-fax',
+    'sig-flag-place-country', 'sig-logo-options', 'sig-icon-hex-row', 'sig-icon-colour-note', 'sig-icon-kept-note', 'sig-font-note',
+    'sig-name-font-note', 'sig-h-social_whatsapp',
   ],
   shrink: [
     'sig-shrink-form', 'sig-shrink-input', 'sig-shrink-file', 'sig-shrink-drop', 'sig-shrink-error', 'sig-shrink-notice', 'sig-shrink-report',
@@ -176,6 +180,10 @@ const PAGE_SCRIPT_EXPORTS: Record<string, readonly string[]> = {
     'TEMPLATES', 'MAIL_APPS', 'FONTS', 'SIZES', 'ACCENTS', 'SOCIAL_NETWORKS', 'BOXES_PER_ROW', 'PICTURE_MARKER', 'DEFAULT_OPTIONS', 'EXAMPLE_FIELDS',
     'cleanText', 'escapeText', 'escapeAttr', 'withScheme', 'safeUrl', 'emailAddress', 'telHref', 'websiteLabel', 'socialHostOk', 'deliveryChoices',
     'pictureKind', 'normalizeFields', 'buildSignature', 'buildPreview', 'buildPlainText', 'htmDocument', 'contrastRatio', 'colourChecks',
+    // round 2 (spec-round2.md 3.4)
+    'ICONS_PER_ROW', 'ICON_GREY', 'DEFAULT_ICON_BASE', 'CONTACT_LINES', 'CONTACT_GLYPHS', 'CONTACT_WORDS', 'CONTACT_LABELS', 'CONTACT_MARKS',
+    'ICON_COLOURS', 'ICON_SIZES', 'iconSrc', 'flagSrc', 'iconBase', 'ourPicture', 'whatsappHref', 'telegramHref', 'detectCountry',
+    'flagCountries', 'resolveIconColour', 'officialColourNetworks', 'iconColourCheck', 'signaturePictures',
   ],
   'signature-meter.js': ['utf8Bytes', 'qpBytes', 'base64WireBytes', 'dataUriBytes', 'meterKind', 'measure', 'perYear', 'shareOfMailbox', 'band', 'budget', 'formatBytes', 'formatCount', 'formatPercent'],
   'signature-lint.js': ['RULES', 'lint'],
@@ -184,7 +192,7 @@ const PAGE_SCRIPT_EXPORTS: Record<string, readonly string[]> = {
   'signature-shrink.js': ['HTML_ENGINE_URL', 'loadEngine', 'analyse', 'shrink'],
   'signature-clipboard.js': ['copyRich', 'copyPlain', 'download'],
   'signature-guides.js': ['GUIDES', 'guideFor'],
-  'signature-messages.js': ['MESSAGES', 'message'],
+  'signature-messages.js': ['MESSAGES', 'CODE_IDS', 'message', 'part', 'pluralForm', 'counted', 'bytesPart'],
   'signature-icon-data.js': ['ICON_DATA'],
 };
 const BUNDLE_EXPORTS: Record<string, readonly string[]> = {

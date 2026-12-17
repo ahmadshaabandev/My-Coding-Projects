@@ -7,6 +7,12 @@
 // clipboard) goes through `deps`: the test passes fakes for the clipboard, the pictures (signature-images.js), the
 // preview and look check (signature-look.js) and the SHRINK pipeline (signature-shrink.js), so it depends on none of
 // lane 2b's modules. The core library (lane 1) is the real one.
+//
+// Round 2 (reports/email-signature-tool/spec-round2.md 3.6, work order PAGE) adds contact icons and labels, flags,
+// logos, fonts, colour notes and plurals. Until the CORE order of round 2 is merged, the core library has none of its
+// new exports: `roundTwoCore` stands in for the missing ones (small, of the same shape) and leaves every export the
+// library has alone, so once CORE is merged these tests drive the real one. Expected values are always worked out
+// through the same core object the page was given (`o.core`).
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -28,8 +34,14 @@ const load = async (name: string): Promise<Loose> => (await import(pathToFileURL
 
 let page: { start(deps?: Record<string, unknown>): unknown };
 let core: Loose;
+/** The core the page is given: the real library, with stand-ins for round 2 exports it does not have yet. */
+let r2core: Loose;
 let meter: Loose;
-let messages: { MESSAGES: Record<string, string>; CODE_IDS: Record<string, Record<string, string>>; message(id: string, values?: Record<string, unknown>): string; part(id: string, index: number, values?: Record<string, unknown>): string };
+let messages: {
+  MESSAGES: Record<string, string>; CODE_IDS: Record<string, Record<string, string>>; message(id: string, values?: Record<string, unknown>): string;
+  part(id: string, index: number, values?: Record<string, unknown>): string; counted(n: number, one: string, other: string, values?: Record<string, unknown>): string;
+  bytesPart(bytes: number): string;
+};
 let guides: { GUIDES: Record<string, { name: string; paste: string[]; picture: string[]; source: string[]; notes: string[] }>; guideFor(app: string, delivery: string, limits: unknown, values?: Record<string, unknown>): { title: string; steps: string[]; notes: string[] } };
 let clipboard: { copyRich(input: { html: string; text: string }, env?: unknown): Promise<string>; copyPlain(text: string, env?: unknown): Promise<string> };
 let builtPage = '';
@@ -43,12 +55,82 @@ beforeAll(async () => {
   meter = await load('signature-meter.js');
   messages = await load('signature-messages.js');
   guides = await load('signature-guides.js');
+  lintModule = await load('signature-lint.js');
   clipboard = await load('signature-clipboard.js');
+  r2core = roundTwoCore(core);
   const site = renderSite({ env: { SITE_FEATURES: 'signature' }, now: NOW });
   builtPage = site.pages.find((entry) => entry.outPath === 'tools/email-signature-generator.html')?.html ?? '';
 }, 120_000);
 
 const say = (id: string, values?: Record<string, unknown>): string => messages.message(id, values);
+/** "1 character", "1,234 characters": the count fragments the page writes (spec-round2.md 1.11). */
+const chars = (n: number): string => messages.counted(n, 'W-N1', 'W-N2');
+const ORIGIN = 'https://linktocard.com';
+
+/* ------------------------------------------------------------------ round 2 stand-ins for the core (until CORE is merged) */
+
+const STAND_IN_FLAGS = [{ cc: 'ca', name: 'Canada' }, { cc: 'fr', name: 'France' }, { cc: 'lb', name: 'Lebanon' }, { cc: 'us', name: 'United States' }];
+const STAND_IN_CODES: Record<string, string[]> = { 1: ['us', 'ca'], 33: ['fr'], 961: ['lb'] };
+const STAND_IN_LOGOS: Record<string, [string, string, boolean]> = { x: ['x', '000000', false], facebook: ['facebook', '0866ff', false], instagram: ['instagram', 'ff0069', true] };
+const STAND_IN_GLYPHS = { company: 'office', phone: 'phone', mobile: 'mobile', whatsapp: 'chat', fax: 'fax', email: 'email', website: 'web', booking: 'calendar', address: 'pin' };
+
+function roundTwoCore(real: Loose): Loose {
+  if ('CONTACT_LINES' in real) return real;
+  const lines = Object.keys(STAND_IN_GLYPHS);
+  const options = (fields: Record<string, string>, base: Record<string, unknown>): Record<string, unknown> => ({
+    ...base,
+    socialStyle: fields.social_style || 'text', iconColour: fields.icon_colour || 'brand', iconHex: (fields.icon_hex || '#2563eb').toLowerCase(),
+    contactMarks: fields.contact_marks || 'none', iconBase: fields.icon_base || ORIGIN, nameFont: fields.name_font || 'same', nameWeight: fields.name_weight || 'bold',
+  });
+  const wanted = (o: Record<string, string>): string => (o.iconColour === 'grey' ? '#767676' : o.iconColour === 'black' ? '#000000' : o.iconColour === 'white' ? '#ffffff' : o.iconColour === 'custom' ? o.iconHex! : o.accent!);
+  const contrast = (a: string, b: string): number => real.contrastRatio(a, b);
+  return {
+    ...real,
+    CONTACT_LINES: lines,
+    CONTACT_GLYPHS: STAND_IN_GLYPHS,
+    normalizeFields(fields: Record<string, string>, limits: unknown) {
+      const norm = real.normalizeFields(fields, limits);
+      const on = fields.flags === 'on';
+      const flags = { phone: on && norm.data.phone ? fields.flag_phone || null : null, mobile: on && norm.data.mobile ? fields.flag_mobile || null : null, whatsapp: null, fax: null, address: null, name: null };
+      return { ...norm, data: { ...norm.data, flags }, options: options(fields, norm.options) };
+    },
+    flagCountries: () => STAND_IN_FLAGS.map((entry) => ({ ...entry })),
+    detectCountry(number: string) {
+      const found = /^(?:\+|00)\s*(\d[\d\s()./-]*)$/.exec(String(number).trim());
+      if (!found) return null;
+      const digits = found[1]!.replace(/\D/g, '');
+      for (let length = Math.min(3, digits.length); length >= 1; length -= 1) {
+        const code = digits.slice(0, length);
+        if (STAND_IN_CODES[code]) return { code, countries: [...STAND_IN_CODES[code]!] };
+      }
+      return null;
+    },
+    signaturePictures(data: Loose, o: Record<string, string>) {
+      if (!data || !data.name) return [];
+      const out: Array<{ src: string; bytes: number; type: string }> = [];
+      const hex = wanted(o).slice(1);
+      if (o.contactMarks === 'icons') for (const line of ['phone', 'mobile', 'email']) if (data[line]) out.push({ src: `${o.iconBase}/i/s1/${STAND_IN_GLYPHS[line as 'phone']}-${hex}-16.png`, bytes: 150 + out.length, type: 'icon' });
+      if (data.flags && data.flags.phone) out.push({ src: `${o.iconBase}/assets/signature-flags/v1/${data.flags.phone}-16.png`, bytes: 120, type: 'flag' });
+      if (o.socialStyle === 'icons' && o.template !== 'compact') {
+        for (const item of data.social) {
+          const logo = STAND_IN_LOGOS[item.id];
+          if (logo) out.push({ src: `${o.iconBase}/i/s1/${logo[0]}-${o.iconColour === 'brand' || !logo[2] ? logo[1] : hex}-36.png`, bytes: 400, type: 'icon' });
+        }
+      }
+      return out;
+    },
+    officialColourNetworks(data: Loose, o: Record<string, string>) {
+      if (o.socialStyle !== 'icons' || o.iconColour === 'brand' || o.template === 'compact') return [];
+      return data.social.filter((item: { id: string }) => STAND_IN_LOGOS[item.id] && !STAND_IN_LOGOS[item.id]![2]).map((item: { name: string }) => item.name);
+    },
+    iconColourCheck(o: Record<string, string>, limits: { iconContrastMin: number }) {
+      const hex = o.iconColour === 'brand' ? o.accent! : wanted(o);
+      const onLight = contrast(hex, '#ffffff');
+      const onDark = contrast(hex, '#121212');
+      return { hex, onLight, onDark, ok: onLight >= limits.iconContrastMin && onDark >= limits.iconContrastMin };
+    },
+  };
+}
 
 /* ------------------------------------------------------------------ the fakes */
 
@@ -88,6 +170,10 @@ function shrinkResult(extra: Record<string, unknown> = {}): Record<string, unkno
 }
 
 interface Fakes {
+  core: Loose;
+  meter: Loose;
+  lint: Loose;
+  origin: string;
   clipboard: { copyRich: ReturnType<typeof vi.fn>; copyPlain: ReturnType<typeof vi.fn>; download: ReturnType<typeof vi.fn> };
   images: { sniffImage: ReturnType<typeof vi.fn>; optimiseImage: ReturnType<typeof vi.fn>; bytesToDataUri: ReturnType<typeof vi.fn> };
   look: { previewDocument: ReturnType<typeof vi.fn>; mountPreview: ReturnType<typeof vi.fn>; frameContentSize: ReturnType<typeof vi.fn>; renderSnapshot: null };
@@ -102,6 +188,8 @@ interface Fakes {
 interface Opened {
   fake: FakePage;
   fakes: Fakes;
+  /** The core the page was given, with normalizeFields, signaturePictures, measure and budget as spies. */
+  core: Loose;
   frames: FakeElement[];
   $: (id: string) => FakeElement;
   form: FakeElement;
@@ -123,6 +211,10 @@ function open(overrides: Partial<Fakes> = {}): Opened {
   const queue: Array<(() => void) | null> = [];
   const frames: FakeElement[] = [];
   const fakes: Fakes = {
+    core: { ...r2core, normalizeFields: vi.fn(r2core.normalizeFields), signaturePictures: vi.fn(r2core.signaturePictures) },
+    meter: { ...meter, measure: vi.fn(meter.measure), budget: vi.fn(meter.budget) },
+    lint: { lint: vi.fn((...args: unknown[]) => lintReal(...args)) },
+    origin: ORIGIN,
     clipboard: { copyRich: vi.fn(async () => 'event'), copyPlain: vi.fn(async () => 'event'), download: vi.fn() },
     images: {
       sniffImage: vi.fn(() => ({ mime: 'image/png', width: 600, height: 200, frames: 1, orientation: 1, hasExif: false })),
@@ -191,20 +283,30 @@ function open(overrides: Partial<Fakes> = {}): Opened {
     await input.fire('change');
     await idle();
   };
-  return { fake, fakes, frames, $, form, flush, set, choose, pickPicture };
+  return { fake, fakes, core: fakes.core, frames, $, form, flush, set, choose, pickPicture };
 }
+let lintModule: Loose = null;
+const lintReal = (...args: unknown[]): unknown => lintModule.lint(...args);
 
 afterEach(() => {
   delete (globalThis as Record<string, unknown>).document;
   delete (globalThis as Record<string, unknown>).window;
 });
 
-/** The default form values, as normalizeFields reads them. */
-const FORM_DEFAULTS = { mail_app: 'any', template: 'side', font: 'arial', size: 'medium', accent: '#2563eb', text_colour: '#666666', muted_colour: '#767676', social_style: 'text', cta_style: 'link' };
-const expected = (fields: Record<string, unknown>): { html: string; text: string; preview: string } => {
-  const norm = core.normalizeFields({ ...FORM_DEFAULTS, ...fields }, SIGNATURE);
-  return { html: core.buildSignature(norm.data, norm.options), text: core.buildPlainText(norm.data), preview: core.buildPreview(norm.data, norm.options, '') };
+/** The default form values, as normalizeFields reads them (spec-round2.md 3.4: checkboxes as 'on' or 'off'). */
+const FORM_DEFAULTS = {
+  mail_app: 'any', template: 'side', font: 'arial', name_font: 'same', name_weight: 'bold', size: 'medium', accent: '#2563eb', text_colour: '#666666',
+  muted_colour: '#767676', social_style: 'text', social_icon_size: 'medium', icon_colour: 'brand', icon_hex: '#2563eb', cta_style: 'link',
+  contact_marks: 'none', whatsapp_show: 'social', flags: 'off', flag_place: 'none', flag_phone: '', flag_mobile: '', flag_whatsapp: '', flag_fax: '',
+  flag_place_country: '', social_website: 'off', mark_company: 'on', mark_phone: 'on', mark_mobile: 'on', mark_whatsapp: 'on', mark_fax: 'on',
+  mark_email: 'on', mark_website: 'on', mark_booking: 'on', mark_address: 'on', icon_base: ORIGIN,
 };
+const expected = (fields: Record<string, unknown>): { html: string; text: string; preview: string } => {
+  const norm = r2core.normalizeFields({ ...FORM_DEFAULTS, ...fields }, SIGNATURE);
+  return { html: r2core.buildSignature(norm.data, norm.options), text: r2core.buildPlainText(norm.data, norm.options), preview: r2core.buildPreview(norm.data, norm.options, '') };
+};
+/** The fields the page handed normalizeFields last. */
+const lastFields = (o: Opened): Record<string, string> => o.core.normalizeFields.mock.calls.at(-1)![0];
 const factRows = (o: Opened, id: string): Array<[string, string]> => {
   const children = o.$(id).children;
   const rows: Array<[string, string]> = [];
@@ -254,11 +356,13 @@ describe('the page file', () => {
   });
 
   it('every number in a sentence that states a limit comes from a token; only measured examples hold literal numbers', () => {
-    // The sentences that report a measured example (or define a unit) keep their numbers: W-M27, W-M42, W-B33, W-D7, W-F3, W-F5.
+    // The sentences that report a measured example (or define a unit) keep their numbers: W-M27, W-M42, W-B33, W-D7, W-F3, W-F5,
+    // and W-I70 the name of a licence.
     const MEASURED = [
       '1 KB is 1,024 bytes.', // W-M27
       '(38% and 51% larger in our two tests in Chrome)', // W-M42
-      'A name in a box adds about 400 to 580 characters of HTML; a name as a word adds about 200.', // W-B33
+      'A name in a box adds about 410 to 600 characters of HTML; a name as a word adds about 200.', // W-B33 (round 2: + rel="noopener")
+      "The contact icons are Google's Material Symbols (Apache License 2.0), the flags come from flag-icons (MIT licence) and the logos are drawn from Simple Icons (CC0).", // W-I70
       'which takes about 37% more room than the file', // W-D7
       'in our test, a 2.0 MB test picture used as it was would add about 2.8 MB to every email, and a copy made at twice the size it was shown at was under 6 KB.', // W-D7
       'A logo shown 120 pixels wide needs a file 120 or 240 pixels wide. In our tests with two test pictures such files were 2 to 6 KB.', // W-F3
@@ -305,6 +409,8 @@ describe('the wording', () => {
     const literal = /'(W-[A-Z]+[0-9]*[a-z]?)'/g;
     for (const match of readFileSync(join(JS, 'signature.js'), 'utf8').matchAll(literal)) used.add(match[1]!);
     for (const group of Object.values(messages.CODE_IDS)) for (const id of Object.values(group)) used.add(id);
+    // Round 2: no sentence of the script counts with a bare "{n} things"; the count words are W-N fragments.
+    expect(used.has('W-N1') && used.has('W-N16') && used.has('W-N17') && used.has('W-N18')).toBe(true);
     expect([...used].sort()).toEqual(Object.keys(messages.MESSAGES).sort());
     for (const id of used) expect(() => say(id), id).not.toThrow();
     expect(() => say('W-NOPE')).toThrow();
@@ -324,9 +430,10 @@ describe('the wording', () => {
   });
 
   it('the sentences the script writes take every limit from `limits`: the only literal numbers are measured examples, a date and an example colour', () => {
-    // W-L36 and W-M13 report measured figures; W-M41 the date it was read; W-B82 an example colour; W-B16 the "(0)" of a
-    // phone number written with a trunk prefix; W-B26 and W-B27 the "to 1" of a contrast ratio (the thresholds are {min}).
-    const ALLOWED = ['W-L36', 'W-M13', 'W-M41', 'W-B82', 'W-B16', 'W-B26', 'W-B27'];
+    // W-L36 (and W-L36s) and W-M13 report measured figures; W-M41 the date it was read; W-B82 an example colour; W-B16 the
+    // "(0)" of a phone number written with a trunk prefix; W-B26, W-B27, W-B27b, W-I33 and W-I34 the "to 1" of a contrast
+    // ratio (the thresholds are {min}); W-I10 and W-I60 an example number; W-I61 Telegram's username rule.
+    const ALLOWED = ['W-L36', 'W-L36s', 'W-M13', 'W-M41', 'W-B82', 'W-B16', 'W-B26', 'W-B27', 'W-B27b', 'W-I33', 'W-I34', 'W-I10', 'W-I60', 'W-I61'];
     const bare = (text: string): string => text.replace(/\{[A-Za-z0-9]+\}/g, '');
     for (const [id, text] of Object.entries(messages.MESSAGES)) if (/\d/.test(bare(text))) expect(ALLOWED, `${id}: ${text}`).toContain(id);
     const guideNumbers = Object.values(guides.GUIDES).flatMap((guide) => [...guide.paste, ...guide.picture, ...guide.source, ...guide.notes]).filter((text) => /\d/.test(text));
@@ -397,7 +504,7 @@ describe('BUILD, driven on the fake page', () => {
     expect(o.$('sig-plain-code').textContent).toBe(want.text);
     expect(o.$('sig-meter').hidden).toBe(false);
     expect(o.$('sig-meter-more').hidden).toBe(false);
-    expect(o.$('sig-meter-headline').textContent).toBe(say('W-M2', { chars: meter.formatCount(want.html.length), htmlBytes: meter.formatBytes(meter.utf8Bytes(want.html)) }));
+    expect(o.$('sig-meter-headline').textContent).toBe(say('W-M2', { chars: chars(want.html.length), htmlBytes: meter.formatBytes(meter.utf8Bytes(want.html)) }));
     expect(o.fakes.look.mountPreview).not.toHaveBeenCalled();
     await o.flush();
     expect(o.fakes.look.previewDocument).toHaveBeenLastCalledWith(want.preview, 'light');
@@ -409,7 +516,7 @@ describe('BUILD, driven on the fake page', () => {
     // The frame's load gives its height (capped) and the width row of the size guide.
     await o.frames[0]!.fire('load');
     expect(o.frames[0]!.getAttribute('height')).toBe('140');
-    expect(o.$('sig-meter-budget').textContent).toContain(say('W-M35', { px: '412', maxWidthPx: meter.formatCount(SIGNATURE.maxWidthPx) }));
+    expect(o.$('sig-meter-budget').textContent).toContain(say('W-M35', { px: '412 pixels', maxWidthPx: meter.formatCount(SIGNATURE.maxWidthPx) }));
     // The dark background switch redraws the preview on #121212 paper.
     await o.choose('preview_bg', 'dark');
     await o.flush();
@@ -460,7 +567,9 @@ describe('BUILD, driven on the fake page', () => {
     expect(o.$('sig-source-code').textContent).not.toContain('example.com/ada');
     await o.set('social_linkedin', 'linkedin.com/in/ada');
     expect(o.$('sig-error-social_linkedin').hidden).toBe(true);
-    expect(o.$('sig-social-total').textContent).toMatch(/^1 links: about \d+ characters of HTML\.$/);
+    expect(o.$('sig-social-total').textContent).toMatch(/^1 link: about \d+ characters of HTML\.$/);
+    await o.set('social_x', 'x.com/ada');
+    expect(o.$('sig-social-total').textContent).toMatch(/^2 links: about \d+ characters of HTML\.$/);
   });
 
   it('Thunderbird: "I add it in my mail app" is not offered, the picture goes inside the code, the status says why, and "Copy the signature" is off', async () => {
@@ -536,7 +645,7 @@ describe('BUILD, driven on the fake page', () => {
     await o.$('sig-copy-rendered').click();
     await idle();
     expect(o.fakes.clipboard.copyRich).toHaveBeenCalledWith({ html, text: o.$('sig-plain-code').textContent });
-    const copied = say('W-A11', { chars: meter.formatCount(html.length) });
+    const copied = say('W-A11', { chars: chars(html.length) });
     expect(o.$('sig-action-note').textContent).toBe(copied);
     expect(o.$('sig-status').textContent).toBe(copied);
     // The meter shows both cases for a picture added in the mail app.
@@ -576,7 +685,7 @@ describe('BUILD, driven on the fake page', () => {
     const want = expected({ name: 'Ada Lovelace' });
     const rows = factRows(o, 'sig-meter-facts');
     expect(rows.map(([label]) => label)).toEqual([messages.part('W-M4', 0), messages.part('W-M4', 1), messages.part('W-M4', 3)]);
-    expect(rows[0]![1]).toBe(say('W-M5', { chars: meter.formatCount(want.html.length), bytes: meter.formatBytes(meter.utf8Bytes(want.html)) }));
+    expect(rows[0]![1]).toBe(say('W-M5', { chars: chars(want.html.length), bytes: meter.formatBytes(meter.utf8Bytes(want.html)) }));
     expect(rows[1]![1]).toBe(`${say('W-M6', { bytes: meter.formatBytes(meter.utf8Bytes(want.text)) })} ${say('W-M9')}`);
     const m = meter.measure({ html: want.html, text: want.text, dataUris: [], hiddenBytes: 0, images: [] }, SIGNATURE);
     expect(rows[2]![1]).toBe(`${say('W-M10', { linked: meter.formatBytes(m.minPerEmail) })} ${say('W-M9')}`);
@@ -642,12 +751,12 @@ describe('SHRINK with a fake engine', () => {
     const prevented = await paste(o, '<table><tr><td>Alex</td></tr></table>', 'Alex');
     expect(prevented).toHaveBeenCalled();
     expect(o.$('sig-shrink-input').value).toBe('<table><tr><td>Alex</td></tr></table>');
-    expect(o.fakes.shrink.analyse).toHaveBeenCalledWith('<table><tr><td>Alex</td></tr></table>', { engine: ENGINE, limits: SIGNATURE, pictureMarker: core.PICTURE_MARKER, files: {} });
+    expect(o.fakes.shrink.analyse).toHaveBeenCalledWith('<table><tr><td>Alex</td></tr></table>', { engine: ENGINE, limits: SIGNATURE, pictureMarker: core.PICTURE_MARKER, files: {}, iconHosts: ['linktocard.com'] });
     expect(o.fakes.shrink.shrink).toHaveBeenCalledTimes(1);
     expect(o.fakes.shrink.shrink.mock.calls[0]![1]).toMatchObject({ steps: { 'editor-css': false, 'copy-residue': true, images: true }, scale: 2, fewColours: false, flatten: false });
     expect(o.fakes.shrink.shrink.mock.calls[0]![2]).toMatchObject({ engine: ENGINE, limits: SIGNATURE, renderSnapshot: null });
     expect(o.$('sig-shrink-report').hidden).toBe(false);
-    expect(o.$('sig-shrink-notice').textContent).toBe(say('W-S9', { chars: '37', bytes: '37 bytes' }));
+    expect(o.$('sig-shrink-notice').textContent).toBe(say('W-S9', { chars: '37 characters', bytes: '37 bytes' }));
     const cleanup = o.$('sig-shrink-cleanup').textContent;
     expect(cleanup).toContain(say('W-S36', { text: 'secret words' }));
     expect(cleanup).toContain(say('W-S37', { text: 'Click me', scheme: 'javascript:' }));
@@ -656,7 +765,7 @@ describe('SHRINK with a fake engine', () => {
     expect(o.$('sig-shrink-weights-head').textContent).toBe(say('W-S10', { bytes: '1.3 KB' }));
     expect(factRows(o, 'sig-shrink-weights').map(([label]) => label)).toEqual([4, 6, 7, 8, 9, 10].map((n) => messages.part('W-S11', n - 1)));
     expect(o.$('sig-shrink-findings').textContent).toContain(say('W-L9', { list: 'script' }));
-    expect(o.$('sig-shrink-steps').textContent).toContain(say('W-S58', { step: say('W-S73'), saved: '12' }));
+    expect(o.$('sig-shrink-steps').textContent).toContain(say('W-S58', { step: say('W-S73'), saved: '12 characters' }));
     expect(o.$('sig-shrink-steps').textContent).toContain(say('W-S52', { step: say('W-S72') }));
     expect(o.$('sig-shrink-result').textContent).toContain('What you gave: 1.3 KB. The result: ');
     expect(o.$('sig-shrink-result').textContent).toContain('Added to each email, before: about ');
@@ -673,7 +782,7 @@ describe('SHRINK with a fake engine', () => {
     await o.$('sig-shrink-copy-rendered').click();
     await idle();
     expect(o.fakes.clipboard.copyRich).toHaveBeenCalledWith({ html: CLEAN, text: 'Alex Example' });
-    expect(o.$('sig-shrink-note').textContent).toBe(say('W-A3', { chars: String(CLEAN.length) }));
+    expect(o.$('sig-shrink-note').textContent).toBe(say('W-A3', { chars: chars(CLEAN.length) }));
     // Ticking a step runs the pipeline again.
     const editor = o.$('sig-shrink-form').elements['opt_editor-css']!;
     editor.checked = true;
@@ -700,7 +809,7 @@ describe('SHRINK with a fake engine', () => {
     await paste(o, '<p>x</p>', 'x');
     const result = o.$('sig-shrink-result').textContent;
     const after = meter.measure({ html: CLEAN, text: 'Alex Example', dataUris: [], hiddenBytes: 0, images: [] }, SIGNATURE);
-    expect(result).toContain(say('W-S62b', { after: meter.formatBytes(after.minPerEmail), hidden: '40.0 KB' }));
+    expect(result).toContain(say('W-S62b', { after: meter.formatBytes(after.minPerEmail), hidden: '40.0 KB of this file is' }));
     expect(result).not.toContain('before: about');
     expect(o.$('sig-shrink-cleanup').textContent).toContain(say('W-S32', { bytes: '40.0 KB' }));
   });
@@ -717,7 +826,7 @@ describe('SHRINK with a fake engine', () => {
     await paste(o, '<p>x</p>', 'x');
     const cleanup = o.$('sig-shrink-cleanup').textContent;
     expect(cleanup).toContain(say('W-S33', { list: 'script' }));
-    expect(cleanup).toContain(say('W-S34', { n: '4' }));
+    expect(cleanup).toContain(say('W-S34', { rules: '4 style rules' }));
     // A finding that several steps remove names them as several steps (W-S77b), one step as one (W-S77).
     const findings = o.$('sig-shrink-findings').textContent;
     expect(findings).toContain(say('W-S77b', { steps: [say('W-S73'), say('W-S74'), say('W-S72')].join(', ') }));
@@ -732,7 +841,8 @@ describe('SHRINK with a fake engine', () => {
     });
     await paste(gone, '<p>x</p>', 'x');
     expect(gone.$('sig-shrink-cleanup').textContent).toContain(say('W-S33', { list: 'script, style' }));
-    expect(gone.$('sig-shrink-cleanup').textContent).toContain(say('W-S34', { n: '1' }));
+    expect(gone.$('sig-shrink-cleanup').textContent).toContain(say('W-S34', { rules: '1 style rule' }));
+    expect(gone.$('sig-shrink-cleanup').textContent).toContain('1 style rule could not be kept.');
   });
 
   it('a refusal shows its message: too complex (W-S13), too large (W-S5), nothing in it (W-S7)', async () => {
@@ -784,6 +894,406 @@ describe('SHRINK with a fake engine', () => {
     expect(o.fakes.shrink.analyse).not.toHaveBeenCalled();
     await o.flush();
     expect(o.fakes.shrink.analyse.mock.calls[0]![0]).toBe('<p>typed</p>');
+  });
+});
+
+/* ================================================================== round 2 on the fake page (spec-round2.md 3.6) */
+
+const tick = async (o: Opened, name: string, on: boolean): Promise<void> => {
+  const box = o.form.elements[name];
+  if (!box) throw new Error(`no box named ${name}`);
+  box.checked = on;
+  await o.form.fire('change', { target: box });
+};
+const sum = (items: Array<{ bytes: number }>): number => items.reduce((total, item) => total + item.bytes, 0);
+/** The icon, logo and flag pictures of what the page built last, worked out through the page's own core. */
+const builtPictures = (o: Opened): Array<{ src: string; bytes: number; type: string }> => {
+  const norm = o.core.normalizeFields(lastFields(o), SIGNATURE);
+  return o.core.signaturePictures(norm.data, norm.options);
+};
+
+describe('round 2: the form hands the builder every new field', () => {
+  it('the WhatsApp hint is W-I10; the defaults, tick boxes as "on" or "off" and the page\'s origin go to normalizeFields', async () => {
+    const o = open();
+    expect(o.$('sig-h-social_whatsapp').textContent).toBe(say('W-I10'));
+    await o.set('name', 'Ada Lovelace');
+    const fields = lastFields(o);
+    for (const [name, wanted] of Object.entries(FORM_DEFAULTS)) expect(fields[name], name).toBe(wanted);
+    await tick(o, 'social_website', true);
+    await tick(o, 'mark_phone', false);
+    await o.set('fax', '+1 555 0102');
+    await o.set('booking', 'cal.example.com/ada');
+    await o.set('social_telegram', '@ada_lovelace');
+    await o.choose('name_weight', 'regular');
+    await o.set('name_font', 'georgia');
+    expect(lastFields(o)).toMatchObject({ social_website: 'on', mark_phone: 'off', mark_email: 'on', fax: '+1 555 0102', booking: 'cal.example.com/ada', social_telegram: '@ada_lovelace', name_weight: 'regular', name_font: 'georgia' });
+    // What the builder gave is what the page shows.
+    expect(o.$('sig-source-code').textContent).toBe(expected({ name: 'Ada Lovelace', social_website: 'on', mark_phone: 'off', fax: '+1 555 0102', booking: 'cal.example.com/ada', social_telegram: '@ada_lovelace', name_weight: 'regular', name_font: 'georgia' }).html);
+  });
+
+  it('each group shows only with the choice it belongs to', async () => {
+    const o = open();
+    const shown = (id: string): boolean => !o.$(id).hidden;
+    const whatsappFlag = (): boolean => !o.form.elements.flag_whatsapp!.closest('.field')!.hidden;
+    expect([shown('sig-marks-lines'), shown('sig-flags-pickers'), shown('sig-flag-place-country'), shown('sig-logo-options'), shown('sig-icon-hex-row'), whatsappFlag()]).toEqual([false, false, false, false, false, false]);
+    await o.choose('contact_marks', 'icons');
+    expect(shown('sig-marks-lines')).toBe(true);
+    await o.choose('contact_marks', 'labels');
+    expect(shown('sig-marks-lines')).toBe(true);
+    await o.choose('contact_marks', 'none');
+    expect(shown('sig-marks-lines')).toBe(false);
+    await tick(o, 'flags', true);
+    expect(shown('sig-flags-pickers')).toBe(true);
+    await o.choose('whatsapp_show', 'both');
+    expect(whatsappFlag()).toBe(true);
+    await o.choose('flag_place', 'name');
+    expect(shown('sig-flag-place-country')).toBe(true);
+    await o.choose('social_style', 'icons');
+    expect(shown('sig-logo-options')).toBe(true);
+    await o.choose('icon_colour', 'custom');
+    expect(shown('sig-icon-hex-row')).toBe(true);
+    // The colour picker and the box stay in step, as for the other colours.
+    await o.set('icon_hex', '#0F766E');
+    expect(o.form.querySelector('input[data-colour-for="icon_hex"]')!.value).toBe('#0f766e');
+    await o.choose('icon_colour', 'grey');
+    expect(shown('sig-icon-hex-row')).toBe(false);
+  });
+
+  it('font notes: W-I43 for Helvetica, W-I44 for Segoe UI, W-I45 for the system font, under the list that chose it', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    expect(o.$('sig-font-note').hidden).toBe(true);
+    for (const [font, id] of [['helvetica', 'W-I43'], ['segoe', 'W-I44'], ['system', 'W-I45']] as const) {
+      await o.set('font', font);
+      expect(o.$('sig-font-note').textContent).toBe(say(id));
+      expect(o.$('sig-font-note').hidden).toBe(false);
+      expect(o.$('sig-name-font-note').hidden).toBe(true);
+      await o.set('name_font', font);
+      expect(o.$('sig-name-font-note').textContent).toBe(say(id));
+      await o.set('name_font', 'same');
+    }
+    await o.set('font', 'georgia');
+    await o.set('name_font', 'same');
+    expect(o.$('sig-font-note').hidden).toBe(true);
+    expect(o.$('sig-name-font-note').hidden).toBe(true);
+    expect(lastFields(o).font).toBe('georgia');
+  });
+});
+
+describe('round 2: flags (spec-round2.md 1.8)', () => {
+  it('every list holds "No flag" and every country; a number\'s code picks its country (W-I15) until the visitor picks by hand', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    const countries = o.core.flagCountries();
+    for (const name of ['flag_phone', 'flag_mobile', 'flag_whatsapp', 'flag_fax', 'flag_place_country']) {
+      const list = o.form.elements[name]!;
+      expect(list.options.map((option) => option.getAttribute('value')), name).toEqual(['', ...countries.map((entry: { cc: string }) => entry.cc)]);
+      expect(list.options[0]!.textContent).toBe('No flag');
+      expect(list.value).toBe('');
+    }
+    const lebanon = countries.find((entry: { cc: string }) => entry.cc === 'lb').name;
+    await o.set('phone', '+961 1 234 567', 'input');
+    expect(o.form.elements.flag_phone!.value).toBe('lb');
+    expect(o.$('sig-flag-note-phone').textContent).toBe(say('W-I15', { code: '961', country: lebanon }));
+    expect(o.$('sig-flag-note-phone').hidden).toBe(false);
+    // The flag goes to the builder only with the box ticked.
+    expect(lastFields(o)).toMatchObject({ flags: 'off', flag_phone: 'lb' });
+    await tick(o, 'flags', true);
+    expect(lastFields(o)).toMatchObject({ flags: 'on', flag_phone: 'lb' });
+    // A number without a calling code picks no flag.
+    await o.set('phone', '01 23 45 67', 'input');
+    expect(o.form.elements.flag_phone!.value).toBe('');
+    expect(o.$('sig-flag-note-phone').hidden).toBe(true);
+    // Chosen by hand: a new number no longer changes it, and no note claims it was taken from the number.
+    await o.set('flag_phone', 'fr');
+    await o.set('phone', '+961 1 234 567', 'input');
+    expect(o.form.elements.flag_phone!.value).toBe('fr');
+    expect(o.$('sig-flag-note-phone').hidden).toBe(true);
+    expect(lastFields(o).flag_phone).toBe('fr');
+    // "Clear the form" forgets the hand choice.
+    await o.$('sig-clear').click();
+    await o.set('name', 'Ada Lovelace');
+    await o.set('phone', '+961 1 234 567', 'input');
+    expect(o.form.elements.flag_phone!.value).toBe('lb');
+  });
+
+  it('a calling code several countries share picks none: they come first in the list, and W-I16 says so', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    await o.set('mobile', '+1 555 0101', 'input');
+    const shared = o.core.detectCountry('+1 555 0101').countries as string[];
+    expect(shared.length).toBeGreaterThan(1);
+    const list = o.form.elements.flag_mobile!;
+    expect(list.value).toBe('');
+    expect(list.options.slice(1, 1 + shared.length).map((option) => option.getAttribute('value'))).toEqual(shared);
+    expect(list.options).toHaveLength(o.core.flagCountries().length + 1);
+    expect(o.$('sig-flag-note-mobile').textContent).toBe(say('W-I16', { code: '1' }));
+    // The visitor picks one: it stays, the note goes.
+    await o.set('flag_mobile', shared[1]!);
+    await o.set('mobile', '+1 555 0102', 'input');
+    expect(list.value).toBe(shared[1]);
+    expect(o.$('sig-flag-note-mobile').hidden).toBe(true);
+    // A WhatsApp link gives its number's code too.
+    await o.set('social_whatsapp', 'https://wa.me/9611234567', 'input');
+    expect(o.form.elements.flag_whatsapp!.value).toBe('lb');
+  });
+});
+
+describe('round 2: colour notes (spec-round2.md 1.4, 1.10)', () => {
+  it('a text colour below the dark minimum says so on #121212 (W-B27); W-B27b says it once; W-B28 while all pass on white', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    const ratio = (hex: string, paper: string): string => o.core.contrastRatio(hex, paper).toFixed(1);
+    await o.set('text_colour', '#555555');
+    expect(o.$('sig-note-text_colour').textContent).toBe(say('W-B27', { dark: '#121212', ratio: ratio('#555555', '#121212'), min: String(SIGNATURE.contrastDarkMin) }));
+    const notes = o.$('sig-colour-note').children.map((child) => child.textContent);
+    expect(notes).toEqual([say('W-B28'), say('W-B27b', { min: String(SIGNATURE.contrastDarkMin), dark: '#121212' })]);
+    // Below the white minimum: W-B26, and no W-B28.
+    await o.set('text_colour', '#bbbbbb');
+    expect(o.$('sig-note-text_colour').textContent).toContain(say('W-B26', { ratio: ratio('#bbbbbb', '#ffffff'), min: String(SIGNATURE.contrastLightMin) }));
+    expect(o.$('sig-colour-note').textContent).not.toContain(say('W-B28'));
+    // With the round 2 minimum of 4.5 on dark, the starting greys (3.3 and 4.1 to 1) warn there, and #7d7d7d (4.55) does not.
+    if (SIGNATURE.contrastDarkMin >= 4.5) {
+      await o.set('text_colour', '#666666');
+      expect(o.$('sig-note-text_colour').textContent).toBe(say('W-B27', { dark: '#121212', ratio: '3.3', min: '4.5' }));
+      expect(o.$('sig-note-muted_colour').textContent).toBe(say('W-B27', { dark: '#121212', ratio: '4.1', min: '4.5' }));
+      await o.set('muted_colour', '#7d7d7d');
+      expect(o.$('sig-note-muted_colour').textContent).toBe(say('W-B26', { ratio: '4.1', min: '4.5' }));
+    }
+  });
+
+  it('icons in a colour below the icon minimum warn on white (W-I33) or on dark (W-I34), only while our icons are shown', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    await o.set('phone', '+1 555 0100');
+    await o.choose('icon_colour', 'custom');
+    await o.set('icon_hex', '#ffffff');
+    // No icon in the signature yet: nothing to warn about.
+    expect(o.$('sig-icon-colour-note').children).toHaveLength(0);
+    await o.choose('contact_marks', 'icons');
+    expect(builtPictures(o).some((item) => item.type === 'icon')).toBe(true);
+    const min = String(SIGNATURE.iconContrastMin);
+    expect(o.$('sig-icon-colour-note').textContent).toBe(say('W-I33', { ratio: '1.0', min }));
+    await o.set('icon_hex', '#121212');
+    expect(o.$('sig-icon-colour-note').textContent).toBe(say('W-I34', { dark: '#121212', ratio: '1.0', min }));
+    await o.set('icon_hex', '#0f766e');
+    const check = o.core.iconColourCheck(o.core.normalizeFields(lastFields(o), SIGNATURE).options, SIGNATURE);
+    expect(o.$('sig-icon-colour-note').children).toHaveLength((check.onLight < SIGNATURE.iconContrastMin ? 1 : 0) + (check.onDark < SIGNATURE.iconContrastMin ? 1 : 0));
+  });
+
+  it('logos whose rules keep their colours are named under the colour choice (W-I32)', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    await o.set('social_facebook', 'facebook.com/ada');
+    await o.set('social_instagram', 'instagram.com/ada');
+    await o.choose('social_style', 'icons');
+    expect(o.$('sig-icon-kept-note').hidden).toBe(true);
+    await o.choose('icon_colour', 'grey');
+    const norm = o.core.normalizeFields(lastFields(o), SIGNATURE);
+    const kept = o.core.officialColourNetworks(norm.data, norm.options) as string[];
+    expect(kept).toContain('Facebook');
+    expect(kept).not.toContain('Instagram');
+    expect(o.$('sig-icon-kept-note').textContent).toBe(say('W-I32', { names: kept.join(', ') }));
+    expect(o.$('sig-icon-kept-note').hidden).toBe(false);
+    await o.choose('icon_colour', 'brand');
+    expect(o.$('sig-icon-kept-note').hidden).toBe(true);
+  });
+});
+
+describe('round 2: the meter counts our icons, logos and flags (spec-round2.md 1.15)', () => {
+  it('each different picture once, with its bytes, as a linked picture: the facts row W-I20, W-I51 per email, and the size guide', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    await o.set('phone', '+1 555 0100');
+    await o.set('email', 'ada@example.com');
+    await o.choose('contact_marks', 'icons');
+    const pictures = builtPictures(o);
+    expect(pictures.length).toBeGreaterThan(1);
+    const bytes = sum(pictures);
+    const kind = o.core.pictureKind('hosted', 'any', SIGNATURE);
+    expect(o.fakes.meter.measure.mock.calls.at(-1)![0].images).toEqual(pictures.map((item) => ({ bytes: item.bytes, kind })));
+    expect(o.fakes.meter.budget.mock.calls.at(-1)![1]).toMatchObject({ iconBytes: bytes, perImageBytes: [] });
+    const rows = factRows(o, 'sig-meter-facts');
+    expect(rows.map(([label]) => label)).toEqual([0, 1, 4, 3].map((index) => messages.part('W-M4', index)));
+    expect(rows[2]![1]).toBe(say('W-I20', { pictures: messages.counted(pictures.length, 'W-N15', 'W-N16'), bytes: meter.formatBytes(bytes) }));
+    expect(rows[3]![1]).toMatch(/^If your mail app keeps the pictures as links: about /);
+    expect(rows[3]![1]).toContain(say('W-M11'));
+    expect(o.$('sig-meter-headline').textContent).toMatch(new RegExp(`Pictures: ${meter.formatBytes(bytes).replace('.', '\\.')}\\.$`));
+    // Outlook for Windows (classic) adds W-M13b; Thunderbird keeps them as links (W-I52).
+    await o.set('mail_app', 'outlook-classic');
+    expect(factRows(o, 'sig-meter-facts')[3]![1]).toContain(say('W-M13b'));
+    await o.set('mail_app', 'thunderbird');
+    expect(factRows(o, 'sig-meter-facts')[3]![1]).toMatch(/^About .* in each email\. Thunderbird keeps pictures from a website, such as these icons, as links/);
+    expect(o.fakes.meter.measure.mock.calls.at(-1)![0].images[0].kind).toBe(o.core.pictureKind('hosted', 'thunderbird', SIGNATURE));
+    // One picture: "1 picture".
+    await o.set('email', '');
+    if (builtPictures(o).length === 1) expect(factRows(o, 'sig-meter-facts')[2]![1]).toMatch(/^1 picture from our server, /);
+  });
+});
+
+describe('round 2: errors and notes of the new fields', () => {
+  it('bad-whatsapp (W-I60), bad-telegram (W-I61), whatsapp-no-number (W-I62); a too long number names the phone limit', async () => {
+    const o = open();
+    const extra: { errors: Array<{ field: string; code: string }>; notes: Array<{ field: string; code: string }> } = { errors: [], notes: [] };
+    o.core.normalizeFields.mockImplementation((fields: unknown, limits: unknown) => {
+      const norm = r2core.normalizeFields(fields, limits);
+      // Given first, so they are the ones shown (the page shows the first error and the first note of a field).
+      return { ...norm, errors: [...extra.errors, ...norm.errors], notes: [...extra.notes, ...norm.notes] };
+    });
+    await o.set('name', 'Ada Lovelace');
+    extra.errors = [{ field: 'social_whatsapp', code: 'bad-whatsapp' }, { field: 'social_telegram', code: 'bad-telegram' }, { field: 'fax', code: 'too-long' }];
+    await o.set('social_whatsapp', '555 0101');
+    await o.set('social_telegram', '@abc');
+    await o.set('fax', '+1 555 0102');
+    expect(o.$('sig-error-social_whatsapp').textContent).toBe(say('W-I60'));
+    expect(o.$('sig-error-social_telegram').textContent).toBe(say('W-I61'));
+    expect(o.$('sig-error-fax').textContent).toBe(say('W-B15', { max: meter.formatCount(SIGNATURE.maxPhoneChars) }));
+    extra.errors = [{ field: 'social_whatsapp', code: 'too-long' }];
+    await o.set('social_whatsapp', '+1 555 0101');
+    expect(o.$('sig-error-social_whatsapp').textContent).toBe(say('W-B15', { max: meter.formatCount(SIGNATURE.maxPhoneChars) }));
+    await o.set('social_whatsapp', 'https://wa.me/message/ABC');
+    expect(o.$('sig-error-social_whatsapp').textContent).toBe(say('W-B15', { max: meter.formatCount(SIGNATURE.maxUrlChars) }));
+    extra.errors = [];
+    extra.notes = [{ field: 'social_whatsapp', code: 'whatsapp-no-number' }];
+    await o.set('social_whatsapp', 'https://wa.me/message/ABC');
+    expect(o.$('sig-error-social_whatsapp').hidden).toBe(true);
+    expect(o.$('sig-note-social_whatsapp').textContent).toBe(say('W-I62'));
+  });
+
+  it('every error and note code the core can give has a sentence on the page', () => {
+    const source = readFileSync(join(JS, 'signature-core.js'), 'utf8');
+    const page = readFileSync(join(JS, 'signature.js'), 'utf8');
+    const fieldNames = new Set([...PAGE_SOURCE.matchAll(/\sname="([^"]+)"/g)].map((match) => match[1]!));
+    const codes = new Set(['bad-whatsapp', 'bad-telegram', 'whatsapp-no-number']);
+    for (const line of source.split('\n').filter((text) => /\bfail\(/.test(text))) {
+      for (const match of line.slice(line.indexOf('fail(')).matchAll(/'([a-z]+(?:-[a-z]+)*)'/g)) if (!fieldNames.has(match[1]!)) codes.add(match[1]!);
+    }
+    for (const match of source.matchAll(/\bcode: '([a-z]+(?:-[a-z]+)*)'/g)) codes.add(match[1]!);
+    expect(codes.size).toBeGreaterThan(8);
+    for (const code of codes) expect(page, code).toMatch(new RegExp(`case '${code}':|note\\.code === '${code}'`));
+  });
+});
+
+describe('round 2: SHRINK keeps our icons and flags in one row (spec-round2.md 1.15)', () => {
+  const OURS = [
+    { kind: 'remote', src: 'https://linktocard.com/i/s1/phone-0f766e-16.png', host: 'linktocard.com', bytes: 160, ours: 'icon', width: 16, height: 16, alt: 'Phone' },
+    { kind: 'remote', src: 'https://linktocard.com/assets/signature-flags/v1/lb-16.png', host: 'linktocard.com', bytes: 300, ours: 'flag', width: 16, height: 12, alt: 'Lebanon' },
+  ];
+  const OTHER = { kind: 'remote', src: 'https://example.com/logo.png', host: 'example.com', width: 80, height: 40, alt: 'Logo' };
+  const withImages = (images: unknown[], extra: Record<string, unknown> = {}): Partial<Fakes> => {
+    const m = model({ images, ...extra });
+    return {
+      shrink: { loadEngine: vi.fn(async () => ENGINE), analyse: vi.fn(async () => analysis({ model: m })), shrink: vi.fn(async () => shrinkResult({ model: m })) },
+      lint: { lint: vi.fn(() => []) },
+    };
+  };
+  const pasteInto = async (o: Opened, html = '<p>x</p>'): Promise<void> => {
+    await o.$('sig-tab-shrink').click();
+    await o.$('sig-shrink-input').fire('paste', { clipboardData: { getData: (type: string) => (type === 'text/html' ? html : 'x') }, preventDefault: vi.fn() });
+    await idle();
+  };
+
+  it('one row W-I53 for ours (no button), a row each for the others; the images step is not offered for ours alone', async () => {
+    const o = open(withImages([...OURS, OTHER]));
+    await pasteInto(o);
+    const rows = o.$('sig-shrink-images').children;
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.textContent).toContain(say('W-I53', { pictures: '2 pictures', host: 'linktocard.com', bytes: meter.formatBytes(460) }));
+    expect(rows[0]!.querySelectorAll('button')).toHaveLength(0);
+    expect(rows[1]!.textContent).toContain(say('W-S23', { host: 'example.com' }));
+    expect(rows[1]!.querySelectorAll('button')).toHaveLength(1);
+    expect(o.$('sig-shrink-options').querySelector('[data-step="images"]')!.hidden).toBe(true);
+    // The meter measures them (bytes known), and the size guide counts them in the totals with no row each.
+    const budget = o.fakes.meter.budget.mock.calls.at(-1)!;
+    expect(budget[1]).toMatchObject({ iconBytes: 460, perImageBytes: [null] });
+    expect(o.fakes.meter.measure.mock.calls.at(-1)![0].images.slice(0, 2)).toEqual([{ bytes: 160, kind: 'either' }, { bytes: 300, kind: 'either' }]);
+  });
+
+  it('after the Word step, W-S80 says why a style block stays', async () => {
+    const steps = [{ step: 'editor-css', applied: true, savedChars: 120, reason: null, diffs: [] }];
+    const kept = withImages([], { hasStyleBlock: true });
+    const o = open({ ...kept, shrink: { ...kept.shrink!, shrink: vi.fn(async () => shrinkResult({ steps, model: model({ hasStyleBlock: true }) })) } });
+    await pasteInto(o);
+    const lines = o.$('sig-shrink-steps').children.map((child) => child.textContent);
+    expect(lines).toEqual([say('W-S58', { step: say('W-S70'), saved: '120 characters' }), say('W-S80')]);
+    const gone = open({ ...kept, shrink: { ...kept.shrink!, shrink: vi.fn(async () => shrinkResult({ steps, model: model({ hasStyleBlock: false }) })) } });
+    await pasteInto(gone);
+    expect(gone.$('sig-shrink-steps').children.map((child) => child.textContent)).toEqual([say('W-S58', { step: say('W-S70'), saved: '120 characters' })]);
+  });
+});
+
+describe('round 2: counts on the page take the form of their number (spec-round2.md 1.11)', () => {
+  it('the year line: "At 1 email a day on 1 day", "At 2 emails a day on 2 days"', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    await o.set('days_per_year', '1', 'input');
+    await o.set('emails_per_day', '1', 'input');
+    expect(o.$('sig-meter-year').textContent).toContain('At 1 email a day on 1 day, this signature adds about ');
+    await o.set('days_per_year', '2', 'input');
+    await o.set('emails_per_day', '2', 'input');
+    expect(o.$('sig-meter-year').textContent).toContain('At 2 emails a day on 2 days, this signature adds about ');
+  });
+
+  it('pictures not measured: "1 picture is not measured", "2 pictures are not measured"', async () => {
+    for (const n of [1, 2]) {
+      const images = Array.from({ length: n }, (_, i) => ({ kind: 'remote', src: `https://example.com/${i}.png`, host: 'example.com' }));
+      const m = model({ images });
+      const o = open({ shrink: { loadEngine: vi.fn(async () => ENGINE), analyse: vi.fn(async () => analysis({ model: m })), shrink: vi.fn(async () => shrinkResult({ model: m })) }, lint: { lint: vi.fn(() => []) } });
+      await o.$('sig-tab-shrink').click();
+      await o.$('sig-shrink-input').fire('paste', { clipboardData: { getData: (type: string) => (type === 'text/html' ? '<p>x</p>' : 'x') }, preventDefault: vi.fn() });
+      await idle();
+      expect(o.$('sig-shrink-meter').textContent).toContain(n === 1 ? '1 picture is not measured, because this page does not have its file.' : '2 pictures are not measured, because this page does not have their files.');
+    }
+  });
+
+  it('SHRINK: "Read: 1 character (1 byte)", "1 part would move by up to 1 pixel", "1 clickable area", the hidden data "is" or "are"', async () => {
+    const steps = [{ step: 'spans', applied: false, savedChars: 0, reason: 'look', diffs: [{ kind: 'block-box', moved: 1, worstPx: 1 }, { kind: 'text-position', worstPx: 2 }] }];
+    const one = report({ dropped: { area: 1 } });
+    const o = open({
+      shrink: {
+        loadEngine: vi.fn(async () => ENGINE),
+        analyse: vi.fn(async () => analysis({ hiddenBytes: 395, model: model({ report: one }) })),
+        shrink: vi.fn(async () => shrinkResult({ steps })),
+      },
+      lint: { lint: vi.fn(() => []) },
+    });
+    await o.$('sig-tab-shrink').click();
+    await o.$('sig-shrink-input').fire('paste', { clipboardData: { getData: (type: string) => (type === 'text/html' ? '' : 'x') }, preventDefault: vi.fn() });
+    await idle();
+    expect(o.$('sig-shrink-notice').textContent).toBe('Read: 1 character (1 byte).');
+    expect(o.$('sig-shrink-steps').textContent).toContain('1 part would move by up to 1 pixel, some text would move by up to 2 pixels');
+    expect(o.$('sig-shrink-cleanup').textContent).toContain('A picture had 1 clickable area. It was removed, so that link is gone.');
+    expect(o.$('sig-shrink-result').textContent).toContain('395 bytes of this file are hidden data from Word or Outlook');
+    const big = open({
+      shrink: { loadEngine: vi.fn(async () => ENGINE), analyse: vi.fn(async () => analysis({ hiddenBytes: 1229, model: model({ report: report({ dropped: { area: 2 } }) }) })), shrink: vi.fn(async () => shrinkResult()) },
+      lint: { lint: vi.fn(() => []) },
+    });
+    await big.$('sig-tab-shrink').click();
+    await big.$('sig-shrink-input').fire('paste', { clipboardData: { getData: (type: string) => (type === 'text/html' ? '<p>xy</p>' : 'xy') }, preventDefault: vi.fn() });
+    await idle();
+    expect(big.$('sig-shrink-result').textContent).toContain('1.2 KB of this file is hidden data from Word or Outlook');
+    expect(big.$('sig-shrink-cleanup').textContent).toContain('A picture had 2 clickable areas. They were removed, so those links are gone.');
+  });
+
+  it('every finding that counts, with 1 and with 2: the singular sentence for 1 (CODE_IDS.ruleOne), the plural for 2', async () => {
+    const keys = [...Object.keys(messages.CODE_IDS.ruleOne!), 'L29', 'L30', 'L32'];
+    for (const n of [1, 2]) {
+      const findings = keys.map((key) => ({ rule: key === 'L5-warn' ? 'L5' : key, severity: key === 'L5-warn' ? 'warn' : 'error', count: n, sample: 'example.com', fix: '' }));
+      const o = open({ lint: { lint: vi.fn(() => findings) } });
+      await o.$('sig-tab-shrink').click();
+      await o.$('sig-shrink-input').fire('paste', { clipboardData: { getData: (type: string) => (type === 'text/html' ? '<p>x</p>' : 'x') }, preventDefault: vi.fn() });
+      await idle();
+      const items = o.$('sig-shrink-findings').children.map((item) => item.querySelector('.cl-title')!.textContent);
+      expect(items).toHaveLength(keys.length);
+      keys.forEach((key, index) => {
+        const id = messages.CODE_IDS.rule[key]!;
+        const one = messages.CODE_IDS.ruleOne![key];
+        const values = { chars: chars(n), list: 'example.com', hosts: 'example.com' };
+        expect(items[index], `${key} ${n}`).toBe(one ? messages.counted(n, one, id, values) : say(id, values));
+        if (one) expect(items[index]).toMatch(n === 1 ? /^1 (picture|style|part|tracking picture) / : /^2 (pictures|styles|parts|tracking pictures) /);
+        else expect(items[index]).toContain(n === 1 ? 'about 1 character' : 'about 2 characters');
+      });
+    }
   });
 });
 
