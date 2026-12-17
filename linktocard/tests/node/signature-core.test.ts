@@ -2,7 +2,8 @@
 // Node imports it. The builder's five layouts equal the stored strings of tests/node/fixtures/signature/core/ (made from
 // the fictional data SMALL and FULL below; since round 4 they are round 4's output, reports/email-signature-tool/
 // spec-round4.md 5.2 B1: every block in its own row, one spacing scale; round4-*.html are the spec's own examples, copied
-// byte for byte from its code blocks); the structure rules hold on every layout and option combination; hostile field values never reach the output as markup; and the
+// byte for byte from its code blocks; round5-logos-*.html the logo blocks of spec-round5.md 2.5, every logo at the
+// slider's size since round 5, no network minimum); the structure rules hold on every layout and option combination; hostile field values never reach the output as markup; and the
 // checks of what was typed, the picture choices, the preview, the plain text and the colour checks behave as 3.1 to 3.10
 // say. Limits come from SIGNATURE (src/config.ts), or from a limits object the test writes where a list must decide.
 import { readFileSync } from 'node:fs';
@@ -56,13 +57,12 @@ const SMALL = {
 const FULL = { ...SMALL, address: '1 Example Street, Springfield', social: SOC, cta: { text: 'Book a call', href: 'https://example.com/call', style: 'button' }, disclaimer: 'This email is for the person it is addressed to.' };
 const OPTIONS = { template: 'side', font: 'arial', size: 'medium', accent: '#2563eb', text: '#666666', muted: '#767676', socialStyle: 'text' };
 const MARKS_ON = { company: true, phone: true, mobile: true, whatsapp: true, fax: true, email: true, website: true, booking: true, address: true };
-/** The choices of round 3 at their defaults (spec-round3.md 3.5; 'raise' since round 4, spec-round4.md 1.2): per network
- * with a smallest size, and per network with a logo. */
-const LOGO_MIN_DEFAULTS = { linkedin: 'raise', facebook: 'raise', instagram: 'raise' };
+/** The dark choices of round 3 at their defaults (spec-round3.md 3.5): per network with a logo. Since round 5 there is
+ * no choice below a network's smallest size (spec-round5.md 1.1): no option `logoMin`. */
 const LOGO_DARK_DEFAULTS = { linkedin: 'keep', x: 'keep', facebook: 'keep', instagram: 'keep', github: 'keep', tiktok: 'keep', whatsapp: 'keep', telegram: 'keep', pinterest: 'keep', threads: 'keep' };
 /** Every option of rounds 2 and 3 at its default (spec-round2.md 3.4, spec-round3.md 3.5). */
 const DEFAULTS = {
-  ...OPTIONS, nameFont: 'same', nameWeight: 'bold', logoPx: SIGNATURE.logoDefaultPx, logoMin: LOGO_MIN_DEFAULTS, logoDark: LOGO_DARK_DEFAULTS, iconContrastMin: null,
+  ...OPTIONS, nameFont: 'same', nameWeight: 'bold', logoPx: SIGNATURE.logoDefaultPx, logoDark: LOGO_DARK_DEFAULTS, iconContrastMin: null,
   iconColour: 'brand', iconHex: '#2563eb', contactMarks: 'none', marks: MARKS_ON, whatsappShow: 'social', iconBase: 'https://linktocard.com',
 };
 /** The options normalizeFields gives with every field at its default: DEFAULTS, with the 3:1 of the dark check from SIGNATURE. */
@@ -297,13 +297,11 @@ describe('signature-core: the constants (7.2)', () => {
     // Every glyph the builder names is in the generated data module, with its sizes from SIGNATURE.
     const glyphs = (await import('../../site/public/assets/js/signature-icon-data.js' as string)).ICON_DATA.glyphs as Record<string, { kind: string; bytes: Record<number, number> }>;
     for (const glyph of Object.values(core.CONTACT_GLYPHS as Record<string, string>)) expect(Object.keys(glyphs[glyph]!.bytes).map(Number), glyph).toEqual([...SIGNATURE.contactIconPx]);
-    // spec-round3.md 1.2, spec-round4.md 3.2: every logo at every slider size from its network's smallest.
+    // spec-round3.md 1.2, spec-round5.md 1.3: every logo at every slider size, LinkedIn's and Instagram's included.
     const slider = Array.from({ length: SIGNATURE.logoMaxPx - SIGNATURE.logoMinPx + 1 }, (_, i) => SIGNATURE.logoMinPx + i);
     for (const n of core.SOCIAL_NETWORKS as Array<{ id: string; logo: string | null }>) {
       if (!n.logo) continue;
-      const min = (SIGNATURE.logoNetworkMinPx as Record<string, number>)[n.id] ?? 0;
-      const sizes = slider.filter((px) => px >= min);
-      expect(Object.keys(glyphs[n.logo]!.bytes).map(Number), n.logo).toEqual(sizes);
+      expect(Object.keys(glyphs[n.logo]!.bytes).map(Number), n.logo).toEqual(slider);
     }
     expect(core.PICTURE_MARKER).toBe(MARKER);
     expect(core.DEFAULT_OPTIONS).toEqual(DEFAULTS);
@@ -352,7 +350,7 @@ describe('signature-core: the builder (3.2, 3.3)', () => {
         const nameColumn = Math.ceil(7 * ({ small: 12, medium: 13, large: 14 }[size]! + 2) * 0.65);
         for (const [template, image, beside] of [['stacked', null, 0], ['side', null, 0], ['side', 80, 92], ['side', 240, 252], ['bar', 80, 112], ['divider', 80, 118 + nameColumn], ['divider', null, 26 + nameColumn]] as const) {
           const data = { ...all.data, image: image ? { src: 'https://example.com/me.png', width: image, height: image, alt: 'Alex', linkHref: null } : null };
-          // Every logo (Instagram and LinkedIn raise the row to 30 below it) and every word.
+          // Every logo (each at the slider's size since round 5, spec-round5.md 1.1) and every word.
           const html = core.buildSignature(data, { ...all.options, template, socialStyle: 'icons', logoPx, size, font: 'verdana' });
           const rows = logoRowsIn(html);
           const where = `${template} ${image} ${logoPx} ${size}`;
@@ -748,14 +746,15 @@ describe('signature-core: normalizeFields (3.1, 7.2)', () => {
     const round2 = core.normalizeFields({
       name: 'A', font: 'verdana', name_font: 'georgia', name_weight: 'regular', social_style: 'icons', social_icon_px: '24', icon_colour: 'custom',
       icon_hex: '#0F766E', contact_marks: 'icons', mark_fax: 'off', mark_email: 'on', whatsapp_show: 'both', icon_base: 'https://staging.example.workers.dev',
-      logo_min_instagram: 'word', logo_min_linkedin: 'bold', logo_dark_x: 'white', logo_dark_threads: 'white', logo_dark_pinterest: 'word', logo_dark_youtube: 'word',
+      logo_min_instagram: 'word', logo_min_linkedin: 'raise', logo_dark_x: 'white', logo_dark_threads: 'white', logo_dark_pinterest: 'word', logo_dark_youtube: 'word',
     }, limits);
     expect(round2.errors).toEqual([]);
     // Round 3 (spec-round3.md 3.5): the slider's size; 'white' for a network without a white version (Threads) and any
-    // unknown choice fall back to the default; a network without a logo (YouTube) has no choice.
+    // unknown choice fall back to the default; a network without a logo (YouTube) has no choice. Round 5 (spec-round5.md
+    // 1.2): the logo_min_* fields of an old form are not read, and the options have no logoMin.
     expect(round2.options).toEqual({
       ...NORMALIZED, font: 'verdana', nameFont: 'georgia', nameWeight: 'regular', socialStyle: 'icons', logoPx: 24, iconColour: 'custom', iconHex: '#0f766e',
-      logoMin: { ...LOGO_MIN_DEFAULTS, instagram: 'word' }, logoDark: { ...LOGO_DARK_DEFAULTS, x: 'white', pinterest: 'word' },
+      logoDark: { ...LOGO_DARK_DEFAULTS, x: 'white', pinterest: 'word' },
       contactMarks: 'icons', marks: { ...MARKS_ON, fax: false }, whatsappShow: 'both', iconBase: 'https://staging.example.workers.dev',
     });
     // "Your own" colour is checked only when it is chosen.
@@ -1270,17 +1269,20 @@ describe('signature-core round 2: contact lines, markers, flags and the logo row
     // Without the picture or the words, at 30: ten logos, two rows of five (spec-round4.md 1.6).
     const logosOnly = LOGO_ROW.filter((item) => item.id !== 'linkedin' && item.id !== 'youtube');
     expect(logoRowsIn(core.buildSignature({ ...ICON_DATA_SET, image: null, social: logosOnly }, { ...ICON_OPTIONS, logoPx: 30 })).map(itemCount)).toEqual([5, 5]);
-    // Every whole size of the slider (spec-round3.md 1.2), and an odd one: the gap is half the size, rounded up.
+    // Every whole size of the slider (spec-round3.md 1.2), and an odd one: the gap is half the size, rounded up. Instagram
+    // too, at every size (spec-round5.md 1.1).
     for (const px of [16, 17, 30, 36, 40]) {
-      const sized = core.buildSignature({ ...ICON_DATA_SET, social: logosOnly.filter((item) => item.id !== 'instagram') }, { ...ICON_OPTIONS, logoPx: px }) as string;
+      const sized = core.buildSignature({ ...ICON_DATA_SET, social: logosOnly }, { ...ICON_OPTIONS, logoPx: px }) as string;
       const g = Math.ceil(px / 2);
       expect(sized).toContain(`<img src="https://linktocard.com/i/s3/x-000000-${px}.png" width="${px}" height="${px}" alt="X"`);
+      expect(sized).toContain(`<img src="https://linktocard.com/i/s3/instagram-ff0069-${px}.png" width="${px}" height="${px}" alt="Instagram"`);
       expect(sized).toContain(`<td width="${g}" style="width:${g}px;min-width:${g}px;font-size:1px;line-height:1px">&nbsp;</td>`);
       expect(sized.match(/<td width="(\d+)" style="width:\d+px;min-width/g)!.every((cell) => cell === `<td width="${g}" style="width:${g}px;min-width`), String(px)).toBe(true);
     }
-    // The slider's bounds: a size outside them is clamped, anything else is the default.
+    // The slider's bounds: a size outside them is clamped, anything else is the default; Instagram in the row changes
+    // nothing (round 4 raised the row to 30; spec-round5.md 1.1).
     for (const [given, px] of [[8, 16], [99, 40], ['24', 24], [23.6, 24], ['big', 36], [null, 36]] as const) {
-      expect(core.buildSignature(ICON_DATA_SET, { ...ICON_OPTIONS, logoPx: given }), String(given)).toContain(`/i/s3/x-000000-${Math.max(px, 30)}.png`);
+      expect(core.buildSignature(ICON_DATA_SET, { ...ICON_OPTIONS, logoPx: given }), String(given)).toContain(`/i/s3/x-000000-${px}.png`);
     }
     // Words in the logo row: YouTube (and Snapchat and Discord), never a picture.
     expect(html).toContain('>YouTube</span></a></td>');
@@ -1449,7 +1451,7 @@ describe('signature-core round 2: the pictures and their addresses (1.1, 1.15, 2
 
 /* ------------------------------------------------------------------ rounds 3 and 4 (reports/email-signature-tool/spec-round3.md B1 to B3, spec-round4.md 5.2 B1 to B3) */
 
-describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size, the minimums and the dark choices', () => {
+describe('signature-core rounds 3 to 5: LinkedIn\'s [in] square, one logo size (the slider\'s), the dark choices', () => {
   const LI = { id: 'linkedin', name: 'LinkedIn', href: 'https://www.linkedin.com/in/alex' };
   const X = { id: 'x', name: 'X', href: 'https://x.com/alex' };
   const IG = { id: 'instagram', name: 'Instagram', href: 'https://www.instagram.com/alex' };
@@ -1493,15 +1495,23 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
     expect(TEMPLATES.map((template) => fixture(`round4-${template}.html`).length)).toEqual([8852, 8237, 8702, 8627, 2321]);
   });
 
-  it('writes the raise and the word of spec-round4.md 2.3 byte for byte, as the logo block at the end of the column (B1)', () => {
+  it('writes the logo blocks of spec-round5.md 2.5 byte for byte: LinkedIn, X and Instagram at the slider\'s 16 and 24, at the end of the column (B1)', () => {
     const fields = { ...FIELDS_22, template: 'side', social_youtube: '', social_github: '', social_instagram: 'https://www.instagram.com/alex' };
-    for (const [choice, name, px] of [['raise', 'round4-raise.html', 30], ['word', 'round4-word.html', 24]] as const) {
-      const { data, options } = example({ ...fields, logo_min_instagram: choice }, false);
+    for (const [px, name, spacer, length] of [[16, 'round5-logos-16.html', 9, 7798], [24, 'round5-logos-24.html', 12, 7808]] as const) {
+      const { data, options } = example({ ...fields, social_icon_px: String(px) }, false);
       const html = core.buildSignature(data, options) as string;
-      expect(html.split(fixture(name)), choice).toHaveLength(2);
-      expect(html.split(fixture(name))[1], choice).toBe(`</table></td></tr>${SPACER(px === 30 ? 15 : 12, 1)}<tr><td style="padding:0;${ARIAL};font-size:11px;line-height:15px;mso-line-height-rule:exactly;color:#767676">This email is confidential.</td></tr></table>`);
-      expect(core.logoRowSize(data, options)).toEqual({ px, slider: 24, raisedBy: choice === 'raise' ? [{ id: 'instagram', name: 'Instagram', minPx: 30 }] : [] });
+      expect(html.split(fixture(name)), name).toHaveLength(2);
+      // Then the spacer max(V, G) (V = 9 at medium, G = ceil(E / 2)) and the disclaimer.
+      expect(html.split(fixture(name))[1], name).toBe(`</table></td></tr>${SPACER(spacer, 1)}<tr><td style="padding:0;${ARIAL};font-size:11px;line-height:15px;mso-line-height-rule:exactly;color:#767676">This email is confidential.</td></tr></table>`);
+      // spec-round5.md 1.1: the side signature is 7,798 characters at 16 px and 7,808 at 20 to 36 px.
+      expect(html, name).toHaveLength(length);
+      // A minimum choice an old form still sends changes nothing (spec-round5.md 1.2).
+      for (const choice of ['word', 'raise']) {
+        const stray = example({ ...fields, social_icon_px: String(px), logo_min_instagram: choice, logo_min_linkedin: choice }, false);
+        expect(core.buildSignature(stray.data, stray.options), `${name} ${choice}`).toBe(html);
+      }
     }
+    expect([fixture('round5-logos-16.html').length, fixture('round5-logos-24.html').length]).toEqual([2048, 2056]);
   });
 
   it('SPACING is the one vertical scale of spec-round4.md 1.6, from SIZES; every line height minus its picture is even (B2)', () => {
@@ -1522,77 +1532,102 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
     expect(core.BOX_ROW_GAP).toBe(6);
   });
 
-  it('logoRowSize and the row for the seven examples of spec-round4.md 1.2: one size E, one gap G, the networks that raise E (B2)', () => {
-    const FB = net('facebook');
+  it('every logo at the slider\'s size, LinkedIn and Instagram included, in Brand colours, Black and Grey: one size E, one gap G, the spacer max(V, G) (spec-round5.md 1.1; B2)', async () => {
+    const icons = await ICON_BYTES();
     const GH = net('github');
-    const cases: Array<[number, unknown[], Record<string, string>, number, number, string[], string[]]> = [
-      [36, [LI, X, IG], {}, 36, 18, [], []],
-      [24, [LI, X, IG], {}, 30, 15, ['instagram'], ['instagram']],
-      [24, [LI, X, IG], { instagram: 'word' }, 24, 12, ['instagram'], []],
-      [16, [LI, IG], {}, 30, 15, ['linkedin', 'instagram'], ['linkedin', 'instagram']],
-      [16, [LI, IG], { instagram: 'word' }, 21, 11, ['linkedin', 'instagram'], ['linkedin']],
-      [16, [LI, IG], { linkedin: 'word', instagram: 'word' }, 16, 8, ['linkedin', 'instagram'], []],
-      [20, [FB, X, GH], {}, 20, 10, [], []],
-    ];
-    for (const [slider, social, logoMin, E, G, below, raisers] of cases) {
-      const data = { name: 'Alex', social };
-      const options = { ...R3, logoPx: slider, logoMin };
-      const where = `${slider} ${JSON.stringify(logoMin)}`;
-      const size = core.logoRowSize(data, options) as { px: number; slider: number; raisedBy: Array<{ id: string; name: string; minPx: number }> };
-      expect([size.px, size.slider, size.raisedBy.map((entry) => entry.id)], where).toEqual([E, slider, raisers]);
-      for (const entry of size.raisedBy) expect(entry.minPx, where).toBe(SIGNATURE.logoNetworkMinPx[entry.id as 'linkedin' | 'instagram']);
-      expect(core.belowMinimum(data, options).map((entry: { id: string }) => entry.id), where).toEqual(below);
-      const html = core.buildSignature(data, options) as string;
-      const [row] = logoRowsIn(html);
-      for (const cell of row!) {
-        if (cell.kind === 'gap') expect(cell.width, where).toBe(G);
-        else expect(cell.height, where).toBe(E);
-        if (cell.kind === 'logo') expect([cell.width, cell.td.attribs.width], where).toEqual([E, String(E)]);
-      }
-      for (const picture of logos(html)) expect(picture.endsWith(`-${E}`), `${where} ${picture}`).toBe(true);
-      // Above the row: max(V, G) with V = 9 at medium.
-      expect(html, where).toContain(`${SPACER(Math.max(9, G))}${HOLD(TABLE_OPEN).slice(0, -'</td></tr>'.length)}<tr>`);
+    // spec-round5.md 1.1's table: LinkedIn, X and Instagram in Brand colours, each at the slider's size.
+    for (const slider of [16, 20, 24, 29, 36]) {
+      expect(logos(core.buildSignature({ name: 'Alex', social: [LI, X, IG] }, { ...R3, logoPx: slider }) as string), String(slider)).toEqual([`li-2867b2-${slider}`, `x-000000-${slider}`, `instagram-ff0069-${slider}`]);
     }
-    // No logo row, no raise: the slider's value.
-    for (const options of [{ ...R3, socialStyle: 'text' }, { ...R3, template: 'compact' }]) expect(core.logoRowSize({ name: 'A', social: [IG] }, { ...options, logoPx: 16 })).toEqual({ px: 16, slider: 16, raisedBy: [] });
-    expect(core.logoRowSize({ name: '', social: [IG] }, { ...R3, logoPx: 16 })).toEqual({ px: 16, slider: 16, raisedBy: [] });
-    expect(core.logoRowSize({ name: 'A', social: [] }, { ...R3, logoPx: 16 })).toEqual({ px: 16, slider: 16, raisedBy: [] });
+    let checked = 0;
+    for (const slider of [16, 20, 24, 29, 36]) {
+      const E = slider;
+      const G = Math.ceil(E / 2);
+      const choices: Array<[string, Record<string, string>]> = [['brand', {}], ['black', {}], ['grey', {}], ['black', { linkedin: 'white', instagram: 'white' }]];
+      for (const [iconColour, logoDark] of choices) {
+        const data = { name: 'Alex', social: [LI, X, IG, GH] };
+        const options = { ...R3, iconColour, logoPx: slider, logoDark };
+        const where = `${slider} ${iconColour} ${JSON.stringify(logoDark)}`;
+        const html = core.buildSignature(data, options) as string;
+        const rows = logoRowsIn(html);
+        expect(rows, where).toHaveLength(1);
+        expect(rows[0]!.map((cell) => cell.kind), where).toEqual(['logo', 'gap', 'logo', 'gap', 'logo', 'gap', 'logo']);
+        for (const cell of rows[0]!) {
+          if (cell.kind === 'gap') expect(cell.width, where).toBe(G);
+          else expect([cell.width, cell.height, cell.td.attribs.width, cell.td.attribs.height], where).toEqual([E, E, String(E), String(E)]);
+        }
+        const imgs = [...html.matchAll(/\/i\/s3\/([a-z]+-[0-9a-f]{6})-(\d+)\.png" width="(\d+)" height="(\d+)"/g)];
+        expect(imgs, where).toHaveLength(4);
+        for (const m of imgs) expect([m[2], m[3], m[4]], `${where} ${m[1]}`).toEqual([String(E), String(E), String(E)]);
+        // Above the row: max(V, G) with V = 9 at medium.
+        expect(html, where).toContain(`${SPACER(Math.max(9, G))}${HOLD(TABLE_OPEN).slice(0, -'</td></tr>'.length)}<tr>`);
+        if (logoDark.linkedin === 'white') {
+          expect(logos(html), where).toContain(`liwhite-ffffff-${slider}`);
+          expect(logos(html), where).toContain(`instagram-ffffff-${slider}`);
+        }
+        // Every address written is one the data module has bytes for.
+        const pictures = core.signaturePictures(data, options) as Array<{ src: string; bytes: number }>;
+        expect(pictures.map((p) => p.src.replace(/^.*\/i\/s3\/|\.png$/g, '')), where).toEqual(logos(html));
+        for (const p of pictures) {
+          const [, glyph, , px] = /\/i\/s3\/([a-z]+)-([0-9a-f]{6})-(\d+)\.png$/.exec(p.src)!;
+          expect(p.bytes, `${where} ${p.src}`).toBe(icons.glyphs[glyph!]!.bytes[Number(px)]);
+          expect(typeof p.bytes === 'number' && p.bytes > 0, `${where} ${p.src}`).toBe(true);
+        }
+        checked += 1;
+      }
+    }
+    expect(checked).toBe(5 * 4);
   });
 
-  it('a word does not raise E: below its minimum by choice, or for the dark background; a word chosen stays a word when another raises E (B2)', () => {
-    // Dark 'word' (black is below 3:1 on #121212): Instagram is a word and the row stays at the slider's size.
-    const dark = { ...R3, iconColour: 'black', logoPx: 20, logoDark: { instagram: 'word' } };
-    expect(core.logoRowSize({ name: 'A', social: [X, IG] }, dark)).toEqual({ px: 20, slider: 20, raisedBy: [] });
-    // Its minimum choice changes nothing then, so it is not listed below its minimum (no group, no W-I81; PAG-1): either
-    // option gives the same signature.
-    expect(core.belowMinimum({ name: 'A', social: [X, IG] }, dark)).toEqual([]);
-    expect(core.buildSignature({ name: 'A', social: [X, IG] }, { ...dark, logoMin: { instagram: 'word' } })).toBe(core.buildSignature({ name: 'A', social: [X, IG] }, dark));
-    // LinkedIn too (its black file is below 3:1), at 16 to 20: the row stays at the slider's size and nothing is listed.
-    for (const logoPx of [16, 20]) {
-      const both = { ...dark, logoPx, logoDark: { linkedin: 'word', instagram: 'word' } };
-      expect(core.logoRowSize({ name: 'A', social: [LI, X, IG] }, both), String(logoPx)).toEqual({ px: logoPx, slider: logoPx, raisedBy: [] });
-      expect(core.belowMinimum({ name: 'A', social: [LI, X, IG] }, both), String(logoPx)).toEqual([]);
+  it('a stray logoMin is ignored without error: an option, an inherited one, odd values, logo_min_* fields (spec-round5.md 1.2; B2)', () => {
+    const data = { name: 'Alex', social: [LI, X, IG] };
+    for (const logoPx of [16, 20, 24, 29, 36]) {
+      for (const iconColour of ['brand', 'black']) {
+        const options = { ...R3, iconColour, logoPx };
+        const plain = core.buildSignature(data, options);
+        for (const logoMin of [{ instagram: 'word', linkedin: 'word' }, { instagram: 'raise', linkedin: 'raise' }, Object.create({ instagram: 'word' }), { instagram: 'min', linkedin: 'WORD' }, { instagram: null, linkedin: 1 }, 'word', 1, null, undefined, []]) {
+          const where = `${logoPx} ${iconColour} ${JSON.stringify(logoMin)}`;
+          expect(core.buildSignature(data, { ...options, logoMin }), where).toBe(plain);
+          expect(core.darkLogos(data, { ...options, logoMin }), where).toEqual(core.darkLogos(data, options));
+          expect(core.signaturePictures(data, { ...options, logoMin }), where).toEqual(core.signaturePictures(data, options));
+        }
+      }
     }
-    // A word through the minimum choice stays listed with the dark choice 'word' too, so it can be switched back.
-    expect(core.belowMinimum({ name: 'A', social: [X, IG] }, { ...dark, logoMin: { instagram: 'word' } }).map((entry: { id: string }) => entry.id)).toEqual(['instagram']);
-    // Dark 'keep': a logo below its minimum, listed, and it raises.
-    expect(core.belowMinimum({ name: 'A', social: [X, IG] }, { ...dark, logoDark: { instagram: 'keep' } }).map((entry: { id: string }) => entry.id)).toEqual(['instagram']);
-    // Dark 'white': still a logo, so it raises.
-    expect(core.logoRowSize({ name: 'A', social: [X, IG] }, { ...dark, logoDark: { instagram: 'white' } }).px).toBe(30);
-    // LinkedIn shown as a word at 16 stays a word when Instagram raises the row to 30 (above LinkedIn's 21).
-    const html = core.buildSignature({ name: 'A', social: [LI, IG] }, { ...R3, logoPx: 16, logoMin: { linkedin: 'word' } }) as string;
-    expect(logos(html)).toEqual(['instagram-ff0069-30']);
-    expect(html).toContain(WORDCELL('https://www.linkedin.com/in/alex', 'LinkedIn', 30));
-    // 'raise', round 3's 'min' and anything else read as 'raise'; only 'word' makes a word (spec-round4.md 3.5).
-    expect([...core.LOGO_MIN_CHOICES]).toEqual(['raise', 'word']);
-    for (const odd of ['raise', 'min', 'WORD', 'toString', null, undefined, 1]) {
-      expect(core.logoRowSize({ name: 'A', social: [IG] }, { ...R3, logoPx: 20, logoMin: { instagram: odd } }).px, String(odd)).toBe(30);
+    const fields = { name: 'Alex', social_linkedin: 'https://www.linkedin.com/in/alex', social_x: 'https://x.com/alex', social_instagram: 'https://www.instagram.com/alex', social_style: 'icons', social_icon_px: '16' };
+    const without = core.normalizeFields(fields, limits);
+    const stray = core.normalizeFields({ ...fields, logo_min_instagram: 'word', logo_min_linkedin: 'raise' }, limits);
+    expect(stray.errors).toEqual([]);
+    expect(stray.data).toEqual(without.data);
+    expect(stray.options).toEqual(without.options);
+    expect('logoMin' in stray.options).toBe(false);
+    expect('logoMin' in core.DEFAULT_OPTIONS).toBe(false);
+    for (const name of ['LOGO_MIN_CHOICES', 'belowMinimum', 'logoRowSize']) expect(name in core, name).toBe(false);
+  });
+
+  it('words: only a network without a logo and the dark choice "word"; with LinkedIn\'s switch off LinkedIn is a word at every size (B2)', async () => {
+    const YT = net('youtube');
+    const off = await coreWithLinkedinOff();
+    for (const logoPx of [16, 20, 24, 29, 36, 40]) {
+      const where = String(logoPx);
+      // Brand colours: YouTube (no logo) is the one word; LinkedIn and Instagram are logos.
+      const brand = core.buildSignature({ name: 'Alex', social: [LI, X, YT, IG] }, { ...R3, logoPx }) as string;
+      expect(logos(brand), where).toEqual([`li-2867b2-${logoPx}`, `x-000000-${logoPx}`, `instagram-ff0069-${logoPx}`]);
+      expect(brand, where).toContain(WORDCELL('https://youtube.example/alex', 'YouTube', logoPx));
+      expect(logoRowsIn(brand).flat().filter((cell) => cell.kind === 'word'), where).toHaveLength(1);
+      // Black: LinkedIn and Instagram shown as words for the dark background.
+      const dark = core.buildSignature({ name: 'Alex', social: [LI, X, IG] }, { ...R3, iconColour: 'black', logoPx, logoDark: { linkedin: 'word', instagram: 'word' } }) as string;
+      expect(logos(dark), where).toEqual([`x-000000-${logoPx}`]);
+      expect(dark, where).toContain(WORDCELL('https://www.linkedin.com/in/alex', 'LinkedIn', logoPx));
+      expect(dark, where).toContain(WORDCELL('https://www.instagram.com/alex', 'Instagram', logoPx));
+      // The LinkedIn switch off: LinkedIn is a word, the rest at the slider's size.
+      const noLogo = off.buildSignature({ name: 'Alex', social: [LI, X, IG] }, { ...R3, logoPx }) as string;
+      expect(logos(noLogo), where).toEqual([`x-000000-${logoPx}`, `instagram-ff0069-${logoPx}`]);
+      expect(noLogo, where).toContain(WORDCELL('https://www.linkedin.com/in/alex', 'LinkedIn', logoPx));
     }
-    expect(core.normalizeFields({ name: 'A', logo_min_instagram: 'min', logo_min_linkedin: 'word' }, limits).options.logoMin).toEqual({ ...LOGO_MIN_DEFAULTS, linkedin: 'word' });
   });
 
   it('rows are balanced and fit the room, with no lead or trail cell: 1 to 15 items at 16, 24, 36 and 40, beside a picture or not (B2)', () => {
-    // Fifteen items in link order, words included; LinkedIn and Instagram as words below their minimums, so E is the slider.
+    // Fifteen items in link order, words included; LinkedIn and Instagram are logos E wide at every size (spec-round5.md 1.1).
     const items = [...['x', 'facebook', 'youtube', 'github', 'tiktok', 'whatsapp', 'snapchat', 'telegram', 'pinterest', 'threads', 'discord', 'linkedin', 'instagram'].map(net),
       { id: 'website', name: 'Website', href: 'https://example.com/' }, { id: 'custom', name: 'Portfolio', href: 'https://example.org/' }];
     const picture = { src: 'https://example.com/me.png', width: 80, height: 80, alt: 'Alex', linkHref: null };
@@ -1601,11 +1636,15 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
     for (const E of [16, 24, 36, 40]) {
       for (let n = 1; n <= 15; n += 1) {
         for (const [template, image, beside] of [['stacked', null, 0], ['side', null, 0], ['side', picture, 92], ['bar', null, 16], ['bar', picture, 112], ['divider', null, nameColumn + 26], ['divider', picture, nameColumn + 118]] as const) {
-          const html = core.buildSignature({ name: 'Alex', image, social: items.slice(0, n) }, { ...R3, template, logoPx: E, logoMin: { linkedin: 'word', instagram: 'word' } }) as string;
+          const html = core.buildSignature({ name: 'Alex', image, social: items.slice(0, n) }, { ...R3, template, logoPx: E }) as string;
           const rows = logoRowsIn(html);
           const where = `${E} ${n} ${template} ${image ? 'picture' : ''}`;
           const G = Math.ceil(E / 2);
           expect(rows.flat().filter((cell) => cell.kind !== 'gap'), where).toHaveLength(n);
+          for (const cell of rows.flat()) if (cell.kind === 'logo') expect(cell.width, where).toBe(E);
+          // Words only for the networks without a logo (YouTube, Snapchat, Discord); the website and the other link are our
+          // link icon.
+          expect(rows.flat().filter((cell) => cell.kind === 'word').map((cell) => textOf(cell.td)), where).toEqual(['YouTube', 'Snapchat', 'Discord'].filter((name) => items.slice(0, n).some((item) => item.name === name)));
           expectBalanced(rows.map(itemCount), where);
           for (const row of rows) {
             expect(itemCount(row), where).toBeLessThanOrEqual(core.ICONS_PER_ROW);
@@ -1714,33 +1753,31 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
     const html = off.buildSignature({ name: 'A', social: [LI, X] }, { ...R3, logoPx: 20 }) as string;
     expect(html).toContain('>LinkedIn</span></a></td>');
     expect(html).not.toMatch(/\/li(?:black|white)?-/);
-    expect(off.logoRowSize({ name: 'A', social: [LI, X] }, { ...R3, logoPx: 20 })).toEqual({ px: 20, slider: 20, raisedBy: [] });
-    expect(off.belowMinimum({ name: 'A', social: [LI] }, { ...R3, logoPx: 20 })).toEqual([]);
     expect(off.darkLogos({ name: 'A', social: [LI] }, { ...R3, iconColour: 'black' })).toEqual([]);
-    expect(off.DEFAULT_OPTIONS.logoMin).toEqual({ facebook: 'raise', instagram: 'raise' });
+    expect('logoMin' in off.DEFAULT_OPTIONS).toBe(false);
     expect(off.ourPicture('https://linktocard.com/i/s3/li-2867b2-24.png', ['linktocard.com'])).toBeNull();
     expect(off.ourPicture('https://linktocard.com/i/s3/liwhite-ffffff-36.png', ['linktocard.com'])).toBeNull();
     expect(off.ourPicture('https://linktocard.com/i/s3/x-000000-24.png', ['linktocard.com'])).not.toBeNull();
   });
 
-  it('belowMinimum: Instagram below 30, LinkedIn below 21, none from 30; [] for words, boxes, compact or no name (B2)', () => {
+  it('every network\'s logo at every slider size, 16 to 40: none raised, none a word because of its size (spec-round5.md 1.1; B2)', async () => {
+    const icons = await ICON_BYTES();
     const data = { name: 'Alex', social: ALL };
-    expect(core.belowMinimum(data, { ...R3, logoPx: 29 })).toEqual([{ id: 'instagram', name: 'Instagram', minPx: 30 }]);
-    expect(core.belowMinimum(data, { ...R3, logoPx: 20 })).toEqual([{ id: 'linkedin', name: 'LinkedIn', minPx: 21 }, { id: 'instagram', name: 'Instagram', minPx: 30 }]);
-    expect(core.belowMinimum(data, { ...R3, logoPx: 21 })).toEqual([{ id: 'instagram', name: 'Instagram', minPx: 30 }]);
-    for (const logoPx of [30, 36, 40]) expect(core.belowMinimum(data, { ...R3, logoPx }), String(logoPx)).toEqual([]);
-    // Listed whatever the visitor chose: the choice is what makes it a word.
-    expect(core.belowMinimum(data, { ...R3, logoPx: 16, logoMin: { instagram: 'word' } }).map((e: { id: string }) => e.id)).toEqual(['linkedin', 'instagram']);
-    for (const options of [{ ...R3, socialStyle: 'text' }, { ...R3, socialStyle: 'boxes' }, { ...R3, template: 'compact' }]) expect(core.belowMinimum(data, { ...options, logoPx: 16 })).toEqual([]);
-    expect(core.belowMinimum({ ...data, name: '' }, { ...R3, logoPx: 16 })).toEqual([]);
-    // In the HTML: 'raise' draws every logo at the highest minimum (spec-round4.md 1.2), 'word' writes a word at E.
     const html = core.buildSignature(data, { ...R3, logoPx: 16 }) as string;
-    expect(logos(html)).toEqual(['li-2867b2-30', 'x-000000-30', 'facebook-0866ff-30', 'instagram-ff0069-30', 'github-181717-30', 'tiktok-000000-30', 'whatsapp-25d366-30', 'telegram-26a5e4-30', 'pinterest-e60023-30', 'threads-000000-30']);
-    expect(html).toContain('/i/s3/li-2867b2-30.png" width="30" height="30"');
-    const words = core.buildSignature(data, { ...R3, logoPx: 16, logoMin: { instagram: 'word', linkedin: 'word' } }) as string;
-    expect(words).toContain(WORDCELL('https://instagram.example/alex', 'Instagram', 16));
-    expect(words).not.toMatch(/instagram-|\/li-/);
-    expect(logos(words).every((picture) => picture.endsWith('-16'))).toBe(true);
+    expect(logos(html)).toEqual(['li-2867b2-16', 'x-000000-16', 'facebook-0866ff-16', 'instagram-ff0069-16', 'github-181717-16', 'tiktok-000000-16', 'whatsapp-25d366-16', 'telegram-26a5e4-16', 'pinterest-e60023-16', 'threads-000000-16']);
+    expect(html).toContain('/i/s3/li-2867b2-16.png" width="16" height="16"');
+    expect(html).toContain('/i/s3/instagram-ff0069-16.png" width="16" height="16"');
+    for (let logoPx = SIGNATURE.logoMinPx; logoPx <= SIGNATURE.logoMaxPx; logoPx += 1) {
+      for (const iconColour of ['brand', 'black', 'white']) {
+        const sized = core.buildSignature(data, { ...R3, logoPx, iconColour }) as string;
+        const written = logos(sized);
+        expect(written, `${logoPx} ${iconColour}`).toHaveLength(ALL.length);
+        for (const picture of written) {
+          expect(picture.endsWith(`-${logoPx}`), `${logoPx} ${picture}`).toBe(true);
+          expect(icons.glyphs[picture.split('-')[0]!]!.bytes[logoPx], picture).toBeGreaterThan(0);
+        }
+      }
+    }
   });
 
   it('darkLogos follows spec-round3.md 1.3\'s table: which logos are hard to see on #121212 for each colour choice (B2)', () => {
@@ -1752,22 +1789,23 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
     expect(ids({ iconColour: 'custom', iconHex: '#333333' })).toEqual(['x', 'instagram', 'github', 'tiktok', 'threads']);
     expect(ids({ iconColour: 'white' })).toEqual(['threads']);
     expect(ids({ iconColour: 'accent' })).toEqual(['x', 'github', 'tiktok', 'threads']);
-    const black = core.darkLogos(data, { ...R3, iconColour: 'black' }) as Array<{ id: string; name: string; hex: string; ratio: number; white: boolean; tile: string; tilePx: number | null }>;
-    // Instagram's rules allow its logo on a tile (icons.md 2.3; BRA-1): 'allowed', with the smallest tile its clear space
-    // allows: 30 + 2 x 15 = 60, more than the largest logo size, so no tile is offered (W-I96).
-    expect(black.map((e) => [e.id, e.name, e.hex, e.ratio.toFixed(2), e.white, e.tile, e.tilePx])).toEqual([
-      ['linkedin', 'LinkedIn', '#000000', '1.12', true, 'forbidden', null], ['x', 'X', '#000000', '1.12', true, 'unknown', null], ['instagram', 'Instagram', '#000000', '1.12', true, 'allowed', 60],
-      ['github', 'GitHub', '#181717', '1.05', true, 'unknown', null], ['tiktok', 'TikTok', '#000000', '1.12', true, 'unknown', null], ['pinterest', 'Pinterest', '#000000', '1.12', false, 'forbidden', null],
-      ['threads', 'Threads', '#000000', '1.12', false, 'unknown', null],
+    const black = core.darkLogos(data, { ...R3, iconColour: 'black' }) as Array<{ id: string; name: string; hex: string; ratio: number; white: boolean; tile: string }>;
+    // Instagram's rules allow its logo on a tile (icons.md 2.3; BRA-1): 'allowed'. No tile is offered (the owner's
+    // decision of round 4; W-I96 says only that, spec-round5.md 1.4), so the entries have no tilePx since round 5.
+    expect(black.map((e) => [e.id, e.name, e.hex, e.ratio.toFixed(2), e.white, e.tile])).toEqual([
+      ['linkedin', 'LinkedIn', '#000000', '1.12', true, 'forbidden'], ['x', 'X', '#000000', '1.12', true, 'unknown'], ['instagram', 'Instagram', '#000000', '1.12', true, 'allowed'],
+      ['github', 'GitHub', '#181717', '1.05', true, 'unknown'], ['tiktok', 'TikTok', '#000000', '1.12', true, 'unknown'], ['pinterest', 'Pinterest', '#000000', '1.12', false, 'forbidden'],
+      ['threads', 'Threads', '#000000', '1.12', false, 'unknown'],
     ]);
-    // Every network whose rules allow a tile needs one taller than the slider's largest size: W-I96 says so, and no tile
-    // is built (spec-round3.md 2.5). If this fails, a tile fits and W-I96 is no longer true.
-    for (const entry of black.filter((e) => e.tile === 'allowed')) expect(entry.tilePx!, entry.id).toBeGreaterThan(SIGNATURE.logoMaxPx);
+    for (const entry of black) expect(Object.keys(entry).sort(), entry.id).toEqual(['hex', 'id', 'name', 'ratio', 'tile', 'white']);
     // The ratios of 1.3: LinkedIn's blue passes (3.28), Facebook 3.88 (1.3 says 3.89; this formula gives 3.8849), Pinterest 3.92, Instagram 4.87.
     expect(['#2867b2', '#0866ff', '#e60023', '#ff0069', '#26a5e4', '#25d366'].map((hex) => core.contrastRatio(hex, '#121212').toFixed(2))).toEqual(['3.28', '3.88', '3.92', '4.87', '6.77', '9.45']);
-    // Not listed: a logo made a word below its minimum, words, boxes, compact; and without the 3:1 in the options.
-    expect(core.darkLogos({ name: 'Alex', social: [IG] }, { ...R3, iconColour: 'black', logoPx: 20, logoMin: { instagram: 'word' } })).toEqual([]);
-    expect(core.darkLogos({ name: 'Alex', social: [IG] }, { ...R3, iconColour: 'black', logoPx: 20 }).map((e: { id: string }) => e.id)).toEqual(['instagram']);
+    // Listed at every slider size, a stray logoMin changes nothing (spec-round5.md 1.2); not listed: words, boxes, compact;
+    // and without the 3:1 in the options.
+    for (const logoPx of [16, 20, 29, 40]) {
+      expect(core.darkLogos({ name: 'Alex', social: [IG] }, { ...R3, iconColour: 'black', logoPx, logoMin: { instagram: 'word' } }).map((e: { id: string }) => e.id), String(logoPx)).toEqual(['instagram']);
+      expect(core.darkLogos({ name: 'Alex', social: [IG] }, { ...R3, iconColour: 'black', logoPx }).map((e: { id: string }) => e.id), String(logoPx)).toEqual(['instagram']);
+    }
     for (const options of [{ socialStyle: 'text' }, { socialStyle: 'boxes' }, { template: 'compact' }, { iconContrastMin: null }]) expect(core.darkLogos(data, { ...R3, ...options })).toEqual([]);
   });
 
@@ -1785,13 +1823,13 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
 
   it('the dark choices write the white version or a word, at the row\'s one size; a word in either choice wins; keep leaves the logo as chosen', () => {
     const data = { name: 'Alex', social: [LI, X, IG, net('threads')] };
-    // Instagram raises the row to 30 at the slider's 24: every logo is 30, the white versions too.
+    // Every logo at the slider's 24 (spec-round5.md 1.1), the white versions too.
     const html = core.buildSignature(data, { ...R3, iconColour: 'black', logoPx: 24, logoDark: { linkedin: 'white', x: 'white', instagram: 'white', threads: 'white' } }) as string;
-    expect(html).toContain('<img src="https://linktocard.com/i/s3/liwhite-ffffff-30.png" width="30" height="30" alt="LinkedIn"');
-    expect(html).toContain('<img src="https://linktocard.com/i/s3/x-ffffff-30.png" width="30" height="30" alt="X"');
-    expect(html).toContain('<img src="https://linktocard.com/i/s3/instagram-ffffff-30.png" width="30" height="30" alt="Instagram"');
+    expect(html).toContain('<img src="https://linktocard.com/i/s3/liwhite-ffffff-24.png" width="24" height="24" alt="LinkedIn"');
+    expect(html).toContain('<img src="https://linktocard.com/i/s3/x-ffffff-24.png" width="24" height="24" alt="X"');
+    expect(html).toContain('<img src="https://linktocard.com/i/s3/instagram-ffffff-24.png" width="24" height="24" alt="Instagram"');
     // Threads has no white version: 'white' counts as 'keep'.
-    expect(html).toContain('/i/s3/threads-000000-30.png');
+    expect(html).toContain('/i/s3/threads-000000-24.png');
     // A white logo chosen here is not named in W-I32 (it is not in its own colours) and is marked for iconColourCheck.
     expect(core.officialColourNetworks(data, { ...R3, iconColour: 'grey', logoDark: { x: 'white' } })).toEqual(['LinkedIn', 'Threads']);
     const words = core.buildSignature(data, { ...R3, iconColour: 'black', logoPx: 24, logoDark: { linkedin: 'word', x: 'word', threads: 'word' } }) as string;
@@ -1799,39 +1837,43 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
     expect(words).not.toMatch(/\/i\/s3\/(?:li|x|threads)-/);
     // Brand colours: LinkedIn's blue is not listed, so its dark choice does nothing; X's does.
     const brand = core.buildSignature(data, { ...R3, logoPx: 24, logoDark: { linkedin: 'word', x: 'white' } }) as string;
-    expect(brand).toContain('/i/s3/li-2867b2-30.png');
-    expect(brand).toContain('/i/s3/x-ffffff-30.png');
-    // A word in either choice wins: below its minimum with 'word' and 'white' for the dark, or 'raise' and 'word'.
-    expect(core.buildSignature({ name: 'A', social: [IG] }, { ...R3, iconColour: 'black', logoPx: 20, logoMin: { instagram: 'word' }, logoDark: { instagram: 'white' } })).not.toContain('instagram-');
+    expect(brand).toContain('/i/s3/li-2867b2-24.png');
+    expect(brand).toContain('/i/s3/x-ffffff-24.png');
+    // Only the dark choice makes a word; a stray logoMin does nothing (spec-round5.md 1.2).
+    expect(core.buildSignature({ name: 'A', social: [IG] }, { ...R3, iconColour: 'black', logoPx: 20, logoMin: { instagram: 'word' }, logoDark: { instagram: 'white' } })).toContain('/i/s3/instagram-ffffff-20.png');
     expect(core.buildSignature({ name: 'A', social: [IG] }, { ...R3, iconColour: 'black', logoPx: 20, logoMin: { instagram: 'raise' }, logoDark: { instagram: 'word' } })).not.toContain('instagram-');
     // 'keep' (the default): as chosen; so is any value that is not a choice, null and inherited names included.
-    expect(core.buildSignature({ name: 'A', social: [IG] }, { ...R3, iconColour: 'black', logoPx: 20 })).toContain('/i/s3/instagram-000000-30.png');
+    expect(core.buildSignature({ name: 'A', social: [IG] }, { ...R3, iconColour: 'black', logoPx: 20 })).toContain('/i/s3/instagram-000000-20.png');
     for (const odd of [null, undefined, 'WORD', 'toString', 1]) {
       const html = core.buildSignature({ name: 'A', social: [IG] }, { ...R3, iconColour: 'black', logoPx: 20, logoMin: { instagram: odd }, logoDark: { instagram: odd } });
-      expect(html, String(odd)).toContain('/i/s3/instagram-000000-30.png');
+      expect(html, String(odd)).toContain('/i/s3/instagram-000000-20.png');
     }
-    expect(core.buildSignature({ name: 'A', social: [IG] }, { ...R3, logoPx: 20, logoMin: Object.create({ instagram: 'word' }) })).toContain('/i/s3/instagram-ff0069-30.png');
+    expect(core.buildSignature({ name: 'A', social: [IG] }, { ...R3, iconColour: 'black', logoPx: 20, logoDark: Object.create({ instagram: 'word' }) })).toContain('/i/s3/instagram-000000-20.png');
   });
 
   it('signaturePictures lists the addresses actually written, at E, with their bytes; iconColourCheck leaves out the dark choice\'s white logos (B3)', async () => {
     const icons = await ICON_BYTES();
     const data = { name: 'Alex', social: [LI, X, IG] };
     const options = { ...R3, logoPx: 24, logoDark: { x: 'white' } };
-    // Instagram raises the row to 30 at the slider's 24 (spec-round4.md 5.2 B3).
+    // Every logo at the slider's 24 (spec-round5.md 1.1; round 4 raised the row to 30).
     expect(core.signaturePictures(data, options)).toEqual([
-      { src: 'https://linktocard.com/i/s3/li-2867b2-30.png', bytes: icons.glyphs.li!.bytes[30], type: 'icon' },
-      { src: 'https://linktocard.com/i/s3/x-ffffff-30.png', bytes: icons.glyphs.x!.bytes[30], type: 'icon', dark: true },
-      { src: 'https://linktocard.com/i/s3/instagram-ff0069-30.png', bytes: icons.glyphs.instagram!.bytes[30], type: 'icon' },
+      { src: 'https://linktocard.com/i/s3/li-2867b2-24.png', bytes: icons.glyphs.li!.bytes[24], type: 'icon' },
+      { src: 'https://linktocard.com/i/s3/x-ffffff-24.png', bytes: icons.glyphs.x!.bytes[24], type: 'icon', dark: true },
+      { src: 'https://linktocard.com/i/s3/instagram-ff0069-24.png', bytes: icons.glyphs.instagram!.bytes[24], type: 'icon' },
     ]);
-    // LinkedIn raises it to 21 at the slider's 16 with Instagram a word.
-    expect(core.signaturePictures(data, { ...R3, logoPx: 16, logoMin: { instagram: 'word' } })).toEqual([
-      { src: 'https://linktocard.com/i/s3/li-2867b2-21.png', bytes: icons.glyphs.li!.bytes[21], type: 'icon' },
-      { src: 'https://linktocard.com/i/s3/x-000000-21.png', bytes: icons.glyphs.x!.bytes[21], type: 'icon' },
-    ]);
-    // LinkedIn's black file, by the colour choice (not marked: it is the Look colour), at 21 for the slider's 17.
+    // At the slider's 16: LinkedIn and Instagram at 16 too; a stray logoMin changes nothing.
+    const at16 = [
+      { src: 'https://linktocard.com/i/s3/li-2867b2-16.png', bytes: icons.glyphs.li!.bytes[16], type: 'icon' },
+      { src: 'https://linktocard.com/i/s3/x-000000-16.png', bytes: icons.glyphs.x!.bytes[16], type: 'icon' },
+      { src: 'https://linktocard.com/i/s3/instagram-ff0069-16.png', bytes: icons.glyphs.instagram!.bytes[16], type: 'icon' },
+    ];
+    expect(core.signaturePictures(data, { ...R3, logoPx: 16 })).toEqual(at16);
+    expect(core.signaturePictures(data, { ...R3, logoPx: 16, logoMin: { instagram: 'word' } })).toEqual(at16);
+    expect(at16.every((p) => typeof p.bytes === 'number' && p.bytes > 0)).toBe(true);
+    // LinkedIn's black file, by the colour choice (not marked: it is the Look colour), at the slider's 17.
     expect(core.signaturePictures({ name: 'A', social: [LI, X] }, { ...R3, logoPx: 17, iconColour: 'black' })).toEqual([
-      { src: 'https://linktocard.com/i/s3/liblack-000000-21.png', bytes: icons.glyphs.liblack!.bytes[21], type: 'icon' },
-      { src: 'https://linktocard.com/i/s3/x-000000-21.png', bytes: icons.glyphs.x!.bytes[21], type: 'icon' },
+      { src: 'https://linktocard.com/i/s3/liblack-000000-17.png', bytes: icons.glyphs.liblack!.bytes[17], type: 'icon' },
+      { src: 'https://linktocard.com/i/s3/x-000000-17.png', bytes: icons.glyphs.x!.bytes[17], type: 'icon' },
     ]);
     // iconColourCheck: X's white logo chosen for the dark background is not checked; the same file chosen as the Look
     // colour (White) is, and fails on white paper.
@@ -1846,14 +1888,19 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
     expect(core.iconColourCheck(R3, limits, core.signaturePictures({ name: 'A', social: [LI] }, R3))).toMatchObject({ shown: false });
   });
 
-  it('ourPicture recognises LinkedIn\'s [in] squares and every size, only in their own colours and from their minimums (B3)', async () => {
+  it('ourPicture recognises LinkedIn\'s [in] squares and Instagram at every slider size, only in their own colours (B3)', async () => {
     const icons = await ICON_BYTES();
     const hosts = ['linktocard.com'];
     expect(core.ourPicture('https://linktocard.com/i/s3/li-2867b2-24.png', hosts)).toEqual({ type: 'icon', glyph: 'li', hex: '2867b2', px: 24, bytes: icons.glyphs.li!.bytes[24] });
     expect(core.ourPicture('https://linktocard.com/i/s3/x-000000-17.png', hosts)).toEqual({ type: 'icon', glyph: 'x', hex: '000000', px: 17, bytes: icons.glyphs.x!.bytes[17] });
     expect(core.ourPicture('https://linktocard.com/i/s3/liwhite-ffffff-40.png', hosts)).toMatchObject({ glyph: 'liwhite', px: 40 });
     expect(core.ourPicture('https://linktocard.com/i/s3/li-2867b2-21.png', hosts)).toMatchObject({ glyph: 'li', px: 21 });
-    for (const other of ['instagram-ff0069-29', 'li-2867b2-20', 'li-0a66c2-36', 'li-000000-36', 'liblack-2867b2-36', 'linkedin-2867b2-36', 'x-000000-41', 'x-000000-15', 'x-000000-42']) {
+    // Since round 5 (spec-round5.md 1.3) the sizes below round 4's minimums too: LinkedIn 16 to 20, Instagram 16 to 29.
+    for (const [name, glyph, px] of [['li-2867b2-16', 'li', 16], ['li-2867b2-20', 'li', 20], ['liblack-000000-16', 'liblack', 16], ['liwhite-ffffff-16', 'liwhite', 16], ['instagram-ff0069-16', 'instagram', 16], ['instagram-ffffff-29', 'instagram', 29]] as const) {
+      expect(core.ourPicture(`https://linktocard.com/i/s3/${name}.png`, hosts), name).toEqual({ type: 'icon', glyph, hex: name.split('-')[1], px, bytes: icons.glyphs[glyph]!.bytes[px] });
+    }
+    expect(icons.glyphs.instagram!.bytes[16]).toBe(411);
+    for (const other of ['li-2867b2-15', 'instagram-ff0069-15', 'instagram-ff0069-41', 'li-0a66c2-36', 'li-000000-36', 'liblack-2867b2-36', 'linkedin-2867b2-36', 'x-000000-41', 'x-000000-15', 'x-000000-42']) {
       expect(core.ourPicture(`https://linktocard.com/i/s3/${other}.png`, hosts), other).toBeNull();
     }
     expect(core.ourPicture('https://linktocard.com/i/s1/li-2867b2-24.png', hosts)).toBeNull();

@@ -172,8 +172,10 @@ describe('signature tool: the builder invariant (8.5)', () => {
     expect(checked).toBe(5 * 3 * 3 + 5 * 3 * 3 * 3);
   });
 
-  it('rounds 3 and 4: the invariant holds and lint finds nothing above "info" at the slider\'s ends and an odd size, with LinkedIn\'s [in] square, the raised row, minimums and dark choices (spec-round3.md 1.6, spec-round4.md 1.2)', async () => {
+  it('rounds 3 to 5: the invariant holds and lint finds nothing above "info" at the slider\'s ends and an odd size, with LinkedIn\'s [in] square, every logo at the slider\'s size, stray minimum choices and dark choices (spec-round3.md 1.6, spec-round5.md 1.1)', async () => {
     const LOGOS = { ...FULL, social_threads: 'threads.net/@alexexample', social_tiktok: 'tiktok.com/@alexexample' };
+    const CONTACT = new Set(Object.values(core.CONTACT_GLYPHS as Record<string, string>));
+    // The second set holds round 4's minimum choices as an old form might still send them: they change nothing (spec-round5.md 1.2).
     const CHOICES: Array<Record<string, string>> = [
       {},
       { logo_min_instagram: 'word', logo_min_linkedin: 'word', logo_dark_x: 'white', logo_dark_linkedin: 'white', logo_dark_instagram: 'white', logo_dark_tiktok: 'white' },
@@ -184,12 +186,18 @@ describe('signature tool: the builder invariant (8.5)', () => {
       for (const px of ['16', '23', '40']) {
         for (const colour of ['brand', 'black']) {
           for (const choices of CHOICES) {
-            const { data, options, html } = built({ ...LOGOS, social_icon_px: px, icon_colour: colour, ...choices }, template, 'icons', 'hosted', 'link', 'icons', 'on');
+            const { html } = built({ ...LOGOS, social_icon_px: px, icon_colour: colour, ...choices }, template, 'icons', 'hosted', 'link', 'icons', 'on');
             const where = `${template} ${px} ${colour} ${JSON.stringify(choices)}`;
-            // Every logo at the row's one size: the slider's, or 30 when Instagram raises it (spec-round4.md 1.2).
-            const E = core.logoRowSize(data, options).px as number;
-            expect(E, where).toBe(template === 'compact' || px === '40' || choices.logo_min_instagram === 'word' ? Number(px) : 30);
-            if (template !== 'compact') expect(html, where).toContain(`-${E}.png`);
+            // Every logo at the slider's size E, LinkedIn's and Instagram's included (spec-round5.md 1.1): read from the
+            // logo pictures (every picture of ours that is not a contact icon).
+            const sizes = [...html.matchAll(/\/i\/s3\/([a-z]+)-[0-9a-f]{6}-(\d+)\.png/g)].filter((m) => !CONTACT.has(m[1]!)).map((m) => Number(m[2]));
+            expect([...new Set(sizes)], where).toEqual(template === 'compact' ? [] : [Number(px)]);
+            if (template !== 'compact') expect(html, where).toMatch(new RegExp(`/i/s3/instagram-[0-9a-f]{6}-${px}\\.png`));
+            // The logo_min_* fields change nothing, byte for byte.
+            const without = Object.fromEntries(Object.entries(choices).filter(([name]) => !name.startsWith('logo_min_')));
+            if (Object.keys(without).length < Object.keys(choices).length) {
+              expect(html, where).toBe(built({ ...LOGOS, social_icon_px: px, icon_colour: colour, ...without }, template, 'icons', 'hosted', 'link', 'icons', 'on').html);
+            }
             expect(engine.serialize(engine.sanitize(html, LIMITS, { pictureMarker: core.PICTURE_MARKER })), where).toBe(html);
             if (px !== '23' || colour !== 'black') continue;
             expect((await findings(html)).filter((f) => f.severity !== 'info').map((f) => f.rule), where).toEqual([]);

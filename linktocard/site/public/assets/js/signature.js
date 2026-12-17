@@ -2,8 +2,9 @@
 // copy buttons and the "Shrink a signature you have" panel to the signature-*.js modules, which do the work.
 // Build spec sections 3 to 6 and 7.5 (reports/email-signature-tool/spec.md), the round 2 addendum
 // (reports/email-signature-tool/spec-round2.md 3.6: contact icons and labels, flags, logos, fonts, colour notes, plurals)
-// and the round 3 addendum (spec-round3.md 3.5: the logo size slider, the choices below a network's smallest size and for
-// a dark background, previews scaled down to fit their box).
+// and the round 3 addendum (spec-round3.md 3.5: the logo size slider, the choices for a dark background, previews scaled
+// down to fit their box). Round 5 (spec-round5.md 1.1): every logo is drawn at the slider's size, so the page has no
+// choice or note about a network's smallest size any more.
 //
 // Nothing the visitor types, pastes or picks leaves the page: there is no request in this file, no storage, and every
 // text is set with textContent. The one thing the page loads because of a choice is the icon, logo and flag pictures
@@ -383,8 +384,7 @@ export function start(deps = {}) {
     marksLines: $('sig-marks-lines'), flagsPickers: $('sig-flags-pickers'), flagPlaceCountry: $('sig-flag-place-country'),
     flagNotes: { phone: $('sig-flag-note-phone'), mobile: $('sig-flag-note-mobile'), whatsapp: $('sig-flag-note-whatsapp'), fax: $('sig-flag-note-fax') },
     logoOptions: $('sig-logo-options'), iconHexRow: $('sig-icon-hex-row'), iconColourNote: $('sig-icon-colour-note'), iconKeptNote: $('sig-icon-kept-note'),
-    logoPx: $('sig-logo-px'), logoMin: $('sig-logo-min'), logoMinNote: $('sig-logo-min-note'), logoRaiseNote: $('sig-logo-raise-note'),
-    logoDark: $('sig-logo-dark'), logoDarkNote: $('sig-logo-dark-note'),
+    logoPx: $('sig-logo-px'), logoDark: $('sig-logo-dark'), logoDarkNote: $('sig-logo-dark-note'),
     logoWhiteNote: $('sig-logo-white-note'), logoTileNote: $('sig-logo-tile-note'), previewFitNote: $('sig-preview-fit-note'),
     fontNote: $('sig-font-note'), nameFontNote: $('sig-name-font-note'), whatsappHint: $('sig-h-social_whatsapp'),
     preview: $('sig-preview'), previewEmpty: $('sig-preview-empty'), previewNote: $('sig-preview-note'),
@@ -690,10 +690,9 @@ export function start(deps = {}) {
     for (const name of VALUE_FIELDS) fields[name] = value(form, name);
     for (const name of RADIO_FIELDS) fields[name] = radio(form, name);
     for (const name of CHECK_FIELDS) fields[name] = checked(form, name) ? 'on' : 'off';
-    // The choices per network below its smallest size and for a dark background (spec-round3.md 1.2, 1.3): '' for a
-    // network the page has no group for, which the core reads as the default.
+    // The choice per network for a dark background (spec-round3.md 1.3): '' for a network the page has no group for,
+    // which the core reads as the default.
     for (const network of d.core.SOCIAL_NETWORKS) {
-      fields[`logo_min_${network.id}`] = radio(form, `logo_min_${network.id}`);
       fields[`logo_dark_${network.id}`] = radio(form, `logo_dark_${network.id}`);
     }
     // Where the signature's icons and flags point: this page's own origin (core.iconBase checks it).
@@ -820,13 +819,11 @@ export function start(deps = {}) {
   }
 
   /**
-   * The logo size and the choices of round 3 (spec-round3.md 1.2, 1.3): the slider's value; one note naming the networks
-   * below their smallest size (W-I81, each W-I82) and their groups; one warning naming the logos that would nearly
-   * disappear on the dark background (W-I90) and their groups, W-I93 when a shown group has its white logo chosen, and
-   * W-I94 / W-I95 / W-I96 on why no light tile is offered. Each group of the page shows only for a network the core
-   * lists. A sentence about one network takes its singular form (W-I81s, W-I90s, W-I94s; PAG-2). Round 4
-   * (spec-round4.md 1.2): while the whole logo row is shown larger than the slider, W-I85 / W-I85s says so and names
-   * the networks that raise it.
+   * The logo size and the dark choices (spec-round3.md 1.2, 1.3): the slider's value, which every logo is drawn at
+   * (spec-round5.md 1.1: no network has a smallest size, so there is no note or choice about one); one warning naming
+   * the logos that would nearly disappear on the dark background (W-I90) and their groups, W-I93 when a shown group has
+   * its white logo chosen, and W-I94 / W-I95 / W-I96 on why no light tile is offered. Each group of the page shows only
+   * for a network the core lists. A sentence about one network takes its singular form (W-I90s, W-I94s; PAG-2).
    */
   function renderLogoChoices(norm) {
     ui.logoPx.textContent = many(norm.options.logoPx, COUNT.px);
@@ -836,18 +833,6 @@ export function start(deps = {}) {
         if (group) group.hidden = !listed.some((entry) => entry.id === network.id);
       }
     };
-    const below = state.html ? d.core.belowMinimum(norm.data, norm.options) : [];
-    ui.logoMin.hidden = below.length === 0;
-    ui.logoMinNote.textContent = below.length > 0
-      ? counted(below.length, 'W-I81s', 'W-I81', { names: below.map((entry) => message('W-I82', { name: entry.name, px: many(entry.minPx, COUNT.px) })).join(', ') })
-      : '';
-    showGroups('sig-logo-min-', below);
-    const size = state.html ? d.core.logoRowSize(norm.data, norm.options) : null;
-    const raised = Boolean(size) && size.px > size.slider;
-    ui.logoRaiseNote.textContent = raised
-      ? counted(size.raisedBy.length, 'W-I85s', 'W-I85', { px: many(size.px, COUNT.px), slider: many(size.slider, COUNT.px), names: size.raisedBy.map((entry) => entry.name).join(', ') })
-      : '';
-    ui.logoRaiseNote.hidden = !raised;
     const dark = state.html ? d.core.darkLogos(norm.data, norm.options) : [];
     ui.logoDark.hidden = dark.length === 0;
     ui.logoDarkNote.textContent = dark.length > 0
@@ -862,8 +847,8 @@ export function start(deps = {}) {
     const tile = [
       forbidden.length > 0 ? counted(forbidden.length, 'W-I94s', 'W-I94', { names: names(forbidden) }) : '',
       unknown.length > 0 ? message('W-I95', { names: names(unknown) }) : '',
-      // Allowed (Instagram): one sentence per network, with the smallest tile its clear space allows (BRA-1).
-      ...byTile('allowed').map((entry) => message('W-I96', { name: entry.name, tile: many(entry.tilePx, COUNT.px), max: many(limits.logoMaxPx, COUNT.px) })),
+      // Allowed (Instagram): one sentence per network; no tile is offered (the owner's decision, spec-round5.md 1.4).
+      ...byTile('allowed').map((entry) => message('W-I96', { name: entry.name })),
     ].filter(Boolean).join(' ');
     ui.logoTileNote.textContent = tile;
     ui.logoTileNote.hidden = !tile;

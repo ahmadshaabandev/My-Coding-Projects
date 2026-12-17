@@ -1,10 +1,11 @@
 // /tools/email-signature-generator: the pure core of the tool (clean and check what was typed, build the
 // signature's HTML, its preview and its plain text, check the colours). No DOM, no network, no storage.
 //
-// Build spec sections 3 and 7.2 (reports/email-signature-tool/spec.md) and the round 2, round 3 and round 4 addenda
+// Build spec sections 3 and 7.2 (reports/email-signature-tool/spec.md) and the round 2 to round 5 addenda
 // (reports/email-signature-tool/spec-round2.md, spec-round3.md: LinkedIn's logo, the logo size slider, the network
 // minimums, the dark-background choices, Telegram; spec-round4.md: LinkedIn's [in] square, one size for the whole logo
-// row, one gap, the email-safe structure with one vertical spacing scale; the later wins where they differ). Every limit comes from the `limits`
+// row, one gap, the email-safe structure with one vertical spacing scale; spec-round5.md: no network minimum, every
+// logo at the slider's size; the later wins where they differ). Every limit comes from the `limits`
 // argument, the SIGNATURE object of src/config.ts that the page receives through the signature.raw.config token; the
 // icon, logo and flag sizes come from ICON_DATA (signature-icon-data.js, generated from the same config); no limit is
 // written here. The output has no line or link of Link To Card (owner decision of 2026-12-16): what the visitor typed
@@ -106,10 +107,8 @@ const LOGO_ROW_MAX_PX = 343;
 /** A word in the logo row (YouTube, Snapchat, Discord, Other's label, a logo the visitor shows as a word) is counted
  * 0.65 of the font size wide per character, more than Courier New's 0.6 (an estimate: a label in capitals can be wider). */
 const WORD_EM = 0.65;
-/** The choices for a logo below its network's smallest size (spec-round4.md 1.2: raise the whole logo row to that size,
- * or show that network as a word) and for a logo that is hard to see on a dark background (spec-round3.md 1.3); the
- * first of each is the default, and anything else reads as it. */
-export const LOGO_MIN_CHOICES = Object.freeze(['raise', 'word']);
+/** The choices for a logo that is hard to see on a dark background (spec-round3.md 1.3); the first is the default, and
+ * anything else reads as it. */
 export const LOGO_DARK_CHOICES = Object.freeze(['keep', 'white', 'word']);
 /** The grey of "Grey" for icons and logos (the default colour of the smaller lines). */
 export const ICON_GREY = '#767676';
@@ -137,9 +136,7 @@ export const PICTURE_MARKER = '[Put your picture here]';
 const ALL_MARKS = Object.freeze(Object.fromEntries(CONTACT_LINES.map((line) => [line, true])));
 
 const glyphOf = (id) => (typeof id === 'string' && Object.prototype.hasOwnProperty.call(ICON_DATA.glyphs, id) ? ICON_DATA.glyphs[id] : null);
-/** The networks drawn as logos whose logo has a smallest size (`logo_min_<id>`), and every network drawn as a logo
- * (`logo_dark_<id>`), in field order (spec-round3.md 3.5). */
-const MIN_NETWORKS = SOCIAL_NETWORKS.filter((n) => n.logo && glyphOf(n.logo).minPx > 0).map((n) => n.id);
+/** Every network drawn as a logo (`logo_dark_<id>`), in field order (spec-round3.md 3.5). */
 const LOGO_NETWORKS = SOCIAL_NETWORKS.filter((n) => n.logo).map((n) => n.id);
 
 /** Each network's choice from `given`, as `allowed(id, value)` accepts it; anything else is `choices[0]`. */
@@ -152,20 +149,19 @@ function choicesOf(given, ids, choices, allowed) {
   }
   return Object.freeze(out);
 }
-/** logoMin: 'raise' or 'word' per network with a smallest size; anything else (round 3's 'min' too) 'raise'. */
-const logoMinOf = (given) => choicesOf(given, MIN_NETWORKS, LOGO_MIN_CHOICES, () => true);
 /** logoDark: 'keep', 'white' or 'word' per network with a logo; anything else, and 'white' for a network without a white
  * version, 'keep'. */
 const logoDarkOf = (given) => choicesOf(given, LOGO_NETWORKS, LOGO_DARK_CHOICES, (id, value) => value !== 'white' || whiteVersion(SOCIAL_NETWORKS.find((n) => n.id === id).logo) !== null);
 
 /**
- * Every option at its default. `logoPx` is the logo size slider (spec-round3.md 1.2); `logoMin` and `logoDark` the
- * choices of 1.2 and 1.3 per network; `iconContrastMin` the 3:1 of the dark check (1.3): normalizeFields copies
- * SIGNATURE.iconContrastMin into it, and without it no logo is checked or changed for a dark background.
+ * Every option at its default. `logoPx` is the logo size slider (spec-round3.md 1.2; every logo is drawn at it since
+ * round 5, spec-round5.md 1.1); `logoDark` the choice of 1.3 per network; `iconContrastMin` the 3:1 of the dark check
+ * (1.3): normalizeFields copies SIGNATURE.iconContrastMin into it, and without it no logo is checked or changed for a
+ * dark background.
  */
 export const DEFAULT_OPTIONS = Object.freeze({
   template: 'side', font: 'arial', nameFont: 'same', nameWeight: 'bold', size: 'medium', accent: '#2563eb', text: '#666666', muted: '#767676',
-  socialStyle: 'text', logoPx: ICON_DATA.logos.defaultPx, logoMin: logoMinOf(null), logoDark: logoDarkOf(null), iconContrastMin: null,
+  socialStyle: 'text', logoPx: ICON_DATA.logos.defaultPx, logoDark: logoDarkOf(null), iconContrastMin: null,
   iconColour: 'brand', iconHex: '#2563eb', contactMarks: 'none', marks: ALL_MARKS, whatsappShow: 'social', iconBase: DEFAULT_ICON_BASE,
 });
 
@@ -621,7 +617,6 @@ function settings(options) {
     muted: hexOr(o.muted, DEFAULT_OPTIONS.muted),
     socialStyle: oneOf(o.socialStyle, SOCIAL_STYLES, DEFAULT_OPTIONS.socialStyle),
     logoPx: clampInt(o.logoPx, ICON_DATA.logos.minPx, ICON_DATA.logos.maxPx, ICON_DATA.logos.defaultPx),
-    logoMin: logoMinOf(o.logoMin),
     logoDark: logoDarkOf(o.logoDark),
     iconContrastMin: typeof o.iconContrastMin === 'number' && Number.isFinite(o.iconContrastMin) && o.iconContrastMin > 0 ? o.iconContrastMin : null,
     iconColour: oneOf(o.iconColour, ICON_COLOURS, DEFAULT_OPTIONS.iconColour),
@@ -802,7 +797,6 @@ export function normalizeFields(fields, limits) {
     muted: mutedColour,
     socialStyle: raw('social_style'),
     logoPx: raw('social_icon_px'),
-    logoMin: Object.fromEntries(MIN_NETWORKS.map((id) => [id, raw('logo_min_' + id)])),
     logoDark: Object.fromEntries(LOGO_NETWORKS.map((id) => [id, raw('logo_dark_' + id)])),
     iconContrastMin: limits.iconContrastMin,
     iconColour,
@@ -951,30 +945,26 @@ const socialOf = (data) => (data && Array.isArray(data.social) ? data.social.fil
 const rowDrawn = (data, o) => Boolean(data) && str(data.name) !== '' && o.template !== 'compact' && o.socialStyle === 'icons';
 
 /**
- * The logo row (spec-round4.md 1.2): { entries, px, gap, raisedBy }. `entries` are its items in the order of the links:
- * { kind: 'logo' | 'word', item, network, glyph, hex, px, w, below, dark, white, kept }. The words are decided first: a
- * network without a logo, one the visitor shows as a word below its smallest size (`logoMin` 'word') or for a dark
- * background (`logoDark` 'word', spec-round3.md 1.3). Then the one size E (`px`): the slider's value, raised to the
- * smallest size of every network drawn as a logo whose smallest size is above the slider (`raisedBy`, in link order:
- * those whose choice is 'raise'). Then every item at E: a logo is E x E (`px` = `w` = E; glyph and colour from the colour
- * choice, then the dark choice); a word is E high and keeps round 2's width estimate `w`. Then the one gap G (`gap`):
- * the largest clear space at E of the row's own share (logos.clearRatio) and of every logo's network. `below`: the
- * slider is below the network's smallest size. `dark`: { hex, ratio } when the logo, as the colour choice draws it, has a
- * contrast below iconContrastMin with the dark preview background (null otherwise or without iconContrastMin). `white`:
- * drawn in its white version by the dark choice. `kept`: W-I32 names it.
+ * The logo row (spec-round4.md 1.2, spec-round5.md 1.1): { entries, px, gap }. `entries` are its items in the order of
+ * the links: { kind: 'logo' | 'word', item, network, glyph, hex, px, w, dark, white, kept }. The words are decided
+ * first: a network without a logo, or one the visitor shows as a word for a dark background (`logoDark` 'word',
+ * spec-round3.md 1.3); no logo is a word because of its size (no network has a smallest size since round 5). The one
+ * size E (`px`) is the slider's value, for every logo, LinkedIn's and Instagram's included. Every item is drawn at E: a
+ * logo is E x E (`px` = `w` = E; glyph and colour from the colour choice, then the dark choice); a word is E high and
+ * keeps round 2's width estimate `w`. Then the one gap G (`gap`): the largest clear space at E of the row's own share
+ * (logos.clearRatio) and of every logo's network. `dark`: { hex, ratio } when the logo, as the colour choice draws it,
+ * has a contrast below iconContrastMin with the dark preview background (null otherwise or without iconContrastMin).
+ * `white`: drawn in its white version by the dark choice. `kept`: W-I32 names it.
  */
 function logoRow(social, o) {
   const fs = SPACING[o.size].fs;
-  const s = o.logoPx;
-  const decided = social.map((item) => {
+  const px = o.logoPx;
+  const entries = social.map((item) => {
     const network = SOCIAL_NETWORKS.find((n) => n.id === item.id) || null;
     const logo = network ? network.logo : item.id === 'website' || item.id === 'custom' ? 'link' : null;
-    const word = { kind: 'word', item, network, glyph: null, hex: null, w: Math.ceil(codePoints(str(item.name)) * fs * WORD_EM), below: false, dark: null, white: false, kept: false, minPx: 0 };
+    const word = { kind: 'word', item, network, glyph: null, hex: null, px, w: Math.ceil(codePoints(str(item.name)) * fs * WORD_EM), dark: null, white: false, kept: false };
     if (!logo) return word;
     const chosen = logoColour(logo, o);
-    const minPx = network ? glyphOf(chosen.glyph).minPx : 0;
-    const below = minPx > s;
-    if (below && o.logoMin[network.id] === 'word') return { ...word, below };
     let drawn = chosen;
     let dark = null;
     let white = false;
@@ -983,7 +973,7 @@ function logoRow(social, o) {
       if (ratio < o.iconContrastMin) {
         dark = { hex: chosen.hex, ratio };
         const choice = o.logoDark[network.id];
-        if (choice === 'word') return { ...word, below, dark };
+        if (choice === 'word') return { ...word, dark };
         const version = choice === 'white' ? whiteVersion(logo) : null;
         if (version) {
           drawn = { glyph: version.glyph, hex: version.hex, kept: false };
@@ -991,15 +981,11 @@ function logoRow(social, o) {
         }
       }
     }
-    return { kind: 'logo', item, network, glyph: drawn.glyph, hex: drawn.hex, w: 0, below, dark, white, kept: drawn.kept, minPx };
+    return { kind: 'logo', item, network, glyph: drawn.glyph, hex: drawn.hex, px, w: px, dark, white, kept: drawn.kept };
   });
-  const raisers = decided.filter((entry) => entry.kind === 'logo' && entry.below);
-  const px = Math.max(s, ...raisers.map((entry) => entry.minPx));
-  const entries = decided.map(({ minPx, ...entry }) => (entry.kind === 'logo' ? { ...entry, px, w: px } : { ...entry, px }));
   const share = (entry) => (entry.network ? glyphOf(entry.glyph).clearRatio : ICON_DATA.logos.clearRatio);
   const gap = Math.max(Math.ceil(px * ICON_DATA.logos.clearRatio), ...entries.filter((entry) => entry.kind === 'logo').map((entry) => Math.ceil(px * share(entry))));
-  const raisedBy = raisers.map((entry) => ({ id: entry.network.id, name: entry.network.name, minPx: entry.minPx }));
-  return { entries, px, gap, raisedBy };
+  return { entries, px, gap };
 }
 
 /**
@@ -1025,18 +1011,6 @@ function logoRows(entries, gap, room) {
   }
 }
 
-/**
- * The size every logo of the signature is drawn at (spec-round4.md 1.2): { px: E, slider: the slider's value, raisedBy:
- * [{ id, name, minPx }] the networks drawn as logos whose smallest size is above the slider and so raise E, in the order
- * of the links }. { px: slider, slider, raisedBy: [] } when no logo row is drawn.
- */
-export function logoRowSize(data, options) {
-  const o = settings(options);
-  if (!rowDrawn(data, o)) return { px: o.logoPx, slider: o.logoPx, raisedBy: [] };
-  const row = logoRow(socialOf(data), o);
-  return { px: row.px, slider: o.logoPx, raisedBy: row.raisedBy };
-}
-
 /** The names of the networks whose logos stay in their own colours although another colour is chosen (W-I32), in the
  * order of the links; [] when no logo row is written. A network written as a word, or drawn in its white version for a
  * dark background, is not named: it is not shown in its own colours. */
@@ -1051,49 +1025,22 @@ export function officialColourNetworks(data, options) {
 }
 
 /**
- * The networks drawn as logos whose smallest size is above the slider (spec-round3.md 1.2, spec-round4.md 1.2: Instagram
- * below 30, LinkedIn below 21), in the order of the links, whatever the visitor chose for them below that size: [{ id,
- * name, minPx }]. A network that is a word through its dark choice (logoDark 'word') is not listed: it does not raise
- * the row, so neither option of its minimum choice changes anything (PAG-1). One the visitor shows as a word through
- * the minimum choice stays listed, so that choice can be changed back. [] unless the logo row is drawn.
- */
-export function belowMinimum(data, options) {
-  const o = settings(options);
-  if (!rowDrawn(data, o)) return [];
-  return logoRow(socialOf(data), o).entries
-    .filter((entry) => entry.below && entry.network && !(entry.kind === 'word' && entry.dark))
-    .map((entry) => ({ id: entry.network.id, name: entry.network.name, minPx: glyphOf(entry.network.logo).minPx }));
-}
-
-/**
- * The smallest tile a network's rules would allow behind its logo (BRA-1): the logo at the smallest size we draw it
- * (its network's minimum, at least the slider's lowest), with the network's clear space inside the tile on every side.
- */
-function smallestTilePx(glyph) {
-  const px = Math.max(glyph.minPx, ICON_DATA.logos.minPx);
-  return px + 2 * Math.ceil(px * glyph.clearRatio);
-}
-
-/**
- * The network logos the row draws (after the choice of belowMinimum, before the dark choice) that would nearly disappear
- * on the dark preview background (spec-round3.md 1.3): a contrast below iconContrastMin with #121212, in the order of the
- * links: [{ id, name, hex, ratio, white, tile, tilePx }]. `white`: the network has a white version the rules allow
- * (whiteVersion); `tile`: what its rules say about a tile behind the logo ('forbidden', 'unknown' or 'allowed');
- * `tilePx`: for 'allowed', the height of the smallest tile its clear space allows (smallestTilePx), else null. No tile is
- * built in round 3 (spec-round3.md 2.5). [] unless the logo row is drawn, and without iconContrastMin in the options.
+ * The network logos the row draws (before the dark choice) that would nearly disappear on the dark preview background
+ * (spec-round3.md 1.3): a contrast below iconContrastMin with #121212, in the order of the links: [{ id, name, hex,
+ * ratio, white, tile }]. `white`: the network has a white version the rules allow (whiteVersion); `tile`: what its rules
+ * say about a tile behind the logo ('forbidden', 'unknown' or 'allowed'). No tile is built (spec-round3.md 2.5; the
+ * owner's decision of round 4, spec-round5.md 1.4). [] unless the logo row is drawn, and without iconContrastMin in the
+ * options.
  */
 export function darkLogos(data, options) {
   const o = settings(options);
   if (!rowDrawn(data, o)) return [];
   return logoRow(socialOf(data), o).entries
     .filter((entry) => entry.dark && entry.network)
-    .map((entry) => {
-      const glyph = glyphOf(entry.network.logo);
-      return {
-        id: entry.network.id, name: entry.network.name, hex: entry.dark.hex, ratio: entry.dark.ratio,
-        white: whiteVersion(entry.network.logo) !== null, tile: glyph.tile, tilePx: glyph.tile === 'allowed' ? smallestTilePx(glyph) : null,
-      };
-    });
+    .map((entry) => ({
+      id: entry.network.id, name: entry.network.name, hex: entry.dark.hex, ratio: entry.dark.ratio,
+      white: whiteVersion(entry.network.logo) !== null, tile: glyphOf(entry.network.logo).tile,
+    }));
 }
 
 // ---------------------------------------------------------------------------------------------------------------

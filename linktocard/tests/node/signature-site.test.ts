@@ -126,8 +126,6 @@ const MAIL_APPS = ['any', 'gmail', 'outlook-classic', 'outlook-new', 'outlook-ma
 
 /** The tokens of scripts/signature-site-tokens.ts (section 7.4): unformatted ones for attributes, and the ones for sentences. */
 const RAW_TOKENS = ['maxNameChars', 'maxLineChars', 'maxLabelChars', 'maxPhoneChars', 'maxEmailChars', 'maxUrlChars', 'maxAddressChars', 'maxCustomLabelChars', 'maxCtaChars', 'maxDisclaimerChars', 'maxAltChars', 'imageMinWidthPx', 'imageMaxWidthPx', 'imageDefaultWidthPx', 'maxEmailsPerDay', 'maxDaysPerYear', 'maxMailboxGb', 'defaultDaysPerYear', 'logoMinPx', 'logoMaxPx', 'logoDefaultPx'] as const;
-/** The networks whose smallest logo size the page prints (spec-round4.md 3.6). */
-const MIN_TOKENS = ['linkedin', 'instagram'] as const;
 const KB = 1024;
 const MB = 1024 * 1024;
 const SENTENCE_TOKENS: Record<string, number> = {
@@ -167,7 +165,8 @@ const IDS = {
     'sig-flag-place-country', 'sig-logo-options', 'sig-icon-hex-row', 'sig-icon-colour-note', 'sig-icon-kept-note', 'sig-font-note',
     'sig-name-font-note', 'sig-h-social_whatsapp',
     // round 3 (spec-round3.md 3.6)
-    'sig-logo-px', 'sig-logo-min', 'sig-logo-min-note', 'sig-logo-dark', 'sig-logo-dark-note', 'sig-logo-white-note', 'sig-logo-tile-note',
+    // (round 5, spec-round5.md 1.1: sig-logo-min and sig-logo-min-note are gone with the network minimums)
+    'sig-logo-px', 'sig-logo-dark', 'sig-logo-dark-note', 'sig-logo-white-note', 'sig-logo-tile-note',
     'sig-preview-fit-note',
   ],
   shrink: [
@@ -192,7 +191,8 @@ const PAGE_SCRIPT_EXPORTS: Record<string, readonly string[]> = {
     'ICON_COLOURS', 'ICON_SIZES', 'iconSrc', 'flagSrc', 'iconBase', 'ourPicture', 'whatsappHref', 'telegramHref', 'detectCountry',
     'flagCountries', 'resolveIconColour', 'officialColourNetworks', 'iconColourCheck', 'signaturePictures',
     // round 3 (spec-round3.md 3.5)
-    'socialNetworks', 'LOGO_MIN_CHOICES', 'LOGO_DARK_CHOICES', 'telegramName', 'resolveLogo', 'whiteVersion', 'belowMinimum', 'darkLogos',
+    // (round 5, spec-round5.md 1.1: LOGO_MIN_CHOICES and belowMinimum are gone with the network minimums)
+    'socialNetworks', 'LOGO_DARK_CHOICES', 'telegramName', 'resolveLogo', 'whiteVersion', 'darkLogos',
   ],
   'signature-meter.js': ['utf8Bytes', 'qpBytes', 'base64WireBytes', 'dataUriBytes', 'meterKind', 'measure', 'perYear', 'shareOfMailbox', 'band', 'budget', 'formatBytes', 'formatCount', 'formatPercent'],
   'signature-lint.js': ['RULES', 'lint'],
@@ -396,11 +396,12 @@ describe('the email signature tool: SIGNATURE and its tokens', () => {
 
   it('every token resolves: the ones section 7.4 names are defined, each from SIGNATURE, and the build knows them', () => {
     const tokens = signatureSiteTokens();
-    const names = ['raw.config', ...RAW_TOKENS.map((name) => `raw.${name}`), ...MIN_TOKENS.map((id) => `raw.logoNetworkMinPx.${id}`), ...Object.keys(SENTENCE_TOKENS)].map((name) => `signature.${name}`);
+    const names = ['raw.config', ...RAW_TOKENS.map((name) => `raw.${name}`), ...Object.keys(SENTENCE_TOKENS)].map((name) => `signature.${name}`);
     expect(Object.keys(tokens).sort()).toEqual([...names].sort());
     for (const name of RAW_TOKENS) expect(tokens[`signature.raw.${name}`], name).toBe(String(SIGNATURE[name]));
-    // spec-round4.md 3.6: the smallest sizes in the labels of the "below the smallest size" choice (W-I84).
-    for (const id of MIN_TOKENS) expect(tokens[`signature.raw.logoNetworkMinPx.${id}`], id).toBe(String(SIGNATURE.logoNetworkMinPx[id]));
+    // Round 5 (spec-round5.md 2.4): no network minimum token, and none in the config the page hands the script.
+    expect(Object.keys(tokens).filter((name) => /logoNetworkMinPx/.test(name))).toEqual([]);
+    expect(tokens['signature.raw.config']).not.toContain('logoNetworkMinPx');
     for (const [name, value] of Object.entries(SENTENCE_TOKENS)) {
       expect(Number.isInteger(value), name).toBe(true);
       expect(tokens[`signature.${name}`], name).toBe(formatCount(value));

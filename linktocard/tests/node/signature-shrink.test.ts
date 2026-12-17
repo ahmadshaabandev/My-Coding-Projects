@@ -444,8 +444,8 @@ describe('shrink: the images step (5.4, 5.5)', () => {
 
 /* ------------------------------------------------------------------ round 2: icons, logos, flags and plain text */
 
-describe('rounds 3 and 4: SHRINK recognises LinkedIn\'s [in] square and every size by ICON_DATA (spec-round3.md 1.6, spec-round4.md 5.2 B3)', () => {
-  it('a signature at 24 px: LinkedIn\'s [in] square, X and Instagram, all at the 30 Instagram raises the row to, are ours, with their bytes; with the switch off LinkedIn\'s is not', async () => {
+describe('rounds 3 to 5: SHRINK recognises LinkedIn\'s [in] square and every size by ICON_DATA (spec-round3.md 1.6, spec-round5.md 5.2 item 11)', () => {
+  it('a signature at 24 px: LinkedIn\'s [in] square, X and Instagram, all at the slider\'s 24, are ours, with their bytes; at 16 too; with the switch off LinkedIn\'s is not', async () => {
     const fields = {
       name: 'Alex Example', social_linkedin: 'linkedin.com/in/alex-example', social_x: 'x.com/alexexample', social_instagram: 'instagram.com/alexexample',
       social_style: 'icons', social_icon_px: '24',
@@ -460,16 +460,19 @@ describe('rounds 3 and 4: SHRINK recognises LinkedIn\'s [in] square and every si
     };
     const ours = (shrinkModule: typeof pipeline) => oursIn(shrinkModule, html);
     expect(await ours(pipeline)).toEqual([
-      ['li-2867b2-30.png', 'icon', ICON_DATA.glyphs.li.bytes[30]], ['x-000000-30.png', 'icon', ICON_DATA.glyphs.x.bytes[30]],
-      ['instagram-ff0069-30.png', 'icon', ICON_DATA.glyphs.instagram.bytes[30]],
-    ]);
-    // Instagram as a word: the row stays at 24, and /i/s3/li-2867b2-24.png is ours.
-    const word = core.normalizeFields({ ...fields, logo_min_instagram: 'word' }, LIMITS);
-    expect(await oursIn(pipeline, core.buildSignature(word.data, word.options))).toEqual([
       ['li-2867b2-24.png', 'icon', ICON_DATA.glyphs.li.bytes[24]], ['x-000000-24.png', 'icon', ICON_DATA.glyphs.x.bytes[24]],
+      ['instagram-ff0069-24.png', 'icon', ICON_DATA.glyphs.instagram.bytes[24]],
     ]);
+    // At 16 (round 4 raised it to 30): /i/s3/instagram-ff0069-16.png (411 bytes) and /i/s3/li-2867b2-16.png are ours; a
+    // logo_min_* field of an old form changes nothing (spec-round5.md 1.2).
+    const small = core.normalizeFields({ ...fields, social_icon_px: '16', logo_min_instagram: 'word' }, LIMITS);
+    expect(await oursIn(pipeline, core.buildSignature(small.data, small.options))).toEqual([
+      ['li-2867b2-16.png', 'icon', ICON_DATA.glyphs.li.bytes[16]], ['x-000000-16.png', 'icon', ICON_DATA.glyphs.x.bytes[16]],
+      ['instagram-ff0069-16.png', 'icon', 411],
+    ]);
+    expect(ICON_DATA.glyphs.instagram.bytes[16]).toBe(411);
     // Round 3's addresses are not ours: s1 is retired, and LinkedIn's glyph ids changed (spec-round4.md 1.1, 1.5).
-    const retired = html.replace('/i/s3/li-2867b2-30.png', '/i/s3/linkedin-2867b2-30.png').replace('/i/s3/x-000000-30.png', '/i/s1/x-000000-30.png');
+    const retired = html.replace('/i/s3/li-2867b2-24.png', '/i/s3/linkedin-2867b2-24.png').replace('/i/s3/x-000000-24.png', '/i/s1/x-000000-24.png');
     expect((await oursIn(pipeline, retired)).map((entry) => entry[1])).toEqual([null, null, 'icon']);
     // The same HTML with SIGNATURE.linkedinLogo off: LinkedIn's address is not ours (the route would not serve it).
     vi.resetModules();

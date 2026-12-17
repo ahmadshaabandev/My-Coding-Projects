@@ -1,9 +1,11 @@
 // Email signature tool, round 4 (reports/email-signature-tool/spec-round4.md 1.6, 2 and test 5.2 B6): the alignment
 // rules of the signature's HTML, checked on the markup alone (htmlparser2 and domhandler, no browser) over about a
 // thousand signatures: five layouts x three text sizes x six logo sizes x three link sets (the audit's sets A and B, and
-// A with Instagram and LinkedIn as words below their smallest sizes) x four mixes of the picture, the name flag, a
-// contact flag and a two-line address; then the other link styles, contact marks and the button. What a mail app does
-// with this markup is not tested here (no mail app can run in this environment; spec-round4.md 1.6, "Not tested").
+// A-stray: set A with the logo_min_* fields of a round 4 form, which change nothing since round 5) x four mixes of the
+// picture, the name flag, a contact flag and a two-line address; then the other link styles, contact marks and the
+// button. Round 5 (spec-round5.md 1.1, 5.2 item 10): every logo is drawn at the slider's size, LinkedIn's and
+// Instagram's included, so E is the slider's value, read here from the logo pictures. What a mail app does with this
+// markup is not tested here (no mail app can run in this environment; spec-round4.md 1.6, "Not tested").
 import { type ChildNode, Element, isTag } from 'domhandler';
 import { parseDocument } from 'htmlparser2';
 import { describe, expect, it } from 'vitest';
@@ -19,7 +21,7 @@ const GLYPHS = ICON_DATA.glyphs as Record<string, Glyph>;
 
 const SET_A = ['linkedin', 'x', 'instagram', 'github', 'whatsapp', 'telegram'];
 const SET_B = ['facebook', 'tiktok', 'threads', 'pinterest'];
-const SLIDERS = [16, 21, 24, 30, 36, 40];
+const SLIDERS = [16, 20, 24, 29, 36, 40];
 const SIZES = ['small', 'medium', 'large'] as const;
 const LINK: Record<string, string> = {
   linkedin: 'linkedin.com/in/alex-example', x: 'x.com/alexexample', instagram: 'instagram.com/alexexample', github: 'github.com/alexexample',
@@ -33,7 +35,8 @@ const BASE: Record<string, string> = {
 const SETS: Record<string, Record<string, string>> = {
   A: Object.fromEntries(SET_A.map((id) => [`social_${id}`, LINK[id]!])),
   B: { ...Object.fromEntries(SET_B.map((id) => [`social_${id}`, LINK[id]!])), social_website: 'on', social_custom_label: 'Portfolio', social_custom_url: 'portfolio.example.com' },
-  'A-word': { ...Object.fromEntries(SET_A.map((id) => [`social_${id}`, LINK[id]!])), logo_min_linkedin: 'word', logo_min_instagram: 'word' },
+  // Round 4's "As a word" choices, as an old form state might still send them: ignored (spec-round5.md 1.2).
+  'A-stray': { ...Object.fromEntries(SET_A.map((id) => [`social_${id}`, LINK[id]!])), logo_min_linkedin: 'word', logo_min_instagram: 'word' },
 };
 /** The four mixes of the picture, the name flag, a contact flag (before the phone number) and a two-line address. */
 const MIXES: Record<string, { picture: boolean; nameFlag: boolean; contactFlag: boolean; address: boolean }> = {
@@ -294,17 +297,26 @@ function problems(html: string, want: Expect, template: string): string[] {
   return out;
 }
 
-/** E and G of spec-round4.md 1.2 and 1.6, worked out here from the config and the generated data, not by the builder. */
+/**
+ * E and G of spec-round4.md 1.6 and spec-round5.md 1.1, worked out here from the generated data, not by the builder: E
+ * is the slider's value (no network minimum since round 5), G the largest clear space at E of the row's share and of
+ * every network of the set.
+ */
 function expectedRow(set: string, slider: number, size: string, template: string): Expect {
   const V = ({ small: 16, medium: 18, large: 20 } as Record<string, number>)[size]! / 2;
-  const min = SIGNATURE.logoNetworkMinPx as Record<string, number>;
   const ids = set === 'B' ? SET_B : SET_A;
-  const raisers = set === 'A-word' ? [] : ids.filter((id) => (min[id] ?? 0) > slider);
-  const E = Math.max(slider, ...raisers.map((id) => min[id]!));
-  const glyphs = ids.filter((id) => !(set === 'A-word' && (min[id] ?? 0) > slider)).map((id) => (id === 'linkedin' ? 'li' : id));
+  const E = slider;
+  const glyphs = ids.map((id) => (id === 'linkedin' ? 'li' : id));
   if (set === 'B') glyphs.push('link', 'link');
   const G = Math.max(Math.ceil(E * ICON_DATA.logos.clearRatio), ...glyphs.map((glyph) => Math.ceil(E * GLYPHS[glyph]!.clearRatio)));
   return { E, G, V, logos: template !== 'compact' };
+}
+
+/** The sizes of the logo pictures of a signature (the pictures in logo row cells), each once. */
+function logoSizes(html: string): number[] {
+  const cells = elementsOf(parseDocument(html).children).filter((element) => element.name === 'td' && isRowCell(element));
+  const sizes = cells.flatMap((td) => elementsOf(td.children).filter((element) => element.name === 'img').flatMap((img) => [Number(img.attribs.width), Number(img.attribs.height)]));
+  return [...new Set(sizes)];
 }
 
 describe('signature alignment: the rules of spec-round4.md 5.2 B6 on the markup', () => {
@@ -315,11 +327,14 @@ describe('signature alignment: the rules of spec-round4.md 5.2 B6 on the markup'
         for (const slider of SLIDERS) {
           for (const set of Object.keys(SETS)) {
             for (const [mixName, mix] of Object.entries(MIXES)) {
-              const { html, data, options } = build({ ...BASE, ...SETS[set], template, size, social_icon_px: String(slider) }, mix);
+              const { html } = build({ ...BASE, ...SETS[set], template, size, social_icon_px: String(slider) }, mix);
               const want = expectedRow(set, slider, size, template);
               const where = `${template} ${size} ${slider} ${set} ${mixName}`;
-              if (want.logos) expect(core.logoRowSize(data, options).px, where).toBe(want.E);
+              // E read from the logo pictures: the slider's value, LinkedIn and Instagram included (spec-round5.md 1.1).
+              expect(logoSizes(html), where).toEqual(want.logos ? [slider] : []);
               expect(problems(html, want, template), where).toEqual([]);
+              // A-stray: the logo_min_* fields change nothing, byte for byte (spec-round5.md 1.2).
+              if (set === 'A-stray') expect(html, where).toBe(build({ ...BASE, ...SETS.A, template, size, social_icon_px: String(slider) }, mix).html);
               built += 1;
             }
           }
@@ -355,13 +370,13 @@ describe('signature alignment: the rules of spec-round4.md 5.2 B6 on the markup'
   it('the checker finds what it is meant to find', () => {
     const { html } = build({ ...BASE, ...SETS.A, template: 'side', size: 'medium', social_icon_px: '24' }, MIXES.all!);
     const want = expectedRow('A', 24, 'medium', 'side');
-    expect(want).toEqual({ E: 30, G: 15, V: 9, logos: true });
+    expect(want).toEqual({ E: 24, G: 12, V: 9, logos: true });
     expect(problems(html, want, 'side')).toEqual([]);
     // A gap of the wrong width, a logo of another size, an exact rule above a picture, a text cell without it, a spacer
     // off the scale, a class, an em line height and a lead cell are each found.
     const broken: Array<[string, string, RegExp]> = [
-      ['width="15" style="width:15px;min-width:15px', 'width="14" style="width:14px;min-width:14px', /a gap cell of 14/],
-      ['/x-000000-30.png" width="30" height="30"', '/x-000000-30.png" width="29" height="30"', /a logo of 29 x 30/],
+      ['width="12" style="width:12px;min-width:12px', 'width="11" style="width:11px;min-width:11px', /a gap cell of 11/],
+      ['/instagram-ff0069-24.png" width="24" height="24"', '/instagram-ff0069-24.png" width="23" height="24"', /a logo of 23 x 24/],
       ['<td style="padding:0;font-size:1px;line-height:1px"><table', '<td style="padding:0;font-size:1px;line-height:18px;mso-line-height-rule:exactly"><table', /ancestor cell of a picture/],
       ['line-height:18px;mso-line-height-rule:exactly;color:#666666"><span style="color:#767676">Sales Manager', 'line-height:18px;color:#666666"><span style="color:#767676">Sales Manager', /a text cell without px sizes/],
       ['<tr><td height="9" style="height:9px;font-size:1px;line-height:1px">', '<tr><td height="8" style="height:8px;font-size:1px;line-height:1px">', /a spacer of 8, the gap table says 9/],
@@ -390,15 +405,15 @@ describe('signature alignment: the rules of spec-round4.md 5.2 B6 on the markup'
     expect(problems(logosFirst, { ...dividerWant, logos: true }, 'divider')).toEqual([]);
     // The disclaimer as a row of the layout's own table, spanning its columns (rounds 1 to 3, polish 2), is found.
     expect(html.startsWith(`${TABLE_OPEN}<tr><td style="padding:0;font-size:1px;line-height:1px">${TABLE_OPEN}<tr><td valign="top"`)).toBe(true);
-    const end = html.lastIndexOf('</table></td></tr><tr><td height="15"');
+    const end = html.lastIndexOf('</table></td></tr><tr><td height="12"');
     const spanning = html.slice(0, end).replace(`${TABLE_OPEN}<tr><td style="padding:0;font-size:1px;line-height:1px">${TABLE_OPEN}`, TABLE_OPEN)
-      + html.slice(end + '</table></td></tr>'.length).replace('<tr><td height="15"', '<tr><td colspan="2" height="15"').replace('<tr><td style="padding:0;font-family:Arial', '<tr><td colspan="2" style="padding:0;font-family:Arial');
+      + html.slice(end + '</table></td></tr>'.length).replace('<tr><td height="12"', '<tr><td colspan="2" height="12"').replace('<tr><td style="padding:0;font-family:Arial', '<tr><td colspan="2" style="padding:0;font-family:Arial');
     expect(spanning.length).toBe(html.length - TABLE_OPEN.length - '<tr><td style="padding:0;font-size:1px;line-height:1px">'.length - '</table></td></tr>'.length + 2 * ' colspan="2"'.length);
-    expect(spanning).toMatch(/<tr><td colspan="2" height="15"[^>]*>&nbsp;<\/td><\/tr><tr><td colspan="2" style="padding:0;font-family:Arial[^>]*>This email is confidential\.<\/td><\/tr><\/table>$/);
+    expect(spanning).toMatch(/<tr><td colspan="2" height="12"[^>]*>&nbsp;<\/td><\/tr><tr><td colspan="2" style="padding:0;font-family:Arial[^>]*>This email is confidential\.<\/td><\/tr><\/table>$/);
     expect(problems(spanning, want, 'side').join('\n')).toMatch(/the layout's table has a row below its columns/);
     const padded = html.replace('<td width="22" valign="middle" style="width:22px;min-width:22px;padding:0;', '<td width="22" valign="middle" style="width:22px;min-width:22px;padding:1px 0 0 0;');
     expect(problems(padded, want, 'side').join('\n')).toMatch(/vertical padding on a cell that shares its row/);
-    const lead = html.replace(/(<tr>)(<td width="30" height="30" valign="middle")/, '$1<td width="12" style="width:12px;min-width:12px;font-size:1px;line-height:1px">&nbsp;</td>$2');
+    const lead = html.replace(/(<tr>)(<td width="24" height="24" valign="middle")/, '$1<td width="12" style="width:12px;min-width:12px;font-size:1px;line-height:1px">&nbsp;</td>$2');
     expect(lead).not.toBe(html);
     expect(problems(lead, want, 'side').join('\n')).toMatch(/does not start with a logo or a word/);
   });
