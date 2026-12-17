@@ -2366,6 +2366,13 @@ README changelog, 2026-12-16 "The email signature tool", with the recorded brows
 after the review. **Production needs the owner's OK, given after the wording is approved (every sentence of the tool is
 a draft, NOT APPROVED) and after the manual checks below.** Production's build has no trace of it today.
 
+**Round 2 on staging since 2026-12-17 01:35 UTC:** version `1388e0b8-bf08-4616-a2a8-cadd7af354ed`, built from `f16c500`
+with deploy:production's SITE_* values plus `signature` (65 pages, 504 flag files), `SIGNATURE_ICONS_ENABLED` "true" on
+staging. Page and home page served by staging are byte-identical to that build; `/i/s1/x-000000-36.png` answers 200
+image/png with `public, max-age=31536000, immutable`; a Facebook logo in a non-brand colour and a five-digit colour
+answer 404. A Chromium run against staging saw no request to another host, no policy violation and no console error.
+The staging container reported no changes; the cron stayed `17 * * * *`.
+
 **On staging since 2026-12-16 19:00 UTC:** version `bc6a48c0-30c3-489f-9d50-f74d2ca4f7e3`, built from `1db15d1` with
 deploy:production's SITE_* values plus `signature` (65 pages), deployed with
 `npx wrangler deploy --env staging --var TURNSTILE_SITE_KEY:`. The tool page and the home page served by staging are
