@@ -3,9 +3,9 @@
 // from (src/signature/icon-data.ts, src/signature/icon-png.ts), the static flags (site/public/assets/signature-flags/v1),
 // and the page module that tells the page their sizes (site/public/assets/js/signature-icon-data.js).
 //
-// Sent emails point at these files for years, so what an "s2" icon URL or a "v1" flag file gives never changes: every
-// byte is pinned by sha256 (fixtures/signature/icons-s2-sha256.json and flags-v1-sha256.json). A failing pin means a
-// drawing, the rasteriser or the assembler changed: that belongs in a new set ("s3", "v2"), not in an edit of the pins.
+// Sent emails point at these files for years, so what an "s3" icon URL or a "v1" flag file gives never changes: every
+// byte is pinned by sha256 (fixtures/signature/icons-s3-sha256.json and flags-v1-sha256.json). A failing pin means a
+// drawing, the rasteriser or the assembler changed: that belongs in a new set ("s4", "v2"), not in an edit of the pins.
 //
 // Round 3 (2026-12-17; reports/email-signature-tool/spec-round3.md 1.1, 1.2, 3.1 to 3.4, tests A1 to A8): LinkedIn's
 // logo from LinkedIn's own files (scripts/signature-icons/linkedin/), every logo size of the slider (16 to 40, never
@@ -15,8 +15,14 @@
 // to "s2" before production (s1 was only ever on staging): the two-tone rim drawn in the logo's own colour (s1 had a
 // pale halo on #121212), LinkedIn the [in] square of each file (glyphs li, liblack, liwhite; the registered-trademark
 // sign cropped off at the owner's decision), our link icon fitted to its square, logos at 16 to 40 px only. Every byte
-// of s2 is pinned in fixtures/signature/icons-s2-sha256.json; the two s1 pins files are gone. From now on s2 never
-// changes: a redraw goes to "s3", and a failing pin is never "fixed" by updating it.
+// of s2 was pinned in fixtures/signature/icons-s2-sha256.json; the two s1 pins files are gone.
+//
+// Round 4, polish 3 (spec-round4.md 1.5): the set moved to "s3" before s2 was ever served. Where the white mark of a
+// two-tone logo meets the disc's edge (Facebook's stem, Pinterest's "P"), s2 stopped it one device pixel short with a nub
+// of white in the middle (visible on #121212); s3 follows the disc's arc there. Only those 75 renders differ from s2
+// (Facebook 25, Pinterest red and black 25 each). Every byte of s3 is pinned in fixtures/signature/icons-s3-sha256.json;
+// the s2 pins file is gone. From now on s3 never changes: a redraw goes to "s4", and a failing pin is never "fixed" by
+// updating it.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -40,14 +46,14 @@ import {
 } from '../../src/signature/icon-catalog';
 import { ICON_BYTES, ICON_DATA_SET, ICON_RECIPES } from '../../src/signature/icon-data';
 import { iconPng } from '../../src/signature/icon-png';
-import { artSquare, check, decodeRgbaPng, flagOrder, glyphIndices, rasterGlyph, readCallingCodes, readFlags, recipeRows } from '../../scripts/build-signature-icons';
+import { artSquare, check, decodeRgbaPng, flagOrder, glyphIndices, rasterGlyph, readCallingCodes, readFlags, recipeRows, twoTone } from '../../scripts/build-signature-icons';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
 const json = <T>(path: string): T => JSON.parse(read(path)) as T;
 const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 const FLAG_DIR = join(ROOT, 'site/public/assets/signature-flags/v1');
-const ICON_PINS = json<Record<string, string>>('tests/node/fixtures/signature/icons-s2-sha256.json');
+const ICON_PINS = json<Record<string, string>>('tests/node/fixtures/signature/icons-s3-sha256.json');
 const LINKEDIN_DIR = join(ROOT, 'scripts/signature-icons/linkedin');
 /**
  * spec-round3.md 1.1 and spec-round4.md 1.1, measured on the owner's files: sha256, size, the [in] square's crop box and
@@ -223,7 +229,7 @@ function glyphFigures(image: { width: number; height: number; rgba: Uint8Array }
 }
 
 describe('the glyph catalogue (spec-round2.md 1.2 and 1.3, spec-round3.md 3.2, spec-round4.md 3.2, test A1)', () => {
-  it('has the 22 glyphs, in order: round 2\'s 19, then LinkedIn\'s three [in] squares, with their kinds, brand colours, variants and plates; the set is s2', () => {
+  it('has the 22 glyphs, in order: round 2\'s 19, then LinkedIn\'s three [in] squares, with their kinds, brand colours, variants and plates; the set is s3', () => {
     const rows = SIGNATURE_GLYPHS.map((glyph) => [glyph.id, glyph.kind, glyph.anyColour, glyph.brand, { ...glyph.variants }, glyph.plate]);
     expect(rows).toEqual([
       ['office', 'contact', true, null, {}, null],
@@ -260,8 +266,8 @@ describe('the glyph catalogue (spec-round2.md 1.2 and 1.3, spec-round3.md 3.2, s
     }
     expect(glyphById('nope')).toBeUndefined();
     expect(glyphById('constructor')).toBeUndefined();
-    expect([ICON_SET, FLAG_SET]).toEqual(['s2', 'v1']);
-    expect(ICON_DATA_SET).toBe('s2');
+    expect([ICON_SET, FLAG_SET]).toEqual(['s3', 'v1']);
+    expect(ICON_DATA_SET).toBe('s3');
   });
 
   it('every glyph has its network, other versions, raster source (LinkedIn: crop box and side) and light-tile rule (spec-round4.md 1.1, 3.2)', () => {
@@ -562,6 +568,51 @@ describe('the recipes and iconPng (spec-round2.md 3.2, spec-round4.md 1.1, 1.5, 
     }
   });
 
+  it('two-tone logos keep their disc whole where the white mark meets its edge (s3, polish 3): every row and column of the picture is one run', () => {
+    // A disc is convex: in every row and every column its visible pixels are one run. s2 asked the last row of a white
+    // mark for an interior neighbour it never has there, so Facebook's stem stopped one device pixel short of the disc's
+    // edge (a transparent notch beside a nub of white: rows ",bb,.WWW" and "...WW..." at 36 px), Pinterest's "P" likewise.
+    const runs = (visible: boolean[]): number => visible.filter((v, k) => v && !visible[k - 1]).length;
+    const failures: string[] = [];
+    for (const glyph of SIGNATURE_GLYPHS.filter((g) => g.plate !== null)) {
+      for (const px of glyphSizes(glyph)) {
+        for (const hex of pinnedColours(glyph)) {
+          const { width: n, rgba } = decode(iconPng(glyph.id, hex, px)!);
+          const a = (x: number, y: number): boolean => rgba[(y * n + x) * 4 + 3]! > 0;
+          for (let k = 0; k < n; k++) {
+            const row = range(0, n - 1).map((x) => a(x, k));
+            const column = range(0, n - 1).map((y) => a(k, y));
+            if (runs(row) > 1) failures.push(`${glyph.id}-${hex}-${px}: row ${k}`);
+            if (runs(column) > 1) failures.push(`${glyph.id}-${hex}-${px}: column ${k}`);
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+    // The rule itself, on a disc of 8 x 8 with a stem of white 2 wide that runs out at the bottom edge: the last row of
+    // the stem is white at the disc's own coverage (its neighbour above is fully covered and white), the disc's rim beside
+    // it keeps the logo's own colour and coverage (no white share: s1's halo).
+    const n = 8;
+    const plate = new Uint8Array(n * n);
+    const glyph = new Uint8Array(n * n);
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const edge = y === n - 1 || x === 0 || x === n - 1 || y === 0;
+        plate[y * n + x] = edge ? (x >= 3 && x <= 4 ? 200 : 90) : 255;
+        glyph[y * n + x] = x >= 3 && x <= 4 && y >= 4 ? 0 : edge ? 60 : 255;
+      }
+    }
+    const { alpha, white } = twoTone(plate, glyph, n);
+    for (const x of [3, 4]) {
+      expect(alpha[(n - 1) * n + x], `stem ${x}`).toBe(200);
+      expect(white[(n - 1) * n + x], `stem ${x}`).toBe(255);
+    }
+    for (const x of [1, 2, 5, 6]) {
+      expect(alpha[(n - 1) * n + x], `rim ${x}`).toBe(60);
+      expect(white[(n - 1) * n + x], `rim ${x}`).toBe(0);
+    }
+  });
+
   it('crisp pictures (test A5, the round 4 audit\'s checks): no halo on #ffffff or #121212 and no blur, every glyph, size and pin colour; every logo centred; LinkedIn and the link icon fill the side', () => {
     const failures: string[] = [];
     let renders = 0;
@@ -615,8 +666,8 @@ describe('the recipes and iconPng (spec-round2.md 3.2, spec-round4.md 1.1, 1.5, 
     }
   });
 
-  it('the output of every s2 URL is pinned (test A4): every glyph, size and pin colour (560, derived from the catalogue); the s1 pins files are gone', () => {
-    for (const gone of ['icons-s1-sha256.json', 'icons-s1-r3-sha256.json']) expect(existsSync(join(ROOT, 'tests/node/fixtures/signature', gone)), gone).toBe(false);
+  it('the output of every s3 URL is pinned (test A4): every glyph, size and pin colour (560, derived from the catalogue); the s1 and s2 pins files are gone', () => {
+    for (const gone of ['icons-s1-sha256.json', 'icons-s1-r3-sha256.json', 'icons-s2-sha256.json']) expect(existsSync(join(ROOT, 'tests/node/fixtures/signature', gone)), gone).toBe(false);
     const now: Record<string, string> = {};
     for (const glyph of SIGNATURE_GLYPHS) {
       for (const px of glyphSizes(glyph)) {
@@ -697,11 +748,11 @@ describe('the flags (spec-round2.md 1.8)', () => {
 });
 
 describe('the page module (site/public/assets/js/signature-icon-data.js; spec-round4.md 3.3, test A6)', () => {
-  it('is the set s2, the logo sizes and the LinkedIn switch, the catalogue with the bytes of each PNG (no widths: every glyph is square), the flags with their names and file sizes, and the calling codes', async () => {
+  it('is the set s3, the logo sizes and the LinkedIn switch, the catalogue with the bytes of each PNG (no widths: every glyph is square), the flags with their names and file sizes, and the calling codes', async () => {
     const { ICON_DATA } = await loadPageModule();
     expect(Object.isFrozen(ICON_DATA)).toBe(true);
     expect(ICON_DATA.iconSet).toBe(ICON_SET);
-    expect(ICON_DATA.iconSet).toBe('s2');
+    expect(ICON_DATA.iconSet).toBe('s3');
     expect(ICON_DATA.flagSet).toBe(FLAG_SET);
     expect(ICON_DATA.logos).toEqual({ minPx: SIGNATURE.logoMinPx, maxPx: SIGNATURE.logoMaxPx, defaultPx: SIGNATURE.logoDefaultPx, clearRatio: SIGNATURE.logoClearRatio, linkedinLogo: SIGNATURE.linkedinLogo });
     expect(Object.isFrozen(ICON_DATA.logos)).toBe(true);

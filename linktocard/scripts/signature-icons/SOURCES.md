@@ -51,12 +51,15 @@ Two-tone logos (Facebook, Telegram, Pinterest): Simple Icons draws the mark as a
 a circle (centre 12, 12, radius 12 on the 24 grid) behind it and paints the hole white, as these networks ask. At 2x, P
 is the circle's coverage of a pixel and G the logo's. A pixel is interior when P = 255 at it and at its 8 neighbours
 (outside the picture counts as 0): alpha 255, white share (P - G) / P. Every other pixel is the rim (since `s2`, round 4,
-`reports/email-signature-tool/spec-round4.md` 1.5): when one of its 4 neighbours is interior with a white share of at
-least 1/2 and here 2G < P, it is the white mark reaching the rim (Facebook's stem, Pinterest's "P"): alpha P, white
-share (P - G) / P; otherwise alpha G and no white, the logo's own outline in its own colour. In `s1` every pixel had
-white share (P - G) / max(P, G); the circle is not exactly each logo's outline (Facebook's is centred at 12, 12.044,
-Pinterest's radius is 11.97), so some rim pixels got a share of white, a pale ring on dark backgrounds. That is why
-the set moved to `s2` before production.
+`reports/email-signature-tool/spec-round4.md` 1.5): when one of its 4 neighbours is fully covered by the circle (P =
+255; `s2` asked for an interior one) with a white share of at least 1/2 and here 2G < P, it is the white mark reaching
+the rim (Facebook's stem, Pinterest's "P"): alpha P, white share (P - G) / P; otherwise alpha G and no white, the logo's
+own outline in its own colour. In `s1` every pixel had white share (P - G) / max(P, G); the circle is not exactly each
+logo's outline (Facebook's is centred at 12, 12.044, Pinterest's radius is 11.97), so some rim pixels got a share of
+white, a pale ring on dark backgrounds. That is why the set moved to `s2` before production. In `s2` the last row of a
+white mark had no interior neighbour, so Facebook's stem and Pinterest's "P" stopped one device pixel short of the
+disc's edge, with a nub of white where the row above was interior; that is why the set moved to `s3` before `s2` was
+ever served (polish 3).
 
 ## LinkedIn (round 3, 2026-12-17, `reports/email-signature-tool/spec-round3.md` 1.1; round 4, the [in] square, `spec-round4.md` 1.1)
 
@@ -102,7 +105,7 @@ page was opened):
 | Link from a signature to a profile, company or group page | official page, via search | links only to linkedin.com (round 2's `socialHostOk`) |
 
 The switch is `SIGNATURE.linkedinLogo` in `src/config.ts` (true since 2026-12-17). False: LinkedIn is a word in the logo
-row and the route answers every `/i/s2/li*` URL like an unknown image; the recipes stay (an `s2` recipe is never
+row and the route answers every `/i/s3/li*` URL like an unknown image; the recipes stay (an `s3` recipe is never
 removed), so turning it off after production emails use the logo breaks those logos. Round 3's glyphs `linkedin`,
 `linkedinblack` and `linkedinwhite` (the whole files, only ever on staging under `/i/s1/`) are gone; the new ids `li`,
 `liblack` and `liwhite` make sure no cache holds round 3's artwork under them.

@@ -672,7 +672,7 @@ export const FEATURE_FLAGS = {
   charts: 'CHARTS_ENABLED',
   ai: 'AI_ENABLED',
   office: 'OFFICE_ENABLED',
-  // The email signature tool's icon route, GET /i/s2/{glyph}-{rrggbb}-{px}.png (src/signature, spec-round2.md 1.1,
+  // The email signature tool's icon route, GET /i/s3/{glyph}-{rrggbb}-{px}.png (src/signature, spec-round2.md 1.1,
   // spec-round4.md 1.5). Off, it answers like any unknown image. Once a signature made in production points at it, it
   // must stay on.
   signatureicons: 'SIGNATURE_ICONS_ENABLED',
@@ -767,7 +767,7 @@ export const SIGNATURE = {
   // search; measured 0.295 on its files, spec-round4.md 1.1). The gap between logos is the largest of these.
   logoClearRatio: 0.5, logoNetworkClearRatio: { linkedin: 0.3 },
   // LinkedIn's logo from LinkedIn's own files, the [in] square only (owner, 2026-12-17); false: a word, and
-  // /i/s2/li* answers 404
+  // /i/s3/li* answers 404
   linkedinLogo: true,
 } as const;
 

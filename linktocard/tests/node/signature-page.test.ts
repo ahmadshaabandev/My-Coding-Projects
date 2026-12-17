@@ -112,12 +112,12 @@ function roundTwoCore(real: Loose): Loose {
       if (!data || !data.name) return [];
       const out: Array<{ src: string; bytes: number; type: string }> = [];
       const hex = wanted(o).slice(1);
-      if (o.contactMarks === 'icons') for (const line of ['phone', 'mobile', 'email']) if (data[line]) out.push({ src: `${o.iconBase}/i/s2/${STAND_IN_GLYPHS[line as 'phone']}-${hex}-16.png`, bytes: 150 + out.length, type: 'icon' });
+      if (o.contactMarks === 'icons') for (const line of ['phone', 'mobile', 'email']) if (data[line]) out.push({ src: `${o.iconBase}/i/s3/${STAND_IN_GLYPHS[line as 'phone']}-${hex}-16.png`, bytes: 150 + out.length, type: 'icon' });
       if (data.flags && data.flags.phone) out.push({ src: `${o.iconBase}/assets/signature-flags/v1/${data.flags.phone}-16.png`, bytes: 120, type: 'flag' });
       if (o.socialStyle === 'icons' && o.template !== 'compact') {
         for (const item of data.social) {
           const logo = STAND_IN_LOGOS[item.id];
-          if (logo) out.push({ src: `${o.iconBase}/i/s2/${logo[0]}-${o.iconColour === 'brand' || !logo[2] ? logo[1] : hex}-36.png`, bytes: 400, type: 'icon' });
+          if (logo) out.push({ src: `${o.iconBase}/i/s3/${logo[0]}-${o.iconColour === 'brand' || !logo[2] ? logo[1] : hex}-36.png`, bytes: 400, type: 'icon' });
         }
       }
       return out;
@@ -1257,7 +1257,7 @@ describe('round 2: errors and notes of the new fields', () => {
 
 describe('round 2: SHRINK keeps our icons and flags in one row (spec-round2.md 1.15)', () => {
   const OURS = [
-    { kind: 'remote', src: 'https://linktocard.com/i/s2/phone-0f766e-16.png', host: 'linktocard.com', bytes: 160, ours: 'icon', width: 16, height: 16, alt: 'Phone' },
+    { kind: 'remote', src: 'https://linktocard.com/i/s3/phone-0f766e-16.png', host: 'linktocard.com', bytes: 160, ours: 'icon', width: 16, height: 16, alt: 'Phone' },
     { kind: 'remote', src: 'https://linktocard.com/assets/signature-flags/v1/lb-16.png', host: 'linktocard.com', bytes: 300, ours: 'flag', width: 16, height: 12, alt: 'Lebanon' },
   ];
   const OTHER = { kind: 'remote', src: 'https://example.com/logo.png', host: 'example.com', width: 80, height: 40, alt: 'Logo' };
@@ -1528,10 +1528,10 @@ describe('round 3: the page script (spec-round3.md 3.5)', () => {
     await o.set('social_icon_px', '31', 'input');
     expect(lastFields(o).social_icon_px).toBe('31');
     expect(o.$('sig-logo-px').textContent).toBe('31 pixels');
-    expect(o.$('sig-source-code').textContent).toContain('/i/s2/x-000000-31.png');
+    expect(o.$('sig-source-code').textContent).toContain('/i/s3/x-000000-31.png');
     expect(o.$('sig-source-code').textContent).toBe(expected({ ...LOGOS, social_style: 'icons', social_icon_px: '31' }).html);
     // The meter counts the files actually written: LinkedIn's [in] square at 31, X's at 31, Instagram's at 31.
-    expect(builtPictures(o).map((p) => p.src.replace(`${ORIGIN}/i/s2/`, ''))).toEqual(['li-2867b2-31.png', 'x-000000-31.png', 'instagram-ff0069-31.png']);
+    expect(builtPictures(o).map((p) => p.src.replace(`${ORIGIN}/i/s3/`, ''))).toEqual(['li-2867b2-31.png', 'x-000000-31.png', 'instagram-ff0069-31.png']);
     expect(o.$('sig-meter-facts').textContent).toContain(counted3(builtPictures(o)));
   });
 
@@ -1548,20 +1548,20 @@ describe('round 3: the page script (spec-round3.md 3.5)', () => {
     expect(o.$('sig-logo-raise-note').textContent).toBe(say('W-I85', { px: '30 pixels', slider: '20 pixels', names: 'LinkedIn, Instagram' }));
     expect(o.$('sig-logo-raise-note').textContent).toBe(LATEST['W-I85'].replace('{px}', '30 pixels').replace(/\{slider\}/g, '20 pixels').replace('{names}', 'LinkedIn, Instagram'));
     const html = (): string => o.$('sig-source-code').textContent;
-    for (const file of ['li-2867b2-30.png', 'x-000000-30.png', 'instagram-ff0069-30.png']) expect(html()).toContain(`/i/s2/${file}" width="30" height="30"`);
+    for (const file of ['li-2867b2-30.png', 'x-000000-30.png', 'instagram-ff0069-30.png']) expect(html()).toContain(`/i/s3/${file}" width="30" height="30"`);
     // The slider keeps the visitor's value.
     expect([lastFields(o).social_icon_px, o.$('sig-logo-px').textContent]).toEqual(['20', '20 pixels']);
     await o.choose('logo_min_instagram', 'word');
     expect(lastFields(o).logo_min_instagram).toBe('word');
-    expect(html()).not.toContain('/i/s2/instagram-');
+    expect(html()).not.toContain('/i/s3/instagram-');
     expect(html()).toContain('>Instagram</span></a></td>');
     // LinkedIn alone raises the row now: 21, W-I85s.
-    expect(html()).toContain('/i/s2/li-2867b2-21.png" width="21" height="21"');
-    expect(html()).toContain('/i/s2/x-000000-21.png');
+    expect(html()).toContain('/i/s3/li-2867b2-21.png" width="21" height="21"');
+    expect(html()).toContain('/i/s3/x-000000-21.png');
     expect(o.$('sig-logo-raise-note').textContent).toBe(say('W-I85s', { px: '21 pixels', slider: '20 pixels', names: 'LinkedIn' }));
     await o.choose('logo_min_linkedin', 'word');
     expect(shown(o, 'sig-logo-raise-note')).toBe(false);
-    expect(html()).toContain('/i/s2/x-000000-20.png');
+    expect(html()).toContain('/i/s3/x-000000-20.png');
     await o.choose('logo_min_linkedin', 'raise');
     // The note and the group stay, so the choice can be changed back.
     expect(shown(o, 'sig-logo-min-instagram')).toBe(true);
@@ -1576,7 +1576,7 @@ describe('round 3: the page script (spec-round3.md 3.5)', () => {
     await o.set('social_icon_px', '30');
     expect(shown(o, 'sig-logo-min')).toBe(false);
     expect(shown(o, 'sig-logo-raise-note')).toBe(false);
-    expect(html()).toContain('/i/s2/instagram-ff0069-30.png');
+    expect(html()).toContain('/i/s3/instagram-ff0069-30.png');
     // Nothing is refused and no error is shown.
     expect(o.$('sig-copy-html').disabled).toBe(false);
   });
@@ -1601,14 +1601,14 @@ describe('round 3: the page script (spec-round3.md 3.5)', () => {
     expect(o.$('sig-logo-tile-note').textContent).not.toMatch(/Instagram[^:]*: we found no rule/);
     // White for LinkedIn: its white file, W-I93, and no colour warning for it (it is not the Look colour).
     await o.choose('logo_dark_linkedin', 'white');
-    expect(o.$('sig-source-code').textContent).toContain('/i/s2/liwhite-ffffff-36.png" width="36" height="36"');
+    expect(o.$('sig-source-code').textContent).toContain('/i/s3/liwhite-ffffff-36.png" width="36" height="36"');
     expect(shown(o, 'sig-logo-white-note')).toBe(true);
     await o.choose('logo_dark_x', 'word');
     expect(o.$('sig-source-code').textContent).toContain('>X</span></a></td>');
     // Back to Brand colours: LinkedIn's blue is not listed, its group hides and its white file goes; W-I93 goes with it.
     await o.choose('icon_colour', 'brand');
     expect(groups()).toEqual(['x', 'threads']);
-    expect(o.$('sig-source-code').textContent).toContain('/i/s2/li-2867b2-36.png');
+    expect(o.$('sig-source-code').textContent).toContain('/i/s3/li-2867b2-36.png');
     expect(shown(o, 'sig-logo-white-note')).toBe(false);
     // No logo row: nothing of this shows.
     await o.choose('social_style', 'text');
@@ -1642,7 +1642,7 @@ describe('round 3: the page script (spec-round3.md 3.5)', () => {
     const o = open();
     await withLogos(o, { name: 'Alex', social_x: 'x.com/alex' });
     await o.choose('logo_dark_x', 'white');
-    expect(o.$('sig-source-code').textContent).toContain('/i/s2/x-ffffff-36.png');
+    expect(o.$('sig-source-code').textContent).toContain('/i/s3/x-ffffff-36.png');
     expect(o.$('sig-icon-colour-note').children).toHaveLength(0);
     // The same file chosen as the Look colour is checked: white on white warns.
     await o.choose('logo_dark_x', 'keep');

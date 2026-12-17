@@ -126,7 +126,7 @@ const PICTURES: Record<string, Picture> = {
 const TAGS = new Set(['table', 'tr', 'td', 'a', 'img', 'span', 'br']);
 const ATTRS = new Set(['role', 'cellpadding', 'cellspacing', 'border', 'style', 'valign', 'width', 'height', 'bgcolor', 'colspan', 'href', 'target', 'rel', 'src', 'alt']);
 /** Our icon, logo and flag pictures: absolute on linktocard.com in a signature, root-relative in the preview. */
-const OUR_PICTURE = /^(?:https:\/\/linktocard\.com)?\/(?:i\/s2\/[a-z][a-z0-9]{0,15}-[0-9a-f]{6}-\d{2}|assets\/signature-flags\/v1\/[a-z]{2}(?:-[a-z]{2})?-\d{2})\.png$/;
+const OUR_PICTURE = /^(?:https:\/\/linktocard\.com)?\/(?:i\/s3\/[a-z][a-z0-9]{0,15}-[0-9a-f]{6}-\d{2}|assets\/signature-flags\/v1\/[a-z]{2}(?:-[a-z]{2})?-\d{2})\.png$/;
 
 function allElements(nodes: ChildNode[], out: Element[] = [], others: string[] = []): { elements: Element[]; others: string[] } {
   for (const node of nodes) {
@@ -1164,14 +1164,14 @@ describe('signature-core round 2: contact lines, markers, flags and the logo row
   it('writes the example of spec-round2.md 2.2 in round 4\'s structure: X, LinkedIn as a word (the LinkedIn switch off), the website as our link icon', async () => {
     const off = await coreWithLinkedinOff();
     const data = { name: 'Alex', social: [{ id: 'x', name: 'X', href: 'https://x.com/alex' }, { id: 'linkedin', name: 'LinkedIn', href: 'https://www.linkedin.com/in/alex' }, { id: 'website', name: 'Website', href: 'https://example.com/' }] };
-    const row = `${LOGOCELL('https://x.com/alex', 'https://linktocard.com/i/s2/x-000000-36.png', 36, 'X')}${GAPCELL(18)}${WORDCELL('https://www.linkedin.com/in/alex', 'LinkedIn', 36)}${GAPCELL(18)}${LOGOCELL('https://example.com/', 'https://linktocard.com/i/s2/link-2563eb-36.png', 36, 'Website')}`;
+    const row = `${LOGOCELL('https://x.com/alex', 'https://linktocard.com/i/s3/x-000000-36.png', 36, 'X')}${GAPCELL(18)}${WORDCELL('https://www.linkedin.com/in/alex', 'LinkedIn', 36)}${GAPCELL(18)}${LOGOCELL('https://example.com/', 'https://linktocard.com/i/s3/link-2563eb-36.png', 36, 'Website')}`;
     // E 36, G 18; above the first logo row max(V, G) = 18.
     expect(off.buildSignature(data, { ...OPTIONS, socialStyle: 'icons' })).toBe(SIDE(`<tr>${NAMECELL('Alex')}</tr>${SPACER(18)}${HOLD(`${TABLE_OPEN}<tr>${row}</tr></table>`)}`));
   });
 
   it('writes the example row of spec-round2.md 2.3 exactly, in its contact block: icons mode, medium, teal, a Lebanese flag before the phone number', () => {
     const data = { name: 'Alex', phone: { label: '', text: '+961 1 234 567', href: 'tel:+9611234567' }, flags: { phone: 'lb' } };
-    const row = `<tr><td width="22" valign="middle" style="width:22px;min-width:22px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="tel:+9611234567" style="text-decoration:none"><img src="https://linktocard.com/i/s2/phone-0f766e-16.png" width="16" height="16" alt="Phone" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:16px;height:16px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td><td width="22" valign="middle" style="width:22px;min-width:22px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="tel:+9611234567" style="text-decoration:none"><img src="https://linktocard.com/assets/signature-flags/v1/lb-16.png" width="16" height="12" alt="Lebanon" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:16px;height:12px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td><td valign="middle" style="padding:0;vertical-align:middle;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;mso-line-height-rule:exactly;color:#666666"><a href="tel:+9611234567" style="color:#666666;text-decoration:none"><span style="color:#666666;text-decoration:none">+961 1 234 567</span></a></td></tr>`;
+    const row = `<tr><td width="22" valign="middle" style="width:22px;min-width:22px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="tel:+9611234567" style="text-decoration:none"><img src="https://linktocard.com/i/s3/phone-0f766e-16.png" width="16" height="16" alt="Phone" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:16px;height:16px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td><td width="22" valign="middle" style="width:22px;min-width:22px;padding:0;vertical-align:middle;font-size:1px;line-height:1px"><a href="tel:+9611234567" style="text-decoration:none"><img src="https://linktocard.com/assets/signature-flags/v1/lb-16.png" width="16" height="12" alt="Lebanon" border="0" style="display:block;border:0;outline:none;text-decoration:none;width:16px;height:12px;font-family:Arial,Helvetica,sans-serif;font-size:12px;line-height:14px;color:#767676"></a></td><td valign="middle" style="padding:0;vertical-align:middle;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:18px;mso-line-height-rule:exactly;color:#666666"><a href="tel:+9611234567" style="color:#666666;text-decoration:none"><span style="color:#666666;text-decoration:none">+961 1 234 567</span></a></td></tr>`;
     const teal = { ...OPTIONS, accent: '#0f766e', contactMarks: 'icons' };
     expect(core.buildSignature(data, teal)).toBe(SIDE(`<tr>${NAMECELL('Alex', '#0f766e')}</tr>${SPACER(9)}${HOLD(`${TABLE_OPEN}${row}</table>`)}`));
     // "Your own" teal with another main colour gives the same icon.
@@ -1238,7 +1238,7 @@ describe('signature-core round 2: contact lines, markers, flags and the logo row
     const data = { ...DETAIL_DATA };
     const flagOnly = core.buildSignature(data, { ...OPTIONS, socialStyle: 'text' }) as string;
     expect(flagOnly).toContain('lb-16.png');
-    expect(flagOnly).not.toMatch(/\/i\/s2\//);
+    expect(flagOnly).not.toMatch(/\/i\/s3\//);
     // The outer table, the column, the name with its flag, and the contact table (spec-round4.md 2.1).
     expect(flagOnly.match(/<table /g)).toHaveLength(4);
     for (const contactMarks of ['none', 'labels', 'icons']) {
@@ -1274,13 +1274,13 @@ describe('signature-core round 2: contact lines, markers, flags and the logo row
     for (const px of [16, 17, 30, 36, 40]) {
       const sized = core.buildSignature({ ...ICON_DATA_SET, social: logosOnly.filter((item) => item.id !== 'instagram') }, { ...ICON_OPTIONS, logoPx: px }) as string;
       const g = Math.ceil(px / 2);
-      expect(sized).toContain(`<img src="https://linktocard.com/i/s2/x-000000-${px}.png" width="${px}" height="${px}" alt="X"`);
+      expect(sized).toContain(`<img src="https://linktocard.com/i/s3/x-000000-${px}.png" width="${px}" height="${px}" alt="X"`);
       expect(sized).toContain(`<td width="${g}" style="width:${g}px;min-width:${g}px;font-size:1px;line-height:1px">&nbsp;</td>`);
       expect(sized.match(/<td width="(\d+)" style="width:\d+px;min-width/g)!.every((cell) => cell === `<td width="${g}" style="width:${g}px;min-width`), String(px)).toBe(true);
     }
     // The slider's bounds: a size outside them is clamped, anything else is the default.
     for (const [given, px] of [[8, 16], [99, 40], ['24', 24], [23.6, 24], ['big', 36], [null, 36]] as const) {
-      expect(core.buildSignature(ICON_DATA_SET, { ...ICON_OPTIONS, logoPx: given }), String(given)).toContain(`/i/s2/x-000000-${Math.max(px, 30)}.png`);
+      expect(core.buildSignature(ICON_DATA_SET, { ...ICON_OPTIONS, logoPx: given }), String(given)).toContain(`/i/s3/x-000000-${Math.max(px, 30)}.png`);
     }
     // Words in the logo row: YouTube (and Snapchat and Discord), never a picture.
     expect(html).toContain('>YouTube</span></a></td>');
@@ -1343,7 +1343,7 @@ describe('signature-core round 2: colours of icons and logos (1.4)', () => {
     for (const iconColour of core.ICON_COLOURS as string[]) {
       for (const iconHex of ['#c2410c', '#000000', '#ffffff']) {
         for (const src of core.signaturePictures(ICON_DATA_SET, { ...ICON_OPTIONS, iconColour, iconHex }).map((p: { src: string }) => p.src) as string[]) {
-          const [, glyph, hex] = /\/i\/s2\/([a-z0-9]+)-([0-9a-f]{6})-\d+\.png$/.exec(src)!;
+          const [, glyph, hex] = /\/i\/s3\/([a-z0-9]+)-([0-9a-f]{6})-\d+\.png$/.exec(src)!;
           const g = glyphs[glyph!]!;
           expect(g.anyColour || hex === g.brand || Object.values(g.variants).includes(hex!), src).toBe(true);
         }
@@ -1390,8 +1390,8 @@ describe('signature-core round 2: colours of icons and logos (1.4)', () => {
 
 describe('signature-core round 2: the pictures and their addresses (1.1, 1.15, 2.1)', () => {
   it('iconSrc, flagSrc and iconBase write the addresses of 2.1 from the page\'s own origin', () => {
-    expect(core.iconSrc('https://linktocard.com', 'phone', '#0F766E', 16)).toBe('https://linktocard.com/i/s2/phone-0f766e-16.png');
-    expect(core.iconSrc('', 'x', '000000', 36)).toBe('/i/s2/x-000000-36.png');
+    expect(core.iconSrc('https://linktocard.com', 'phone', '#0F766E', 16)).toBe('https://linktocard.com/i/s3/phone-0f766e-16.png');
+    expect(core.iconSrc('', 'x', '000000', 36)).toBe('/i/s3/x-000000-36.png');
     expect(core.flagSrc('https://linktocard.com', 'sh-ac', 20)).toBe('https://linktocard.com/assets/signature-flags/v1/sh-ac-20.png');
     for (const [origin, base] of [
       ['https://linktocard.com', 'https://linktocard.com'], ['https://staging.example.workers.dev', 'https://staging.example.workers.dev'],
@@ -1400,7 +1400,7 @@ describe('signature-core round 2: the pictures and their addresses (1.1, 1.15, 2
       ['file://', 'https://linktocard.com'], ['https://a"b.example', 'https://linktocard.com'], ['', 'https://linktocard.com'],
     ]) expect(core.iconBase(origin), origin).toBe(base);
     const staging = core.normalizeFields({ ...ALL_FIELDS, social_style: 'icons', icon_base: 'https://staging.example.workers.dev' }, limits);
-    expect(core.buildSignature(staging.data, staging.options)).toContain('src="https://staging.example.workers.dev/i/s2/x-000000-36.png"');
+    expect(core.buildSignature(staging.data, staging.options)).toContain('src="https://staging.example.workers.dev/i/s3/x-000000-36.png"');
   });
 
   it('signaturePictures lists each different picture once, in the order the signature has them, with its file\'s bytes', async () => {
@@ -1411,7 +1411,7 @@ describe('signature-core round 2: the pictures and their addresses (1.1, 1.15, 2
     expect(list.map((p) => p.src)).toEqual([...new Set(written)]);
     expect(written.length).toBeGreaterThan(list.length);
     expect(list[0]).toEqual({ src: 'https://linktocard.com/assets/signature-flags/v1/lb-20.png', bytes: data.flags.lb.bytes[20], type: 'flag' });
-    expect(list.find((p) => p.src.endsWith('/phone-0f766e-16.png'))).toEqual({ src: 'https://linktocard.com/i/s2/phone-0f766e-16.png', bytes: data.glyphs.phone.bytes[16], type: 'icon' });
+    expect(list.find((p) => p.src.endsWith('/phone-0f766e-16.png'))).toEqual({ src: 'https://linktocard.com/i/s3/phone-0f766e-16.png', bytes: data.glyphs.phone.bytes[16], type: 'icon' });
     expect(list.filter((p) => p.src.endsWith('/lb-16.png'))).toHaveLength(1);
     expect(core.signaturePictures(SMALL, OPTIONS)).toEqual([]);
     expect(core.signaturePictures({ ...SMALL, name: '' }, ICON_OPTIONS)).toEqual([]);
@@ -1420,16 +1420,16 @@ describe('signature-core round 2: the pictures and their addresses (1.1, 1.15, 2
   it('ourPicture recognises our icons and flags by host and path, with their bytes; nothing else', async () => {
     const data = (await import('../../site/public/assets/js/signature-icon-data.js' as string)).ICON_DATA;
     const hosts = ['linktocard.com', 'localhost:8787'];
-    expect(core.ourPicture('https://linktocard.com/i/s2/phone-0f766e-16.png', hosts)).toEqual({ type: 'icon', glyph: 'phone', hex: '0f766e', px: 16, bytes: data.glyphs.phone.bytes[16] });
-    expect(core.ourPicture('https://linktocard.com/i/s2/x-ffffff-40.png?v=1', hosts)).toEqual({ type: 'icon', glyph: 'x', hex: 'ffffff', px: 40, bytes: data.glyphs.x.bytes[40] });
+    expect(core.ourPicture('https://linktocard.com/i/s3/phone-0f766e-16.png', hosts)).toEqual({ type: 'icon', glyph: 'phone', hex: '0f766e', px: 16, bytes: data.glyphs.phone.bytes[16] });
+    expect(core.ourPicture('https://linktocard.com/i/s3/x-ffffff-40.png?v=1', hosts)).toEqual({ type: 'icon', glyph: 'x', hex: 'ffffff', px: 40, bytes: data.glyphs.x.bytes[40] });
     expect(core.ourPicture('http://localhost:8787/assets/signature-flags/v1/lb-16.png', hosts)).toEqual({ type: 'flag', cc: 'lb', width: 16, bytes: data.flags.lb.bytes[16] });
     for (const other of [
-      'https://evil.example/i/s2/phone-0f766e-16.png', 'https://linktocard.com.evil.example/i/s2/phone-0f766e-16.png', 'https://localhost/i/s2/phone-0f766e-16.png',
-      'https://linktocard.com/i/s2/phone-0f766e-36.png', 'https://linktocard.com/i/s2/facebook-000000-36.png', 'https://linktocard.com/i/s2/nope-0f766e-16.png',
-      // Round 2 and 3's set s1 is retired (spec-round4.md 1.5); 42 is no longer served.
-      'https://linktocard.com/i/s1/phone-0f766e-16.png', 'https://linktocard.com/i/s2/x-ffffff-42.png', 'https://linktocard.com/i/s2/phone-0F766E-16.png',
+      'https://evil.example/i/s3/phone-0f766e-16.png', 'https://linktocard.com.evil.example/i/s3/phone-0f766e-16.png', 'https://localhost/i/s3/phone-0f766e-16.png',
+      'https://linktocard.com/i/s3/phone-0f766e-36.png', 'https://linktocard.com/i/s3/facebook-000000-36.png', 'https://linktocard.com/i/s3/nope-0f766e-16.png',
+      // Round 2 and 3's set s1 and round 4's first set s2 are retired (spec-round4.md 1.5); 42 is no longer served.
+      'https://linktocard.com/i/s1/phone-0f766e-16.png', 'https://linktocard.com/i/s2/phone-0f766e-16.png', 'https://linktocard.com/i/s3/x-ffffff-42.png', 'https://linktocard.com/i/s3/phone-0F766E-16.png',
       'https://linktocard.com/assets/signature-flags/v1/xx-16.png',
-      'https://linktocard.com/assets/signature-flags/v1/lb-24.png', 'https://linktocard.com/assets/signature-flags/v2/lb-16.png', '/i/s2/phone-0f766e-16.png', 'data:image/png;base64,AA==',
+      'https://linktocard.com/assets/signature-flags/v1/lb-24.png', 'https://linktocard.com/assets/signature-flags/v2/lb-16.png', '/i/s3/phone-0f766e-16.png', 'data:image/png;base64,AA==',
     ]) expect(core.ourPicture(other, hosts), other).toBeNull();
     // Every picture the builder writes is recognised.
     for (const p of core.signaturePictures(DETAIL_DATA, DETAIL_OPTIONS) as Array<{ src: string; bytes: number }>) expect(core.ourPicture(p.src, ['linktocard.com']).bytes).toBe(p.bytes);
@@ -1439,7 +1439,7 @@ describe('signature-core round 2: the pictures and their addresses (1.1, 1.15, 2
     const preview = core.buildPreview(DETAIL_DATA, DETAIL_OPTIONS, null) as string;
     const srcs = [...preview.matchAll(/src="([^"]*)"/g)].map((m) => m[1]!);
     expect(srcs.length).toBeGreaterThan(10);
-    for (const src of srcs) expect(src, src).toMatch(/^\/(?:i\/s2|assets\/signature-flags\/v1)\//);
+    for (const src of srcs) expect(src, src).toMatch(/^\/(?:i\/s3|assets\/signature-flags\/v1)\//);
     expect(preview).not.toMatch(/https?:|target=|rel=/);
     expect(structureProblems(preview, true)).toEqual([]);
     expect(structureProblems(core.buildSignature(DETAIL_DATA, DETAIL_OPTIONS))).toEqual([]);
@@ -1458,7 +1458,7 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
   const R3 = { ...OPTIONS, socialStyle: 'icons', iconContrastMin: SIGNATURE.iconContrastMin };
   const ICON_BYTES = async () => (await import('../../site/public/assets/js/signature-icon-data.js' as string)).ICON_DATA as { glyphs: Record<string, { bytes: Record<number, number> }> };
   /** Our logo pictures of a signature, as "glyph-hex-px" in the order written (contact icons left out). */
-  const logos = (html: string): string[] => [...html.matchAll(/\/i\/s2\/([a-z]+-[0-9a-f]{6}-\d+)\.png" width="\d+" height="\d+" alt="(?!Phone|Email|Website"|Company)/g)].map((m) => m[1]!);
+  const logos = (html: string): string[] => [...html.matchAll(/\/i\/s3\/([a-z]+-[0-9a-f]{6}-\d+)\.png" width="\d+" height="\d+" alt="(?!Phone|Email|Website"|Company)/g)].map((m) => m[1]!);
 
   // spec-round4.md 2.2: the fields of the five examples, then the flags, the address base and (side) the picture.
   const FIELDS_22: Record<string, string> = {
@@ -1681,7 +1681,7 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
     for (const [iconColour, glyph, hex, kept] of rows) {
       expect(core.resolveLogo('li', { iconColour, iconHex: '#c2410c' }), iconColour).toEqual({ glyph, hex, kept });
       const html = core.buildSignature({ name: 'A', social: [LI] }, { ...R3, iconColour, iconHex: '#c2410c' }) as string;
-      expect(html, iconColour).toContain(`<img src="https://linktocard.com/i/s2/${glyph}-${hex.slice(1)}-36.png" width="36" height="36" alt="LinkedIn"`);
+      expect(html, iconColour).toContain(`<img src="https://linktocard.com/i/s3/${glyph}-${hex.slice(1)}-36.png" width="36" height="36" alt="LinkedIn"`);
       expect(icons.glyphs[glyph]!.bytes[36], glyph).toBeGreaterThan(0);
       expect(core.officialColourNetworks({ name: 'A', social: [LI] }, { ...R3, iconColour }), iconColour).toEqual(kept ? ['LinkedIn'] : []);
     }
@@ -1705,9 +1705,9 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
     expect(off.belowMinimum({ name: 'A', social: [LI] }, { ...R3, logoPx: 20 })).toEqual([]);
     expect(off.darkLogos({ name: 'A', social: [LI] }, { ...R3, iconColour: 'black' })).toEqual([]);
     expect(off.DEFAULT_OPTIONS.logoMin).toEqual({ facebook: 'raise', instagram: 'raise' });
-    expect(off.ourPicture('https://linktocard.com/i/s2/li-2867b2-24.png', ['linktocard.com'])).toBeNull();
-    expect(off.ourPicture('https://linktocard.com/i/s2/liwhite-ffffff-36.png', ['linktocard.com'])).toBeNull();
-    expect(off.ourPicture('https://linktocard.com/i/s2/x-000000-24.png', ['linktocard.com'])).not.toBeNull();
+    expect(off.ourPicture('https://linktocard.com/i/s3/li-2867b2-24.png', ['linktocard.com'])).toBeNull();
+    expect(off.ourPicture('https://linktocard.com/i/s3/liwhite-ffffff-36.png', ['linktocard.com'])).toBeNull();
+    expect(off.ourPicture('https://linktocard.com/i/s3/x-000000-24.png', ['linktocard.com'])).not.toBeNull();
   });
 
   it('belowMinimum: Instagram below 30, LinkedIn below 21, none from 30; [] for words, boxes, compact or no name (B2)', () => {
@@ -1723,7 +1723,7 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
     // In the HTML: 'raise' draws every logo at the highest minimum (spec-round4.md 1.2), 'word' writes a word at E.
     const html = core.buildSignature(data, { ...R3, logoPx: 16 }) as string;
     expect(logos(html)).toEqual(['li-2867b2-30', 'x-000000-30', 'facebook-0866ff-30', 'instagram-ff0069-30', 'github-181717-30', 'tiktok-000000-30', 'whatsapp-25d366-30', 'telegram-26a5e4-30', 'pinterest-e60023-30', 'threads-000000-30']);
-    expect(html).toContain('/i/s2/li-2867b2-30.png" width="30" height="30"');
+    expect(html).toContain('/i/s3/li-2867b2-30.png" width="30" height="30"');
     const words = core.buildSignature(data, { ...R3, logoPx: 16, logoMin: { instagram: 'word', linkedin: 'word' } }) as string;
     expect(words).toContain(WORDCELL('https://instagram.example/alex', 'Instagram', 16));
     expect(words).not.toMatch(/instagram-|\/li-/);
@@ -1774,30 +1774,30 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
     const data = { name: 'Alex', social: [LI, X, IG, net('threads')] };
     // Instagram raises the row to 30 at the slider's 24: every logo is 30, the white versions too.
     const html = core.buildSignature(data, { ...R3, iconColour: 'black', logoPx: 24, logoDark: { linkedin: 'white', x: 'white', instagram: 'white', threads: 'white' } }) as string;
-    expect(html).toContain('<img src="https://linktocard.com/i/s2/liwhite-ffffff-30.png" width="30" height="30" alt="LinkedIn"');
-    expect(html).toContain('<img src="https://linktocard.com/i/s2/x-ffffff-30.png" width="30" height="30" alt="X"');
-    expect(html).toContain('<img src="https://linktocard.com/i/s2/instagram-ffffff-30.png" width="30" height="30" alt="Instagram"');
+    expect(html).toContain('<img src="https://linktocard.com/i/s3/liwhite-ffffff-30.png" width="30" height="30" alt="LinkedIn"');
+    expect(html).toContain('<img src="https://linktocard.com/i/s3/x-ffffff-30.png" width="30" height="30" alt="X"');
+    expect(html).toContain('<img src="https://linktocard.com/i/s3/instagram-ffffff-30.png" width="30" height="30" alt="Instagram"');
     // Threads has no white version: 'white' counts as 'keep'.
-    expect(html).toContain('/i/s2/threads-000000-30.png');
+    expect(html).toContain('/i/s3/threads-000000-30.png');
     // A white logo chosen here is not named in W-I32 (it is not in its own colours) and is marked for iconColourCheck.
     expect(core.officialColourNetworks(data, { ...R3, iconColour: 'grey', logoDark: { x: 'white' } })).toEqual(['LinkedIn', 'Threads']);
     const words = core.buildSignature(data, { ...R3, iconColour: 'black', logoPx: 24, logoDark: { linkedin: 'word', x: 'word', threads: 'word' } }) as string;
     for (const name of ['LinkedIn', 'X', 'Threads']) expect(words).toContain(`<span style="color:#2563eb;text-decoration:none">${name}</span></a></td>`);
-    expect(words).not.toMatch(/\/i\/s2\/(?:li|x|threads)-/);
+    expect(words).not.toMatch(/\/i\/s3\/(?:li|x|threads)-/);
     // Brand colours: LinkedIn's blue is not listed, so its dark choice does nothing; X's does.
     const brand = core.buildSignature(data, { ...R3, logoPx: 24, logoDark: { linkedin: 'word', x: 'white' } }) as string;
-    expect(brand).toContain('/i/s2/li-2867b2-30.png');
-    expect(brand).toContain('/i/s2/x-ffffff-30.png');
+    expect(brand).toContain('/i/s3/li-2867b2-30.png');
+    expect(brand).toContain('/i/s3/x-ffffff-30.png');
     // A word in either choice wins: below its minimum with 'word' and 'white' for the dark, or 'raise' and 'word'.
     expect(core.buildSignature({ name: 'A', social: [IG] }, { ...R3, iconColour: 'black', logoPx: 20, logoMin: { instagram: 'word' }, logoDark: { instagram: 'white' } })).not.toContain('instagram-');
     expect(core.buildSignature({ name: 'A', social: [IG] }, { ...R3, iconColour: 'black', logoPx: 20, logoMin: { instagram: 'raise' }, logoDark: { instagram: 'word' } })).not.toContain('instagram-');
     // 'keep' (the default): as chosen; so is any value that is not a choice, null and inherited names included.
-    expect(core.buildSignature({ name: 'A', social: [IG] }, { ...R3, iconColour: 'black', logoPx: 20 })).toContain('/i/s2/instagram-000000-30.png');
+    expect(core.buildSignature({ name: 'A', social: [IG] }, { ...R3, iconColour: 'black', logoPx: 20 })).toContain('/i/s3/instagram-000000-30.png');
     for (const odd of [null, undefined, 'WORD', 'toString', 1]) {
       const html = core.buildSignature({ name: 'A', social: [IG] }, { ...R3, iconColour: 'black', logoPx: 20, logoMin: { instagram: odd }, logoDark: { instagram: odd } });
-      expect(html, String(odd)).toContain('/i/s2/instagram-000000-30.png');
+      expect(html, String(odd)).toContain('/i/s3/instagram-000000-30.png');
     }
-    expect(core.buildSignature({ name: 'A', social: [IG] }, { ...R3, logoPx: 20, logoMin: Object.create({ instagram: 'word' }) })).toContain('/i/s2/instagram-ff0069-30.png');
+    expect(core.buildSignature({ name: 'A', social: [IG] }, { ...R3, logoPx: 20, logoMin: Object.create({ instagram: 'word' }) })).toContain('/i/s3/instagram-ff0069-30.png');
   });
 
   it('signaturePictures lists the addresses actually written, at E, with their bytes; iconColourCheck leaves out the dark choice\'s white logos (B3)', async () => {
@@ -1806,19 +1806,19 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
     const options = { ...R3, logoPx: 24, logoDark: { x: 'white' } };
     // Instagram raises the row to 30 at the slider's 24 (spec-round4.md 5.2 B3).
     expect(core.signaturePictures(data, options)).toEqual([
-      { src: 'https://linktocard.com/i/s2/li-2867b2-30.png', bytes: icons.glyphs.li!.bytes[30], type: 'icon' },
-      { src: 'https://linktocard.com/i/s2/x-ffffff-30.png', bytes: icons.glyphs.x!.bytes[30], type: 'icon', dark: true },
-      { src: 'https://linktocard.com/i/s2/instagram-ff0069-30.png', bytes: icons.glyphs.instagram!.bytes[30], type: 'icon' },
+      { src: 'https://linktocard.com/i/s3/li-2867b2-30.png', bytes: icons.glyphs.li!.bytes[30], type: 'icon' },
+      { src: 'https://linktocard.com/i/s3/x-ffffff-30.png', bytes: icons.glyphs.x!.bytes[30], type: 'icon', dark: true },
+      { src: 'https://linktocard.com/i/s3/instagram-ff0069-30.png', bytes: icons.glyphs.instagram!.bytes[30], type: 'icon' },
     ]);
     // LinkedIn raises it to 21 at the slider's 16 with Instagram a word.
     expect(core.signaturePictures(data, { ...R3, logoPx: 16, logoMin: { instagram: 'word' } })).toEqual([
-      { src: 'https://linktocard.com/i/s2/li-2867b2-21.png', bytes: icons.glyphs.li!.bytes[21], type: 'icon' },
-      { src: 'https://linktocard.com/i/s2/x-000000-21.png', bytes: icons.glyphs.x!.bytes[21], type: 'icon' },
+      { src: 'https://linktocard.com/i/s3/li-2867b2-21.png', bytes: icons.glyphs.li!.bytes[21], type: 'icon' },
+      { src: 'https://linktocard.com/i/s3/x-000000-21.png', bytes: icons.glyphs.x!.bytes[21], type: 'icon' },
     ]);
     // LinkedIn's black file, by the colour choice (not marked: it is the Look colour), at 21 for the slider's 17.
     expect(core.signaturePictures({ name: 'A', social: [LI, X] }, { ...R3, logoPx: 17, iconColour: 'black' })).toEqual([
-      { src: 'https://linktocard.com/i/s2/liblack-000000-21.png', bytes: icons.glyphs.liblack!.bytes[21], type: 'icon' },
-      { src: 'https://linktocard.com/i/s2/x-000000-21.png', bytes: icons.glyphs.x!.bytes[21], type: 'icon' },
+      { src: 'https://linktocard.com/i/s3/liblack-000000-21.png', bytes: icons.glyphs.liblack!.bytes[21], type: 'icon' },
+      { src: 'https://linktocard.com/i/s3/x-000000-21.png', bytes: icons.glyphs.x!.bytes[21], type: 'icon' },
     ]);
     // iconColourCheck: X's white logo chosen for the dark background is not checked; the same file chosen as the Look
     // colour (White) is, and fails on white paper.
@@ -1836,14 +1836,15 @@ describe('signature-core rounds 3 and 4: LinkedIn\'s [in] square, one logo size,
   it('ourPicture recognises LinkedIn\'s [in] squares and every size, only in their own colours and from their minimums (B3)', async () => {
     const icons = await ICON_BYTES();
     const hosts = ['linktocard.com'];
-    expect(core.ourPicture('https://linktocard.com/i/s2/li-2867b2-24.png', hosts)).toEqual({ type: 'icon', glyph: 'li', hex: '2867b2', px: 24, bytes: icons.glyphs.li!.bytes[24] });
-    expect(core.ourPicture('https://linktocard.com/i/s2/x-000000-17.png', hosts)).toEqual({ type: 'icon', glyph: 'x', hex: '000000', px: 17, bytes: icons.glyphs.x!.bytes[17] });
-    expect(core.ourPicture('https://linktocard.com/i/s2/liwhite-ffffff-40.png', hosts)).toMatchObject({ glyph: 'liwhite', px: 40 });
-    expect(core.ourPicture('https://linktocard.com/i/s2/li-2867b2-21.png', hosts)).toMatchObject({ glyph: 'li', px: 21 });
+    expect(core.ourPicture('https://linktocard.com/i/s3/li-2867b2-24.png', hosts)).toEqual({ type: 'icon', glyph: 'li', hex: '2867b2', px: 24, bytes: icons.glyphs.li!.bytes[24] });
+    expect(core.ourPicture('https://linktocard.com/i/s3/x-000000-17.png', hosts)).toEqual({ type: 'icon', glyph: 'x', hex: '000000', px: 17, bytes: icons.glyphs.x!.bytes[17] });
+    expect(core.ourPicture('https://linktocard.com/i/s3/liwhite-ffffff-40.png', hosts)).toMatchObject({ glyph: 'liwhite', px: 40 });
+    expect(core.ourPicture('https://linktocard.com/i/s3/li-2867b2-21.png', hosts)).toMatchObject({ glyph: 'li', px: 21 });
     for (const other of ['instagram-ff0069-29', 'li-2867b2-20', 'li-0a66c2-36', 'li-000000-36', 'liblack-2867b2-36', 'linkedin-2867b2-36', 'x-000000-41', 'x-000000-15', 'x-000000-42']) {
-      expect(core.ourPicture(`https://linktocard.com/i/s2/${other}.png`, hosts), other).toBeNull();
+      expect(core.ourPicture(`https://linktocard.com/i/s3/${other}.png`, hosts), other).toBeNull();
     }
     expect(core.ourPicture('https://linktocard.com/i/s1/li-2867b2-24.png', hosts)).toBeNull();
     expect(core.ourPicture('https://linktocard.com/i/s1/linkedin-2867b2-24.png', hosts)).toBeNull();
+    expect(core.ourPicture('https://linktocard.com/i/s2/li-2867b2-24.png', hosts)).toBeNull();
   });
 });

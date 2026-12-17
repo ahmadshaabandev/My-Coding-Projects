@@ -27,8 +27,9 @@ on 2026-11-30 (step 1 (a)).
   shrink one the visitor already has, all in the visitor's browser. `deploy:staging` builds it and `deploy:production`
   does not. Staging after the review; production only with the owner's OK, after the wording is approved (every
   sentence of the tool is NOT APPROVED) and after the manual checks of GO-LIVE.md section 22. Since round 2
-  (`reports/email-signature-tool/spec-round2.md`) one Worker route serves its icons and logos, `GET /i/s2/...` (since
-  round 4; `/i/s1/` was retired before production, `reports/email-signature-tool/spec-round4.md` 1.5), behind
+  (`reports/email-signature-tool/spec-round2.md`) one Worker route serves its icons and logos, `GET /i/s3/...` (since
+  round 4's polish 3; `/i/s1/` and `/i/s2/` were retired before production, `reports/email-signature-tool/spec-round4.md`
+  1.5), behind
   the variable `SIGNATURE_ICONS_ENABLED` (`"true"` locally and on staging, `"false"` in production); no binding,
   secret, migration, cron or Content-Security-Policy change.
 - **Live in production since 2026-12-12: the Roblox pants tile** (version `af044845-434d-428d-bdf9-8329beab335d` at
@@ -476,15 +477,17 @@ on 2026-11-30 (step 1 (a)).
   - **Free pages** (site features only): `/tools` (the tool hub), five one-app link preview
     checkers, and `/tools/merge-pdf` and `/tools/image-to-pdf`, which work entirely in the browser.
 - Email signature icons (built; staging only, `SIGNATURE_ICONS_ENABLED`, `src/signature/route.ts`):
-  `GET /i/s2/{glyph}-{rrggbb}-{px}.png` (and HEAD), a contact icon or network logo of the email signature tool, drawn
+  `GET /i/s3/{glyph}-{rrggbb}-{px}.png` (and HEAD), a contact icon or network logo of the email signature tool, drawn
   from a stored recipe in the requested colour at 2x of a CSS size, for the signatures the tool copies and its preview.
   Glyph, colour and size are checked against `src/signature/icon-catalog.ts` and `SIGNATURE` in `src/config.ts`; a
   network's logo only in the colours its brand rules allow. Anything else, or the switch off, answers like any
   unknown image. `Cache-Control: public, max-age=31536000, immutable` and `caches.default`; no log, no rate limit, no
-  storage. What a URL under `/i/s2/` returns never changes and is never removed (sent emails point at it; a redraw
-  goes to `/i/s3/`); `tests/node/fixtures/signature/icons-s2-sha256.json` pins the bytes (GO-LIVE.md section 22).
-  `/i/s2/` replaced `/i/s1/` before production (round 4: a pale rim on three two-tone logos, LinkedIn's [in] square);
-  `/i/s1/` was only ever served on staging and now answers like any unknown image.
+  storage. What a URL under `/i/s3/` returns never changes and is never removed (sent emails point at it; a redraw
+  goes to `/i/s4/`); `tests/node/fixtures/signature/icons-s3-sha256.json` pins the bytes (GO-LIVE.md section 22).
+  `/i/s2/` replaced `/i/s1/` before production (round 4: a pale rim on three two-tone logos, LinkedIn's [in] square),
+  and `/i/s3/` replaced `/i/s2/` (round 4, polish 3: Facebook's and Pinterest's white mark stopped one device pixel
+  short of the disc's edge); `/i/s1/` was only ever served on staging, `/i/s2/` never, and both answer like any unknown
+  image.
 - A dashboard: sign in by email link, sites and signing secrets, signed-URL builder,
   template editor with live preview, API keys, custom fonts on paid plans, usage, billing.
 - A marketing site: a home page that lists every tool the build publishes (search, filter chips, a "Featured"
@@ -670,7 +673,7 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | `AI_ENABLED` | `"true"` turns every AI image route on (`/api/tools/ai/*`, `/api/ai/*`, `/v1/ai/*`). Anything else: only new generations stop. Every route that generates, checks, uploads, starts or resumes work, or creates or changes a preset answers 503 `not_configured`; reading, deleting and downloading what was made keeps working, as do batch cancel and the QR report form, and a signed cover URL of a stored, paid cover is still served (GO-LIVE-AI.md, "Fast off"). `"true"` locally and on staging; in production `"true"` since deploy 3 of the rollout (2026-12-01, Worker `5584884f-60cf-4910-99d3-51617b908a95`; GO-LIVE.md section 12). `AI_PROVIDER` picks `workers-ai` (the `[ai]` binding) or `mock` (local and tests). `AI_DAILY_NEURON_BUDGET` and `AI_FREE_DAILY_NEURON_BUDGET` (optional) override the daily spend caps of `AI` in `src/config.ts`: staging sets 20,000 and 2,000; production sets neither, so the approved 200,000 and 20,000 apply. The free previews need both Turnstile values (`TURNSTILE_SITE_KEY` and the secret `TURNSTILE_SECRET_KEY`): without either, each answers 503 `not_configured` and `/api/config` says `"free_previews": false`; in production, Cloudflare's test values count as none. A database without the tables of `0009_ai.sql` makes every AI route answer 503 `not_configured`, before any model call. The secret `WEB_RISK_API_KEY` (optional) adds Google Web Risk to the QR link check |
 | `TURNSTILE_SITE_KEY` | The public site key of a Turnstile widget, read by the pages that show the check (`/api/config` and every `verification_required` answer carry it). Staging: Cloudflare's always-pass test key. Production: none yet ("Turnstile" below), so the free AI previews of deploy 3 are refused there until it and the secret are set. Never a test key in production: `check:golive` refuses one under `[env.production.vars]`, and the Worker counts Cloudflare's test values as none there |
 | `OFFICE_ENABLED` | `"true"` turns office files to PDF on (`POST /api/office/convert`, `src/routes/office.ts`); it also needs the `OFFICE` Durable Object binding, whose class `OfficeConverter` runs the converter's container. Anything else: the route answers 503 `not_configured` before any container call. `"true"` locally (no binding there, so 503 `not_configured`) and on staging (with the container); `"false"` in production, which has no container, binding or class declaration (GO-LIVE.md section 21: the way back once it is in production is this switch and a redeploy, not a rollback) |
-| `SIGNATURE_ICONS_ENABLED` | `"true"` serves the email signature tool's icons, `GET /i/s2/{glyph}-{rrggbb}-{px}.png` (`src/signature`; spec `reports/email-signature-tool/spec-round2.md` 1.1, `spec-round4.md` 1.5). Anything else: those URLs answer exactly like any unknown image, with no word about the tool. `"true"` locally and on staging, `"false"` in production until the owner approves the tool there. Once a signature made in production points at `/i/s2/`, it must stay `"true"` for ever (GO-LIVE.md section 22) |
+| `SIGNATURE_ICONS_ENABLED` | `"true"` serves the email signature tool's icons, `GET /i/s3/{glyph}-{rrggbb}-{px}.png` (`src/signature`; spec `reports/email-signature-tool/spec-round2.md` 1.1, `spec-round4.md` 1.5). Anything else: those URLs answer exactly like any unknown image, with no word about the tool. `"true"` locally and on staging, `"false"` in production until the owner approves the tool there. Once a signature made in production points at `/i/s3/`, it must stay `"true"` for ever (GO-LIVE.md section 22) |
 | `CHARTS_ENABLED` | `"true"` turns the chart routes on: signed chart URLs (`GET /v1/chart/...`), `POST /v1/charts` and the free chart maker's endpoint (`POST /api/tools/chart`). Off: they answer 503 `not_configured`; a chart that is already stored keeps being served from `/i/...`. `"true"` locally, on staging and, since deploy 1 of the rollout (2026-11-30), on production |
 
 While a value the selected provider needs is empty (any Paddle variable; for Whop `WHOP_API_KEY` or a
@@ -5291,7 +5294,7 @@ site/tools.catalog.ts   every tool the home page lists, one entry each, in four 
                         the "Featured" tool: featuredTool in site/site.config.json)
 site/partials/chart-maker*.html  the free chart maker, shared by the four chart pages (script: assets/js/chart-maker.js)
 src/charts/             chart images: validation, renderer, signed URLs, charging (routes: src/routes/charts.ts)
-src/signature/          the email signature tool's icons and logos: catalogue, recipes, PNG assembly, the /i/s2/ route
+src/signature/          the email signature tool's icons and logos: catalogue, recipes, PNG assembly, the /i/s3/ route
 site/src-browser/       the in-browser PDF engine, bundled by scripts/build-browser-bundles.mts
 site/src-browser/signature-*.ts  the email signature tool's two engines (HTML, PNG); its page and modules:
                         site/pages/tools/email-signature-generator.html, site/public/assets/js/signature*.js

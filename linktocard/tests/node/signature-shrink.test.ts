@@ -456,20 +456,20 @@ describe('rounds 3 and 4: SHRINK recognises LinkedIn\'s [in] square and every si
     const oursIn = async (shrinkModule: typeof pipeline, source: string) => {
       const analysis = (await shrinkModule.analyse(source, deps({ iconHosts: ['linktocard.com'] }))) as Analysis & { model: EngineModule.SigModel };
       expect(analysis.ok).toBe(true);
-      return (analysis.model.images as Array<EngineModule.SigImage & { ours?: string }>).map((image) => [image.src.replace('https://linktocard.com/i/s2/', ''), image.ours ?? null, image.bytes ?? null]);
+      return (analysis.model.images as Array<EngineModule.SigImage & { ours?: string }>).map((image) => [image.src.replace('https://linktocard.com/i/s3/', ''), image.ours ?? null, image.bytes ?? null]);
     };
     const ours = (shrinkModule: typeof pipeline) => oursIn(shrinkModule, html);
     expect(await ours(pipeline)).toEqual([
       ['li-2867b2-30.png', 'icon', ICON_DATA.glyphs.li.bytes[30]], ['x-000000-30.png', 'icon', ICON_DATA.glyphs.x.bytes[30]],
       ['instagram-ff0069-30.png', 'icon', ICON_DATA.glyphs.instagram.bytes[30]],
     ]);
-    // Instagram as a word: the row stays at 24, and /i/s2/li-2867b2-24.png is ours.
+    // Instagram as a word: the row stays at 24, and /i/s3/li-2867b2-24.png is ours.
     const word = core.normalizeFields({ ...fields, logo_min_instagram: 'word' }, LIMITS);
     expect(await oursIn(pipeline, core.buildSignature(word.data, word.options))).toEqual([
       ['li-2867b2-24.png', 'icon', ICON_DATA.glyphs.li.bytes[24]], ['x-000000-24.png', 'icon', ICON_DATA.glyphs.x.bytes[24]],
     ]);
     // Round 3's addresses are not ours: s1 is retired, and LinkedIn's glyph ids changed (spec-round4.md 1.1, 1.5).
-    const retired = html.replace('/i/s2/li-2867b2-30.png', '/i/s2/linkedin-2867b2-30.png').replace('/i/s2/x-000000-30.png', '/i/s1/x-000000-30.png');
+    const retired = html.replace('/i/s3/li-2867b2-30.png', '/i/s3/linkedin-2867b2-30.png').replace('/i/s3/x-000000-30.png', '/i/s1/x-000000-30.png');
     expect((await oursIn(pipeline, retired)).map((entry) => entry[1])).toEqual([null, null, 'icon']);
     // The same HTML with SIGNATURE.linkedinLogo off: LinkedIn's address is not ours (the route would not serve it).
     vi.resetModules();

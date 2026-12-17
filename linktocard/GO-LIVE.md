@@ -2412,9 +2412,10 @@ What it adds:
 **Round 2: the icon route, the flag files, and what must never change** (branch `signature-1216`;
 `reports/email-signature-tool/spec-round2.md` 1.1; README "What it does", "Email signature icons"):
 
-- `GET|HEAD /i/s2/{glyph}-{rrggbb}-{px}.png` (`/i/s1/` until round 4; `src/signature/route.ts`, registered in
-  `src/routes/images.ts` before `/i/{userId}/{file}`) draws a contact icon or a network logo in the requested colour,
-  at 2x of a CSS size, from the recipes bundled in `src/signature/icon-data.ts`. Glyph, colour and size are checked
+- `GET|HEAD /i/s3/{glyph}-{rrggbb}-{px}.png` (`/i/s1/` until round 4, `/i/s2/` in round 4 before polish 3, never
+  served; `src/signature/route.ts`, registered in `src/routes/images.ts` before `/i/{userId}/{file}`) draws a contact
+  icon or a network logo in the requested colour, at 2x of a CSS size, from the recipes bundled in
+  `src/signature/icon-data.ts`. Glyph, colour and size are checked
   against `src/signature/icon-catalog.ts` and `SIGNATURE` in `src/config.ts` (a logo only in its brand colour or a
   colour its brand rules allow); anything else answers like any unknown image. `Cache-Control: public, max-age=31536000,
   immutable` and `caches.default`; no `console` output, no rate limit, no D1, R2 or KV access.
@@ -2427,26 +2428,27 @@ What it adds:
 - **Icons, logos and flags come with the page.** The page has no mode without them: it always offers the icon, logo
   and flag choices, and the flags are files of the same site feature. So publishing the page in production means
   `SIGNATURE_ICONS_ENABLED = "true"` there from then on (`tests/node/production-site.test.ts` fails a build that
-  publishes `signature` with the switch off, because every `/i/s2/` address in a copied signature would then be a
+  publishes `signature` with the switch off, because every `/i/s3/` address in a copied signature would then be a
   broken picture). A production page without them would first need a build change that removes those choices; there
   is none today. **Once a signature made in production exists** (it points at
-  `https://linktocard.com/i/s2/...` and `/assets/signature-flags/v1/...`), `SIGNATURE_ICONS_ENABLED` stays `"true"` in
+  `https://linktocard.com/i/s3/...` and `/assets/signature-flags/v1/...`), `SIGNATURE_ICONS_ENABLED` stays `"true"` in
   production for ever, and the feature's flag files stay published for ever: sent emails cannot be changed, and
   readers' mail apps load those addresses when a message is opened (Gmail through its image proxy, which may keep a
   copy).
-- **`s2` and `v1` never change.** What a URL under `/i/s2/` or `/assets/signature-flags/v1/` returns never changes and
-  is never removed: `tests/node/fixtures/signature/icons-s2-sha256.json` and `flags-v1-sha256.json` pin every byte,
+- **`s3` and `v1` never change.** What a URL under `/i/s3/` or `/assets/signature-flags/v1/` returns never changes and
+  is never removed: `tests/node/fixtures/signature/icons-s3-sha256.json` and `flags-v1-sha256.json` pin every byte,
   and `tests/signature-icons-route.test.ts` pins some of them through the route. New glyphs or flags may be added; a
-  redraw, a different rasteriser output or a new colour rule for an existing glyph goes to `s3` or `v2`, never into
-  `s2` or `v1`. A test that fails on those pins is never "fixed" by updating the pin. (`s1` was replaced by `s2`
-  before production, in round 4, below; nothing of it was ever in production.)
+  redraw, a different rasteriser output or a new colour rule for an existing glyph goes to `s4` or `v2`, never into
+  `s3` or `v1`. A test that fails on those pins is never "fixed" by updating the pin. (`s1` was replaced by `s2`, and
+  `s2` by `s3`, before production, in round 4, below; nothing of either was ever in production, and `s2` was never
+  served at all.)
 - **Staging signatures break when staging changes.** A signature copied on staging points at the staging host; it
   stops showing its icons and flags when staging is redeployed without them or taken down. That is acceptable for
   testing only; nobody should send real mail with a staging signature.
 - **After each deploy that carries the route** (staging, and production once it is on there), check one icon and one
   flag with curl:
-  `curl -sI https://<host>/i/s2/phone-0f766e-16.png` (200, `content-type: image/png`, `cache-control: public,
-  max-age=31536000, immutable`, an `etag` of `"s2-phone-0f766e-16"`) and
+  `curl -sI https://<host>/i/s3/phone-0f766e-16.png` (200, `content-type: image/png`, `cache-control: public,
+  max-age=31536000, immutable`, an `etag` of `"s3-phone-0f766e-16"`) and
   `curl -sI https://<host>/assets/signature-flags/v1/lb-16.png` (200, `image/png`, the same cache rule). In production
   while the switch is `"false"`, the icon answers 404 like any unknown image, and the flag answers 404 while the
   feature is not in `SITE_FEATURES`.
@@ -2456,7 +2458,7 @@ What it adds:
   download from LinkedIn's brand kit, used under LinkedIn's brand terms, not covered by the repository's licence, see
   `NOTICE` there; the generator stops if their sha256 changes). Round 3 served the whole files as
   `/i/s1/linkedin-2867b2-{px}.png`, `linkedinblack-000000-{px}.png` and `linkedinwhite-ffffff-{px}.png`; since round 4
-  (next item) they are `/i/s2/li-2867b2-{px}.png`, `liblack-000000-{px}.png` and `liwhite-ffffff-{px}.png`. Set to
+  (next item) they are `/i/s3/li-2867b2-{px}.png`, `liblack-000000-{px}.png` and `liwhite-ffffff-{px}.png`. Set to
   `false`, LinkedIn is a word again and those URLs answer 404 like any unknown image, so **once production signatures
   use the logo it stays `true`**. Before production, someone should open LinkedIn's brand page and confirm the minimum
   size (21 px on the [in] box) and the clear space (2x the i-stroke, official via search) that the code applies
@@ -2466,14 +2468,18 @@ What it adds:
   on dark backgrounds (`#121212`), where the two-tone rim mixed the brand colour with white. `s2` draws that rim in the
   logo's own colour, fits our link icon to its square, and serves logos at 16 to 40 px only (no 42). `/i/s1/` is no
   longer registered and answers 404 like any unknown image; staging signatures made before round 4 lose their icons
-  (staging only). LinkedIn is `li`, `liblack` and `liwhite` (`/i/s2/li-2867b2-{px}.png`, `liblack-000000-{px}.png`,
+  (staging only). LinkedIn is `li`, `liblack` and `liwhite` (`/i/s3/li-2867b2-{px}.png`, `liblack-000000-{px}.png`,
   `liwhite-ffffff-{px}.png`) at 21 to 40 px, square like every logo, with clear space 0.3 of its height
   (`logoNetworkClearRatio.linkedin`). The generator uses only the [in] square of each file: the registered-trademark
   sign is cropped off at the owner's decision of 2026-12-17, because it cannot be read at signature sizes; nothing
   else is changed, and the three files stay byte-identical. LinkedIn's guidelines (via search) let the logo go without
   the sign when it would not be legible, but no LinkedIn text found says whether the provided file may be cropped: that
-  question to LinkedIn (trademarkrequest@linkedin.com) is open. Every `s2` URL is pinned in
-  `tests/node/fixtures/signature/icons-s2-sha256.json` (560 renders).
+  question to LinkedIn (trademarkrequest@linkedin.com) is open. **Polish 3: the set `s3`.** `s3` replaced `s2` before
+  `s2` was ever served (round 4 had not been deployed): where the white mark of a two-tone logo meets the disc's edge
+  (Facebook's stem, Pinterest's "P"), `s2` stopped it one device pixel short with a nub of white in the middle, visible
+  on dark backgrounds; `s3` follows the disc's arc there. Only those 75 renders differ (Facebook, Pinterest red and
+  black, every size); everything else is drawn as in `s2`. `/i/s2/` is not registered and answers 404 like any unknown
+  image. Every `s3` URL is pinned in `tests/node/fixtures/signature/icons-s3-sha256.json` (560 renders).
 
 **How staging gets it.** `deploy:staging` has built `signature` since the scaffold (`87e902d`). Run
 `npm run deploy:staging` from a clean checkout of the reviewed commit, after `npm run typecheck` and `npm test` there.
@@ -2508,7 +2514,7 @@ deployed just before it works on both environments (that version keeps the Offic
 `signature` out of `SITE_FEATURES` of the deploy script and redeploy; the page, its files, the tile, the `/tools` block
 and the sitemap entry are no longer published. There is nothing to clean up. **Once production signatures with icons or
 flags exist, neither way back may take the icons or flags offline:** a rollback must go to a version whose
-`SIGNATURE_ICONS_ENABLED` is `"true"` and that still serves the `/i/s2/` route, and taking the tool off production
+`SIGNATURE_ICONS_ENABLED` is `"true"` and that still serves the `/i/s3/` route, and taking the tool off production
 means hiding its page, tile, `/tools` block and sitemap entry while keeping `SIGNATURE_ICONS_ENABLED = "true"` and the
 flag files under `/assets/signature-flags/v1/` published (today the flag files are published only with the site
 feature, so that needs a build change first).

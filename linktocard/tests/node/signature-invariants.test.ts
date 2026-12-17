@@ -219,7 +219,7 @@ describe('signature tool: the preview makes no request to another origin (5.2, 8
                 expect(doc, where).toMatch(/^<!doctype html>/);
                 expect(doc, where).not.toMatch(HTTP);
                 expect(doc, where).not.toMatch(/(?:src|href)="\/\//i);
-                for (const [, src] of doc.matchAll(/src="([^"]*)"/g)) expect(src, where).toMatch(/^(?:blob:|data:image\/|\/i\/s2\/|\/assets\/signature-flags\/v1\/)/);
+                for (const [, src] of doc.matchAll(/src="([^"]*)"/g)) expect(src, where).toMatch(/^(?:blob:|data:image\/|\/i\/s3\/|\/assets\/signature-flags\/v1\/)/);
               }
             }
           }

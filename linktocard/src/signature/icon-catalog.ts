@@ -4,10 +4,11 @@
  * that policy: scripts/build-signature-icons.ts rasterises from it, the icon route (src/signature/route.ts) checks every
  * request against it, and the page module site/public/assets/js/signature-icon-data.js is generated from it.
  *
- * A glyph id is part of every URL a sent email points at (/i/s2/{id}-{rrggbb}-{px}.png), so an id, a size or a colour
- * that is allowed today is never taken away or drawn differently under "s2"; a redraw goes to "s3". New glyphs may be
+ * A glyph id is part of every URL a sent email points at (/i/s3/{id}-{rrggbb}-{px}.png), so an id, a size or a colour
+ * that is allowed today is never taken away or drawn differently under "s3"; a redraw goes to "s4". New glyphs may be
  * added. "s2" replaced "s1" before production (spec-round4.md 1.5): "s1" was only ever served on staging, and its
- * two-tone logos had a pale rim on dark backgrounds; from now on "s2" never changes.
+ * two-tone logos had a pale rim on dark backgrounds. "s3" replaced "s2" before either was served (polish 3): s2 cut the
+ * white mark of Facebook and Pinterest one device pixel short of the disc's edge. From now on "s3" never changes.
  *
  * Colours: contact glyphs and our own link icon take any colour. A network's logo is drawn only in its brand colour and
  * in the variants its brand rules allow (Instagram: any solid colour), so our server never hands out a recoloured mark,
@@ -24,11 +25,11 @@
  */
 import { SIGNATURE } from '../config';
 
-export const ICON_SET = 's2';
+export const ICON_SET = 's3';
 export const FLAG_SET = 'v1';
 
 /**
- * The file name of an icon URL, /i/s2/{glyph}-{rrggbb}-{px}.png: lower case only, six hex digits, a two-digit size.
+ * The file name of an icon URL, /i/s3/{glyph}-{rrggbb}-{px}.png: lower case only, six hex digits, a two-digit size.
  * A glyph id may be a single letter ("x", the X logo; spec-round2.md 2.2 writes /i/s1/x-000000-36.png), so the id part
  * is one letter and up to 15 more letters or digits (spec-round2.md 1.1 wrote {1,15}, which would refuse "x").
  */

@@ -254,7 +254,7 @@ describe('signature-meter: icons, logos and flags (spec-round2.md 1.15)', () => 
     const options = { socialStyle: 'icons', logoPx: 19, iconContrastMin: limits.iconContrastMin, logoDark: { x: 'white' } };
     // Instagram raises the whole row to 30 (the default choice): every logo is drawn, and counted, at 30.
     const pictures = core.signaturePictures(data, options) as Array<{ src: string; bytes: number }>;
-    expect(pictures.map((p) => p.src.replace('https://linktocard.com/i/s2/', ''))).toEqual(['li-2867b2-30.png', 'x-ffffff-30.png', 'instagram-ff0069-30.png', 'github-181717-30.png']);
+    expect(pictures.map((p) => p.src.replace('https://linktocard.com/i/s3/', ''))).toEqual(['li-2867b2-30.png', 'x-ffffff-30.png', 'instagram-ff0069-30.png', 'github-181717-30.png']);
     const exact = ICON_DATA.glyphs.li.bytes[30] + ICON_DATA.glyphs.x.bytes[30] + ICON_DATA.glyphs.instagram.bytes[30] + ICON_DATA.glyphs.github.bytes[30];
     expect(pictures.reduce((sum, p) => sum + p.bytes, 0)).toBe(exact);
     const m = sized(pictures.map((p) => ({ bytes: p.bytes, kind: 'either' })));
@@ -266,7 +266,7 @@ describe('signature-meter: icons, logos and flags (spec-round2.md 1.15)', () => 
       ICON_DATA.glyphs.li.bytes[40], ICON_DATA.glyphs.x.bytes[40], ICON_DATA.glyphs.instagram.bytes[40], ICON_DATA.glyphs.github.bytes[40],
     ]);
     const word = core.signaturePictures(data, { ...options, logoMin: { instagram: 'word' } }) as Array<{ src: string; bytes: number }>;
-    expect(word.map((p) => p.src.replace('https://linktocard.com/i/s2/', ''))).toEqual(['li-2867b2-21.png', 'x-ffffff-21.png', 'github-181717-21.png']);
+    expect(word.map((p) => p.src.replace('https://linktocard.com/i/s3/', ''))).toEqual(['li-2867b2-21.png', 'x-ffffff-21.png', 'github-181717-21.png']);
     expect(sized(word.map((p) => ({ bytes: p.bytes, kind: 'either' }))).imageBytes).toBe(ICON_DATA.glyphs.li.bytes[21] + ICON_DATA.glyphs.x.bytes[21] + ICON_DATA.glyphs.github.bytes[21]);
   });
 });

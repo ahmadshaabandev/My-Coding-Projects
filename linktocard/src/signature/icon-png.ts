@@ -1,11 +1,11 @@
 /**
- * The "s2" PNG of a signature glyph in any colour (spec-round2.md 1.1 and 3.2, spec-round4.md 1.5), assembled from a
+ * The "s3" PNG of a signature glyph in any colour (spec-round2.md 1.1 and 3.2, spec-round4.md 1.5), assembled from a
  * stored recipe: scripts/build-signature-icons.ts rasterised each glyph once into a palette image whose entries are
  * levels of coverage (and, for two-tone logos, of white), and stored the fixed chunks (signature + IHDR, tRNS, IDAT +
  * IEND). A request only writes the PLTE chunk: each entry is the requested colour mixed with white by the entry's white
  * share. No decoding, no compression, and the byte length does not depend on the colour (ICON_BYTES).
  *
- * The output for a glyph, colour and size never changes (tests/node/fixtures/signature/icons-s2-sha256.json pins it).
+ * The output for a glyph, colour and size never changes (tests/node/fixtures/signature/icons-s3-sha256.json pins it).
  */
 import { crc32 } from '../render/png-writer';
 import { ICON_RECIPES } from './icon-data';
@@ -55,7 +55,7 @@ function paletteChunk(rgb: readonly [number, number, number], white: readonly nu
   return chunk;
 }
 
-/** The s2 PNG of a glyph at a CSS size in a colour ('rrggbb'), or null when there is no recipe. Pure; no checks of policy. */
+/** The s3 PNG of a glyph at a CSS size in a colour ('rrggbb'), or null when there is no recipe. Pure; no checks of policy. */
 export function iconPng(glyph: string, hex: string, px: number): Uint8Array | null {
   if (!/^[0-9a-fA-F]{6}$/.test(hex)) return null;
   const parts = partsOf(glyph, px);

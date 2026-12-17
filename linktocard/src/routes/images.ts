@@ -14,10 +14,11 @@
  * It is served whatever AI_ENABLED says: a cover that pages use in their meta tags must not go
  * offline with the switch (there are none in production while the switch has always been off).
  *
- * GET /i/s2/{glyph}-{rrggbb}-{px}.png - an email signature icon or network logo, drawn in the requested colour
- * (src/signature/route.ts; SIGNATURE_ICONS_ENABLED). Off, or for any file that is not a valid s2 icon, it falls
- * through to the stored-image handler below and answers like any unknown image. "s2" is never a user id (u_ + 16
- * base36 characters). /i/s1/ (round 2 and 3, staging only) is no longer registered (spec-round4.md 1.5).
+ * GET /i/s3/{glyph}-{rrggbb}-{px}.png - an email signature icon or network logo, drawn in the requested colour
+ * (src/signature/route.ts; SIGNATURE_ICONS_ENABLED). Off, or for any file that is not a valid s3 icon, it falls
+ * through to the stored-image handler below and answers like any unknown image. "s3" is never a user id (u_ + 16
+ * base36 characters). /i/s1/ (round 2 and 3, staging only) and /i/s2/ (round 4 before polish 3, never served) are not
+ * registered (spec-round4.md 1.5).
  */
 import { Hono } from 'hono';
 import { getUserById } from '../db/client';
@@ -45,8 +46,8 @@ imagesRouter.get('/ai/:file', async (c) => {
   return new Response(head ? null : served.body, { headers: served.headers });
 });
 
-// Before /:userId/:file, which answers when this one calls next() (switch off, or not a valid s2 icon).
-imagesRouter.get('/s2/:file', signatureIconHandler);
+// Before /:userId/:file, which answers when this one calls next() (switch off, or not a valid s3 icon).
+imagesRouter.get('/s3/:file', signatureIconHandler);
 
 imagesRouter.get('/:userId/:file', async (c, next) => {
   if (!c.req.param('file').endsWith('.pdf')) return next();

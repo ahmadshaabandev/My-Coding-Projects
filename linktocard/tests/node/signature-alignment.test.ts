@@ -84,7 +84,7 @@ const ancestors = (element: Element): Element[] => {
 };
 const closestTd = (element: Element): Element => ancestors(element).find((node) => node.name === 'td')!;
 const px = (value: string | undefined): number => (value && /^\d+px$/.test(value) ? Number(value.slice(0, -2)) : Number.NaN);
-const isOurs = (src: string): boolean => /\/i\/s2\/[a-z]+-[0-9a-f]{6}-\d+\.png$/.test(src);
+const isOurs = (src: string): boolean => /\/i\/s3\/[a-z]+-[0-9a-f]{6}-\d+\.png$/.test(src);
 const isFlag = (src: string): boolean => /\/assets\/signature-flags\/v1\/[a-z-]+-\d+\.png$/.test(src);
 /** A cell of a logo row: it has both height and valign (a spacer has no valign, a contact cell no height). */
 const isRowCell = (td: Element): boolean => td.attribs.height !== undefined && td.attribs.valign !== undefined;

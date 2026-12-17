@@ -8,12 +8,15 @@
  * written to src/signature/icon-data.ts as a recipe; the icon route (src/signature/icon-png.ts) adds the palette in the
  * requested colour. A recipe that is committed is kept as long as the glyph still rasterises to the same palette
  * indices: the bytes a sent email points at never change. If a drawing or the rasteriser changes what a committed
- * recipe holds, the run stops: a redraw belongs in a new set ("s3"), not in "s2".
+ * recipe holds, the run stops: a redraw belongs in a new set ("s4"), not in "s3".
  *
  * Set "s2" (spec-round4.md 1.5) replaced "s1" before production: icon-data.ts names its set (ICON_DATA_SET), and the
  * recipes of another set are not kept, so the first run of a new set writes every recipe. What s2 draws differently:
  * the rim of a two-tone logo is the logo's own outline in its own colour (no white share from the plate), LinkedIn is
- * its [in] square, our link icon's viewBox is fitted to its chain, and logos exist at 16 to 40 px only.
+ * its [in] square, our link icon's viewBox is fitted to its chain, and logos exist at 16 to 40 px only. Set "s3"
+ * (spec-round4.md 1.5, polish 3) replaced "s2" before either was served: where the white mark of a two-tone logo meets
+ * the rim (Facebook's stem, Pinterest's "P"), s2 cut it one device pixel short of the disc's edge with a nub of white in
+ * the middle, visible on dark backgrounds; s3 follows the disc's arc there. Everything else is drawn as in s2.
  *
  * LinkedIn's logo (spec-round3.md 1.1, spec-round4.md 1.1) is not an SVG: its three glyphs come from LinkedIn's own PNG
  * files in scripts/signature-icons/linkedin/ (sha256 checked, decoded with node:zlib, one colour checked). Only the
@@ -133,10 +136,12 @@ export async function rasterGlyph(id: string, px: number): Promise<GlyphRaster> 
 /**
  * Coverage and white share of a two-tone logo from the plate's coverage P and the glyph's G (spec-round4.md 1.5 item 1).
  * A pixel is interior when P = 255 at it and at its 8 neighbours (outside the canvas counts as 0): alpha 255, white
- * share (P - G) / P. Any other pixel is the rim: when one of its 4 neighbours is interior with a white share of at least
- * 1/2 and here 2G < P, it is the white mark reaching the rim (Facebook's stem, Pinterest's "P"): alpha P, white share
- * (P - G) / P; otherwise alpha G and no white, the logo's own outline in its own colour. (The plate, a circle, is not
- * exactly each logo's outline, so s1's white share of P - G gave rim pixels a pale ring on dark backgrounds.)
+ * share (P - G) / P. Any other pixel is the rim: when one of its 4 neighbours is fully covered by the plate (P = 255)
+ * with a white share of at least 1/2 and here 2G < P, it is the white mark reaching the rim (Facebook's stem, Pinterest's
+ * "P"): alpha P, white share (P - G) / P; otherwise alpha G and no white, the logo's own outline in its own colour. (The
+ * plate, a circle, is not exactly each logo's outline, so s1's white share of P - G gave rim pixels a pale ring on dark
+ * backgrounds. s2 asked for an interior neighbour: the last row of a white mark had none, so the mark stopped one device
+ * pixel short of the disc's edge but for a nub where the row above was interior; s3 asks for a fully covered one.)
  */
 export function twoTone(plate: Uint8Array, glyph: Uint8Array, size: number): { alpha: Uint8Array; white: Uint8Array } {
   const P = (x: number, y: number): number => (x < 0 || y < 0 || x >= size || y >= size ? 0 : plate[y * size + x]!);
@@ -151,7 +156,7 @@ export function twoTone(plate: Uint8Array, glyph: Uint8Array, size: number): { a
   const markAt = (x: number, y: number): boolean => {
     if (x < 0 || y < 0 || x >= size || y >= size) return false;
     const i = y * size + x;
-    return interior[i] === 1 && 2 * (plate[i]! - glyph[i]!) >= plate[i]!;
+    return plate[i] === 255 && 2 * (plate[i]! - glyph[i]!) >= plate[i]!;
   };
   const alpha = new Uint8Array(size * size);
   const white = new Uint8Array(size * size);

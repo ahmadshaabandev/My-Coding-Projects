@@ -116,7 +116,7 @@ export interface Env extends Partial<Record<RateLimitName, RateLimitBinding>> {
   WEB_RISK_API_KEY?: string;
   /** Office files to PDF (src/office): must be exactly "true"; anything else and POST /api/office/convert answers 503. */
   OFFICE_ENABLED?: string;
-  /** The email signature tool's icon route (src/signature): must be exactly "true"; anything else and /i/s2/... answers like any unknown image. */
+  /** The email signature tool's icon route (src/signature): must be exactly "true"; anything else and /i/s3/... answers like any unknown image. */
   SIGNATURE_ICONS_ENABLED?: string;
   /**
    * The OfficeConverter Durable Object class, whose container runs Gotenberg (src/office/container.ts). Declared for
