@@ -2383,19 +2383,63 @@ What it adds:
   sitemap entry. All of it is published only by the site feature `signature`.
 - The tool's limits, size guide and the four per-mail-app lists: `SIGNATURE` in `src/config.ts`, printed into the page
   by `scripts/signature-site-tokens.ts`.
-- **Nothing on the Worker side:** no route, binding, variable, secret, migration, cron, Durable Object or container,
-  no change to `wrangler.toml` and none to the Content-Security-Policy. What a visitor types, pastes or picks stays in
-  the browser; the server only sees that the page and its files were fetched. `@pdf-lib/upng` 1.0.1 is declared as a
-  development dependency (already installed through `pdf-lib`).
+- **Version 1 had nothing on the Worker side:** no route, binding, variable, secret, migration, cron, Durable Object or
+  container, no change to `wrangler.toml` and none to the Content-Security-Policy. What a visitor types, pastes or
+  picks stays in the browser; the server only sees that the page and its files were fetched. `@pdf-lib/upng` 1.0.1 is
+  declared as a development dependency (already installed through `pdf-lib`). Round 2 adds one route and one variable
+  (next paragraph); still no binding, secret, migration, cron, Durable Object, container or Content-Security-Policy
+  change.
+
+**Round 2: the icon route, the flag files, and what must never change** (branch `signature-1216`;
+`reports/email-signature-tool/spec-round2.md` 1.1; README "What it does", "Email signature icons"):
+
+- `GET|HEAD /i/s1/{glyph}-{rrggbb}-{px}.png` (`src/signature/route.ts`, registered in `src/routes/images.ts` before
+  `/i/{userId}/{file}`) draws a contact icon or a network logo in the requested colour, at 2x of a CSS size, from the
+  recipes bundled in `src/signature/icon-data.ts`. Glyph, colour and size are checked against
+  `src/signature/icon-catalog.ts` and `SIGNATURE` in `src/config.ts` (a logo only in its brand colour or a colour its
+  brand rules allow); anything else answers like any unknown image. `Cache-Control: public, max-age=31536000,
+  immutable` and `caches.default`; no `console` output, no rate limit, no D1, R2 or KV access.
+- Its switch is `SIGNATURE_ICONS_ENABLED`: `"true"` in `[vars]` and `[env.staging.vars]`, `"false"` in
+  `[env.production.vars]` (`PRODUCTION_SWITCHES` in `tests/node/helpers/production-switches.ts` pins it). Off, the
+  route calls `next()`, so an icon URL gets exactly the 404 of any unknown `/i/` image and names nothing.
+- The flags are static files of the site feature `signature`, `/assets/signature-flags/v1/{cc}-{16|20}.png` (504
+  files), with their own `_headers` rule (`public, max-age=31536000, immutable`, inside `# feature:signature`
+  markers); the licences of icons and flags are served as `/assets/signature-licences.txt`.
+- **Before production signatures exist, the owner decides** whether production gets the icons and flags at all
+  (step 1 of "How production would get it" below). **Once a signature made in production exists** (it points at
+  `https://linktocard.com/i/s1/...` and `/assets/signature-flags/v1/...`), `SIGNATURE_ICONS_ENABLED` stays `"true"` in
+  production for ever, and the feature's flag files stay published for ever: sent emails cannot be changed, and
+  readers' mail apps load those addresses when a message is opened (Gmail through its image proxy, which may keep a
+  copy).
+- **`s1` and `v1` never change.** What a URL under `/i/s1/` or `/assets/signature-flags/v1/` returns never changes and
+  is never removed: `tests/node/fixtures/signature/icons-s1-sha256.json` and `flags-v1-sha256.json` pin every byte,
+  and `tests/signature-icons-route.test.ts` pins four of them through the route. New glyphs or flags may be added; a
+  redraw, a different rasteriser output or a new colour rule for an existing glyph goes to `s2` or `v2`, never into
+  `s1` or `v1`. A test that fails on those pins is never "fixed" by updating the pin.
+- **Staging signatures break when staging changes.** A signature copied on staging points at the staging host; it
+  stops showing its icons and flags when staging is redeployed without them or taken down. That is acceptable for
+  testing only; nobody should send real mail with a staging signature.
+- **After each deploy that carries the route** (staging, and production once it is on there), check one icon and one
+  flag with curl:
+  `curl -sI https://<host>/i/s1/phone-0f766e-16.png` (200, `content-type: image/png`, `cache-control: public,
+  max-age=31536000, immutable`, an `etag` of `"s1-phone-0f766e-16"`) and
+  `curl -sI https://<host>/assets/signature-flags/v1/lb-16.png` (200, `image/png`, the same cache rule). In production
+  while the switch is `"false"`, the icon answers 404 like any unknown image, and the flag answers 404 while the
+  feature is not in `SITE_FEATURES`.
 
 **How staging gets it.** `deploy:staging` has built `signature` since the scaffold (`87e902d`). Run
 `npm run deploy:staging` from a clean checkout of the reviewed commit, after `npm run typecheck` and `npm test` there.
 Then check on staging: `/tools/email-signature-generator` answers 200, the tile is on the home page, both bundles answer
-200, and the page works with the browser console open (no policy message). Then do the manual checks below on staging.
+200, the icon and flag curl checks above pass, and the page works with the browser console open (no policy message).
+Then do the manual checks below on staging.
 
 **How production would get it** (only with the owner's OK; the model is commit `4446539`, which turned Office on):
 
 1. Add `signature` to `SITE_FEATURES` of `deploy:production` in `package.json`; the rest of the script is unchanged.
+   Icons and flags (round 2) are the owner's decision: to offer them in production, also set
+   `SIGNATURE_ICONS_ENABLED = "true"` in `[env.production.vars]` of `wrangler.toml` and in `PRODUCTION_SWITCHES`, and
+   move the pins that say production has it `"false"` (`signature-site` and `production-site` in `tests/node/`). From
+   the first production signature on, this cannot be undone (see "Round 2" above).
 2. In `tests/node/helpers/production-switches.ts`, empty `STAGING_ONLY_SITE_FEATURES`, `STAGING_ONLY_TOOLS` and
    `STAGING_ONLY_PAGES`, and add `signature` to `PRODUCTION_SITE_FEATURES`. Move the pins that say production has no
    signature tool to say it has it: `signature-site`, `production-site`, `home-tools`, `site-features`, `whop-site` and
@@ -2408,12 +2452,18 @@ Then check on staging: `/tools/email-signature-generator` answers 200, the tile 
 5. `npm run typecheck`, `npm test`, `npm run check:golive`, `npm run build:dry`; staging first; then
    `npm run deploy:production` from a clean checkout of that commit.
 6. Check on production: `/tools/email-signature-generator` answers 200, the tile and the `/tools` block are there, both
-   bundles answer 200, and the Content-Security-Policy is the one production sent before.
+   bundles answer 200, the icon and flag curl checks above pass (if step 1 turned the icons on), and the
+   Content-Security-Policy is the one production sent before.
 
 **The way back.** The tool adds no Durable Object class and stores nothing, so a `wrangler rollback` to the version
 deployed just before it works on both environments (that version keeps the Office class). Without a rollback: take
 `signature` out of `SITE_FEATURES` of the deploy script and redeploy; the page, its files, the tile, the `/tools` block
-and the sitemap entry are no longer published. There is nothing to clean up.
+and the sitemap entry are no longer published. There is nothing to clean up. **Once production signatures with icons or
+flags exist, neither way back may take the icons or flags offline:** a rollback must go to a version whose
+`SIGNATURE_ICONS_ENABLED` is `"true"` and that still serves the `/i/s1/` route, and taking the tool off production
+means hiding its page, tile, `/tools` block and sitemap entry while keeping `SIGNATURE_ICONS_ENABLED = "true"` and the
+flag files under `/assets/signature-flags/v1/` published (today the flag files are published only with the site
+feature, so that needs a build change first).
 
 **The gate: the manual checks only the owner can do** (spec section 9; the full text, with what to record, is section 9
 of the proposal). Do them on the staging page. Each confirmed fact unlocks one entry of a `SIGNATURE` list in
