@@ -653,8 +653,9 @@ export function pictureLink(href) {
     const rest = /^(?:\/a\/[^/]+)?(?:\/u\/\d+)?(\/.*)$/.exec(path)[1];
     const docs = url.hostname === 'docs.google.com';
     if (docs && /^\/(?:document|spreadsheets|presentation|forms)(?:\/|$)/.test(rest)) {
-      // A Docs, Sheets, Slides or Forms file is not a picture; a chart published as a picture is one (kept).
-      return /\/pubchart$/.test(rest) ? { kind: 'other', direct: text } : refusedLink('drive', 'not-file');
+      // A Docs, Sheets, Slides or Forms file is not a picture; a chart published as a picture, or a slide exported as one
+      // (export/png, export/jpeg, export/svg), is one (kept).
+      return /\/(?:pubchart|export\/(?:png|jpeg|svg))$/.test(rest) ? { kind: 'other', direct: text } : refusedLink('drive', 'not-file');
     }
     if (/\/folders(?:\/|$)/.test(rest) || /^\/(?:folderview|embeddedfolderview)\/?$/.test(rest)) return refusedLink('drive', 'folder');
     const file = /^\/file\/(?:u\/\d+\/)?d\/([^/]+)/.exec(rest);

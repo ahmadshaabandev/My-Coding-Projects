@@ -2056,10 +2056,10 @@ describe('round 6: picture links (spec-round6.md 2)', () => {
   const LH3 = 'https://lh3.googleusercontent.com/d/';
   const hosted = (url: string): Record<string, unknown> => ({ name: 'Alex Example', mail_app: 'gmail', website: 'example.com', image: { delivery: 'hosted', url, dataUri: '', width: 64, height: 32, alt: 'Example Co' } });
 
-  it('the fixture holds the 71 rows of spec-round6.md 2.2: 25 Drive, 8 Dropbox, 29 refused, 9 kept, each typed address in safeUrl\'s form', () => {
-    expect(ROWS).toHaveLength(71);
+  it('the fixture holds the 75 rows of spec-round6.md 2.2: 25 Drive, 8 Dropbox, 30 refused, 12 kept, each typed address in safeUrl\'s form', () => {
+    expect(ROWS).toHaveLength(75);
     const count = (kind: string): number => ROWS.filter((item) => item.kind === kind).length;
-    expect([count('drive'), count('dropbox'), count('refused'), count('other')]).toEqual([25, 8, 29, 9]);
+    expect([count('drive'), count('dropbox'), count('refused'), count('other')]).toEqual([25, 8, 30, 12]);
     for (const item of ROWS) expect(core.safeUrl(item.typed, { https: true }, limits), item.form).toBe(item.typed);
   });
 
@@ -2122,6 +2122,16 @@ describe('round 6: picture links (spec-round6.md 2)', () => {
     }
     // Any other address: exactly today's src.
     expect(norm(row('O1').typed).data.image.src).toBe('https://example.com/logo-128.png');
+    // A Google Slides slide exported as a picture is a picture address, like a published Sheets chart (O2): kept as typed,
+    // no error, as before round 6; the same presentation exported as a PDF is not a picture (review finding LC-1).
+    for (const id of ['O2', 'O10', 'O11', 'O12']) {
+      const kept = norm(row(id).typed);
+      expect(kept.errors, id).toEqual([]);
+      expect(kept.notes, id).toEqual([]);
+      expect(kept.data.image.src, id).toBe(row(id).typed);
+    }
+    expect(row('O10').typed).toMatch(/^https:\/\/docs\.google\.com\/presentation\/d\/[^/]+\/export\/png\?/);
+    expect(norm(row('R30').typed).errors).toEqual([{ field: 'image_url', code: 'link-not-file', service: 'drive' }]);
     // http and no scheme keep today's errors.
     expect(norm(row('D1').typed.replace('https://', 'http://')).errors).toEqual([{ field: 'image_url', code: 'needs-https' }]);
     expect(norm(row('D1').typed.replace('https://', '')).errors).toEqual([{ field: 'image_url', code: 'bad-url' }]);

@@ -45,7 +45,7 @@ export const MESSAGES = Object.freeze({
   'W-B86': 'In Google Drive, share the file with "Anyone with the link".',
   'W-B87': 'In Dropbox, set the link so that anyone who has it can see the file.',
   'W-B88': 'Google does not document this address for pictures in emails, so it may stop working without notice.',
-  'W-B89': 'If you delete the file or stop sharing it, the picture stops showing, also in emails you have already sent.',
+  'W-B89': 'If you delete the file or stop sharing it, the picture can stop showing, also in emails you have already sent.',
   'W-B90': 'Upload the small picture from "Download the small picture" above, not your original file.',
   'W-B91': 'Open the picture address',
   'W-B92': 'and check it in a private window: if you see the picture there, anyone with the address can see it.',

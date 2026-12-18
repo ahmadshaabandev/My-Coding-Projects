@@ -124,7 +124,7 @@ export const GUIDES = Object.freeze({
     ],
     picture: [],
     source: [],
-    notes: ['A picture that is linked from your website stays a link unless you changed Thunderbird\'s settings. A picture inside the signature\'s code is sent by Thunderbird as an attachment in every message.'], // W-G13
+    notes: ['A picture that is linked from a website stays a link unless you changed Thunderbird\'s settings. A picture inside the signature\'s code is sent by Thunderbird as an attachment in every message.'], // W-G13
   }),
 });
 

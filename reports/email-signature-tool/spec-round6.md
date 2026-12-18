@@ -488,8 +488,8 @@ Photos share links, iCloud Drive, Box, folders, Google Docs) are refused with a 
 other https address is kept exactly as today. "R6/links" is the scratch folder `R6` + `links/`; it holds this section's
 prototype (`proto.mjs`, the converter of 2.2 as plain JavaScript; `run.mjs` prints every example and checks idempotence),
 `before.mjs` (2.1, through the real core) and `fixture.mjs`, which wrote `picture-links.json`, the table of 2.2 as test
-data (71 rows: 25 Drive, 8 Dropbox, 29 refused, 9 kept; every typed address is already in `safeUrl`'s form and every
-converted one converts to itself). Test data is example data only: made-up Drive ids, `example.com`, `alex_example_com`.
+data (75 rows since the review fixes of 2.12: 25 Drive, 8 Dropbox, 30 refused, 12 kept; every typed address is already
+in `safeUrl`'s form and every converted one converts to itself). Test data is example data only: made-up Drive ids, `example.com`, `alex_example_com`.
 
 What does not change in section 2: the site's CSP (`site/public/_headers`: `img-src 'self' data: blob:
 https://*.paddle.com`, unchanged); `src/` (no route, no proxy: the tool never hosts a picture); `src/config.ts` (no new
@@ -585,8 +585,9 @@ export function pictureLink(href) {
     const rest = /^(?:\/a\/[^/]+)?(?:\/u\/\d+)?(\/.*)$/.exec(path)[1];
     const docs = url.hostname === 'docs.google.com';
     if (docs && /^\/(?:document|spreadsheets|presentation|forms)(?:\/|$)/.test(rest)) {
-      // A Docs, Sheets, Slides or Forms file is not a picture; a chart published as a picture is one (kept).
-      return /\/pubchart$/.test(rest) ? { kind: 'other', direct: text } : refusedLink('drive', 'not-file');
+      // A Docs, Sheets, Slides or Forms file is not a picture; a chart published as a picture, or a slide exported as one
+      // (export/png, export/jpeg, export/svg), is one (kept).
+      return /\/(?:pubchart|export\/(?:png|jpeg|svg))$/.test(rest) ? { kind: 'other', direct: text } : refusedLink('drive', 'not-file');
     }
     if (/\/folders(?:\/|$)/.test(rest) || /^\/(?:folderview|embeddedfolderview)\/?$/.test(rest)) return refusedLink('drive', 'folder');
     const file = /^\/file\/(?:u\/\d+\/)?d\/([^/]+)/.exec(rest);
@@ -674,6 +675,7 @@ Refused (`kind: 'refused'`; the error and its sentence are in 2.3 and 2.4):
 | R24 to R26 | `https://photos.app.goo.gl/AbCdEfGhIjKlMnOp1` (also `photos.google.com/share/...`, `goo.gl/photos/...`) | photos, unusable |
 | R27 | `https://www.icloud.com/iclouddrive/0aBcDeFgHiJkLmNoPqRsTuVwX#logo` | icloud, unusable |
 | R28, R29 | `https://app.box.com/s/abcdefghijklmnopqrstuvwxyz012345` (also `example.app.box.com/s/...`) | box, unusable |
+| R30 | `https://docs.google.com/presentation/d/<44-character id>/export/pdf` (a Slides file exported as a PDF, not a picture; 2.12) | drive, not-file |
 
 Kept exactly as today (`kind: 'other'`, `direct` is the typed address):
 
@@ -687,9 +689,10 @@ Kept exactly as today (`kind: 'other'`, `direct` is the typed address):
 | O6 | `https://dl.dropboxusercontent.com/scl/fi/abc123def456ghi789jkl/logo-small.png?rlkey=RL` | Dropbox's content host, already direct (research 4, forum-report) |
 | O7 | `https://app.box.com/shared/static/abcdefghijklmnopqrstuvwxyz012345.png` | Box's direct link form |
 | O8, O9 | `https://www.example.com/drive.google.com/file/d/ID/view`, `https://drive.google.com.example.com/file/d/ID/view` | not Google's hosts |
+| O10 to O12 | `https://docs.google.com/presentation/d/<44-character id>/export/png?id=<the same id>&pageid=p` (also `/export/jpeg?pageid=g1`, `/export/svg?pageid=p`) | a Google Slides slide exported as a picture is a picture, like O2 (review finding LC-1, 2.12) |
 
 **Idempotence.** For every row of kind drive, dropbox or other, `pictureLink(r.direct)` equals `r` (checked by `run.mjs`
-and `fixture.mjs` on all 42 such rows, and by `run.mjs` again with `driveAddress` switched to the thumbnail form and
+and `fixture.mjs` on all 45 such rows, and by `run.mjs` again with `driveAddress` switched to the thumbnail form and
 to the lh3 form with `=w1000`: still 0 failures). Why it holds: `LH3` + id (+ `?resourcekey=`) is form D19/D23, which
 gives the same id and key; a thumbnail address is D18 with `resourcekey` read from the query; a Dropbox output is on
 `www.dropbox.com` with the same file path, its kept pairs in the same order and `raw=1` last, which the rule rebuilds
@@ -813,7 +816,7 @@ const LINK_WARNINGS = { drive: ['W-B86', 'W-B88', 'W-B89', 'W-B90'], dropbox: ['
 | empty | as today (W-B70 in the status line) | hidden, empty | off |
 | a Drive file link (D1 to D25) | hint only | shown: (1) W-B85 with "Google Drive" and the converted address in a `code`; (2) W-B86 W-B88 W-B89 W-B90 as one paragraph; (3) the link W-B91 then W-B92 | on |
 | a Dropbox file link (X1 to X8) | hint; X8 also the W-B76 note | shown: W-B85 with "Dropbox"; W-B87 W-B89 W-B90; the link | on |
-| a refused link (R1 to R29) | after blur or change: W-B93 (unusable), W-B94 (folder) or W-B95 (not-file) as the field's error | hidden, empty | off, W-B70 in the status line |
+| a refused link (R1 to R30) | after blur or change: W-B93 (unusable), W-B94 (folder) or W-B95 (not-file) as the field's error | hidden, empty | off, W-B70 in the status line |
 | any other https address | as today | hidden, empty | on, as today |
 | http, or no scheme | W-B14 for both (as today) | hidden, empty | off |
 | the choice changed to "I add it in my mail app" | the hosted block is hidden (as today) | emptied and hidden (no `src`) | as today |
@@ -850,7 +853,7 @@ SOURCE** on every claim about Google, Dropbox or Microsoft (the full table, with
 | W-B86 | note, Drive | In Google Drive, share the file with "Anyone with the link". |
 | W-B87 | note, Dropbox | In Dropbox, set the link so that anyone who has it can see the file. |
 | W-B88 | note, Drive | Google does not document this address for pictures in emails, so it may stop working without notice. |
-| W-B89 | note, both | If you delete the file or stop sharing it, the picture stops showing, also in emails you have already sent. |
+| W-B89 | note, both | If you delete the file or stop sharing it, the picture can stop showing, also in emails you have already sent. (changed in the review fixes, 2.12; the build's draft said "the picture stops showing") |
 | W-B90 | note, both | Upload the small picture from "Download the small picture" above, not your original file. |
 | W-B91 | note, the link's words | Open the picture address |
 | W-B92 | note, after the link (one sentence with W-B91) | and check it in a private window: if you see the picture there, anyone with the address can see it. |
@@ -861,11 +864,13 @@ SOURCE** on every claim about Google, Dropbox or Microsoft (the full table, with
 | W-D3 (changed), item 1 | "What it does not do" | It does not host your picture. You add it in your mail app, or you give the address of a picture on your own website, in Google Drive or in Dropbox. |
 | W-D5 (changed), one sentence | privacy text | It leaves the page only when you copy or download it yourself, or open the picture address the page shows you. |
 | W-D8 (changed) | trademark line | adds Google Drive, Google Photos, Dropbox, OneDrive, SharePoint, iCloud Drive and Box |
+| W-G13 (changed, review fixes, 2.12) | install guide, Thunderbird, the note | A picture that is linked from a website stays a link unless you changed Thunderbird's settings. A picture inside the signature's code is sent by Thunderbird as an attachment in every message. ("your website" became "a website": a Drive or Dropbox address is not the visitor's own site) |
 
 The ids W-B85 to W-B96 are new (W-B84 was the last one used; none of these was used or retired before). Unchanged and still
 true: W-B63 (the label: share links start with https://), W-B14, W-B70 (also for a refused link: the error under the
-field says why), W-B76, W-M7b, W-M12, W-M12b and W-G13 ("a picture from a website": Google's and Dropbox's servers are
-websites), W-F1 (the page sends nothing; only the visitor opens the link), W-P2.
+field says why), W-B76, W-M7b, W-M12 and W-M12b ("a picture from a website": Google's and Dropbox's servers are
+websites), W-F1 (the page sends nothing; only the visitor opens the link), W-P2. W-G13 said "your website" and changed in
+the review fixes (2.12).
 
 ### 2.7 Decisions and what is pending
 
@@ -886,23 +891,24 @@ websites), W-F1 (the page sends nothing; only the visitor opens the link), W-P2.
   which a browser never sends to a server, so the address is the iCloud web page that reads it, not a file; Box's
   `/s/<token>` links open Box's preview page, and Box's own direct form is a different path (`/shared/static/`, kept as
   O7). Without them, those links would be kept and every reader would see a broken picture.
-- **Kept on purpose (other):** a published Sheets chart or Drawing (O2, O3: pictures); a Google Photos picture address
-  (O4); `dl.dropboxusercontent.com` (O6); Dropbox pages that are not share links (O5, open question 5); Box's direct
-  links (O7).
+- **Kept on purpose (other):** a published Sheets chart or Drawing (O2, O3: pictures); a Google Slides slide exported
+  as a picture, `/export/png`, `/export/jpeg` or `/export/svg` (O10 to O12, review fixes 2.12; the same presentation's
+  other exports, such as `/export/pdf`, stay refused: R30); a Google Photos picture address (O4);
+  `dl.dropboxusercontent.com` (O6); Dropbox pages that are not share links (O5, open question 5); Box's direct links (O7).
 - **Not in this part:** SHRINK does not rewrite the picture addresses of a pasted signature (a Drive `uc?export=view`
   picture there stays as it is); no size suffix; no note for a Drive file whose type the page cannot see (a Drive
   address has no file name, so W-B76 cannot fire for an SVG or WebP in Drive).
 - **Before production:** GO-LIVE.md section 22, the manual checks table, gets check 18 (2.10, step 4): the research's
-  tests T1 to T19 decide the output form, the resource key and the VERIFY AT SOURCE marks of W-B62, W-B62b, W-B86 to
-  W-B89, W-B92 to W-B95.
+  tests T1 to T19 decide the output form, the resource key and the VERIFY AT SOURCE marks of W-B61, W-B62, W-B62b, W-D3
+  item 1, W-B86 to W-B89, W-B92 to W-B95 (W-B61 and W-D3 item 1 added in the review fixes, 2.12).
 
 ### 2.8 Tests
 
 Add (each fails on the current code: no `pictureLink` export, no conversion, no note, no new message):
 
-- `tests/node/fixtures/signature/picture-links.json`: a copy of R6/links `picture-links.json` (71 rows `{ form, typed,
-  kind, direct }` or `{ form, typed, kind: 'refused', service, reason }`), checked row by row against the tables of 2.2
-  before it is committed.
+- `tests/node/fixtures/signature/picture-links.json`: a copy of R6/links `picture-links.json` (71 rows, 75 after the
+  review fixes of 2.12, `{ form, typed, kind, direct }` or `{ form, typed, kind: 'refused', service, reason }`), checked
+  row by row against the tables of 2.2 before it is committed.
 - `tests/node/signature-core.test.ts`, new `describe('round 6: picture links (spec-round6.md 2)')`:
   - every fixture row: `core.pictureLink(typed)` equals `{ kind, direct }` or `{ kind: 'refused', service, reason }`;
     every row of kind other has `direct === typed`;
@@ -996,9 +1002,10 @@ and 556 to 640 and 860 to 900; `signature.js` lines 380 to 480, 540 to 560, 690 
    tests of 2.8. Run `npx vitest run -c vitest.node.config.ts tests/node/signature-page.test.ts
    tests/node/signature-messages.test.ts tests/node/page-scripts-safari15.test.ts`, then `npm run typecheck`.
 4. GO-LIVE.md section 22, the manual checks table: add row 18, "18. Picture links (Google Drive, Dropbox) | the Drive
-   output form and the resource key (`driveAddress`), W-B62, W-B62b, W-B86 to W-B89, W-B92 to W-B95; research
-   `reports/email-signature-tool/research/picture-links.md` section 8, tests T1 to T19 | none (`driveAddress` in
-   `signature-core.js`)". Nothing else in GO-LIVE.md or README.md changes (the lead records staging).
+   output form and the resource key (`driveAddress`), W-B61, W-B62, W-B62b, W-D3 item 1, W-B86 to W-B89, W-B92 to
+   W-B95; research `reports/email-signature-tool/research/picture-links.md` section 8, tests T1 to T19 | none
+   (`driveAddress` in `signature-core.js`)" (W-B61 and W-D3 item 1 added in the review fixes, 2.12). Nothing else in
+   GO-LIVE.md or README.md changes (the lead records staging).
 5. Chromium: the checks of 2.9 (dev server as there; stop it by its pid).
 6. Full suite once: `npm test`. Commit: "Email signature tool, round 6 part 2, page: the note under a converted picture
    link, the three refusals, the changed hosted sentences (spec-round6.md 2.4 to 2.6)".
@@ -1041,3 +1048,39 @@ example only (made-up Drive ids, `example.com`, 555 numbers). Report: the commit
     `uc?export=view`). A later round could flag or convert them with `pictureLink`.
 11. The builder adds check 18 to GO-LIVE.md section 22 (2.10, step 4). Edit GO-LIVE in this round, or leave it to the
     lead's staging record?
+12. W-B89 now says the picture "can stop showing" (review fixes, 2.12), where the brief and the research say deleting or
+    unsharing "breaks the picture in every email already sent": the same screen says that some mail apps copy the
+    picture into each email (W-B62, W-M12), and those emails keep their copy. Keep the hedge, or another wording such as
+    "the picture stops showing in mail apps that keep the link, also in emails you have already sent"?
+13. On docs.google.com the converter refuses every Docs, Sheets, Slides or Forms address except the forms it knows are
+    pictures (`pubchart`, and since the review fixes a slide's `/export/png`, `/export/jpeg`, `/export/svg`). Another
+    picture form of those files that nobody listed would get W-B95, which would then be untrue for it. The reverse rule
+    (refuse only the known page forms: `/edit`, `/view`, `/preview`, `/pub`, `/viewform` and the bare `/d/<id>`; keep
+    every other address as today) is a larger change and was not made. Keep the list, or switch to the reverse rule?
+    (`/export/svg` is kept on Slides' list of picture exports as we know it, not checked at the source: keeping it is
+    today's behaviour, so a wrong guess costs nothing.)
+
+### 2.12 Review fixes (after the build commit `905f6f6`)
+
+A review of the part 2 build found four defects, each reproduced by the reviewer and again by the fixer before the fix
+(R6/links `review-converter/` and `review-page/` hold the reviewer's scripts; the fixer's copy of `words.cjs`, pointed at
+the dev server on port 8787, is R6/links `fix/words.cjs`, its outputs `fix/words-before.json` and `fix/words-after.json`;
+the fixer's page check of LC-1 is `fix/slides.cjs`, output `fix/slides-after.json`: O10 and O11 give no error, no note,
+the copy buttons on and the typed address in the `img`; R30 and R7 give W-B95; no request leaves the dev server).
+The sections above are updated in place; R6/links `proto.mjs` and `fixture.mjs` carry the same change (their state at
+`905f6f6` is kept as `proto-905f6f6.mjs` and `fixture-905f6f6.mjs`), and `fixture.mjs` writes the committed fixture byte
+for byte. What each fix changed:
+
+| id | what was wrong (before) | after |
+|---|---|---|
+| LC-1 | A Google Slides slide exported as a picture (`docs.google.com/presentation/d/ID/export/png?pageid=p`, also `/export/jpeg`) was refused with W-B95 ("This link does not lead to a picture file"), `src` null, the copy buttons off; at `d5701b7` it went into the signature as typed. | Kept as an other address, as typed, like the published Sheets chart (O2): the Docs rule keeps `/pubchart` and `/export/png`, `/export/jpeg`, `/export/svg`. Fixture rows O10 to O12 (kept) and R30 (the same presentation's `/export/pdf`: still refused, not a picture); 75 rows. |
+| R6B-PW1 | W-B89 said the picture "stops showing, also in emails you have already sent", while W-B62 on the same screen says some mail apps copy the picture into each email and W-M12 says we have not confirmed which mail apps do: in those, sent emails keep their copy. | W-B89 (changed, a draft, NOT APPROVED): "If you delete the file or stop sharing it, the picture can stop showing, also in emails you have already sent." The lead's call stays open (2.11, question 12). |
+| R6B-PW2 | W-G13, the Thunderbird guide's note, said "A picture that is linked from your website", also when the picture's address is a Google Drive or Dropbox address; 2.6 listed W-G13 as unchanged and true. | W-G13 (changed, a draft, NOT APPROVED): "linked from a website", like W-M12b's "a picture from a website"; the rest of the sentence is unchanged. |
+| R6B-PW3 | GO-LIVE.md check 18 (and 2.7, 2.10 step 4) named W-B62, W-B62b, W-B86 to W-B89, W-B92 to W-B95, but not W-B61 and W-D3 item 1, which wording.md marks VERIFY AT SOURCE on the same fact (the live tests T1 to T19). | Check 18, 2.7 and 2.10 step 4 name W-B61 and W-D3 item 1 too. |
+
+Tests (each failed on `905f6f6` before its fix): `signature-core.test.ts` ("round 6: picture links"): the fixture's 75
+rows and counts (25, 8, 30, 12), O2 and O10 to O12 kept by `normalizeFields` with no error and no note, R30
+`link-not-file`; `signature-page.test.ts`: ROUND6B's W-B89, a new test "W-G13 (changed)" (the Thunderbird note for
+every delivery, no "your website"), the start of W-G13 in the test "guideFor: the general steps ...", and a new test
+that GO-LIVE.md's row 18 names every sentence of this part marked VERIFY AT SOURCE (W-B61, W-B62, W-B62b, W-D3 item 1,
+W-B86 to W-B89, W-B92 to W-B95; ranges such as "W-B86 to W-B89" count as their ids).

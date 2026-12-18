@@ -476,7 +476,7 @@ describe('the wording', () => {
     expect(guides.guideFor('gmail', 'hosted', SIGNATURE).steps).toHaveLength(4);
     const thunderbird = guides.guideFor('thunderbird', 'inline', SIGNATURE);
     expect(thunderbird.steps).toEqual(guides.GUIDES.thunderbird!.paste);
-    expect(thunderbird.notes[0]).toMatch(/^A picture that is linked from your website/);
+    expect(thunderbird.notes[0]).toMatch(/^A picture that is linked from a website/);
     const verifiedGmail = guides.guideFor('gmail', 'mailapp', { ...SIGNATURE, verifiedGuides: ['gmail'] });
     const gmailPaste = guides.GUIDES.gmail!.paste;
     expect(verifiedGmail.steps).toEqual([...gmailPaste.slice(0, 3), ...guides.GUIDES.gmail!.picture, ...gmailPaste.slice(3)]);
@@ -1454,7 +1454,8 @@ const ROUND6B = {
   'W-B86': 'In Google Drive, share the file with "Anyone with the link".',
   'W-B87': 'In Dropbox, set the link so that anyone who has it can see the file.',
   'W-B88': 'Google does not document this address for pictures in emails, so it may stop working without notice.',
-  'W-B89': 'If you delete the file or stop sharing it, the picture stops showing, also in emails you have already sent.',
+  // Changed in the review fixes (R6B-PW1): "can stop showing", as some mail apps keep their own copy (W-B62, W-M12).
+  'W-B89': 'If you delete the file or stop sharing it, the picture can stop showing, also in emails you have already sent.',
   'W-B90': 'Upload the small picture from "Download the small picture" above, not your original file.',
   'W-B91': 'Open the picture address',
   'W-B92': 'and check it in a private window: if you see the picture there, anyone with the address can see it.',
@@ -1471,6 +1472,13 @@ const ROUND6B_PAGE = {
   'W-D5': 'It leaves the page only when you copy or download it yourself, or open the picture address the page shows you.',
   'W-D8': 'LinkedIn, X, Facebook, Instagram, YouTube, GitHub, TikTok, WhatsApp, Telegram, Pinterest, Snapchat, Threads, Discord, Gmail, Outlook, Apple Mail, Thunderbird, Google Drive, Google Photos, Dropbox, OneDrive, SharePoint, iCloud Drive and Box are trademarks of their respective owners. Link To Card is not affiliated with them.',
 } as const;
+/** The install guide's sentence changed in the review fixes of round 6 part 2 (R6B-PW2): "a website", since a Google
+ * Drive or Dropbox address is not the visitor's own website. */
+const ROUND6B_GUIDES = {
+  'W-G13': "A picture that is linked from a website stays a link unless you changed Thunderbird's settings. A picture inside the signature's code is sent by Thunderbird as an attachment in every message.",
+} as const;
+/** The round 6 part 2 sentences that wording.md marks VERIFY AT SOURCE: GO-LIVE.md's manual check 18 must name each. */
+const ROUND6B_VERIFY = ['W-B61', 'W-B62', 'W-B62b', 'W-D3 item 1', 'W-B86', 'W-B87', 'W-B88', 'W-B89', 'W-B92', 'W-B93', 'W-B94', 'W-B95'] as const;
 /** Retired in round 5 (spec-round5.md 1.1): no longer in the page or its scripts. */
 const RETIRED = ['W-I81', 'W-I81s', 'W-I82', 'W-I83', 'W-I84', 'W-I85', 'W-I85s'] as const;
 type DraftId = Exclude<keyof typeof ROUND3 | keyof typeof ROUND4 | keyof typeof ROUND5, (typeof RETIRED)[number]>;
@@ -2162,5 +2170,27 @@ describe('round 6: picture links (spec-round6.md 2.4)', () => {
     for (const [id, draft] of Object.entries(ROUND6B)) expect(messages.MESSAGES[id], id).toBe(draft);
     expect(messages.part('W-B96', 0)).toBe('Google Drive');
     expect(messages.part('W-B96', 6)).toBe('Box');
+  });
+
+  it('W-G13 (changed): the Thunderbird note says "a website", which a Google Drive or Dropbox address also is', () => {
+    expect(guides.GUIDES.thunderbird!.notes).toEqual([ROUND6B_GUIDES['W-G13']]);
+    for (const delivery of ['hosted', 'inline', 'mailapp']) {
+      const notes = guides.guideFor('thunderbird', delivery, SIGNATURE).notes;
+      expect(notes[0], delivery).toBe(ROUND6B_GUIDES['W-G13']);
+      expect(notes.join(' '), delivery).not.toContain('your website');
+    }
+  });
+
+  it('GO-LIVE.md manual check 18 names every sentence of this part that wording.md marks VERIFY AT SOURCE', () => {
+    const golive = readFileSync(join(ROOT, 'GO-LIVE.md'), 'utf8');
+    const rows = golive.split('\n').filter((line) => line.startsWith('| 18. Picture links'));
+    expect(rows).toHaveLength(1);
+    // "W-B86 to W-B89" names W-B86, W-B87, W-B88 and W-B89.
+    const named = rows[0]!.replace(/W-B(\d+) to W-B(\d+)/g, (_whole, from: string, to: string) => {
+      const ids: string[] = [];
+      for (let n = Number(from); n <= Number(to); n += 1) ids.push(`W-B${n}`);
+      return ids.join(', ');
+    });
+    for (const id of ROUND6B_VERIFY) expect(named, id).toMatch(new RegExp(`${id.replace(/ /g, '\\s+')}(?![0-9a-z])`));
   });
 });

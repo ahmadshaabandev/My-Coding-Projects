@@ -401,6 +401,13 @@
   "reason": "unusable"
  },
  {
+  "form": "R30 Google Slides, exported as a PDF",
+  "typed": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/pdf",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "not-file"
+ },
+ {
   "form": "O1 any other address",
   "typed": "https://example.com/logo-128.png",
   "kind": "other",
@@ -453,5 +460,23 @@
   "typed": "https://drive.google.com.example.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view",
   "kind": "other",
   "direct": "https://drive.google.com.example.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view"
+ },
+ {
+  "form": "O10 a Google Slides slide exported as a PNG picture",
+  "typed": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/png?id=1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG&pageid=p",
+  "kind": "other",
+  "direct": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/png?id=1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG&pageid=p"
+ },
+ {
+  "form": "O11 a Google Slides slide exported as a JPEG picture",
+  "typed": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/jpeg?pageid=g1",
+  "kind": "other",
+  "direct": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/jpeg?pageid=g1"
+ },
+ {
+  "form": "O12 a Google Slides slide exported as an SVG picture",
+  "typed": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/svg?pageid=p",
+  "kind": "other",
+  "direct": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/svg?pageid=p"
  }
 ]
