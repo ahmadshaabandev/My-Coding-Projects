@@ -1,9 +1,15 @@
 # Email signature tool: every sentence a visitor can see (drafts, final spec version)
 
-Written 2026-12-16. **None of these sentences is approved, except the eleven round 5 items the owner approved on
-2026-12-17: the changed W-D3 item 5, W-F7, W-I71 and W-I96, and the retirement of W-I81, W-I81s, W-I82, W-I83, W-I84,
-W-I85 and W-I85s (section "Round 5" at the end).** Every other one is a draft for the owner to approve, change or
-reject. The ids (W-...) are the ones the build spec refers to
+Written 2026-12-16. **Approved by the owner: the eleven round 5 items (2026-12-17: the changed W-D3 item 5, W-F7,
+W-I71 and W-I96, and the retirement of W-I81, W-I81s, W-I82, W-I83, W-I84, W-I85 and W-I85s; section "Round 5"), and,
+on 2026-12-18 on the owner's approval page, every sentence of its steps 1 and 3 to 16 (343 items with an id, at the
+text the page showed; section "Approval page, 2026-12-18" at the end). Seven of those (W-B61, W-B62, W-B62b, W-G13,
+W-D3 item 1, W-D5, W-D8) are approved only in the text that round 6 replaced. NOT APPROVED: the 36 ids of the page's
+step 2 ("Preview, mail app, your details and contact"), every round 6 draft (W-M35b, W-B85 to W-B96 and the seven
+round 6 changes), the Terms and Privacy drafts W-X1 and W-X2 (redrafted in round 6), and the drafts the page did not
+show (W-G1 to W-G11, W-V1 to W-V6, and seven rows of "Added during the build").** The NOT APPROVED ones are drafts for
+the owner to approve, change or reject; approval is of the wording, and the **VERIFY AT SOURCE** marks stay. The ids
+(W-...) are the ones the build spec refers to
 (`/tmp/claude-0/-home-user-My-Coding-Projects/70f133a4-117f-556d-9972-d1c5365e2e92/scratchpad/sig/spec.md`).
 The thirty sentences to read first are in `wording-key.md` in the same folder.
 
@@ -12,7 +18,8 @@ How to read it:
 - **VERIFY AT SOURCE BEFORE PUBLISHING** marks a sentence that states a fact about another company's product which
   the research holds only as a search summary. The source to open, or the manual check to do (spec section 9), is
   named. Until it is verified the sentence must not be published in that form; where a fallback wording exists it
-  is given.
+  is given. Since the owner's decision 12 of 2026-12-18 (approval page): such a sentence goes live as worded once
+  the owner's mail tests have checked what they can; its mark stays until the fact is checked at the source.
 - Sentences never say "best", "only", "first", "trusted by", a user count, a rating, or anything about CO2, energy or
   deliverability. "KB" is 1,024 bytes everywhere.
 - The page says "picture" for an image, "mail app" for an email program or website, and "part" for an HTML
@@ -24,6 +31,10 @@ How to read it:
 ---
 
 ## 1. Title, description, page head
+
+**APPROVED by the owner on 2026-12-18 on the approval page (step 1), each at its latest draft (a "(changed)" row
+further down replaces the row here): W-T1, W-T2, W-P7, W-P1, W-P2, W-P10, W-P5, W-P6, W-P8. NOT APPROVED (the page's
+step 2): W-P3, W-P9, W-P4, W-P11, W-P12, W-P13.**
 
 | id | Where | Draft |
 |---|---|---|
@@ -44,6 +55,11 @@ How to read it:
 | W-P8 | without JavaScript | This page needs JavaScript: it builds and measures the signature in your browser. Without JavaScript nothing here works. |
 
 ## 2. BUILD: labels, hints, errors
+
+**APPROVED by the owner on 2026-12-18 on the approval page (steps 3, 4 and 6), each at its latest draft: every row
+except the 24 of the page's step 2, which stay NOT APPROVED: W-B1, W-B2, W-B3, W-B71, W-B72, W-B73, W-B74, W-B75,
+W-B79, W-B4, W-B5, W-B78, W-B6, W-B7, W-B77, W-B8, W-B16, W-B9, W-B10, W-B11, W-B12, W-B13, W-B14, W-B15. W-B61, W-B62
+and W-B62b are approved only in their text here, which round 6 replaced ("Round 6 part 2": NOT APPROVED).**
 
 | id | Where | Draft |
 |---|---|---|
@@ -131,6 +147,9 @@ How to read it:
 
 ## 3. SIZE: the meter
 
+**APPROVED by the owner on 2026-12-18 on the approval page (step 7; W-M42 in step 9): every row, each at its latest
+draft. W-M40 is approved in its "Wording until verified" (decision 6 of the page keeps it).**
+
 | id | Where | Draft |
 |---|---|---|
 | W-M0 | heading | Size |
@@ -181,6 +200,8 @@ How to read it:
 
 ## 4. Actions and their messages
 
+**APPROVED by the owner on 2026-12-18 on the approval page (step 9): every row, each at its latest draft.**
+
 | id | Where | Draft |
 |---|---|---|
 | W-A1 | buttons | Copy the signature / Copy the HTML / Copy as plain text / Download as a file (.htm) |
@@ -204,6 +225,11 @@ Shown under the tool for the mail app chosen in W-B72. Every guide except Thunde
 research holds only as search summaries. **At launch each mail app shows the general steps (W-G0, or W-G0b for
 iPhone and iPad) until its manual check is done**; only Thunderbird shows its named steps.
 
+**APPROVED by the owner on 2026-12-18 on the approval page (step 9): W-G0 (in the order the page shows it, section
+"Approval page, 2026-12-18"), W-G0b, W-G12, W-G13 (only its text here, which round 6 replaced) and W-G14. W-G1 to
+W-G11 were not on the page (no mail app shows them yet) and stay NOT APPROVED: by decision 7 of the page they are sent
+to the owner after the owner's tests confirm each mail app's menus.**
+
 | id | Mail app | Draft | Status |
 |---|---|---|---|
 | W-G0 | any; and every mail app whose guide is not yet verified | Copy the signature with the button above. In your mail app, open the settings, find "Signature", make a new signature, click into its box and paste. Save. Send yourself an email to check it. If you chose to add the picture in your mail app: in the signature box, delete the words "[Put your picture here]" and, with the cursor in the same place, use the mail app's button for inserting a picture to add the small picture you downloaded. | Our own instructions; no menu names of other products. |
@@ -224,6 +250,8 @@ iPhone and iPad) until its manual check is done**; only Thunderbird shows its na
 | W-G14 | under every guide | We have not been able to test this signature in every mail app. Send yourself an email and look at it on a computer and on a phone before you use it. If the test email shows the words [Put your picture here], the picture step was missed. | Our own statement. |
 
 ## 6. SHRINK
+
+**APPROVED by the owner on 2026-12-18 on the approval page (steps 10 and 11): every row, each at its latest draft.**
 
 | id | Where | Draft |
 |---|---|---|
@@ -294,6 +322,8 @@ iPhone and iPad) until its manual check is done**; only Thunderbird shows its na
 `{n}` is how many times it was found. Sentences that name a mail app carry their evidence; the marked one waits for
 a check.
 
+**APPROVED by the owner on 2026-12-18 on the approval page (step 12): every row, each at its latest draft.**
+
 | id | Draft |
 |---|---|
 | W-L4 | {n} pictures are stored in the code. Gmail does not show such pictures (**VERIFY**, manual check 4), and their text counts in full in the HTML's characters. |
@@ -317,6 +347,10 @@ a check.
 
 ## 8. Below the tool
 
+**APPROVED by the owner on 2026-12-18 on the approval page (step 13), each at its latest draft: every row, W-D3 items
+1 to 4 and 6 to 8 included (item 5 was approved on 2026-12-17 at its round 5 text). W-D3 item 1, W-D5 and W-D8 are
+approved only in the text that round 6 replaced ("Round 6 part 2": NOT APPROVED).**
+
 | id | Where | Draft |
 |---|---|---|
 | W-D1 | eyebrow and heading | About the tool / What it does, and what it does not. |
@@ -329,6 +363,9 @@ a check.
 | W-D7 | size text | A picture that travels inside an email is coded into letters and digits, which takes about 37% more room than the file, and it travels again with every email you send. Each copy counts against the storage of the mailbox it sits in: yours for sent email, and each reader's. A picture that is only linked adds just its address. So shrinking pictures saves mailbox storage only when they travel inside your emails. With a small picture the amounts are small. They become large when a full-size picture was pasted in: in our test, a 2.0 MB test picture used as it was would add about 2.8 MB to every email, and a copy made at twice the size it was shown at was under 6 KB. **VERIFY AT SOURCE BEFORE PUBLISHING** for Gmail: the second sentence (as W-M25). |
 
 ## 9. FAQ
+
+**APPROVED by the owner on 2026-12-18 on the approval page (step 14): every row, each at its latest draft, except W-F7,
+which was approved on 2026-12-17 at its round 5 text.**
 
 | id | Question | Draft answer |
 |---|---|---|
@@ -347,6 +384,9 @@ a check.
 
 ## 10. Call-to-action band, hub, tile
 
+**APPROVED by the owner on 2026-12-18 on the approval page (step 1): every row. W-C4 is approved as the page shows it,
+the heading "More free tools." only (its second sentence was never on the page).**
+
 | id | Where | Draft |
 |---|---|---|
 | W-C4 | band heading and text | More free tools. / Check how a link looks when it is shared, merge PDF files, make a chart image. (Use only the tools the build publishes; lane 3 words it per feature.) |
@@ -360,12 +400,18 @@ a check.
 
 ## 11. Legal sentences (drafts for the owner; not applied in version 1's staging build)
 
+**NOT APPROVED, and no longer true since round 2's icons and flags.** By decision 4 of the owner's approval page
+(2026-12-18) both are redrafted and sent to the owner before production: section "W-X1 and W-X2, round 6 redraft" at
+the end of this file.
+
 | id | Where | Draft |
 |---|---|---|
 | W-X1 | Terms, section 2, in a `feature:signature` block | The website's free email signature generator works in your browser: what you type, the signatures you paste and the pictures you choose there are not sent to us. You are responsible for what you put in a signature, and you may use only names, titles and logos that you have the right to use. The sizes the tool shows are estimates, and it does not test a signature in your mail app or against any law: check a signature before you use it. |
 | W-X2 | Privacy, section 2 table, in a `feature:signature` block | **Email signature generator**: nothing. The page builds, measures and shrinks signatures in your browser; your details, signatures and pictures are not sent to us and are not stored. |
 
 ## 12. Version 2 drafts (only if the owner decides to build those parts)
+
+**NOT APPROVED** (not built, not on the approval page).
 
 | id | Where | Draft |
 |---|---|---|
@@ -416,8 +462,10 @@ photo-like test picture) and the "2 to 6 KB" in W-F3 (two test pictures); "167 K
 ## Added during the build
 
 Drafts the builders added because a sentence the page needs was missing above (2026-12-16, branch `signature-1216`).
-**None of them is approved**; like every sentence of this file except the eleven round 5 items the owner approved on
-2026-12-17 (section "Round 5" below), they are drafts for the owner to approve, change or reject. "In the code" says whether the page shows the draft at the finishing commit.
+**None of them was approved when added. APPROVED by the owner on 2026-12-18 on the approval page (steps 3, 4, 6, 7, 9,
+11, 12 and 14), each at its latest draft: W-B82, W-B83, W-B84, W-F0, W-S70 to W-S77, W-S77b, W-M41 (changed), W-M42
+(changed) and W-M43. NOT APPROVED (not on the page): W-B42b, W-H4 and W-A14 (no text), W-S59c, W-S59d, W-S78 and
+W-S79 (not in the code).** "In the code" says whether the page shows the draft at the finishing commit.
 
 | id | Where | Draft | Added by | In the code |
 |---|---|---|---|---|
@@ -456,11 +504,15 @@ Notes for the owner, not added as drafts:
 - W-L9 lists element names, so a Word signature reads "The signature contained link." (the `<link>` element). A
   wording for element names (for example "parts of the type: link") needs your decision.
 - The page's hint under the social link boxes is W-B18 followed by a sentence that is not in this file: You can leave
-  out "https://". Approve it with W-B18 or have it taken out.
+  out "https://". Approve it with W-B18 or have it taken out. (Approved with W-B18 on 2026-12-18 on the approval page,
+  steps 3 and 15.)
 
 ### Round 2 (2026-12-16): icons, logos, flags, fonts, colours, plurals, SHRINK fixes
 
-Drafts of the round 2 addendum (`reports/email-signature-tool/spec-round2.md`). **None is approved.** "(changed)"
+Drafts of the round 2 addendum (`reports/email-signature-tool/spec-round2.md`). **None was approved in round 2.
+APPROVED by the owner on 2026-12-18 on the approval page, each at its latest draft: every id below except W-I7, W-I8,
+W-I9, W-I10, W-I60 and W-I62 (the page's step 2: NOT APPROVED) and W-F7 (approved on 2026-12-17 at its round 5 text,
+as W-D3 item 5 was); W-D3 item 1, W-D5 and W-D8 only in the text that round 6 replaced.** "(changed)"
 replaces the draft of the same id above; the earlier text stays above for comparison. Placeholders: `{n}` a count,
 `{chars}` a W-N1/W-N2 fragment ("1 character", "1,234 characters"), `{links}`, `{emails}`, `{days}`, `{rules}`,
 `{parts}`, `{px}`, `{pictures}` the fragments of the same name, `{dark}` the dark preview colour `#121212`, `{min}` a
@@ -585,7 +637,9 @@ Notes for the owner on round 2 (not drafts):
 
 ### Round 2 review fixes (2026-12-17)
 
-Drafts changed or added after the round 2 review (finding ids in brackets). **None is approved.** "(changed)" replaces
+Drafts changed or added after the round 2 review (finding ids in brackets). **None was approved in that round.
+APPROVED by the owner on 2026-12-18 on the approval page, each at its latest draft: every id below (W-D5 only in the
+text that round 6 replaced; W-D3 item 5 at its round 5 text, approved on 2026-12-17).** "(changed)" replaces
 the round 2 draft of the same id above, which stays there for comparison.
 
 | id | Where | Draft | Added by | In the code |
@@ -617,7 +671,10 @@ Notes for the owner on these fixes (not drafts):
 
 ### Round 3 (2026-12-17): LinkedIn logo, logo size, dark mode, phone preview, Telegram
 
-Drafts of the round 3 addendum (`reports/email-signature-tool/spec-round3.md`). **None is approved.** "(changed)"
+Drafts of the round 3 addendum (`reports/email-signature-tool/spec-round3.md`). **None was approved in round 3.
+Approved since: W-D3 item 5, W-F7, W-I71 and W-I96 at their round 5 text, and the retirement of W-I81 to W-I84
+(2026-12-17); W-I23, W-I80, W-I90 to W-I95, W-I24, W-I70, W-I61 and W-P14 at their latest draft (2026-12-18, on the
+approval page).** "(changed)"
 replaces the latest draft of the same id above, which stays there for comparison. Placeholders as in round 2, plus
 `{px}` a W-N11/W-N12 fragment ("30 pixels"), `{name}` a network's name, `{names}` names joined as in W-I32, `{min}`
 and `{max}` numbers from `src/config.ts`, `{percent}` a whole percentage such as "85%". Sentences marked **VERIFY AT
@@ -652,7 +709,9 @@ Notes for the owner (not drafts):
 
 ### Round 3 review fixes (2026-12-17)
 
-Drafts added or changed by the fixes of the round 3 review. **None is approved.** "(changed)" replaces the draft of
+Drafts added or changed by the fixes of the round 3 review. **None was approved in that round. Approved since: the
+retirement of W-I81 and W-I81s and W-I96 at its round 5 text (2026-12-17); W-I90s, W-I94s and W-I95 (2026-12-18, on
+the approval page).** "(changed)" replaces the draft of
 the same id in "Round 3" above, which stays there for comparison. Placeholders as in "Round 3", plus `{tile}` a
 W-N11/W-N12 fragment.
 
@@ -676,7 +735,8 @@ Notes for the owner on these fixes (not drafts):
 
 ### Round 4 (2026-12-17): LinkedIn square, one logo size, alignment
 
-Drafts of the round 4 addendum (`reports/email-signature-tool/spec-round4.md`). **None is approved.** "(changed)"
+Drafts of the round 4 addendum (`reports/email-signature-tool/spec-round4.md`). **None was approved in round 4.
+Every row below was replaced or retired in round 5, which the owner approved on 2026-12-17.** "(changed)"
 replaces the latest draft of the same id above, which stays there for comparison. Placeholders as in round 3, plus
 `{slider}` the logo size the visitor chose and `{px}` the size every logo is shown at, both W-N11/W-N12 fragments ("30
 pixels"); `{names}` names joined with ", " as in W-I90. Sentences marked **VERIFY AT SOURCE** rest on search summaries
@@ -716,7 +776,9 @@ Notes for the owner (not drafts):
 #### The round 3 and round 4 drafts to approve, with their current text (owner item 6)
 
 Every visitor-visible sentence that round 3 or round 4 added or changed, at its latest version. The final stage of
-round 4 checks each against the code and sends this list. Placeholders as above; **VERIFY AT SOURCE** marks as in the
+round 4 checks each against the code and sends this list. **Status: W-I81 to W-I85s retired and W-D3 item 5, W-F7,
+W-I71 and W-I96 replaced in round 5 (approved 2026-12-17); every other row APPROVED by the owner on 2026-12-18 on the
+approval page, at the text below.** Placeholders as above; **VERIFY AT SOURCE** marks as in the
 rows they come from.
 
 | id | Where it shows | Current draft |
@@ -785,6 +847,7 @@ Retired in round 5 (taken out of the page and its scripts by order B; their rows
 Unchanged and still true after round 5 (no new draft): W-I23, W-I24, W-I70, W-I80 (now true at every size: every logo
 is the slider's height), W-I90, W-I90s, W-I91, W-I92, W-I93, W-I94, W-I94s, W-I95, W-P14, W-I61. No new sentence is
 added. These fourteen are not approved: of round 5, only the eleven rows of "The round 5 drafts to approve" are.
+(Since 2026-12-18 all fourteen are APPROVED, on the owner's approval page, steps 3, 5, 6 and 13.)
 
 Notes for the owner (not drafts):
 - No sentence of the page says any more that the logos follow the networks' smallest sizes, and none says that they do
@@ -835,12 +898,16 @@ width, its width when nothing forces it narrower, with a disclaimer (text made t
 Unchanged and still true after round 6 (no new draft): W-M35 (its {px} is now the natural width: without a disclaimer,
 the signature's width in a window wider than it; its second sentence is the guide), W-P14 (now also shown when a
 signature whose text could wrap is wider than its box, as round 3 intended), the "Approximate preview." paragraph.
-Round 6 approves nothing: W-M35b is a draft, and these three keep the status they had.
+Round 6 approves nothing: W-M35b is a draft, and these three keep the status they had. (On 2026-12-18 the owner
+approved W-M35 and W-P14 on the approval page; W-P4, the "Approximate preview." paragraph, is in its step 2 and NOT
+APPROVED.)
 
 #### Round 6 part 2: picture links (2026-12-18)
 
 Drafts of the round 6 addendum, section 2 (`reports/email-signature-tool/spec-round6.md`, "Picture links"). **NOT
-APPROVED.** "(changed)" replaces the latest draft of the same id above, which stays there for comparison. `{service}` is
+APPROVED.** The owner's approval of 2026-12-18 on the approval page came before this part and covers only the earlier
+text of W-B61, W-B62, W-B62b, W-D3 item 1, W-D5, W-D8 and W-G13; their "(changed)" rows here are NOT APPROVED.
+"(changed)" replaces the latest draft of the same id above, which stays there for comparison. `{service}` is
 one name of W-B96. **VERIFY AT SOURCE** marks a claim about Google, Dropbox, Microsoft, Apple or Box that rests on a
 search summary or on our reading of a link's form (`research/picture-links.md`, evidence grades in its section 0): no
 page of Google, Dropbox, Apple or Box could be opened, and nothing was requested from their file hosts. "In the code" is
@@ -879,6 +946,8 @@ in the status line for a refused link; the error under the field says why), W-B7
 file is at your address"), W-M12 and W-M12b ("a picture from a website": Google's and Dropbox's servers are websites),
 W-F1 (the page sends nothing; only the visitor opens the link), W-P2, W-B42 (the button W-B90 names). W-G13 said "your
 website" and has a changed draft above (review fixes). Approved and untouched: W-D3 item 5, W-F7, W-I71, W-I96.
+(Of the unchanged ones, the owner approved all but W-B14 on 2026-12-18 on the approval page; W-B14 is in its step 2
+and NOT APPROVED.)
 
 VERIFY AT SOURCE in this part, in one list:
 
@@ -904,3 +973,128 @@ Notes for the owner (not drafts):
   showing"): W-B62 and W-M12 on the same screen say that some mail apps copy the picture into each email, and those
   emails keep their copy. The brief of this round said "breaks the picture in every email already sent"
   (spec-round6.md 2.11, question 12).
+
+### Approval page, 2026-12-18
+
+The owner's approval page ("Signature tool approvals", a private page for the owner) showed every visitor-visible
+sentence of the tool at its latest draft on staging `c41d9d20` (round 5), in 16 steps, each item with its id, where it
+shows and its text, plus the lines with no id and the decisions with a default. **APPROVED by the owner on 2026-12-18,
+between 04:19 and 04:26 UTC, on that page: every item of its steps 1 and 3 to 16, with no change asked** (the page's
+saved ticks: each of these steps approved, no item marked "Needs a change"). That is 343 items with an id of this file
+(W-D3 counted by its items: 1 to 4 and 6 to 8), the ten lines with no id and the twelve decisions. Approval is of the
+wording as the page showed it; the **VERIFY AT SOURCE** marks stay. **NOT APPROVED: step 2, "Preview, mail app, your
+details and contact"** (the page numbers it 2; its 36 ids are listed below), and round 6, which the page added later as
+steps 17 and 18.
+
+| Page step | Ids approved, each at its latest draft in this file |
+|---|---|
+| 1. Top of the page, tile and tools list | W-T1, W-T2, W-P7, W-P1, W-P2, W-P10, W-P5, W-P6, W-P8, W-P2b, W-C4, W-C5, W-C1, W-C2, W-C3, W-H1, W-H2, W-H3 |
+| 3. Social links, button line and disclaimer | W-B17, W-B18, W-B19, W-B29, W-B30, W-B31, W-B32, W-B33, W-B33b, W-B20, W-B21, W-B22, W-B23, W-B24, W-B25, W-B83, W-I11, W-I21, W-I61 |
+| 4. Picture | W-B34, W-B35, W-B36, W-B37, W-B38, W-B39, W-B40, W-B40b, W-B42, W-B43, W-B44, W-B81, W-B45, W-B47, W-B48, W-B80, W-B49, W-B60, W-B64, W-B65, W-B41, W-B66, W-B61, W-B62, W-B62b, W-B63, W-B76, W-B70, W-B67, W-B68, W-B46, W-B84 |
+| 5. Logos, icons and flags | W-I1, W-I2, W-I3, W-I4, W-I5, W-I6, W-I12, W-I13, W-I14, W-I15, W-I16, W-I17, W-I18, W-I19, W-I22, W-I23, W-I24, W-I32, W-I80, W-I90, W-I90s, W-I91, W-I92, W-I93, W-I94, W-I94s, W-I95 |
+| 6. Colours, fonts and layout | W-B50, W-B51, W-B52, W-B53, W-B54, W-B55, W-B56, W-B57, W-B26, W-B27, W-B28, W-B82, W-B27b, W-I30, W-I31, W-I33, W-I34, W-I35, W-I40, W-I41, W-I42, W-I43, W-I44, W-I45, W-P14 |
+| 7. Size meter | W-M0, W-M1, W-M1b, W-M2, W-M3, W-M4, W-M5, W-M6, W-M7, W-M7b, W-M8, W-M9, W-M27, W-M10, W-M12, W-M12b, W-M13, W-M13b, W-M14, W-M11, W-M15, W-M16, W-M17, W-M18, W-M19, W-M24, W-M20, W-M21, W-M22, W-M22b, W-M25, W-M23, W-M26, W-M30, W-M31, W-M32, W-M32b, W-M33, W-M34, W-M35, W-M36, W-M39, W-M40, W-M41, W-M43, W-I20, W-I51, W-I52, W-M16s, W-I20s, W-I54, W-I55 |
+| 8. Counting words | W-N1 to W-N16 |
+| 9. Copy, download and install steps | W-M42, W-A1, W-A2, W-A13, W-A3, W-A11, W-A12, W-A4, W-A5, W-A6, W-A7, W-A7b, W-A8, W-A9, W-A10, W-G0, W-G0b, W-G12, W-G13, W-G14 |
+| 10. Shrink: pasting and the report | W-S1, W-S2, W-S3, W-S4, W-S8, W-S9, W-S5, W-S6, W-S7, W-S13, W-S14, W-S10, W-S11, W-S30, W-S30b, W-S32, W-S33, W-S31, W-S34, W-S36, W-S37, W-S37b, W-S38, W-S12, W-S20, W-S22, W-S22b, W-S23, W-S24, W-S25, W-S26, W-S27, W-S66, W-S67, W-S69 |
+| 11. Shrink: optional steps and results | W-S39, W-S40, W-S16, W-S41, W-S42, W-S43, W-S45, W-S46, W-S47, W-S53, W-S65, W-S68, W-S57, W-S58, W-S50, W-S59, W-S50b, W-S51, W-S52, W-S61, W-S62, W-S62b, W-S64, W-S55, W-S60, W-S63, W-S70, W-S71, W-S72, W-S73, W-S74, W-S75, W-S76, W-I53, W-S80, W-S38s, W-N17, W-N18, W-I53s |
+| 12. Findings | W-L4, W-L5, W-L5b, W-L6, W-L7, W-L9, W-L10, W-L11, W-L13, W-L16, W-L17, W-L18, W-L29, W-L30, W-L32, W-L36, W-LT1, W-L0, W-S77, W-S77b, W-L4s, W-L5s, W-L5c, W-L6s, W-L7s, W-L10s, W-L11s, W-L13s, W-L16s, W-L17s, W-L18s, W-L36s, W-LT1s |
+| 13. Below the tool | W-D1, W-D2, W-D3 items 1, 2, 3, 4, 6, 7 and 8, W-D8, W-D4, W-D5, W-D6, W-D7, W-I70 |
+| 14. Questions and answers | W-F1, W-F2, W-F3, W-F4, W-F5, W-F6, W-F8, W-F9, W-F10, W-F11, W-F12, W-F0 |
+
+**Approved only in the text that round 6 replaced.** The page showed these seven before round 6 changed them; the
+approval covers that earlier text only, and their round 6 versions ("Round 6 part 2": W-B61, W-B62, W-B62b, W-D3 item
+1, W-D5, W-D8, W-G13, each "(changed)") stay NOT APPROVED.
+
+| id | The approved text is the row in |
+|---|---|
+| W-B61 | section 2: "It is on a website: I have its address" |
+| W-B62 | section 2 ("Put the small picture on a website you control and paste its address here. ...") |
+| W-B62b | section 2 ("Is your logo already on your own website? ... so the signature gets the right width and height.") |
+| W-G13 | section 5: "A picture that is linked from your website stays a link unless you changed Thunderbird's settings. A picture inside the signature's code is sent by Thunderbird as an attachment in every message." |
+| W-D3 item 1 | section 8: "It does not host your picture. You add it in your mail app, or you give the address of a picture on your own website." |
+| W-D5 | "Round 2 review fixes" (the paragraph that starts "What you type or paste, and the picture you pick, ...") |
+| W-D8 | "Round 2": "LinkedIn, X, Facebook, Instagram, YouTube, GitHub, TikTok, WhatsApp, Telegram, Pinterest, Snapchat, Threads, Discord, Gmail, Outlook, Apple Mail and Thunderbird are trademarks of their respective owners. Link To Card is not affiliated with them." |
+
+Where the page showed another text than the row, the page's text is the one approved:
+- W-C4: only the heading "More free tools." (the draft's second sentence was never on the page).
+- W-B18: the draft followed by "You can leave out "https://"." (the same words as W-B9; also step 15).
+- W-G0: as numbered steps, with the picture step before "Save.": "1. Copy the signature with the button above. 2. In
+  your mail app, open the settings, find "Signature", make a new signature, click into its box and paste. 3. If you
+  chose to add the picture in your mail app: in the signature box, delete the words "[Put your picture here]" and,
+  with the cursor in the same place, use the mail app's button for inserting a picture to add the small picture you
+  downloaded. 4. Save. 5. Send yourself an email to check it." (step 3 only when the picture is added in the mail app).
+- W-M40: its "Wording until verified" (the page showed that one; decision 6 keeps it).
+- The page flagged W-B29 ("a X address"), W-L9 (element names such as "link") and W-H2 (no exception for icon,
+  colour and flag choices) as open to change; the owner asked for none, so they are approved as they are.
+
+Lines with no id, approved (step 15), at the text the page showed: the end of the social links hint ("You can leave
+out "https://"."); the headings "What it does", "What it does not do" and "FAQ"; the /tools link name "Email signature
+generator"; the file names (`email-signature.htm`, page title "Email signature"; `picture.png` or the file's own name;
+`signature-picture-{n}.png` and `picture-{n}.png`); the example values (Alex Example, Sales Manager, Example Co, +1 555
+0100, alex@example.com, example.com); the 252 country and territory names of the flag lists; sections 1 to 4 of the
+licence file `site/public/assets/signature-licences.txt`.
+
+NOT APPROVED, step 2 (36 ids): W-P3, W-P9, W-P4, W-P11, W-P12, W-P13, W-B1, W-B2, W-B3, W-B71, W-B72, W-B73, W-B74,
+W-B75, W-B79, W-B4, W-B5, W-B78, W-B6, W-B7, W-B77, W-B8, W-B16, W-B9, W-B10, W-B11, W-B12, W-B13, W-B14, W-B15, W-I7,
+W-I8, W-I9, W-I10, W-I60, W-I62.
+
+NOT APPROVED, not on the page: W-G1 to W-G11 (shown only once a mail app is verified; decision 7), W-X1 and W-X2
+(redrafted below; decision 4), W-V1 to W-V6 (version 2), W-B42b, W-H4 and W-A14 (no text), W-S59c, W-S59d, W-S78 and
+W-S79 (not in the code). Round 6 (the page's steps 17 and 18): W-M35b, W-B85 to W-B96, the seven "(changed)" rows of
+"Round 6 part 2" and round 6's eleven decisions.
+
+The twelve decisions of step 16 are approved as defaults; GO-LIVE.md section 22 records them with the follow-ups they
+create. Those about wording: decision 4 (W-X1 and W-X2 redrafted, below, and sent to the owner before production),
+decision 6 (Gmail's limit stays worded "is reported to" until Google's page is checked; the verified wording is sent
+then), decision 7 (W-G1 to W-G11 are sent after the owner's tests confirm each mail app's menus) and decision 12
+(sentences marked VERIFY AT SOURCE go live as worded once the owner's mail tests have checked what they can; "How to
+read it" at the top).
+
+### W-X1 and W-X2, round 6 redraft (2026-12-18)
+
+**NOT APPROVED.** Decision 4 of the owner's approval page (approved 2026-12-18): the first drafts (section 11) were
+written before the icons, logos and flags and say that nothing typed is sent and that the tool collects nothing, which
+is no longer exactly true. These redrafts say what the tool on `signature-1216` does. They are on no page; GO-LIVE.md
+section 22, step 3 of "How production would get it", applies them once approved. They replace section 11's drafts.
+
+| id | Where it goes | Draft |
+|---|---|---|
+| W-X1 (round 6 redraft) | Terms (`site/content/terms.md`), section 2 "What the service is": a paragraph in its own `<!-- feature:signature -->` block after the other tools' paragraphs (after the `feature:ai` one, before "## 3. Your account"), in the form of the `feature:toolkit` paragraph on the browser-only Merge PDF and Image to PDF tools; front matter `updated.signature: <ship day>` | The website also offers a free email signature generator. It builds, measures and shrinks signatures in your browser: your name, contact details and links, the signatures you paste and the pictures you choose there are not sent to us. Its icons, logos and flags are small pictures on our server: the page loads them from there, and signatures you copy point to them there, by addresses that name only the icon or logo, its colour and size, or a flag's country and size. You are responsible for what you put in a signature, and you may use only names, titles and pictures that you have the right to use. Some of the sizes the tool shows are estimates, and it cannot test a signature in your mail app: check it before you use it. |
+| W-X2 (round 6 redraft) | Privacy (`site/content/privacy.md`), section 2 "What we collect": one table row (data, then where it comes from) in its own `<!-- feature:signature -->` block after the `feature:charts` row, like the rows of the other free tools; front matter `updated.signature: <ship day>` | **Email signature generator**: the requests for its icon, logo and flag pictures, which come from our server. Their addresses name only the icon or logo, its colour and size, or a flag's country and size; the page can take the country from the calling code of a phone number you type. Like every request to this website they pass through Cloudflare (section 4); our code does not record them. Your name, contact details and links, the signatures you paste and the pictures you choose stay in your browser, and the page itself does not contact Google or Dropbox. / Your browser requests the pictures when the page shows icons, logos or flags. Readers' mail apps, or their providers' servers, request them when they show a signature that has them. A picture you give by its address is loaded from that address, not from us; a Google Drive or Dropbox picture address that the page shows is opened only if you open it. |
+
+The code facts they rest on (branch `signature-1216` at `15714ea`):
+- **Everything else stays in the browser.** The tool's scripts (`site/public/assets/js/signature*.js`) contain no
+  `fetch`, `XMLHttpRequest`, `sendBeacon`, `localStorage`, `sessionStorage` or IndexedDB. Their only requests are the
+  two helper bundles from our own site, loaded with `import()` (`vendor/signature-png.js` when a PNG is first made,
+  `vendor/signature-html.js` on the first use of SHRINK). Both forms are `method="dialog"` and their submit is cancelled
+  (`signature.js`), so nothing is posted. A chosen picture is made smaller in the browser (`signature-images.js`).
+- **Icon and logo addresses** (`iconSrc` in `signature-core.js`): `{base}/i/s3/{glyph}-{rrggbb}-{px}.png`, the glyph
+  being the icon or the network's logo. **Flag addresses** (`flagSrc`): `{base}/assets/signature-flags/v1/{cc}-{16 or
+  20}.png`. `{base}` is empty in the preview (the page's own server) and the page's own origin in a copied signature
+  (`iconBase`, `https://linktocard.com` in production). With "Show a flag before each phone number", the flag is taken
+  from the number's calling code (W-I15) unless the visitor picks another.
+- **What the server records.** `/i/s3/` is the Worker route `src/signature/route.ts` (registered in
+  `src/routes/images.ts`): it checks the name, draws the PNG from a bundled recipe and answers with
+  `Cache-Control: public, max-age=31536000, immutable`, keeping a copy in Cloudflare's edge cache (`caches.default`).
+  It has no `console` output, no rate limit and no D1, R2 or KV access; the app-wide middleware in `src/index.ts` only
+  adds a request id and response headers to the answer. Only `app.onError` writes to the log, and only for an
+  unexpected exception (the request id and the error, not the address); nothing in the route throws in normal use.
+  `wrangler.toml` sets no observability, Logpush or tail consumer. The flags are static files: `run_worker_first` does
+  not include `/assets/*`, so Cloudflare's asset service serves them and our code never runs for them. Requests answered
+  from a browser's own cache do not reach our server at all. Cloudflare, our host, handles every request
+  (Privacy section 4), which is why W-X2 names it.
+- **Google and Dropbox.** The page never loads a converted address: `renderPictureLink` in `signature.js` writes it as
+  text and as a link (`target="_blank"`, `rel="noopener noreferrer"`) that only the visitor opens, and the preview
+  shows the visitor's chosen file (`buildPreview` takes a `blob:` or `data:` source, never the address). The site's
+  Content-Security-Policy (`site/public/_headers`: `img-src 'self' data: blob: https://*.paddle.com`, `connect-src
+  'self' https://*.paddle.com https://cloudflareinsights.com`) would block a request to Google or Dropbox anyway.
+- **Readers.** A copied signature holds the icon and flag addresses on our server and, for "It is on a website", the
+  address the visitor gave; readers' mail apps (or their providers' servers, such as Gmail's image proxy) load them
+  from there. A picture added in the mail app is not in what the page copies.
+
+What changed from section 11's drafts: W-X1 no longer says that "what you type" is not sent (a colour typed for icons
+is in their addresses), says what the icon and flag addresses hold, and says "some of the sizes" are estimates (the
+HTML size is measured exactly). W-X2 no longer says "nothing": it names the picture requests and what their addresses
+hold, and says the page does not contact Google or Dropbox. The legal-test pins and dates move when they are applied
+(proposal decision 9).

@@ -2363,11 +2363,36 @@ On staging the same holds: to switch it off there, set `OFFICE_ENABLED = "false"
 **State: staging only.** Built on branch `signature-1216` (2026-12-16; spec
 `reports/email-signature-tool/spec.md` at the repository root; proposal `docs/proposals/2026-12-email-signature-tool.md`;
 README changelog, 2026-12-16 "The email signature tool", with the recorded browser run). The lead deploys it to staging
-after the review. **Production needs the owner's OK, given after the wording is approved (every sentence of the tool is
-a draft, NOT APPROVED, except round 5's four changed sentences and seven retirements, approved by the owner on
-2026-12-17) and after the manual checks below.** On 2026-12-17 the owner said production waits for their go-ahead
-after their own tests in Gmail, Outlook and Apple Mail, with no further staging round unless those tests find
-something. Production's build has no trace of it today.
+after the review. **Production needs the owner's OK, given after the wording is approved and after the manual checks
+below.** Approved so far: round 5's four changed sentences and seven retirements (2026-12-17), and on 2026-12-18 the
+steps 1 and 3 to 16 of the owner's approval page (next paragraph). Still NOT APPROVED: the page's step 2 ("Preview,
+mail app, your details and contact", 36 sentences), every round 6 sentence, W-X1 and W-X2, and W-G1 to W-G11
+(`reports/email-signature-tool/wording.md`, top and "Approval page, 2026-12-18"). On 2026-12-17 the owner said
+production waits for their go-ahead after their own tests in Gmail, Outlook and Apple Mail, with no further staging
+round unless those tests find something. Production's build has no trace of it today.
+
+**The owner's approvals and decisions of 2026-12-18 (the approval page).** Between 04:19 and 04:26 UTC the owner
+approved, with no change asked, every item of steps 1 and 3 to 16 of their approval page (built from staging
+`c41d9d20`, before round 6): 343 sentences of `wording.md` at the text the page showed (seven of them, W-B61, W-B62,
+W-B62b, W-G13, W-D3 item 1, W-D5 and W-D8, only in the text round 6 then replaced), the lines with no id, and the
+twelve decisions with a default, approved as defaults. Not approved: step 2, and round 6 (steps 17 and 18, added
+later). The decisions, with the proposal's number (`docs/proposals/2026-12-email-signature-tool.md` section 6) and
+what each leaves to do:
+
+| Page decision | What the owner approved | Proposal | Follow-up |
+|---|---|---|---|
+| 1 | The tile last in "PDF & documents", with the envelope picture of the Email images tile | 2, 3 | none |
+| 2 | "Days per year you send email" starts at 230, labelled an assumption; "Emails per day" starts empty | 6 | none |
+| 3 | Thunderbird only: the option to put the picture inside the signature's code | 7 | none |
+| 4 | The Terms and Privacy drafts W-X1 and W-X2 are redrafted and sent to the owner before production | 9 | Redrafted on 2026-12-18 (`wording.md`, "W-X1 and W-X2, round 6 redraft"), NOT APPROVED; send them to the owner before production; step 3 below applies them once approved |
+| 5 | No lines about the tool in the footer or on the pricing page | 10 | none |
+| 6 | Gmail's 10,000 characters stays worded "is reported to" (W-M40) | 11 | Stays so until check 1 is done at Google's help page; the "once verified" wording is then sent to the owner |
+| 7 | Every mail app but Thunderbird shows the general steps until the owner's test confirms its menus | 12 | W-G1 to W-G11 are sent to the owner after those tests (checks 2, 5, 9, 10, 11) |
+| 8 | Default text colour grey `#666666` | 16 | Decided after the owner's dark-mode test (check 14); `#333333` is the other choice |
+| 9 | The clean-up always removes Outlook's own picture instructions, and the page says so (W-S32) | 17 | The owner's Outlook test checks the clean-up before production (check 8) |
+| 10 | "I add it in my mail app" is the default way to add a picture | 18 | Per mail app after the tests: one whose picture check fails offers only "It is on a website" (checks 2, 5, 6, 9, 10, 11) |
+| 11 | Shrink ships with the clean-up and seven optional steps; five more wait | 19 | none |
+| 12 | Sentences marked VERIFY AT SOURCE go live as worded | (spec 11.1, risk 2) | They go live after the owner's mail tests have checked what they can; the marks stay in `wording.md` until each fact is checked at its source |
 
 **Round 6 on staging since 2026-12-18 about 08:39 UTC:** version `d7e595e0-8786-4838-ad47-ef31503acca1`, built from
 `8d20761` with deploy:production's SITE_* values plus `signature` (65 pages), `SIGNATURE_ICONS_ENABLED` "true" on
@@ -2561,8 +2586,10 @@ Then do the manual checks below on staging.
    `preview-pages-draft` (the tests the scaffold moved), each in `tests/node/`, and `v3-site`, which pins the whole
    `SITE_FEATURES` list of `deploy:production` as one string.
 3. Apply the approved wording in the tool's files (owner decision 1 of the proposal) and record the approval in the
-   README changelog. If the owner approves the Terms and Privacy drafts W-X1 and W-X2 (decision 9), add them inside
-   `feature:signature` blocks with `updated.signature` set to the ship day.
+   README changelog. If the owner approves the Terms and Privacy drafts W-X1 and W-X2 (decision 9; since 2026-12-18
+   their round 6 redraft in `wording.md`, NOT APPROVED until then), add them inside `feature:signature` blocks with
+   `updated.signature` set to the ship day: W-X1 as a paragraph in section 2 of the Terms, W-X2 as a row of the table
+   in section 2 of the Privacy Policy.
 4. Set the four `SIGNATURE` lists from the manual checks that passed (table below).
 5. `npm run typecheck`, `npm test`, `npm run check:golive`, `npm run build:dry`; staging first; then
    `npm run deploy:production` from a clean checkout of that commit.
