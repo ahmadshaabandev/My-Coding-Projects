@@ -467,11 +467,14 @@ and phone lines wrap; BUILD's own disclaimer is in a one-column wrapper (spec-ro
 preview taller than `maxPreviewHeightPx` (1,200) keeps a vertical scrollbar, which in such browsers takes 15 px from the
 frame's layout (as before round 6).
 
-The audit: `measure.cjs` reports 12 g.width cases on the page width cases W and LD in both the build commit and this
-fix: it fills the picture by upload, so the copied code holds the mail-app marker "[Put your picture here]" where the
-preview shows the picture, and the .htm it measures is 2 px narrower (W: 602 against 604) or 29 px wider (LD: 325
-against 296) than the signature the preview and the meter measure. `measure-hosted.cjs` (the builder's copy that gives the picture as a web
-address, so that the copied code holds the picture) reports g.width 0 on the same cases. The fixer's results are in
-the round's report.
+The audit: `measure.cjs` reports g.width on every page case whose picture it uploads, the same cases and numbers in the
+build's runs (R6 `after/`, `after-full/`) and in the fixer's (R6 `fix/width-quick/`, `fix/full/`): 12 in a `WIDTHONLY=1
+QUICK=1` run, 84 in the full run (78 page cases of sets A and B, 6 of W). With the picture uploaded, the copied code
+holds the mail-app marker "[Put your picture here]" where the preview shows the picture (checked: R6
+`fix/marker.cjs`), so the .htm the audit measures is not the signature the preview and the meter measure: 2 px
+narrower for W (602 against 604) and 28 to 29 px wider for the others (311 against 283, 325 against 296).
+`measure-hosted.cjs` (the builder's copy that gives the picture as a web address, so that the copied code holds the
+picture) reports g.width 0 and every other target 0 apart from the info items, in the full run on the fixed code (R6
+`fix/full-hosted/`: info.position 300, info.baselines 34) and in the quick width run (R6 `fix/width-quick-hosted/`).
 
 ## 2. Picture links (to follow)
