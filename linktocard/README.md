@@ -21,20 +21,22 @@ on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
-- **On staging only, not in production: the free email signature tool** (branch `signature-1216`, finished
-  2026-12-16; round 6 on staging since 2026-12-18 as `d7e595e0`; changelog, 2026-12-16 "The email signature tool";
-  GO-LIVE.md section 22; `docs/proposals/2026-12-email-signature-tool.md`). One
-  page, `/tools/email-signature-generator`, behind the site feature `signature`: build a signature, measure it, and
-  shrink one the visitor already has, all in the visitor's browser. `deploy:staging` builds it and `deploy:production`
-  does not. Production only with the owner's OK, after the wording is approved (approved: round 5's
-  changes on 2026-12-17 and, on 2026-12-18, steps 1 and 3 to 16 of the owner's approval page; NOT APPROVED: its
-  step 2, every round 6 sentence, W-X1, W-X2 and W-G1 to W-G11) and after the manual checks of GO-LIVE.md section 22.
-  Since round 2
+- **Going to production (the owner's OK of 2026-12-18): the free email signature tool** (branch `signature-1216`,
+  finished 2026-12-16; round 6 on staging since 2026-12-18 as `d7e595e0`; changelog, 2026-12-18 "The email signature
+  tool in production" and 2026-12-16 "The email signature tool"; GO-LIVE.md section 22;
+  `docs/proposals/2026-12-email-signature-tool.md`). One page, `/tools/email-signature-generator`, behind the site
+  feature `signature`: build a signature, measure it, and shrink one the visitor already has, all in the visitor's
+  browser. On 2026-12-18 at 12:54 UTC, after looking at it on staging, the owner wrote: "Everything looks ok, deploy
+  it". `deploy:staging` builds it, and `deploy:production` too since that day's release commit; the lead deploys it
+  (staging first: `d7e595e0` lacks the release's Dropbox refusal) and records the production version in GO-LIVE.md
+  section 22. Not done before production: the owner's tests in Gmail, Outlook, Apple Mail and on an iPhone, so no
+  manual check of GO-LIVE.md section 22 has passed and the four `SIGNATURE` lists are unchanged; the Terms and Privacy
+  drafts W-X1 and W-X2 are NOT APPROVED and not on the site. Since round 2
   (`reports/email-signature-tool/spec-round2.md`) one Worker route serves its icons and logos, `GET /i/s3/...` (since
   round 4's polish 3; `/i/s1/` and `/i/s2/` were retired before production, `reports/email-signature-tool/spec-round4.md`
-  1.5), behind
-  the variable `SIGNATURE_ICONS_ENABLED` (`"true"` locally and on staging, `"false"` in production); no binding,
-  secret, migration, cron or Content-Security-Policy change.
+  1.5), behind the variable `SIGNATURE_ICONS_ENABLED` (`"true"` locally, on staging and, since the release of
+  2026-12-18, in production, where it must then stay `"true"` for ever); no binding, secret, migration, cron or
+  Content-Security-Policy change.
 - **Live in production since 2026-12-12: the Roblox pants tile** (version `af044845-434d-428d-bdf9-8329beab335d` at
   100%, deployed 2026-12-12 with `npm run deploy:production` from a clean checkout of commit `338537e`, on staging first
   as `2ea282f9-87fe-4a42-8aac-19f01aa992b8`; way back: `wrangler rollback` to `bfb62c43`): a "Roblox pants" tile next to
@@ -479,7 +481,7 @@ on 2026-11-30 (step 1 (a)).
   - **Connectors** in `integrations/` (Zapier, Make, n8n): not published; `integrations/README.md`.
   - **Free pages** (site features only): `/tools` (the tool hub), five one-app link preview
     checkers, and `/tools/merge-pdf` and `/tools/image-to-pdf`, which work entirely in the browser.
-- Email signature icons (built; staging only, `SIGNATURE_ICONS_ENABLED`, `src/signature/route.ts`):
+- Email signature icons (built; on staging, and in production from the release of 2026-12-18; `SIGNATURE_ICONS_ENABLED`, `src/signature/route.ts`):
   `GET /i/s3/{glyph}-{rrggbb}-{px}.png` (and HEAD), a contact icon or network logo of the email signature tool, drawn
   from a stored recipe in the requested colour at 2x of a CSS size, for the signatures the tool copies and its preview.
   Glyph, colour and size are checked against `src/signature/icon-catalog.ts` and `SIGNATURE` in `src/config.ts`; a
@@ -676,7 +678,7 @@ they are set with `npx wrangler secret put <NAME> --env staging|production`.
 | `AI_ENABLED` | `"true"` turns every AI image route on (`/api/tools/ai/*`, `/api/ai/*`, `/v1/ai/*`). Anything else: only new generations stop. Every route that generates, checks, uploads, starts or resumes work, or creates or changes a preset answers 503 `not_configured`; reading, deleting and downloading what was made keeps working, as do batch cancel and the QR report form, and a signed cover URL of a stored, paid cover is still served (GO-LIVE-AI.md, "Fast off"). `"true"` locally and on staging; in production `"true"` since deploy 3 of the rollout (2026-12-01, Worker `5584884f-60cf-4910-99d3-51617b908a95`; GO-LIVE.md section 12). `AI_PROVIDER` picks `workers-ai` (the `[ai]` binding) or `mock` (local and tests). `AI_DAILY_NEURON_BUDGET` and `AI_FREE_DAILY_NEURON_BUDGET` (optional) override the daily spend caps of `AI` in `src/config.ts`: staging sets 20,000 and 2,000; production sets neither, so the approved 200,000 and 20,000 apply. The free previews need both Turnstile values (`TURNSTILE_SITE_KEY` and the secret `TURNSTILE_SECRET_KEY`): without either, each answers 503 `not_configured` and `/api/config` says `"free_previews": false`; in production, Cloudflare's test values count as none. A database without the tables of `0009_ai.sql` makes every AI route answer 503 `not_configured`, before any model call. The secret `WEB_RISK_API_KEY` (optional) adds Google Web Risk to the QR link check |
 | `TURNSTILE_SITE_KEY` | The public site key of a Turnstile widget, read by the pages that show the check (`/api/config` and every `verification_required` answer carry it). Staging: Cloudflare's always-pass test key. Production: none yet ("Turnstile" below), so the free AI previews of deploy 3 are refused there until it and the secret are set. Never a test key in production: `check:golive` refuses one under `[env.production.vars]`, and the Worker counts Cloudflare's test values as none there |
 | `OFFICE_ENABLED` | `"true"` turns office files to PDF on (`POST /api/office/convert`, `src/routes/office.ts`); it also needs the `OFFICE` Durable Object binding, whose class `OfficeConverter` runs the converter's container. Anything else: the route answers 503 `not_configured` before any container call. `"true"` locally (no binding there, so 503 `not_configured`) and on staging (with the container); `"false"` in production, which has no container, binding or class declaration (GO-LIVE.md section 21: the way back once it is in production is this switch and a redeploy, not a rollback) |
-| `SIGNATURE_ICONS_ENABLED` | `"true"` serves the email signature tool's icons, `GET /i/s3/{glyph}-{rrggbb}-{px}.png` (`src/signature`; spec `reports/email-signature-tool/spec-round2.md` 1.1, `spec-round4.md` 1.5). Anything else: those URLs answer exactly like any unknown image, with no word about the tool. `"true"` locally and on staging, `"false"` in production until the owner approves the tool there. Once a signature made in production points at `/i/s3/`, it must stay `"true"` for ever (GO-LIVE.md section 22) |
+| `SIGNATURE_ICONS_ENABLED` | `"true"` serves the email signature tool's icons, `GET /i/s3/{glyph}-{rrggbb}-{px}.png` (`src/signature`; spec `reports/email-signature-tool/spec-round2.md` 1.1, `spec-round4.md` 1.5). Anything else: those URLs answer exactly like any unknown image, with no word about the tool. `"true"` locally, on staging and, since the release of 2026-12-18 (the owner: "Everything looks ok, deploy it"), in production, with the tool's page (`"false"` there before). Once a signature made in production points at `/i/s3/`, it must stay `"true"` for ever (GO-LIVE.md section 22) |
 | `CHARTS_ENABLED` | `"true"` turns the chart routes on: signed chart URLs (`GET /v1/chart/...`), `POST /v1/charts` and the free chart maker's endpoint (`POST /api/tools/chart`). Off: they answer 503 `not_configured`; a chart that is already stored keeps being served from `/i/...`. `"true"` locally, on staging and, since deploy 1 of the rollout (2026-11-30), on production |
 
 While a value the selected provider needs is empty (any Paddle variable; for Whop `WHOP_API_KEY` or a
@@ -795,13 +797,13 @@ reference's error table and of `openapi.yaml`, and the AI text of the terms (sec
 privacy policy; it has no `unlaunched` page either, so a build without it has no trace of the AI
 tools (`tests/node/production-site.test.ts`).
 
-`signature` (since 2026-12-16, staging only) publishes the free email signature tool: `/tools/email-signature-generator`,
+`signature` (since 2026-12-16 on staging; in `deploy:production` since 2026-12-18) publishes the free email signature tool: `/tools/email-signature-generator`,
 its tile "Email signature maker" (last in PDF & documents), its block on `/tools`, its sitemap entry, its stylesheet
 `signature.css`, its ten page scripts (`assets/js/signature*.js`) and its two browser bundles
 (`assets/js/vendor/signature-html.js` and `signature-png.js`, written from `site/src-browser/` by
 `npm run build:browser`; a build with `signature` stops when either is missing). It needs no other feature and no
-Worker switch: the tool runs in the visitor's browser and sends nothing to the Worker. `deploy:staging` builds it;
-`deploy:production` does not until the owner approves it (GO-LIVE.md section 22). Its limits, size guide and the four
+Worker switch: the tool runs in the visitor's browser and sends nothing to the Worker. `deploy:staging` builds it, and
+`deploy:production` since the owner's OK of 2026-12-18 (GO-LIVE.md section 22). Its limits, size guide and the four
 per-mail-app lists are `SIGNATURE` in `src/config.ts`, printed into the page as JSON by `scripts/signature-site-tokens.ts`.
 
 Three build settings belong to `ai` and count only in a build that has it (a value left exported in
@@ -1553,6 +1555,48 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-18: The email signature tool in production (branch `signature-1216`; not deployed by this commit: the lead
+  deploys it, staging first, and adds the production version to GO-LIVE.md section 22).** On 2026-12-18 at 12:54 UTC,
+  after looking at the tool on staging (version `d7e595e0`), the owner wrote, verbatim: "Everything looks ok, deploy
+  it". Before that, the owner's main chat had told the owner it would take the defaults of round 6's decisions except
+  decision 5, where it would refuse Dropbox addresses that are not share links, and keep the grey `#666666` (the
+  default of decision 8 of the approval page).
+  - **What the owner's words approve, as the lead reads them:** the wording of the tool as the staging page shows it,
+    that is the approval page's steps 2 (36 sentences), 17 (round 6's sentences) and 18 (round 6's decisions, at their
+    defaults but decision 5). The owner did not tick those steps on the approval page. Step 19, the Terms and Privacy
+    drafts W-X1 and W-X2, is not covered: the owner has not seen them on any page. The tool's files already held every
+    approved sentence verbatim; `reports/email-signature-tool/wording.md` records the approval ("Production release,
+    2026-12-18").
+  - **Decision 5, carried out at release** (commit `d476641`, `reports/email-signature-tool/spec-round6.md` 2.13): a
+    Dropbox address that is not a share link (a page of Dropbox's website such as `/home/...`, `/preview/...` or
+    `/work/...`, or the short-lived `uc....dl.dropboxusercontent.com/cd/0/...` address a link redirects to) is refused
+    with the new sentence W-B97: "This Dropbox address is not a share link, so it can stop working. Open the picture
+    itself in Dropbox and copy its share link." W-B97 was not shown to the owner. `dl.dropboxusercontent.com/scl/fi/...`
+    and `/s/...` addresses, which served the picture in the live tests, stay as typed, as does every other address.
+  - **Production's switches** (GO-LIVE.md section 22, steps 1 and 2, as commit `4446539` did for Office):
+    `deploy:production` builds `signature` (65 pages, the page among them); `SIGNATURE_ICONS_ENABLED = "true"` in
+    `[env.production.vars]`; `STAGING_ONLY_*` are empty; the tests that pinned "production has no signature tool"
+    (`signature-site`, `production-site`, `home-tools`, `site-features`, `whop-site`, `v3-site`) pin that it has it,
+    and that production's build before this release (`BEFORE_SIGNATURE_BUILD_ENV`) did not. The tool adds to old pages
+    only the home page's tile, plus the `/tools` block, the sitemap entry and the flags' cache rule in `_headers`; the
+    OpenAPI file, the Terms, the Privacy Policy, the pricing page and the footer are unchanged. Nothing else in
+    production changes.
+  - **Not done, said plainly:** the owner's own tests in Gmail, Outlook, Apple Mail and on an iPhone were not done (on
+    2026-12-17 the owner had said production waits for them), so none of the manual checks of GO-LIVE.md section 22 has
+    passed. Hence: the four `SIGNATURE` lists in `src/config.ts` are unchanged (`verifiedGuides`, `keepsLinkedPictures`
+    and `inlinePictureApps` hold Thunderbird only), so every other mail app shows the general install steps and the
+    careful "we have not confirmed" wording; Gmail's limit stays worded "is reported to" (W-M40, decision 6) and every
+    other sentence marked VERIFY AT SOURCE goes live as worded, its mark kept (decision 12); W-X1 and W-X2 stay NOT
+    APPROVED and are not in the Terms or the Privacy Policy; the Drive address form (`lh3.googleusercontent.com/d/ID`)
+    is still untested with a real shared file in a mail app (check 18).
+  - Checks run on 2026-12-18 before the release commit: `npm run typecheck` passed; the signature Node tests,
+    `page-scripts-safari15` and the moved pins (23 files, 828 tests) passed; `npm test` once passed (Workers: 125 files,
+    3,462 tests passed and 1 skipped; Node: 71 files, 2,059 tests); `npm run check:golive` passed; `npm run build:dry`
+    passed (27 pages with the default features; Total Upload 9,693.68 KiB, gzip 3,569.65 KiB); a
+    `wrangler deploy --dry-run --env production` lists `SIGNATURE_ICONS_ENABLED ("true")`; the site built with
+    `deploy:production`'s SITE_* values has 65 pages, `tools/email-signature-generator.html` among them, with the
+    tool's home page tile, its sitemap entry, its 504 flags and their `_headers` rule.
+
 - **2026-12-16: The email signature tool (branch `signature-1216`, from `3d04b4c`; not deployed: staging after the
   review, production only with the owner's OK; GO-LIVE.md section 22; proposal
   `docs/proposals/2026-12-email-signature-tool.md`).** A free page, `/tools/email-signature-generator`, behind the new
@@ -1587,7 +1631,9 @@ it if it is wrong.
     defaults (GO-LIVE.md section 22). **Still NOT APPROVED:** the page's step 2 ("Preview, mail app, your details and
     contact", 36 sentences), every round 6 sentence, the Terms and Privacy drafts W-X1 and W-X2 (redrafted on
     2026-12-18) and W-G1 to W-G11 (`wording.md`, "Approval page, 2026-12-18"). VERIFY AT SOURCE marks stay. Production
-    waits for the owner's go-ahead after their own tests in Gmail, Outlook and Apple Mail.
+    waits for the owner's go-ahead after their own tests in Gmail, Outlook and Apple Mail. (Later on 2026-12-18 the
+    owner gave the go-ahead without those tests, which the lead reads as approving steps 2, 17 and 18 too: the entry
+    of 2026-12-18 above.)
   - Tests: `tests/node/signature-core.test.ts`, `signature-meter.test.ts`, `signature-lint.test.ts`,
     `signature-html.test.ts`, `signature-images.test.ts`, `signature-look.test.ts`, `signature-shrink.test.ts`,
     `signature-page.test.ts`, `signature-own-output.test.ts`, `signature-site.test.ts`, and
@@ -5238,7 +5284,7 @@ What that means in practice:
 - Email signature tool, two browser bundles built by esbuild (MIT): `signature-html.js` with htmlparser2 (MIT),
   domhandler, entities and domelementtype (BSD-2-Clause each); `signature-png.js` with @pdf-lib/upng (MIT) and pako
   (MIT AND Zlib). Their licence texts travel at the top of each file.
-- Email signature tool, its pictures (round 2, 2026-12-16; staging only; sources and brand rules in
+- Email signature tool, its pictures (round 2, 2026-12-16; on staging, and in production from the release of 2026-12-18; sources and brand rules in
   `scripts/signature-icons/SOURCES.md`). The served licence file is `/assets/signature-licences.txt`
   (`site/public/assets/signature-licences.txt`, published only with the site feature `signature`); the vendored
   notices sit beside the drawings in `scripts/signature-icons/`.

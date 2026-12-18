@@ -122,7 +122,8 @@ describe('applyFeatureBlocks', () => {
     // localpdf and apidocs: owner decision of 2026-11-27 (the in-browser PDF pages and the API docs pages go to
     // production while the APIs stay off), so the in-browser pages no longer come with "toolkit".
     // office: office files to PDF (round 3, 2026-12-10), on staging first and in production since the ship of 2026-12-12.
-    // signature: the free email signature tool (2026-12-16), in the browser, on staging only until the owner approves it.
+    // signature: the free email signature tool (2026-12-16), in the browser, on staging first and in production since the
+    // ship of 2026-12-18.
     expect(FEATURES).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office', 'signature']);
     expect(siteFeatures({ SITE_FEATURES: 'linkcards' })).toEqual(only('linkcards'));
     expect(siteFeatures({ SITE_FEATURES: ' pdf , toolkit ' })).toEqual(only('pdf', 'toolkit'));
@@ -513,10 +514,12 @@ describe('deploy scripts and the command line', () => {
     // script itself so that a value left exported in the shell changes nothing.
     // The deploy 3 guard ran before it until deploy 3 was live; the commit that recorded deploy 3 took it out.
     // The ship of 2026-12-12 ("Approved for production, Office ON", the owner) adds office files to PDF (office, round 3
-    // of 2026-12-10), whose Worker switch OFFICE_ENABLED is "true" there, with its container (GO-LIVE.md section 21);
-    // the rest of the script is unchanged.
+    // of 2026-12-10), whose Worker switch OFFICE_ENABLED is "true" there, with its container (GO-LIVE.md section 21).
+    // The ship of 2026-12-18 ("Everything looks ok, deploy it", the owner) adds the free email signature tool
+    // (signature, on staging since 2026-12-16), whose icon route's Worker switch SIGNATURE_ICONS_ENABLED is "true" there
+    // (GO-LIVE.md section 22); the rest of the script is unchanged. Production now publishes every feature.
     expect(pkg.scripts['deploy:production']).toBe(
-      'npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai,office SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off npm run build:site && wrangler deploy --env production',
+      'npm run check:golive && SITE_FEATURES=previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai,office,signature SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off SITE_AI_FREE_PREVIEWS=off npm run build:site && wrangler deploy --env production',
     );
     // check:golive comes first, before the build.
     expect(pkg.scripts['deploy:production']!.startsWith('npm run check:golive && ')).toBe(true);

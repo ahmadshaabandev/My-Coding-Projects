@@ -1,14 +1,19 @@
 # Email signature tool: every sentence a visitor can see (drafts, final spec version)
 
 Written 2026-12-16. **Approved by the owner: the eleven round 5 items (2026-12-17: the changed W-D3 item 5, W-F7,
-W-I71 and W-I96, and the retirement of W-I81, W-I81s, W-I82, W-I83, W-I84, W-I85 and W-I85s; section "Round 5"), and,
-on 2026-12-18 on the owner's approval page, every sentence of its steps 1 and 3 to 16 (343 items with an id, at the
-text the page showed; section "Approval page, 2026-12-18" at the end). Seven of those (W-B61, W-B62, W-B62b, W-G13,
-W-D3 item 1, W-D5, W-D8) are approved only in the text that round 6 replaced. NOT APPROVED: the 36 ids of the page's
-step 2 ("Preview, mail app, your details and contact"), every round 6 draft (W-M35b, W-B85 to W-B96 and the seven
-round 6 changes), the Terms and Privacy drafts W-X1 and W-X2 (redrafted in round 6), and the drafts the page did not
-show (W-G1 to W-G11, W-V1 to W-V6, and seven rows of "Added during the build").** The NOT APPROVED ones are drafts for
-the owner to approve, change or reject; approval is of the wording, and the **VERIFY AT SOURCE** marks stay. The ids
+W-I71 and W-I96, and the retirement of W-I81, W-I81s, W-I82, W-I83, W-I84, W-I85 and W-I85s; section "Round 5"),
+on 2026-12-18 on the owner's approval page every sentence of its steps 1 and 3 to 16 (343 items with an id, at the
+text the page showed; section "Approval page, 2026-12-18"), and on 2026-12-18 at 12:54 UTC, by the owner's go-ahead
+for production ("Everything looks ok, deploy it", after looking at the tool on staging `d7e595e0`), the wording the
+staging page shows, which the lead reads as the approval page's steps 2, 17 and 18: the 36 ids of step 2 ("Preview,
+mail app, your details and contact"), every round 6 draft (W-M35b, W-B85 to W-B96 and the seven round 6 changes of
+W-B61, W-B62, W-B62b, W-G13, W-D3 item 1, W-D5 and W-D8, which replace the text approved before) and round 6's
+eleven decisions, at their defaults but decision 5 (section "Production release, 2026-12-18" at the end). NOT
+APPROVED: the Terms and Privacy drafts W-X1 and W-X2 (redrafted in round 6; the owner has not seen them on any page,
+and they are not on the site), and the drafts that no page showed (W-G1 to W-G11, W-V1 to W-V6, and seven rows of
+"Added during the build"). W-B97, added at release to carry out decision 5, was not shown to the owner.** The NOT
+APPROVED ones are drafts for the owner to approve, change or reject; approval is of the wording, and the **VERIFY AT
+SOURCE** marks stay. The ids
 (W-...) are the ones the build spec refers to
 (`/tmp/claude-0/-home-user-My-Coding-Projects/70f133a4-117f-556d-9972-d1c5365e2e92/scratchpad/sig/spec.md`).
 The thirty sentences to read first are in `wording-key.md` in the same folder.
@@ -32,9 +37,10 @@ How to read it:
 
 ## 1. Title, description, page head
 
-**APPROVED by the owner on 2026-12-18 on the approval page (step 1), each at its latest draft (a "(changed)" row
-further down replaces the row here): W-T1, W-T2, W-P7, W-P1, W-P2, W-P10, W-P5, W-P6, W-P8. NOT APPROVED (the page's
-step 2): W-P3, W-P9, W-P4, W-P11, W-P12, W-P13.**
+**APPROVED by the owner on 2026-12-18 on the approval page (step 1), each at its latest draft (a "(changed)" row further
+down replaces the row here): W-T1, W-T2, W-P7, W-P1, W-P2, W-P10, W-P5, W-P6, W-P8. The page's step 2, W-P3, W-P9, W-P4,
+W-P11, W-P12 and W-P13: APPROVED by the owner's go-ahead of 2026-12-18, 12:54 UTC ("Production release, 2026-12-18" at
+the end).**
 
 | id | Where | Draft |
 |---|---|---|
@@ -57,9 +63,11 @@ step 2): W-P3, W-P9, W-P4, W-P11, W-P12, W-P13.**
 ## 2. BUILD: labels, hints, errors
 
 **APPROVED by the owner on 2026-12-18 on the approval page (steps 3, 4 and 6), each at its latest draft: every row
-except the 24 of the page's step 2, which stay NOT APPROVED: W-B1, W-B2, W-B3, W-B71, W-B72, W-B73, W-B74, W-B75,
-W-B79, W-B4, W-B5, W-B78, W-B6, W-B7, W-B77, W-B8, W-B16, W-B9, W-B10, W-B11, W-B12, W-B13, W-B14, W-B15. W-B61, W-B62
-and W-B62b are approved only in their text here, which round 6 replaced ("Round 6 part 2": NOT APPROVED).**
+except the 24 of the page's step 2: W-B1, W-B2, W-B3, W-B71, W-B72, W-B73, W-B74, W-B75, W-B79, W-B4, W-B5, W-B78, W-B6,
+W-B7, W-B77, W-B8, W-B16, W-B9, W-B10, W-B11, W-B12, W-B13, W-B14, W-B15, which were APPROVED later that day by the
+owner's go-ahead of 2026-12-18, 12:54 UTC ("Production release, 2026-12-18" at the end). W-B61, W-B62 and W-B62b were
+approved on the page in their text here; round 6 replaced it ("Round 6 part 2"), and their round 6 text is the one
+approved by that go-ahead.**
 
 | id | Where | Draft |
 |---|---|---|
@@ -226,9 +234,12 @@ research holds only as search summaries. **At launch each mail app shows the gen
 iPhone and iPad) until its manual check is done**; only Thunderbird shows its named steps.
 
 **APPROVED by the owner on 2026-12-18 on the approval page (step 9): W-G0 (in the order the page shows it, section
-"Approval page, 2026-12-18"), W-G0b, W-G12, W-G13 (only its text here, which round 6 replaced) and W-G14. W-G1 to
-W-G11 were not on the page (no mail app shows them yet) and stay NOT APPROVED: by decision 7 of the page they are sent
-to the owner after the owner's tests confirm each mail app's menus.**
+"Approval page, 2026-12-18"), W-G0b, W-G12, W-G13 (its text here, which round 6 replaced; its round 6 text, "Round 6
+part 2", was APPROVED later that day by the owner's go-ahead of 2026-12-18, 12:54 UTC ("Production release, 2026-12-18"
+at the end)) and W-G14. W-G1 to W-G11 were not on the page (no mail app shows them yet) and stay NOT APPROVED: by
+decision 7 of the page they are sent to the owner after the owner's tests confirm each mail app's menus. Those tests
+were not done before the production release of 2026-12-18, so every mail app but Thunderbird shows the general steps
+there.**
 
 | id | Mail app | Draft | Status |
 |---|---|---|---|
@@ -348,8 +359,9 @@ a check.
 ## 8. Below the tool
 
 **APPROVED by the owner on 2026-12-18 on the approval page (step 13), each at its latest draft: every row, W-D3 items
-1 to 4 and 6 to 8 included (item 5 was approved on 2026-12-17 at its round 5 text). W-D3 item 1, W-D5 and W-D8 are
-approved only in the text that round 6 replaced ("Round 6 part 2": NOT APPROVED).**
+1 to 4 and 6 to 8 included (item 5 was approved on 2026-12-17 at its round 5 text). W-D3 item 1, W-D5 and W-D8 were
+approved there in the text that round 6 replaced; their round 6 text ("Round 6 part 2") was APPROVED later that day by
+the owner's go-ahead of 2026-12-18, 12:54 UTC ("Production release, 2026-12-18" at the end).**
 
 | id | Where | Draft |
 |---|---|---|
@@ -400,9 +412,9 @@ the heading "More free tools." only (its second sentence was never on the page).
 
 ## 11. Legal sentences (drafts for the owner; not applied in version 1's staging build)
 
-**NOT APPROVED, and no longer true since round 2's icons and flags.** By decision 4 of the owner's approval page
-(2026-12-18) both are redrafted and sent to the owner before production: section "W-X1 and W-X2, round 6 redraft" at
-the end of this file.
+**NOT APPROVED, and no longer true since round 2's icons and flags; not on the site.** By decision 4 of the owner's
+approval page (2026-12-18) both are redrafted and sent to the owner before production: section "W-X1 and W-X2, round 6
+redraft" at the end of this file. The production release of 2026-12-18 goes without either.
 
 | id | Where | Draft |
 |---|---|---|
@@ -509,12 +521,13 @@ Notes for the owner, not added as drafts:
 
 ### Round 2 (2026-12-16): icons, logos, flags, fonts, colours, plurals, SHRINK fixes
 
-Drafts of the round 2 addendum (`reports/email-signature-tool/spec-round2.md`). **None was approved in round 2.
-APPROVED by the owner on 2026-12-18 on the approval page, each at its latest draft: every id below except W-I7, W-I8,
-W-I9, W-I10, W-I60 and W-I62 (the page's step 2: NOT APPROVED) and W-F7 (approved on 2026-12-17 at its round 5 text,
-as W-D3 item 5 was); W-D3 item 1, W-D5 and W-D8 only in the text that round 6 replaced.** "(changed)"
-replaces the draft of the same id above; the earlier text stays above for comparison. Placeholders: `{n}` a count,
-`{chars}` a W-N1/W-N2 fragment ("1 character", "1,234 characters"), `{links}`, `{emails}`, `{days}`, `{rules}`,
+Drafts of the round 2 addendum (`reports/email-signature-tool/spec-round2.md`). **None was approved in round 2. APPROVED
+by the owner on 2026-12-18 on the approval page, each at its latest draft: every id below except W-I7, W-I8, W-I9,
+W-I10, W-I60 and W-I62 (the page's step 2, APPROVED later that day by the owner's go-ahead of 2026-12-18, 12:54 UTC
+("Production release, 2026-12-18" at the end)) and W-F7 (approved on 2026-12-17 at its round 5 text, as W-D3 item 5
+was); W-D3 item 1, W-D5 and W-D8 there in the text that round 6 replaced, and in their round 6 text by that go-ahead.**
+"(changed)" replaces the draft of the same id above; the earlier text stays above for comparison. Placeholders: `{n}` a
+count, `{chars}` a W-N1/W-N2 fragment ("1 character", "1,234 characters"), `{links}`, `{emails}`, `{days}`, `{rules}`,
 `{parts}`, `{px}`, `{pictures}` the fragments of the same name, `{dark}` the dark preview colour `#121212`, `{min}` a
 threshold from `src/config.ts`. Sentences marked **VERIFY AT SOURCE** rest on search summaries only.
 
@@ -637,10 +650,11 @@ Notes for the owner on round 2 (not drafts):
 
 ### Round 2 review fixes (2026-12-17)
 
-Drafts changed or added after the round 2 review (finding ids in brackets). **None was approved in that round.
-APPROVED by the owner on 2026-12-18 on the approval page, each at its latest draft: every id below (W-D5 only in the
-text that round 6 replaced; W-D3 item 5 at its round 5 text, approved on 2026-12-17).** "(changed)" replaces
-the round 2 draft of the same id above, which stays there for comparison.
+Drafts changed or added after the round 2 review (finding ids in brackets). **None was approved in that round. APPROVED
+by the owner on 2026-12-18 on the approval page, each at its latest draft: every id below (W-D5 there in the text that
+round 6 replaced, and in its round 6 text by the owner's go-ahead of 2026-12-18, 12:54 UTC ("Production release,
+2026-12-18" at the end); W-D3 item 5 at its round 5 text, approved on 2026-12-17).** "(changed)" replaces the round 2
+draft of the same id above, which stays there for comparison.
 
 | id | Where | Draft | Added by | In the code |
 |---|---|---|---|---|
@@ -883,7 +897,8 @@ checks each against the code and sends this list. **APPROVED by the owner on 202
 
 ### Round 6 (2026-12-18): fixes
 
-Drafts of the round 6 addendum (`reports/email-signature-tool/spec-round6.md`, section 1). **NOT APPROVED.**
+Drafts of the round 6 addendum (`reports/email-signature-tool/spec-round6.md`, section 1). **APPROVED on 2026-12-18 at
+12:54 UTC by the owner's go-ahead (the approval page's step 17; "Production release, 2026-12-18" at the end).**
 Placeholders as in round 4: {px} is a number of pixels with its word ("682 pixels"), {maxWidthPx} the guide's number.
 
 The owner's words (2026-12-18, verbatim): "Fix first." Round 6 section 1 fixes two bugs: a doubled comma in the
@@ -898,15 +913,17 @@ width, its width when nothing forces it narrower, with a disclaimer (text made t
 Unchanged and still true after round 6 (no new draft): W-M35 (its {px} is now the natural width: without a disclaimer,
 the signature's width in a window wider than it; its second sentence is the guide), W-P14 (now also shown when a
 signature whose text could wrap is wider than its box, as round 3 intended), the "Approximate preview." paragraph.
-Round 6 approves nothing: W-M35b is a draft, and these three keep the status they had. (On 2026-12-18 the owner
-approved W-M35 and W-P14 on the approval page; W-P4, the "Approximate preview." paragraph, is in its step 2 and NOT
-APPROVED.)
+Round 6 approved nothing by itself: W-M35b was a draft, and these three kept the status they had. (On 2026-12-18 the
+owner approved W-M35 and W-P14 on the approval page; W-P4, the "Approximate preview." paragraph, is in its step 2, and
+W-M35b in its step 17: both APPROVED later that day by the owner's go-ahead.)
 
 #### Round 6 part 2: picture links (2026-12-18)
 
-Drafts of the round 6 addendum, section 2 (`reports/email-signature-tool/spec-round6.md`, "Picture links"). **NOT
-APPROVED.** The owner's approval of 2026-12-18 on the approval page came before this part and covers only the earlier
-text of W-B61, W-B62, W-B62b, W-D3 item 1, W-D5, W-D8 and W-G13; their "(changed)" rows here are NOT APPROVED.
+Drafts of the round 6 addendum, section 2 (`reports/email-signature-tool/spec-round6.md`, "Picture links").
+**APPROVED on 2026-12-18 at 12:54 UTC by the owner's go-ahead (the approval page's step 17; "Production release,
+2026-12-18" at the end), every row but W-B97, which was added at release and not shown to the owner.** The owner's
+approval earlier that day on the approval page came before this part and covered only the earlier text of W-B61,
+W-B62, W-B62b, W-D3 item 1, W-D5, W-D8 and W-G13; their "(changed)" rows here are the text approved by the go-ahead.
 "(changed)" replaces the latest draft of the same id above, which stays there for comparison. `{service}` is
 one name of W-B96. **VERIFY AT SOURCE** marks a claim about Google, Dropbox, Microsoft, Apple or Box that rests on a
 search summary or on our reading of a link's form (`research/picture-links.md`, evidence grades in its section 0): no
@@ -947,8 +964,8 @@ in the status line for a refused link; the error under the field says why), W-B7
 file is at your address"), W-M12 and W-M12b ("a picture from a website": Google's and Dropbox's servers are websites),
 W-F1 (the page sends nothing; only the visitor opens the link), W-P2, W-B42 (the button W-B90 names). W-G13 said "your
 website" and has a changed draft above (review fixes). Approved and untouched: W-D3 item 5, W-F7, W-I71, W-I96.
-(Of the unchanged ones, the owner approved all but W-B14 on 2026-12-18 on the approval page; W-B14 is in its step 2
-and NOT APPROVED.)
+(Of the unchanged ones, the owner approved all but W-B14 on 2026-12-18 on the approval page; W-B14 is in its step 2,
+APPROVED later that day by the owner's go-ahead.)
 
 VERIFY AT SOURCE in this part, in one list:
 
@@ -984,9 +1001,10 @@ shows and its text, plus the lines with no id and the decisions with a default. 
 between 04:19 and 04:26 UTC, on that page: every item of its steps 1 and 3 to 16, with no change asked** (the page's
 saved ticks: each of these steps approved, no item marked "Needs a change"). That is 343 items with an id of this file
 (W-D3 counted by its items: 1 to 4 and 6 to 8), the ten lines with no id and the twelve decisions. Approval is of the
-wording as the page showed it; the **VERIFY AT SOURCE** marks stay. **NOT APPROVED: step 2, "Preview, mail app, your
-details and contact"** (the page numbers it 2; its 36 ids are listed below), and round 6, which the page added later as
-steps 17 and 18.
+wording as the page showed it; the **VERIFY AT SOURCE** marks stay. **NOT APPROVED on the page: step 2, "Preview, mail
+app, your details and contact"** (the page numbers it 2; its 36 ids are listed below), and round 6, which the page
+added later as steps 17 and 18. Both were APPROVED later that day by the owner's go-ahead ("Production release,
+2026-12-18", next sections but one); step 19, W-X1 and W-X2, was not.
 
 | Page step | Ids approved, each at its latest draft in this file |
 |---|---|
@@ -1006,7 +1024,7 @@ steps 17 and 18.
 
 **Approved only in the text that round 6 replaced.** The page showed these seven before round 6 changed them; the
 approval covers that earlier text only, and their round 6 versions ("Round 6 part 2": W-B61, W-B62, W-B62b, W-D3 item
-1, W-D5, W-D8, W-G13, each "(changed)") stay NOT APPROVED.
+1, W-D5, W-D8, W-G13, each "(changed)") were NOT APPROVED on the page; the go-ahead of 12:54 UTC approved them.
 
 | id | The approved text is the row in |
 |---|---|
@@ -1037,14 +1055,15 @@ generator"; the file names (`email-signature.htm`, page title "Email signature";
 0100, alex@example.com, example.com); the 252 country and territory names of the flag lists; sections 1 to 4 of the
 licence file `site/public/assets/signature-licences.txt`.
 
-NOT APPROVED, step 2 (36 ids): W-P3, W-P9, W-P4, W-P11, W-P12, W-P13, W-B1, W-B2, W-B3, W-B71, W-B72, W-B73, W-B74,
-W-B75, W-B79, W-B4, W-B5, W-B78, W-B6, W-B7, W-B77, W-B8, W-B16, W-B9, W-B10, W-B11, W-B12, W-B13, W-B14, W-B15, W-I7,
-W-I8, W-I9, W-I10, W-I60, W-I62.
+Step 2 (36 ids), NOT APPROVED on the page, APPROVED at 12:54 UTC by the go-ahead: W-P3, W-P9, W-P4, W-P11, W-P12,
+W-P13, W-B1, W-B2, W-B3, W-B71, W-B72, W-B73, W-B74, W-B75, W-B79, W-B4, W-B5, W-B78, W-B6, W-B7, W-B77, W-B8, W-B16,
+W-B9, W-B10, W-B11, W-B12, W-B13, W-B14, W-B15, W-I7, W-I8, W-I9, W-I10, W-I60, W-I62.
 
 NOT APPROVED, not on the page: W-G1 to W-G11 (shown only once a mail app is verified; decision 7), W-X1 and W-X2
 (redrafted below; decision 4), W-V1 to W-V6 (version 2), W-B42b, W-H4 and W-A14 (no text), W-S59c, W-S59d, W-S78 and
 W-S79 (not in the code). Round 6 (the page's steps 17 and 18): W-M35b, W-B85 to W-B96, the seven "(changed)" rows of
-"Round 6 part 2" and round 6's eleven decisions.
+"Round 6 part 2" and round 6's eleven decisions, NOT APPROVED on the page and APPROVED at 12:54 UTC by the go-ahead
+(decision 5 changed: "Production release, 2026-12-18").
 
 The twelve decisions of step 16 are approved as defaults; GO-LIVE.md section 22 records them with the follow-ups they
 create. Those about wording: decision 4 (W-X1 and W-X2 redrafted, below, and sent to the owner before production),
@@ -1055,7 +1074,10 @@ read it" at the top).
 
 ### W-X1 and W-X2, round 6 redraft (2026-12-18)
 
-**NOT APPROVED.** Decision 4 of the owner's approval page (approved 2026-12-18): the first drafts (section 11) were
+**NOT APPROVED, and not on the site.** The owner has not seen them on any page (the approval page's step 19 was not
+ticked), and the lead does not read the owner's go-ahead of 2026-12-18 as covering them: the production release of
+that day goes without them, and the Terms and the Privacy Policy are unchanged (GO-LIVE.md section 22, step 3).
+Decision 4 of the owner's approval page (approved 2026-12-18): the first drafts (section 11) were
 written before the icons, logos and flags and say that nothing typed is sent and that the tool collects nothing, which
 is no longer exactly true. These redrafts say what the tool on `signature-1216` does. They are on no page; GO-LIVE.md
 section 22, step 3 of "How production would get it", applies them once approved. They replace section 11's drafts.
@@ -1100,3 +1122,36 @@ is in their addresses), says what the icon and flag addresses hold, and says "so
 HTML size is measured exactly). W-X2 no longer says "nothing": it names the picture requests and what their addresses
 hold, and says the page does not contact Google or Dropbox. The legal-test pins and dates move when they are applied
 (proposal decision 9).
+
+### Production release, 2026-12-18
+
+**The owner's go-ahead.** On 2026-12-18 at 12:54 UTC, after looking at the tool on staging (version `d7e595e0`, built
+from `8d20761`), the owner wrote, verbatim: "Everything looks ok, deploy it". Before that, the owner's main chat had
+told the owner it would take the defaults of round 6's decisions except decision 5 (refuse Dropbox addresses that are
+not share links) and keep the grey `#666666` (decision 8 of the page's step 16, the default). The owner did not tick
+steps 2, 17, 18 or 19 on the approval page, and did not do the tests in Gmail, Outlook, Apple Mail and on an iPhone.
+
+**APPROVED by that go-ahead, as the lead reads it: the wording on the staging tool page,** that is the approval page's
+steps 2, 17 and 18, each id at its latest draft in this file (approval is of the wording; the **VERIFY AT SOURCE**
+marks stay):
+
+| Page step | Ids approved, each at its latest draft in this file |
+|---|---|
+| 2. Preview, mail app, your details and contact | W-P3, W-P9, W-P4, W-P11, W-P12, W-P13, W-B1, W-B2, W-B3, W-B71, W-B72, W-B73, W-B74, W-B75, W-B79, W-B4, W-B5, W-B78, W-B6, W-B7, W-B77, W-B8, W-B16, W-B9, W-B10, W-B11, W-B12, W-B13, W-B14, W-B15, W-I7, W-I8, W-I9, W-I10, W-I60, W-I62 |
+| 17. Round 6: new and changed words | W-M35b ("Round 6"); W-B61 (changed), W-B62 (changed), W-B62b (changed), W-B85 to W-B96, W-D3 (changed) item 1, W-D5 (changed), W-D8 (changed), W-G13 (changed) ("Round 6 part 2") |
+| 18. Round 6 decisions with a default | decisions 1 to 4 and 6 to 11 at their defaults (spec-round6.md 2.11; among them no sentence about Gmail's own "Insert image > Google Drive" button, decision 11); decision 5 changed: Dropbox addresses that are not share links are refused, with W-B97 (spec-round6.md 2.13) |
+
+**Not approved, not shown, or left out:**
+- **W-X1 and W-X2** (step 19, "W-X1 and W-X2, round 6 redraft"): NOT APPROVED. The owner has not seen them on any
+  page; they are not in the Terms or the Privacy Policy, and the production release goes without them.
+- **W-B97** ("Round 6 part 2"): added at release on 2026-12-18 to carry out decision 5 as the owner's main chat told
+  the owner; its text was not shown to the owner.
+- **W-G1 to W-G11** (decision 7: shown only once a mail app's menus are confirmed), **W-V1 to W-V6** (version 2, not
+  built) and the seven rows of "Added during the build" that no page shows: NOT APPROVED, as before.
+
+**Not done before production, and what follows from it:** the owner's tests in Gmail, Outlook, Apple Mail and on an
+iPhone (GO-LIVE.md section 22, the manual checks) were not done, so no check has passed. Every mail app but Thunderbird
+shows the general install steps (W-G0, W-G0b) and the careful wording ("we have not confirmed", "some mail apps": W-B62,
+W-M12, W-S23); Gmail's limit stays worded "is reported to" (W-M40, decision 6); every sentence marked VERIFY AT SOURCE
+goes live as worded, its mark kept until the fact is checked at its source (decision 12); the four `SIGNATURE` lists in
+`src/config.ts` are unchanged (GO-LIVE.md section 22, step 4).

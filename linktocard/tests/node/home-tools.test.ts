@@ -14,7 +14,7 @@ import { FEATURES, isDeployBuild, renderSite, type Feature, type RenderedSite } 
 import { DEFAULT_FEATURED_TOOL, featuredTool, featuredToolFor, publishedTools, scriptSafeJson, toolItemListHtml, toolPagePath } from '../../scripts/tools-site';
 import { TOOL_ICONS } from '../../site/tool-icons';
 import { TOOLS, TOOL_CATEGORIES, TOOL_CHIPS, TOOL_LABELS, type Tool } from '../../site/tools.catalog';
-import { OFFICE_PAGES, OFFICE_SITE_FEATURES, STAGING_ONLY_TOOLS } from './helpers/production-switches';
+import { OFFICE_PAGES, OFFICE_SITE_FEATURES, SIGNATURE_SITE_FEATURES, STAGING_ONLY_TOOLS } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const NOW = new Date('2026-11-28T12:00:00Z');
@@ -37,12 +37,13 @@ const staging = build(deployEnv('deploy:staging'));
 const production = build(deployEnv('deploy:production'));
 /**
  * Production as deploy 2 of the rollout left it (Worker 269d8f7f): deploy:production without "ai" and its setting, and
- * without office files to PDF (in production since the ship of 2026-12-12).
+ * without office files to PDF (in production since the ship of 2026-12-12) and the email signature tool (since the ship
+ * of 2026-12-18).
  */
 const beforeDeploy3Features = (): string =>
   deployEnv('deploy:production')
     .SITE_FEATURES!.split(',')
-    .filter((feature) => feature !== 'ai' && !(OFFICE_SITE_FEATURES as readonly string[]).includes(feature))
+    .filter((feature) => feature !== 'ai' && ![...OFFICE_SITE_FEATURES, ...SIGNATURE_SITE_FEATURES].includes(feature as never))
     .join(',');
 const beforeDeploy3 = build({ SITE_FEATURES: beforeDeploy3Features(), SITE_PDF: deployEnv('deploy:production').SITE_PDF! });
 const plain = build({});
@@ -481,9 +482,9 @@ describe('the home page of the production build', () => {
   it('is built with the features of package.json "deploy:production"', () => {
     // "whop" (GO-LIVE-WHOP.md step 4) changes the pricing cards' billing lines, not the tool grid. Deploy 1 of the
     // rollout (2026-11-30) adds linkcards, charts and integrations; deploy 2 (2026-11-30) pdf, batch, toolkit and email;
-    // deploy 3 (2026-12-01) ai, with SITE_AI_INDEX=on and SITE_AI_FREE_PREVIEWS=off; the ship of 2026-12-12 office:
-    // every feature.
-    expect(featuresOf(production)).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office']);
+    // deploy 3 (2026-12-01) ai, with SITE_AI_INDEX=on and SITE_AI_FREE_PREVIEWS=off; the ship of 2026-12-12 office; the
+    // ship of 2026-12-18 signature (the free email signature tool): every feature.
+    expect(featuresOf(production)).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office', 'signature']);
     expect(featuresOf(beforeDeploy3)).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'whop']);
     expect(production.settings).toEqual({ 'ai-index': true, webrisk: false, 'ai-free-previews': false });
     expect(staging.settings['ai-free-previews']).toBe(true);
@@ -500,8 +501,8 @@ describe('the home page of the production build', () => {
       expect(label(staging, id), id).toMatchObject({ label: TOOL_LABELS.both.text, shortLabel: TOOL_LABELS.both.short, free: true });
     }
     // Every other tile is labelled as on staging, so "Free only" counts three tools fewer, and one fewer for each tile
-    // only staging publishes (STAGING_ONLY_TOOLS: the free email signature tool since 2026-12-16, labelled "Free"),
-    // which is left out of the comparison.
+    // only staging publishes (STAGING_ONLY_TOOLS: none since the ship of 2026-12-18, which put the free email signature
+    // tool, staging's only from 2026-12-16, in production), which is left out of the comparison.
     const others = (site: RenderedSite): Tile[] => tiles(home(site)).filter((tile) => !AI_TOOLS.includes(tile.id) && !STAGING_ONLY_TOOLS.includes(tile.id));
     expect(others(production).map((tile) => [tile.id, tile.label, tile.free])).toEqual(others(staging).map((tile) => [tile.id, tile.label, tile.free]));
     const freeCount = (site: RenderedSite): number => Number(/data-filter="free"[^>]*>Free only <span class="tool-chip-n">(\d+)/.exec(home(site))?.[1]);
@@ -517,11 +518,11 @@ describe('the home page of the production build', () => {
     expect(home(beforeDeploy3)).not.toContain('not for AI images');
   });
 
-  it('lists every tool of staging since deploy 3 but the email signature tool (staging\'s only), the three AI image tools in the AI images column, and office files to PDF since the ship of 2026-12-12', () => {
-    // Every tool staging lists, but the ones that are staging's only (STAGING_ONLY_TOOLS): the free email signature
-    // tool since 2026-12-16 (site feature "signature", in deploy:staging only until the owner approves production).
-    expect(STAGING_ONLY_TOOLS).toEqual(['email-signature']);
-    expect(ids(production)).toEqual(ids(staging).filter((id) => !STAGING_ONLY_TOOLS.includes(id)));
+  it('lists every tool of staging since deploy 3, the three AI image tools in the AI images column, office files to PDF since the ship of 2026-12-12 and the email signature tool since the ship of 2026-12-18', () => {
+    // Every tool staging lists: none is staging's only since the free email signature tool (site feature "signature",
+    // staging's only from 2026-12-16) went to production on 2026-12-18 (STAGING_ONLY_TOOLS).
+    expect(STAGING_ONLY_TOOLS).toEqual([]);
+    expect(ids(production)).toEqual(ids(staging));
     expect(ids(production)).toEqual([
       'og-checker',
       'x-card-validator',
@@ -543,6 +544,7 @@ describe('the home page of the production build', () => {
       'invoice-generator',
       'certificate-generator',
       'bulk-documents',
+      'email-signature',
       'og-image-generator',
       'bulk-blog-covers',
       'ai-qr-code-art',
@@ -585,9 +587,9 @@ describe('the home page of the production build', () => {
     expect(before.slice(before.indexOf('<main'), before.indexOf('</main>'))).not.toMatch(/\bAI\b/);
   });
 
-  it('has no tile for a tool whose feature is off: the email signature tool, staging\'s only since 2026-12-16 (none from the ship of 2026-12-12 until then; office files to PDF were off before it); as deploy 2 left it, the AI image tools, office files to PDF and the email signature tool', () => {
+  it('has no tile for a tool whose feature is off: none since the ship of 2026-12-18 (the email signature tool was staging\'s only from 2026-12-16; office files to PDF were off before 2026-12-12); as deploy 2 left it, the AI image tools, office files to PDF and the email signature tool', () => {
     const offNow = TOOLS.filter((tool) => !tool.features.every((feature) => production.features[feature]));
-    expect(offNow.map((tool) => tool.id)).toEqual(['email-signature']);
+    expect(offNow.map((tool) => tool.id)).toEqual([]);
     for (const tool of offNow) {
       expect(home(production), tool.id).not.toContain(`data-tool="${tool.id}"`);
       for (const href of [tool.href, ...(tool.pages ?? [])]) expect(home(production), tool.id).not.toContain(`href="${href}"`);
@@ -595,14 +597,14 @@ describe('the home page of the production build', () => {
     const off = TOOLS.filter((tool) => !tool.features.every((feature) => beforeDeploy3.features[feature]));
     // Deploy 1 turned on link-cards, chart-images and workflows; deploy 2 the PDF tools (HTML to PDF, the invoice and
     // certificate generators, behind "pdf" and PDF_ENABLED), bulk documents, the PDF toolkit and email images; deploy 3
-    // the AI image tools. The email signature tool (2026-12-16) is in none of them: its feature is staging's only.
+    // the AI image tools; the ship of 2026-12-12 office files to PDF; the ship of 2026-12-18 the email signature tool.
     expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'email-signature', 'fortnite-thumbnail-maker', ...OFFICE_TOOL_IDS, 'og-image-generator', CLOTHING_TOOL, TEMPLATE_TOOL, PANTS_TOOL, 'roblox-thumbnail-maker'].sort());
     const before = home(beforeDeploy3);
     for (const tool of off) {
       expect(before, tool.id).not.toContain(`data-tool="${tool.id}"`);
       expect(before.slice(before.indexOf('id="tool-grid"'), before.indexOf('id="tool-status"')), tool.id).not.toContain(`href="${tool.href}"`);
-      // Production has every tool of deploy 3, and office files to PDF since the ship of 2026-12-12; not the tools that
-      // are staging's only.
+      // Production has every tool of deploy 3, office files to PDF since the ship of 2026-12-12 and the email signature
+      // tool since the ship of 2026-12-18; not the tools that are staging's only (none now).
       if (!STAGING_ONLY_TOOLS.includes(tool.id)) expect(html, tool.id).toContain(`data-tool="${tool.id}"`);
     }
     // Since deploy 2, no docs page of production carries the "not switched on yet" notice: every docs page it builds

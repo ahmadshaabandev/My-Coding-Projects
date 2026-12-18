@@ -22,7 +22,7 @@
  * the wrong site. "batch" and "toolkit" need "pdf" (their documents are PDFs, and their legal text
  * builds on that of PDFs), and "localpdf" needs "toolkit" or "apidocs" (siteFeatures()). "signature"
  * (the free email signature tool, which runs in the visitor's browser) needs no other feature and no
- * Worker switch; it is in deploy:staging only until the owner approves production.
+ * Worker switch; it is in deploy:staging, and in deploy:production since the ship of 2026-12-18.
  *   - Build settings (SETTINGS: ai-index from SITE_AI_INDEX, webrisk from SITE_WEB_RISK, ai-free-previews
  *     from SITE_AI_FREE_PREVIEWS) are "on" or off like SITE_PDF, take effect only together with the "ai"
  *     feature, and switch blocks and front matter like a feature: <!-- feature:webrisk --> ...
@@ -319,8 +319,8 @@ function loadConfig(file: string, env: Record<string, string | undefined>): Site
  * signature: the free email signature tool /tools/email-signature-generator, which runs in the visitor's browser and
  * needs no server feature (no Worker switch, no route): its page, its ten page scripts, its stylesheet and its two
  * browser bundles (SIGNATURE_HTML_BUNDLE, SIGNATURE_PNG_BUNDLE), its home page tile and, in a build that also has
- * "previews", its entry on the tool hub. It depends on no other feature. In deploy:staging only, until the owner
- * approves production; a build without it has no trace of the tool.
+ * "previews", its entry on the tool hub. It depends on no other feature. In deploy:staging, and in deploy:production
+ * since the ship of 2026-12-18 (the owner: "Everything looks ok, deploy it"); a build without it has no trace of the tool.
  */
 export const FEATURES = ['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office', 'signature'] as const;
 export type Feature = (typeof FEATURES)[number];

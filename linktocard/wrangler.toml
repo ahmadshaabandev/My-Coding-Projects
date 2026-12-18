@@ -392,9 +392,10 @@ AI_PROVIDER = "workers-ai"
 # 2026-12-12; GO-LIVE.md section 21). "false" stops POST /api/office/convert (503 not_configured) before any container
 # call; keep the container, the binding and the class declaration below when switching it off (no rollback across them).
 OFFICE_ENABLED = "true"
-# Email signature icons (src/signature): off until the owner approves the page for production. Once a signature made
-# in production points at /i/s3/, this must stay "true" for ever (GO-LIVE.md section 22).
-SIGNATURE_ICONS_ENABLED = "false"
+# Email signature icons (src/signature): on, with the email signature page (the owner, 2026-12-18: "Everything looks ok,
+# deploy it"; GO-LIVE.md section 22). The page always offers icons, logos and flags, so the two go together. Once a
+# signature made in production points at /i/s3/, this must stay "true" for ever (GO-LIVE.md section 22).
+SIGNATURE_ICONS_ENABLED = "true"
 
 [env.production.ai]
 binding = "AI"

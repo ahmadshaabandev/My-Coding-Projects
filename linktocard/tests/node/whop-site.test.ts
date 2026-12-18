@@ -64,14 +64,16 @@ const paddleProductionEnv = { ...productionEnv, SITE_FEATURES: (productionEnv.SI
  * The features staging published before production. Deploy 1 of the owner's rollout (2026-11-30) moved linkcards,
  * charts and integrations to production (DEPLOY_1), deploy 2 (2026-11-30) pdf, batch, toolkit and email (DEPLOY_2),
  * deploy 3 (2026-12-01) ai (DEPLOY_3), and the ship of 2026-12-12 office files to PDF (office, round 3 of 2026-12-10,
- * staging's only feature until then: SHIP_1212; GO-LIVE.md section 21). Staging's only now: the free email signature
- * tool (signature, 2026-12-16), until the owner approves it for production.
+ * staging's only feature until then: SHIP_1212; GO-LIVE.md section 21), and the ship of 2026-12-18 the free email
+ * signature tool (signature, staging's only from 2026-12-16: SHIP_1218; GO-LIVE.md section 22). None is staging's only
+ * now.
  */
-const STAGING_ONLY: readonly Feature[] = ['signature'];
+const STAGING_ONLY: readonly Feature[] = [];
 const DEPLOY_1 = ['linkcards', 'charts', 'integrations'] as const;
 const DEPLOY_2 = ['pdf', 'batch', 'toolkit', 'email'] as const;
 const DEPLOY_3 = ['ai'] as const;
 const SHIP_1212 = ['office'] as const;
+const SHIP_1218 = ['signature'] as const;
 
 const page = (site: RenderedSite, outPath: string): string => {
   const found = site.pages.find((entry) => entry.outPath === outPath);
@@ -147,8 +149,8 @@ describe('which build names which provider', () => {
   it('is the "whop" site feature, published by deploy:staging and deploy:production', () => {
     expect(FEATURES).toContain('whop');
     expect(stagingEnv.SITE_FEATURES?.split(',')).toContain('whop');
-    expect(productionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai,office', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off', SITE_AI_FREE_PREVIEWS: 'off' });
-    expect(paddleProductionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,linkcards,charts,integrations,pdf,batch,toolkit,email,ai,office', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off', SITE_AI_FREE_PREVIEWS: 'off' });
+    expect(productionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,whop,linkcards,charts,integrations,pdf,batch,toolkit,email,ai,office,signature', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off', SITE_AI_FREE_PREVIEWS: 'off' });
+    expect(paddleProductionEnv).toEqual({ SITE_FEATURES: 'previews,localpdf,apidocs,linkcards,charts,integrations,pdf,batch,toolkit,email,ai,office,signature', SITE_PDF: 'on', SITE_AI_INDEX: 'on', SITE_WEB_RISK: 'off', SITE_AI_FREE_PREVIEWS: 'off' });
     expect(pkg.scripts['build:site']).not.toContain('SITE_FEATURES');
     expect(staging.features.whop).toBe(true);
     expect(production.features.whop).toBe(true);
@@ -422,12 +424,12 @@ const textFiles = (dir: string, prefix = ''): string[] =>
 const allFiles = (dir: string, prefix = ''): string[] =>
   readdirSync(dir).flatMap((name) => (statSync(join(dir, name)).isDirectory() ? allFiles(join(dir, name), `${prefix}${name}/`) : [`${prefix}${name}`]));
 
-describe('the production build sells through Whop (GO-LIVE-WHOP.md step 4), with none of staging\'s other features but those of deploys 1, 2 and 3 and the ship of 2026-12-12', () => {
-  it('has the Whop feature, the three features of deploy 1, the four of deploy 2, the one of deploy 3 and office files to PDF (the ship of 2026-12-12), and keeps every staging-only feature off', () => {
+describe('the production build sells through Whop (GO-LIVE-WHOP.md step 4), with none of staging\'s other features but those of deploys 1, 2 and 3 and the ships of 2026-12-12 and 2026-12-18', () => {
+  it('has the Whop feature, the three features of deploy 1, the four of deploy 2, the one of deploy 3, office files to PDF (the ship of 2026-12-12) and the email signature tool (the ship of 2026-12-18), and keeps every staging-only feature off', () => {
     expect(production.features.whop).toBe(true);
     for (const feature of STAGING_ONLY) expect(production.features[feature], feature).toBe(false);
-    for (const feature of [...DEPLOY_1, ...DEPLOY_2, ...DEPLOY_3, ...SHIP_1212]) expect(production.features[feature], feature).toBe(true);
-    // Since the ship of 2026-12-12, production publishes every feature staging does but the ones that are staging's only.
+    for (const feature of [...DEPLOY_1, ...DEPLOY_2, ...DEPLOY_3, ...SHIP_1212, ...SHIP_1218]) expect(production.features[feature], feature).toBe(true);
+    // Since the ship of 2026-12-18, production publishes every feature staging does (none is staging's only).
     expect(FEATURES.filter((feature) => staging.features[feature] && !production.features[feature])).toEqual([...STAGING_ONLY]);
     // "whop" adds no page: production publishes the pages of its Paddle build, no more and no fewer.
     expect(production.pages.map((entry) => entry.outPath).sort()).toEqual(paddleProduction.pages.map((entry) => entry.outPath).sort());
@@ -816,8 +818,9 @@ describe('the Content-Security-Policy', () => {
     expect(headers.split('\n').map((line) => line.trim()).filter((line) => line.startsWith('Content-Security-Policy:'))).toEqual([CSP]);
     expect(headers).not.toMatch(/whop/i);
     // Since round 2 of the email signature tool (2026-12-16) _headers has one "# feature:signature" block, the cache
-    // rule of its flags: only staging's build has the tool. The policy is the same in every build.
-    for (const [name, signature] of [['production', false], ['production-paddle', false], ['default', false], ['staging', true]] as const) {
+    // rule of its flags: staging's build has the tool, and production's since the ship of 2026-12-18. The policy is the
+    // same in every build.
+    for (const [name, signature] of [['production', true], ['production-paddle', true], ['default', false], ['staging', true]] as const) {
       const published = readFileSync(join(temp, name, '_headers'), 'utf8');
       expect(published, name).toBe(applyFeatureBlocks(headers, { signature }, '_headers', 'yaml'));
       expect(published.split('\n').map((line) => line.trim()).filter((line) => line.startsWith('Content-Security-Policy:')), name).toEqual([CSP]);

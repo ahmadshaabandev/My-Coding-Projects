@@ -2,9 +2,9 @@
 // with its page script, the ten modules that script imports, its stylesheet, its two browser bundles, and since round 2
 // the licences of its icons and its flags; one home page tile; in a build that also has "previews", one entry on the tool
 // hub; the sitemap; the cache rule of its flags in _headers. All of it is published only with the feature, so a build
-// without it has no trace of the tool. Staging's deploy script turns it on; production's does not, until the owner
-// approves it (tests/node/helpers/production-switches.ts STAGING_ONLY_*). Its icon route has the Worker switch
-// SIGNATURE_ICONS_ENABLED, on for development and staging, off in production.
+// without it has no trace of the tool. Staging's deploy script turns it on, and production's since the ship of 2026-12-18
+// (the owner: "Everything looks ok, deploy it"; tests/node/helpers/production-switches.ts). Its icon route has the
+// Worker switch SIGNATURE_ICONS_ENABLED, on for development and staging, and in production since that ship.
 //
 // This is the scaffold's test (step 0 of the build). It holds while the modules are stubs and when the tool is
 // finished: it checks where the tool is published, that the page carries the limits of SIGNATURE (src/config.ts) and
@@ -22,7 +22,7 @@ import { FEATURES, SIGNATURE_HTML_BUNDLE, SIGNATURE_PNG_BUNDLE, buildSite, listT
 import { signatureSiteTokens } from '../../scripts/signature-site-tokens';
 import { TOOL_ICONS } from '../../site/tool-icons';
 import { TOOLS, TOOL_LABELS } from '../../site/tools.catalog';
-import { PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES, SIGNATURE_FILES, SIGNATURE_FLAG_FILES, STAGING_ONLY_PAGES, STAGING_ONLY_SITE_FEATURES, STAGING_ONLY_TOOLS } from './helpers/production-switches';
+import { BEFORE_SIGNATURE_BUILD_ENV, PRODUCTION_BUILD_ENV, PRODUCTION_SWITCHES, SIGNATURE_FILES, SIGNATURE_FLAG_FILES, SIGNATURE_PAGES, SIGNATURE_SITE_FEATURES, STAGING_ONLY_PAGES, STAGING_ONLY_SITE_FEATURES, STAGING_ONLY_TOOLS } from './helpers/production-switches';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const read = (path: string): string => readFileSync(join(ROOT, path), 'utf8');
@@ -62,6 +62,7 @@ let hub: RenderedSite;
 let previewsOnly: RenderedSite;
 let staging: RenderedSite;
 let production: RenderedSite;
+let beforeShip: RenderedSite;
 beforeAll(async () => {
   // The two bundles are build outputs (not committed): `npm test` builds them first. A checkout that has not built them
   // yet gets them here, so that this file runs alone too.
@@ -72,6 +73,8 @@ beforeAll(async () => {
   previewsOnly = renderSite({ env: { SITE_FEATURES: 'previews' }, now: NOW });
   staging = renderSite({ env: deployEnv('deploy:staging'), now: NOW });
   production = renderSite({ env: deployEnv('deploy:production'), now: NOW });
+  // Production's build before the ship of 2026-12-18, which added the tool.
+  beforeShip = renderSite({ env: BEFORE_SIGNATURE_BUILD_ENV, now: NOW });
 });
 
 const page = (site: RenderedSite, outPath: string): string | undefined => site.pages.find((entry) => entry.outPath === outPath)?.html;
@@ -215,25 +218,31 @@ const BUNDLE_EXPORTS: Record<string, readonly string[]> = {
 const load = async (path: string): Promise<Record<string, unknown>> => (await import(join(ROOT, path))) as Record<string, unknown>;
 
 describe('the email signature tool: the site feature', () => {
-  it('the switch: the last feature, in staging\'s deploy script and not in production\'s; the icon route\'s Worker switch is on in development and staging, off in production', () => {
+  it('the switch: the last feature, in staging\'s deploy script and, since the ship of 2026-12-18, in production\'s; the icon route\'s Worker switch is on in development, staging and production', () => {
     expect(FEATURES[FEATURES.length - 1]).toBe('signature');
     expect(deployEnv('deploy:staging').SITE_FEATURES).toBe(FEATURES.join(','));
-    expect(deployEnv('deploy:production').SITE_FEATURES?.split(',')).not.toContain('signature');
-    expect(PRODUCTION_BUILD_ENV.SITE_FEATURES.split(',')).not.toContain('signature');
-    expect(STAGING_ONLY_SITE_FEATURES).toEqual(['signature']);
-    expect(STAGING_ONLY_TOOLS).toEqual([TOOL_ID]);
-    expect(STAGING_ONLY_PAGES).toEqual([PAGE]);
-    // It runs in the browser; since round 2 (spec-round2.md 1.1) the Worker serves its icons, /i/s1/..., behind one
-    // switch: "true" in development and staging, "false" in production (one line each).
+    // The ship of 2026-12-18 ("Everything looks ok, deploy it", the owner) adds it last to production's list.
+    expect(deployEnv('deploy:production').SITE_FEATURES?.split(',').at(-1)).toBe('signature');
+    expect(PRODUCTION_BUILD_ENV.SITE_FEATURES.split(',').at(-1)).toBe('signature');
+    expect(BEFORE_SIGNATURE_BUILD_ENV.SITE_FEATURES.split(',')).not.toContain('signature');
+    expect(BEFORE_SIGNATURE_BUILD_ENV.SITE_FEATURES).toBe(PRODUCTION_BUILD_ENV.SITE_FEATURES.replace(/,signature$/, ''));
+    expect(SIGNATURE_SITE_FEATURES).toEqual(['signature']);
+    expect(SIGNATURE_PAGES).toEqual([PAGE]);
+    expect(STAGING_ONLY_SITE_FEATURES).toEqual([]);
+    expect(STAGING_ONLY_TOOLS).toEqual([]);
+    expect(STAGING_ONLY_PAGES).toEqual([]);
+    // It runs in the browser; since round 2 (spec-round2.md 1.1) the Worker serves its icons, /i/s3/..., behind one
+    // switch: "true" in development and staging, and in production since the ship of 2026-12-18, with the page, which
+    // always offers icons, logos and flags (one line each; GO-LIVE.md section 22).
     expect(FEATURE_FLAGS.signatureicons).toBe('SIGNATURE_ICONS_ENABLED');
-    expect(PRODUCTION_SWITCHES.SIGNATURE_ICONS_ENABLED).toBe('false');
+    expect(PRODUCTION_SWITCHES.SIGNATURE_ICONS_ENABLED).toBe('true');
     const toml = read('wrangler.toml');
     const stagingAt = toml.search(/^\[env\.staging\]/m);
     const productionAt = toml.search(/^\[env\.production\]/m);
     const valuesIn = (section: string): string[] => [...section.matchAll(/^SIGNATURE_ICONS_ENABLED = "([^"]*)"$/gm)].map((match) => match[1]!);
     expect(valuesIn(toml.slice(0, stagingAt)), 'development').toEqual(['true']);
     expect(valuesIn(toml.slice(stagingAt, productionAt)), 'staging').toEqual(['true']);
-    expect(valuesIn(toml.slice(productionAt)), 'production').toEqual(['false']);
+    expect(valuesIn(toml.slice(productionAt)), 'production').toEqual(['true']);
     // No other switch for it: the page itself needs none.
     expect(toml).not.toMatch(/signature[-_ ]?(generator|tool)|SIGNATURE_ENABLED/i);
     expect(read('src/config.ts')).not.toMatch(/SIGNATURE_ENABLED/);
@@ -320,7 +329,7 @@ describe('the email signature tool: the site feature', () => {
     expect(off.file('_headers')).not.toMatch(/signature/i);
     expect(tile(need(off.site, 'index.html'))).toBeUndefined();
     expect(off.site.sitemap).not.toContain('signature');
-    for (const site of [off.site, previewsOnly, production]) {
+    for (const site of [off.site, previewsOnly, beforeShip]) {
       for (const entry of site.pages) {
         expect(entry.html, entry.outPath).not.toMatch(/signature generator|signature maker|email signature/i);
         expect(entry.html, entry.outPath).not.toContain(PATH);
@@ -333,21 +342,24 @@ describe('the email signature tool: the site feature', () => {
     for (const file of off.files.filter((name) => /^assets\/js\/[^/]+\.js$/.test(name))) expect(off.file(file), file).not.toMatch(/email-signature|signature-(?:core|meter|lint|images|look|shrink|clipboard|guides|messages)/);
   });
 
-  it('staging has it, production does not', () => {
-    expect(staging.features.signature).toBe(true);
-    expect(page(staging, PAGE)).toBeDefined();
-    expect(tile(need(staging, 'index.html'))?.column).toBe('pdf');
-    expect(staging.sitemap).toContain(`<loc>${staging.config.url}${PATH}</loc>`);
-    expect(need(staging, 'tools.html')).toContain(`<dt><a href="${PATH}">Email signature generator</a></dt>`);
-    expect(production.features.signature).toBe(false);
-    expect(page(production, PAGE)).toBeUndefined();
-    expect(tile(need(production, 'index.html'))).toBeUndefined();
-    expect(production.sitemap).not.toContain(PATH);
-    expect(need(production, 'tools.html')).not.toContain(PATH);
-    // The feature is the only difference between the two deploy scripts' feature lists.
+  it('staging has it, and production since the ship of 2026-12-18; production before that ship did not', () => {
+    for (const site of [staging, production]) {
+      expect(site.features.signature).toBe(true);
+      expect(page(site, PAGE)).toBeDefined();
+      expect(tile(need(site, 'index.html'))?.column).toBe('pdf');
+      expect(site.sitemap).toContain(`<loc>${site.config.url}${PATH}</loc>`);
+      expect(need(site, 'tools.html')).toContain(`<dt><a href="${PATH}">Email signature generator</a></dt>`);
+    }
+    expect(beforeShip.features.signature).toBe(false);
+    expect(page(beforeShip, PAGE)).toBeUndefined();
+    expect(tile(need(beforeShip, 'index.html'))).toBeUndefined();
+    expect(beforeShip.sitemap).not.toContain(PATH);
+    expect(need(beforeShip, 'tools.html')).not.toContain(PATH);
+    // The two deploy scripts now publish the same features; the ship added this one and nothing else.
     const features = (site: RenderedSite): string[] => FEATURES.filter((feature) => site.features[feature]);
-    expect(features(staging).filter((feature) => !features(production).includes(feature))).toEqual(['signature']);
-    expect(features(production).filter((feature) => !features(staging).includes(feature))).toEqual([]);
+    expect(features(staging)).toEqual(features(production));
+    expect(features(production).filter((feature) => !features(beforeShip).includes(feature))).toEqual(['signature']);
+    expect(features(beforeShip).filter((feature) => !features(production).includes(feature))).toEqual([]);
   });
 
   it('the page\'s title and description are its own: no other page of staging has them', () => {

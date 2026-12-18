@@ -2358,18 +2358,30 @@ from a checkout of a production commit without it.
 On staging the same holds: to switch it off there, set `OFFICE_ENABLED = "false"` in `[env.staging.vars]`, take
 `office` out of `deploy:staging` and run `npm run deploy:staging`.
 
-## 22. Email signature tool (staging only; production only with the owner's OK)
+## 22. Email signature tool (approved for production by the owner on 2026-12-18)
 
-**State: staging only.** Built on branch `signature-1216` (2026-12-16; spec
-`reports/email-signature-tool/spec.md` at the repository root; proposal `docs/proposals/2026-12-email-signature-tool.md`;
-README changelog, 2026-12-16 "The email signature tool", with the recorded browser run). The lead deploys it to staging
-after the review. **Production needs the owner's OK, given after the wording is approved and after the manual checks
-below.** Approved so far: round 5's four changed sentences and seven retirements (2026-12-17), and on 2026-12-18 the
-steps 1 and 3 to 16 of the owner's approval page (next paragraph). Still NOT APPROVED: the page's step 2 ("Preview,
-mail app, your details and contact", 36 sentences), every round 6 sentence, W-X1 and W-X2, and W-G1 to W-G11
-(`reports/email-signature-tool/wording.md`, top and "Approval page, 2026-12-18"). On 2026-12-17 the owner said
-production waits for their go-ahead after their own tests in Gmail, Outlook and Apple Mail, with no further staging
-round unless those tests find something. Production's build has no trace of it today.
+**State: going to production; the lead deploys it and adds the production version here.** On 2026-12-18 at 12:54 UTC,
+after looking at the tool on staging (version `d7e595e0`), the owner wrote: "Everything looks ok, deploy it". Before
+that, the owner's main chat had told the owner it would take the defaults of round 6's decisions except decision 5
+(Dropbox addresses that are not share links are refused: done at release, `reports/email-signature-tool/spec-round6.md`
+2.13, W-B97) and keep the grey `#666666` (decision 8 below, the default). The lead reads the owner's words as approval
+of the wording on the staging tool page: the approval page's steps 2, 17 and 18 (the 36 sentences of step 2, round 6's
+sentences and round 6's decisions), which the owner did not tick on the page itself. They do not cover step 19, W-X1
+and W-X2, which the owner has not seen on any page: they stay NOT APPROVED and out of the Terms and the Privacy Policy
+(step 3 below). `deploy:production` builds the tool and `SIGNATURE_ICONS_ENABLED` is `"true"` in production since the
+release commit on branch `signature-1216` (steps 1 and 2 below). **Not done before production:** the owner's own tests
+in Gmail, Outlook, Apple Mail and on an iPhone (on 2026-12-17 the owner had said production waits for them; the go-ahead
+came without them), so none of the manual checks below has passed: the four `SIGNATURE` lists stay as they are (step 4
+below), every mail app but Thunderbird keeps the general install steps (decision 7) and the careful "we have not
+confirmed" wording (W-B62, W-M12), and Gmail's limit ("is reported to", W-M40) and the other sentences marked VERIFY AT SOURCE go live as
+worded (decisions 6 and 12). W-B97, the one sentence added at release, was not shown to the owner. Built on branch
+`signature-1216` (2026-12-16; spec `reports/email-signature-tool/spec.md` at the repository root; proposal
+`docs/proposals/2026-12-email-signature-tool.md`; README changelog, 2026-12-16 "The email signature tool", with the
+recorded browser run, and 2026-12-18 "The email signature tool in production"). Approved before: round 5's four changed
+sentences and seven retirements (2026-12-17), and on 2026-12-18 the steps 1 and 3 to 16 of the owner's approval page
+(next paragraph). Still NOT APPROVED: W-X1 and W-X2, W-G1 to W-G11 (not shown while no mail app is verified) and W-V1
+to W-V6 (not built) (`reports/email-signature-tool/wording.md`, top, "Approval page, 2026-12-18" and "Production
+release, 2026-12-18").
 
 **The owner's approvals and decisions of 2026-12-18 (the approval page).** Between 04:19 and 04:26 UTC the owner
 approved, with no change asked, every item of steps 1 and 3 to 16 of their approval page (built from staging
@@ -2384,7 +2396,7 @@ what each leaves to do:
 | 1 | The tile last in "PDF & documents", with the envelope picture of the Email images tile | 2, 3 | none |
 | 2 | "Days per year you send email" starts at 230, labelled an assumption; "Emails per day" starts empty | 6 | none |
 | 3 | Thunderbird only: the option to put the picture inside the signature's code | 7 | none |
-| 4 | The Terms and Privacy drafts W-X1 and W-X2 are redrafted and sent to the owner before production | 9 | Redrafted on 2026-12-18 (`wording.md`, "W-X1 and W-X2, round 6 redraft"), NOT APPROVED; send them to the owner before production; step 3 below applies them once approved |
+| 4 | The Terms and Privacy drafts W-X1 and W-X2 are redrafted and sent to the owner before production | 9 | Redrafted on 2026-12-18 (`wording.md`, "W-X1 and W-X2, round 6 redraft"), NOT APPROVED: the owner has not seen them on any page, and the production release of 2026-12-18 goes without them; send them to the owner; step 3 below applies them once approved |
 | 5 | No lines about the tool in the footer or on the pricing page | 10 | none |
 | 6 | Gmail's 10,000 characters stays worded "is reported to" (W-M40) | 11 | Stays so until check 1 is done at Google's help page; the "once verified" wording is then sent to the owner |
 | 7 | Every mail app but Thunderbird shows the general steps until the owner's test confirms its menus | 12 | W-G1 to W-G11 are sent to the owner after those tests (checks 2, 5, 9, 10, 11) |
@@ -2488,9 +2500,10 @@ What it adds:
   against `src/signature/icon-catalog.ts` and `SIGNATURE` in `src/config.ts` (a logo only in its brand colour or a
   colour its brand rules allow); anything else answers like any unknown image. `Cache-Control: public, max-age=31536000,
   immutable` and `caches.default`; no `console` output, no rate limit, no D1, R2 or KV access.
-- Its switch is `SIGNATURE_ICONS_ENABLED`: `"true"` in `[vars]` and `[env.staging.vars]`, `"false"` in
-  `[env.production.vars]` (`PRODUCTION_SWITCHES` in `tests/node/helpers/production-switches.ts` pins it). Off, the
-  route calls `next()`, so an icon URL gets exactly the 404 of any unknown `/i/` image and names nothing.
+- Its switch is `SIGNATURE_ICONS_ENABLED`: `"true"` in `[vars]` and `[env.staging.vars]`, and in
+  `[env.production.vars]` since the release of 2026-12-18 (`"false"` there before; `PRODUCTION_SWITCHES` in
+  `tests/node/helpers/production-switches.ts` pins it). Off, the route calls `next()`, so an icon URL gets exactly the
+  404 of any unknown `/i/` image and names nothing.
 - The flags are static files of the site feature `signature`, `/assets/signature-flags/v1/{cc}-{16|20}.png` (504
   files), with their own `_headers` rule (`public, max-age=31536000, immutable`, inside `# feature:signature`
   markers); the licences of icons and flags are served as `/assets/signature-licences.txt`.
@@ -2573,20 +2586,27 @@ Then check on staging: `/tools/email-signature-generator` answers 200, the tile 
 200, the icon and flag curl checks above pass, and the page works with the browser console open (no policy message).
 Then do the manual checks below on staging.
 
-**How production would get it** (only with the owner's OK; the model is commit `4446539`, which turned Office on):
+**How production gets it** (the owner's OK of 2026-12-18; the model is commit `4446539`, which turned Office on). Steps
+1 to 4 are done on branch `signature-1216` (the release commit, after `d476641`, decision 5); steps 5 and 6 are the
+lead's:
 
-1. Add `signature` to `SITE_FEATURES` of `deploy:production` in `package.json`; the rest of the script is unchanged.
+1. **Done.** Add `signature` to `SITE_FEATURES` of `deploy:production` in `package.json`; the rest of the script is unchanged.
    In the same commit set `SIGNATURE_ICONS_ENABLED = "true"` in `[env.production.vars]` of `wrangler.toml` and in
    `PRODUCTION_SWITCHES`, and move the pins that say production has it `"false"` (`signature-site` and
    `production-site` in `tests/node/`): the page always offers icons, logos and flags, so the two go together (see
    "Round 2" above). From the first production signature on, this cannot be undone.
-2. In `tests/node/helpers/production-switches.ts`, empty `STAGING_ONLY_SITE_FEATURES`, `STAGING_ONLY_TOOLS` and
+2. **Done.** In `tests/node/helpers/production-switches.ts`, empty `STAGING_ONLY_SITE_FEATURES`, `STAGING_ONLY_TOOLS` and
    `STAGING_ONLY_PAGES`, and add `signature` to `PRODUCTION_SITE_FEATURES`. Move the pins that say production has no
    signature tool to say it has it: `signature-site`, `production-site`, `home-tools`, `site-features`, `whop-site` and
    `preview-pages-draft` (the tests the scaffold moved), each in `tests/node/`, and `v3-site`, which pins the whole
-   `SITE_FEATURES` list of `deploy:production` as one string.
-3. Apply the approved wording in the tool's files (owner decision 1 of the proposal) and record the approval in the
-   README changelog. If the owner approves the Terms and Privacy drafts W-X1 and W-X2 (decision 9; since 2026-12-18
+   `SITE_FEATURES` list of `deploy:production` as one string. (Done with `SIGNATURE_SITE_FEATURES`, `SIGNATURE_PAGES` and
+   `BEFORE_SIGNATURE_BUILD_ENV`, production's build before the release, in the same file; `preview-pages-draft` pins
+   no production build and only had its comment updated; `ai-site` and `charts-site` comments too.)
+3. **Done, without W-X1 and W-X2.** Apply the approved wording in the tool's files (owner decision 1 of the proposal)
+   and record the approval in the README changelog. (The tool's files already held the drafts verbatim; the approval
+   is recorded in `wording.md`, "Production release, 2026-12-18", and in the README changelog of 2026-12-18. W-X1 and
+   W-X2 are not approved, so the Terms and the Privacy Policy are unchanged: no `feature:signature` block, no
+   `updated.signature`.) If the owner approves the Terms and Privacy drafts W-X1 and W-X2 (decision 9; since 2026-12-18
    their round 6 redraft in `wording.md`, NOT APPROVED until then), add them inside `feature:signature` blocks with
    `updated.signature` set to the ship day: W-X1 as a paragraph in section 2 of the Terms, W-X2 as a row of the table
    in section 2 of the Privacy Policy. W-X2 says our code records no icon request; that holds only while the
@@ -2594,9 +2614,14 @@ Then do the manual checks below on staging.
    `linktocard-production` showed no observability (Workers Logs) setting, `logpush` false and no tail consumers. Read
    it again just before the deploy; if Workers Logs is on, add to W-X2 that Cloudflare's logs of our Worker keep these
    requests for their retention period, and send that change to the owner.
-4. Set the four `SIGNATURE` lists from the manual checks that passed (table below).
+4. Set the four `SIGNATURE` lists from the manual checks that passed (table below). **Left unchanged on 2026-12-18:**
+   no manual check has passed, because the owner's tests in Gmail, Outlook, Apple Mail and on an iPhone were not done,
+   so `mailAppPictureApps`, `inlinePictureApps`, `keepsLinkedPictures` and `verifiedGuides` stay as they are on
+   staging (`inlinePictureApps`, `keepsLinkedPictures` and `verifiedGuides`: Thunderbird only, read in its code). A list
+   changes only after its check passes, by a commit through steps 5 and 6.
 5. `npm run typecheck`, `npm test`, `npm run check:golive`, `npm run build:dry`; staging first; then
-   `npm run deploy:production` from a clean checkout of that commit.
+   `npm run deploy:production` from a clean checkout of that commit. (Staging's `d7e595e0` is from `8d20761`: it does
+   not have decision 5's refusal or W-B97.)
 6. Check on production: `/tools/email-signature-generator` answers 200, the tile and the `/tools` block are there, both
    bundles answer 200, the icon and flag curl checks above pass, and the
    Content-Security-Policy is the one production sent before.
@@ -2612,7 +2637,8 @@ flag files under `/assets/signature-flags/v1/` published (today the flag files a
 feature, so that needs a build change first).
 
 **The gate: the manual checks only the owner can do** (spec section 9; the full text, with what to record, is section 9
-of the proposal). Do them on the staging page. Each confirmed fact unlocks one entry of a `SIGNATURE` list in
+of the proposal). Do them on the staging page. **None of them was done before the production release of 2026-12-18**
+(the owner's go-ahead came without their mail-app tests); they remain to do, and each still unlocks its entry as below. Each confirmed fact unlocks one entry of a `SIGNATURE` list in
 `src/config.ts`; a list changes only by a commit that goes through steps 5 and 6 above.
 
 | Check | What it settles | `SIGNATURE` list it unlocks |

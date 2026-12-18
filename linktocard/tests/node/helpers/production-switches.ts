@@ -17,6 +17,11 @@
  * Office files to PDF (round 3 of 2026-12-10, on staging since that day): "Approved for production, Office ON. Ship from
  * 4f7ded1" (the owner, 2026-12-12). The ship of 2026-12-12 sets OFFICE_ENABLED to "true", declares the OfficeConverter
  * class, its OFFICE binding and its container for production (GO-LIVE.md section 21) and adds the site feature office.
+ *
+ * The free email signature tool (site feature "signature", on staging since 2026-12-16; its icon route's Worker switch
+ * SIGNATURE_ICONS_ENABLED since round 2): "Everything looks ok, deploy it" (the owner, 2026-12-18, after looking at it
+ * on staging). The ship of 2026-12-18 adds the site feature signature and sets SIGNATURE_ICONS_ENABLED to "true", the
+ * two together because the page always offers icons, logos and flags (GO-LIVE.md section 22).
  */
 import { readFileSync } from 'node:fs';
 import { FEATURE_FLAGS, SIGNATURE } from '../../../src/config';
@@ -32,22 +37,23 @@ export const PRODUCTION_SWITCHES = {
   AI_ENABLED: 'true',
   // Office files to PDF (round 3, 2026-12-10): on in production with its container since the ship of 2026-12-12.
   OFFICE_ENABLED: 'true',
-  // The email signature tool's icon route (round 2, 2026-12-16): staging only, like the tool's page.
-  SIGNATURE_ICONS_ENABLED: 'false',
+  // The email signature tool's icon route (round 2, 2026-12-16): on in production with the tool's page since the ship of
+  // 2026-12-18; once production signatures point at /i/s3/ it stays "true" for ever (GO-LIVE.md section 22).
+  SIGNATURE_ICONS_ENABLED: 'true',
 } as const satisfies Record<(typeof FEATURE_FLAGS)[keyof typeof FEATURE_FLAGS] | 'PDF_ENABLED', 'true' | 'false'>;
 
 /**
  * What "deploy:staging" publishes and "deploy:production" does not: the site features, the tools of
- * site/tools.catalog.ts behind them and their pages. Since 2026-12-16 the free email signature tool (site feature
- * "signature": one tile, one page, in the browser; since its round 2 the Worker switch SIGNATURE_ICONS_ENABLED of
- * its icon route, "false" above), until the owner approves it for production.
- * There was none from the ship of 2026-12-12, which put office files to PDF (staging's only one from 2026-12-10) in
- * production, until then. A test that compares staging with production leaves these out of staging
- * (stagingAsProduction), so a feature published on staging first goes here until production gets it.
+ * site/tools.catalog.ts behind them and their pages. None since the ship of 2026-12-18, which put the free email
+ * signature tool (staging's only one from 2026-12-16: site feature "signature", tool "email-signature", page
+ * tools/email-signature-generator.html) in production. There was none from the ship of 2026-12-12, which put office
+ * files to PDF (staging's only one from 2026-12-10) in production, until 2026-12-16 either. A test that compares
+ * staging with production leaves these out of staging (stagingAsProduction), so a feature published on staging first
+ * goes here until production gets it.
  */
-export const STAGING_ONLY_SITE_FEATURES: readonly string[] = ['signature'];
-export const STAGING_ONLY_TOOLS: readonly string[] = ['email-signature'];
-export const STAGING_ONLY_PAGES: readonly string[] = ['tools/email-signature-generator.html'];
+export const STAGING_ONLY_SITE_FEATURES: readonly string[] = [];
+export const STAGING_ONLY_TOOLS: readonly string[] = [];
+export const STAGING_ONLY_PAGES: readonly string[] = [];
 
 /**
  * The files of the site feature signature (tests/node/signature-site.test.ts), its page and its flags aside: the page
@@ -88,7 +94,7 @@ export function stagingAsProduction(env: Readonly<Record<string, string>>): Reco
 }
 
 /** The site features of "deploy:production", in the order its SITE_FEATURES lists them, with SITE_PDF=on. */
-export const PRODUCTION_SITE_FEATURES = ['previews', 'localpdf', 'apidocs', 'whop', 'linkcards', 'charts', 'integrations', 'pdf', 'batch', 'toolkit', 'email', 'ai', 'office'] as const;
+export const PRODUCTION_SITE_FEATURES = ['previews', 'localpdf', 'apidocs', 'whop', 'linkcards', 'charts', 'integrations', 'pdf', 'batch', 'toolkit', 'email', 'ai', 'office', 'signature'] as const;
 
 /**
  * The site feature the ship of 2026-12-12 adds to "deploy:production" (office files to PDF: its three tool pages, their
@@ -99,6 +105,15 @@ export const OFFICE_SITE_FEATURES = ['office'] as const;
 /** The pages and files of the site feature office (tests/node/office-site.test.ts). */
 export const OFFICE_PAGES = ['tools/excel-to-pdf.html', 'tools/powerpoint-to-pdf.html', 'tools/word-to-pdf.html'] as const;
 export const OFFICE_FILES = ['assets/css/office-pdf.css', 'assets/js/office-pdf.js'] as const;
+
+/**
+ * The site feature the ship of 2026-12-18 adds to "deploy:production" (the free email signature tool: its page, its
+ * files and flags, the home page tile, the /tools block and its sitemap entry), with the Worker switch
+ * SIGNATURE_ICONS_ENABLED "true".
+ */
+export const SIGNATURE_SITE_FEATURES = ['signature'] as const;
+/** The page of the site feature signature (tests/node/signature-site.test.ts). */
+export const SIGNATURE_PAGES = ['tools/email-signature-generator.html'] as const;
 
 /**
  * The site build of "deploy:production", as the variables it sets in front of `npm run build:site`. Since deploy 3 it
@@ -116,12 +131,22 @@ export const PRODUCTION_BUILD_ENV = {
 } as const;
 
 /**
- * The site build of "deploy:production" before the ship of 2026-12-12: deploy 3's, without office files to PDF. The
- * build production ran from deploy 3 (2026-12-01) to round 2 of 2026-12-10, the last before the OfficeConverter class.
+ * The site build of "deploy:production" before the ship of 2026-12-18: the ship of 2026-12-12's, without the email
+ * signature tool. The build production ran from 2026-12-12 to the ship of 2026-12-18.
+ */
+export const BEFORE_SIGNATURE_BUILD_ENV = {
+  ...PRODUCTION_BUILD_ENV,
+  SITE_FEATURES: PRODUCTION_SITE_FEATURES.filter((feature) => !(SIGNATURE_SITE_FEATURES as readonly string[]).includes(feature)).join(','),
+} as const;
+
+/**
+ * The site build of "deploy:production" before the ship of 2026-12-12: deploy 3's, without office files to PDF (nor
+ * the email signature tool, which came later). The build production ran from deploy 3 (2026-12-01) to round 2 of
+ * 2026-12-10, the last before the OfficeConverter class.
  */
 export const BEFORE_OFFICE_BUILD_ENV = {
   ...PRODUCTION_BUILD_ENV,
-  SITE_FEATURES: PRODUCTION_SITE_FEATURES.filter((feature) => !(OFFICE_SITE_FEATURES as readonly string[]).includes(feature)).join(','),
+  SITE_FEATURES: PRODUCTION_SITE_FEATURES.filter((feature) => ![...OFFICE_SITE_FEATURES, ...SIGNATURE_SITE_FEATURES].includes(feature as never)).join(','),
 } as const;
 
 /** The site feature deploy 3 of the rollout adds to "deploy:production", with the build setting SITE_AI_INDEX=on. */
@@ -129,7 +154,7 @@ export const DEPLOY_3_SITE_FEATURES = ['ai'] as const;
 
 /** The site build of "deploy:production" as deploy 2 deployed it (2026-11-30, Worker 269d8f7f): production before deploy 3. */
 export const DEPLOY_2_BUILD_ENV = {
-  SITE_FEATURES: PRODUCTION_SITE_FEATURES.filter((feature) => ![...DEPLOY_3_SITE_FEATURES, ...OFFICE_SITE_FEATURES].includes(feature as never)).join(','),
+  SITE_FEATURES: PRODUCTION_SITE_FEATURES.filter((feature) => ![...DEPLOY_3_SITE_FEATURES, ...OFFICE_SITE_FEATURES, ...SIGNATURE_SITE_FEATURES].includes(feature as never)).join(','),
   SITE_PDF: 'on',
 } as const;
 
@@ -138,6 +163,6 @@ export const DEPLOY_2_SITE_FEATURES = ['pdf', 'batch', 'toolkit', 'email'] as co
 
 /** The site build of "deploy:production" as deploy 1 deployed it (2026-11-30, Worker a94fefcc): production before deploy 2. */
 export const DEPLOY_1_BUILD_ENV = {
-  SITE_FEATURES: PRODUCTION_SITE_FEATURES.filter((feature) => ![...DEPLOY_2_SITE_FEATURES, ...DEPLOY_3_SITE_FEATURES, ...OFFICE_SITE_FEATURES].includes(feature as never)).join(','),
+  SITE_FEATURES: PRODUCTION_SITE_FEATURES.filter((feature) => ![...DEPLOY_2_SITE_FEATURES, ...DEPLOY_3_SITE_FEATURES, ...OFFICE_SITE_FEATURES, ...SIGNATURE_SITE_FEATURES].includes(feature as never)).join(','),
   SITE_PDF: 'off',
 } as const;
