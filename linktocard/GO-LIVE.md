@@ -2372,9 +2372,13 @@ and W-X2, which the owner has not seen on any page: they stay NOT APPROVED and o
 release commit on branch `signature-1216` (steps 1 and 2 below). **Not done before production:** the owner's own tests
 in Gmail, Outlook, Apple Mail and on an iPhone (on 2026-12-17 the owner had said production waits for them; the go-ahead
 came without them), so none of the manual checks below has passed: the four `SIGNATURE` lists stay as they are (step 4
-below), every mail app but Thunderbird keeps the general install steps (decision 7) and the careful "we have not
-confirmed" wording (W-B62, W-M12), and Gmail's limit ("is reported to", W-M40) and the other sentences marked VERIFY AT SOURCE go live as
-worded (decisions 6 and 12). W-B97, the one sentence added at release, was not shown to the owner. Built on branch
+below), every mail app but Thunderbird keeps the general install steps (decision 7) and the careful wording ("we have
+not confirmed", "some mail apps": W-B62, W-M12), and Gmail's limit ("is reported to", W-M40) and the other sentences
+marked VERIFY AT SOURCE go live as worded (decisions 6 and 12, although decision 12 had them wait for those tests). The
+grey `#666666` goes live without the dark-mode test (decision 8, check 14), and the clean-up without the Outlook test
+that decision 9 asked for before production (check 8; W-S32 says the result is untested). LinkedIn's clear space is
+applied as found by search, not confirmed on LinkedIn's brand page ("Round 3: LinkedIn's logo", below). W-B97, the one
+sentence added at release, was not shown to the owner. Built on branch
 `signature-1216` (2026-12-16; spec `reports/email-signature-tool/spec.md` at the repository root; proposal
 `docs/proposals/2026-12-email-signature-tool.md`; README changelog, 2026-12-16 "The email signature tool", with the
 recorded browser run, and 2026-12-18 "The email signature tool in production"). Approved before: round 5's four changed
@@ -2400,11 +2404,11 @@ what each leaves to do:
 | 5 | No lines about the tool in the footer or on the pricing page | 10 | none |
 | 6 | Gmail's 10,000 characters stays worded "is reported to" (W-M40) | 11 | Stays so until check 1 is done at Google's help page; the "once verified" wording is then sent to the owner |
 | 7 | Every mail app but Thunderbird shows the general steps until the owner's test confirms its menus | 12 | W-G1 to W-G11 are sent to the owner after those tests (checks 2, 5, 9, 10, 11) |
-| 8 | Default text colour grey `#666666` | 16 | Decided after the owner's dark-mode test (check 14); `#333333` is the other choice |
-| 9 | The clean-up always removes Outlook's own picture instructions, and the page says so (W-S32) | 17 | The owner's Outlook test checks the clean-up before production (check 8) |
+| 8 | Default text colour grey `#666666` | 16 | Decided after the owner's dark-mode test (check 14); `#333333` is the other choice. Not done before the production release of 2026-12-18 (the go-ahead came without the owner's tests): `#666666` is kept, as the owner's main chat had told the owner; check 14 can still change it |
+| 9 | The clean-up always removes Outlook's own picture instructions, and the page says so (W-S32) | 17 | The owner's Outlook test checks the clean-up before production (check 8). Not done before the production release of 2026-12-18 (the go-ahead came without the owner's tests): the clean-up goes live as built, W-S32 says the result is not tested in Outlook for Windows (classic), and check 8 remains to do |
 | 10 | "I add it in my mail app" is the default way to add a picture | 18 | Per mail app after the tests: one whose picture check fails offers only "It is on a website" (checks 2, 5, 6, 9, 10, 11) |
 | 11 | Shrink ships with the clean-up and seven optional steps; five more wait | 19 | none |
-| 12 | Sentences marked VERIFY AT SOURCE go live as worded | (spec 11.1, risk 2) | They go live after the owner's mail tests have checked what they can; the marks stay in `wording.md` until each fact is checked at its source |
+| 12 | Sentences marked VERIFY AT SOURCE go live as worded | (spec 11.1, risk 2) | They go live after the owner's mail tests have checked what they can; the marks stay in `wording.md` until each fact is checked at its source. Not done before the production release of 2026-12-18 (the go-ahead came without the owner's tests): the sentences go live as worded, their marks kept |
 
 **Round 6 on staging since 2026-12-18 about 08:39 UTC:** version `d7e595e0-8786-4838-ad47-ef31503acca1`, built from
 `8d20761` with deploy:production's SITE_* values plus `signature` (65 pages), `SIGNATURE_ICONS_ENABLED` "true" on
@@ -2543,7 +2547,8 @@ What it adds:
   (next item) they are `/i/s3/li-2867b2-{px}.png`, `liblack-000000-{px}.png` and `liwhite-ffffff-{px}.png`. Set to
   `false`, LinkedIn is a word again and those URLs answer 404 like any unknown image, so **once production signatures
   use the logo it stays `true`**. Before production, someone should open LinkedIn's brand page and confirm the clear
-  space (2x the i-stroke, official via search) that the code applies (`scripts/signature-icons/SOURCES.md`, LinkedIn);
+  space (2x the i-stroke, official via search) that the code applies (`scripts/signature-icons/SOURCES.md`, LinkedIn;
+  not recorded as done before the production release of 2026-12-18, so still to do);
   LinkedIn's minimum size (21 px on the [in] box) is not applied since round 5 (below).
 - **Round 4: the icon set `s2` and LinkedIn's [in] square** (`reports/email-signature-tool/spec-round4.md` 1.1, 1.5).
   `s2` replaced `s1` before production: the audit found a halo in `s1`, a pale rim on Facebook, Pinterest and Telegram

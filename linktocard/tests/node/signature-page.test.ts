@@ -1480,7 +1480,7 @@ const ROUND6B_GUIDES = {
 /** The sentence added at release (2026-12-18) to carry out round 6 decision 5 (spec-round6.md 2.13): wording.md, "Round 6
  * part 2", W-B97, verbatim, without its VERIFY AT SOURCE mark. */
 const RELEASE = {
-  'W-B97': 'This Dropbox address is not a share link, so it can stop working. Open the picture itself in Dropbox and copy its share link.',
+  'W-B97': 'This Dropbox address is not a share link, so the picture may not show in emails. Open the picture itself in Dropbox and copy its share link.',
 } as const;
 /** The round 6 part 2 sentences that wording.md marks VERIFY AT SOURCE: GO-LIVE.md's manual check 18 must name each. */
 const ROUND6B_VERIFY = ['W-B61', 'W-B62', 'W-B62b', 'W-D3 item 1', 'W-B86', 'W-B87', 'W-B88', 'W-B89', 'W-B92', 'W-B93', 'W-B94', 'W-B95', 'W-B97'] as const;

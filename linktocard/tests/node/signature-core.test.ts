@@ -2200,7 +2200,8 @@ describe('round 6: picture links (spec-round6.md 2)', () => {
       expect(kept.errors, id).toEqual([]);
       expect(kept.data.image.src, id).toBe(row(id).typed);
     }
-    for (const typed of ['https://dl.dropbox.com/s/a1b2c3d4e5f6g7h/logo-small.png', 'https://example.dropboxusercontent.com/cd/0/inline/AbCdEf/file', 'https://www.example.com/www.dropbox.com/home/Logos', 'https://www.dropbox.com.example.com/home/Logos']) {
+    // Look-alike hosts are kept too: the uc rule holds for the whole host name, from its first letter to its end.
+    for (const typed of ['https://dl.dropbox.com/s/a1b2c3d4e5f6g7h/logo-small.png', 'https://example.dropboxusercontent.com/cd/0/inline/AbCdEf/file', 'https://www.example.com/www.dropbox.com/home/Logos', 'https://www.dropbox.com.example.com/home/Logos', 'https://xuc9f8e.dl.dropboxusercontent.com/cd/0/inline/AbCdEf/file', 'https://uc9f8e.dl.dropboxusercontent.com.example.com/cd/0/inline/AbCdEf/file']) {
       expect(core.pictureLink(typed), typed).toEqual({ kind: 'other', direct: typed });
     }
     expect(core.pictureLink(row('X1').typed)).toEqual({ kind: 'dropbox', direct: direct('X1') });

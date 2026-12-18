@@ -362,6 +362,19 @@ describe('the email signature tool: the site feature', () => {
     expect(features(beforeShip).filter((feature) => !features(production).includes(feature))).toEqual([]);
   });
 
+  it('GO-LIVE.md section 22: the decisions whose follow-up waited for the owner\'s tests before production (8, 9 and 12) say the release of 2026-12-18 goes without them', () => {
+    const golive = read('GO-LIVE.md');
+    const start = golive.indexOf('\n## 22. Email signature tool');
+    expect(start).toBeGreaterThan(-1);
+    const end = golive.indexOf('\n## ', start + 1);
+    const section = golive.slice(start, end === -1 ? undefined : end);
+    for (const decision of ['8', '9', '12']) {
+      const rows = section.split('\n').filter((line) => line.startsWith(`| ${decision} | `));
+      expect(rows, decision).toHaveLength(1);
+      expect(rows[0], decision).toContain('Not done before the production release of 2026-12-18');
+    }
+  });
+
   it('the page\'s title and description are its own: no other page of staging has them', () => {
     const head = (html: string): { title: string; description: string } => ({
       title: /<title>(.*?)<\/title>/.exec(html)?.[1] ?? '',

@@ -1116,3 +1116,12 @@ links. The release carries that out; nothing else in this section changes.
   Idempotence holds as before: no kept or converted row changed.
 - **W-B97** was added at release to carry out decision 5; its text was not shown to the owner. It is marked VERIFY AT
   SOURCE like W-B94 and W-B95 (the links' forms) and named in GO-LIVE.md's check 18.
+- **Release review (2026-12-18, after `7fe54ce`).** W-B97's first text said the address "can stop working", which is
+  untrue for a page of Dropbox's website (R31 to R33): it never shows the picture (2.11, question 5: "a broken
+  picture"). It now says "so the picture may not show in emails", true for both groups. `signature-core.test.ts`,
+  "round 6 decision 5", also keeps two look-alike uc hosts (`xuc....dl.dropboxusercontent.com` and
+  `uc....dl.dropboxusercontent.com.example.com`), so the rule's `^` and `$` are pinned. Out of this rule's scope, and
+  pinned by no test: `m.dropbox.com` (neither refused nor converted; the rule names `www.dropbox.com` and
+  `dropbox.com` only), and paths typed in capitals (`/S/...`, `/SCL/FI/...`, `/SCL/FO/...`): the host is lowercased by
+  the address parser but the path is compared as typed, so these are refused as `not-share` (until this release they
+  were kept as typed); Dropbox's own links are lowercase.

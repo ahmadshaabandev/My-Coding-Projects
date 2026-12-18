@@ -54,7 +54,7 @@ export const MESSAGES = Object.freeze({
   'W-B95': 'This link does not lead to a picture file in Google Drive. Open the picture itself in Google Drive and copy its link.',
   'W-B96': 'Google Drive / Dropbox / OneDrive / SharePoint / Google Photos / iCloud Drive / Box',
   // Round 6 decision 5 (spec-round6.md 2.13): a Dropbox address that is not a share link.
-  'W-B97': 'This Dropbox address is not a share link, so it can stop working. Open the picture itself in Dropbox and copy its share link.',
+  'W-B97': 'This Dropbox address is not a share link, so the picture may not show in emails. Open the picture itself in Dropbox and copy its share link.',
   'W-I10': 'Paste your wa.me link, or type your number with + and the country code, for example +1 555 0101.',
   'W-I60': 'Type the number with + and the country code, for example +1 555 0101, or paste a wa.me link.',
   'W-I61': 'A Telegram username has 5 to 32 letters (a to z), digits or underscores, and it does not end with an underscore. Or paste your t.me link.',

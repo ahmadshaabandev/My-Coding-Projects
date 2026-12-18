@@ -1570,9 +1570,11 @@ it if it is wrong.
   - **Decision 5, carried out at release** (commit `d476641`, `reports/email-signature-tool/spec-round6.md` 2.13): a
     Dropbox address that is not a share link (a page of Dropbox's website such as `/home/...`, `/preview/...` or
     `/work/...`, or the short-lived `uc....dl.dropboxusercontent.com/cd/0/...` address a link redirects to) is refused
-    with the new sentence W-B97: "This Dropbox address is not a share link, so it can stop working. Open the picture
-    itself in Dropbox and copy its share link." W-B97 was not shown to the owner. `dl.dropboxusercontent.com/scl/fi/...`
-    and `/s/...` addresses, which served the picture in the live tests, stay as typed, as does every other address.
+    with the new sentence W-B97: "This Dropbox address is not a share link, so the picture may not show in emails. Open
+    the picture itself in Dropbox and copy its share link." W-B97 was not shown to the owner (the release review
+    changed its first text, "so it can stop working", untrue for a page of Dropbox's website, which never shows the
+    picture). `dl.dropboxusercontent.com/scl/fi/...` and `/s/...` addresses, which served the picture in the live
+    tests, stay as typed, as does every other address.
   - **Production's switches** (GO-LIVE.md section 22, steps 1 and 2, as commit `4446539` did for Office):
     `deploy:production` builds `signature` (65 pages, the page among them); `SIGNATURE_ICONS_ENABLED = "true"` in
     `[env.production.vars]`; `STAGING_ONLY_*` are empty; the tests that pinned "production has no signature tool"
@@ -1586,9 +1588,12 @@ it if it is wrong.
     passed. Hence: the four `SIGNATURE` lists in `src/config.ts` are unchanged (`verifiedGuides`, `keepsLinkedPictures`
     and `inlinePictureApps` hold Thunderbird only), so every other mail app shows the general install steps and the
     careful "we have not confirmed" wording; Gmail's limit stays worded "is reported to" (W-M40, decision 6) and every
-    other sentence marked VERIFY AT SOURCE goes live as worded, its mark kept (decision 12); W-X1 and W-X2 stay NOT
-    APPROVED and are not in the Terms or the Privacy Policy; the Drive address form (`lh3.googleusercontent.com/d/ID`)
-    is still untested with a real shared file in a mail app (check 18).
+    other sentence marked VERIFY AT SOURCE goes live as worded, its mark kept (decision 12, although it had them wait
+    for the owner's mail tests); the grey `#666666` goes live without the dark-mode test (decision 8, check 14), and
+    the clean-up without the Outlook test that decision 9 asked for before production (check 8; W-S32 says the result
+    is untested); W-X1 and W-X2 stay NOT APPROVED and are not in the Terms or the Privacy Policy; the Drive address
+    form (`lh3.googleusercontent.com/d/ID`) is still untested with a real shared file in a mail app (check 18);
+    LinkedIn's clear space is applied as found by search, not confirmed on LinkedIn's brand page.
   - Checks run on 2026-12-18 before the release commit: `npm run typecheck` passed; the signature Node tests,
     `page-scripts-safari15` and the moved pins (23 files, 828 tests) passed; `npm test` once passed (Workers: 125 files,
     3,462 tests passed and 1 skipped; Node: 71 files, 2,059 tests); `npm run check:golive` passed; `npm run build:dry`
