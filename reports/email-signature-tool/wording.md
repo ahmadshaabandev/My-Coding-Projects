@@ -817,3 +817,22 @@ checks each against the code and sends this list. **APPROVED by the owner on 202
 | W-I84 | "All logos at least {px} / As a word" | retired in round 5 | (no longer shown) |
 | W-I85 | note, the row raised | retired in round 5 | (no longer shown) |
 | W-I85s | the same, one network | retired in round 5 | (no longer shown) |
+
+### Round 6 (2026-12-18): fixes
+
+Drafts of the round 6 addendum (`reports/email-signature-tool/spec-round6.md`, section 1). **NOT APPROVED.**
+Placeholders as in round 4: {px} is a number of pixels with its word ("682 pixels"), {maxWidthPx} the guide's number.
+
+The owner's words (2026-12-18, verbatim): "Fix first." Round 6 section 1 fixes two bugs: a doubled comma in the
+address and the role line (no sentence changes), and the width the meter reports, which is now the signature's natural
+width, its width when nothing forces it narrower, with a disclaimer (text made to wrap) held to the width of the rest
+(spec-round6.md 1.2). One sentence is added so that the width line says so when it matters.
+
+| id | Where | Draft | Added by | In the code |
+|---|---|---|---|---|
+| W-M35b | size guide row, width, in BUILD and SHRINK, in place of W-M35 when text made to wrap (BUILD: the disclaimer; SHRINK: a block of text wider than {maxWidthPx} pixels on one line) would be wider than the rest of the signature on one line | Width: {px}, not counting text that wraps to fit the mail window, such as a disclaimer. Above {maxWidthPx} pixels a signature may not fit a mail window or a phone. | round 6 spec | `site/public/assets/js/signature-messages.js` MESSAGES['W-M35b'], verbatim; shown by `signature.js` (renderBudget) when the measured width is `held` (order of spec-round6.md 1.6, step 3); checked by `tests/node/signature-page.test.ts` |
+
+Unchanged and still true after round 6 (no new draft): W-M35 (its {px} is now the natural width: without a disclaimer,
+the signature's width in a window wider than it; its second sentence is the guide), W-P14 (now also shown when a
+signature whose text could wrap is wider than its box, as round 3 intended), the "Approximate preview." paragraph.
+Round 6 approves nothing: W-M35b is a draft, and these three keep the status they had.
