@@ -201,7 +201,7 @@ feature: signature
 <legend class="label">How the picture gets into your emails</legend>
 <div class="segmented">
 <label data-delivery="mailapp"><input type="radio" name="image_delivery" value="mailapp" checked><span>I add it in my mail app</span></label>
-<label data-delivery="hosted"><input type="radio" name="image_delivery" value="hosted"><span>It is on a website: I have its address</span></label>
+<label data-delivery="hosted"><input type="radio" name="image_delivery" value="hosted"><span>It is on a website, in Google Drive or in Dropbox</span></label>
 <label data-delivery="inline" hidden><input type="radio" name="image_delivery" value="inline"><span>Inside the signature's code (Thunderbird)</span></label>
 </div>
 </fieldset>
@@ -211,8 +211,9 @@ feature: signature
 <label class="check" id="sig-scale2"><input type="checkbox" name="image_scale2"> Make the picture with twice the pixels (sharper on some screens; some mail apps then show it twice as large and you have to resize it there)</label>
 </div>
 <div class="stack" data-delivery="hosted" hidden>
-<p class="hint">Put the small picture on a website you control and paste its address here. The signature then points to it. In mail apps that keep the link, the picture is not inside your emails and adds only its address. Some mail apps copy the picture into each email when you paste the signature; the meter shows both cases. Readers see a linked picture only if their mail app loads pictures from the web, and only while the file stays at that address.</p>
-<div class="field"><label class="label" for="sig-f-image_url">Address of the picture (must start with https://)</label><input class="input" id="sig-f-image_url" name="image_url" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-image_url"><p class="hint" id="sig-h-image_url">Is your logo already on your own website? Open the site, right-click the logo, choose the entry that copies the picture's address, and paste it here. Choose the same picture above too, so the signature gets the right width and height.</p></div>
+<p class="hint">Put the small picture on a website you control, in Google Drive or in Dropbox, and paste its address here. The signature then points to it. In mail apps that keep the link, the picture is not inside your emails and adds only its address. Some mail apps copy the picture into each email when you paste the signature; the meter shows both cases. Readers see a linked picture only if their mail app loads pictures from the web, and only while the file stays at that address.</p>
+<div class="field"><label class="label" for="sig-f-image_url">Address of the picture (must start with https://)</label><input class="input" id="sig-f-image_url" name="image_url" type="url" maxlength="[[signature.raw.maxUrlChars]]" autocomplete="off" spellcheck="false" aria-describedby="sig-h-image_url sig-image-link"><p class="hint" id="sig-h-image_url">Is your logo already on your own website? Open the site, right-click the logo, choose the entry that copies the picture's address, and paste it here. For a picture in Google Drive or Dropbox, paste its share link. Choose the same picture above too, so the signature gets the right width and height.</p></div>
+<div class="stack" id="sig-image-link" hidden></div>
 </div>
 <div class="stack" data-delivery="inline" hidden>
 <p class="hint">The picture is written into the signature's code. Thunderbird then sends it as an attachment in every message. Use "Copy the HTML" or the file download.</p>
@@ -562,7 +563,7 @@ feature: signature
 <div class="prose">
 <h3>What it does not do</h3>
 <ul>
-<li>It does not host your picture. You add it in your mail app, or you give the address of a picture on your own website.</li>
+<li>It does not host your picture. You add it in your mail app, or you give the address of a picture on your own website, in Google Drive or in Dropbox.</li>
 <li>It does not install the signature for you, and it cannot see your mail app.</li>
 <li>It does not download or measure pictures that a pasted signature links to, except our own icons and flags, whose sizes it knows.</li>
 <li>It cannot show how every mail app will draw the signature. The preview is this browser's. Send yourself an email to check.</li>
@@ -571,14 +572,14 @@ feature: signature
 <li>It does not check who you are. Use only names, titles and logos that are yours to use.</li>
 <li>It makes no claim about energy, carbon or spam filters. It reports sizes.</li>
 </ul>
-<p class="hint">LinkedIn, X, Facebook, Instagram, YouTube, GitHub, TikTok, WhatsApp, Telegram, Pinterest, Snapchat, Threads, Discord, Gmail, Outlook, Apple Mail and Thunderbird are trademarks of their respective owners. Link To Card is not affiliated with them.</p>
+<p class="hint">LinkedIn, X, Facebook, Instagram, YouTube, GitHub, TikTok, WhatsApp, Telegram, Pinterest, Snapchat, Threads, Discord, Gmail, Outlook, Apple Mail, Thunderbird, Google Drive, Google Photos, Dropbox, OneDrive, SharePoint, iCloud Drive and Box are trademarks of their respective owners. Link To Card is not affiliated with them.</p>
 <p class="hint">The contact icons are Google's Material Symbols (Apache License 2.0), the flags come from flag-icons (MIT licence) and the logos are drawn from Simple Icons (CC0), except LinkedIn's, which is LinkedIn's own artwork. <a href="/assets/signature-licences.txt">Licences of the icons and flags</a>.</p>
 </div>
 </div>
 <div class="tool-columns">
 <div class="prose">
 <h3>What stays in your browser</h3>
-<p>What you type or paste, and the picture you pick, is worked on in this browser tab, with your device's own memory. The page does not send it to us or to anyone else, and it does not save it: not on our server and not in your browser's storage. It leaves the page only when you copy or download it yourself. The one exception: if you add icons, logos or flags, the preview loads those small pictures from our server, and their addresses name the icon, its colour and size, or a flag's country (so a colour you type, or a country taken from your number, is in them). Our code does not record these requests. The page, and two helper files it loads when you first shrink a signature or pick a picture, come from our server like any web page, and our visitor statistics count page views. They do not include what you type.</p>
+<p>What you type or paste, and the picture you pick, is worked on in this browser tab, with your device's own memory. The page does not send it to us or to anyone else, and it does not save it: not on our server and not in your browser's storage. It leaves the page only when you copy or download it yourself, or open the picture address the page shows you. The one exception: if you add icons, logos or flags, the preview loads those small pictures from our server, and their addresses name the icon, its colour and size, or a flag's country (so a colour you type, or a country taken from your number, is in them). Our code does not record these requests. The page, and two helper files it loads when you first shrink a signature or pick a picture, come from our server like any web page, and our visitor statistics count page views. They do not include what you type.</p>
 </div>
 <div class="prose">
 <h3>Why size matters, and when it does not</h3>

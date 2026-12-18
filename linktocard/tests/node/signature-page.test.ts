@@ -1447,6 +1447,30 @@ const ROUND5 = {
 const ROUND6 = {
   'W-M35b': 'Width: {px}, not counting text that wraps to fit the mail window, such as a disclaimer. Above {maxWidthPx} pixels a signature may not fit a mail window or a phone.',
 } as const;
+/** The round 6 part 2 drafts of wording.md ("Round 6 part 2: picture links"), verbatim, without the owner's VERIFY AT
+ * SOURCE marks (spec-round6.md 2.6): the script's sentences, then the page file's (W-D5: the one changed sentence). */
+const ROUND6B = {
+  'W-B85': 'Recognised as a {service} link. The signature uses this address for the picture:',
+  'W-B86': 'In Google Drive, share the file with "Anyone with the link".',
+  'W-B87': 'In Dropbox, set the link so that anyone who has it can see the file.',
+  'W-B88': 'Google does not document this address for pictures in emails, so it may stop working without notice.',
+  'W-B89': 'If you delete the file or stop sharing it, the picture stops showing, also in emails you have already sent.',
+  'W-B90': 'Upload the small picture from "Download the small picture" above, not your original file.',
+  'W-B91': 'Open the picture address',
+  'W-B92': 'and check it in a private window: if you see the picture there, anyone with the address can see it.',
+  'W-B93': 'Mail apps cannot show pictures from {service} share links. Put the picture on your website, in Google Drive or in Dropbox, and paste its address here.',
+  'W-B94': 'This is a {service} folder link. Open the picture itself in {service} and copy its link.',
+  'W-B95': 'This link does not lead to a picture file in Google Drive. Open the picture itself in Google Drive and copy its link.',
+  'W-B96': 'Google Drive / Dropbox / OneDrive / SharePoint / Google Photos / iCloud Drive / Box',
+} as const;
+const ROUND6B_PAGE = {
+  'W-B61': 'It is on a website, in Google Drive or in Dropbox',
+  'W-B62': 'Put the small picture on a website you control, in Google Drive or in Dropbox, and paste its address here. The signature then points to it. In mail apps that keep the link, the picture is not inside your emails and adds only its address. Some mail apps copy the picture into each email when you paste the signature; the meter shows both cases. Readers see a linked picture only if their mail app loads pictures from the web, and only while the file stays at that address.',
+  'W-B62b': "Is your logo already on your own website? Open the site, right-click the logo, choose the entry that copies the picture's address, and paste it here. For a picture in Google Drive or Dropbox, paste its share link. Choose the same picture above too, so the signature gets the right width and height.",
+  'W-D3-1': 'It does not host your picture. You add it in your mail app, or you give the address of a picture on your own website, in Google Drive or in Dropbox.',
+  'W-D5': 'It leaves the page only when you copy or download it yourself, or open the picture address the page shows you.',
+  'W-D8': 'LinkedIn, X, Facebook, Instagram, YouTube, GitHub, TikTok, WhatsApp, Telegram, Pinterest, Snapchat, Threads, Discord, Gmail, Outlook, Apple Mail, Thunderbird, Google Drive, Google Photos, Dropbox, OneDrive, SharePoint, iCloud Drive and Box are trademarks of their respective owners. Link To Card is not affiliated with them.',
+} as const;
 /** Retired in round 5 (spec-round5.md 1.1): no longer in the page or its scripts. */
 const RETIRED = ['W-I81', 'W-I81s', 'W-I82', 'W-I83', 'W-I84', 'W-I85', 'W-I85s'] as const;
 type DraftId = Exclude<keyof typeof ROUND3 | keyof typeof ROUND4 | keyof typeof ROUND5, (typeof RETIRED)[number]>;
@@ -1972,5 +1996,171 @@ describe('round 6: the natural width (spec-round6.md 1.2)', () => {
   it('W-M35b is the round 6 draft of wording.md, verbatim', () => {
     expect(messages.MESSAGES['W-M35b']).toBe(ROUND6['W-M35b']);
     expect(say('W-M35b', { px: '690 pixels', maxWidthPx: '600' })).toBe('Width: 690 pixels, not counting text that wraps to fit the mail window, such as a disclaimer. Above 600 pixels a signature may not fit a mail window or a phone.');
+  });
+});
+
+describe('round 6: picture links (spec-round6.md 2.4)', () => {
+  type LinkRow = { form: string; typed: string; kind: string; direct?: string; service?: string; reason?: string };
+  const ROWS = JSON.parse(readFileSync(join(ROOT, 'tests/node/fixtures/signature/picture-links.json'), 'utf8')) as LinkRow[];
+  const row = (id: string): LinkRow => ROWS.find((item) => item.form.split(' ')[0] === id)!;
+  const escapeAttr = (text: string): string => text.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  const copyOff = (o: Opened): boolean[] => ['sig-copy-rendered', 'sig-copy-html', 'sig-copy-text', 'sig-download-htm'].map((id) => o.$(id).disabled);
+  const note = (o: Opened): FakeElement => o.$('sig-image-link');
+  const hostedWith = async (url: string): Promise<Opened> => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    await o.set('mail_app', 'gmail');
+    await o.pickPicture();
+    await o.choose('image_delivery', 'hosted');
+    await o.flush();
+    await o.set('image_url', url);
+    await o.flush();
+    return o;
+  };
+  const expectEmpty = (o: Opened): void => {
+    expect(note(o).hidden).toBe(true);
+    expect(note(o).children).toHaveLength(0);
+    expect(note(o).textContent).toBe('');
+  };
+
+  it('a Google Drive link: the note names the service, shows the converted address, the warnings and the link to open it; every output uses that address; the field keeps what was typed', async () => {
+    const d1 = row('D1');
+    const o = await hostedWith(d1.typed);
+    const direct = d1.direct!;
+    expect(note(o).hidden).toBe(false);
+    const paragraphs = note(o).children;
+    expect(paragraphs.map((p) => `${p.tagName.toLowerCase()}.${p.className}`)).toEqual(['p.hint', 'p.hint', 'p.hint']);
+    expect(paragraphs[0]!.textContent).toBe(`${say('W-B85', { service: 'Google Drive' })} ${direct}`);
+    expect(paragraphs[0]!.querySelector('code')!.textContent).toBe(direct);
+    expect(paragraphs[1]!.textContent).toBe(['W-B86', 'W-B88', 'W-B89', 'W-B90'].map((id) => say(id)).join(' '));
+    expect(paragraphs[2]!.textContent).toBe(`${say('W-B91')} ${say('W-B92')}`);
+    const link = paragraphs[2]!.querySelector('a')!;
+    expect(link.textContent).toBe(say('W-B91'));
+    expect([link.getAttribute('href'), link.getAttribute('target'), link.getAttribute('rel')]).toEqual([direct, '_blank', 'noopener noreferrer']);
+    // The signature's code holds the converted address, never the typed link; the copy buttons are on.
+    const html = o.$('sig-source-code').textContent;
+    expect(html).toContain(`src="${direct}"`);
+    expect(html).not.toContain(d1.typed);
+    expect(html).not.toContain('drive.google.com');
+    expect(copyOff(o)).toEqual([false, false, false, false]);
+    expect(o.form.elements.image_url!.value).toBe(d1.typed);
+    // No error: its slot under the field is never made, or stays hidden.
+    expect(o.fake.document.getElementById('sig-error-image_url')?.hidden ?? true).toBe(true);
+    // Copy the HTML and the .htm download hand over that HTML.
+    await o.$('sig-copy-html').click();
+    await idle();
+    expect(o.fakes.clipboard.copyPlain).toHaveBeenLastCalledWith(html);
+    await o.$('sig-download-htm').click();
+    expect(o.fakes.clipboard.download).toHaveBeenLastCalledWith(core.htmDocument(html), 'text/html;charset=utf-8', 'email-signature.htm');
+    expect(o.fakes.clipboard.download.mock.calls.at(-1)![0]).toContain(`src="${direct}"`);
+    // The preview still draws the local picture, never the address.
+    const preview = o.fakes.look.previewDocument.mock.calls.at(-1)![0] as string;
+    expect(preview).toContain('src="blob:https://linktocard.com/0b6e7c1a"');
+    expect(preview).not.toContain('googleusercontent');
+  });
+
+  it('a Dropbox link: "Dropbox" in the first line, its own warnings (no Drive sentences), the address with &amp; in the code', async () => {
+    const x1 = row('X1');
+    const o = await hostedWith(x1.typed);
+    const paragraphs = note(o).children;
+    expect(paragraphs).toHaveLength(3);
+    expect(paragraphs[0]!.textContent).toBe(`${say('W-B85', { service: 'Dropbox' })} ${x1.direct}`);
+    expect(paragraphs[0]!.querySelector('code')!.textContent).toBe(x1.direct);
+    expect(paragraphs[1]!.textContent).toBe(['W-B87', 'W-B89', 'W-B90'].map((id) => say(id)).join(' '));
+    expect(paragraphs[1]!.textContent).not.toContain(say('W-B86'));
+    expect(paragraphs[1]!.textContent).not.toContain(say('W-B88'));
+    expect(paragraphs[2]!.querySelector('a')!.getAttribute('href')).toBe(x1.direct);
+    const html = o.$('sig-source-code').textContent;
+    expect(html).toContain(`src="${escapeAttr(x1.direct!)}"`);
+    expect(html).not.toContain('dl=0');
+    expect(copyOff(o)).toEqual([false, false, false, false]);
+    await o.$('sig-copy-html').click();
+    await idle();
+    expect(o.fakes.clipboard.copyPlain).toHaveBeenLastCalledWith(html);
+  });
+
+  it('a link that cannot show a picture: the field\'s error says why, no note, the copy buttons are off and the status line is W-B70', async () => {
+    const cases: Array<[string, string]> = [
+      ['R17', say('W-B93', { service: 'OneDrive' })], ['R1', say('W-B94', { service: 'Google Drive' })], ['R15', say('W-B94', { service: 'Dropbox' })], ['R5', say('W-B95')],
+    ];
+    for (const [id, error] of cases) {
+      const o = await hostedWith(row(id).typed);
+      expect(o.$('sig-error-image_url').hidden, id).toBe(false);
+      expect(o.$('sig-error-image_url').textContent, id).toBe(error);
+      expectEmpty(o);
+      expect(copyOff(o), id).toEqual([true, true, true, true]);
+      expect(o.$('sig-action-note').textContent, id).toBe(say('W-B70'));
+      expect(o.$('sig-source-code').textContent, id).toContain(core.PICTURE_MARKER);
+    }
+    // While typing (no blur or change yet) the error waits, as for every field.
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    await o.pickPicture();
+    await o.choose('image_delivery', 'hosted');
+    await o.set('image_url', row('R17').typed, 'input');
+    expect(o.$('sig-copy-html').disabled).toBe(true);
+    expectEmpty(o);
+  });
+
+  it('any other address: no note, the code as today; back to "I add it in my mail app": the note is emptied and hidden', async () => {
+    const o1 = row('O1');
+    const o = await hostedWith(o1.typed);
+    expectEmpty(o);
+    expect(o.$('sig-source-code').textContent).toContain(`src="${o1.typed}"`);
+    await o.set('image_url', row('D1').typed);
+    expect(note(o).hidden).toBe(false);
+    await o.set('image_url', o1.typed);
+    expectEmpty(o);
+    await o.set('image_url', row('X1').typed);
+    expect(note(o).hidden).toBe(false);
+    await o.choose('image_delivery', 'mailapp');
+    await o.flush();
+    expectEmpty(o);
+  });
+
+  it('typing in another field leaves the note as it is: it is built again only when the address changes', async () => {
+    const o = await hostedWith(row('D1').typed);
+    const first = note(o).children[0]!.node;
+    await o.set('title', 'Engineer', 'input');
+    await o.set('title', 'Engineer');
+    await o.set('image_alt', 'Example Co');
+    expect(note(o).children[0]!.node).toBe(first);
+    // The same file with a resource key is another address: built again.
+    await o.set('image_url', row('D21').typed);
+    expect(note(o).children[0]!.node).not.toBe(first);
+    expect(note(o).children[0]!.querySelector('code')!.textContent).toBe(row('D21').direct);
+  });
+
+  it('the page loads nothing from the address: no picture of another site in the page, no request', async () => {
+    const o = await hostedWith(row('D1').typed);
+    await o.set('image_url', row('X1').typed);
+    await o.flush();
+    for (const img of o.fake.document.querySelectorAll('img')) {
+      const src = img.getAttribute('src') ?? '';
+      expect(src, src).not.toMatch(/^(?:https?:)?\/\/(?!linktocard\.com\/)/i);
+    }
+    expect(o.fake.fetchCalls).toHaveLength(0);
+    for (const call of o.fakes.look.previewDocument.mock.calls) expect(String(call[0])).not.toMatch(/googleusercontent|dropbox\.com/);
+  });
+
+  it('the page file: the changed sentences, the empty note container right after the field, the field described by both', () => {
+    const text = pageText(PAGE_SOURCE);
+    expect(PAGE_SOURCE).toContain(`<label data-delivery="hosted"><input type="radio" name="image_delivery" value="hosted"><span>${ROUND6B_PAGE['W-B61']}</span></label>`);
+    expect(PAGE_SOURCE).toContain(`<div class="stack" data-delivery="hosted" hidden>\n<p class="hint">${ROUND6B_PAGE['W-B62']}</p>`);
+    expect(PAGE_SOURCE).toContain(`<p class="hint" id="sig-h-image_url">${ROUND6B_PAGE['W-B62b']}</p></div>\n<div class="stack" id="sig-image-link" hidden></div>\n</div>`);
+    expect(PAGE_SOURCE).toMatch(/<input class="input" id="sig-f-image_url" name="image_url" [^>]*aria-describedby="sig-h-image_url sig-image-link">/);
+    expect(PAGE_SOURCE).toContain(`<li>${ROUND6B_PAGE['W-D3-1']}</li>`);
+    expect(text).toContain(ROUND6B_PAGE['W-D5']);
+    expect(text).not.toContain('It leaves the page only when you copy or download it yourself. ');
+    expect(PAGE_SOURCE).toContain(`<p class="hint">${ROUND6B_PAGE['W-D8']}</p>`);
+    expect(text).not.toContain('It is on a website: I have its address');
+    // The built page holds the container too.
+    expect(builtPage).toContain('<div class="stack" id="sig-image-link" hidden></div>');
+  });
+
+  it('W-B85 to W-B96 are the drafts of wording.md, verbatim', () => {
+    for (const [id, draft] of Object.entries(ROUND6B)) expect(messages.MESSAGES[id], id).toBe(draft);
+    expect(messages.part('W-B96', 0)).toBe('Google Drive');
+    expect(messages.part('W-B96', 6)).toBe('Box');
   });
 });

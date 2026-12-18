@@ -2585,6 +2585,7 @@ of the proposal). Do them on the staging page. Each confirmed fact unlocks one e
 | 15. Other browsers (Firefox, Safari, iOS 15.0 to 15.3) | the copy paths, a large phone photo, the `Object.hasOwn` guard | none |
 | 16. The Microsoft 365 limit | `exchangeDisclaimerChars` still documented as 5,000 on the ship day | none |
 | 17. Gmail and mailbox storage (verify at source) | W-M23, W-M25, W-D7, W-F4 for Gmail | none (wording) |
+| 18. Picture links (Google Drive, Dropbox) | the Drive output form and the resource key (`driveAddress`), W-B62, W-B62b, W-B86 to W-B89, W-B92 to W-B95; research `reports/email-signature-tool/research/picture-links.md` section 8, tests T1 to T19 | none (`driveAddress` in `signature-core.js`) |
 
 A mail app is added to `verifiedGuides` when its check is done; until then it shows the general steps (W-G0, W-G0b).
 A mail app whose picture check fails is taken out of `mailAppPictureApps` and then offers only "It is on a website"

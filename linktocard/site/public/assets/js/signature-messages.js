@@ -39,6 +39,20 @@ export const MESSAGES = Object.freeze({
   'W-B76': 'This looks like an SVG, WebP or AVIF picture. Not every mail app shows these. Use a PNG or JPEG.',
   'W-B82': 'Write the colour as # and six digits or letters from a to f, for example #2563eb.', // added
   'W-B83': 'Fill in both the name and the web address, or leave both empty.', // added
+  // Picture links (spec-round6.md 2.4): the note under a converted Google Drive or Dropbox address, the three refusals of
+  // a link that cannot show a picture, and the service names ({service}: one item of the " / " list W-B96).
+  'W-B85': 'Recognised as a {service} link. The signature uses this address for the picture:',
+  'W-B86': 'In Google Drive, share the file with "Anyone with the link".',
+  'W-B87': 'In Dropbox, set the link so that anyone who has it can see the file.',
+  'W-B88': 'Google does not document this address for pictures in emails, so it may stop working without notice.',
+  'W-B89': 'If you delete the file or stop sharing it, the picture stops showing, also in emails you have already sent.',
+  'W-B90': 'Upload the small picture from "Download the small picture" above, not your original file.',
+  'W-B91': 'Open the picture address',
+  'W-B92': 'and check it in a private window: if you see the picture there, anyone with the address can see it.',
+  'W-B93': 'Mail apps cannot show pictures from {service} share links. Put the picture on your website, in Google Drive or in Dropbox, and paste its address here.',
+  'W-B94': 'This is a {service} folder link. Open the picture itself in {service} and copy its link.',
+  'W-B95': 'This link does not lead to a picture file in Google Drive. Open the picture itself in Google Drive and copy its link.',
+  'W-B96': 'Google Drive / Dropbox / OneDrive / SharePoint / Google Photos / iCloud Drive / Box',
   'W-I10': 'Paste your wa.me link, or type your number with + and the country code, for example +1 555 0101.',
   'W-I60': 'Type the number with + and the country code, for example +1 555 0101, or paste a wa.me link.',
   'W-I61': 'A Telegram username has 5 to 32 letters (a to z), digits or underscores, and it does not end with an underscore. Or paste your t.me link.',
@@ -302,7 +316,7 @@ export function message(id, values) {
   return fill(MESSAGES[id], values);
 }
 
-/** One item of an entry that holds a list separated by " / " (W-M3, W-M4, W-M8, W-S11, W-S59). */
+/** One item of an entry that holds a list separated by " / " (W-M3, W-M4, W-M8, W-S11, W-S59, W-B96). */
 export function part(id, index, values) {
   const items = message(id).split(' / ');
   if (!(index >= 0 && index < items.length)) throw new Error(`signature-messages: "${id}" has no item ${index}`);

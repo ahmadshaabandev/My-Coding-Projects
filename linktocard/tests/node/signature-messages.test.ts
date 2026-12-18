@@ -142,3 +142,27 @@ describe('bytesPart: "{bytes} of this file is" or "are" (W-N17, W-N18)', () => {
     expect(m.message('W-S62b', { after: '2.0 KB', hidden: m.bytesPart(1229) })).toContain('1.2 KB of this file is hidden data');
   });
 });
+
+describe('round 6: picture links (spec-round6.md 2.6, 2.8)', () => {
+  const NAMES = ['Google Drive', 'Dropbox', 'OneDrive', 'SharePoint', 'Google Photos', 'iCloud Drive', 'Box'];
+
+  it('W-B96 has exactly the seven service names', () => {
+    expect(m.MESSAGES['W-B96']!.split(' / ')).toEqual(NAMES);
+  });
+
+  it('W-B93 and W-B94 read as sentences with each of the seven names', () => {
+    for (const service of NAMES) {
+      expect(m.message('W-B93', { service })).toBe(`Mail apps cannot show pictures from ${service} share links. Put the picture on your website, in Google Drive or in Dropbox, and paste its address here.`);
+      expect(m.message('W-B94', { service })).toBe(`This is a ${service} folder link. Open the picture itself in ${service} and copy its link.`);
+    }
+    expect(m.message('W-B93', { service: 'iCloud Drive' }).split('. ')[0]).toBe('Mail apps cannot show pictures from iCloud Drive share links');
+    expect(m.message('W-B85', { service: 'Dropbox' })).toBe('Recognised as a Dropbox link. The signature uses this address for the picture:');
+  });
+
+  it('no draft of part 2 holds a digit or boasts', () => {
+    for (const id of ['W-B85', 'W-B86', 'W-B87', 'W-B88', 'W-B89', 'W-B90', 'W-B91', 'W-B92', 'W-B93', 'W-B94', 'W-B95', 'W-B96']) {
+      expect(m.MESSAGES[id], id).toBeDefined();
+      expect(m.MESSAGES[id], id).not.toMatch(/\d|\bbest\b/);
+    }
+  });
+});

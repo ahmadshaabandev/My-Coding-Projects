@@ -7,11 +7,14 @@
 // choice or note about a network's smallest size any more.
 //
 // Nothing the visitor types, pastes or picks leaves the page: there is no request in this file, no storage, and every
-// text is set with textContent. The one thing the page loads because of a choice is the icon, logo and flag pictures
-// the visitor adds: the preview frame loads them from this site, at addresses that name only the icon, its colour and
-// size, or a country (spec-round2.md 1.16). The forms are method="dialog" and every submit is cancelled first thing, so even
-// Enter in a text box sends nothing. Every sentence comes from signature-messages.js or signature-guides.js by its
-// wording id, and every limit from the page's data-config (the SIGNATURE object of src/config.ts).
+// text is set with textContent. The one link the page writes from what was typed is "Open the picture address" under a
+// converted Google Drive or Dropbox address (spec-round6.md 2.4); the visitor opens it, in a new tab, with
+// rel="noopener noreferrer"; the page itself never loads it. The one thing the page loads because of a choice is the
+// icon, logo and flag pictures the visitor adds: the preview frame loads them from this site, at addresses that name
+// only the icon, its colour and size, or a country (spec-round2.md 1.16). The forms are method="dialog" and every
+// submit is cancelled first thing, so even Enter in a text box sends nothing. Every sentence comes from
+// signature-messages.js or signature-guides.js by its wording id, and every limit from the page's data-config (the
+// SIGNATURE object of src/config.ts).
 //
 // What a browser can do and the tests' fake page cannot (frames, canvas, files, the clipboard) is reached through
 // `deps`, which start() merges over the defaults below; tests/node/signature-page.test.ts passes fakes. The script
@@ -86,6 +89,10 @@ const FONT_NOTE = { helvetica: 'W-I43', segoe: 'W-I44', system: 'W-I45' };
 const ratioBelow = (ratio, min) => (Number(ratio.toFixed(1)) >= min ? (Math.floor(ratio * 10) / 10).toFixed(1) : ratio.toFixed(1));
 
 const DELIVERY_WORD = { hosted: 0, mailapp: 1, inline: 2 };
+/** The service names of W-B96, by the service pictureLink names (spec-round6.md 2.4). */
+const SERVICE_WORD = { drive: 0, dropbox: 1, onedrive: 2, sharepoint: 3, photos: 4, icloud: 5, box: 6 };
+/** The warnings under a converted picture link, in order: sharing, (Drive) not documented, deleting, the small picture. */
+const LINK_WARNINGS = { drive: ['W-B86', 'W-B88', 'W-B89', 'W-B90'], dropbox: ['W-B87', 'W-B89', 'W-B90'] };
 const BAND_INDEX = { good: 0, warn: 1, heavy: 2 };
 const BAND_CLASS = { good: 'cl-pass', warn: 'cl-warn', heavy: 'cl-fail' };
 const BAND_BADGE = { good: 'badge badge-ok', warn: 'badge badge-warn', heavy: 'badge badge-danger' };
@@ -130,6 +137,8 @@ export function start(deps = {}) {
   const many = (n, words) => counted(n, words[0], words[1]);
   const size = (n) => d.meter.formatBytes(n);
   const kb = (bytes) => count(Math.round(bytes / 1024));
+  /** A picture link's service by its name in W-B96 (spec-round6.md 2.4). */
+  const serviceName = (service) => part('W-B96', SERVICE_WORD[service]);
   const status = $('sig-status');
 
   /* ------------------------------------------------------------------ small DOM helpers */
@@ -381,7 +390,7 @@ export function start(deps = {}) {
     imageName: $('sig-image-name'), imageDetail: $('sig-image-detail'), imageSettings: $('sig-image-settings'),
     imageDownload: $('sig-image-download'), imageRemove: $('sig-image-remove'),
     delivery: $('sig-delivery'), deliveryNote: $('sig-delivery-note'), scale2: $('sig-scale2'), iphoneNote: $('sig-iphone-note'),
-    socialTotal: $('sig-social-total'), colourNote: $('sig-colour-note'),
+    socialTotal: $('sig-social-total'), colourNote: $('sig-colour-note'), imageLink: $('sig-image-link'),
     marksLines: $('sig-marks-lines'), flagsPickers: $('sig-flags-pickers'), flagPlaceCountry: $('sig-flag-place-country'),
     flagNotes: { phone: $('sig-flag-note-phone'), mobile: $('sig-flag-note-mobile'), whatsapp: $('sig-flag-note-whatsapp'), fax: $('sig-flag-note-fax') },
     logoOptions: $('sig-logo-options'), iconHexRow: $('sig-icon-hex-row'), iconColourNote: $('sig-icon-colour-note'), iconKeptNote: $('sig-icon-kept-note'),
@@ -405,6 +414,8 @@ export function start(deps = {}) {
     touched: new Set(), shown: new Set(), slots: {}, statusText: '', statusFor: null, pictureShown: false,
     // Our icon, logo and flag pictures in the signature (core.signaturePictures): what the meter counts.
     pictures: [],
+    // The service and address the picture link note was built for (spec-round6.md 2.4); '' while it is hidden.
+    linkNote: '',
   };
   // The country lists (spec-round2.md 1.8): an <option> per country, kept per list so a list can be re-ordered (the
   // countries of a shared calling code first) without making them again; the lists the visitor changed by hand.
@@ -466,6 +477,10 @@ export function start(deps = {}) {
       case 'wrong-network': return message('W-B29', { network: networkName(field) });
       case 'bad-whatsapp': return message('W-I60');
       case 'bad-telegram': return message('W-I61');
+      // A picture link that cannot show a picture (spec-round6.md 2.3, 2.4).
+      case 'link-unusable': return message('W-B93', { service: serviceName(error.service) });
+      case 'link-folder': return message('W-B94', { service: serviceName(error.service) });
+      case 'link-not-file': return message('W-B95');
       default: return '';
     }
   }
@@ -890,6 +905,7 @@ export function start(deps = {}) {
     ui.plain.textContent = text;
 
     renderFieldMessages(norm, kind);
+    renderPictureLink(norm);
     renderLogoChoices(norm);
     renderLookNotes(norm);
     renderSocialTotal(norm);
@@ -898,6 +914,37 @@ export function start(deps = {}) {
     renderActions();
     renderGuide(app, delivery);
     schedulePreview();
+  }
+
+  /**
+   * The note under the picture's address (spec-round6.md 2.4): which service was recognised, the address that goes into
+   * the signature, short warnings and a link to open that address. Only for a converted Google Drive or Dropbox address,
+   * read back from the picture's src (pictureLink is idempotent); built again only when that address changes. The page
+   * never loads the address: only the visitor opens it, in a new tab.
+   */
+  function renderPictureLink(norm) {
+    const image = norm.data.image;
+    const src = image && radio(form, 'image_delivery') === 'hosted' && typeof image.src === 'string' && /^https:\/\//.test(image.src) ? image.src : '';
+    const link = src ? d.core.pictureLink(src) : null;
+    const service = link && (link.kind === 'drive' || link.kind === 'dropbox') && link.direct === src ? link.kind : '';
+    const key = service ? `${service} ${src}` : '';
+    if (key === state.linkNote) return;
+    state.linkNote = key;
+    if (!service) {
+      ui.imageLink.replaceChildren();
+      ui.imageLink.hidden = true;
+      return;
+    }
+    const what = para(`${message('W-B85', { service: serviceName(service) })} `, 'hint');
+    what.append(el('code', '', src));
+    const open = el('a', '', message('W-B91'));
+    open.setAttribute('href', src);
+    open.setAttribute('target', '_blank');
+    open.setAttribute('rel', 'noopener noreferrer');
+    const check = el('p', 'hint');
+    check.append(open, ` ${message('W-B92')}`);
+    ui.imageLink.replaceChildren(what, para(LINK_WARNINGS[service].map((id) => message(id)).join(' '), 'hint'), check);
+    ui.imageLink.hidden = false;
   }
 
   function renderSocialTotal(norm) {
