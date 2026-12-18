@@ -86,6 +86,29 @@ describe('signature-meter: measure (4.1, 4.5)', () => {
     });
   });
 
+  it('the "Made with Link To Card" line (spec-round6.md 2.14): the meter measures it, and differs by exactly its bytes', () => {
+    // The tool's example, as the page builds it: with the line (the default) and without it.
+    const sides = ['on', 'off'].map((state) => {
+      const norm = core.normalizeFields({ ...core.EXAMPLE_FIELDS, made_with: state }, limits);
+      return { html: core.buildSignature(norm.data, norm.options) as string, text: core.buildPlainText(norm.data, norm.options) as string };
+    });
+    const [on, off] = sides as [{ html: string; text: string }, { html: string; text: string }];
+    const rows = on.html.slice(off.html.length - '</table>'.length, -'</table>'.length);
+    expect(off.html.slice(0, -'</table>'.length) + rows + '</table>').toBe(on.html);
+    expect(rows).toContain('Made with Link To Card');
+    const lineText = on.text.slice(off.text.length);
+    expect(lineText).toBe('\n\nMade with Link To Card: https://linktocard.com/');
+    const [mOn, mOff] = [on, off].map((s) => meter.measure({ html: s.html, text: s.text, dataUris: [], hiddenBytes: 0, images: [] }, limits));
+    expect(mOn!.chars - mOff!.chars).toBe(rows.length);
+    expect(mOn!.htmlBytes - mOff!.htmlBytes).toBe(meter.utf8Bytes(rows));
+    expect(mOn!.textBytes - mOff!.textBytes).toBe(meter.utf8Bytes(lineText));
+    // The default signature (side, Arial, medium, no picture): 424 bytes of HTML and 49 of plain text.
+    expect([meter.utf8Bytes(rows), meter.utf8Bytes(lineText)]).toEqual([424, 49]);
+    // On the wire each part is coded as quoted-printable, so the per-email figure grows by the line's coded size.
+    expect(mOn!.minPerEmail - mOff!.minPerEmail).toBe(meter.qpBytes(on.html) - meter.qpBytes(off.html) + meter.qpBytes(on.text) - meter.qpBytes(off.text));
+    expect(mOn!.mode).toBe(mOff!.mode);
+  });
+
   it('BUILD, delivery mailapp or hosted outside Thunderbird (either): both figures', () => {
     const m = meter.measure({ html, text, dataUris: [], hiddenBytes: 0, images: [{ bytes: 3900, kind: 'either' }] }, limits);
     expect(m).toMatchObject({ imageBytes: 3900, picturesInside: 0, picturesMaybe: wire(3900), minPerEmail: base, maxPerEmail: base + wire(3900), mode: 'either' });

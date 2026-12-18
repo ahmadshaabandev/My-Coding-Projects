@@ -103,7 +103,7 @@ feature: signature
 <div class="alert alert-danger" id="sig-error" role="alert" tabindex="-1" hidden></div>
 <p class="hint">"Copy the signature" is for pasting into your mail app's signature box. "Copy the HTML" is the code itself, for mail apps that ask for it.</p>
 <p class="hint">Copy with the buttons. If you select the preview and copy it by hand, your browser adds its own styling and the signature gets larger (38% and 51% larger in our two tests in Chrome).</p>
-<p class="hint">The signature has no link to our website, no "made with" line and no tracking picture. Icons, logos and flags you add are small pictures on our server: the same file for everyone who picks the same icon, colour and size, or the same flag.</p>
+<p class="hint">The signature ends with a small "Made with Link To Card" line that links to our website; untick it to leave it out. It has no tracking picture. Icons, logos and flags you add are small pictures on our server: the same file for everyone who picks the same icon, colour and size, or the same flag.</p>
 </div>
 
 <div class="stack">
@@ -396,6 +396,7 @@ feature: signature
 <div class="stack" id="sig-icon-colour-note"></div>
 <p class="hint" id="sig-icon-kept-note" hidden></p>
 </fieldset>
+<label class="check"><input type="checkbox" name="made_with" checked> Add a "Made with Link To Card" line</label>
 </div>
 </fieldset>
 </div>
@@ -603,7 +604,7 @@ feature: signature
 <details class="faq-item"><summary>Why PNG and JPEG only?</summary><div><p>They are the two picture types that mail apps in general show. Newer types such as WebP, AVIF and SVG are not shown everywhere; Microsoft's documentation says SVG is not supported in mail signatures.</p></div></details>
 <details class="faq-item"><summary>Will it look the same in Outlook, Gmail and Apple Mail?</summary><div><p>We cannot promise that. The signature is written the cautious way (tables, simple styles, fixed picture sizes, common fonts), but each mail app draws HTML in its own way, and we have not tested every one. Send yourself an email and look at it on a computer and on a phone.</p></div></details>
 <details class="faq-item"><summary>What does the look check do?</summary><div><p>After each optional step that makes a signature smaller, the page draws the old and the new version, out of sight, and compares the words, the links, the pictures' places, the text styles, borders and backgrounds, and the position of each part. If anything differs, the step is not applied. The check uses this browser. It cannot tell how another mail app draws the signature. The first clean-up (hidden data, parts a signature cannot use) is not compared; the page lists what it removed.</p></div></details>
-<details class="faq-item"><summary>Does the signature contain a link to you or a tracker?</summary><div><p>No link to our website and no tracker. A signature you build here holds what you typed and, if you add icons, logos or flags, the addresses of those small pictures on our server. Readers' mail apps, or their providers' servers, load them from there (Apple Mail may do so when an email arrives, before it is opened); the addresses name only the icon, its colour and size, or a flag's country, and our code does not record these requests. A signature you shrink keeps what was in it; the page lists the tracking pictures it finds.</p></div></details>
+<details class="faq-item"><summary>Does the signature contain a link to you or a tracker?</summary><div><p>Only the "Made with Link To Card" line links to our website, and you can untick it. There is no tracker. A signature you build here holds what you typed, that line if you keep it, and, if you add icons, logos or flags, the addresses of those small pictures on our server. Readers' mail apps, or their providers' servers, load them from there (Apple Mail may do so when an email arrives, before it is opened); the addresses name only the icon, its colour and size, or a flag's country, and our code does not record these requests. A signature you shrink keeps what was in it; the page lists the tracking pictures it finds.</p></div></details>
 <details class="faq-item"><summary>Is it free?</summary><div><p>Yes. No account, no payment, no limit on how often you use it.</p></div></details>
 </div>
 </div>

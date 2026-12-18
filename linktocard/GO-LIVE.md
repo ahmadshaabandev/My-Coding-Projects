@@ -2387,6 +2387,19 @@ sentences and seven retirements (2026-12-17), and on 2026-12-18 the steps 1 and 
 to W-V6 (not built) (`reports/email-signature-tool/wording.md`, top, "Approval page, 2026-12-18" and "Production
 release, 2026-12-18").
 
+**After the release commit, the same day: the featured tool and the "Made with Link To Card" line** (branch
+`signature-1216`, not deployed by that commit; `reports/email-signature-tool/spec-round6.md` 2.14; README changelog,
+2026-12-18 "The featured tool and the "Made with Link To Card" line"). The owner wrote, verbatim, "Make the signature
+the featured tool" and, to the proposal of a small default-on line, "Ok add it as you said". The production build
+(`deploy:production`'s SITE_* values, 65 pages) now shows the email signature maker in the home page's "Featured" column
+(`featuredTool` in `site/site.config.json`; the rest of the home page is unchanged; a build without the tool, such as
+the plain build, shows `card-builder` with a note), and every signature the tool builds ends with a small grey "Made with
+Link To Card" line that links to `https://linktocard.com/`, on by default and left out when the visitor unticks the box
+W-B98 (both copy buttons, the .htm file and the plain text follow it; SHRINK adds no line, W-A7b). W-A7 and W-F11 say so
+now; W-A7, W-F11 and W-B98 were not shown to the owner before release (`reports/email-signature-tool/wording.md`,
+"Release, 2026-12-18: the featured tool and the "Made with Link To Card" line"). No route, variable, binding, secret,
+migration or Content-Security-Policy change. None of this is live: production gets it with the deploy of steps 5 and 6.
+
 **The owner's approvals and decisions of 2026-12-18 (the approval page).** Between 04:19 and 04:26 UTC the owner
 approved, with no change asked, every item of steps 1 and 3 to 16 of their approval page (built from staging
 `c41d9d20`, before round 6): 343 sentences of `wording.md` at the text the page showed (seven of them, W-B61, W-B62,
@@ -2483,8 +2496,9 @@ What it adds:
   `assets/css/signature.css`, ten page scripts `assets/js/signature*.js` and two browser bundles,
   `assets/js/vendor/signature-html.js` and `assets/js/vendor/signature-png.js` (`npm run build:browser` writes them
   from `site/src-browser/signature-html.ts` and `signature-png.ts`; they are git-ignored, so every build runs it, as
-  `npm run build:site` does); the tile "Email signature maker" (last in PDF & documents), its block on `/tools` and its
-  sitemap entry. All of it is published only by the site feature `signature`.
+  `npm run build:site` does); the tile "Email signature maker" (last in PDF & documents; since 2026-12-18 also in the
+  home page's "Featured" column, `featuredTool` in `site/site.config.json`), its block on `/tools` and its sitemap
+  entry. All of it is published only by the site feature `signature`.
 - The tool's limits, size guide and the four per-mail-app lists: `SIGNATURE` in `src/config.ts`, printed into the page
   by `scripts/signature-site-tokens.ts`.
 - **Version 1 had nothing on the Worker side:** no route, binding, variable, secret, migration, cron, Durable Object or
@@ -2587,8 +2601,8 @@ What it adds:
 
 **How staging gets it.** `deploy:staging` has built `signature` since the scaffold (`87e902d`). Run
 `npm run deploy:staging` from a clean checkout of the reviewed commit, after `npm run typecheck` and `npm test` there.
-Then check on staging: `/tools/email-signature-generator` answers 200, the tile is on the home page, both bundles answer
-200, the icon and flag curl checks above pass, and the page works with the browser console open (no policy message).
+Then check on staging: `/tools/email-signature-generator` answers 200, the tile is on the home page (in its column and
+in "Featured"), a signature built there ends with the "Made with Link To Card" line, both bundles answer 200, the icon and flag curl checks above pass, and the page works with the browser console open (no policy message).
 Then do the manual checks below on staging.
 
 **How production gets it** (the owner's OK of 2026-12-18; the model is commit `4446539`, which turned Office on). Steps
@@ -2627,9 +2641,10 @@ lead's:
 5. `npm run typecheck`, `npm test`, `npm run check:golive`, `npm run build:dry`; staging first; then
    `npm run deploy:production` from a clean checkout of that commit. (Staging's `d7e595e0` is from `8d20761`: it does
    not have decision 5's refusal or W-B97.)
-6. Check on production: `/tools/email-signature-generator` answers 200, the tile and the `/tools` block are there, both
-   bundles answer 200, the icon and flag curl checks above pass, and the
-   Content-Security-Policy is the one production sent before.
+6. Check on production: `/tools/email-signature-generator` answers 200, the tile (in its column and in the home page's
+   "Featured" column) and the `/tools` block are there, a signature built there ends with the "Made with Link To Card"
+   line linking to `https://linktocard.com/` and loses it when the box is unticked, both bundles answer 200, the icon and
+   flag curl checks above pass, and the Content-Security-Policy is the one production sent before.
 
 **The way back.** The tool adds no Durable Object class and stores nothing, so a `wrangler rollback` to the version
 deployed just before it works on both environments (that version keeps the Office class). Without a rollback: take

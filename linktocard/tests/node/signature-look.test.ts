@@ -616,6 +616,22 @@ describe('round 6: the natural width (spec-round6.md 1.2)', () => {
     expect(look.lastRowCell(null)).toEqual([]);
   });
 
+  it('cellAboveMadeWith: the only cell of the third row from the end (the disclaimer above the "Made with" line\'s spacer and row, spec-round6.md 2.14), else nothing', () => {
+    const docWith = (table: unknown) => ({ body: { querySelector: (selector: string) => (selector === 'table' ? table : null) } });
+    const disclaimer = { tag: 'td' };
+    const spacer = { cells: [{}] };
+    const line = { cells: [{}] };
+    expect(look.cellAboveMadeWith(docWith({ rows: [{ cells: [{}, {}] }, spacer, { cells: [disclaimer] }, spacer, line] }))).toEqual([disclaimer]);
+    expect(look.cellAboveMadeWith(docWith({ rows: [{ cells: [disclaimer] }, spacer, line] }))).toEqual([disclaimer]);
+    expect(look.cellAboveMadeWith(docWith({ rows: [{ cells: [{}, {}] }, spacer, line] }))).toEqual([]);
+    expect(look.cellAboveMadeWith(docWith({ rows: [spacer, line] }))).toEqual([]);
+    expect(look.cellAboveMadeWith(docWith({ rows: [] }))).toEqual([]);
+    expect(look.cellAboveMadeWith(docWith(null))).toEqual([]);
+    expect(look.cellAboveMadeWith(null)).toEqual([]);
+    // lastRowCell is unchanged by it.
+    expect(look.lastRowCell(docWith({ rows: [{ cells: [disclaimer] }, spacer, line] }))).toEqual([line.cells[0]]);
+  });
+
   it('wideTextBlocks: leaf blocks whose text alone is wider than minPx, outside a row of several cells', () => {
     type El = { tagName: string; parentElement: El | null; children: El[]; hasLeaf?: boolean; hasImg?: boolean; textRight?: number; querySelector: (s: string) => unknown; getBoundingClientRect: () => { left: number } };
     const leaves: El[] = [];

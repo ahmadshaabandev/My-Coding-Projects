@@ -91,17 +91,20 @@ const isOurs = (src: string): boolean => /\/i\/s3\/[a-z]+-[0-9a-f]{6}-\d+\.png$/
 const isFlag = (src: string): boolean => /\/assets\/signature-flags\/v1\/[a-z-]+-\d+\.png$/.test(src);
 /** A cell of a logo row: it has both height and valign (a spacer has no valign, a contact cell no height). */
 const isRowCell = (td: Element): boolean => td.attribs.height !== undefined && td.attribs.valign !== undefined;
-/** The disclaimer's cell: the one text cell on 11 px / 15 px without a border (a box at the small size is 11 px too). */
-const isDisclaimer = (td: Element): boolean => styleOf(td)['font-size'] === '11px' && styleOf(td)['line-height'] === '15px' && styleOf(td).border === undefined && hasText(td);
+/** The "Made with Link To Card" line's cell (spec-round6.md 2.14): a text cell on 11 px / 15 px holding exactly its words. */
+const isMadeWith = (td: Element): boolean => styleOf(td)['font-size'] === '11px' && styleOf(td)['line-height'] === '15px' && ownText(td) === core.MADE_WITH.text;
+/** The disclaimer's cell: the one text cell on 11 px / 15 px without a border (a box at the small size is 11 px too) that is
+ * not the "Made with" line. */
+const isDisclaimer = (td: Element): boolean => styleOf(td)['font-size'] === '11px' && styleOf(td)['line-height'] === '15px' && styleOf(td).border === undefined && hasText(td) && !isMadeWith(td);
 /**
  * The table of the layout's columns (polish 3): the signature's table, or, when a layout of several columns has a
- * disclaimer, the table in the first row of the one-column wrapper around it.
+ * disclaimer or the "Made with" line (spec-round6.md 2.14), the table in the first row of the one-column wrapper around it.
  */
 function layoutTableOf(outer: Element): Element {
   const first = kids(outer)[0];
   const cells = first ? kids(first) : [];
   const inner = cells.length === 1 ? kids(cells[0]!).filter((element) => element.name === 'table') : [];
-  const wrapper = inner.length === 1 && kids(cells[0]!).length === 1 && kids(outer).some((tr) => kids(tr).some(isDisclaimer)) && kids(kids(inner[0]!)[0]!).length > 1;
+  const wrapper = inner.length === 1 && kids(cells[0]!).length === 1 && kids(outer).some((tr) => kids(tr).some((td) => isDisclaimer(td) || isMadeWith(td))) && kids(kids(inner[0]!)[0]!).length > 1;
   return wrapper ? inner[0]! : outer;
 }
 
@@ -115,6 +118,8 @@ interface Expect {
   G: number;
   V: number;
   logos: boolean;
+  /** Whether the signature ends with the "Made with Link To Card" line (spec-round6.md 2.14): the form's default. */
+  line: boolean;
 }
 
 /** Every rule of 5.2 B6 that `html` breaks, as readable lines. */
@@ -191,7 +196,23 @@ function problems(html: string, want: Expect, template: string): string[] {
   if (tds.some((td) => td.attribs.colspan !== undefined && (td.parent as Element).parent === layout)) say('a cell spanning the layout\'s columns');
   const disclaimers = tds.filter(isDisclaimer);
   if (disclaimers.length > 1 || disclaimers.some((td) => (td.parent as Element).parent !== outer || td.attribs.colspan !== undefined)) say('a disclaimer outside its own row of the outer table');
-  if (layout !== outer && (kids(outer).length !== 3 || !disclaimers.length)) say('a wrapper without exactly the layout, a spacer and the disclaimer');
+  // The "Made with Link To Card" line (spec-round6.md 2.14): when on, exactly one, the only cell of the outer table's last
+  // row (below the disclaimer), in its grey on the cell, the link and its span, linking to the site's address and nothing
+  // else (the preview: "#").
+  const lines = tds.filter(isMadeWith);
+  const outerRows = kids(outer);
+  const lastCells = outerRows.length ? kids(outerRows[outerRows.length - 1]!) : [];
+  if (lines.length !== (want.line ? 1 : 0)) say(`${lines.length} "Made with" lines`);
+  for (const td of lines) {
+    if (lastCells.length !== 1 || lastCells[0] !== td || td.attribs.colspan !== undefined) say('a "Made with" line that is not the only cell of the outer table\'s last row');
+    const links = elementsOf(td.children).filter((element) => element.name === 'a');
+    const href = links[0]?.attribs.href;
+    const spans = elementsOf(td.children).filter((element) => element.name === 'span');
+    const grey = (element: Element | undefined): boolean => Boolean(element) && styleOf(element!).color === core.MADE_WITH.colour;
+    if (links.length !== 1 || (href !== core.MADE_WITH.href && href !== '#') || spans.length !== 1 || ![td, links[0], spans[0]].every(grey) || styleOf(links[0]!)['text-decoration'] !== 'none') say(`a "Made with" line that is not its grey link: ${href}`);
+  }
+  const below = disclaimers.length + lines.length;
+  if (layout !== outer && (outerRows.length !== 1 + 2 * below || below === 0)) say('a wrapper without exactly the layout, then a spacer and the disclaimer or the "Made with" line, each');
   // Divider (polish 2): the name line is L + 1, so the right column's first block, when it holds text lines (the contact
   // block or the links line), has 1 px of top padding on its own cell and every line beside the divider shares its
   // baseline with the left column's; a button, boxes or logos first have none.
@@ -290,7 +311,12 @@ function problems(html: string, want: Expect, template: string): string[] {
     let expected = want.V;
     if (logoHold(next)) expected = logoHold(previous) ? want.G : Math.max(want.V, want.G);
     else if (boxHold(next) && boxHold(previous)) expected = core.BOX_ROW_GAP;
-    else if (next && (tr.parent as Element) === outer && kids(next).length === 1 && styleOf(kids(next)[0]!)['font-size'] === '11px') expected = want.logos ? Math.max(want.V, want.G) : want.V;
+    else if (next && (tr.parent as Element) === outer && kids(next).length === 1 && styleOf(kids(next)[0]!)['font-size'] === '11px') {
+      // The disclaimer, or the "Made with" line when there is no disclaimer, follows the layout (the logos' gap when they
+      // end it); the line after the disclaimer is one gap V below it (spec-round6.md 2.14).
+      const afterDisclaimer = isMadeWith(kids(next)[0]!) && previous !== undefined && kids(previous).length === 1 && isDisclaimer(kids(previous)[0]!);
+      expected = afterDisclaimer ? want.V : want.logos ? Math.max(want.V, want.G) : want.V;
+    }
     if (n !== expected) say(`a spacer of ${n}, the gap table says ${expected}`);
     if (!previous) say('a spacer above the first block of a column');
   }
@@ -309,7 +335,7 @@ function expectedRow(set: string, slider: number, size: string, template: string
   const glyphs = ids.map((id) => (id === 'linkedin' ? 'li' : id));
   if (set === 'B') glyphs.push('link', 'link');
   const G = Math.max(Math.ceil(E * ICON_DATA.logos.clearRatio), ...glyphs.map((glyph) => Math.ceil(E * GLYPHS[glyph]!.clearRatio)));
-  return { E, G, V, logos: template !== 'compact' };
+  return { E, G, V, logos: template !== 'compact', line: true };
 }
 
 /** The sizes of the logo pictures of a signature (the pictures in logo row cells), each once. */
@@ -354,7 +380,7 @@ describe('signature alignment: the rules of spec-round4.md 5.2 B6 on the markup'
               const fields = { ...BASE, ...SETS.B, ...SETS.A, template, size, social_style: socialStyle, contact_marks: marks, cta_text: 'Book a call', cta_url: 'example.com/call', cta_style: cta, extra: 'Mon to Fri' };
               const mix = MIXES[built % 2 === 0 ? 'all' : 'none']!;
               const { html, data, options } = build(fields, mix);
-              const want = { E: 0, G: 0, V: expectedRow('A', 16, size, template).V, logos: false };
+              const want = { E: 0, G: 0, V: expectedRow('A', 16, size, template).V, logos: false, line: true };
               const where = `${template} ${size} ${socialStyle} ${marks} ${cta}`;
               expect(problems(html, want, template), where).toEqual([]);
               expect(problems(core.buildPreview(data, options, 'blob:https://x.example/1') as string, want, template), `preview ${where}`).toEqual([]);
@@ -368,9 +394,10 @@ describe('signature alignment: the rules of spec-round4.md 5.2 B6 on the markup'
   });
 
   it('the checker finds what it is meant to find', () => {
-    const { html } = build({ ...BASE, ...SETS.A, template: 'side', size: 'medium', social_icon_px: '24' }, MIXES.all!);
-    const want = expectedRow('A', 24, 'medium', 'side');
-    expect(want).toEqual({ E: 24, G: 12, V: 9, logos: true });
+    // Without the "Made with" line, as round 4 checked it (its own checks are at the end).
+    const { html } = build({ ...BASE, ...SETS.A, template: 'side', size: 'medium', social_icon_px: '24', made_with: 'off' }, MIXES.all!);
+    const want = { ...expectedRow('A', 24, 'medium', 'side'), line: false };
+    expect(want).toEqual({ E: 24, G: 12, V: 9, logos: true, line: false });
     expect(problems(html, want, 'side')).toEqual([]);
     // A gap of the wrong width, a logo of another size, an exact rule above a picture, a text cell without it, a spacer
     // off the scale, a class, an em line height and a lead cell are each found.
@@ -389,18 +416,19 @@ describe('signature alignment: the rules of spec-round4.md 5.2 B6 on the markup'
       expect(problems(html.replace(from, to), want, 'side').join('\n'), from).toMatch(found);
     }
     // The separator of the text lines (compact) with a no-break space after its bar.
-    const compact = build({ ...BASE, ...SETS.A, template: 'compact', size: 'medium', social_icon_px: '24' }, MIXES.none!).html;
-    expect(problems(compact, expectedRow('A', 24, 'medium', 'compact'), 'compact')).toEqual([]);
+    const compact = build({ ...BASE, ...SETS.A, template: 'compact', size: 'medium', social_icon_px: '24', made_with: 'off' }, MIXES.none!).html;
+    const compactWant = { ...expectedRow('A', 24, 'medium', 'compact'), line: false };
+    expect(problems(compact, compactWant, 'compact')).toEqual([]);
     expect(compact).toContain('&nbsp;| </span>');
-    expect(problems(compact.split('&nbsp;| </span>').join('&nbsp;|&nbsp;</span>'), expectedRow('A', 24, 'medium', 'compact'), 'compact').join('\n')).toMatch(/no-break space after its bar/);
-    expect(problems(compact.replace('padding:1px 0 0 0;', 'padding:0;'), expectedRow('A', 24, 'medium', 'compact'), 'compact').join('\n')).toMatch(/compact's first line not in its own padded cell/);
+    expect(problems(compact.split('&nbsp;| </span>').join('&nbsp;|&nbsp;</span>'), compactWant, 'compact').join('\n')).toMatch(/no-break space after its bar/);
+    expect(problems(compact.replace('padding:1px 0 0 0;', 'padding:0;'), compactWant, 'compact').join('\n')).toMatch(/compact's first line not in its own padded cell/);
     // Divider's right column without its 1 px (polish 2), and a divider whose right column starts with the logos.
-    const divider = build({ ...BASE, ...SETS.A, template: 'divider', size: 'medium', social_icon_px: '24' }, MIXES.all!).html;
-    const dividerWant = expectedRow('A', 24, 'medium', 'divider');
+    const divider = build({ ...BASE, ...SETS.A, template: 'divider', size: 'medium', social_icon_px: '24', made_with: 'off' }, MIXES.all!).html;
+    const dividerWant = { ...expectedRow('A', 24, 'medium', 'divider'), line: false };
     expect(problems(divider, dividerWant, 'divider')).toEqual([]);
     expect(divider).toContain('border-left:2px solid #2563eb;font-size:1px;line-height:1px"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;mso-table-lspace:0pt;mso-table-rspace:0pt"><tr><td style="padding:1px 0 0 0;font-size:1px;line-height:1px"><table');
     expect(problems(divider.replace('<tr><td style="padding:1px 0 0 0;', '<tr><td style="padding:0;'), dividerWant, 'divider').join('\n')).toMatch(/divider's right column starts without padding:1px 0 0 0;/);
-    const logosFirst = build({ name: 'Alex Example', title: 'Sales Manager', ...SETS.A, template: 'divider', size: 'medium', social_style: 'icons', social_icon_px: '24' }, MIXES.none!).html;
+    const logosFirst = build({ name: 'Alex Example', title: 'Sales Manager', ...SETS.A, template: 'divider', size: 'medium', social_style: 'icons', social_icon_px: '24', made_with: 'off' }, MIXES.none!).html;
     expect(logosFirst).not.toContain('padding:1px');
     expect(problems(logosFirst, { ...dividerWant, logos: true }, 'divider')).toEqual([]);
     // The disclaimer as a row of the layout's own table, spanning its columns (rounds 1 to 3, polish 2), is found.
@@ -416,5 +444,33 @@ describe('signature alignment: the rules of spec-round4.md 5.2 B6 on the markup'
     const lead = html.replace(/(<tr>)(<td width="24" height="24" valign="middle")/, '$1<td width="12" style="width:12px;min-width:12px;font-size:1px;line-height:1px">&nbsp;</td>$2');
     expect(lead).not.toBe(html);
     expect(problems(lead, want, 'side').join('\n')).toMatch(/does not start with a logo or a word/);
+
+    // The "Made with Link To Card" line (spec-round6.md 2.14), on by default: the last row, one gap V below the
+    // disclaimer, or max(V, G) below the logos without a disclaimer.
+    const withLine = build({ ...BASE, ...SETS.A, template: 'side', size: 'medium', social_icon_px: '24' }, MIXES.all!).html;
+    const lineWant = { ...want, line: true };
+    expect(problems(withLine, lineWant, 'side')).toEqual([]);
+    const LINE_ROW = `<tr><td style="padding:0;${'font-family:Arial,Helvetica,sans-serif'};font-size:11px;line-height:15px;mso-line-height-rule:exactly;color:#666666"><a href="https://linktocard.com/" target="_blank" rel="noopener" style="color:#666666;text-decoration:none"><span style="color:#666666;text-decoration:none">Made with Link To Card</span></a></td></tr>`;
+    expect(withLine.endsWith(`This email is confidential.</td></tr><tr><td height="9" style="height:9px;font-size:1px;line-height:1px">&nbsp;</td></tr>${LINE_ROW}</table>`)).toBe(true);
+    // Unticked, the line and its spacer are all that go.
+    expect(withLine.replace(`<tr><td height="9" style="height:9px;font-size:1px;line-height:1px">&nbsp;</td></tr>${LINE_ROW}`, '')).toBe(html);
+    const noDisclaimer = build({ ...BASE, ...SETS.A, template: 'side', size: 'medium', social_icon_px: '24', disclaimer: '' }, MIXES.all!).html;
+    expect(problems(noDisclaimer, lineWant, 'side')).toEqual([]);
+    expect(noDisclaimer.endsWith(`</table></td></tr><tr><td height="12" style="height:12px;font-size:1px;line-height:1px">&nbsp;</td></tr>${LINE_ROW}</table>`)).toBe(true);
+    // Each is found: a line expected and missing, a line above the disclaimer, a line in the layout's own table, a blue
+    // line, a line with a query string, a spacer off the scale above it.
+    expect(problems(html, lineWant, 'side').join('\n')).toMatch(/0 "Made with" lines/);
+    expect(problems(withLine, want, 'side').join('\n')).toMatch(/1 "Made with" lines/);
+    const lineFirst = withLine.replace(`<tr><td height="12" style="height:12px;font-size:1px;line-height:1px">&nbsp;</td></tr><tr><td style="padding:0;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:15px;mso-line-height-rule:exactly;color:#767676">This email is confidential.</td></tr><tr><td height="9" style="height:9px;font-size:1px;line-height:1px">&nbsp;</td></tr>${LINE_ROW}`,
+      `<tr><td height="12" style="height:12px;font-size:1px;line-height:1px">&nbsp;</td></tr>${LINE_ROW}<tr><td height="9" style="height:9px;font-size:1px;line-height:1px">&nbsp;</td></tr><tr><td style="padding:0;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:15px;mso-line-height-rule:exactly;color:#767676">This email is confidential.</td></tr>`);
+    expect(lineFirst).not.toBe(withLine);
+    expect(problems(lineFirst, lineWant, 'side').join('\n')).toMatch(/a "Made with" line that is not the only cell of the outer table's last row/);
+    const inLayout = noDisclaimer.replace(`${TABLE_OPEN}<tr><td style="padding:0;font-size:1px;line-height:1px">${TABLE_OPEN}`, TABLE_OPEN)
+      .replace(`</table></td></tr><tr><td height="12" style="height:12px;font-size:1px;line-height:1px">&nbsp;</td></tr>${LINE_ROW}</table>`, `<tr><td colspan="2" height="12" style="height:12px;font-size:1px;line-height:1px">&nbsp;</td></tr>${LINE_ROW.replace('<tr><td style=', '<tr><td colspan="2" style=')}</table>`);
+    expect(inLayout).not.toBe(noDisclaimer);
+    expect(problems(inLayout, lineWant, 'side').join('\n')).toMatch(/the layout's table has a row below its columns/);
+    expect(problems(withLine.replace('style="color:#666666;text-decoration:none"><span style="color:#666666;text-decoration:none">Made with', 'style="text-decoration:none"><span style="color:#666666;text-decoration:none">Made with'), lineWant, 'side').join('\n')).toMatch(/a "Made with" line that is not its grey link/);
+    expect(problems(withLine.replace('href="https://linktocard.com/"', 'href="https://linktocard.com/?utm_source=signature"'), lineWant, 'side').join('\n')).toMatch(/a "Made with" line that is not its grey link/);
+    expect(problems(withLine.replace(`<tr><td height="9" style="height:9px;font-size:1px;line-height:1px">&nbsp;</td></tr>${LINE_ROW}`, `<tr><td height="12" style="height:12px;font-size:1px;line-height:1px">&nbsp;</td></tr>${LINE_ROW}`), lineWant, 'side').join('\n')).toMatch(/a spacer of 12, the gap table says 9/);
   });
 });

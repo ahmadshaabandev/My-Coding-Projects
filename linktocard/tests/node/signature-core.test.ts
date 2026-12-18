@@ -55,7 +55,9 @@ const SMALL = {
   image: { src: 'https://example.com/logo-128.png', width: 64, height: 64, alt: 'Example Co', linkHref: 'https://example.com/' },
 };
 const FULL = { ...SMALL, address: '1 Example Street, Springfield', social: SOC, cta: { text: 'Book a call', href: 'https://example.com/call', style: 'button' }, disclaimer: 'This email is for the person it is addressed to.' };
-const OPTIONS = { template: 'side', font: 'arial', size: 'medium', accent: '#2563eb', text: '#666666', muted: '#767676', socialStyle: 'text' };
+/** The stored fixtures were made before the "Made with Link To Card" line (spec-round6.md 2.14), which is on by default
+ * since 2026-12-18: OPTIONS turn it off, so that every fixture stays byte for byte; the line has tests of its own. */
+const OPTIONS = { template: 'side', font: 'arial', size: 'medium', accent: '#2563eb', text: '#666666', muted: '#767676', socialStyle: 'text', madeWith: false };
 const MARKS_ON = { company: true, phone: true, mobile: true, whatsapp: true, fax: true, email: true, website: true, booking: true, address: true };
 /** The dark choices of round 3 at their defaults (spec-round3.md 3.5): per network with a logo. Since round 5 there is
  * no choice below a network's smallest size (spec-round5.md 1.1): no option `logoMin`. */
@@ -64,6 +66,7 @@ const LOGO_DARK_DEFAULTS = { linkedin: 'keep', x: 'keep', facebook: 'keep', inst
 const DEFAULTS = {
   ...OPTIONS, nameFont: 'same', nameWeight: 'bold', logoPx: SIGNATURE.logoDefaultPx, logoDark: LOGO_DARK_DEFAULTS, iconContrastMin: null,
   iconColour: 'brand', iconHex: '#2563eb', contactMarks: 'none', marks: MARKS_ON, whatsappShow: 'social', iconBase: 'https://linktocard.com',
+  madeWith: true,
 };
 /** The options normalizeFields gives with every field at its default: DEFAULTS, with the 3:1 of the dark check from SIGNATURE. */
 const NORMALIZED = { ...DEFAULTS, iconContrastMin: SIGNATURE.iconContrastMin };
@@ -315,8 +318,8 @@ describe('signature-core: the builder (3.2, 3.3)', () => {
     for (const template of TEMPLATES) {
       expect(core.buildSignature(SMALL, { ...OPTIONS, template }), `${template}.small.html`).toBe(fixture(`${template}.small.html`));
       expect(core.buildSignature(FULL, { ...OPTIONS, template, socialStyle: 'boxes' }), `${template}.boxes.html`).toBe(fixture(`${template}.boxes.html`));
-      // With the defaults of every later option, the output is the same.
-      expect(core.buildSignature(SMALL, { ...DEFAULTS, template }), template).toBe(fixture(`${template}.small.html`));
+      // With the defaults of every later option, the output is the same (the "Made with" line off, as in OPTIONS).
+      expect(core.buildSignature(SMALL, { ...DEFAULTS, template, madeWith: false }), template).toBe(fixture(`${template}.small.html`));
     }
     // The two logo fixtures without LinkedIn's logo (LinkedIn as a word): with the LinkedIn switch off, byte for byte, at
     // the default size 36 and with the dark check on (spec-round3.md 1.1).
@@ -379,11 +382,13 @@ describe('signature-core: the builder (3.2, 3.3)', () => {
     expect(core.buildSignature({ ...SMALL, social: [] }, OPTIONS)).toHaveLength(2012);
   });
 
-  it('writes nothing without a name, and no line, link or picture of Link To Card (owner decision of 2026-12-16)', () => {
+  it('writes nothing without a name, and with the "Made with" line unticked no line, link or picture of Link To Card (spec-round6.md 2.14)', () => {
     expect(core.buildSignature({ ...SMALL, name: '' }, OPTIONS)).toBe('');
     expect(core.buildSignature(null, OPTIONS)).toBe('');
+    expect(core.buildSignature({ ...SMALL, name: '' }, DEFAULTS)).toBe('');
+    expect(core.buildPlainText({ ...SMALL, name: '' }, DEFAULTS)).toBe('');
     for (const template of TEMPLATES) {
-      for (const html of [core.buildSignature(FULL, { ...OPTIONS, template }), core.buildPreview(FULL, { ...OPTIONS, template }, 'blob:https://x.example/1'), core.buildPlainText(FULL)]) {
+      for (const html of [core.buildSignature(FULL, { ...OPTIONS, template }), core.buildPreview(FULL, { ...OPTIONS, template }, 'blob:https://x.example/1'), core.buildPlainText(FULL, { ...OPTIONS, template })]) {
         expect(html).not.toMatch(/link ?to ?card|made with|linktocard/i);
       }
     }
@@ -478,8 +483,10 @@ describe('signature-core: the builder (3.2, 3.3)', () => {
     const html = core.buildSignature(SMALL, {
       template: 'nope', font: 'comic', size: 'huge', accent: 'red', text: 'expression(alert(1))', muted: '#ABCDEF', socialStyle: 'logos', nameFont: '__proto__',
       nameWeight: 'heavy', iconSize: 'huge', iconColour: 'pink', iconHex: 'red', contactMarks: 'emoji', marks: 'all', iconBase: 'javascript:alert(1)',
+      madeWith: 'off',
     });
-    expect(html).toBe(core.buildSignature(SMALL, { ...OPTIONS, muted: '#abcdef' }));
+    // Only false leaves the "Made with" line out (spec-round6.md 2.14): any other value keeps the default, the line.
+    expect(html).toBe(core.buildSignature(SMALL, { ...OPTIONS, muted: '#abcdef', madeWith: true }));
     expect(core.buildSignature(SMALL, { ...OPTIONS, font: 'georgia', size: 'large' })).toContain("font-family:Georgia,'Times New Roman',serif;font-size:14px;line-height:20px");
   });
 
@@ -682,7 +689,8 @@ describe('signature-core: normalizeFields (3.1, 7.2)', () => {
       email: { text: 'alex@example.com', href: 'mailto:alex@example.com' }, website: { href: 'https://example.com/', label: 'example.com' }, booking: null,
       address: '', mapUrl: null, social: [], cta: null, disclaimer: '', image: null, flags: NO_FLAGS,
     });
-    expect(core.buildSignature(example.data, example.options)).toBe(core.buildSignature({ ...SMALL, social: [], image: null }, OPTIONS));
+    // The form's default keeps the "Made with" line (spec-round6.md 2.14).
+    expect(core.buildSignature(example.data, example.options)).toBe(core.buildSignature({ ...SMALL, social: [], image: null }, { ...OPTIONS, madeWith: true }));
   });
 
   it('gives each error code to the field that has it, leaves that field out, and builds from the rest', () => {
@@ -846,16 +854,17 @@ describe('signature-core: the preview (3.7)', () => {
 
 describe('signature-core: plain text and the .htm file (3.10)', () => {
   it('writes one line per part, the disclaimer after an empty line, and no picture or "-- " line', () => {
-    // spec-round2.md 1.12: each contact line after its word (W-I5), no symbol, no flag.
-    expect(core.buildPlainText(SMALL)).toBe(['Alex Example', 'Sales Manager, Example Co', 'Phone: +1 555 0100', 'Email: alex@example.com', 'Website: https://example.com/', 'LinkedIn: https://www.linkedin.com/in/alex-example', 'X: https://x.com/alexexample'].join('\n'));
-    expect(core.buildPlainText(FULL)).toBe([
+    // spec-round2.md 1.12: each contact line after its word (W-I5), no symbol, no flag. With the "Made with" line off
+    // (OPTIONS); the line has its own test (spec-round6.md 2.14).
+    expect(core.buildPlainText(SMALL, OPTIONS)).toBe(['Alex Example', 'Sales Manager, Example Co', 'Phone: +1 555 0100', 'Email: alex@example.com', 'Website: https://example.com/', 'LinkedIn: https://www.linkedin.com/in/alex-example', 'X: https://x.com/alexexample'].join('\n'));
+    expect(core.buildPlainText(FULL, OPTIONS)).toBe([
       'Alex Example', 'Sales Manager, Example Co', 'Phone: +1 555 0100', 'Email: alex@example.com', 'Website: https://example.com/', 'Address: 1 Example Street, Springfield',
       'LinkedIn: https://www.linkedin.com/in/alex-example', 'X: https://x.com/alexexample', 'GitHub: https://github.com/alexexample', 'Book a call: https://example.com/call',
       '', 'This email is for the person it is addressed to.',
     ].join('\n'));
     const { data } = core.normalizeFields({ ...ALL_FIELDS, social_website: 'on', whatsapp_show: 'both', flags: 'on', flag_phone: 'us', flag_place: 'name', flag_place_country: 'us' }, limits);
     // Typed phone labels are not used (the words are); the website entry of the social row is left out.
-    expect(core.buildPlainText(data)).toBe([
+    expect(core.buildPlainText(data, OPTIONS)).toBe([
       'Alex Example', 'Sales Manager, Example Co', 'Mon to Fri, 9 to 5', 'Phone: +1 555 0100', 'Mobile: +1 555 0101', 'WhatsApp: +15550100', 'Fax: +1 555 0199',
       'Email: alex@example.com', 'Website: https://example.com/', 'Booking: https://cal.example.com/alex', 'Address: 1 Example Street, Springfield',
       'LinkedIn: https://linkedin.com/in/alex-example', 'X: https://x.com/alexexample', 'Facebook: https://facebook.com/alexexample',
@@ -865,7 +874,7 @@ describe('signature-core: plain text and the .htm file (3.10)', () => {
       'Blog: https://blog.example.com/', 'Book a call: https://example.com/call',
       '', 'This email is for the person it is addressed to.', 'Example Co, registered in Springfield.',
     ].join('\n'));
-    expect(core.buildPlainText(data)).not.toMatch(/United States|flag|T:|M:/);
+    expect(core.buildPlainText(data, OPTIONS)).not.toMatch(/United States|flag|T:|M:/);
     // The compact layout leaves out the extra line, the booking link, the address and the call to action: so does its plain text.
     const compactHtml = core.buildSignature(data, { ...OPTIONS, template: 'compact' });
     const compactText = core.buildPlainText(data, { ...OPTIONS, template: 'compact' });
@@ -874,10 +883,12 @@ describe('signature-core: plain text and the .htm file (3.10)', () => {
       expect(compactText, part).not.toContain(part);
     }
     expect(compactText).toContain('LinkedIn: https://linkedin.com/in/alex-example');
-    expect(core.buildPlainText(data, { ...OPTIONS, template: 'side' })).toBe(core.buildPlainText(data));
-    expect(core.buildPlainText({ name: 'Alex Example' })).toBe('Alex Example');
+    expect(core.buildPlainText(data, { ...OPTIONS, template: 'side' })).toBe(core.buildPlainText(data, { madeWith: false }));
+    expect(core.buildPlainText({ name: 'Alex Example' }, OPTIONS)).toBe('Alex Example');
+    // Options left out: the defaults, the "Made with" line among them.
+    expect(core.buildPlainText({ name: 'Alex Example' })).toBe('Alex Example\n\nMade with Link To Card: https://linktocard.com/');
     expect(core.buildPlainText({ name: '' })).toBe('');
-    expect(core.buildPlainText(SMALL)).not.toMatch(/^-- |logo|Put your picture/m);
+    expect(core.buildPlainText(SMALL, OPTIONS)).not.toMatch(/^-- |logo|Put your picture/m);
   });
 
   it('wraps the fragment in the minimal UTF-8 document of rule A24', () => {
@@ -1467,6 +1478,8 @@ describe('signature-core rounds 3 to 5: LinkedIn\'s [in] square, one logo size (
     name: 'Alex Example', title: 'Sales Manager', company: 'Example Co', phone: '+1 555 0100', email: 'alex@example.com', website: 'example.com',
     social_linkedin: 'https://www.linkedin.com/in/alex', social_x: 'https://x.com/alex', social_youtube: 'https://www.youtube.com/@alex', social_github: 'https://github.com/alex',
     social_style: 'icons', social_icon_px: '24', contact_marks: 'icons', icon_colour: 'brand', disclaimer: 'This email is confidential.', size: 'medium',
+    // The examples were written before the "Made with" line (spec-round6.md 2.14): the box unticked keeps them byte for byte.
+    made_with: 'off',
   };
   const example = (fields: Record<string, string>, picture: boolean) => {
     const norm = core.normalizeFields(fields, limits);
@@ -2210,5 +2223,124 @@ describe('round 6: picture links (spec-round6.md 2)', () => {
 
   it('no stored fixture of the builder holds a Drive or Dropbox address (they stay byte for byte)', () => {
     for (const name of readdirSync(FIXTURES)) expect(fixture(name), name).not.toMatch(/drive\.google|googleusercontent|dropbox/);
+  });
+});
+
+/* ------------------------------------------------------------------ the release of 2026-12-18 (spec-round6.md 2.14) */
+
+describe('the "Made with Link To Card" line (spec-round6.md 2.14)', () => {
+  const LINK = '<a href="https://linktocard.com/" target="_blank" rel="noopener" style="color:#666666;text-decoration:none"><span style="color:#666666;text-decoration:none">Made with Link To Card</span></a>';
+  const PREVIEW_LINK = '<a href="#" tabindex="-1" style="color:#666666;text-decoration:none"><span style="color:#666666;text-decoration:none">Made with Link To Card</span></a>';
+  const lineRow = (stack: string, link = LINK) => `<tr><td style="padding:0;font-family:${stack};font-size:11px;line-height:15px;mso-line-height-rule:exactly;color:#666666">${link}</td></tr>`;
+  const PLAIN = '\n\nMade with Link To Card: https://linktocard.com/';
+  const V: Record<string, number> = { small: 8, medium: 9, large: 10 };
+  const PICTURE = { src: 'https://example.com/alex.png', width: 80, height: 80, alt: 'Alex Example', linkHref: null };
+  /** The layouts with more than one column: divider and bar always, side with its picture (compact draws no picture). */
+  const columns = (template: string, picture: boolean): boolean => template === 'divider' || template === 'bar' || (template === 'side' && picture);
+  /** The text a reader gets from a part, a <br> as a line break (as round 6's tests read it). */
+  const readable = (node: ChildNode): string => (node.type === 'text' ? (node as unknown as { data: string }).data : isTag(node) ? (node.name === 'br' ? '\n' : node.children.map(readable).join('')) : '');
+  const both = (fields: Record<string, string>, picture: boolean) => {
+    const on = core.normalizeFields(fields, limits);
+    const off = core.normalizeFields({ ...fields, made_with: 'off' }, limits);
+    expect([on.errors, off.errors]).toEqual([[], []]);
+    if (picture) for (const norm of [on, off]) norm.data.image = PICTURE;
+    return { on, off };
+  };
+
+  it('MADE_WITH: its words, the site\'s address with no path, query or fragment, and the default grey of the text', () => {
+    expect(core.MADE_WITH).toEqual({ text: 'Made with Link To Card', href: 'https://linktocard.com/', colour: '#666666' });
+    expect(Object.isFrozen(core.MADE_WITH)).toBe(true);
+    const url = new URL(core.MADE_WITH.href);
+    expect([url.origin, url.pathname, url.search, url.hash, url.username, url.href]).toEqual(['https://linktocard.com', '/', '', '', '', core.MADE_WITH.href]);
+    expect(core.MADE_WITH.colour).toBe(core.DEFAULT_OPTIONS.text);
+    expect(core.DEFAULT_OPTIONS.madeWith).toBe(true);
+  });
+
+  it('on by default, it is the last row of every layout, below the disclaimer, after one gap V; off, the signature is the one of before; the plain text ends with it', () => {
+    let built = 0;
+    for (const template of TEMPLATES) {
+      for (const picture of [false, true]) {
+        for (const disclaimer of ['', 'This email is for the person it is addressed to.\nExample Co, registered in Springfield.']) {
+          for (const size of ['small', 'medium', 'large']) {
+            for (const font of ['arial', 'georgia', 'system']) {
+              const where = `${template} ${size} ${font}${picture ? ' picture' : ''}${disclaimer ? ' disclaimer' : ''}`;
+              const { on, off } = both({ ...core.EXAMPLE_FIELDS, template, size, font, disclaimer }, picture);
+              expect([on.options.madeWith, off.options.madeWith], where).toEqual([true, false]);
+              const htmlOn = core.buildSignature(on.data, on.options) as string;
+              const htmlOff = core.buildSignature(off.data, off.options) as string;
+              const below = SPACER(V[size]!) + lineRow(core.FONTS[font]);
+              // Off + the line: its spacer and row at the end of the signature's table, or, for a layout of several columns
+              // without a disclaimer, the layout in the one-column wrapper of polish 3 (the line never spans its columns).
+              const want = columns(template, picture) && !disclaimer ? `${TABLE_OPEN}${HOLD(htmlOff)}${below}</table>` : `${htmlOff.slice(0, -'</table>'.length)}${below}</table>`;
+              expect(htmlOn, where).toBe(want);
+              expect(htmlOff, where).not.toMatch(/made with|link to card|linktocard/i);
+              // One link of ours, exactly; no picture added; no query string anywhere in it.
+              expect(htmlOn.split('linktocard.com').length - 1, where).toBe(1);
+              expect(htmlOn.match(/<img /g)?.length ?? 0, where).toBe(htmlOff.match(/<img /g)?.length ?? 0);
+              expect(core.signaturePictures(on.data, on.options), where).toEqual(core.signaturePictures(off.data, off.options));
+              // The plain text: the line last, after an empty line, as "Name: address" like every link.
+              expect(core.buildPlainText(on.data, on.options), where).toBe(core.buildPlainText(off.data, off.options) + PLAIN);
+              // The preview: the same row, its link "#" and never followed.
+              const previewOn = core.buildPreview(on.data, on.options, 'blob:https://x.example/1') as string;
+              expect(previewOn.endsWith(`${SPACER(V[size]!)}${lineRow(core.FONTS[font], PREVIEW_LINK)}</table>`), where).toBe(true);
+              expect(previewOn, where).not.toContain('linktocard.com');
+              built += 1;
+            }
+          }
+        }
+      }
+    }
+    expect(built).toBe(5 * 2 * 2 * 3 * 3);
+  });
+
+  it('below a logo row with no disclaimer, the gap above it is the logos\' (max(V, G)); with icons, flags and boxes it adds no picture', () => {
+    const fields = { ...core.EXAMPLE_FIELDS, social_x: 'x.com/alexexample', social_github: 'github.com/alexexample', social_style: 'icons', social_icon_px: '24', contact_marks: 'icons', flags: 'on', flag_phone: 'us' };
+    const { on, off } = both(fields, false);
+    const htmlOn = core.buildSignature(on.data, on.options) as string;
+    expect(htmlOn.endsWith(`${SPACER(12)}${lineRow(core.FONTS.arial)}</table>`)).toBe(true);
+    expect(htmlOn.replace(`${SPACER(12)}${lineRow(core.FONTS.arial)}`, '')).toBe(core.buildSignature(off.data, off.options));
+    expect(core.signaturePictures(on.data, on.options)).toEqual(core.signaturePictures(off.data, off.options));
+    expect(core.iconColourCheck(on.options, limits, core.signaturePictures(on.data, on.options))).toEqual(core.iconColourCheck(off.options, limits, core.signaturePictures(off.data, off.options)));
+    const boxes = both({ ...fields, social_style: 'boxes', disclaimer: 'Confidential.' }, false);
+    expect((core.buildSignature(boxes.on.data, boxes.on.options) as string).endsWith(`Confidential.</td></tr>${SPACER(9)}${lineRow(core.FONTS.arial)}</table>`)).toBe(true);
+  });
+
+  it('keeps its grey #666666 on the cell, the link and its span whatever colours the visitor picks', () => {
+    const { on } = both({ ...core.EXAMPLE_FIELDS, text_colour: '#111111', muted_colour: '#222222', accent: '#7c3aed' }, false);
+    const html = core.buildSignature(on.data, on.options) as string;
+    expect(html.endsWith(`${lineRow(core.FONTS.arial)}</table>`)).toBe(true);
+    const row = html.slice(html.lastIndexOf('<tr>'));
+    expect(row.match(/color:#[0-9a-f]{6}/g)).toEqual(['color:#666666', 'color:#666666', 'color:#666666']);
+    expect(row).toContain('text-decoration:none');
+  });
+
+  it('the disclaimer is the only cell of the third row from the end (what look.cellAboveMadeWith finds), the line the only cell of the last', () => {
+    const disclaimer = 'This email is for the person it is addressed to.\nExample Co, registered in Springfield.';
+    for (const picture of [false, true]) {
+      for (const template of TEMPLATES) {
+        const { on } = both({ ...core.EXAMPLE_FIELDS, template, disclaimer }, picture);
+        for (const [kind, html] of [['signature', core.buildSignature(on.data, on.options)], ['preview', core.buildPreview(on.data, on.options, 'blob:https://x.example/1')]] as const) {
+          const where = `${template} ${kind}${picture ? ' with the picture' : ''}`;
+          const outer = parseDocument(html).children.filter(isTag)[0] as Element;
+          const rows = outer.children.filter(isTag) as Element[];
+          const only = (row: Element): Element[] => row.children.filter(isTag) as Element[];
+          expect(only(rows.at(-1)!).map((cell) => cell.name), where).toEqual(['td']);
+          expect(readable(only(rows.at(-1)!)[0]!), where).toBe('Made with Link To Card');
+          expect(only(rows.at(-2)!)[0]!.attribs.height, where).toBe('9');
+          expect(only(rows.at(-3)!).map((cell) => cell.name), where).toEqual(['td']);
+          expect(readable(only(rows.at(-3)!)[0]!), where).toBe(disclaimer);
+        }
+      }
+    }
+  });
+
+  it('normalizeFields: the box "made_with" turns it off only with "off"; a form without the field keeps it (the default)', () => {
+    const base = { name: 'Alex Example' };
+    expect(core.normalizeFields(base, limits).options.madeWith).toBe(true);
+    expect(core.normalizeFields({ ...base, made_with: 'on' }, limits).options.madeWith).toBe(true);
+    expect(core.normalizeFields({ ...base, made_with: 'off' }, limits).options.madeWith).toBe(false);
+    // Options given to the builder directly: only false leaves it out.
+    for (const value of [undefined, true, 'off', 0, null]) expect(core.buildSignature(SMALL, { ...OPTIONS, madeWith: value }), String(value)).toContain('Made with Link To Card');
+    expect(core.buildSignature(SMALL, { ...OPTIONS, madeWith: false })).not.toContain('Made with Link To Card');
   });
 });

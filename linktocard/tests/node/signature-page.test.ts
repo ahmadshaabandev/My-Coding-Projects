@@ -182,7 +182,7 @@ interface Fakes {
   look: {
     previewDocument: ReturnType<typeof vi.fn>; mountPreview: ReturnType<typeof vi.fn>; frameContentSize: ReturnType<typeof vi.fn>; renderSnapshot: null;
     signatureWidth: ReturnType<typeof vi.fn>; innerWidth: ReturnType<typeof vi.fn>; fitScale: ReturnType<typeof vi.fn>; PREVIEW_MARGIN_PX: number;
-    naturalWidth: ReturnType<typeof vi.fn>; lastRowCell: ReturnType<typeof vi.fn>; wideTextBlocks: ReturnType<typeof vi.fn>;
+    naturalWidth: ReturnType<typeof vi.fn>; lastRowCell: ReturnType<typeof vi.fn>; cellAboveMadeWith: ReturnType<typeof vi.fn>; wideTextBlocks: ReturnType<typeof vi.fn>;
   };
   shrink: { loadEngine: ReturnType<typeof vi.fn>; analyse: ReturnType<typeof vi.fn>; shrink: ReturnType<typeof vi.fn> };
   readFile: ReturnType<typeof vi.fn>;
@@ -248,6 +248,8 @@ function open(overrides: Partial<Fakes> = {}): Opened {
       // Round 6 (spec-round6.md 1.2): the page measures the natural width, its paragraphs found by these two.
       naturalWidth: vi.fn((_frame: unknown, _paragraphsOf: unknown, _keepLinesPx?: number) => ({ width: 412, held: false })),
       lastRowCell: vi.fn((_doc: unknown) => []),
+      // The release of 2026-12-18 (spec-round6.md 2.14): the disclaimer above the "Made with Link To Card" line.
+      cellAboveMadeWith: vi.fn((_doc: unknown) => []),
       wideTextBlocks: vi.fn((_doc: unknown, _minPx: number) => []),
       innerWidth: vi.fn(() => 600),
       fitScale: vi.fn((need: number, available: number) => lookReal.fitScale(need, available)),
@@ -316,6 +318,8 @@ const FORM_DEFAULTS = {
   contact_marks: 'none', whatsapp_show: 'social', flags: 'off', flag_place: 'none', flag_phone: '', flag_mobile: '', flag_whatsapp: '', flag_fax: '',
   flag_place_country: '', social_website: 'off', mark_company: 'on', mark_phone: 'on', mark_mobile: 'on', mark_whatsapp: 'on', mark_fax: 'on',
   mark_email: 'on', mark_website: 'on', mark_booking: 'on', mark_address: 'on', icon_base: ORIGIN,
+  // The release of 2026-12-18 (spec-round6.md 2.14): the "Made with Link To Card" box, ticked by default.
+  made_with: 'on',
   // Round 3 (spec-round3.md 3.6): the dark groups of the page at their defaults; a network without a group gives ''.
   // Round 5 (spec-round5.md 1.1): no logo_min_* field any more.
   logo_dark_linkedin: 'keep', logo_dark_x: 'keep', logo_dark_instagram: 'keep', logo_dark_github: 'keep', logo_dark_tiktok: 'keep', logo_dark_pinterest: 'keep',
@@ -1921,17 +1925,28 @@ describe('round 6: the natural width (spec-round6.md 1.2)', () => {
     expect(o.fakes.look.signatureWidth).not.toHaveBeenCalled();
   });
 
-  it('BUILD holds the disclaimer (look.lastRowCell) whole, only when there is one; SHRINK holds text wider than maxWidthPx and keeps the other lines of its block (R6-W2)', async () => {
+  it('BUILD holds the disclaimer whole, only when there is one (look.cellAboveMadeWith below the "Made with" line, look.lastRowCell without it); SHRINK holds text wider than maxWidthPx and keeps the other lines of its block (R6-W2)', async () => {
     const o = open();
     await o.set('name', 'Ada Lovelace');
     await o.flush();
     await o.frames.at(-1)!.fire('load');
+    // The "Made with" line alone is not held: it counts with the rest of the signature (spec-round6.md 2.14).
     expect(o.fakes.look.naturalWidth.mock.calls.at(-1)!.slice(1)).toEqual([null, 0]);
     await o.set('disclaimer', 'This email is for the person it is addressed to.');
     await o.flush();
-    const frame = o.frames.at(-1)!;
+    let frame = o.frames.at(-1)!;
+    await frame.fire('load');
+    expect(o.fakes.look.naturalWidth).toHaveBeenLastCalledWith(frame, o.fakes.look.cellAboveMadeWith, 0);
+    // Unticked: the disclaimer is the last row again.
+    await tick(o, 'made_with', false);
+    await o.flush();
+    frame = o.frames.at(-1)!;
     await frame.fire('load');
     expect(o.fakes.look.naturalWidth).toHaveBeenLastCalledWith(frame, o.fakes.look.lastRowCell, 0);
+    await o.set('disclaimer', '');
+    await o.flush();
+    await o.frames.at(-1)!.fire('load');
+    expect(o.fakes.look.naturalWidth.mock.calls.at(-1)!.slice(1)).toEqual([null, 0]);
 
     const s = open();
     await paste(s);
@@ -2231,5 +2246,147 @@ describe('round 6: picture links (spec-round6.md 2.4)', () => {
       return ids.join(', ');
     });
     for (const id of ROUND6B_VERIFY) expect(named, id).toMatch(new RegExp(`${id.replace(/ /g, '\\s+')}(?![0-9a-z])`));
+  });
+});
+
+/* ================================================================== the release of 2026-12-18 (spec-round6.md 2.14) */
+
+/** The sentences added or changed at release on 2026-12-18, on the owner's go-ahead "Ok add it as you said" (wording.md,
+ * "Release, 2026-12-18: the "Made with Link To Card" line"), verbatim. */
+const RELEASE_LINE = {
+  'W-A7': 'The signature ends with a small "Made with Link To Card" line that links to our website; untick it to leave it out. It has no tracking picture. Icons, logos and flags you add are small pictures on our server: the same file for everyone who picks the same icon, colour and size, or the same flag.',
+  'W-F11': "Only the \"Made with Link To Card\" line links to our website, and you can untick it. There is no tracker. A signature you build here holds what you typed, that line if you keep it, and, if you add icons, logos or flags, the addresses of those small pictures on our server. Readers' mail apps, or their providers' servers, load them from there (Apple Mail may do so when an email arrives, before it is opened); the addresses name only the icon, its colour and size, or a flag's country, and our code does not record these requests. A signature you shrink keeps what was in it; the page lists the tracking pictures it finds.",
+  'W-B98': 'Add a "Made with Link To Card" line',
+} as const;
+
+describe('the release of 2026-12-18: the "Made with Link To Card" line (spec-round6.md 2.14)', () => {
+  const LINE_HTML = '<a href="https://linktocard.com/" target="_blank" rel="noopener" style="color:#666666;text-decoration:none"><span style="color:#666666;text-decoration:none">Made with Link To Card</span></a>';
+  const LINE_PREVIEW = '<a href="#" tabindex="-1" style="color:#666666;text-decoration:none"><span style="color:#666666;text-decoration:none">Made with Link To Card</span></a>';
+  const LINE_TEXT = 'Made with Link To Card: https://linktocard.com/';
+  /** The line's two rows (its spacer and its own row) at Arial and the medium size: what it adds to a one-column layout. */
+  const LINE_ROWS = `<tr><td height="9" style="height:9px;font-size:1px;line-height:1px">&nbsp;</td></tr><tr><td style="padding:0;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:15px;mso-line-height-rule:exactly;color:#666666">${LINE_HTML}</td></tr>`;
+  const BOX = `<label class="check"><input type="checkbox" name="made_with" checked> ${RELEASE_LINE['W-B98']}</label>`;
+  /** What each output of BUILD holds now: the HTML and plain-text blocks, the meter's input and headline. */
+  const shown = (o: Opened) => ({
+    html: o.$('sig-source-code').textContent,
+    text: o.$('sig-plain-code').textContent,
+    measured: o.fakes.meter.measure.mock.calls.at(-1)![0] as { html: string; text: string },
+    headline: o.$('sig-meter-headline').textContent,
+  });
+  /** Clicks both copy buttons, "Copy as plain text" and the download, and gives what each handed over. */
+  const handed = async (o: Opened) => {
+    await o.$('sig-copy-rendered').click();
+    await idle();
+    const rich = o.fakes.clipboard.copyRich.mock.calls.at(-1)![0] as { html: string; text: string };
+    await o.$('sig-copy-html').click();
+    await idle();
+    const html = o.fakes.clipboard.copyPlain.mock.calls.at(-1)![0] as string;
+    await o.$('sig-copy-text').click();
+    await idle();
+    const text = o.fakes.clipboard.copyPlain.mock.calls.at(-1)![0] as string;
+    await o.$('sig-download-htm').click();
+    const file = o.fakes.clipboard.download.mock.calls.at(-1)![0] as string;
+    return { rich, html, text, file };
+  };
+
+  it('the page file: one tick box, ticked, styled like the other tick boxes (no new CSS), last in the Look group, in the built page too', () => {
+    expect(PAGE_SOURCE.split(BOX)).toHaveLength(2);
+    const look = PAGE_SOURCE.split('<fieldset class="pdf-group">').find((part) => /^\s*<legend>Look<\/legend>/.test(part))!;
+    expect(look).toContain(`</fieldset>\n${BOX}\n</div>\n</fieldset>`);
+    expect(builtPage.split(BOX)).toHaveLength(2);
+    // The same markup as the page's other tick boxes ("Show a flag before each phone number", "Also show your website ...").
+    expect(PAGE_SOURCE).toContain('<label class="check"><input type="checkbox" name="social_website"> Also show your website in this row</label>');
+    expect(readFileSync(join(ROOT, 'site/public/assets/css/signature.css'), 'utf8')).not.toMatch(/made.?with/i);
+  });
+
+  it('the wording: W-A7 and W-F11 changed, W-B98 new, each verbatim; W-A7b (SHRINK) unchanged and the old promises gone', () => {
+    const text = pageText(PAGE_SOURCE);
+    expect(PAGE_SOURCE).toContain(`<p class="hint">${RELEASE_LINE['W-A7']}</p>`);
+    expect(PAGE_SOURCE).toContain(`<summary>Does the signature contain a link to you or a tracker?</summary><div><p>${RELEASE_LINE['W-F11']}</p></div>`);
+    expect(text).not.toContain('The signature has no link to our website, no "made with" line');
+    expect(text).not.toContain('No link to our website and no tracker.');
+    expect(PAGE_SOURCE).toContain('<p class="hint">This page adds no link to us, no "made with" line and no tracking picture. What your signature already had stays.</p>');
+    // The tile, the meta description and "Is it free?" say nothing of a line, a link or branding, before or after.
+    expect(PAGE_SOURCE).toMatch(/^description: Make an HTML email signature for free, without an account\. See its size in characters and bytes, and shrink a signature you already use\. It runs in your browser: your name, numbers and links are not sent to us\.$/m);
+    expect(PAGE_SOURCE).toContain('<summary>Is it free?</summary><div><p>Yes. No account, no payment, no limit on how often you use it.</p></div>');
+  });
+
+  it('ticked by default: the HTML and plain-text blocks, the preview, both copy buttons, "Copy as plain text" and the .htm file end with the line, and the meter counts it', async () => {
+    const o = open();
+    expect(o.form.elements.made_with!.checked).toBe(true);
+    await o.set('name', 'Ada Lovelace');
+    expect(lastFields(o).made_with).toBe('on');
+    const want = expected({ name: 'Ada Lovelace' });
+    expect(want.html.endsWith(`${LINE_ROWS}</table>`)).toBe(true);
+    expect(want.html.split('linktocard.com')).toHaveLength(2);
+    expect(want.text.endsWith(`\n\n${LINE_TEXT}`)).toBe(true);
+    const now = shown(o);
+    expect([now.html, now.text, now.measured.html, now.measured.text]).toEqual([want.html, want.text, want.html, want.text]);
+    expect(now.headline).toBe(say('W-M2', { chars: chars(want.html.length), htmlBytes: meter.formatBytes(meter.utf8Bytes(want.html)) }));
+    await o.flush();
+    expect(o.fakes.look.previewDocument).toHaveBeenLastCalledWith(want.preview, 'light');
+    expect(want.preview.endsWith(`${LINE_PREVIEW}</td></tr></table>`)).toBe(true);
+    expect(want.preview).not.toContain('linktocard.com');
+    const out = await handed(o);
+    expect(out).toEqual({ rich: { html: want.html, text: want.text }, html: want.html, text: want.text, file: core.htmDocument(want.html) });
+  });
+
+  it('unticked: the line leaves the blocks, the preview, every copy and the file at once, and the meter drops by exactly its bytes; ticked again, it is back', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    const on = expected({ name: 'Ada Lovelace' });
+    const before = shown(o);
+    await tick(o, 'made_with', false);
+    expect(lastFields(o).made_with).toBe('off');
+    const off = expected({ name: 'Ada Lovelace', made_with: 'off' });
+    for (const output of [off.html, off.text, off.preview]) expect(output).not.toMatch(/made with|link to card|linktocard/i);
+    // Unticked, the signature is the one of before the line, byte for byte: the line's two rows are all that go.
+    expect(on.html.replace(LINE_ROWS, '')).toBe(off.html);
+    expect(on.text).toBe(`${off.text}\n\n${LINE_TEXT}`);
+    const now = shown(o);
+    expect([now.html, now.text, now.measured.html, now.measured.text]).toEqual([off.html, off.text, off.html, off.text]);
+    expect(now.headline).toBe(say('W-M2', { chars: chars(off.html.length), htmlBytes: meter.formatBytes(meter.utf8Bytes(off.html)) }));
+    // The meter's numbers differ by exactly the line's bytes: 424 of HTML and 49 of plain text in this signature.
+    const lineBytes = meter.utf8Bytes(LINE_ROWS);
+    expect(lineBytes).toBe(424);
+    const mOn = meter.measure({ html: before.measured.html, text: before.measured.text, dataUris: [], hiddenBytes: 0, images: [] }, SIGNATURE);
+    const mOff = meter.measure({ html: now.measured.html, text: now.measured.text, dataUris: [], hiddenBytes: 0, images: [] }, SIGNATURE);
+    expect([mOn.chars - mOff.chars, mOn.htmlBytes - mOff.htmlBytes, mOn.textBytes - mOff.textBytes]).toEqual([lineBytes, lineBytes, meter.utf8Bytes(`\n\n${LINE_TEXT}`)]);
+    expect(meter.utf8Bytes(`\n\n${LINE_TEXT}`)).toBe(49);
+    await o.flush();
+    expect(o.fakes.look.previewDocument).toHaveBeenLastCalledWith(off.preview, 'light');
+    expect(await handed(o)).toEqual({ rich: { html: off.html, text: off.text }, html: off.html, text: off.text, file: core.htmDocument(off.html) });
+    await tick(o, 'made_with', true);
+    expect(shown(o).html).toBe(on.html);
+    expect(await handed(o)).toEqual({ rich: { html: on.html, text: on.text }, html: on.html, text: on.text, file: core.htmDocument(on.html) });
+  });
+
+  it('"Fill in an example" leaves the box as it is; "Clear the form" ticks it again (its default)', async () => {
+    const o = open();
+    await tick(o, 'made_with', false);
+    await o.$('sig-example').click();
+    expect(o.form.elements.made_with!.checked).toBe(false);
+    expect(o.$('sig-source-code').textContent).toBe(expected({ ...core.EXAMPLE_FIELDS, made_with: 'off' }).html);
+    await o.$('sig-clear').click();
+    expect(o.form.elements.made_with!.checked).toBe(true);
+    await o.set('name', 'Ada Lovelace');
+    expect(o.$('sig-source-code').textContent).toBe(expected({ name: 'Ada Lovelace' }).html);
+  });
+
+  it('no saved form state: the page stores nothing, so every visit starts ticked; a form without the field keeps the line', () => {
+    for (const name of ['signature.js', 'signature-core.js']) {
+      expect(readFileSync(join(JS, name), 'utf8'), name).not.toMatch(/localStorage|sessionStorage|indexedDB|document\.cookie|pushState|replaceState|location\.(?:hash|search)/);
+    }
+    expect(core.normalizeFields({ name: 'Ada Lovelace' }, SIGNATURE).options.madeWith).toBe(true);
+    expect(core.normalizeFields({ name: 'Ada Lovelace', made_with: 'on' }, SIGNATURE).options.madeWith).toBe(true);
+    expect(core.normalizeFields({ name: 'Ada Lovelace', made_with: 'off' }, SIGNATURE).options.madeWith).toBe(false);
+  });
+
+  it('the tool has no other export of the whole signature: the copies, the plain text and the .htm file are all (no picture of the signature)', () => {
+    const script = readFileSync(join(JS, 'signature.js'), 'utf8');
+    // Every download the page offers: BUILD's small picture (the visitor's own picture) and .htm file, a picture of a pasted
+    // signature in SHRINK and SHRINK's .htm file (the pasted signature, to which SHRINK adds no line).
+    expect([...script.matchAll(/d\.clipboard\.download\(([^,]+),/g)].map((m) => m[1]!.trim())).toEqual(['result.bytes', 'file', 'bytes', 'file']);
+    expect(script).not.toMatch(/toDataURL|toBlob|getContext\(/);
   });
 });

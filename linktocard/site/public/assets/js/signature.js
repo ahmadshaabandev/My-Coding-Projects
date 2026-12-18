@@ -52,9 +52,10 @@ const VALUE_FIELDS = [
 ];
 /** The choices the builder reads (by the checked radio). */
 const RADIO_FIELDS = ['template', 'size', 'name_weight', 'social_style', 'icon_colour', 'cta_style', 'contact_marks', 'whatsapp_show', 'flag_place'];
-/** The tick boxes the builder reads, sent as 'on' or 'off' (a missing mark counts as on in the builder). */
+/** The tick boxes the builder reads, sent as 'on' or 'off' (a missing mark, or a missing made_with, the "Made with Link To
+ * Card" line of spec-round6.md 2.14, counts as on in the builder). */
 const CHECK_FIELDS = [
-  'social_website', 'flags',
+  'social_website', 'flags', 'made_with',
   'mark_company', 'mark_phone', 'mark_mobile', 'mark_whatsapp', 'mark_fax', 'mark_email', 'mark_website', 'mark_booking', 'mark_address',
 ];
 /** Fields that can show an error or a note next to them. */
@@ -1180,14 +1181,16 @@ export function start(deps = {}) {
     }
     try {
       // The meter's width is the signature's natural width (spec-round6.md 1.2), not the frame's; the disclaimer, when
-      // there is one, is the paragraph held to the width of the rest (the last row's only cell).
+      // there is one, is the paragraph held to the width of the rest (the last row's only cell, or, with the "Made with
+      // Link To Card" line below it, the only cell of the row above the line's spacer: spec-round6.md 2.14).
+      const disclaimerCell = norm.options.madeWith ? d.look.cellAboveMadeWith : d.look.lastRowCell;
       mountFrame(ui.preview, previewHtml, background, ui.previewFitNote, (width, held) => {
         if (width !== state.widthPx || held !== state.widthHeld) {
           state.widthPx = width;
           state.widthHeld = held;
           renderBuildMeter();
         }
-      }, norm.data.disclaimer ? d.look.lastRowCell : null);
+      }, norm.data.disclaimer ? disclaimerCell : null);
     } catch {
       unmount(ui.preview, ui.previewFitNote);
     }

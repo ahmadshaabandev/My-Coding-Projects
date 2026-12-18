@@ -8,11 +8,13 @@
 // logo at the slider's size; the later wins where they differ). Every limit comes from the `limits`
 // argument, the SIGNATURE object of src/config.ts that the page receives through the signature.raw.config token; the
 // icon, logo and flag sizes come from ICON_DATA (signature-icon-data.js, generated from the same config); no limit is
-// written here. The output has no line or link of Link To Card (owner decision of 2026-12-16): what the visitor typed
-// is all it holds, plus, when the visitor adds them, the addresses of icon, logo and flag pictures on our domain
-// (spec-round2.md 1.1), which name only the icon, its colour and size, or a country. Round 6 part 2 (spec-round6.md
-// 2.2): pictureLink turns a Google Drive or Dropbox share link into the picture's own address, by its text only;
-// nothing is requested.
+// written here. The output holds what the visitor typed, plus, when the visitor adds them, the addresses of icon, logo
+// and flag pictures on our domain (spec-round2.md 1.1), which name only the icon, its colour and size, or a country,
+// and, unless the visitor unticks it, one last row: the small grey line "Made with Link To Card", a link to
+// https://linktocard.com/ (MADE_WITH; the owner's go-ahead of 2026-12-18, spec-round6.md 2.14, which replaced the
+// decision of 2026-12-16 that the output carry no line or link of ours). Round 6 part 2 (spec-round6.md 2.2):
+// pictureLink turns a Google Drive or Dropbox share link into the picture's own address, by its text only; nothing is
+// requested.
 //
 // What the builder writes is fixed by this file: tag names, attribute names and style values come from the
 // fragments below, colours are checked against #rrggbb, fonts and sizes are chosen by id from fixed tables, and
@@ -135,6 +137,14 @@ const FLAG_PLACES = ['none', 'name', 'address'];
 
 /** The words the signature holds where the visitor adds the picture in the mail app (wording W-B41). */
 export const PICTURE_MARKER = '[Put your picture here]';
+/**
+ * The "Made with Link To Card" line (spec-round6.md 2.14): its words, its link (the site's address and nothing else: no
+ * path, no query, no tracking; written as a browser and the HTML engine write https://linktocard.com, with its "/", as
+ * every other address of the signature is, so that the HTML engine gives the signature back byte for byte) and its grey,
+ * the default text colour of DEFAULT_OPTIONS. The signature's last row, below the disclaimer, in every layout, and the
+ * plain text's last line, while `madeWith` is on (the default).
+ */
+export const MADE_WITH = Object.freeze({ text: 'Made with Link To Card', href: 'https://linktocard.com/', colour: '#666666' });
 
 const ALL_MARKS = Object.freeze(Object.fromEntries(CONTACT_LINES.map((line) => [line, true])));
 
@@ -166,6 +176,7 @@ export const DEFAULT_OPTIONS = Object.freeze({
   template: 'side', font: 'arial', nameFont: 'same', nameWeight: 'bold', size: 'medium', accent: '#2563eb', text: '#666666', muted: '#767676',
   socialStyle: 'text', logoPx: ICON_DATA.logos.defaultPx, logoDark: logoDarkOf(null), iconContrastMin: null,
   iconColour: 'brand', iconHex: '#2563eb', contactMarks: 'none', marks: ALL_MARKS, whatsappShow: 'social', iconBase: DEFAULT_ICON_BASE,
+  madeWith: true,
 });
 
 /** "Fill in an example": fictional values, keyed by the form's name attributes. */
@@ -773,6 +784,8 @@ function settings(options) {
     marks,
     whatsappShow: oneOf(o.whatsappShow, WHATSAPP_SHOW, DEFAULT_OPTIONS.whatsappShow),
     iconBase: iconBase(o.iconBase),
+    // The "Made with Link To Card" line (spec-round6.md 2.14): on unless it is false, so options without it have it.
+    madeWith: o.madeWith !== false,
   };
 }
 
@@ -953,6 +966,8 @@ export function normalizeFields(fields, limits) {
     marks,
     whatsappShow,
     iconBase: raw('icon_base'),
+    // The tick box "made_with" (spec-round6.md 2.14): only 'off' leaves the line out; a form without it keeps the line.
+    madeWith: raw('made_with') !== 'off',
   });
 
   // Flags: one before each phone number only with the `flags` box ticked; one more after the name or before the
@@ -1499,14 +1514,26 @@ function assemble(data, options, preview, pictures) {
     const rest = lines([second, socialText]);
     rows = `<tr><td style="padding:1px 0 0 0;${FS}">${first}</td></tr>${rest ? `<tr><td style="padding:0;${FS}">${rest}</td></tr>` : ''}`;
   }
+  // The rows below the layout, each after its spacer: the disclaimer, then the "Made with Link To Card" line (spec-round6.md
+  // 2.14), the signature's last row. Both are in the disclaimer's small print (11 px on a 15 px line); the line in its own
+  // grey, set on the cell and on the link and its span (LINK of 3.2), so that mail apps do not draw it as a blue link.
   const disclaimer = str(d.disclaimer);
+  const firstGap = logoRowDrawn ? Math.max(V, logoGap) : V;
+  let below = '';
   if (disclaimer) {
-    const below = spacer(1, logoRowDrawn ? Math.max(V, logoGap) : V)
+    below += spacer(1, firstGap)
       + `<tr><td style="padding:0;font-family:${stack};font-size:11px;line-height:15px;mso-line-height-rule:exactly;color:${o.muted}">${multilineHtml(disclaimer)}</td></tr>`;
+  }
+  if (o.madeWith) {
+    below += spacer(1, disclaimer ? V : firstGap)
+      + `<tr><td style="padding:0;font-family:${stack};font-size:11px;line-height:15px;mso-line-height-rule:exactly;color:${MADE_WITH.colour}">${link(MADE_WITH.href, MADE_WITH.text, MADE_WITH.colour, false)}</td></tr>`;
+  }
+  if (below) {
     // A layout of several columns (the picture, divider's two columns, the bar) is the first row of a one-column wrapper
     // and the disclaimer a row below it (polish 3). As a row of the layout's own table spanning its columns, a disclaimer
     // wider than the signature (legal text usually is) widened those columns: the text moved away from the picture, the
-    // divider line away from the name, bar's picture to the right. In the wrapper the layout keeps its own width.
+    // divider line away from the name, bar's picture to the right. In the wrapper the layout keeps its own width. The
+    // "Made with" line goes in the same wrapper, below the disclaimer.
     if (cols > 1) return `${TABLE}${hold(`${TABLE}${rows}</table>`)}${below}</table>`;
     rows += below;
   }
@@ -1549,7 +1576,9 @@ export function signaturePictures(data, options) {
  * The plain-text version (spec-round2.md 1.12, replacing 3.10): one line per part, each contact line after its word
  * ("Phone: ..."), then one "Name: address" line per social link (the website entry is left out: its line is already
  * there), no "-- " line, no picture, flag or symbol. '' without a name. With the options of the signature, the parts its
- * layout leaves out (compact: the extra line, the booking link, the address, the call to action) are left out too.
+ * layout leaves out (compact: the extra line, the booking link, the address, the call to action) are left out too. The
+ * disclaimer follows after a blank line, and last, after another, "Made with Link To Card: https://linktocard.com/" unless
+ * the options' `madeWith` is false (spec-round6.md 2.14; options left out have the line, as the form's default does).
  */
 export function buildPlainText(data, options) {
   if (!data || !str(data.name)) return '';
@@ -1573,7 +1602,10 @@ export function buildPlainText(data, options) {
   if (!compact && data.cta && str(data.cta.text) && str(data.cta.href)) out.push(`${data.cta.text}: ${data.cta.href}`);
   const text = out.filter(Boolean).join('\n');
   const disclaimer = str(data.disclaimer);
-  return disclaimer ? `${text}\n\n${disclaimer}` : text;
+  // The "Made with Link To Card" line (spec-round6.md 2.14) as a link line ("Name: address", like the social links), the
+  // last line, after a blank line like the disclaimer's.
+  const madeWith = settings(options).madeWith ? `\n\n${MADE_WITH.text}: ${MADE_WITH.href}` : '';
+  return (disclaimer ? `${text}\n\n${disclaimer}` : text) + madeWith;
 }
 
 /** The .htm file (rule A24): the fragment in a minimal UTF-8 document. */

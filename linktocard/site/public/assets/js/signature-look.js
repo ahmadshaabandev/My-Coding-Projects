@@ -3,10 +3,11 @@
 //
 // Build spec 5.2 (the preview) and 5.5 (layer 2 of the look check), 7.3 (reports/email-signature-tool/spec.md);
 // carried over from the prototype SIG/scripts/final/look2.mjs. previewDocument and compare are pure and run in Node
-// tests. snapshot, lastRowCell and wideTextBlocks need a rendered document; mountPreview, frameContentSize,
-// signatureWidth, naturalWidth, innerWidth and renderSnapshot need a page; fitScale is pure (spec-round3.md 1.4: a
-// preview wider than its box is scaled down to fit it). naturalWidth is the width the meter reports and a preview frame
-// needs (spec-round6.md 1.2: the signature's width when nothing forces it narrower, its paragraphs held).
+// tests. snapshot, lastRowCell, cellAboveMadeWith and wideTextBlocks need a rendered document; mountPreview,
+// frameContentSize, signatureWidth, naturalWidth, innerWidth and renderSnapshot need a page; fitScale is pure
+// (spec-round3.md 1.4: a preview wider than its box is scaled down to fit it). naturalWidth is the width the meter
+// reports and a preview frame needs (spec-round6.md 1.2: the signature's width when nothing forces it narrower, its
+// paragraphs held).
 //
 // Every frame made here is sandboxed with "allow-same-origin" and nothing else, set before srcdoc and before the frame
 // is attached: no script can run in it, and this page can still measure it. The HTML put into a frame is always the
@@ -392,11 +393,26 @@ export function naturalWidth(frame, paragraphsOf, keepLinesPx = 0) {
  * table or that row has more than one cell.
  */
 export function lastRowCell(doc) {
+  return onlyCellOfRow(doc, 0);
+}
+
+/**
+ * BUILD's paragraph when the "Made with Link To Card" line follows the disclaimer (spec-round6.md 2.14): the line is then
+ * the last row of that table and its spacer the row before it, so the disclaimer is the only cell of the third row from
+ * the end, as an array of one; [] when there is no such row or it has more than one cell. The line itself is not held:
+ * it is short, and counts with the rest of the signature.
+ */
+export function cellAboveMadeWith(doc) {
+  return onlyCellOfRow(doc, 2);
+}
+
+/** The only cell of the row `back` rows above the last of the first table in the body, as an array of one, or []. */
+function onlyCellOfRow(doc, back) {
   const body = doc && doc.body;
   const table = body && body.querySelector('table');
   const rows = table && table.rows;
-  if (!rows || rows.length === 0) return [];
-  const cells = rows[rows.length - 1].cells;
+  if (!rows || rows.length <= back) return [];
+  const cells = rows[rows.length - 1 - back].cells;
   return cells && cells.length === 1 ? [cells[0]] : [];
 }
 

@@ -36,7 +36,10 @@ on 2026-11-30 (step 1 (a)).
   round 4's polish 3; `/i/s1/` and `/i/s2/` were retired before production, `reports/email-signature-tool/spec-round4.md`
   1.5), behind the variable `SIGNATURE_ICONS_ENABLED` (`"true"` locally, on staging and, since the release of
   2026-12-18, in production, where it must then stay `"true"` for ever); no binding, secret, migration, cron or
-  Content-Security-Policy change.
+  Content-Security-Policy change. Later on 2026-12-18 (changelog, "The featured tool and the "Made with Link To Card"
+  line") the owner asked for the tool as the home page's featured tool ("Make the signature the featured tool") and
+  approved a default-on "Made with Link To Card" line at the end of every signature ("Ok add it as you said"); both are
+  in the release, not yet deployed.
 - **Live in production since 2026-12-12: the Roblox pants tile** (version `af044845-434d-428d-bdf9-8329beab335d` at
   100%, deployed 2026-12-12 with `npm run deploy:production` from a clean checkout of commit `338537e`, on staging first
   as `2ea282f9-87fe-4a42-8aac-19f01aa992b8`; way back: `wrangler rollback` to `bfb62c43`): a "Roblox pants" tile next to
@@ -741,7 +744,9 @@ the governing law and `featuredTool`, the id of the tool in the home page's "Fea
 redeploy. A deploy build (the feature set of `deploy:staging` or `deploy:production`) stops when `featuredTool` is
 not a tool that build lists. Every other build (the plain build of `npm run dev`, `npm test` and `npm run smoke`,
 `npm run check:golive`, a test's feature set) is never deployed: it shows `card-builder` in the slot instead and
-prints a note, so featuring a tool that production lists keeps those green. An id that is no tool stops every build. The environment variables `SITE_URL`, `SITE_LEGAL_NAME`,
+prints a note, so featuring a tool that production lists keeps those green. An id that is no tool stops every build.
+Since 2026-12-18 it is `email-signature` (the owner: "Make the signature the featured tool"): both deploy builds feature
+the email signature maker, and the plain build, which has no `signature` feature, shows `card-builder` with that note. The environment variables `SITE_URL`, `SITE_LEGAL_NAME`,
 `SITE_LEGAL_ADDRESS` and `SITE_LEGAL_LOCALITY` override the file for one build. Change
 `legalUpdated` whenever the wording of the terms, privacy policy or refund policy changes, or give
 only the changed page a date of its own in its front matter: `updated: YYYY-MM-DD` for text every
@@ -798,7 +803,8 @@ privacy policy; it has no `unlaunched` page either, so a build without it has no
 tools (`tests/node/production-site.test.ts`).
 
 `signature` (since 2026-12-16 on staging; in `deploy:production` since 2026-12-18) publishes the free email signature tool: `/tools/email-signature-generator`,
-its tile "Email signature maker" (last in PDF & documents), its block on `/tools`, its sitemap entry, its stylesheet
+its tile "Email signature maker" (last in PDF & documents, and in the home page's "Featured" column since 2026-12-18:
+`featuredTool` is `email-signature`), its block on `/tools`, its sitemap entry, its stylesheet
 `signature.css`, its ten page scripts (`assets/js/signature*.js`) and its two browser bundles
 (`assets/js/vendor/signature-html.js` and `signature-png.js`, written from `site/src-browser/` by
 `npm run build:browser`; a build with `signature` stops when either is missing). It needs no other feature and no
@@ -1555,6 +1561,58 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-18: The featured tool and the "Made with Link To Card" line (branch `signature-1216`, after the release
+  commits up to `bae000c`; not deployed: production gets it with the release, GO-LIVE.md section 22, steps 5 and 6).** Two
+  owner decisions of 2026-12-18, both carried out before the release is deployed. The owner wrote, verbatim: "Make the
+  signature the featured tool". To the proposal of a small "Made with Link To Card" line, switched on by default, easy
+  to untick, one short grey line at the bottom, no logo or banner, linking to linktocard.com, followed by both copy
+  buttons, the .htm download and the plain-text version, with the wording that says signatures carry no branding
+  updated, and Shrink left out, the owner answered, verbatim: "Ok add it as you said". Spec:
+  `reports/email-signature-tool/spec-round6.md` 2.14.
+  - **The featured tool.** `featuredTool` in `site/site.config.json` is `email-signature`: the home page's "Featured"
+    column of both deploy builds shows the "Email signature maker" tile (the same tile as in PDF & documents) instead
+    of the share card builder; the rest of the home page is byte for byte the same (the production build compared with
+    `bae000c`'s). `DEFAULT_FEATURED_TOOL` stays `card-builder`: the plain build (`npm run build:site`, `npm test`,
+    `npm run dev`), which has no `signature` feature, shows it and prints its note; a deploy build would stop.
+  - **The line.** Every signature the tool builds ends, by default, with one short grey line, "Made with Link To Card"
+    (W-B99), a link to `https://linktocard.com/` and nothing else (no query string, no tracking, no picture), in the
+    tool's grey `#666666` set on the cell, the link and its span, at the disclaimer's 11 px, below everything, the
+    disclaimer included, in all five layouts; the plain-text version ends with "Made with Link To Card:
+    https://linktocard.com/". The address has its "/" because the tool's HTML engine writes addresses so (as the builder
+    writes every other one); without it the tool's own signature pasted into SHRINK would not come back byte for byte.
+    A tick box at the end of the Look group, "Add a "Made with Link To Card" line" (W-B98), ticked by default, takes it
+    out of the preview, both copy buttons, the .htm file, the plain text and the meter at once. "Clear the form" ticks it
+    again; the page keeps no form state, so every visit starts ticked. SHRINK adds no line (W-A7b unchanged and true).
+    `site/public/assets/js/signature-core.js` (`MADE_WITH`, the option `madeWith`, the field `made_with`),
+    `signature.js` (the tick box; with a disclaimer, the meter's held paragraph is the disclaimer above the line,
+    `signature-look.js` `cellAboveMadeWith`), the page file. No CSS, no `src/` change.
+  - **What it costs.** The meter measures the line, as it measures everything the buttons copy. At Arial it adds 424
+    bytes of HTML to a layout of one column and to any layout with a disclaimer, 643 to a layout of several columns
+    without a disclaimer (the one-column wrapper that keeps it out of the layout's columns), and 49 bytes of plain text;
+    the tool's example (side) goes from 1,551 to 1,975 bytes of HTML and from about 1.7 KB to 2.2 KB in each email. It
+    does not change the signature's width: in Chromium the meter's natural width and the .htm file's width were the same
+    with and without it for 32 signatures of the existing tests; only the height grew (23 to 27 px). A signature
+    narrower than the line (a short name and nothing else) becomes as wide as it, 115 px. No size figure of the wording
+    rests on the default signature's size (`wording.md`, the release section); the recorded browser run of 2026-12-16
+    below is a record of that day's output, before rounds 2 to 6 and before the line.
+  - **Wording** (`reports/email-signature-tool/wording.md`, "Release, 2026-12-18: the featured tool and the "Made with
+    Link To Card" line"): W-A7 (changed), W-F11 (changed) and W-B98 were added at release on 2026-12-18 on the owner's
+    go-ahead "Ok add it as you said"; their text was not shown to the owner before release. W-B99 is the proposal's own
+    words. W-A7 now starts: "The signature ends with a small "Made with Link To Card" line that links to our website;
+    untick it to leave it out. It has no tracking picture." W-F11 now starts: "Only the "Made with Link To Card" line
+    links to our website, and you can untick it. There is no tracker. A signature you build here holds what you typed,
+    that line if you keep it, and, ...". The meta description, "Is it free?", the tile, the hub block and the Terms and
+    Privacy drafts claim nothing about a line or a link and are unchanged.
+  - **Tests:** the stored fixtures of the builder are unchanged (their inputs pass the line off); new tests in
+    `signature-core`, `signature-alignment` (the checker knows the line), `signature-page`, `signature-shrink`,
+    `signature-look` and `signature-meter`; the featured tool pinned in `home-tools`, `signature-site` and
+    `production-site` (all in `tests/node/`).
+  - Checks run on 2026-12-18: `npm run typecheck` passed; the signature Node tests, `page-scripts-safari15` and the
+    moved pins (21 files, 742 tests) passed; `npm test` once passed (Workers: 125 files, 3,462 tests passed and 1
+    skipped; Node: 71 files, 2,079 tests); `npm run check:golive` passed; `npm run build:dry` passed (27 pages with the
+    default features; Total Upload 9,693.69 KiB, gzip 3,568.54 KiB); the site built with `deploy:production`'s SITE_*
+    values has 65 pages, and its home page's "Featured" column holds the email signature maker's tile and nothing else.
+
 - **2026-12-18: The email signature tool in production (branch `signature-1216`; not deployed by this commit: the lead
   deploys it, staging first, and adds the production version to GO-LIVE.md section 22).** On 2026-12-18 at 12:54 UTC,
   after looking at the tool on staging (version `d7e595e0`), the owner wrote, verbatim: "Everything looks ok, deploy
@@ -1615,7 +1673,9 @@ it if it is wrong.
   the proposal, GO-LIVE.md section 22, this entry).
   - **The owner's decision of 2026-12-16:** the signature carries no "made with Link To Card" line, no link to us and
     no tracking picture ("No need for "made with link to card" if this gives us an edge over competitors"). This gives
-    up the November plan's paid "remove the made-with line" step.
+    up the November plan's paid "remove the made-with line" step. (Replaced on 2026-12-18: the signature ends with a
+    "Made with Link To Card" line, on by default, that the visitor can untick; changelog, 2026-12-18 "The featured tool
+    and the "Made with Link To Card" line".)
   - **Everything runs in the visitor's browser.** No account, no upload, no Worker route, binding, variable, secret,
     migration, cron or Content-Security-Policy change, no `localStorage`. The two engines are fetched from our own site
     only when needed: `signature-html.js` (89,971 bytes, 36,013 gzipped) on the first use of SHRINK, `signature-png.js`

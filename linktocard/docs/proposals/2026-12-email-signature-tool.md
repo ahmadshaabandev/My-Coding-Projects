@@ -54,6 +54,12 @@ gives up the November plan's paid "remove the made-with line" step; the paid ste
 signatures (section 10 of the spec). It settles decision 15 below. The sentence that promises it on the page, W-A7,
 is still a draft awaiting approval, as are W-F11 and W-F12.
 
+**Replaced on 2026-12-18.** To the proposal of a small "Made with Link To Card" line, on by default and easy to untick,
+the owner answered "Ok add it as you said": every signature now ends with that line, a link to `https://linktocard.com/`,
+unless the visitor unticks it; W-A7 and W-F11 say so, and SHRINK still adds no line
+(`reports/email-signature-tool/spec-round6.md` 2.14; README changelog, 2026-12-18 "The featured tool and the "Made with
+Link To Card" line"). Decision 15 below is history.
+
 ## 4. The three blockers of the reviews, and their fixes
 
 The two critiques of the draft spec raised three blockers (`SIG/spec-changes.md`, ruling R1). All three are fixed in

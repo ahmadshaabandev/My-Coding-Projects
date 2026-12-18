@@ -1125,3 +1125,91 @@ links. The release carries that out; nothing else in this section changes.
   `dropbox.com` only), and paths typed in capitals (`/S/...`, `/SCL/FI/...`, `/SCL/FO/...`): the host is lowercased by
   the address parser but the path is compared as typed, so these are refused as `not-share` (until this release they
   were kept as typed); Dropbox's own links are lowercase.
+
+### 2.14 Release (2026-12-18): the "Made with Link To Card" line, and the featured tool
+
+The owner's words of 2026-12-18, verbatim: "Make the signature the featured tool", and "Ok add it as you said", the
+answer to this proposal: a small "Made with Link To Card" line, switched on by default, easy to untick, one short grey
+line at the bottom, no logo or banner, linking to linktocard.com; both copy buttons, the .htm download and the
+plain-text version follow the tick box; the wording that says signatures carry no branding is updated. Shrink is left
+out. This replaces the owner's decision of 2026-12-16 (no line, no link of ours; `owner-decisions.md` 1 and 2) and
+spec.md's decision 15. The sentences are in `wording.md`, "Release, 2026-12-18: the featured tool and the "Made with
+Link To Card" line" (W-A7 and W-F11 changed, W-B98 and W-B99 new); W-A7, W-F11 and W-B98 were not shown to the owner
+before release.
+
+**The featured tool.** `featuredTool` in `site/site.config.json` is `email-signature` (the catalogue id of
+`site/tools.catalog.ts`). `DEFAULT_FEATURED_TOOL` in `scripts/tools-site.ts` stays `card-builder`: a build without the
+feature `signature` that is not a deploy build (the plain build of `npm run build:site`, `npm test`, `npm run dev`) shows
+`card-builder` and prints its note; the deploy builds (`deploy:staging`, `deploy:production`) feature the tool, and
+would stop if they did not list it. Nothing else of the grid changes: the production build's home page is byte for byte
+the one of `bae000c` outside the "Featured" column (33 tiles in both).
+
+**The line** (`site/public/assets/js/signature-core.js`):
+
+- `MADE_WITH = { text: 'Made with Link To Card', href: 'https://linktocard.com/', colour: '#666666' }`. The link is the
+  site's address and nothing else: no path, no query string, no tracking, no picture. It is written with its "/",
+  as a browser resolves `https://linktocard.com` and as the builder writes every other address
+  (`https://example.com/`): the HTML engine of SHRINK writes addresses that way, and the builder invariant
+  (`serialize(sanitize(buildSignature(...)))` is the builder's output, `signature-invariants.test.ts`) holds only so;
+  without the "/" the tool's own signature pasted into SHRINK would come back one character longer. The grey is the
+  tool's existing grey, the default text colour (`DEFAULT_OPTIONS.text`, decision 8 of the approval page).
+- The option `madeWith` (`DEFAULT_OPTIONS.madeWith: true`; `settings()` keeps it on unless it is `false`) and the form
+  field `made_with` (`normalizeFields`: only `'off'` turns it off, so a form without the field keeps the line).
+- The signature's last row, below everything, the disclaimer included, in all five layouts, with its spacer above it:
+  one gap V below the disclaimer; without a disclaimer, the gap the disclaimer would have (max(V, G) below a logo row,
+  else V). The row is the disclaimer's small print (the tool's smallest text, 11 px on a 15 px line,
+  `mso-line-height-rule:exactly`, the signature's font) in its own grey, set on the cell, on the link and on its span
+  (LINK of spec 3.2), so that mail apps do not draw a blue link; no underline. In a layout of several columns (side with
+  its picture, divider, bar) the line is a row of the one-column wrapper of polish 3, as the disclaimer is, so it never
+  spans the layout's columns; such a layout without a disclaimer gains the wrapper. At Arial, medium:
+
+  `<tr><td height="9" style="height:9px;font-size:1px;line-height:1px">&nbsp;</td></tr><tr><td style="padding:0;font-family:Arial,Helvetica,sans-serif;font-size:11px;line-height:15px;mso-line-height-rule:exactly;color:#666666"><a href="https://linktocard.com/" target="_blank" rel="noopener" style="color:#666666;text-decoration:none"><span style="color:#666666;text-decoration:none">Made with Link To Card</span></a></td></tr>`
+
+  In the preview the link is `href="#" tabindex="-1"`, like every link there.
+- The plain text's last line, after an empty line (as the disclaimer), in the form of the plain text's other links
+  ("Name: address"): `Made with Link To Card: https://linktocard.com/`.
+- Not changed: SHRINK (`signature-shrink.js` and the HTML engine add no line; a pasted signature that has the line keeps
+  it; W-A7b stays true), the picture code, the icons, the CSS (the tick box uses the page's `label.check`), storage (the
+  page keeps no form state, so every visit starts ticked), `src/`, `wrangler.toml`, `package.json`. The tool has no
+  other export of the whole signature: its copies, the plain text and the .htm file all follow the tick box.
+
+**The page** (`site/pages/tools/email-signature-generator.html`, `signature.js`): the tick box
+`<label class="check"><input type="checkbox" name="made_with" checked> Add a "Made with Link To Card" line</label>`
+(W-B98), the last item of the Look group, the form's last group. It is one of `CHECK_FIELDS` (sent as `'on'` or
+`'off'`); a change rebuilds the HTML and plain-text blocks, the meter and the copy buttons' and the download's strings at
+once, and the preview after its pause. "Clear the form" ticks it again (its `checked` attribute); "Fill in an example"
+leaves it as it is. W-A7 and W-F11 say what the signature now holds.
+
+**The width (1.2).** The line is not held: it is short (115 px at Arial in Chromium) and counts with the rest of the
+signature. With a disclaimer, BUILD's held paragraph is then the only cell of the third row from the end of the
+signature's table (`look.cellAboveMadeWith`; the line's spacer and row follow the disclaimer), and `look.lastRowCell`
+when the line is off. R/feat (`/tmp/claude-0/-home-user-My-Coding-Projects/70f133a4-117f-556d-9972-d1c5365e2e92/scratchpad/feat/widths.cjs`,
+output `widths.txt`, outside the repository, on the built site in Chromium, every request to another origin aborted):
+for 32 signatures of the existing tests (the example, the core tests' SMALL and FULL, round 4's examples, two alignment
+sets, each in the five layouts, and the round 6 width case), the meter's natural width and the .htm file's width in a
+1,400 px window are the same with and without the line; only the height grows (23 to 27 px). A signature narrower than
+the line (a name of two letters and nothing else) becomes as wide as the line, 115 px.
+
+**Size.** The meter measures what the buttons copy, so it counts the line while it is on. The line adds, at Arial: 424
+bytes of HTML to a layout of one column (side without its picture, stacked, compact) and to every layout with a
+disclaimer; 643 to a layout of several columns without a disclaimer (the wrapper, 219); 2 more where its spacer is
+10 px or more (the large text size, or a logo row's wider gap above it); a few bytes more or less with another font
+(422 to 456 in the example, side). The plain text
+gains 49 bytes. The tool's example ("Fill in an example", side): 1,551 to 1,975 bytes of HTML, 111 to 160 of plain text,
+about 1.7 KB to 2.2 KB in each email. Every size sentence of the wording was checked (`wording.md`, the release section):
+none rests on the default signature's size.
+
+**Tests** (each failed before the change, or pins the default): `signature-core.test.ts`, "the "Made with Link To Card"
+line" (MADE_WITH and its address; in every layout, picture or not, disclaimer or not, at three sizes and three fonts:
+the last row after its spacer, off gives the signature of before byte for byte, one link of ours, no picture added, the
+plain text's last line, the preview's "#"; the gap below logos; the grey whatever the colours; the third row from the
+end is the disclaimer; `normalizeFields` and `madeWith`); the stored fixtures stay byte for byte (their inputs pass the
+line off: `OPTIONS.madeWith: false`, `made_with: 'off'` in round 4's fields); `signature-alignment.test.ts` (the checker
+knows the line: exactly one when on, the only cell of the outer table's last row, its grey link, its spacer, the wrapper
+of the layout, the disclaimer and the line; each broken form is found); `signature-page.test.ts` (the tick box, the
+wording verbatim, the default, unticking and ticking again: the blocks, the preview, both copy buttons, "Copy as plain
+text", the .htm file and the meter, which differs by exactly the line's 424 and 49 bytes; "Clear the form"; no stored
+state; no other export); `signature-shrink.test.ts` (the line comes back from every SHRINK step; SHRINK adds no line);
+`signature-look.test.ts` (`cellAboveMadeWith`); `signature-meter.test.ts` (the meter's difference). The featured tool:
+`home-tools.test.ts` (both deploy builds feature the tool, the page otherwise unchanged; the plain build shows
+`card-builder` with its note), `signature-site.test.ts` and `production-site.test.ts`.

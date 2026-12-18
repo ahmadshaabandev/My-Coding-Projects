@@ -601,7 +601,9 @@ describe('our icons, logos and flags through SHRINK (spec-round2.md 1.12, 1.15)'
         name: 'Ada Example', title: 'Sales', phone: '+961 1 234 567', mobile: '+1 555 0101', fax: '+1 555 0102', email: 'ada@example.com',
         website: 'example.com', booking: 'cal.com/ada', address: '1 Main St\nSpringfield', map_url: 'maps.example.com/x', social_whatsapp: '+1 555 0103', whatsapp_show: 'line',
         social_x: 'x.com/ada', social_instagram: 'instagram.com/ada', social_website: 'on', social_style: 'icons', flags: 'on', flag_phone: 'lb', flag_mobile: 'us',
-        image: { delivery: 'hosted', url: 'https://example.com/ada.png', width: 80, height: 80, alt: 'Ada Example' }, ...extra,
+        image: { delivery: 'hosted', url: 'https://example.com/ada.png', width: 80, height: 80, alt: 'Ada Example' },
+        // The "Made with" line (spec-round6.md 2.14) unticked: its own test is below.
+        made_with: 'off', ...extra,
       }, LIMITS);
       expect(errors).toEqual([]);
       const html = core.buildSignature(data, options);
@@ -626,6 +628,50 @@ describe('our icons, logos and flags through SHRINK (spec-round2.md 1.12, 1.15)'
         expect(text.split(address).length - 1, address).toBe(1);
       }
     }
+  });
+});
+
+/* ------------------------------------------------------------------ the "Made with Link To Card" line (spec-round6.md 2.14) */
+
+describe('SHRINK and the "Made with Link To Card" line of BUILD (spec-round6.md 2.14)', () => {
+  const LINE = `<a href="${core.MADE_WITH.href}" target="_blank" rel="noopener" style="color:#666666;text-decoration:none"><span style="color:#666666;text-decoration:none">Made with Link To Card</span></a>`;
+  const signature = (extra: Record<string, string>): { html: string; text: string } => {
+    const { data, options, errors } = core.normalizeFields({ ...core.EXAMPLE_FIELDS, disclaimer: 'This email is confidential.', ...extra }, LIMITS);
+    expect(errors).toEqual([]);
+    return { html: core.buildSignature(data, options) as string, text: core.buildPlainText(data, options) as string };
+  };
+
+  it('a BUILD signature with the line comes back from every step with the line exactly as it was, and its plain text ends with it', async () => {
+    for (const template of core.TEMPLATES as string[]) {
+      const { html, text } = signature({ template });
+      expect(html.split(LINE), template).toHaveLength(2);
+      const { analysis, result } = await run(html, { steps: { 'copy-residue': true, colours: true, whitespace: true, spans: true, classes: true } }, {}, { iconHosts: ['linktocard.com'] });
+      // The clean-up gives the tool's own signature back as it is, the line included; the optional steps keep the line
+      // exactly, as the last row, and add nothing.
+      expect(analysis.baselineHtml, template).toBe(html);
+      expect(result.html.split(LINE), template).toHaveLength(2);
+      expect(result.html.endsWith(`${LINE}</td></tr></table>`), template).toBe(true);
+      const read = (analysis as Analysis & { baselineText: string }).baselineText;
+      expect(read.split('\n').at(-1), template).toBe('Made with Link To Card: https://linktocard.com/');
+      expect(text.split('\n').at(-1), template).toBe('Made with Link To Card: https://linktocard.com/');
+    }
+  });
+
+  it('SHRINK adds no line of its own: a signature without the line, the tool\'s or a pasted one, comes out without it (W-A7b stays true)', async () => {
+    const pasted = [
+      ...['base64-photo.html', 'classes-style-block.html', 'icons-hotlinked.html', 'svg-icons.html', 'tracking-copy.html', 'word-signature.htm'].map((name) => readFileSync(join(ROOT, 'tests/node/fixtures/signature/html', name), 'utf8')),
+      signature({ made_with: 'off' }).html,
+    ];
+    for (const html of pasted) {
+      expect(html).not.toMatch(/made with|link to card/i);
+      const { analysis, result } = await run(html, { steps: { 'copy-residue': true, colours: true, whitespace: true, spans: true, classes: true } }, {}, { iconHosts: ['linktocard.com'] });
+      expect(analysis.ok).toBe(true);
+      for (const out of [analysis.baselineHtml, result.html, result.text, (analysis as Analysis & { baselineText: string }).baselineText]) {
+        expect(out).not.toMatch(/made with|link to card|href="https:\/\/linktocard\.com/i);
+      }
+    }
+    // The pipeline has no word of the line, and the core's constant is not imported by it.
+    expect(readFileSync(join(ROOT, 'site/public/assets/js/signature-shrink.js'), 'utf8')).not.toMatch(/made ?with|MADE_WITH/i);
   });
 });
 
