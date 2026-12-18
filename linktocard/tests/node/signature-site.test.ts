@@ -349,6 +349,11 @@ describe('the email signature tool: the site feature', () => {
       expect(tile(need(site, 'index.html'))?.column).toBe('pdf');
       expect(site.sitemap).toContain(`<loc>${site.config.url}${PATH}</loc>`);
       expect(need(site, 'tools.html')).toContain(`<dt><a href="${PATH}">Email signature generator</a></dt>`);
+      // The featured tool since 2026-12-18 (the owner: "Make the signature the featured tool"): the "Featured" column
+      // holds its tile, the same tile as in its own column, and nothing else.
+      const featured = /<section class="tool-col" data-col="featured"[\s\S]*?<\/section>/.exec(need(site, 'index.html'))?.[0] ?? '';
+      expect([...featured.matchAll(/<a class="tool-tile"[^>]* data-tool="([a-z0-9-]+)"/g)].map((match) => match[1])).toEqual([TOOL_ID]);
+      expect(featured).toContain(tile(need(site, 'index.html'))!.html);
     }
     expect(beforeShip.features.signature).toBe(false);
     expect(page(beforeShip, PAGE)).toBeUndefined();

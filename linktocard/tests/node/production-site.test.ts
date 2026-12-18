@@ -1214,6 +1214,15 @@ describe('free AI previews in production (SITE_AI_FREE_PREVIEWS=off, review SITE
     expect(freeCount(html(staging, 'index.html'))).toBe(freeCount(home) + 3);
   });
 
+  it('features the email signature maker, since the release of 2026-12-18 (the owner: "Make the signature the featured tool"); production before it featured the share card builder', () => {
+    const featured = (page: string): string[] => [...(/<section class="tool-col" data-col="featured"[\s\S]*?<\/section>/.exec(page)?.[0] ?? '').matchAll(/<a class="tool-tile" href="([^"]+)" data-tool="([a-z0-9-]+)"/g)].map((match) => `${match[2]} ${match[1]}`);
+    expect(featured(html(production, 'index.html'))).toEqual(['email-signature /tools/email-signature-generator']);
+    expect(featured(html(staging, 'index.html'))).toEqual(['email-signature /tools/email-signature-generator']);
+    // Production's build before the release has no signature tool: as a build that is not a deploy build, it shows the
+    // default, as production did.
+    expect(featured(html(beforeShip1218, 'index.html'))).toEqual(['card-builder /tools/share-card-builder#playground']);
+  });
+
   it('publishes the cover link script that follows GET /api/config ai.free_previews', () => {
     const script = readFileSync(join(production.dir, 'assets/js/og-checker.js'), 'utf8');
     expect(script).toContain('export async function matchCoverCta(box, load = loadAiConfig)');

@@ -954,6 +954,37 @@ describe('the home page as a neutral hub (owner spec of 2026-11-30)', () => {
       }
     });
 
+    it('features the email signature maker in both deploy builds (the owner, 2026-12-18: "Make the signature the featured tool"); the plain build, which does not list it, shows card-builder and says so', () => {
+      expect((JSON.parse(read('site/site.config.json')) as { featuredTool?: string }).featuredTool).toBe('email-signature');
+      // The default of a site.config.json without the key, and the fallback of a build that does not list the tool.
+      expect(DEFAULT_FEATURED_TOOL).toBe('card-builder');
+      for (const [name, site] of [['deploy:staging', staging], ['deploy:production', production]] as const) {
+        const html = home(site);
+        const [featured, ...more] = featuredTiles(html);
+        expect(more, name).toEqual([]);
+        expect(featured?.id, name).toBe('email-signature');
+        expect(featured?.href, name).toBe('/tools/email-signature-generator');
+        expect(featuredColumn(html), name).toContain('<span class="tn-full">Email signature maker</span>');
+        // Nothing else in the grid changes: with card-builder featured instead, the page differs only in that column.
+        const before = home(withFeatured('card-builder', deployEnv(name)));
+        expect(featuredTiles(before).map((tile) => tile.id), name).toEqual(['card-builder']);
+        expect(html.replace(featuredColumn(html), ''), name).toBe(before.replace(featuredColumn(before), ''));
+        expect(tiles(html), name).toEqual(tiles(before));
+      }
+      // The plain build (npm run build:site, npm test, npm run dev): no "signature" feature, so card-builder, with the note.
+      expect(plain.features.signature).toBe(false);
+      expect(featuredTiles(home(plain)).map((tile) => tile.id)).toEqual(['card-builder']);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      try {
+        expect(featuredTiles(home(build({}))).map((tile) => tile.id)).toEqual(['card-builder']);
+        expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([
+          'Note: site/site.config.json: "featuredTool" is "email-signature", a tool this build does not list. This is not a deploy build (its features are not those of deploy:staging or deploy:production in package.json), so its "Featured" slot shows "card-builder". A deploy build that does not list "email-signature" stops.',
+        ]);
+      } finally {
+        warn.mockRestore();
+      }
+    });
+
     it('can feature any tool the build lists, chosen by site.config.json alone', () => {
       const site = withFeatured('merge-pdf', deployEnv('deploy:staging'));
       const html = home(site);
