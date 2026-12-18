@@ -250,17 +250,26 @@ export function cleanText(value, max, multiline = false) {
   return cut(text.trim(), max).trim();
 }
 
-/** The separators a typed part may already end or start with: comma and semicolon, Arabic (U+060C, U+061B) and full width (U+FF0C, U+FF1B). */
-const SEPARATOR = '[,;\\u060C\\u061B\\uFF0C\\uFF1B]';
-const ENDS_WITH_SEPARATOR = new RegExp(`${SEPARATOR}$`);
-const STARTS_WITH_SEPARATOR = new RegExp(`^${SEPARATOR}`);
+/**
+ * The separators a typed part may already end or start with: comma and semicolon, Arabic (U+060C, U+061B), full width
+ * (U+FF0C, U+FF1B), the ideographic comma (U+3001), its halfwidth form (U+FF64) and the small forms (U+FE50, U+FE51,
+ * U+FE54).
+ */
+const SEPARATOR = '[,;\\u060C\\u061B\\uFF0C\\uFF1B\\u3001\\uFF64\\uFE50\\uFE51\\uFE54]';
+// White space around a separator at a part's end or start counts as part of it: cleanText trims only ASCII spaces at a
+// line break, so a no-break, thin or ideographic space (U+00A0, U+2009, U+3000: all \s) can follow a typed comma.
+const ENDS_WITH_SEPARATOR = new RegExp(`${SEPARATOR}\\s*$`);
+const STARTS_WITH_SEPARATOR = new RegExp(`^\\s*${SEPARATOR}`);
 const LEADING_SEPARATORS = new RegExp(`^(?:${SEPARATOR}|\\s)+`);
+const TRAILING_SPACE = /\s+$/;
+const LEADING_SPACE = /^\s+/;
 
 /**
  * Typed parts joined with ", " (spec-round6.md 1.1): empty parts are skipped; a part that already ends with a separator
- * is followed by a space only; a next part that starts with one is joined without the comma (both: the next part's
- * leading separators and spaces are dropped). So no separator is ever doubled, and a part without one at its ends is
- * joined exactly as before. The parts arrive trimmed (cleanText).
+ * (white space after it is dropped) is followed by a space only; a next part that starts with one (white space before
+ * it is dropped) is joined without the comma (both: the next part's leading separators and spaces are dropped). So no
+ * separator is ever doubled, and a part without one at its ends is joined exactly as before. The parts arrive trimmed
+ * (cleanText).
  */
 export function joinParts(parts) {
   let out = '';
@@ -275,9 +284,9 @@ export function joinParts(parts) {
     const starts = STARTS_WITH_SEPARATOR.test(next);
     if (ends && starts) {
       next = next.replace(LEADING_SEPARATORS, '');
-      if (next !== '') out += ' ' + next;
-    } else if (ends) out += ' ' + next;
-    else if (starts) out += next;
+      if (next !== '') out = out.replace(TRAILING_SPACE, '') + ' ' + next;
+    } else if (ends) out = out.replace(TRAILING_SPACE, '') + ' ' + next;
+    else if (starts) out += next.replace(LEADING_SPACE, '');
     else out += ', ' + next;
   }
   return out;

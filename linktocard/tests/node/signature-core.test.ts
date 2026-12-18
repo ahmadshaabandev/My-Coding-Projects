@@ -1928,6 +1928,50 @@ describe('round 6: no doubled comma or semicolon (spec-round6.md 1.1)', () => {
     for (const [parts, want] of cases) expect(core.joinParts(parts), JSON.stringify(parts)).toBe(want);
   });
 
+  it('joinParts: white space around a separator counts with it (a no-break, thin or ideographic space after a typed comma), and the ideographic commas are separators', () => {
+    const cases: Array<[string[], string]> = [
+      [['a,\u00A0', 'b'], 'a, b'], [['a,\u2009', 'b'], 'a, b'], [['a;\u3000', 'b'], 'a; b'], [['a', '\u00A0, b'], 'a, b'], [['a', '\u2009; b'], 'a; b'],
+      [['a,\u00A0', '\u00A0, b'], 'a, b'], [['a,\u00A0', ','], 'a,\u00A0'],
+      [['\u6771\u4EAC\u3001', '\u5927\u962A'], '\u6771\u4EAC\u3001 \u5927\u962A'], [['a\uFF64', 'b'], 'a\uFF64 b'], [['a\uFE50', 'b'], 'a\uFE50 b'], [['a\uFE51', 'b'], 'a\uFE51 b'],
+      [['a\uFE54', 'b'], 'a\uFE54 b'], [['a', '\u3001b'], 'a\u3001b'],
+      // No separator at the ends: joined exactly as before, the visitor's own space kept.
+      [['a\u00A0', 'b'], 'a\u00A0, b'], [['a.', 'b'], 'a., b'],
+    ];
+    for (const [parts, want] of cases) expect(core.joinParts(parts), JSON.stringify(parts)).toBe(want);
+  });
+
+  it('an address line that ends with a comma and a no-break, thin or ideographic space, or with an ideographic comma, gives no doubled comma anywhere', () => {
+    const shapes: Array<[string, string[], string]> = [
+      ['no-break space', ['Example Center 1, M Floor, The Example Hotel,\u00A0', 'Example Park, Springfield', 'Example Tower Building, 4th Floor,\u00A0', 'Exampleton, Springfield/USA'], ONE_LINE],
+      ['thin space', ['Example Center 1, M Floor, The Example Hotel,\u2009', 'Example Park, Springfield', 'Example Tower Building, 4th Floor,\u2009', 'Exampleton, Springfield/USA'], ONE_LINE],
+      ['ideographic space', ['Example Center 1, M Floor, The Example Hotel,\u3000', 'Example Park, Springfield', 'Example Tower Building, 4th Floor,\u3000', 'Exampleton, Springfield/USA'], ONE_LINE],
+      ['ideographic comma', ['1 Example Street', 'Springfield', '\u6771\u4EAC\u90FD\u3001', '\u4E38\u306E\u5185'], '1 Example Street, Springfield, \u6771\u4EAC\u90FD\u3001 \u4E38\u306E\u5185'],
+    ];
+    /** Every kind of white space read as a space, so that ",&nbsp;, " reads as the ", ," a reader sees. */
+    const spaced = (text: string): string => text.replace(/\s/g, ' ');
+    for (const [label, lines, oneLine] of shapes) {
+      for (const map of [false, true]) {
+        const { data, errors } = core.normalizeFields({ ...FIELDS, address: lines.join('\n'), ...(map ? { map_url: 'maps.example.com/?q=1' } : {}) }, limits);
+        expect(errors, label).toEqual([]);
+        expect(spaced(data.address), label).not.toMatch(/[,\u3001] ?,/);
+        for (const template of TEMPLATES) {
+          for (const [kind, html] of [['signature', core.buildSignature(data, { ...OPTIONS, template })], ['preview', core.buildPreview(data, { ...OPTIONS, template }, null)]] as const) {
+            const where = `${label}: ${template} ${kind}${map ? ' with the map link' : ''}`;
+            const text = spaced(readableOf(html));
+            for (const doubled of DOUBLED) expect(text, `${where}: ${doubled}`).not.toContain(doubled);
+            expect(text, where).not.toMatch(/\u3001 ?,/);
+            if (template === 'compact') continue;
+            if (map) {
+              const links = allElements(parseDocument(html).children).elements.filter((element) => element.name === 'a' && /^(?:Example Center|1 Example)/.test(textOf(element)));
+              expect(links.map((link) => spaced(textOf(link))), where).toEqual([spaced(oneLine)]);
+            }
+          }
+        }
+        expect(core.buildPlainText(data).split('\n').map(spaced), label).toContain(`Address: ${spaced(oneLine)}`);
+      }
+    }
+  });
+
   it('normalizeFields joins the lines after the second of a long address without a doubled comma', () => {
     const { data, errors } = core.normalizeFields(FIELDS, limits);
     expect(errors).toEqual([]);

@@ -58,8 +58,8 @@ other contact lines are one value each, and SHRINK's plain text (`plainTextOf`) 
 **The change.** A new pure export of `signature-core.js`, used at the five places:
 
 ```js
-/** The separators a typed part may already end or start with: comma and semicolon, Arabic (U+060C, U+061B) and full width (U+FF0C, U+FF1B). */
-const SEPARATOR = '[,;\\u060C\\u061B\\uFF0C\\uFF1B]';
+/** The separators a typed part may already end or start with: comma and semicolon, Arabic (U+060C, U+061B), full width (U+FF0C, U+FF1B), ideographic (U+3001, U+FF64) and small forms (U+FE50, U+FE51, U+FE54). */
+const SEPARATOR = '[,;\\u060C\\u061B\\uFF0C\\uFF1B\\u3001\\uFF64\\uFE50\\uFE51\\uFE54]';
 /**
  * Typed parts joined with ", " (spec-round6.md 1.1): empty parts are skipped; a part that already ends with a separator
  * is followed by a space only; a next part that starts with one is joined without the comma (both: the next part's
@@ -69,9 +69,15 @@ const SEPARATOR = '[,;\\u060C\\u061B\\uFF0C\\uFF1B]';
 export function joinParts(parts) { ... }
 ```
 
-Rules, with `A` = the text so far ends with a separator and `B` = the next part starts with one (parts are already
-trimmed by `cleanText`; a part that is empty, or empty once its leading separators and spaces are dropped in case 4, is
-skipped):
+Rules, with `A` = the text so far ends with a separator, white space after it allowed, and `B` = the next part starts
+with one, white space before it allowed (parts are already trimmed by `cleanText`; a part that is empty, or empty once
+its leading separators and spaces are dropped in case 4, is skipped). White space next to the separator is dropped where
+the two parts meet (cases A and B below): `cleanText` trims only ASCII spaces at a line break, so a line can end with a
+comma and a no-break, thin or ideographic space (U+00A0, U+2009, U+3000, pasted from Word or a web page; JS `\s`), and
+without this rule "Floor,&nbsp;" + "Exampleton" gave "Floor,&nbsp;, Exampleton" (review finding R6-C1). The ideographic
+comma (U+3001, the usual comma in Japanese and the enumeration comma in Chinese), its halfwidth form and the small forms
+are separators too (R6-C2: "東京都、" + "丸の内" gave "東京都、, 丸の内"; now "東京都、 丸の内", a space after it as after
+the full-width forms):
 
 | case | joined as | example |
 |---|---|---|
