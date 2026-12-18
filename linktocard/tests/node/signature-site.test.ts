@@ -434,6 +434,7 @@ describe('the email signature tool: the site feature', () => {
       'An unknown flag (`/assets/signature-flags/v1/zz-20.png`) answers 404 with the flags\' immutable cache rule (harmless: the `v1` set is fixed)',
       'the only request to another origin is the site-wide cookieless Cloudflare Web Analytics beacon (owner decision of 2026-11-27, README.md)',
       '`npm run check:deploy -- https://linktocard.com --checkout open --office on`: OK',
+      'the owner\'s tests in Gmail, Outlook, Apple Mail and on an iPhone, so none of the manual checks below has passed',
       'W-X1 and W-X2 left out of the Terms and the Privacy Policy, NOT APPROVED',
       'the four `SIGNATURE` lists unchanged',
       'LinkedIn\'s clear space not confirmed',
@@ -459,6 +460,8 @@ describe('the email signature tool: the site feature', () => {
     expect(top).toContain(
       'Written 2026-12-16. **Live in production since 2026-12-18 (Worker version `c6ad2286`, from commit `22d05f6`; staging `ec1b8747` first; `linktocard/GO-LIVE.md` section 22, "Done on 2026-12-18"): the approved sentences and the sentences added at release are on the production site. W-X1 and W-X2 are still NOT APPROVED and not on the site.**',
     );
+    // Like GO-LIVE.md section 22 and the README status, the top no longer says the tool is going to production.
+    for (const stale of ['going to production', 'Going to production', 'not yet deployed', 'None of this is live']) expect(top, stale).not.toContain(stale);
   });
 
   it('the page\'s title and description are its own: no other page of staging has them', () => {

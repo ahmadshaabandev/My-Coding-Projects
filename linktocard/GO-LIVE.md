@@ -2700,10 +2700,10 @@ lead's, done on 2026-12-18 ("Done on 2026-12-18", after step 6):
     Analytics beacon (owner decision of 2026-11-27, README.md).
   - `npm run check:deploy -- https://linktocard.com --checkout open --office on`: OK.
 - Not done before the release (as said above, and still to do): the owner's test of Google Drive and Dropbox share
-  links (check 18) and the owner's tests in Gmail, Outlook, Apple Mail and on an iPhone (the other manual checks);
-  W-X1 and W-X2 left out of the Terms and the Privacy Policy, NOT APPROVED; the four `SIGNATURE` lists unchanged (step
-  4); LinkedIn's clear space not confirmed on LinkedIn's brand page ("Round 3: LinkedIn's logo", above). From now on the
-  icons and flags must stay online (next paragraph).
+  links (check 18) and the owner's tests in Gmail, Outlook, Apple Mail and on an iPhone, so none of the manual checks
+  below has passed; W-X1 and W-X2 left out of the Terms and the Privacy Policy, NOT APPROVED; the four `SIGNATURE`
+  lists unchanged (step 4); LinkedIn's clear space not confirmed on LinkedIn's brand page ("Round 3: LinkedIn's
+  logo", above). From now on the icons and flags must stay online (next paragraph).
 
 **The way back.** The tool adds no Durable Object class and stores nothing, so a `wrangler rollback` to the version
 deployed just before it works on both environments (that version keeps the Office class). In production that version
