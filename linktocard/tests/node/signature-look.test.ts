@@ -385,3 +385,177 @@ describe('fitScale and signatureWidth: a preview never cuts the signature (spec-
     expect(look.previewDocument('<b>x</b>', 'light')).toContain(`<body style="margin:${look.PREVIEW_MARGIN_PX}px;`);
   });
 });
+
+describe('round 6: the natural width (spec-round6.md 1.2)', () => {
+  /** A style object with the CSSOM methods naturalWidth uses; `width` also reads as a property, as on a real one. */
+  class FakeStyle {
+    private readonly props = new Map<string, { value: string; priority: string }>();
+    constructor(initial: Record<string, [string, string]> = {}) {
+      for (const [name, [value, priority]] of Object.entries(initial)) this.props.set(name, { value, priority });
+    }
+    getPropertyValue(name: string): string {
+      return this.props.get(name)?.value ?? '';
+    }
+    getPropertyPriority(name: string): string {
+      return this.props.get(name)?.priority ?? '';
+    }
+    setProperty(name: string, value: string, priority = ''): void {
+      if (value === '') this.props.delete(name);
+      else this.props.set(name, { value, priority });
+    }
+    removeProperty(name: string): string {
+      const old = this.getPropertyValue(name);
+      this.props.delete(name);
+      return old;
+    }
+    get width(): string {
+      return this.getPropertyValue('width');
+    }
+  }
+  type Part = { pref: number; word: number; style: FakeStyle; paragraph: boolean };
+  /**
+   * A loaded frame whose layout follows its state: the body's content edge at 12; its room is unlimited when its width is
+   * max-content, else the frame's style.width (or 324) less 24. The signature is one table as wide as its widest shown
+   * part, within the room but never below a part's longest word; a part (the rest, a paragraph) is `pref` wide on one
+   * line and wraps at the table's width; a part whose display is none drops out.
+   */
+  const fakeFrame = (opts: { rest: number; paragraph?: { pref: number; word: number; display?: [string, string] }; frameWidth?: string }) => {
+    const frame = { style: { width: opts.frameWidth ?? '' }, contentDocument: null as unknown };
+    const bodyStyle = new FakeStyle();
+    const parts: Part[] = [];
+    if (opts.rest > 0) parts.push({ pref: opts.rest, word: 80, style: new FakeStyle(), paragraph: false });
+    if (opts.paragraph) parts.push({ pref: opts.paragraph.pref, word: opts.paragraph.word, style: new FakeStyle(opts.paragraph.display ? { display: opts.paragraph.display } : {}), paragraph: true });
+    const maxContent = (): boolean => bodyStyle.getPropertyValue('width') === 'max-content';
+    const frameWidth = (): number => parseFloat(frame.style.width) || 324;
+    const room = (): number => (maxContent() ? Number.POSITIVE_INFINITY : frameWidth() - 24);
+    const shown = (): Part[] => parts.filter((part) => part.style.getPropertyValue('display') !== 'none');
+    const tableWidth = (): number => {
+      const list = shown();
+      if (list.length === 0) return 0;
+      return Math.max(Math.min(Math.max(...list.map((part) => part.pref)), room()), Math.max(...list.map((part) => part.word)));
+    };
+    const styles = new Map<unknown, Record<string, string>>();
+    const plain = { overflowX: 'visible', paddingLeft: '0px', borderLeftWidth: '0px' };
+    const cells = parts.map((part) => {
+      const text = { nodeType: 3, nodeValue: 'words', right: () => 12 + Math.min(part.pref, tableWidth()) };
+      const cell = { nodeType: 1, tagName: 'TD', style: part.style, childNodes: [text], getAttribute: () => null, getBoundingClientRect: () => ({ right: 12 + tableWidth() }) };
+      styles.set(cell, plain);
+      return { part, cell };
+    });
+    const table = { nodeType: 1, tagName: 'TABLE', style: {}, childNodes: cells.map((c) => c.cell), getAttribute: () => null, getBoundingClientRect: () => ({ left: 12, right: 12 + tableWidth() }) };
+    const body = { nodeType: 1, tagName: 'BODY', style: bodyStyle, childNodes: [table], getBoundingClientRect: () => ({ left: 12, width: maxContent() ? tableWidth() : room() }) };
+    let selected: { right: () => number } | null = null;
+    const range = { selectNodeContents: (node: { right: () => number }) => { selected = node; }, getClientRects: () => [{ width: 10, right: selected!.right() }] };
+    const computed = (el: unknown): Record<string, string> => {
+      if (el === body) return { ...plain, display: 'block' };
+      if (el === table) return { ...plain, display: 'table' };
+      const found = cells.find((c) => c.cell === el)!;
+      return { ...plain, display: found.part.style.getPropertyValue('display') || 'table-cell' };
+    };
+    const doc = {
+      body, createRange: () => range,
+      documentElement: { get scrollWidth() { return Math.max(frameWidth(), Math.ceil(12 + tableWidth())); }, get clientWidth() { return frameWidth(); } },
+      defaultView: { scrollX: 0, getComputedStyle: computed },
+    };
+    frame.contentDocument = doc;
+    const paragraphs = cells.filter((c) => c.part.paragraph).map((c) => c.cell);
+    return { frame, doc, body, bodyStyle, paragraphs, paragraphStyle: parts.find((part) => part.paragraph)?.style };
+  };
+
+  it('without paragraphs: the width the signature takes when nothing forces it narrower, not the squeezed one', () => {
+    const f = fakeFrame({ rest: 500 });
+    // The bug: laid out in a box that leaves 300, the signature is squeezed to 300 and measured so.
+    expect(look.signatureWidth(f.frame)).toBe(300);
+    expect(look.naturalWidth(f.frame, null)).toEqual({ width: 500, held: false });
+    expect(look.naturalWidth(f.frame, () => [])).toEqual({ width: 500, held: false });
+  });
+
+  it('a paragraph is held to the width of the rest, or to its longest word when that is wider', () => {
+    const wide = fakeFrame({ rest: 500, paragraph: { pref: 1500, word: 120 } });
+    expect(look.naturalWidth(wide.frame, () => wide.paragraphs)).toEqual({ width: 500, held: true });
+    const word = fakeFrame({ rest: 200, paragraph: { pref: 900, word: 260 } });
+    expect(look.naturalWidth(word.frame, () => word.paragraphs)).toEqual({ width: 260, held: true });
+    const short = fakeFrame({ rest: 500, paragraph: { pref: 400, word: 60 } });
+    expect(look.naturalWidth(short.frame, () => short.paragraphs)).toEqual({ width: 500, held: false });
+    // The paragraph is all there is: its own width on one line.
+    const only = fakeFrame({ rest: 0, paragraph: { pref: 700, word: 90 } });
+    expect(look.naturalWidth(only.frame, () => only.paragraphs)).toEqual({ width: 700, held: false });
+  });
+
+  it('puts back the body\'s width, the frame\'s style.width and each paragraph\'s display (its own value and priority), also when paragraphsOf throws', () => {
+    const f = fakeFrame({ rest: 500, paragraph: { pref: 1500, word: 120, display: ['block', 'important'] }, frameWidth: '330px' });
+    const seen: string[] = [];
+    expect(look.naturalWidth(f.frame, (doc: unknown) => {
+      expect(doc).toBe(f.doc);
+      seen.push(f.bodyStyle.getPropertyValue('width'));
+      return f.paragraphs;
+    })).toEqual({ width: 500, held: true });
+    expect(seen).toEqual(['max-content']);
+    expect([f.bodyStyle.getPropertyValue('width'), f.bodyStyle.getPropertyPriority('width')]).toEqual(['', '']);
+    expect(f.frame.style.width).toBe('330px');
+    expect([f.paragraphStyle!.getPropertyValue('display'), f.paragraphStyle!.getPropertyPriority('display')]).toEqual(['block', 'important']);
+    // A body width of its own is put back too.
+    f.bodyStyle.setProperty('width', '90%', 'important');
+    look.naturalWidth(f.frame, () => f.paragraphs);
+    expect([f.bodyStyle.getPropertyValue('width'), f.bodyStyle.getPropertyPriority('width')]).toEqual(['90%', 'important']);
+    f.bodyStyle.removeProperty('width');
+    // paragraphsOf throws: nothing is left changed.
+    expect(() => look.naturalWidth(f.frame, () => {
+      throw new Error('no');
+    })).toThrow('no');
+    expect(f.bodyStyle.getPropertyValue('width')).toBe('');
+    expect(f.frame.style.width).toBe('330px');
+    expect([f.paragraphStyle!.getPropertyValue('display'), f.paragraphStyle!.getPropertyPriority('display')]).toEqual(['block', 'important']);
+    // A paragraph without a display of its own has none afterwards.
+    const g = fakeFrame({ rest: 0, paragraph: { pref: 700, word: 90 } });
+    look.naturalWidth(g.frame, () => g.paragraphs);
+    expect([g.paragraphStyle!.getPropertyValue('display'), g.bodyStyle.getPropertyValue('width'), g.frame.style.width]).toEqual(['', '', '']);
+  });
+
+  it('0 and not held before load or without a frame', () => {
+    expect(look.naturalWidth(null, null)).toEqual({ width: 0, held: false });
+    expect(look.naturalWidth({ contentDocument: null, style: { width: '' } }, null)).toEqual({ width: 0, held: false });
+    expect(look.naturalWidth({ contentDocument: { body: null }, style: { width: '' } }, null)).toEqual({ width: 0, held: false });
+  });
+
+  it('lastRowCell: the only cell of the first table\'s last row, else nothing', () => {
+    const docWith = (table: unknown) => ({ body: { querySelector: (selector: string) => (selector === 'table' ? table : null) } });
+    const one = { tag: 'td' };
+    expect(look.lastRowCell(docWith({ rows: [{ cells: [{}, {}] }, { cells: [one] }] }))).toEqual([one]);
+    expect(look.lastRowCell(docWith({ rows: [{ cells: [one] }, { cells: [{}, {}] }] }))).toEqual([]);
+    expect(look.lastRowCell(docWith({ rows: [] }))).toEqual([]);
+    expect(look.lastRowCell(docWith(null))).toEqual([]);
+    expect(look.lastRowCell(null)).toEqual([]);
+  });
+
+  it('wideTextBlocks: leaf blocks whose text alone is wider than minPx, outside a row of several cells', () => {
+    type El = { tagName: string; parentElement: El | null; children: El[]; hasLeaf?: boolean; hasImg?: boolean; textRight?: number; querySelector: (s: string) => unknown; getBoundingClientRect: () => { left: number } };
+    const leaves: El[] = [];
+    const body: El & { querySelectorAll: () => El[] } = { tagName: 'BODY', parentElement: null, children: [], querySelector: () => null, querySelectorAll: () => leaves, getBoundingClientRect: () => ({ left: 12 }) };
+    const make = (tagName: string, parent: El, opts: { textRight?: number; hasLeaf?: boolean; hasImg?: boolean } = {}): El => {
+      const el: El = {
+        tagName, parentElement: parent, children: [], ...opts,
+        querySelector: (selector: string) => (selector === 'img' ? (el.hasImg ? {} : null) : el.hasLeaf ? {} : null),
+        getBoundingClientRect: () => ({ left: 12 }),
+      };
+      parent.children.push(el);
+      return el;
+    };
+    const leafDiv = make('DIV', body, { textRight: 12 + 900 });
+    const row = make('TR', body);
+    const sharedCell = make('TD', row, { textRight: 12 + 900 });
+    const otherCell = make('TD', row, { hasLeaf: true });
+    const divInShared = make('DIV', otherCell, { textRight: 12 + 900 });
+    const leafP = make('P', body, { textRight: 12 + 500 });
+    const withImg = make('DIV', body, { textRight: 12 + 900, hasImg: true });
+    const outer = make('DIV', body, { textRight: 12 + 900, hasLeaf: true });
+    const inner = make('DIV', outer, { textRight: 12 + 900 });
+    leaves.push(leafDiv, sharedCell, otherCell, divInShared, leafP, withImg, outer, inner);
+    let selected: El | null = null;
+    // A client rect of no width does not count (the 5000 below).
+    const doc = { body, createRange: () => ({ selectNodeContents: (el: El) => { selected = el; }, getClientRects: () => [{ width: 0, right: 5000 }, { width: 8, right: selected!.textRight ?? 12 }] }) };
+    expect(look.wideTextBlocks(doc, 600)).toEqual([leafDiv, inner]);
+    expect(look.wideTextBlocks(doc, 900)).toEqual([]);
+    expect(look.wideTextBlocks({ body: null }, 600)).toEqual([]);
+  });
+});

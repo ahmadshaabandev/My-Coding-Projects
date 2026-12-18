@@ -3,8 +3,10 @@
 //
 // Build spec 5.2 (the preview) and 5.5 (layer 2 of the look check), 7.3 (reports/email-signature-tool/spec.md);
 // carried over from the prototype SIG/scripts/final/look2.mjs. previewDocument and compare are pure and run in Node
-// tests. snapshot needs a rendered document; mountPreview, frameContentSize, signatureWidth, innerWidth and renderSnapshot
-// need a page; fitScale is pure (spec-round3.md 1.4: a preview wider than its box is scaled down to fit it).
+// tests. snapshot, lastRowCell and wideTextBlocks need a rendered document; mountPreview, frameContentSize,
+// signatureWidth, naturalWidth, innerWidth and renderSnapshot need a page; fitScale is pure (spec-round3.md 1.4: a
+// preview wider than its box is scaled down to fit it). naturalWidth is the width the meter reports and a preview frame
+// needs (spec-round6.md 1.2: the signature's width when nothing forces it narrower, its paragraphs held).
 //
 // Every frame made here is sandboxed with "allow-same-origin" and nothing else, set before srcdoc and before the frame
 // is attached: no script can run in it, and this page can still measure it. The HTML put into a frame is always the
@@ -202,9 +204,11 @@ const STRETCHED = /^(?:block|list-item|flex|grid|flow-root|table-caption)$/;
 const REPLACED = /^(?:img|svg|video|canvas|object|embed|iframe|input|button|select|textarea)$/i;
 
 /**
- * The signature's own width in a loaded frame (spec-round3.md 1.4): from the body's left content edge to the right edge
- * of what it shows, rounded up. Unlike frameContentSize's width (the root's scrollWidth, never less than the frame),
- * it does not grow with the frame. 0 before load or without content.
+ * The signature's own width in a loaded frame, as laid out there (spec-round3.md 1.4): from the body's left content edge
+ * to the right edge of what it shows, rounded up. Unlike frameContentSize's width (the root's scrollWidth, never less
+ * than the frame), it does not grow with the frame; in a frame narrower than the signature it is the squeezed width
+ * (text cells wrap), so naturalWidth lays the signature out first (spec-round6.md 1.2). 0 before load or without
+ * content.
  *
  * What it shows (OUT-1, PAG-1): every element and every run of text inside the body, at any depth. A block element
  * without a width of its own (Gmail's <div dir="ltr">, Outlook's <div class=WordSection1>, a <p>) is only as wide as the
@@ -244,6 +248,112 @@ export function signatureWidth(frame) {
   const root = doc.documentElement;
   if (root && root.scrollWidth > root.clientWidth) right = Math.max(right, root.scrollWidth - ((view && view.scrollX) || 0));
   return Math.max(0, Math.ceil(right - left - 0.001));
+}
+
+/** A style property's own value and priority, to put back later. */
+function savedProperty(style, name) {
+  return { value: style.getPropertyValue(name), priority: style.getPropertyPriority(name) };
+}
+function restoreProperty(style, name, saved) {
+  if (saved.value) style.setProperty(name, saved.value, saved.priority);
+  else style.removeProperty(name);
+}
+
+/**
+ * The signature's natural width in a loaded frame (spec-round6.md 1.2): its width when nothing forces it narrower, as
+ * in a mail window wider than the signature, with its paragraphs (text made to wrap: what `paragraphsOf(doc)` returns)
+ * held to the width of the rest. It does not depend on the frame's own width, the window or the device.
+ *
+ * 1. The body is laid out at max-content (every line on one line) and the frame made as wide as that body and its
+ *    margins: `all` = signatureWidth.
+ * 2. Without paragraphs the width is `all`. Otherwise they are hidden (display none, important) and `rest` =
+ *    signatureWidth; when that is 0 (the paragraphs are all there is) the width is `all`.
+ * 3. The paragraphs and the body are put back and the frame laid out `rest` and its margins wide: the width is
+ *    signatureWidth there (`rest`, or more when a paragraph holds a word longer than `rest`).
+ *
+ * Returns { width, held }: `held` says a paragraph is wider than the signature on one line. Only CSSOM changes, each
+ * undone before it returns (also when it throws): the body's width, each paragraph's display (its own value and
+ * priority) and the frame's style.width are what they were. { width: 0, held: false } before load or without a frame.
+ */
+export function naturalWidth(frame, paragraphsOf) {
+  const doc = frame && frame.contentDocument;
+  const body = doc && doc.body;
+  if (!body) return { width: 0, held: false };
+  const frameWidth = frame.style.width;
+  const bodyWidth = savedProperty(body.style, 'width');
+  let hidden = [];
+  const showParagraphs = () => {
+    for (const item of hidden) restoreProperty(item.el.style, 'display', item.display);
+    hidden = [];
+  };
+  try {
+    body.style.setProperty('width', 'max-content');
+    frame.style.width = `${Math.ceil(body.getBoundingClientRect().width) + 2 * PREVIEW_MARGIN_PX}px`;
+    const all = signatureWidth(frame);
+    const paragraphs = paragraphsOf ? Array.from(paragraphsOf(doc) || []) : [];
+    if (paragraphs.length === 0) return { width: all, held: false };
+    for (const el of paragraphs) {
+      hidden.push({ el, display: savedProperty(el.style, 'display') });
+      el.style.setProperty('display', 'none', 'important');
+    }
+    const rest = signatureWidth(frame);
+    if (rest === 0) return { width: all, held: false };
+    showParagraphs();
+    restoreProperty(body.style, 'width', bodyWidth);
+    frame.style.width = `${rest + 2 * PREVIEW_MARGIN_PX}px`;
+    const width = signatureWidth(frame);
+    return { width, held: all > width };
+  } finally {
+    showParagraphs();
+    restoreProperty(body.style, 'width', bodyWidth);
+    frame.style.width = frameWidth;
+  }
+}
+
+/**
+ * BUILD's paragraph (spec-round6.md 1.2): the only cell of the last row of the first table in the body, which is the
+ * disclaimer's when the signature has one (spec-round4.md 2.1, polish 3), as an array of one; [] when there is no
+ * table or that row has more than one cell.
+ */
+export function lastRowCell(doc) {
+  const body = doc && doc.body;
+  const table = body && body.querySelector('table');
+  const rows = table && table.rows;
+  if (!rows || rows.length === 0) return [];
+  const cells = rows[rows.length - 1].cells;
+  return cells && cells.length === 1 ? [cells[0]] : [];
+}
+
+/** Whether `el` or an element around it is a cell that shares its row with another cell. */
+function inSharedRow(el, body) {
+  for (let node = el; node && node !== body; node = node.parentElement) {
+    if (!/^t[dh]$/i.test(String(node.tagName || ''))) continue;
+    const row = node.parentElement;
+    const cells = row ? Array.from(row.children || []).filter((child) => /^t[dh]$/i.test(String(child.tagName || ''))) : [];
+    if (cells.length > 1) return true;
+  }
+  return false;
+}
+
+/**
+ * SHRINK's paragraphs (spec-round6.md 1.2), for a pasted signature that does not say which text is a disclaimer: every
+ * leaf block (LEAF, holding no other one and no picture), not in a cell that shares its row with another cell, whose
+ * text reaches more than `minPx` right of its own left edge (as laid out: at max-content inside naturalWidth, so the
+ * text on one line).
+ */
+export function wideTextBlocks(doc, minPx) {
+  const body = doc && doc.body;
+  if (!body || typeof doc.createRange !== 'function') return [];
+  const range = doc.createRange();
+  const found = [];
+  for (const el of Array.from(body.querySelectorAll(LEAF))) {
+    if (el.querySelector(LEAF) || el.querySelector('img') || inSharedRow(el, body)) continue;
+    range.selectNodeContents(el);
+    let right = -Infinity;
+    for (const r of Array.from(range.getClientRects())) if (r.width > 0) right = Math.max(right, r.right);
+    if (right - el.getBoundingClientRect().left > minPx) found.push(el);
+  }
+  return found;
 }
 
 /**

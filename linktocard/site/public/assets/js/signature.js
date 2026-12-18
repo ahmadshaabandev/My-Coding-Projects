@@ -359,7 +359,8 @@ export function start(deps = {}) {
       } else if (row.id === 'per-email' && row.value !== null) {
         items.push(budgetItem(message('W-M34', { bytes: size(row.value), perEmailGoodKb: kb(limits.perEmailGoodBytes), perEmailHeavyKb: kb(limits.perEmailHeavyBytes) }), row.band));
       } else if (row.id === 'width' && row.value !== null) {
-        items.push(budgetItem(message('W-M35', { px: many(Math.round(row.value), COUNT.px), maxWidthPx: count(limits.maxWidthPx) }), row.band));
+        // W-M35b when a paragraph (a disclaimer) is held to the rest's width (spec-round6.md 1.2, 1.3).
+        items.push(budgetItem(message(extra.widthHeld ? 'W-M35b' : 'W-M35', { px: many(Math.round(row.value), COUNT.px), maxWidthPx: count(limits.maxWidthPx) }), row.band));
       }
     }
     list.replaceChildren(...items);
@@ -400,7 +401,7 @@ export function start(deps = {}) {
   ui.limits.append(limitsBody);
 
   const state = {
-    norm: null, html: '', text: '', mailApp: null, delivery: null, widthPx: null, previewTimer: null,
+    norm: null, html: '', text: '', mailApp: null, delivery: null, widthPx: null, widthHeld: false, previewTimer: null,
     touched: new Set(), shown: new Set(), slots: {}, statusText: '', statusFor: null, pictureShown: false,
     // Our icon, logo and flag pictures in the signature (core.signaturePictures): what the meter counts.
     pictures: [],
@@ -877,6 +878,7 @@ export function start(deps = {}) {
     const text = d.core.buildPlainText(norm.data, norm.options);
     if (html !== state.html) {
       state.widthPx = null;
+      state.widthHeld = false;
       state.statusText = '';
     }
     // W-B79 is shown under the buttons as well as announced: the visitor sees why the picture choice changed.
@@ -979,7 +981,7 @@ export function start(deps = {}) {
 
     renderYear(ui.year, m, number(form, 'emails_per_day'), number(form, 'days_per_year'), number(form, 'mailbox_gb'));
     // No row per icon in the size guide: their bytes count in "All pictures" and in "Added to each email" (1.15).
-    renderBudget(ui.budget, m, { widthPx: state.widthPx, perImageBytes: pic ? [pic.bytes] : [], iconBytes }, pic ? [pic.kind] : []);
+    renderBudget(ui.budget, m, { widthPx: state.widthPx, widthHeld: state.widthHeld, perImageBytes: pic ? [pic.bytes] : [], iconBytes }, pic ? [pic.kind] : []);
     renderLimits(limitsBody, m);
   }
 
@@ -1030,9 +1032,10 @@ export function start(deps = {}) {
   const mounted = new Map();
   /**
    * Mounts a preview frame in `container`, inside a wrapper that clips it, and fits it once it has loaded. `note` is the
-   * W-P14 line under that box; `onSize` receives the signature's own width (look.signatureWidth), for the meter.
+   * W-P14 line under that box; `onSize` receives the signature's natural width and whether a paragraph is held
+   * (look.naturalWidth, spec-round6.md 1.2), for the meter; `paragraphsOf` finds the paragraphs (null: none).
    */
-  function mountFrame(container, previewHtml, background, note, onSize) {
+  function mountFrame(container, previewHtml, background, note, onSize, paragraphsOf) {
     const page = d.look.previewDocument(previewHtml, background);
     const wrapper = el('div', 'sig-preview-fit');
     container.replaceChildren(wrapper);
@@ -1040,7 +1043,7 @@ export function start(deps = {}) {
     if (!frame) return;
     frame.className = 'sig-preview-frame';
     frame.setAttribute('tabindex', '-1');
-    const entry = { container, wrapper, frame, note, onSize, loaded: false };
+    const entry = { container, wrapper, frame, note, onSize, paragraphsOf, loaded: false };
     mounted.set(container, entry);
     // The note of the frame this one replaces stays until this one has loaded and been fitted: no flicker while typing.
     frame.addEventListener('load', () => {
@@ -1063,10 +1066,11 @@ export function start(deps = {}) {
     return Math.min(Math.ceil(d.look.frameContentSize(frame).height), limits.maxPreviewHeightPx);
   }
   /**
-   * Fits a loaded frame to its box (spec-round3.md 1.4): drawn as wide as the box, the frame shows the signature uncut
-   * when the signature and the body's margins fit; otherwise the frame becomes that wide (its height measured again:
-   * text may unwrap) and is drawn smaller, with one scale, in its wrapper the width of the box, and W-P14 says so. The
-   * sizes and the scale are set through the CSSOM; the signature itself is not changed.
+   * Fits a loaded frame to its box (spec-round3.md 1.4, spec-round6.md 1.2): the signature's natural width is measured
+   * on every fit (no cache). When it and the body's margins fit the box, the frame is drawn as wide as the box;
+   * otherwise the frame becomes that wide (the signature laid out as in a window wider than it, its height measured
+   * there) and is drawn smaller, with one scale, in its wrapper the width of the box, and W-P14 says so. The sizes and
+   * the scale are set through the CSSOM; the signature itself is not changed.
    */
   function fitFrame(entry) {
     const { container, wrapper, frame, note } = entry;
@@ -1075,8 +1079,8 @@ export function start(deps = {}) {
       frame.style.transform = '';
       wrapper.style.width = '';
       wrapper.style.height = '';
-      frame.setAttribute('height', String(frameHeight(frame)));
-      const width = d.look.signatureWidth(frame);
+      // The natural width (spec-round6.md 1.2): the signature's width when nothing forces it narrower, its paragraphs held.
+      const { width, held } = d.look.naturalWidth(frame, entry.paragraphsOf);
       const need = width + 2 * d.look.PREVIEW_MARGIN_PX;
       const available = d.look.innerWidth(container);
       const fit = d.look.fitScale(need, available);
@@ -1089,9 +1093,10 @@ export function start(deps = {}) {
         wrapper.style.height = `${Math.ceil(height * fit.scale)}px`;
         setFitNote(note, message('W-P14', { percent: `${fit.percent}%` }));
       } else {
+        frame.setAttribute('height', String(frameHeight(frame)));
         setFitNote(note, '');
       }
-      entry.onSize(width);
+      entry.onSize(width, held);
     } catch {
       // The frame keeps its own size.
     }
@@ -1124,13 +1129,15 @@ export function start(deps = {}) {
       return;
     }
     try {
-      // The meter's width is the signature's own width (spec-round3.md 1.4), not the frame's.
-      mountFrame(ui.preview, previewHtml, background, ui.previewFitNote, (width) => {
-        if (width !== state.widthPx) {
+      // The meter's width is the signature's natural width (spec-round6.md 1.2), not the frame's; the disclaimer, when
+      // there is one, is the paragraph held to the width of the rest (the last row's only cell).
+      mountFrame(ui.preview, previewHtml, background, ui.previewFitNote, (width, held) => {
+        if (width !== state.widthPx || held !== state.widthHeld) {
           state.widthPx = width;
+          state.widthHeld = held;
           renderBuildMeter();
         }
-      });
+      }, norm.data.disclaimer ? d.look.lastRowCell : null);
     } catch {
       unmount(ui.preview, ui.previewFitNote);
     }
@@ -1309,7 +1316,7 @@ export function start(deps = {}) {
   sm.bar.setAttribute('aria-labelledby', 'sig-shrink-meter-headline');
   su.meter.append(sm.headline, sm.bar, sm.facts, sm.year, sm.guide, sm.budget, sm.limits);
 
-  const ss = { run: 0, stepRun: 0, source: '', analysis: null, result: null, files: {}, removed: {}, timer: null, widthPx: null };
+  const ss = { run: 0, stepRun: 0, source: '', analysis: null, result: null, files: {}, removed: {}, timer: null, widthPx: null, widthHeld: false };
   /** The hosts our icons and flags are recognised by in a pasted signature: this page's and linktocard.com (1.15). */
   const iconHosts = (() => {
     const hosts = [];
@@ -1715,11 +1722,15 @@ export function start(deps = {}) {
     su.steps.replaceChildren(...stepLines.map((line) => el('li', '', line)));
     renderPictures(analysis, result);
     try {
-      mountFrame(su.before, analysis.baselinePreview, 'light', su.beforeFitNote, () => undefined);
-      mountFrame(su.after, result.previewHtml, 'light', su.afterFitNote, (width) => {
+      // A pasted signature does not say which text is a disclaimer: text wider than the guide on one line is held
+      // (spec-round6.md 1.2).
+      const paragraphsOf = (doc) => d.look.wideTextBlocks(doc, limits.maxWidthPx);
+      mountFrame(su.before, analysis.baselinePreview, 'light', su.beforeFitNote, () => undefined, paragraphsOf);
+      mountFrame(su.after, result.previewHtml, 'light', su.afterFitNote, (width, held) => {
         ss.widthPx = width;
+        ss.widthHeld = held;
         renderShrinkMeter();
-      });
+      }, paragraphsOf);
     } catch {
       unmount(su.before, su.beforeFitNote);
       unmount(su.after, su.afterFitNote);
@@ -1777,7 +1788,7 @@ export function start(deps = {}) {
     const own = meteredImages(result.model).map((image) => Boolean(image.ours));
     const pictures = kinds.filter((item, index) => !own[index]);
     const iconBytes = kinds.reduce((sum, item, index) => sum + (own[index] && typeof item.bytes === 'number' ? item.bytes : 0), 0);
-    renderBudget(sm.budget, m, { widthPx: ss.widthPx, perImageBytes: pictures.map((item) => item.bytes), iconBytes }, pictures.map((item) => item.kind));
+    renderBudget(sm.budget, m, { widthPx: ss.widthPx, widthHeld: ss.widthHeld, perImageBytes: pictures.map((item) => item.bytes), iconBytes }, pictures.map((item) => item.kind));
     renderLimits(sm.limitsBody, m);
   }
 

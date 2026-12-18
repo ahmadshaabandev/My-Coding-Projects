@@ -182,6 +182,7 @@ interface Fakes {
   look: {
     previewDocument: ReturnType<typeof vi.fn>; mountPreview: ReturnType<typeof vi.fn>; frameContentSize: ReturnType<typeof vi.fn>; renderSnapshot: null;
     signatureWidth: ReturnType<typeof vi.fn>; innerWidth: ReturnType<typeof vi.fn>; fitScale: ReturnType<typeof vi.fn>; PREVIEW_MARGIN_PX: number;
+    naturalWidth: ReturnType<typeof vi.fn>; lastRowCell: ReturnType<typeof vi.fn>; wideTextBlocks: ReturnType<typeof vi.fn>;
   };
   shrink: { loadEngine: ReturnType<typeof vi.fn>; analyse: ReturnType<typeof vi.fn>; shrink: ReturnType<typeof vi.fn> };
   readFile: ReturnType<typeof vi.fn>;
@@ -244,6 +245,10 @@ function open(overrides: Partial<Fakes> = {}): Opened {
       renderSnapshot: null,
       // Round 3 (spec-round3.md 1.4): the signature's own width, the preview box's inner width, the real fitScale.
       signatureWidth: vi.fn(() => 412),
+      // Round 6 (spec-round6.md 1.2): the page measures the natural width, its paragraphs found by these two.
+      naturalWidth: vi.fn((_frame: unknown, _paragraphsOf: unknown) => ({ width: 412, held: false })),
+      lastRowCell: vi.fn((_doc: unknown) => []),
+      wideTextBlocks: vi.fn((_doc: unknown, _minPx: number) => []),
       innerWidth: vi.fn(() => 600),
       fitScale: vi.fn((need: number, available: number) => lookReal.fitScale(need, available)),
       PREVIEW_MARGIN_PX: 12,
@@ -1438,6 +1443,10 @@ const ROUND5 = {
   'W-I71': "3a. LinkedIn logo / The LinkedIn logo is LinkedIn's own artwork, from the [in] logo files of LinkedIn's brand kit (blue, black and white). Link To Card uses only the [in] square of each file: the registered-trademark sign beside it is cropped off, because it cannot be read at the sizes of an email signature. Nothing else is changed: the square keeps LinkedIn's shape, colour and proportions and is scaled down. It is a link to the LinkedIn page entered by the person who makes the signature. It is LinkedIn's trademark. The licences in this file do not cover it.",
   'W-I96': "{name}: its rules allow its logo on a tile in a row of icons, but we do not offer a tile behind it.",
 } as const;
+/** The round 6 draft of wording.md ("Round 6"), verbatim (spec-round6.md 1.3). */
+const ROUND6 = {
+  'W-M35b': 'Width: {px}, not counting text that wraps to fit the mail window, such as a disclaimer. Above {maxWidthPx} pixels a signature may not fit a mail window or a phone.',
+} as const;
 /** Retired in round 5 (spec-round5.md 1.1): no longer in the page or its scripts. */
 const RETIRED = ['W-I81', 'W-I81s', 'W-I82', 'W-I83', 'W-I84', 'W-I85', 'W-I85s'] as const;
 type DraftId = Exclude<keyof typeof ROUND3 | keyof typeof ROUND4 | keyof typeof ROUND5, (typeof RETIRED)[number]>;
@@ -1675,7 +1684,7 @@ describe('round 3: the page script (spec-round3.md 3.5)', () => {
     const o = open();
     await o.set('name', 'Ada Lovelace');
     await o.flush();
-    o.fakes.look.signatureWidth.mockReturnValue(500);
+    o.fakes.look.naturalWidth.mockReturnValue({ width: 500, held: false });
     o.fakes.look.innerWidth.mockReturnValue(327);
     const frame = o.frames.at(-1)!;
     await frame.fire('load');
@@ -1716,7 +1725,7 @@ describe('round 3: the page script (spec-round3.md 3.5)', () => {
   it('SHRINK\'s two previews are fitted the same way, each with its own note', async () => {
     const o = open();
     await o.$('sig-tab-shrink').click();
-    o.fakes.look.signatureWidth.mockReturnValue(700);
+    o.fakes.look.naturalWidth.mockReturnValue({ width: 700, held: false });
     o.fakes.look.innerWidth.mockReturnValue(300);
     await o.$('sig-shrink-input').fire('paste', { clipboardData: { getData: (type: string) => (type === 'text/html' ? '<table><tr><td>Alex</td></tr></table>' : 'Alex') }, preventDefault: vi.fn() });
     await idle();
@@ -1843,5 +1852,123 @@ describe('copyRich and copyPlain', () => {
     const none = fakeEnv({ execReturns: false });
     (none.env.navigator as { clipboard: unknown }).clipboard = undefined;
     await expect(clipboard.copyPlain('plain', none.env)).resolves.toBe('failed');
+  });
+});
+
+describe('round 6: the natural width (spec-round6.md 1.2)', () => {
+  const shown = (o: Opened, id: string): boolean => !o.$(id).hidden;
+  const width = (id: 'W-M35' | 'W-M35b', px: string): string => say(id, { px, maxWidthPx: meter.formatCount(SIGNATURE.maxWidthPx) });
+  const paste = async (o: Opened): Promise<void> => {
+    await o.$('sig-tab-shrink').click();
+    await o.$('sig-shrink-input').fire('paste', { clipboardData: { getData: (type: string) => (type === 'text/html' ? '<table><tr><td>Alex</td></tr></table>' : 'Alex') }, preventDefault: vi.fn() });
+    await idle();
+    expect(o.frames).toHaveLength(2);
+  };
+
+  it('the preview and the meter use the natural width, not the squeezed one (spec-round6.md 1.2)', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    await o.flush();
+    // The squeezed width (the frame laid out at the box's width) is 412; the natural width 690.
+    o.fakes.look.signatureWidth.mockReturnValue(412);
+    o.fakes.look.naturalWidth.mockReturnValue({ width: 690, held: false });
+    o.fakes.look.innerWidth.mockReturnValue(600);
+    const frame = o.frames.at(-1)!;
+    await frame.fire('load');
+    expect(o.fakes.look.naturalWidth).toHaveBeenLastCalledWith(frame, null);
+    expect(frame.style).toMatchObject({ width: '714px', transform: `scale(${600 / 714})` });
+    expect(o.$('sig-preview-fit-note').textContent).toBe(say('W-P14', { percent: '84%' }));
+    expect(shown(o, 'sig-preview-fit-note')).toBe(true);
+    expect(o.$('sig-meter-budget').textContent).toContain(width('W-M35', '690 pixels'));
+    // The page itself no longer measures with signatureWidth (only naturalWidth does).
+    expect(o.fakes.look.signatureWidth).not.toHaveBeenCalled();
+  });
+
+  it('BUILD holds the disclaimer (look.lastRowCell) only when there is one; SHRINK holds text wider than maxWidthPx', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    await o.flush();
+    await o.frames.at(-1)!.fire('load');
+    expect(o.fakes.look.naturalWidth.mock.calls.at(-1)![1]).toBeNull();
+    await o.set('disclaimer', 'This email is for the person it is addressed to.');
+    await o.flush();
+    const frame = o.frames.at(-1)!;
+    await frame.fire('load');
+    expect(o.fakes.look.naturalWidth).toHaveBeenLastCalledWith(frame, o.fakes.look.lastRowCell);
+
+    const s = open();
+    await paste(s);
+    s.fakes.look.naturalWidth.mockClear();
+    for (const shrinkFrame of s.frames) await shrinkFrame.fire('load');
+    expect(s.fakes.look.naturalWidth.mock.calls.map((call) => call[0])).toEqual(s.frames);
+    for (const call of s.fakes.look.naturalWidth.mock.calls) {
+      const paragraphsOf = call[1] as (doc: unknown) => unknown;
+      expect(typeof paragraphsOf).toBe('function');
+      const doc = { body: {} };
+      s.fakes.look.wideTextBlocks.mockReturnValueOnce(['found']);
+      expect(paragraphsOf(doc)).toEqual(['found']);
+      expect(s.fakes.look.wideTextBlocks).toHaveBeenLastCalledWith(doc, SIGNATURE.maxWidthPx);
+    }
+  });
+
+  it('held: W-M35b in BUILD\'s and in SHRINK\'s size guide; not held: W-M35', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    await o.set('disclaimer', 'This email is for the person it is addressed to.');
+    await o.flush();
+    o.fakes.look.naturalWidth.mockReturnValue({ width: 480, held: true });
+    await o.frames.at(-1)!.fire('load');
+    expect(o.$('sig-meter-budget').textContent).toContain(width('W-M35b', '480 pixels'));
+    expect(o.$('sig-meter-budget').textContent).not.toContain(width('W-M35', '480 pixels'));
+    // The same width, no longer held: the meter is drawn again with W-M35.
+    o.fakes.look.naturalWidth.mockReturnValue({ width: 480, held: false });
+    await o.fake.dispatch('window', 'resize', {});
+    await o.flush();
+    expect(o.$('sig-meter-budget').textContent).toContain(width('W-M35', '480 pixels'));
+    expect(o.$('sig-meter-budget').textContent).not.toContain(width('W-M35b', '480 pixels'));
+
+    const s = open();
+    s.fakes.look.naturalWidth.mockReturnValue({ width: 432, held: true });
+    await paste(s);
+    for (const frame of s.frames) await frame.fire('load');
+    expect(s.$('sig-shrink-meter').textContent).toContain(width('W-M35b', '432 pixels'));
+    s.fakes.look.naturalWidth.mockReturnValue({ width: 432, held: false });
+    await s.fake.dispatch('window', 'resize', {});
+    await s.flush();
+    expect(s.$('sig-shrink-meter').textContent).toContain(width('W-M35', '432 pixels'));
+    expect(s.$('sig-shrink-meter').textContent).not.toContain(width('W-M35b', '432 pixels'));
+  });
+
+  it('a resize measures again and fits again', async () => {
+    const o = open();
+    await o.set('name', 'Ada Lovelace');
+    await o.flush();
+    o.fakes.look.naturalWidth.mockReturnValue({ width: 500, held: false });
+    o.fakes.look.innerWidth.mockReturnValue(800);
+    const frame = o.frames.at(-1)!;
+    await frame.fire('load');
+    const calls = o.fakes.look.naturalWidth.mock.calls.length;
+    expect(shown(o, 'sig-preview-fit-note')).toBe(false);
+    // The signature is measured again (no cache): now wider than the box.
+    o.fakes.look.naturalWidth.mockReturnValue({ width: 776, held: false });
+    await o.fake.dispatch('window', 'resize', {});
+    await o.flush();
+    expect(o.fakes.look.naturalWidth.mock.calls.length).toBe(calls + 1);
+    expect(o.$('sig-meter-budget').textContent).toContain(width('W-M35', '776 pixels'));
+    // 776 and the margins (800) fit the box (800): the frame is as wide as the box, without a note.
+    expect(frame.style).toMatchObject({ width: '', transform: '' });
+    expect(shown(o, 'sig-preview-fit-note')).toBe(false);
+    o.fakes.look.innerWidth.mockReturnValue(400);
+    await o.fake.dispatch('window', 'resize', {});
+    await o.flush();
+    expect(o.fakes.look.naturalWidth.mock.calls.length).toBe(calls + 2);
+    expect(frame.style).toMatchObject({ width: '800px', transform: `scale(${400 / 800})` });
+    expect(o.$('sig-preview-fit-note').textContent).toBe(say('W-P14', { percent: '50%' }));
+    expect(o.$('sig-meter-budget').textContent).toContain(width('W-M35', '776 pixels'));
+  });
+
+  it('W-M35b is the round 6 draft of wording.md, verbatim', () => {
+    expect(messages.MESSAGES['W-M35b']).toBe(ROUND6['W-M35b']);
+    expect(say('W-M35b', { px: '690 pixels', maxWidthPx: '600' })).toBe('Width: 690 pixels, not counting text that wraps to fit the mail window, such as a disclaimer. Above 600 pixels a signature may not fit a mail window or a phone.');
   });
 });

@@ -11,8 +11,8 @@
 // Several entries hold a list of short items separated by " / " (labels, band words, reasons): part() picks one.
 //
 // Ids marked "added" were missing from the wording file; they are drafts of lane 3, listed in its report for the
-// owner, like every other sentence here. Round 2 (spec-round2.md, wording.md "Round 2") to round 5 (spec-round5.md,
-// wording.md "Round 5"): where a draft was changed, the latest text is the one here; none of it is approved.
+// owner, like every other sentence here. Round 2 (spec-round2.md, wording.md "Round 2") to round 6 (spec-round6.md,
+// wording.md "Round 6"): where a draft was changed, the latest text is the one here; none of it is approved.
 //
 // Counts (spec-round2.md 1.11): a sentence never writes "{n} things" itself. A count is either a fragment chosen by
 // counted() from the number ("1 character", "2 characters": W-N1 to W-N16), or the sentence has a singular form of its
@@ -122,6 +122,8 @@ export const MESSAGES = Object.freeze({
   'W-M33': 'All pictures: {bytes}. Good up to {imagesGoodKb} KB, heavy above {imagesHeavyKb} KB.',
   'W-M34': 'Added to each email with the pictures inside it: about {bytes}. Good up to {perEmailGoodKb} KB, heavy above {perEmailHeavyKb} KB.',
   'W-M35': 'Width: {px}. Above {maxWidthPx} pixels a signature may not fit a mail window or a phone.',
+  // In place of W-M35 when text made to wrap is held to the width of the rest (spec-round6.md 1.2, 1.3).
+  'W-M35b': 'Width: {px}, not counting text that wraps to fit the mail window, such as a disclaimer. Above {maxWidthPx} pixels a signature may not fit a mail window or a phone.',
   'W-M36': 'For linked pictures these picture sizes are about loading time, not about storage.',
   'W-M39': 'Limits of mail services',
   'W-M40': "Gmail is reported to accept signatures of up to {gmailChars} characters, counting the HTML code. This one has {chars}. We have not confirmed the figure at Google's own help pages. Gmail may re-write a pasted signature, so the number Gmail counts can differ from ours.",
