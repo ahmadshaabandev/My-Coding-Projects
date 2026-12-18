@@ -1084,3 +1084,35 @@ rows and counts (25, 8, 30, 12), O2 and O10 to O12 kept by `normalizeFields` wit
 every delivery, no "your website"), the start of W-G13 in the test "guideFor: the general steps ...", and a new test
 that GO-LIVE.md's row 18 names every sentence of this part marked VERIFY AT SOURCE (W-B61, W-B62, W-B62b, W-D3 item 1,
 W-B86 to W-B89, W-B92 to W-B95; ranges such as "W-B86 to W-B89" count as their ids).
+
+### 2.13 Release (2026-12-18)
+
+On 2026-12-18 at 12:54 UTC, after looking at the tool on staging (`d7e595e0`), the owner wrote: "Everything looks ok,
+deploy it". Before that, the owner's main chat had told the owner it would take the round 6 decisions' defaults
+(2.11, the approval page's step 18), except decision 5, where the tool refuses Dropbox addresses that are not share
+links. The release carries that out; nothing else in this section changes.
+
+- **The rule** (`pictureLink`): on `www.dropbox.com` and `dropbox.com`, a path that is neither a folder link (`/scl/fo/`,
+  `/sh/`) nor a file link (`/s/<key>/<name>`, `/scl/fi/<id>/<name>`) and does not start with `/s/` or `/scl/fi/` is
+  refused (`/home/...`, `/preview/...`, `/work/...`, the bare site); so is every address on
+  `uc<letters and digits>.dl.dropboxusercontent.com`, the short-lived address a `raw=1` or `dl=1` link redirects to
+  (`/cd/0/inline/...`, `/cd/0/get/...`: a new host and token on every request, research/picture-links-live.md section
+  3). Refused as `{ kind: 'refused', service: 'dropbox', reason: 'not-share' }`; `normalizeFields` gives the error
+  `link-not-share` with `service: 'dropbox'`; the page shows W-B97 under the field (`wording.md`, "Round 6 part 2"),
+  and, as for every refused link, the copy buttons stay off with W-B70 in the status line. As decision 5 is worded, a
+  path under `/s/` or `/scl/fi/` that is not a whole file link (`/s/<key>` with no name) is not refused and stays as
+  typed, as before.
+- **Kept as typed, unchanged:** `dl.dropboxusercontent.com/scl/fi/ID/name?rlkey=KEY` (O6) and
+  `dl.dropboxusercontent.com/s/...` (O13, new), which served the picture directly in the live tests; `dl.dropbox.com`;
+  every address that is not Dropbox's.
+- **Fixture** (`picture-links.json`, 80 rows: 25 Drive, 8 Dropbox, 35 refused, 12 kept): O5 (`/home/`, kept until
+  now) is R31; R32 `/preview/`, R33 `/work/` without `www.`, R34 `uc....dl.dropboxusercontent.com/cd/0/inline/`, R35
+  `/cd/0/get/` are new, as is O13. The ids of 2.2's tables are otherwise unchanged; O5 there is R31 now.
+- **Tests** (each failed on `435849e`): `signature-core.test.ts`, the fixture's rows and counts and "round 6 decision 5"
+  (R31 to R35 refused with `link-not-share`, the marker in the signature, O6 and O13 kept, other paths of the website
+  refused, `dl.dropbox.com` and look-alike hosts kept); `signature-page.test.ts`, "round 6 decision 5" (W-B97 as the
+  field's error, no note, the copy buttons off, W-B70, O6 and O13 kept with the buttons on) and "W-B97 is its
+  wording.md text", and check 18 names W-B97; `signature-messages.test.ts`, W-B97 holds no digit and does not boast.
+  Idempotence holds as before: no kept or converted row changed.
+- **W-B97** was added at release to carry out decision 5; its text was not shown to the owner. It is marked VERIFY AT
+  SOURCE like W-B94 and W-B95 (the links' forms) and named in GO-LIVE.md's check 18.

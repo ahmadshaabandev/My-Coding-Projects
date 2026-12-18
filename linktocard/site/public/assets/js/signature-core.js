@@ -627,7 +627,8 @@ function driveFile(id, params) {
  *   kept in its order, no fragment;
  * - { kind: 'refused', service, reason }: a link no mail app can show as a picture. service: 'drive', 'dropbox',
  *   'onedrive', 'sharepoint', 'photos', 'icloud' or 'box'; reason: 'unusable' (the service's share links are pages),
- *   'folder' (a Drive or Dropbox folder) or 'not-file' (a Drive address that names no picture file);
+ *   'folder' (a Drive or Dropbox folder), 'not-file' (a Drive address that names no picture file) or 'not-share' (a
+ *   Dropbox address that is not a share link: a page of its website, or the short-lived address a link redirects to);
  * - { kind: 'other', direct }: any other address, `direct` the same string, unchanged.
  * Idempotent: pictureLink(r.direct) gives r again for every kind but 'refused'. Nothing is requested.
  */
@@ -681,7 +682,13 @@ export function pictureLink(href) {
       kept.push('raw=1');
       return { kind: 'dropbox', direct: 'https://www.dropbox.com' + path + '?' + kept.join('&') };
     }
+    // Round 6 decision 5 (spec-round6.md 2.13): any other page of Dropbox's website (/home/, /preview/, /work/ ...) is
+    // not a share link. A path under /s/ or /scl/fi/ that is not a whole file link is kept as typed, as before.
+    if (!/^\/(?:s|scl\/fi)\//.test(path)) return refusedLink('dropbox', 'not-share');
   }
+  // The short-lived address a Dropbox link redirects to (/cd/0/inline/..., /cd/0/get/...): a new host and token on every
+  // request (research/picture-links-live.md section 3). dl.dropboxusercontent.com itself serves the picture: kept.
+  if (/^uc[a-z0-9]+\.dl\.dropboxusercontent\.com$/.test(url.hostname)) return refusedLink('dropbox', 'not-share');
   return { kind: 'other', direct: text };
 }
 

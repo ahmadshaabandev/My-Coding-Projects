@@ -1477,8 +1477,13 @@ const ROUND6B_PAGE = {
 const ROUND6B_GUIDES = {
   'W-G13': "A picture that is linked from a website stays a link unless you changed Thunderbird's settings. A picture inside the signature's code is sent by Thunderbird as an attachment in every message.",
 } as const;
+/** The sentence added at release (2026-12-18) to carry out round 6 decision 5 (spec-round6.md 2.13): wording.md, "Round 6
+ * part 2", W-B97, verbatim, without its VERIFY AT SOURCE mark. */
+const RELEASE = {
+  'W-B97': 'This Dropbox address is not a share link, so it can stop working. Open the picture itself in Dropbox and copy its share link.',
+} as const;
 /** The round 6 part 2 sentences that wording.md marks VERIFY AT SOURCE: GO-LIVE.md's manual check 18 must name each. */
-const ROUND6B_VERIFY = ['W-B61', 'W-B62', 'W-B62b', 'W-D3 item 1', 'W-B86', 'W-B87', 'W-B88', 'W-B89', 'W-B92', 'W-B93', 'W-B94', 'W-B95'] as const;
+const ROUND6B_VERIFY = ['W-B61', 'W-B62', 'W-B62b', 'W-D3 item 1', 'W-B86', 'W-B87', 'W-B88', 'W-B89', 'W-B92', 'W-B93', 'W-B94', 'W-B95', 'W-B97'] as const;
 /** Retired in round 5 (spec-round5.md 1.1): no longer in the page or its scripts. */
 const RETIRED = ['W-I81', 'W-I81s', 'W-I82', 'W-I83', 'W-I84', 'W-I85', 'W-I85s'] as const;
 type DraftId = Exclude<keyof typeof ROUND3 | keyof typeof ROUND4 | keyof typeof ROUND5, (typeof RETIRED)[number]>;
@@ -2108,6 +2113,40 @@ describe('round 6: picture links (spec-round6.md 2.4)', () => {
     await o.set('image_url', row('R17').typed, 'input');
     expect(o.$('sig-copy-html').disabled).toBe(true);
     expectEmpty(o);
+  });
+
+  it('round 6 decision 5 (spec-round6.md 2.13): a Dropbox address that is not a share link gets W-B97, no note, the copy buttons off; Dropbox\'s content host is kept', async () => {
+    // A page of Dropbox's website (/home/, /preview/, /work/) and the short-lived address a raw=1 link redirects to.
+    for (const id of ['R31', 'R32', 'R33', 'R34', 'R35']) {
+      const o = await hostedWith(row(id).typed);
+      expect(o.$('sig-error-image_url').hidden, id).toBe(false);
+      expect(o.$('sig-error-image_url').textContent, id).toBe(RELEASE['W-B97']);
+      expect(o.$('sig-error-image_url').textContent, id).toBe(say('W-B97'));
+      expectEmpty(o);
+      expect(copyOff(o), id).toEqual([true, true, true, true]);
+      expect(o.$('sig-action-note').textContent, id).toBe(say('W-B70'));
+      expect(o.$('sig-source-code').textContent, id).toContain(core.PICTURE_MARKER);
+      expect(o.$('sig-source-code').textContent, id).not.toContain('dropbox');
+      expect(o.form.elements.image_url!.value, id).toBe(row(id).typed);
+    }
+    // dl.dropboxusercontent.com without a uc prefix serves the picture itself: kept as typed, no error, no note.
+    for (const id of ['O6', 'O13']) {
+      const o = await hostedWith(row(id).typed);
+      expect(o.fake.document.getElementById('sig-error-image_url')?.hidden ?? true, id).toBe(true);
+      expectEmpty(o);
+      expect(copyOff(o), id).toEqual([false, false, false, false]);
+      expect(o.$('sig-source-code').textContent, id).toContain(`src="${escapeAttr(row(id).typed)}"`);
+    }
+    // A Dropbox share link still converts, with its note.
+    const o = await hostedWith(row('R31').typed);
+    await o.set('image_url', row('X1').typed);
+    expect(o.$('sig-error-image_url').hidden).toBe(true);
+    expect(note(o).hidden).toBe(false);
+    expect(note(o).children[0]!.querySelector('code')!.textContent).toBe(row('X1').direct);
+  });
+
+  it('W-B97 is its wording.md text, verbatim', () => {
+    for (const [id, text] of Object.entries(RELEASE)) expect(messages.MESSAGES[id], id).toBe(text);
   });
 
   it('any other address: no note, the code as today; back to "I add it in my mail app": the note is emptied and hidden', async () => {

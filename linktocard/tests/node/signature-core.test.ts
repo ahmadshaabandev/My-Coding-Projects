@@ -2056,10 +2056,10 @@ describe('round 6: picture links (spec-round6.md 2)', () => {
   const LH3 = 'https://lh3.googleusercontent.com/d/';
   const hosted = (url: string): Record<string, unknown> => ({ name: 'Alex Example', mail_app: 'gmail', website: 'example.com', image: { delivery: 'hosted', url, dataUri: '', width: 64, height: 32, alt: 'Example Co' } });
 
-  it('the fixture holds the 75 rows of spec-round6.md 2.2: 25 Drive, 8 Dropbox, 30 refused, 12 kept, each typed address in safeUrl\'s form', () => {
-    expect(ROWS).toHaveLength(75);
+  it('the fixture holds the 80 rows of spec-round6.md 2.2 and 2.13: 25 Drive, 8 Dropbox, 35 refused, 12 kept, each typed address in safeUrl\'s form', () => {
+    expect(ROWS).toHaveLength(80);
     const count = (kind: string): number => ROWS.filter((item) => item.kind === kind).length;
-    expect([count('drive'), count('dropbox'), count('refused'), count('other')]).toEqual([25, 8, 30, 12]);
+    expect([count('drive'), count('dropbox'), count('refused'), count('other')]).toEqual([25, 8, 35, 12]);
     for (const item of ROWS) expect(core.safeUrl(item.typed, { https: true }, limits), item.form).toBe(item.typed);
   });
 
@@ -2164,6 +2164,47 @@ describe('round 6: picture links (spec-round6.md 2)', () => {
     expect(html).toContain(core.PICTURE_MARKER);
     expect(html).not.toContain('1drv.ms');
     expect(html).not.toMatch(/<img\b[^>]*1drv/);
+  });
+
+  it('round 6 decision 5 (spec-round6.md 2.13): a Dropbox address that is not a share link is refused (not-share); the content host and every other address are kept', () => {
+    const norm = (url: string) => core.normalizeFields(hosted(url), limits);
+    // Pages of Dropbox's website (/home/, /preview/, /work/, with or without www) and the short-lived addresses on
+    // uc<random>.dl.dropboxusercontent.com that a raw=1 or dl=1 link redirects to (/cd/0/inline/, /cd/0/get/).
+    for (const id of ['R31', 'R32', 'R33', 'R34', 'R35']) {
+      expect(core.pictureLink(row(id).typed), id).toEqual({ kind: 'refused', service: 'dropbox', reason: 'not-share' });
+      const result = norm(row(id).typed);
+      expect(result.errors, id).toEqual([{ field: 'image_url', code: 'link-not-share', service: 'dropbox' }]);
+      expect(result.notes, id).toEqual([]);
+      expect(result.data.image.src, id).toBeNull();
+      const html = core.buildSignature(result.data, result.options);
+      expect(html, id).toContain(core.PICTURE_MARKER);
+      expect(html, id).not.toContain('dropbox');
+    }
+    expect(row('R31').typed).toBe('https://www.dropbox.com/home/Logos?preview=logo-small.png');
+    for (const path of ['/', '/scl', '/scl/fi', '/s', '/home', '/preview/logo.png', '/work/Logos', '/request/AbCdEfGhIjKlMnOp', '/scl/fo']) {
+      expect(core.pictureLink(`https://www.dropbox.com${path}`).kind, path).toBe('refused');
+    }
+    // As decision 5 is worded (spec-round6.md 2.13): a path under /s/ or /scl/fi/ that is not a whole file link is not
+    // refused, and stays as typed, as before.
+    for (const typed of ['https://www.dropbox.com/s/a1b2c3d4e5f6g7h', 'https://www.dropbox.com/scl/fi/abc123def456ghi789jkl/']) {
+      expect(core.pictureLink(typed), typed).toEqual({ kind: 'other', direct: typed });
+    }
+    expect(core.pictureLink('https://www.dropbox.com/scl/fo').reason).toBe('folder');
+    expect(core.pictureLink('https://www.dropbox.com/work/Logos').reason).toBe('not-share');
+    expect(core.pictureLink('https://uc9f8e7d6c5b4a3.dl.dropboxusercontent.com/cd/0/inline2/AbCdEf/file')).toEqual({ kind: 'refused', service: 'dropbox', reason: 'not-share' });
+    // Kept as typed: Dropbox's content host without a uc prefix serves the picture itself (research/picture-links-live.md
+    // section 3), and so does every other address; share links still convert, folder links are still folders.
+    for (const id of ['O6', 'O13']) {
+      expect(core.pictureLink(row(id).typed), id).toEqual({ kind: 'other', direct: row(id).typed });
+      const kept = norm(row(id).typed);
+      expect(kept.errors, id).toEqual([]);
+      expect(kept.data.image.src, id).toBe(row(id).typed);
+    }
+    for (const typed of ['https://dl.dropbox.com/s/a1b2c3d4e5f6g7h/logo-small.png', 'https://example.dropboxusercontent.com/cd/0/inline/AbCdEf/file', 'https://www.example.com/www.dropbox.com/home/Logos', 'https://www.dropbox.com.example.com/home/Logos']) {
+      expect(core.pictureLink(typed), typed).toEqual({ kind: 'other', direct: typed });
+    }
+    expect(core.pictureLink(row('X1').typed)).toEqual({ kind: 'dropbox', direct: direct('X1') });
+    expect(core.pictureLink(row('R15').typed)).toEqual({ kind: 'refused', service: 'dropbox', reason: 'folder' });
   });
 
   it('no stored fixture of the builder holds a Drive or Dropbox address (they stay byte for byte)', () => {

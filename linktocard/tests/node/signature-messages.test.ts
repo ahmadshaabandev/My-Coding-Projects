@@ -159,8 +159,8 @@ describe('round 6: picture links (spec-round6.md 2.6, 2.8)', () => {
     expect(m.message('W-B85', { service: 'Dropbox' })).toBe('Recognised as a Dropbox link. The signature uses this address for the picture:');
   });
 
-  it('no draft of part 2 holds a digit or boasts', () => {
-    for (const id of ['W-B85', 'W-B86', 'W-B87', 'W-B88', 'W-B89', 'W-B90', 'W-B91', 'W-B92', 'W-B93', 'W-B94', 'W-B95', 'W-B96']) {
+  it('no draft of part 2 holds a digit or boasts (W-B97: added at release for decision 5, spec-round6.md 2.13)', () => {
+    for (const id of ['W-B85', 'W-B86', 'W-B87', 'W-B88', 'W-B89', 'W-B90', 'W-B91', 'W-B92', 'W-B93', 'W-B94', 'W-B95', 'W-B96', 'W-B97']) {
       expect(m.MESSAGES[id], id).toBeDefined();
       expect(m.MESSAGES[id], id).not.toMatch(/\d|\bbest\b/);
     }

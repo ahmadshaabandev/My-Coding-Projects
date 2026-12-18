@@ -481,6 +481,7 @@ export function start(deps = {}) {
       case 'link-unusable': return message('W-B93', { service: serviceName(error.service) });
       case 'link-folder': return message('W-B94', { service: serviceName(error.service) });
       case 'link-not-file': return message('W-B95');
+      case 'link-not-share': return message('W-B97');
       default: return '';
     }
   }

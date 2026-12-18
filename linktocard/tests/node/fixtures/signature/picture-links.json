@@ -408,6 +408,41 @@
   "reason": "not-file"
  },
  {
+  "form": "R31 Dropbox, not a share link: a folder page of the website (/home/; kept as O5 until decision 5)",
+  "typed": "https://www.dropbox.com/home/Logos?preview=logo-small.png",
+  "kind": "refused",
+  "service": "dropbox",
+  "reason": "not-share"
+ },
+ {
+  "form": "R32 Dropbox, not a share link: a file's preview page (/preview/)",
+  "typed": "https://www.dropbox.com/preview/Logos/logo-small.png?role=personal",
+  "kind": "refused",
+  "service": "dropbox",
+  "reason": "not-share"
+ },
+ {
+  "form": "R33 Dropbox, not a share link: a team folder page (/work/), without www",
+  "typed": "https://dropbox.com/work/Example%20Co/Logos?preview=logo-small.png",
+  "kind": "refused",
+  "service": "dropbox",
+  "reason": "not-share"
+ },
+ {
+  "form": "R34 Dropbox, the short-lived address a raw=1 link redirects to (/cd/0/inline/)",
+  "typed": "https://uc0a1b2c3d4e5f6a7b8c9d0e1f2a3.dl.dropboxusercontent.com/cd/0/inline/AbCdEfGhIjKlMnOpQrStUvWxYz012345/file",
+  "kind": "refused",
+  "service": "dropbox",
+  "reason": "not-share"
+ },
+ {
+  "form": "R35 Dropbox, the short-lived download address (/cd/0/get/)",
+  "typed": "https://uc0a1b2c3d4e5f6a7b8c9d0e1f2a3.dl.dropboxusercontent.com/cd/0/get/AbCdEfGhIjKlMnOpQrStUvWxYz012345/file?dl=1",
+  "kind": "refused",
+  "service": "dropbox",
+  "reason": "not-share"
+ },
+ {
   "form": "O1 any other address",
   "typed": "https://example.com/logo-128.png",
   "kind": "other",
@@ -430,12 +465,6 @@
   "typed": "https://lh3.googleusercontent.com/pw/AP1GczAbCdEf=w600-h315-no",
   "kind": "other",
   "direct": "https://lh3.googleusercontent.com/pw/AP1GczAbCdEf=w600-h315-no"
- },
- {
-  "form": "O5 Dropbox, not a share link",
-  "typed": "https://www.dropbox.com/home/Logos?preview=logo-small.png",
-  "kind": "other",
-  "direct": "https://www.dropbox.com/home/Logos?preview=logo-small.png"
  },
  {
   "form": "O6 Dropbox, the content host",
@@ -478,5 +507,11 @@
   "typed": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/svg?pageid=p",
   "kind": "other",
   "direct": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/svg?pageid=p"
+ },
+ {
+  "form": "O13 Dropbox, the content host, an old /s/ link",
+  "typed": "https://dl.dropboxusercontent.com/s/a1b2c3d4e5f6g7h/logo-small.png",
+  "kind": "other",
+  "direct": "https://dl.dropboxusercontent.com/s/a1b2c3d4e5f6g7h/logo-small.png"
  }
 ]
