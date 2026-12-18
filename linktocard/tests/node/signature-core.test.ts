@@ -1908,3 +1908,94 @@ describe('signature-core rounds 3 to 5: LinkedIn\'s [in] square, one logo size (
     expect(core.ourPicture('https://linktocard.com/i/s2/li-2867b2-24.png', hosts)).toBeNull();
   });
 });
+
+describe('round 6: no doubled comma or semicolon (spec-round6.md 1.1)', () => {
+  // An address of four lines, the first and third ending with a comma (the shape the lead found the bug with; example words).
+  const LINES = ['Example Center 1, M Floor, The Example Hotel,', 'Example Park, Springfield', 'Example Tower Building, 4th Floor,', 'Exampleton, Springfield/USA'];
+  const ADDRESS = LINES.join('\n');
+  const ONE_LINE = 'Example Center 1, M Floor, The Example Hotel, Example Park, Springfield, Example Tower Building, 4th Floor, Exampleton, Springfield/USA';
+  const FIELDS = { name: 'Alex Example', title: 'Sales Manager', company: 'Example Co', phone: '+1 555 0100', email: 'alex@example.com', address: ADDRESS };
+  const DOUBLED = [',,', ';,', ',;', ';;', ', ,'];
+  /** The text of a fragment as a reader sees it: tags removed, entities decoded (htmlparser2), a line break as "\n". */
+  const readable = (node: ChildNode): string => (node.type === 'text' ? (node as unknown as { data: string }).data : isTag(node) ? (node.name === 'br' ? '\n' : node.children.map(readable).join('')) : '');
+  const readableOf = (html: string): string => parseDocument(html).children.map(readable).join('');
+
+  it('joinParts joins with ", " and never doubles a separator the visitor typed', () => {
+    const cases: Array<[string[], string]> = [
+      [['a', 'b'], 'a, b'], [['a,', 'b'], 'a, b'], [['a;', 'b'], 'a; b'], [['a', ', b'], 'a, b'], [['a', '; b'], 'a; b'], [['a,', ', b'], 'a, b'],
+      [['a\u060C', 'b'], 'a\u060C b'], [['a\uFF1B', 'b'], 'a\uFF1B b'], [['', 'a', '', 'b'], 'a, b'], [['a,', ','], 'a,'], [[], ''],
+    ];
+    for (const [parts, want] of cases) expect(core.joinParts(parts), JSON.stringify(parts)).toBe(want);
+  });
+
+  it('normalizeFields joins the lines after the second of a long address without a doubled comma', () => {
+    const { data, errors } = core.normalizeFields(FIELDS, limits);
+    expect(errors).toEqual([]);
+    expect(data.address).toBe('Example Center 1, M Floor, The Example Hotel,\nExample Park, Springfield\nExample Tower Building, 4th Floor, Exampleton, Springfield/USA');
+  });
+
+  it('the signature and the preview of every layout hold no doubled separator, with and without a map link', () => {
+    for (const map of [false, true]) {
+      const { data } = core.normalizeFields(map ? { ...FIELDS, map_url: 'maps.example.com/?q=1' } : FIELDS, limits);
+      for (const template of TEMPLATES) {
+        for (const [kind, html] of [['signature', core.buildSignature(data, { ...OPTIONS, template })], ['preview', core.buildPreview(data, { ...OPTIONS, template }, null)]] as const) {
+          const where = `${template} ${kind}${map ? ' with the map link' : ''}`;
+          const text = readableOf(html);
+          for (const doubled of DOUBLED) expect(text, `${where}: ${doubled}`).not.toContain(doubled);
+          if (template === 'compact') {
+            expect(text, where).not.toContain('Example Park');
+            continue;
+          }
+          const links = allElements(parseDocument(html).children).elements.filter((element) => element.name === 'a' && textOf(element).startsWith('Example Center'));
+          if (map) expect(links.map(textOf), where).toEqual([ONE_LINE]);
+          else {
+            expect(links, where).toEqual([]);
+            expect(text, where).toContain('Example Tower Building, 4th Floor, Exampleton, Springfield/USA');
+          }
+        }
+      }
+    }
+  });
+
+  it('the plain text writes the address on one line without a doubled comma', () => {
+    const lines = (fields: Record<string, string>): string[] => core.buildPlainText(core.normalizeFields(fields, limits).data).split('\n');
+    expect(lines(FIELDS)).toContain(`Address: ${ONE_LINE}`);
+    expect(lines({ ...FIELDS, address: LINES.slice(0, 2).join('\n') })).toContain('Address: Example Center 1, M Floor, The Example Hotel, Example Park, Springfield');
+  });
+
+  it('a title that ends with a comma is joined to the company with one comma, and a title without one exactly as before', () => {
+    for (const template of TEMPLATES) {
+      const withComma = core.buildSignature({ ...SMALL, title: 'Sales Manager,' }, { ...OPTIONS, template });
+      expect(withComma, template).not.toContain(',,');
+      expect(core.buildSignature(SMALL, { ...OPTIONS, template }), template).toBe(fixture(`${template}.small.html`));
+      if (template === 'divider') {
+        // Divider writes the title and the company on rows of their own (no role line): the title stays as typed.
+        expect(withComma, template).toContain('>Sales Manager,</span>');
+        continue;
+      }
+      expect(withComma, template).toContain('Sales Manager, Example Co');
+      expect(withComma, template).toBe(fixture(`${template}.small.html`));
+    }
+    expect(core.buildPlainText({ ...SMALL, title: 'Sales Manager,' }).split('\n')[1]).toBe('Sales Manager, Example Co');
+    expect(core.buildPlainText(SMALL).split('\n')[1]).toBe('Sales Manager, Example Co');
+  });
+
+  it('the disclaimer is the only cell of the outermost table\'s last row in every layout (what look.lastRowCell finds)', () => {
+    const disclaimer = 'This email is for the person it is addressed to.\nExample Co, registered in Springfield.';
+    for (const picture of [false, true]) {
+      const data = { ...FULL, disclaimer, image: picture ? FULL.image : null };
+      for (const template of TEMPLATES) {
+        for (const [kind, html] of [['signature', core.buildSignature(data, { ...OPTIONS, template })], ['preview', core.buildPreview(data, { ...OPTIONS, template }, 'blob:https://x.example/1')]] as const) {
+          const where = `${template} ${kind}${picture ? ' with the picture' : ''}`;
+          const outer = parseDocument(html).children.filter(isTag)[0] as Element;
+          expect(outer.name, where).toBe('table');
+          const rows = outer.children.filter(isTag) as Element[];
+          expect(rows.every((row) => row.name === 'tr'), where).toBe(true);
+          const cells = rows[rows.length - 1]!.children.filter(isTag) as Element[];
+          expect(cells.map((cell) => cell.name), where).toEqual(['td']);
+          expect(readable(cells[0]!), where).toBe(disclaimer);
+        }
+      }
+    }
+  });
+});

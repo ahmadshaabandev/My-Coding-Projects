@@ -250,6 +250,39 @@ export function cleanText(value, max, multiline = false) {
   return cut(text.trim(), max).trim();
 }
 
+/** The separators a typed part may already end or start with: comma and semicolon, Arabic (U+060C, U+061B) and full width (U+FF0C, U+FF1B). */
+const SEPARATOR = '[,;\\u060C\\u061B\\uFF0C\\uFF1B]';
+const ENDS_WITH_SEPARATOR = new RegExp(`${SEPARATOR}$`);
+const STARTS_WITH_SEPARATOR = new RegExp(`^${SEPARATOR}`);
+const LEADING_SEPARATORS = new RegExp(`^(?:${SEPARATOR}|\\s)+`);
+
+/**
+ * Typed parts joined with ", " (spec-round6.md 1.1): empty parts are skipped; a part that already ends with a separator
+ * is followed by a space only; a next part that starts with one is joined without the comma (both: the next part's
+ * leading separators and spaces are dropped). So no separator is ever doubled, and a part without one at its ends is
+ * joined exactly as before. The parts arrive trimmed (cleanText).
+ */
+export function joinParts(parts) {
+  let out = '';
+  for (const part of parts) {
+    let next = typeof part === 'string' ? part : '';
+    if (next === '') continue;
+    if (out === '') {
+      out = next;
+      continue;
+    }
+    const ends = ENDS_WITH_SEPARATOR.test(out);
+    const starts = STARTS_WITH_SEPARATOR.test(next);
+    if (ends && starts) {
+      next = next.replace(LEADING_SEPARATORS, '');
+      if (next !== '') out += ' ' + next;
+    } else if (ends) out += ' ' + next;
+    else if (starts) out += next;
+    else out += ', ' + next;
+  }
+  return out;
+}
+
 export function escapeText(s) {
   return (s == null ? '' : String(s)).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\u00A0/g, '&nbsp;');
 }
@@ -721,7 +754,7 @@ export function normalizeFields(fields, limits) {
   const addressLines = text('address', limits.maxAddressChars, true).split('\n').filter((line) => line !== '');
   if (addressLines.length > limits.maxAddressLines) {
     const keep = Math.max(1, limits.maxAddressLines) - 1;
-    addressLines.splice(keep, addressLines.length - keep, addressLines.slice(keep).join(', '));
+    addressLines.splice(keep, addressLines.length - keep, joinParts(addressLines.slice(keep)));
   }
   const street = addressLines.join('\n');
   const mapHref = address('map_url');
@@ -1174,7 +1207,7 @@ function assemble(data, options, preview, pictures) {
     email: () => link(d.email.href, d.email.text, o.text, false),
     website: () => link(d.website.href, str(d.website.label) || d.website.href, o.accent, true),
     booking: () => link(d.booking.href, str(d.booking.label) || websiteLabel(d.booking.href), o.accent, true),
-    address: () => (d.mapUrl ? link(d.mapUrl, street.replace(/\n/g, ', '), o.text, false) : multilineHtml(street)),
+    address: () => (d.mapUrl ? link(d.mapUrl, joinParts(street.split('\n')), o.text, false) : multilineHtml(street)),
   };
   /** A line written inline (LBL, PHONE' ... of 2.4). */
   const inline = (line) => {
@@ -1226,7 +1259,7 @@ function assemble(data, options, preview, pictures) {
   }
 
   const title = str(d.title);
-  const role = muted([title, companyRow ? '' : company].filter(Boolean).join(', '));
+  const role = muted(joinParts([title, companyRow ? '' : company]));
   const extra = compact ? '' : muted(str(d.extra));
   const social = Array.isArray(d.social) ? d.social.filter((s) => s && str(s.name)) : [];
   const style = compact ? 'text' : o.socialStyle;
@@ -1400,7 +1433,7 @@ export function buildPlainText(data, options) {
   const field = (part, key) => (part && typeof part === 'object' ? str(part[key]) : '');
   const out = [
     data.name,
-    [str(data.title), str(data.company)].filter(Boolean).join(', '),
+    joinParts([str(data.title), str(data.company)]),
     compact ? '' : str(data.extra),
     word('phone', field(data.phone, 'text')),
     word('mobile', field(data.mobile, 'text')),
@@ -1409,7 +1442,7 @@ export function buildPlainText(data, options) {
     word('email', field(data.email, 'text')),
     word('website', field(data.website, 'href')),
     compact ? '' : word('booking', field(data.booking, 'href')),
-    compact ? '' : word('address', str(data.address).split('\n').filter(Boolean).join(', ')),
+    compact ? '' : word('address', joinParts(str(data.address).split('\n'))),
   ];
   for (const s of Array.isArray(data.social) ? data.social : []) if (s && s.id !== 'website' && str(s.name) && str(s.href)) out.push(`${s.name}: ${s.href}`);
   if (!compact && data.cta && str(data.cta.text) && str(data.cta.href)) out.push(`${data.cta.text}: ${data.cta.href}`);
