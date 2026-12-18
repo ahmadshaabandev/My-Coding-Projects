@@ -1,0 +1,166 @@
+--- a/tests/node/helpers/production-switches.ts	2026-12-12 10:57:55.643229040 +0000
++++ b/tests/node/helpers/production-switches.ts	2026-12-16 05:31:35.388796570 +0000
+@@ -39,9 +39,9 @@
+  * (staging's only one from 2026-12-10) in production. A test that compares staging with production leaves these out of
+  * staging (stagingAsProduction), so a feature published on staging first goes here until production gets it.
+  */
+-export const STAGING_ONLY_SITE_FEATURES: readonly string[] = [];
+-export const STAGING_ONLY_TOOLS: readonly string[] = [];
+-export const STAGING_ONLY_PAGES: readonly string[] = [];
++export const STAGING_ONLY_SITE_FEATURES: readonly string[] = ['signature'];
++export const STAGING_ONLY_TOOLS: readonly string[] = ['email-signature'];
++export const STAGING_ONLY_PAGES: readonly string[] = ['tools/email-signature-generator.html'];
+ 
+ /** A build's settings without the staging-only features: staging's build as production would publish it. */
+ export function stagingAsProduction(env: Readonly<Record<string, string>>): Record<string, string> {
+--- a/tests/node/home-tools.test.ts	2026-12-12 12:07:49.507450691 +0000
++++ b/tests/node/home-tools.test.ts	2026-12-16 05:47:26.347682085 +0000
+@@ -184,7 +184,7 @@
+     // type since the owner's report of 2026-12-12), which keep the pictogram of the one tile they replace, and the two
+     // tiles of the free Roblox template page (shirt and pants, the owner's choice of 2026-12-12: "let both tabs point to
+     // same page that have shirts and pants"; "no new icons").
+-    const SHARED: Record<string, string[]> = { convert: OFFICE_TOOLS.map((tool) => tool.id), 'shirt-template': [TEMPLATE_TOOL, PANTS_TOOL] };
++    const SHARED: Record<string, string[]> = { convert: OFFICE_TOOLS.map((tool) => tool.id), 'shirt-template': [TEMPLATE_TOOL, PANTS_TOOL], envelope: ['email-images', 'email-signature'] };
+     const users = (icon: string): string[] => TOOLS.filter((tool) => tool.icon === icon).map((tool) => tool.id);
+     for (const icon of new Set(TOOLS.map((tool) => tool.icon))) {
+       expect(users(icon), icon).toEqual(SHARED[icon] ?? [users(icon)[0]]);
+@@ -503,7 +503,7 @@
+     expect(others(production).map((tile) => [tile.id, tile.label, tile.free])).toEqual(others(staging).map((tile) => [tile.id, tile.label, tile.free]));
+     const freeCount = (site: RenderedSite): number => Number(/data-filter="free"[^>]*>Free only <span class="tool-chip-n">(\d+)/.exec(home(site))?.[1]);
+     expect(freeCount(production)).toBe(tiles(home(production)).filter((tile) => tile.free).length);
+-    expect(freeCount(staging) - freeCount(production)).toBe(AI_TOOLS.length);
++    expect(freeCount(staging) - freeCount(production)).toBe(AI_TOOLS.length + 1);
+     // The legend says that the Free plan's monthly images do not pay for AI images; staging's legend is as before.
+     const legend = stripTags(/<p class="tools-legend tools-legend-wide">(.*?)<\/p>/.exec(home(production))?.[1] ?? '').replace(/\s+/g, ' ');
+     expect(legend).toContain(`Needs an account and uses the images of your plan: ${PLANS.free.name} includes ${formatCount(PLANS.free.monthlyImages)} a month, not for AI images.`);
+@@ -515,8 +515,8 @@
+ 
+   it('lists every tool of staging since deploy 3, the three AI image tools in the AI images column, and office files to PDF since the ship of 2026-12-12', () => {
+     // Every tool staging lists: none is staging's only since office files to PDF went to production (STAGING_ONLY_TOOLS).
+-    expect(STAGING_ONLY_TOOLS).toEqual([]);
+-    expect(ids(production)).toEqual(ids(staging));
++    expect(STAGING_ONLY_TOOLS).toEqual(['email-signature']);
++    expect(ids(production)).toEqual(ids(staging).filter((id) => !STAGING_ONLY_TOOLS.includes(id)));
+     expect(ids(production)).toEqual([
+       'og-checker',
+       'x-card-validator',
+@@ -582,7 +582,7 @@
+ 
+   it('has no tile for a tool whose feature is off: none since the ship of 2026-12-12 (office files to PDF, off until then); as deploy 2 left it, the AI image tools and office files to PDF', () => {
+     const offNow = TOOLS.filter((tool) => !tool.features.every((feature) => production.features[feature]));
+-    expect(offNow.map((tool) => tool.id)).toEqual([]);
++    expect(offNow.map((tool) => tool.id)).toEqual(['email-signature']);
+     for (const tool of offNow) {
+       expect(home(production), tool.id).not.toContain(`data-tool="${tool.id}"`);
+       for (const href of [tool.href, ...(tool.pages ?? [])]) expect(home(production), tool.id).not.toContain(`href="${href}"`);
+@@ -591,13 +591,13 @@
+     // Deploy 1 turned on link-cards, chart-images and workflows; deploy 2 the PDF tools (HTML to PDF, the invoice and
+     // certificate generators, behind "pdf" and PDF_ENABLED), bulk documents, the PDF toolkit and email images; deploy 3
+     // the AI image tools.
+-    expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'fortnite-thumbnail-maker', ...OFFICE_TOOL_IDS, 'og-image-generator', CLOTHING_TOOL, TEMPLATE_TOOL, PANTS_TOOL, 'roblox-thumbnail-maker'].sort());
++    expect(off.map((tool) => tool.id).sort()).toEqual(['ai-qr-code-art', 'bulk-blog-covers', 'email-signature', 'fortnite-thumbnail-maker', ...OFFICE_TOOL_IDS, 'og-image-generator', CLOTHING_TOOL, TEMPLATE_TOOL, PANTS_TOOL, 'roblox-thumbnail-maker'].sort());
+     const before = home(beforeDeploy3);
+     for (const tool of off) {
+       expect(before, tool.id).not.toContain(`data-tool="${tool.id}"`);
+       expect(before.slice(before.indexOf('id="tool-grid"'), before.indexOf('id="tool-status"')), tool.id).not.toContain(`href="${tool.href}"`);
+       // Production has every tool of deploy 3, and office files to PDF since the ship of 2026-12-12.
+-      expect(html, tool.id).toContain(`data-tool="${tool.id}"`);
++      if (!STAGING_ONLY_TOOLS.includes(tool.id)) expect(html, tool.id).toContain(`data-tool="${tool.id}"`);
+     }
+     // Since deploy 2, no docs page of production carries the "not switched on yet" notice: every docs page it builds
+     // is launched (indexed, no notice), deploy 1's, deploy 2's and deploy 3's alike (/docs/ai-images: SITE_AI_INDEX=on).
+@@ -1298,7 +1298,8 @@
+         const now = site.pages.filter((entry) => entry.outPath.startsWith('tools/') || entry.outPath === 'tools.html').map((entry) => entry.outPath);
+         const games = site.features.ai ? [...GAME_TOOLS, CLOTHING_TOOL, TEMPLATE_TOOL].map((id) => `tools/${id}.html`) : [];
+         const office = site.features.office ? [...OFFICE_PAGES] : [];
+-        expect(now.filter((outPath) => !(outPath in pins)).sort(), name).toEqual(['tools/share-card-builder.html', ...games, ...office].sort());
++        const signature = site.features.signature ? ['tools/email-signature-generator.html'] : [];
++        expect(now.filter((outPath) => !(outPath in pins)).sort(), name).toEqual(['tools/share-card-builder.html', ...games, ...office, ...signature].sort());
+       }
+     });
+   });
+--- a/tests/node/preview-pages-draft.test.ts	2026-12-12 10:13:47.819071646 +0000
++++ b/tests/node/preview-pages-draft.test.ts	2026-12-16 05:31:35.394715087 +0000
+@@ -1098,7 +1098,8 @@
+       )
+       // The office-to-PDF pages (feature "office", in production since the ship of 2026-12-12) use a credit on every
+       // plan: not free tools, so the hub of free tools does not list them (tests/node/office-site.test.ts).
+-      .filter((tool) => !['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf'].includes(tool));
++      .filter((tool) => !['/tools/word-to-pdf', '/tools/excel-to-pdf', '/tools/powerpoint-to-pdf'].includes(tool))
++      .filter((tool) => tool !== '/tools/email-signature-generator');
+     expect(tools.length).toBeGreaterThanOrEqual(11);
+     // The share card builder is listed as its playground ("Card playground"), an anchor of its page.
+     for (const tool of tools) expect(hub, tool).toContain(tool === '/tools/share-card-builder' ? 'href="/tools/share-card-builder#playground"' : `href="${tool}"`);
+--- a/tests/node/production-site.test.ts	2026-12-12 12:07:49.507450691 +0000
++++ b/tests/node/production-site.test.ts	2026-12-16 05:32:25.949486488 +0000
+@@ -463,13 +463,13 @@
+     // Deploy 3 adds the AI images, and lets search engines index their pages ("AI pages may be indexed"); Web Risk stays
+     // off, and so do free AI previews (no Turnstile keys yet). Office files to PDF (round 3, 2026-12-10) was staging's
+     // only until the ship of 2026-12-12 put it in production (GO-LIVE.md section 21).
+-    expect(STAGING_ONLY_SITE_FEATURES).toEqual([]);
+-    expect(FEATURES.filter((feature) => !production.site.features[feature])).toEqual([]);
+-    expect(FEATURES.filter((feature) => !beforeShip1212.site.features[feature])).toEqual(['office']);
++    expect(STAGING_ONLY_SITE_FEATURES).toEqual(['signature']);
++    expect(FEATURES.filter((feature) => !production.site.features[feature])).toEqual(['signature']);
++    expect(FEATURES.filter((feature) => !beforeShip1212.site.features[feature])).toEqual(['office', 'signature']);
+     expect(production.site.settings).toEqual({ 'ai-index': true, webrisk: false, 'ai-free-previews': false });
+     expect(staging.site.settings['ai-free-previews']).toBe(true);
+-    expect(FEATURES.filter((feature) => !beforeDeploy3.site.features[feature])).toEqual(['ai', 'office']);
+-    expect(FEATURES.filter((feature) => !beforeDeploy2.site.features[feature])).toEqual(['pdf', 'batch', 'toolkit', 'email', 'ai', 'office']);
++    expect(FEATURES.filter((feature) => !beforeDeploy3.site.features[feature])).toEqual(['ai', 'office', 'signature']);
++    expect(FEATURES.filter((feature) => !beforeDeploy2.site.features[feature])).toEqual(['pdf', 'batch', 'toolkit', 'email', 'ai', 'office', 'signature']);
+     // The old site it is compared with below sells through Whop as well; the one before go-live has no feature.
+     expect(FEATURES.filter((feature) => old.site.features[feature])).toEqual(['whop']);
+     expect(FEATURES.filter((feature) => oldPaddle.site.features[feature])).toEqual([]);
+@@ -766,9 +766,9 @@
+   it('is, with deploy 3, the staging site page for page without free previews, but for the four AI pages, which it lets search engines index; since the ship of 2026-12-12 with the office pages too', () => {
+     // Staging publishes nothing production does not (office files to PDF, staging's only from 2026-12-10, went to
+     // production on 2026-12-12).
+-    expect(STAGING_ONLY_PAGES).toEqual([]);
+-    expect(pagesOf(staging)).toEqual(pagesOf(stagingShared));
+-    expect(staging.files).toEqual(stagingShared.files);
++    expect(STAGING_ONLY_PAGES).toEqual(['tools/email-signature-generator.html']);
++    expect(pagesOf(staging)).toEqual([...pagesOf(stagingShared), ...STAGING_ONLY_PAGES].sort());
++    expect(staging.files).toEqual([...stagingShared.files, ...['assets/css/signature.css','assets/js/signature-clipboard.js','assets/js/signature-core.js','assets/js/signature-guides.js','assets/js/signature-images.js','assets/js/signature-lint.js','assets/js/signature-look.js','assets/js/signature-messages.js','assets/js/signature-meter.js','assets/js/signature-shrink.js','assets/js/signature.js','assets/js/vendor/signature-html.js','assets/js/vendor/signature-png.js','tools/email-signature-generator.html']].sort());
+     for (const outPath of OFFICE_PAGES) expect(pagesOf(production), outPath).toContain(outPath);
+     expect(pagesOf(production)).toEqual(pagesOf(stagingShared));
+     expect(production.files).toEqual(stagingShared.files);
+@@ -922,6 +922,7 @@
+       '/tools/certificate-generator',
+       '/tools/merge-pdf',
+       '/tools/image-to-pdf',
++      '/tools/email-signature-generator',
+     ]);
+   });
+ 
+@@ -1125,7 +1126,7 @@
+     // Round 2 of 2026-12-10 adds one free tile with "ai": the blank Roblox clothing templates; the owner's choice of
+     // 2026-12-12 a second one, the Roblox pants template (the same page, at #pants).
+     expect(freeCount(home)).toBe(freeCount(html(beforeDeploy3, 'index.html')) + 2);
+-    expect(freeCount(html(staging, 'index.html'))).toBe(freeCount(home) + 3);
++    expect(freeCount(html(staging, 'index.html'))).toBe(freeCount(home) + 4);
+   });
+ 
+   it('publishes the cover link script that follows GET /api/config ai.free_previews', () => {
+--- a/tests/node/site-features.test.ts	2026-12-12 10:13:47.819071646 +0000
++++ b/tests/node/site-features.test.ts	2026-12-16 05:31:35.387373263 +0000
+@@ -122,7 +122,7 @@
+     // localpdf and apidocs: owner decision of 2026-11-27 (the in-browser PDF pages and the API docs pages go to
+     // production while the APIs stay off), so the in-browser pages no longer come with "toolkit".
+     // office: office files to PDF (round 3, 2026-12-10), on staging first and in production since the ship of 2026-12-12.
+-    expect(FEATURES).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office']);
++    expect(FEATURES).toEqual(['pdf', 'batch', 'toolkit', 'linkcards', 'email', 'previews', 'integrations', 'localpdf', 'apidocs', 'charts', 'ai', 'whop', 'office', 'signature']);
+     expect(siteFeatures({ SITE_FEATURES: 'linkcards' })).toEqual(only('linkcards'));
+     expect(siteFeatures({ SITE_FEATURES: ' pdf , toolkit ' })).toEqual(only('pdf', 'toolkit'));
+     expect(siteFeatures({ SITE_FEATURES: 'toolkit', SITE_PDF: 'on' })).toEqual(only('pdf', 'toolkit'));
+--- a/tests/node/whop-site.test.ts	2026-12-12 10:13:47.823071646 +0000
++++ b/tests/node/whop-site.test.ts	2026-12-16 05:31:35.394276054 +0000
+@@ -66,7 +66,7 @@
+  * deploy 3 (2026-12-01) ai (DEPLOY_3), and the ship of 2026-12-12 office files to PDF (office, round 3 of 2026-12-10,
+  * staging's only feature until then: SHIP_1212; GO-LIVE.md section 21). None is staging's only now.
+  */
+-const STAGING_ONLY: readonly Feature[] = [];
++const STAGING_ONLY: readonly Feature[] = ['signature'];
+ const DEPLOY_1 = ['linkcards', 'charts', 'integrations'] as const;
+ const DEPLOY_2 = ['pdf', 'batch', 'toolkit', 'email'] as const;
+ const DEPLOY_3 = ['ai'] as const;

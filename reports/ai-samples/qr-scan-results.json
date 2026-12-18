@@ -1,0 +1,385 @@
+{
+  "note": "Software test with zxing-cpp on resized, recompressed and blurred copies; it is not a test with a phone camera (no perspective, glare, focus, screen moire or print).",
+  "decoder": "zxing-cpp 3.2.0.post1 (Python), formats=QRCode, default options; Pillow 13.0.0 LANCZOS resize",
+  "summary": {
+    "cases": 41,
+    "decoded": 38,
+    "exact": 38,
+    "failed": [
+      "qr-5.png 25% + Gaussian blur 2 px",
+      "qr-preview.png 12.5%",
+      "qr-preview.png 25% + Gaussian blur 2 px"
+    ]
+  },
+  "rows": [
+    {
+      "file": "qr-1.png",
+      "case": "full size",
+      "pixels": "2048x2048",
+      "url_chars": 26,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.wikipedia.org/"
+    },
+    {
+      "file": "qr-1.png",
+      "case": "50%",
+      "pixels": "1024x1024",
+      "url_chars": 26,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.wikipedia.org/"
+    },
+    {
+      "file": "qr-1.png",
+      "case": "25%",
+      "pixels": "512x512",
+      "url_chars": 26,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.wikipedia.org/"
+    },
+    {
+      "file": "qr-1.png",
+      "case": "12.5%",
+      "pixels": "256x256",
+      "url_chars": 26,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.wikipedia.org/"
+    },
+    {
+      "file": "qr-1.png",
+      "case": "JPEG q60 at 50%",
+      "pixels": "1024x1024",
+      "url_chars": 26,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.wikipedia.org/"
+    },
+    {
+      "file": "qr-1.png",
+      "case": "25% + Gaussian blur 2 px",
+      "pixels": "512x512",
+      "url_chars": 26,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.wikipedia.org/"
+    },
+    {
+      "file": "qr-1.svg",
+      "case": "SVG rendered by Chromium (Playwright) at its own size",
+      "pixels": "624x624",
+      "url_chars": 26,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.wikipedia.org/"
+    },
+    {
+      "file": "qr-2.png",
+      "case": "full size",
+      "pixels": "2048x2048",
+      "url_chars": 73,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://en.wikipedia.org/wiki/List_of_national_parks_of_the_United_States"
+    },
+    {
+      "file": "qr-2.png",
+      "case": "50%",
+      "pixels": "1024x1024",
+      "url_chars": 73,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://en.wikipedia.org/wiki/List_of_national_parks_of_the_United_States"
+    },
+    {
+      "file": "qr-2.png",
+      "case": "25%",
+      "pixels": "512x512",
+      "url_chars": 73,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://en.wikipedia.org/wiki/List_of_national_parks_of_the_United_States"
+    },
+    {
+      "file": "qr-2.png",
+      "case": "12.5%",
+      "pixels": "256x256",
+      "url_chars": 73,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://en.wikipedia.org/wiki/List_of_national_parks_of_the_United_States"
+    },
+    {
+      "file": "qr-2.png",
+      "case": "JPEG q60 at 50%",
+      "pixels": "1024x1024",
+      "url_chars": 73,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://en.wikipedia.org/wiki/List_of_national_parks_of_the_United_States"
+    },
+    {
+      "file": "qr-2.png",
+      "case": "25% + Gaussian blur 2 px",
+      "pixels": "512x512",
+      "url_chars": 73,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://en.wikipedia.org/wiki/List_of_national_parks_of_the_United_States"
+    },
+    {
+      "file": "qr-2.svg",
+      "case": "SVG rendered by Chromium (Playwright) at its own size",
+      "pixels": "816x816",
+      "url_chars": 73,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://en.wikipedia.org/wiki/List_of_national_parks_of_the_United_States"
+    },
+    {
+      "file": "qr-3.png",
+      "case": "full size",
+      "pixels": "2048x2048",
+      "url_chars": 33,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.python.org/downloads/"
+    },
+    {
+      "file": "qr-3.png",
+      "case": "50%",
+      "pixels": "1024x1024",
+      "url_chars": 33,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.python.org/downloads/"
+    },
+    {
+      "file": "qr-3.png",
+      "case": "25%",
+      "pixels": "512x512",
+      "url_chars": 33,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.python.org/downloads/"
+    },
+    {
+      "file": "qr-3.png",
+      "case": "12.5%",
+      "pixels": "256x256",
+      "url_chars": 33,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.python.org/downloads/"
+    },
+    {
+      "file": "qr-3.png",
+      "case": "JPEG q60 at 50%",
+      "pixels": "1024x1024",
+      "url_chars": 33,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.python.org/downloads/"
+    },
+    {
+      "file": "qr-3.png",
+      "case": "25% + Gaussian blur 2 px",
+      "pixels": "512x512",
+      "url_chars": 33,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.python.org/downloads/"
+    },
+    {
+      "file": "qr-3.svg",
+      "case": "SVG rendered by Chromium (Playwright) at its own size",
+      "pixels": "688x688",
+      "url_chars": 33,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.python.org/downloads/"
+    },
+    {
+      "file": "qr-4.png",
+      "case": "full size",
+      "pixels": "2048x2048",
+      "url_chars": 20,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://example.com/"
+    },
+    {
+      "file": "qr-4.png",
+      "case": "50%",
+      "pixels": "1024x1024",
+      "url_chars": 20,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://example.com/"
+    },
+    {
+      "file": "qr-4.png",
+      "case": "25%",
+      "pixels": "512x512",
+      "url_chars": 20,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://example.com/"
+    },
+    {
+      "file": "qr-4.png",
+      "case": "12.5%",
+      "pixels": "256x256",
+      "url_chars": 20,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://example.com/"
+    },
+    {
+      "file": "qr-4.png",
+      "case": "JPEG q60 at 50%",
+      "pixels": "1024x1024",
+      "url_chars": 20,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://example.com/"
+    },
+    {
+      "file": "qr-4.png",
+      "case": "25% + Gaussian blur 2 px",
+      "pixels": "512x512",
+      "url_chars": 20,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://example.com/"
+    },
+    {
+      "file": "qr-4.svg",
+      "case": "SVG rendered by Chromium (Playwright) at its own size",
+      "pixels": "560x560",
+      "url_chars": 20,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://example.com/"
+    },
+    {
+      "file": "qr-5.png",
+      "case": "full size",
+      "pixels": "2048x2048",
+      "url_chars": 165,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://en.wikipedia.org/w/index.php?search=history+of+the+printing+press+in+europe&title=Special%3ASearch&profile=advanced&fulltext=1&ns0=1&ns14=1&limit=50&offset=0"
+    },
+    {
+      "file": "qr-5.png",
+      "case": "50%",
+      "pixels": "1024x1024",
+      "url_chars": 165,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://en.wikipedia.org/w/index.php?search=history+of+the+printing+press+in+europe&title=Special%3ASearch&profile=advanced&fulltext=1&ns0=1&ns14=1&limit=50&offset=0"
+    },
+    {
+      "file": "qr-5.png",
+      "case": "25%",
+      "pixels": "512x512",
+      "url_chars": 165,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://en.wikipedia.org/w/index.php?search=history+of+the+printing+press+in+europe&title=Special%3ASearch&profile=advanced&fulltext=1&ns0=1&ns14=1&limit=50&offset=0"
+    },
+    {
+      "file": "qr-5.png",
+      "case": "12.5%",
+      "pixels": "256x256",
+      "url_chars": 165,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://en.wikipedia.org/w/index.php?search=history+of+the+printing+press+in+europe&title=Special%3ASearch&profile=advanced&fulltext=1&ns0=1&ns14=1&limit=50&offset=0"
+    },
+    {
+      "file": "qr-5.png",
+      "case": "JPEG q60 at 50%",
+      "pixels": "1024x1024",
+      "url_chars": 165,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://en.wikipedia.org/w/index.php?search=history+of+the+printing+press+in+europe&title=Special%3ASearch&profile=advanced&fulltext=1&ns0=1&ns14=1&limit=50&offset=0"
+    },
+    {
+      "file": "qr-5.png",
+      "case": "25% + Gaussian blur 2 px",
+      "pixels": "512x512",
+      "url_chars": 165,
+      "decoded": false,
+      "exact_match": false,
+      "decoded_text": null
+    },
+    {
+      "file": "qr-5.svg",
+      "case": "SVG rendered by Chromium (Playwright) at its own size",
+      "pixels": "1136x1136",
+      "url_chars": 165,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://en.wikipedia.org/w/index.php?search=history+of+the+printing+press+in+europe&title=Special%3ASearch&profile=advanced&fulltext=1&ns0=1&ns14=1&limit=50&offset=0"
+    },
+    {
+      "file": "qr-preview.png",
+      "case": "full size",
+      "pixels": "600x600",
+      "url_chars": 38,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.mozilla.org/en-US/firefox/"
+    },
+    {
+      "file": "qr-preview.png",
+      "case": "50%",
+      "pixels": "300x300",
+      "url_chars": 38,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.mozilla.org/en-US/firefox/"
+    },
+    {
+      "file": "qr-preview.png",
+      "case": "25%",
+      "pixels": "150x150",
+      "url_chars": 38,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.mozilla.org/en-US/firefox/"
+    },
+    {
+      "file": "qr-preview.png",
+      "case": "12.5%",
+      "pixels": "75x75",
+      "url_chars": 38,
+      "decoded": false,
+      "exact_match": false,
+      "decoded_text": null
+    },
+    {
+      "file": "qr-preview.png",
+      "case": "JPEG q60 at 50%",
+      "pixels": "300x300",
+      "url_chars": 38,
+      "decoded": true,
+      "exact_match": true,
+      "decoded_text": "https://www.mozilla.org/en-US/firefox/"
+    },
+    {
+      "file": "qr-preview.png",
+      "case": "25% + Gaussian blur 2 px",
+      "pixels": "150x150",
+      "url_chars": 38,
+      "decoded": false,
+      "exact_match": false,
+      "decoded_text": null
+    }
+  ]
+}

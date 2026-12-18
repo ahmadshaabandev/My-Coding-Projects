@@ -1,0 +1,444 @@
+{
+  "run_started": "2026-11-28T13:15:37.518Z",
+  "paid": [
+    {
+      "n": 1,
+      "what": "short home page",
+      "url_chars": 26,
+      "request": {
+        "method": "POST",
+        "path": "/v1/ai/qr",
+        "body": {
+          "url": "https://www.wikipedia.org/",
+          "style": "soft-gradient",
+          "palette": [
+            "#1d4ed8",
+            "#93c5fd"
+          ],
+          "motif": "waves"
+        }
+      },
+      "status": 200,
+      "wall_ms": 10133,
+      "started": "2026-11-28T13:15:38.233Z",
+      "response": {
+        "id": "052a7d61de03d3317544942f74231c68c6f008e8db7d46c18b54662b20449dde",
+        "png_url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/052a7d61de03d3317544942f74231c68c6f008e8db7d46c18b54662b20449dde.png",
+        "svg_url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/ab3dfce2d814a718689ece3c7821fedbe1adeb5bde94a810d5ab9309b7b0ea0e.svg",
+        "width": 2048,
+        "height": 2048,
+        "verified": true,
+        "attempt": 1,
+        "encoded_url": "https://www.wikipedia.org/",
+        "background_id": "d04c18be59b4b90e54f1886cba22bcebf141b7f2a694487668726bba06834ad2",
+        "credits_used": 1,
+        "created_at": "2026-11-28T13:15:38.286Z",
+        "usage": {
+          "plan": "pro",
+          "period_start": "2026-11-01T00:00:00.000Z",
+          "period_end": "2026-12-01T00:00:00.000Z",
+          "limit": 10000,
+          "used": 13,
+          "remaining": 9987,
+          "topup_remaining": 0,
+          "total_remaining": 9987,
+          "cache_days": 90,
+          "watermark": false
+        }
+      },
+      "encoded_equals_request": true,
+      "png": {
+        "status": 200,
+        "ms": 355,
+        "bytes": 1596278,
+        "size": {
+          "width": 2048,
+          "height": 2048
+        },
+        "content_type": "image/png"
+      },
+      "svg": {
+        "status": 200,
+        "ms": 668,
+        "bytes": 1631,
+        "size": null,
+        "content_type": "image/svg+xml"
+      }
+    },
+    {
+      "n": 2,
+      "what": "long article URL",
+      "url_chars": 73,
+      "request": {
+        "method": "POST",
+        "path": "/v1/ai/qr",
+        "body": {
+          "url": "https://en.wikipedia.org/wiki/List_of_national_parks_of_the_United_States",
+          "style": "watercolor",
+          "palette": [
+            "#15803d",
+            "#fbbf24"
+          ],
+          "motif": "mountains"
+        }
+      },
+      "status": 200,
+      "wall_ms": 15600,
+      "started": "2026-11-28T13:15:49.392Z",
+      "response": {
+        "id": "941b9298411f2b2e9fccd1a31f1a613c3d10db54f7da817947a03fbcbec57c18",
+        "png_url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/941b9298411f2b2e9fccd1a31f1a613c3d10db54f7da817947a03fbcbec57c18.png",
+        "svg_url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/92c333a85864fe5564eb876e4fb4f458b96c2804f9b500d198ae0276037c3e96.svg",
+        "width": 2048,
+        "height": 2048,
+        "verified": true,
+        "attempt": 1,
+        "encoded_url": "https://en.wikipedia.org/wiki/List_of_national_parks_of_the_United_States",
+        "background_id": "c9015a00dbe216163059e4b1428d82bbfab811af2510252e577db8613ba80316",
+        "credits_used": 1,
+        "created_at": "2026-11-28T13:15:49.425Z",
+        "usage": {
+          "plan": "pro",
+          "period_start": "2026-11-01T00:00:00.000Z",
+          "period_end": "2026-12-01T00:00:00.000Z",
+          "limit": 10000,
+          "used": 14,
+          "remaining": 9986,
+          "topup_remaining": 0,
+          "total_remaining": 9986,
+          "cache_days": 90,
+          "watermark": false
+        }
+      },
+      "encoded_equals_request": true,
+      "png": {
+        "status": 200,
+        "ms": 355,
+        "bytes": 2826672,
+        "size": {
+          "width": 2048,
+          "height": 2048
+        },
+        "content_type": "image/png"
+      },
+      "svg": {
+        "status": 200,
+        "ms": 448,
+        "bytes": 2998,
+        "size": null,
+        "content_type": "image/svg+xml"
+      }
+    },
+    {
+      "n": 3,
+      "what": "download page",
+      "url_chars": 33,
+      "request": {
+        "method": "POST",
+        "path": "/v1/ai/qr",
+        "body": {
+          "url": "https://www.python.org/downloads/",
+          "style": "neon-night",
+          "palette": [
+            "#facc15",
+            "#2563eb"
+          ],
+          "motif": "circuits"
+        }
+      },
+      "status": 200,
+      "wall_ms": 13593,
+      "started": "2026-11-28T13:16:05.797Z",
+      "response": {
+        "id": "71ac2f08d20a85af1d76732918c67053824d93de45ee02e652c7d801373f732d",
+        "png_url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/71ac2f08d20a85af1d76732918c67053824d93de45ee02e652c7d801373f732d.png",
+        "svg_url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/9f8d3d4c9d9b52bd94e7446e7c51612cc64725f7463cde6247dc7f3c6f94c3ce.svg",
+        "width": 2048,
+        "height": 2048,
+        "verified": true,
+        "attempt": 1,
+        "encoded_url": "https://www.python.org/downloads/",
+        "background_id": "d8ca525bcfabcf86236efac9182f0b0d3b14eafdeba5cbacb9f595723dfeb695",
+        "credits_used": 1,
+        "created_at": "2026-11-28T13:16:05.852Z",
+        "usage": {
+          "plan": "pro",
+          "period_start": "2026-11-01T00:00:00.000Z",
+          "period_end": "2026-12-01T00:00:00.000Z",
+          "limit": 10000,
+          "used": 15,
+          "remaining": 9985,
+          "topup_remaining": 0,
+          "total_remaining": 9985,
+          "cache_days": 90,
+          "watermark": false
+        }
+      },
+      "encoded_equals_request": true,
+      "png": {
+        "status": 200,
+        "ms": 283,
+        "bytes": 2568251,
+        "size": {
+          "width": 2048,
+          "height": 2048
+        },
+        "content_type": "image/png"
+      },
+      "svg": {
+        "status": 200,
+        "ms": 681,
+        "bytes": 2072,
+        "size": null,
+        "content_type": "image/svg+xml"
+      }
+    },
+    {
+      "n": 4,
+      "what": "shortest",
+      "url_chars": 20,
+      "request": {
+        "method": "POST",
+        "path": "/v1/ai/qr",
+        "body": {
+          "url": "https://example.com/",
+          "style": "bold-flat",
+          "palette": [
+            "#ea580c",
+            "#fde047",
+            "#16a34a"
+          ],
+          "motif": "citrus"
+        }
+      },
+      "status": 200,
+      "wall_ms": 9255,
+      "started": "2026-11-28T13:16:20.356Z",
+      "response": {
+        "id": "fc30f1b6268588880016c830ec6830d13cbe03a9dcc14b2c80347ae8d123c7e6",
+        "png_url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/fc30f1b6268588880016c830ec6830d13cbe03a9dcc14b2c80347ae8d123c7e6.png",
+        "svg_url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/e04eb741f3b09252102242cac2260244563eb1447e31b2306a3ed61f74112492.svg",
+        "width": 2048,
+        "height": 2048,
+        "verified": true,
+        "attempt": 1,
+        "encoded_url": "https://example.com/",
+        "background_id": "314aecb2de31afe5148c738ccf38844e387bb398fe15078c375ab9ca7db8014e",
+        "credits_used": 1,
+        "created_at": "2026-11-28T13:16:20.406Z",
+        "usage": {
+          "plan": "pro",
+          "period_start": "2026-11-01T00:00:00.000Z",
+          "period_end": "2026-12-01T00:00:00.000Z",
+          "limit": 10000,
+          "used": 16,
+          "remaining": 9984,
+          "topup_remaining": 0,
+          "total_remaining": 9984,
+          "cache_days": 90,
+          "watermark": false
+        }
+      },
+      "encoded_equals_request": true,
+      "png": {
+        "status": 200,
+        "ms": 318,
+        "bytes": 1663381,
+        "size": {
+          "width": 2048,
+          "height": 2048
+        },
+        "content_type": "image/png"
+      },
+      "svg": {
+        "status": 200,
+        "ms": 722,
+        "bytes": 1259,
+        "size": null,
+        "content_type": "image/svg+xml"
+      }
+    },
+    {
+      "n": 5,
+      "what": "150+ characters with a query string",
+      "url_chars": 165,
+      "request": {
+        "method": "POST",
+        "path": "/v1/ai/qr",
+        "body": {
+          "url": "https://en.wikipedia.org/w/index.php?search=history+of+the+printing+press+in+europe&title=Special%3ASearch&profile=advanced&fulltext=1&ns0=1&ns14=1&limit=50&offset=0",
+          "style": "geometric",
+          "palette": [
+            "#7c2d12",
+            "#f97316",
+            "#fef3c7"
+          ],
+          "motif": "tiles"
+        }
+      },
+      "status": 200,
+      "wall_ms": 21338,
+      "started": "2026-11-28T13:16:30.652Z",
+      "response": {
+        "id": "28524b19f515ab5feee662cbdfd341d6bc60e496f6d580291984378a9e1aae07",
+        "png_url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/28524b19f515ab5feee662cbdfd341d6bc60e496f6d580291984378a9e1aae07.png",
+        "svg_url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/c2492cc215de914dd56fc955674d41e403efa0df8af2930e3280f868275afae3.svg",
+        "width": 2048,
+        "height": 2048,
+        "verified": true,
+        "attempt": 1,
+        "encoded_url": "https://en.wikipedia.org/w/index.php?search=history+of+the+printing+press+in+europe&title=Special%3ASearch&profile=advanced&fulltext=1&ns0=1&ns14=1&limit=50&offset=0",
+        "background_id": "3486fc277af7acc65608ad5599593d68147e380b65fc58e52a5fe49e707d396b",
+        "credits_used": 1,
+        "created_at": "2026-11-28T13:16:30.686Z",
+        "usage": {
+          "plan": "pro",
+          "period_start": "2026-11-01T00:00:00.000Z",
+          "period_end": "2026-12-01T00:00:00.000Z",
+          "limit": 10000,
+          "used": 17,
+          "remaining": 9983,
+          "topup_remaining": 0,
+          "total_remaining": 9983,
+          "cache_days": 90,
+          "watermark": false
+        }
+      },
+      "encoded_equals_request": true,
+      "png": {
+        "status": 200,
+        "ms": 271,
+        "bytes": 2739914,
+        "size": {
+          "width": 2048,
+          "height": 2048
+        },
+        "content_type": "image/png"
+      },
+      "svg": {
+        "status": 200,
+        "ms": 770,
+        "bytes": 6013,
+        "size": null,
+        "content_type": "image/svg+xml"
+      }
+    }
+  ],
+  "preview": {
+    "request": {
+      "method": "POST",
+      "path": "/api/tools/ai/qr-preview",
+      "body": {
+        "url": "https://www.mozilla.org/en-US/firefox/",
+        "style": "paper-cut",
+        "palette": [
+          "#c2410c",
+          "#fb923c"
+        ],
+        "motif": "clouds",
+        "turnstile_token": "(test token: any string passes on staging)"
+      }
+    },
+    "url_chars": 38,
+    "status": 200,
+    "wall_ms": 12897,
+    "started": "2026-11-28T13:16:53.034Z",
+    "response": {
+      "preview_id": "8fcbc90dae44cd248991503a17abf697cab3d9cdae577e39ebcfb01ce9674e0a",
+      "image_url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/8fcbc90dae44cd248991503a17abf697cab3d9cdae577e39ebcfb01ce9674e0a.png",
+      "width": 600,
+      "height": 600,
+      "verified": true,
+      "attempt": 1,
+      "encoded_url": "https://www.mozilla.org/en-US/firefox/",
+      "expires_at": "2026-11-29T13:16:53.054Z",
+      "background_id": "02a71a17399b58f949e778b446e112bae3d7cd725a42792ba31b48bb75956218",
+      "style": "paper-cut",
+      "motif": "clouds"
+    },
+    "encoded_equals_request": true,
+    "png": {
+      "status": 200,
+      "ms": 248,
+      "bytes": 349095,
+      "size": {
+        "width": 600,
+        "height": 600
+      },
+      "content_type": "image/png"
+    }
+  },
+  "refused": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/ai/qr",
+        "body": {
+          "url": "https://malware.testcategory.com/",
+          "style": "soft-gradient"
+        }
+      },
+      "status": 422,
+      "wall_ms": 477,
+      "response": {
+        "error": {
+          "code": "url_refused",
+          "message": "This domain is listed as unsafe, so no QR code is made for it.",
+          "docs": "https://linktocard-staging.names-on-base.workers.dev/docs/api#errors",
+          "details": {
+            "reason": "blocked_domain",
+            "source": "cloudflare"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/ai/qr",
+        "body": {
+          "url": "https://phishing.testcategory.com/login",
+          "style": "soft-gradient"
+        }
+      },
+      "status": 422,
+      "wall_ms": 132,
+      "response": {
+        "error": {
+          "code": "url_refused",
+          "message": "This domain is listed as unsafe, so no QR code is made for it.",
+          "docs": "https://linktocard-staging.names-on-base.workers.dev/docs/api#errors",
+          "details": {
+            "reason": "blocked_domain",
+            "source": "cloudflare"
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "path": "/v1/ai/qr",
+        "body": {
+          "url": "https://bit.ly/3abcdef",
+          "style": "soft-gradient"
+        }
+      },
+      "status": 422,
+      "wall_ms": 128,
+      "response": {
+        "error": {
+          "code": "url_refused",
+          "message": "Addresses of URL shorteners are not accepted: use the address the short link leads to.",
+          "docs": "https://linktocard-staging.names-on-base.workers.dev/docs/api#errors",
+          "details": {
+            "reason": "shortener"
+          }
+        }
+      }
+    }
+  ],
+  "usage_before": 12,
+  "usage_after": 17,
+  "run_finished": "2026-11-28T13:17:06.981Z"
+}

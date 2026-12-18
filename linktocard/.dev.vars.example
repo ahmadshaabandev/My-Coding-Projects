@@ -1,0 +1,57 @@
+# Local secrets for `wrangler dev`. Copy to .dev.vars (git-ignored) and fill in.
+# Production and staging secrets are set with `wrangler secret put <NAME> --env <env>`,
+# never in a file.
+
+# Required. Master key from which every site's signing secret is derived.
+# Any long random string works locally, e.g.: openssl rand -base64 48
+# Changing it invalidates every signed URL of every site.
+SIGNING_MASTER_SECRET=replace-with-a-long-random-string
+
+# Optional locally. Without it no email is sent: POST /auth/magic-link returns the
+# sign-in link as "dev_link" (development only) and prints it in the terminal.
+RESEND_API_KEY=
+
+# Optional locally; needed for the billing portal and plan changes. Locally and on staging
+# this is a SANDBOX key (pdl_sdbx_apikey_...). Production uses a LIVE key (pdl_live_apikey_...)
+# with only customer_portal_session.write and subscription.write, set with
+#   npx wrangler secret put PADDLE_API_KEY --env production
+# Never put a live key in this file or any committed file.
+PADDLE_API_KEY=
+
+# Optional locally; needed for POST /webhooks/paddle (secret of the sandbox
+# notification destination). Several secrets may be separated by commas while rotating.
+PADDLE_WEBHOOK_SECRET=
+
+# Optional locally; needed only to try a Whop checkout here (BILLING_PROVIDER "whop" and the
+# WHOP_* plan ids, which are empty in wrangler.toml's local section). Use a SANDBOX key from
+# https://sandbox.whop.com/dashboard/developer, with WHOP_ENVIRONMENT "sandbox" (the local
+# default), never a live one. The key needs exactly these permissions (scripts/setup-whop.md):
+#   checkout_configuration:create   create a checkout for each plan or top-up button
+#   member:basic:read               read the buyer's membership for "Manage subscription"
+#   member:manage                   get the membership's manage_url, and end a replaced
+#                                   Starter membership at the end of its period
+# Never grant payment:manage (refunds). Staging and production keys are set with
+#   npx wrangler secret put WHOP_API_KEY --env staging|production
+WHOP_API_KEY=
+
+# Optional locally; needed for POST /api/webhooks/whop (it answers 503 without it). The
+# webhook's signing secret as Whop shows it, ws_ prefix included; several may be separated
+# by commas while rotating. Whop cannot deliver to localhost, so locally this only checks
+# requests you sign yourself: any value of that form works, for example the obviously fake
+#   ws_0000000000000000000000000000000000000000000000000000000000000000
+WHOP_WEBHOOK_SECRET=
+
+# Not secrets, so they live in wrangler.toml per environment (not in this file):
+#   PADDLE_ENV            sandbox (local, staging) | production (live)
+#   PADDLE_CLIENT_TOKEN   test_... (sandbox) | live_... (live); public by design
+#   PADDLE_PRICE_*        pri_... ids of the same environment as the token
+#   CHECKOUT_ENABLED      "true" opens checkout; production stays "false" until Paddle
+#                         approves linktocard.com, so the pricing page shows "Coming soon"
+#   BILLING_PROVIDER      "whop" sends new checkouts to Whop, anything else to Paddle:
+#                         paddle (local, production) | whop (staging)
+#   WHOP_ENVIRONMENT      sandbox (local) | production (staging, production): Whop's API,
+#                         checkout host and Orders page
+#   WHOP_COMPANY_ID       biz_... the Whop business; empty locally
+#   WHOP_PLAN_STARTER, WHOP_PLAN_PRO, WHOP_PLAN_TOPUP
+#                         plan_... ids of the same Whop environment; empty locally, so a
+#                         Whop checkout stays closed there

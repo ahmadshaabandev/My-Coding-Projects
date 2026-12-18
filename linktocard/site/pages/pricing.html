@@ -1,0 +1,100 @@
+---
+title: Pricing
+<!-- feature:no-whop -->
+description: "[[site.name]] pricing: [[plan.free.name]] ([[plan.free.images]] images a month), [[plan.starter.name]] at [[plan.starter.price]] and [[plan.pro.name]] at [[plan.pro.price]] a month, plus manual top-ups. Billed by Paddle."
+<!-- /feature:no-whop -->
+<!-- feature:whop -->
+description: "[[site.name]] pricing: [[plan.free.name]] ([[plan.free.images]] images a month), [[plan.starter.name]] at [[plan.starter.price]] and [[plan.pro.name]] at [[plan.pro.price]] a month, plus manual top-ups. Payments processed by Whop."
+<!-- /feature:whop -->
+scripts: pricing
+---
+<main>
+
+<section class="section page-top">
+<div class="container">
+<div class="section-head">
+<p class="eyebrow">Pricing</p>
+<h1>Sized by rendered images.</h1>
+<!-- feature:no-whop -->
+<p>Three plans, each a fixed monthly price for a set number of images, and one optional top-up that you buy by hand. There is no metered billing and no overage. Prices are in USD and exclude tax; Paddle, our reseller and Merchant of Record, adds any applicable sales tax or VAT at checkout.</p>
+<!-- /feature:no-whop -->
+<!-- feature:whop -->
+<p>Three plans, each a fixed monthly price for a set number of images, and one optional top-up that you buy by hand. There is no metered billing and no overage. Prices are in USD and exclude tax. Any sales tax or VAT that Whop calculates for your location is added at checkout, and you see the total before you pay.</p>
+<!-- /feature:whop -->
+</div>
+<p class="alert alert-info" id="coming-soon" role="note" hidden>Paid plans and top-ups are coming soon. The [[plan.free.name]] plan is open now: [[plan.free.images]] images a month, no card required.</p>
+<p class="alert alert-warn" id="checkout-notice" role="alert" hidden></p>
+[[> pricing-table]]
+<div class="topup" id="top-up">
+<div>
+<h3>[[topup.price]] top-up: [[topup.images]] extra images</h3>
+<p>For accounts on [[topup.plans]]. Top-up images are used only after the month's allowance is used up and stay valid for [[topup.validDays]] days from purchase. A top-up is a one-time payment that you start yourself. It is never bought or billed automatically.</p>
+<p>[[topup.keepsPlan]]</p>
+<!-- feature:no-whop -->
+<p class="plan-billing">Billed by Paddle as &ldquo;[[topup.paddleName]]&rdquo;.</p>
+<!-- /feature:no-whop -->
+<!-- feature:whop -->
+<p class="plan-billing">One-time payment through Whop.</p>
+<!-- /feature:whop -->
+</div>
+<a class="btn btn-secondary" href="/pricing?checkout=topup" data-checkout="topup">Buy a top-up</a>
+</div>
+<p class="section-foot">Subscriptions renew monthly until cancelled. You can ask for a refund within 30 days of a payment: see the <a href="/refund">refund policy</a>.</p>
+<!-- feature:no-whop -->
+<p class="section-foot">Our order process is conducted by our online reseller Paddle.com. Paddle.com is the Merchant of Record for all our orders. Paddle handles payments and taxes: it charges your payment method, calculates, collects and remits any sales tax or VAT, and sends your receipt. Sold by [[legal.name]], trading as [[site.name]].</p>
+<!-- /feature:no-whop -->
+<!-- feature:whop -->
+<p class="section-foot">Payments are processed by Whop (whop.com). Whop acts as merchant of record solely in its capacity as payment processor (and, where Whop is responsible for the sales tax or VAT on your purchase, for that tax) and appears on your card or bank statement; [[legal.name]], trading as [[site.name]], is the seller and supplier of the service and is named on your receipt. Your payment is also covered by <a href="https://whop.com/buyer-terms/">Whop's buyer terms</a>.</p>
+<!-- /feature:whop -->
+</div>
+</section>
+
+<section class="section section-alt" id="counting">
+<div class="container">
+<div class="section-head">
+<p class="eyebrow">Fair counting</p>
+<h2>What counts as an image?</h2>
+<p>The rules are short, and they are the same ones the billing code enforces.</p>
+</div>
+[[> counting-rules]]
+<p class="section-foot">Checking a page with the free <a href="/tools/og-checker">Open Graph checker</a> needs no account and never counts as an image, on any plan.</p>
+<!-- feature:previews -->
+<p class="section-foot">The same goes for the one-app link preview checkers among the <a href="/tools">free tools</a>.</p>
+<!-- /feature:previews -->
+<!-- feature:pdf -->
+<p class="section-foot">The free <a href="/tools/html-to-pdf">HTML to PDF</a>, <a href="/tools/invoice-generator">invoice</a> and <a href="/tools/certificate-generator">certificate</a> tools need no account either and count nothing: up to [[pdf.toolPdfsPerHour]] PDFs per hour and [[pdf.toolPdfsPerDay]] per day from one network, each with a &ldquo;[[pdf.freeMark]]&rdquo; footer line.</p>
+<!-- /feature:pdf -->
+<!-- feature:localpdf -->
+<p class="section-foot">The free <a href="/tools/merge-pdf">Merge PDF</a> and <a href="/tools/image-to-pdf">Image to PDF</a> tools run in your browser: no account, the files are not uploaded, and nothing is counted.</p>
+<!-- /feature:localpdf -->
+<!-- feature:charts -->
+<p class="section-foot">The free <a href="/tools/chart-maker">chart maker</a> needs no account either and counts nothing. Its images carry the small corner mark of the [[plan.free.name]] plan.</p>
+<!-- /feature:charts -->
+</div>
+</section>
+
+<section class="section" id="limits">
+<div class="container">
+<div class="section-head">
+<p class="eyebrow">Limits</p>
+<h2>Plans and limits, side by side.</h2>
+<p>These tables are generated from the limits the service enforces.</p>
+</div>
+[[> limits-table]]
+<p class="section-foot">Questions about a plan? <a href="/contact">Get in touch</a> or read the <a href="/refund">refund policy</a>.</p>
+</div>
+</section>
+
+<section class="section cta-band">
+<div class="container cta">
+<div>
+<h2>Try it before you pay.</h2>
+<p>The [[plan.free.name]] plan gives you [[plan.free.images]] images a month. No card required.</p>
+</div>
+<div class="cluster">
+<a class="btn btn-primary" href="/login">Start free</a>
+</div>
+</div>
+</section>
+
+</main>

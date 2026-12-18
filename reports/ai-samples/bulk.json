@@ -1,0 +1,461 @@
+{
+  "run_started": "2026-11-28T13:12:23.353Z",
+  "usage_before": {
+    "plan": "pro",
+    "period_start": "2026-11-01T00:00:00.000Z",
+    "period_end": "2026-12-01T00:00:00.000Z",
+    "limit": 10000,
+    "used": 6,
+    "remaining": 9994,
+    "topup_remaining": 0,
+    "total_remaining": 9994,
+    "cache_days": 90,
+    "watermark": false
+  },
+  "preset": {
+    "request": {
+      "method": "POST",
+      "path": "/v1/ai/presets",
+      "body": {
+        "name": "Field Notes weekly header",
+        "style": "grain-minimal",
+        "palette": [
+          "#2f4f4f",
+          "#e9c46a",
+          "#f4f1de"
+        ],
+        "motif": "auto",
+        "layout": "left",
+        "size": "header"
+      }
+    },
+    "status": 201,
+    "wall_ms": 122,
+    "response": {
+      "id": "aip_us5cu1s32jbzsj9c",
+      "name": "Field Notes weekly header",
+      "style": "grain-minimal",
+      "palette": [
+        "#2f4f4f",
+        "#e9c46a",
+        "#f4f1de"
+      ],
+      "motif": "auto",
+      "layout": "left",
+      "size": "header",
+      "width": 1200,
+      "height": 400,
+      "logo_id": null,
+      "reference_ids": [],
+      "created_at": "2026-11-28T13:12:24.362Z",
+      "updated_at": "2026-11-28T13:12:24.362Z"
+    }
+  },
+  "batch_create": {
+    "request": {
+      "method": "POST",
+      "path": "/v1/ai/batches",
+      "body": {
+        "preset_id": "aip_us5cu1s32jbzsj9c",
+        "source": {
+          "csv": "(bulk-input.csv)"
+        },
+        "site_name": "Field Notes"
+      }
+    },
+    "status": 202,
+    "wall_ms": 886,
+    "started": "2026-11-28T13:12:24.428Z",
+    "response": {
+      "id": "aib_xv7gezso70r5igvk",
+      "status": "queued",
+      "paused": null,
+      "preset_id": "aip_us5cu1s32jbzsj9c",
+      "preset": {
+        "name": "Field Notes weekly header",
+        "style": "grain-minimal",
+        "palette": [
+          "#2f4f4f",
+          "#e9c46a",
+          "#f4f1de"
+        ],
+        "motif": "auto",
+        "layout": "left",
+        "size": "header",
+        "width": 1200,
+        "height": 400,
+        "logo": false
+      },
+      "site_name": "Field Notes",
+      "source": "csv",
+      "source_url": null,
+      "total": 5,
+      "counts": {
+        "queued": 5,
+        "running": 0,
+        "done": 0,
+        "failed": 0,
+        "cancelled": 0
+      },
+      "credits_used": 0,
+      "created_at": "2026-11-28T13:12:24.780Z",
+      "started_at": null,
+      "finished_at": null,
+      "zip_url": null,
+      "items": [
+        {
+          "index": 0,
+          "status": "queued",
+          "title": "Planting garlic in November: why the cold matters",
+          "description": "Cloves need six weeks below 10 °C to split into bulbs. Here is how to time it in a mild autumn.",
+          "url": "https://fieldnotes.example/garlic-november",
+          "cover": null,
+          "credits_used": 0,
+          "attempts": 0,
+          "error": null
+        },
+        {
+          "index": 1,
+          "status": "queued",
+          "title": "A beginner's guide to reading the night sky in winter",
+          "description": "Orion, the Pleiades and the Winter Hexagon, found with nothing but your eyes and a star chart.",
+          "url": "https://fieldnotes.example/winter-sky",
+          "cover": null,
+          "credits_used": 0,
+          "attempts": 0,
+          "error": null
+        },
+        {
+          "index": 2,
+          "status": "queued",
+          "title": "How we cut our heating bill by a third without new windows",
+          "description": "Draught strips, thermal curtains and a cheap thermometer did more than we expected.",
+          "url": "https://fieldnotes.example/heating-bill",
+          "cover": null,
+          "credits_used": 0,
+          "attempts": 0,
+          "error": null
+        },
+        {
+          "index": 3,
+          "status": "queued",
+          "title": "Mountain bread: a slow sourdough for high-altitude kitchens",
+          "description": "Lower boiling points and drier air change everything. A recipe tested at 1,800 metres.",
+          "url": "https://fieldnotes.example/mountain-bread",
+          "cover": null,
+          "credits_used": 0,
+          "attempts": 0,
+          "error": null
+        },
+        {
+          "index": 4,
+          "status": "queued",
+          "title": "Five quiet coastal walks for the first frost",
+          "description": "Short loops with tea at the end, picked for weekdays when the car parks are empty.",
+          "url": "https://fieldnotes.example/coastal-walks",
+          "cover": null,
+          "credits_used": 0,
+          "attempts": 0,
+          "error": null
+        }
+      ]
+    }
+  },
+  "polls": [
+    {
+      "t_s": 11,
+      "status": 200,
+      "batch_status": "running",
+      "counts": {
+        "queued": 4,
+        "running": 1,
+        "done": 0,
+        "failed": 0,
+        "cancelled": 0
+      },
+      "credits_used": 0
+    },
+    {
+      "t_s": 21,
+      "status": 200,
+      "batch_status": "running",
+      "counts": {
+        "queued": 3,
+        "running": 1,
+        "done": 1,
+        "failed": 0,
+        "cancelled": 0
+      },
+      "credits_used": 1
+    },
+    {
+      "t_s": 32,
+      "status": 200,
+      "batch_status": "running",
+      "counts": {
+        "queued": 2,
+        "running": 1,
+        "done": 2,
+        "failed": 0,
+        "cancelled": 0
+      },
+      "credits_used": 2
+    },
+    {
+      "t_s": 43,
+      "status": 200,
+      "batch_status": "running",
+      "counts": {
+        "queued": 1,
+        "running": 1,
+        "done": 3,
+        "failed": 0,
+        "cancelled": 0
+      },
+      "credits_used": 3
+    },
+    {
+      "t_s": 53,
+      "status": 200,
+      "batch_status": "running",
+      "counts": {
+        "queued": 0,
+        "running": 1,
+        "done": 4,
+        "failed": 0,
+        "cancelled": 0
+      },
+      "credits_used": 4
+    },
+    {
+      "t_s": 64,
+      "status": 200,
+      "batch_status": "done",
+      "counts": {
+        "queued": 0,
+        "running": 0,
+        "done": 5,
+        "failed": 0,
+        "cancelled": 0
+      },
+      "credits_used": 5
+    }
+  ],
+  "batch_final": {
+    "id": "aib_xv7gezso70r5igvk",
+    "status": "done",
+    "paused": null,
+    "preset_id": "aip_us5cu1s32jbzsj9c",
+    "preset": {
+      "name": "Field Notes weekly header",
+      "style": "grain-minimal",
+      "palette": [
+        "#2f4f4f",
+        "#e9c46a",
+        "#f4f1de"
+      ],
+      "motif": "auto",
+      "layout": "left",
+      "size": "header",
+      "width": 1200,
+      "height": 400,
+      "logo": false
+    },
+    "site_name": "Field Notes",
+    "source": "csv",
+    "source_url": null,
+    "total": 5,
+    "counts": {
+      "queued": 0,
+      "running": 0,
+      "done": 5,
+      "failed": 0,
+      "cancelled": 0
+    },
+    "credits_used": 5,
+    "created_at": "2026-11-28T13:12:24.780Z",
+    "started_at": "2026-11-28T13:12:26.209Z",
+    "finished_at": "2026-11-28T13:13:18.820Z",
+    "zip_url": "https://linktocard-staging.names-on-base.workers.dev/v1/ai/batches/aib_xv7gezso70r5igvk/zip",
+    "items": [
+      {
+        "index": 0,
+        "status": "done",
+        "title": "Planting garlic in November: why the cold matters",
+        "description": "Cloves need six weeks below 10 °C to split into bulbs. Here is how to time it in a mild autumn.",
+        "url": "https://fieldnotes.example/garlic-november",
+        "cover": {
+          "id": "e559dad51abf959fa2dc1a611705cbc9882a21c97a40d78fa66c6f1743861a29",
+          "url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/e559dad51abf959fa2dc1a611705cbc9882a21c97a40d78fa66c6f1743861a29.png",
+          "width": 1200,
+          "height": 400
+        },
+        "credits_used": 1,
+        "attempts": 1,
+        "error": null
+      },
+      {
+        "index": 1,
+        "status": "done",
+        "title": "A beginner's guide to reading the night sky in winter",
+        "description": "Orion, the Pleiades and the Winter Hexagon, found with nothing but your eyes and a star chart.",
+        "url": "https://fieldnotes.example/winter-sky",
+        "cover": {
+          "id": "8a99e7e1081b5a00c30f292320b24fbb7f64a10fd09806c7411d4fb0da7fcfd2",
+          "url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/8a99e7e1081b5a00c30f292320b24fbb7f64a10fd09806c7411d4fb0da7fcfd2.png",
+          "width": 1200,
+          "height": 400
+        },
+        "credits_used": 1,
+        "attempts": 1,
+        "error": null
+      },
+      {
+        "index": 2,
+        "status": "done",
+        "title": "How we cut our heating bill by a third without new windows",
+        "description": "Draught strips, thermal curtains and a cheap thermometer did more than we expected.",
+        "url": "https://fieldnotes.example/heating-bill",
+        "cover": {
+          "id": "2eb3e96a497ea4266d71b49445a9944876f0c5b0d1ad05c86fe56281c9e95e6e",
+          "url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/2eb3e96a497ea4266d71b49445a9944876f0c5b0d1ad05c86fe56281c9e95e6e.png",
+          "width": 1200,
+          "height": 400
+        },
+        "credits_used": 1,
+        "attempts": 1,
+        "error": null
+      },
+      {
+        "index": 3,
+        "status": "done",
+        "title": "Mountain bread: a slow sourdough for high-altitude kitchens",
+        "description": "Lower boiling points and drier air change everything. A recipe tested at 1,800 metres.",
+        "url": "https://fieldnotes.example/mountain-bread",
+        "cover": {
+          "id": "3ed0279182fcc0ea7276340ef0559988eccb7de331f9557141f6f05897f06152",
+          "url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/3ed0279182fcc0ea7276340ef0559988eccb7de331f9557141f6f05897f06152.png",
+          "width": 1200,
+          "height": 400
+        },
+        "credits_used": 1,
+        "attempts": 1,
+        "error": null
+      },
+      {
+        "index": 4,
+        "status": "done",
+        "title": "Five quiet coastal walks for the first frost",
+        "description": "Short loops with tea at the end, picked for weekdays when the car parks are empty.",
+        "url": "https://fieldnotes.example/coastal-walks",
+        "cover": {
+          "id": "f98614b9f053e2b59e39c0dbe20b705b8c025fbab984b71d449074e0de7f983c",
+          "url": "https://linktocard-staging.names-on-base.workers.dev/i/ai/f98614b9f053e2b59e39c0dbe20b705b8c025fbab984b71d449074e0de7f983c.png",
+          "width": 1200,
+          "height": 400
+        },
+        "credits_used": 1,
+        "attempts": 1,
+        "error": null
+      }
+    ]
+  },
+  "batch_wall_s_from_create_to_end": 64,
+  "zip": {
+    "status": 200,
+    "wall_ms": 786,
+    "bytes": 3981182,
+    "headers": {
+      "cache-control": "private, no-store",
+      "cf-ray": "a619a1570cc482d5-IAD",
+      "content-length": "3981182",
+      "content-type": "application/zip"
+    }
+  },
+  "signed": {
+    "recipe": "sig = hex HMAC-SHA256(site secret, pathname \\n sorted names \\n name=value lines), per src/ai/signed-cover.ts",
+    "url_without_sig": "/v1/ai/cover/s_aisamples7ey0v0o0.png?preset=aip_us5cu1s32jbzsj9c&title=The+first+snow+of+the+season%2C+and+what+it+changes&description=What+changes+in+the+garden%2C+the+kitchen+and+the+sky+when+winter+properly+arrives.&sig=(64 hex)",
+    "first": {
+      "status": 200,
+      "wall_ms": 9179,
+      "started": "2026-11-28T13:14:51.665Z",
+      "headers": {
+        "cache-control": "public, max-age=86400",
+        "cf-ray": "a619a3590b6b7c35-IAD",
+        "content-length": "849679",
+        "content-type": "image/png",
+        "etag": "\"79e9a1f79265e236d1f1b08b6da3713fa7f3f29fd70adcd62ee69d8b8628a207\"",
+        "x-ltc-cache": "miss",
+        "x-ltc-credits-used": "1"
+      },
+      "bytes": 849679,
+      "size": {
+        "width": 1200,
+        "height": 400
+      }
+    },
+    "second": {
+      "status": 200,
+      "wall_ms": 667,
+      "started": "2026-11-28T13:15:00.844Z",
+      "headers": {
+        "cache-control": "public, max-age=86400",
+        "cf-ray": "a619a3942b92d6d9-IAD",
+        "content-length": "849679",
+        "content-type": "image/png",
+        "etag": "\"79e9a1f79265e236d1f1b08b6da3713fa7f3f29fd70adcd62ee69d8b8628a207\"",
+        "x-ltc-cache": "hit",
+        "x-ltc-credits-used": "0"
+      },
+      "bytes": 849679,
+      "same_bytes": true
+    },
+    "usage_used_before": 11,
+    "usage_used_after": 12
+  },
+  "usage_after": {
+    "plan": "pro",
+    "period_start": "2026-11-01T00:00:00.000Z",
+    "period_end": "2026-12-01T00:00:00.000Z",
+    "limit": 10000,
+    "used": 12,
+    "remaining": 9988,
+    "topup_remaining": 0,
+    "total_remaining": 9988,
+    "cache_days": 90,
+    "watermark": false
+  },
+  "run_finished": "2026-11-28T13:14:05.333Z",
+  "signed_first_title": {
+    "recipe": "sig = hex HMAC-SHA256(site secret, pathname \\n sorted names \\n name=value lines), per src/ai/signed-cover.ts",
+    "url_without_sig": "/v1/ai/cover/s_aisamples7ey0v0o0.png?preset=aip_us5cu1s32jbzsj9c&title=Field+Notes%3A+the+first+snow+of+the+season&description=What+changes+in+the+garden%2C+the+kitchen+and+the+sky+when+winter+properly+arrives.&sig=(64 hex)",
+    "first": {
+      "status": 422,
+      "wall_ms": 16193,
+      "started": "2026-11-28T13:13:30.916Z",
+      "headers": {
+        "cache-control": "no-store",
+        "cf-ray": "a619a1605bab82d5-IAD",
+        "content-length": "230",
+        "content-type": "application/json; charset=utf-8"
+      },
+      "bytes": 230,
+      "size": null,
+      "error": "{\"error\":{\"code\":\"unclean_output\",\"message\":\"The generated image did not pass our image check twice. Nothing was charged; try another style or motif.\",\"docs\":\"https://linktocard-staging.names-on-base.workers.dev/docs/api#errors\"}}"
+    },
+    "second": {
+      "status": 422,
+      "wall_ms": 17578,
+      "started": "2026-11-28T13:13:47.110Z",
+      "headers": {
+        "cache-control": "no-store",
+        "cf-ray": "a619a1c7aad8d63b-IAD",
+        "content-length": "230",
+        "content-type": "application/json; charset=utf-8"
+      },
+      "bytes": 230,
+      "same_bytes": true
+    },
+    "note": "title \"Field Notes: ...\" -> motif auto picked paper-stack (stem \"note\"); the check flagged document_or_form on all 4 generations (2 per request); 422 unclean_output, nothing charged"
+  }
+}

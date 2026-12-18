@@ -1,0 +1,7 @@
+/*
+ * The office-to-PDF pages (/tools/word-to-pdf, /tools/excel-to-pdf, /tools/powerpoint-to-pdf), loaded by those pages
+ * only (front matter `styles: office-pdf`), so a build without the feature "office" carries none of it.
+ */
+
+/* The pages print the chosen file's name: a long name without spaces wraps instead of widening the form (word-break for Safari before 15.4). */
+#office-chosen { min-width: 0; word-break: break-word; overflow-wrap: anywhere; }

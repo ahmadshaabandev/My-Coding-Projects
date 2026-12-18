@@ -1,0 +1,60 @@
+{
+  "id": "msg_xxxxxxxxxxxxxxxxxxxxxxxx",
+  "type": "refund.updated",
+  "api_version": "v1",
+  "timestamp": "2026-08-10T17:03:24.291Z",
+  "company_id": "biz_xxxxxxxxxxxxxx",
+  "data": {
+    "id": "rf_xxxxxxxxxxxxxx",
+    "amount": 8,
+    "currency": "usd",
+    "status": "succeeded",
+    "created_at": "2026-01-01T12:00:00.000Z",
+    "metadata": null,
+    "provider": "multi_psp",
+    "provider_created_at": null,
+    "reference_status": null,
+    "reference_type": null,
+    "reference_value": null,
+    "payment": {
+      "id": "pay_xxxxxxxxxxxxxx",
+      "billing_reason": "one_time",
+      "card_brand": null,
+      "card_last4": null,
+      "created_at": "2026-01-01T12:00:00.000Z",
+      "currency": "usd",
+      "dispute_alerted_at": null,
+      "member": {
+        "id": "mber_xxxxxxxxxxxxxx",
+        "phone": null
+      },
+      "membership": {
+        "id": "mem_xxxxxxxxxxxxxx",
+        "status": "completed"
+      },
+      "metadata": null,
+      "paid_at": "2026-01-01T12:00:00.000Z",
+      "payment_method_type": "card",
+      "plan": {
+        "id": "plan_xxxxxxxxxxxxx",
+        "metadata": null
+      },
+      "product": {
+        "id": "prod_xxxxxxxxxxxxxx",
+        "metadata": null
+      },
+      "subtotal": 8,
+      "tax_amount": null,
+      "tax_behavior": null,
+      "tax_refunded_amount": null,
+      "total": 8,
+      "usd_total": 8,
+      "user": {
+        "id": "user_xxxxxxxxxxxxxx",
+        "email": "tanya@example.com",
+        "name": null,
+        "username": "tanyacole"
+      }
+    }
+  }
+}

@@ -1,0 +1,399 @@
+{
+  "sources": {
+    "model_calls_and_neurons": "Cloudflare GraphQL aiInferenceAdaptiveGroups, account filter, datetime >= 2026-11-28T13:09:00Z; polled at 13:19:48, 13:20:40 and 13:23:34 UTC, identical totals each time",
+    "cpu": "wrangler tail --format json (cpuTime per invocation) and GraphQL workersInvocationsAdaptive (scriptName linktocard-staging, per-minute max and quantiles)",
+    "price": "$0.011 per 1,000 neurons (task brief / AI-SPEC section 0)",
+    "attribution": "calls per tool from this run's requests, tail log lines \"[ai] background refused by the check (attempt n)\" and D1 ai_assets.meta.attempts; per-size check tokens from minutes holding one image size only"
+  },
+  "run_window_utc": {
+    "from": "2026-11-28T13:09:00Z",
+    "to_last_call": "2026-11-28T13:17:00Z"
+  },
+  "analytics_totals": {
+    "@cf/black-forest-labs/flux-2-klein-4b": {
+      "calls": 23,
+      "neurons": 2396.6000000000004,
+      "input_tokens": 0,
+      "output_tokens": 0
+    },
+    "@cf/mistralai/mistral-small-3.1-24b-instruct": {
+      "calls": 23,
+      "neurons": 842.3642063140869,
+      "input_tokens": 24665,
+      "output_tokens": 1112
+    }
+  },
+  "total_neurons": 3238.9642063140873,
+  "total_usd": 0.03562860626945496,
+  "klein_neurons_per_call": 104.20000000000002,
+  "klein_usd_per_call": 0.0011462000000000002,
+  "klein_note": "every klein call billed 104.2 neurons, whether 1216x640, 1216x400 or 1024x1024 (1,048,576 px): the 1024x1024 QR background was NOT billed as 2 megapixels",
+  "mistral_neurons_per_token": {
+    "input": 0.03187599909810175,
+    "output": 0.05048802972314919,
+    "max_residual_neurons": 1.8758125293061312e-06
+  },
+  "mistral_input_tokens_per_check": {
+    "cover 1216x640": 1116.0,
+    "header 1216x400": 756.0,
+    "qr 1024x1024": 1487
+  },
+  "mistral_neurons_per_check": {
+    "cover 1216x640": 37.99704042019272,
+    "header 1216x400": 26.521680744876086,
+    "qr 1024x1024": 49.82303608558846
+  },
+  "mistral_usd_per_check": {
+    "cover 1216x640": 0.0004179674446221199,
+    "header 1216x400": 0.00029173848819363693,
+    "qr 1024x1024": 0.000548053396941473
+  },
+  "per_tool_this_run": {
+    "tool1_covers": {
+      "klein": 6,
+      "checks": 6,
+      "size": "cover 1216x640",
+      "what": "5 finals + 1 free preview; the cover from the preview reused its background (0 model calls)",
+      "credits": 6,
+      "retries": 0,
+      "neurons": 853.1822425211564,
+      "usd": 0.00938500466773272,
+      "usd_per_credit_charged": 0.0015641674446221201
+    },
+    "tool2_bulk_and_signed": {
+      "klein": 10,
+      "checks": 10,
+      "size": "header 1216x400",
+      "what": "5 bulk headers (no retry) + signed cover: first title 2 requests x 2 generations all refused (document_or_form), second title 1 generation",
+      "credits": 6,
+      "retries": 2,
+      "neurons": 1307.216807448761,
+      "usd": 0.014379384881936371,
+      "usd_per_credit_charged": 0.0023965641469893954
+    },
+    "tool3_qr": {
+      "klein": 7,
+      "checks": 7,
+      "size": "qr 1024x1024",
+      "what": "5 paid (qr-5 needed a second generation: document_or_form) + 1 free preview; 3 refused URLs made no model call",
+      "credits": 5,
+      "retries": 1,
+      "neurons": 1078.1612525991193,
+      "usd": 0.011859773778590313,
+      "usd_per_credit_charged": 0.0023719547557180627
+    }
+  },
+  "per_output": {
+    "cover 1200x630 (Tool 1)": {
+      "neurons_clean": 142.19704042019274,
+      "usd_clean": 0.0015641674446221201,
+      "neurons_one_retry": 284.39408084038547,
+      "usd_one_retry": 0.0031283348892442403,
+      "neurons_unclean_422_wasted": 284.39408084038547,
+      "usd_unclean_422_wasted": 0.0031283348892442403
+    },
+    "bulk header 1200x400 / signed cover (Tool 2)": {
+      "neurons_clean": 130.7216807448761,
+      "usd_clean": 0.001437938488193637,
+      "neurons_one_retry": 261.4433614897522,
+      "usd_one_retry": 0.002875876976387274,
+      "neurons_unclean_422_wasted": 261.4433614897522,
+      "usd_unclean_422_wasted": 0.002875876976387274
+    },
+    "QR 2048x2048 or 600x600 preview (Tool 3)": {
+      "neurons_clean": 154.02303608558847,
+      "usd_clean": 0.0016942533969414731,
+      "neurons_one_retry": 308.04607217117695,
+      "usd_one_retry": 0.0033885067938829463,
+      "neurons_unclean_422_wasted": 308.04607217117695,
+      "usd_unclean_422_wasted": 0.0033885067938829463
+    }
+  },
+  "margin_at_1_credit": {
+    "cover 1200x630 (Tool 1)": {
+      "top-up ($0.008/credit)": {
+        "clean": {
+          "usd": 0.00643583255537788,
+          "pct": 80.4479069422235
+        },
+        "one_retry": {
+          "usd": 0.0048716651107557594,
+          "pct": 60.895813884446994
+        }
+      },
+      "Starter ($9 for 2,000 = $0.0045)": {
+        "clean": {
+          "usd": 0.0029358325553778793,
+          "pct": 65.24072345284176
+        },
+        "one_retry": {
+          "usd": 0.0013716651107557594,
+          "pct": 30.48144690568354
+        }
+      },
+      "Pro ($29 for 10,000 = $0.0029)": {
+        "clean": {
+          "usd": 0.0013358325553778797,
+          "pct": 46.063191564754476
+        },
+        "one_retry": {
+          "usd": -0.00022833488924424048,
+          "pct": -7.873616870491053
+        }
+      }
+    },
+    "bulk header 1200x400 / signed cover (Tool 2)": {
+      "top-up ($0.008/credit)": {
+        "clean": {
+          "usd": 0.006562061511806363,
+          "pct": 82.02576889757954
+        },
+        "one_retry": {
+          "usd": 0.005124123023612726,
+          "pct": 64.05153779515906
+        }
+      },
+      "Starter ($9 for 2,000 = $0.0045)": {
+        "clean": {
+          "usd": 0.0030620615118063625,
+          "pct": 68.04581137347473
+        },
+        "one_retry": {
+          "usd": 0.0016241230236127258,
+          "pct": 36.09162274694946
+        }
+      },
+      "Pro ($29 for 10,000 = $0.0029)": {
+        "clean": {
+          "usd": 0.0014620615118063629,
+          "pct": 50.41591420021941
+        },
+        "one_retry": {
+          "usd": 2.412302361272595e-05,
+          "pct": 0.8318284004388259
+        }
+      }
+    },
+    "QR 2048x2048 or 600x600 preview (Tool 3)": {
+      "top-up ($0.008/credit)": {
+        "clean": {
+          "usd": 0.006305746603058527,
+          "pct": 78.82183253823158
+        },
+        "one_retry": {
+          "usd": 0.0046114932061170535,
+          "pct": 57.643665076463165
+        }
+      },
+      "Starter ($9 for 2,000 = $0.0045)": {
+        "clean": {
+          "usd": 0.0028057466030585263,
+          "pct": 62.349924512411704
+        },
+        "one_retry": {
+          "usd": 0.0011114932061170534,
+          "pct": 24.69984902482341
+        }
+      },
+      "Pro ($29 for 10,000 = $0.0029)": {
+        "clean": {
+          "usd": 0.0012057466030585267,
+          "pct": 41.57746907098368
+        },
+        "one_retry": {
+          "usd": -0.0004885067938829465,
+          "pct": -16.84506185803264
+        }
+      }
+    }
+  },
+  "margin_observed_this_run_per_credit_charged": {
+    "tool1_covers": {
+      "top-up ($0.008/credit)": {
+        "usd": 0.00643583255537788,
+        "pct": 80.4479069422235
+      },
+      "Starter ($9 for 2,000 = $0.0045)": {
+        "usd": 0.0029358325553778793,
+        "pct": 65.24072345284176
+      },
+      "Pro ($29 for 10,000 = $0.0029)": {
+        "usd": 0.0013358325553778797,
+        "pct": 46.063191564754476
+      }
+    },
+    "tool2_bulk_and_signed": {
+      "top-up ($0.008/credit)": {
+        "usd": 0.005603435853010605,
+        "pct": 70.04294816263257
+      },
+      "Starter ($9 for 2,000 = $0.0045)": {
+        "usd": 0.0021034358530106043,
+        "pct": 46.74301895579121
+      },
+      "Pro ($29 for 10,000 = $0.0029)": {
+        "usd": 0.0005034358530106044,
+        "pct": 17.359857000365672
+      }
+    },
+    "tool3_qr": {
+      "top-up ($0.008/credit)": {
+        "usd": 0.0056280452442819375,
+        "pct": 70.35056555352422
+      },
+      "Starter ($9 for 2,000 = $0.0045)": {
+        "usd": 0.002128045244281937,
+        "pct": 47.28989431737638
+      },
+      "Pro ($29 for 10,000 = $0.0029)": {
+        "usd": 0.0005280452442819371,
+        "pct": 18.20845669937714
+      }
+    }
+  },
+  "code_estimate_vs_measured": {
+    "cover background (AI.models + AI.outputCheck.estimatedNeurons)": {
+      "estimate": 204.2,
+      "measured": 142.19704042019274
+    },
+    "header background": {
+      "estimate": 204.2,
+      "measured": 130.7216807448761
+    },
+    "qr background 1024x1024": {
+      "estimate": 308.4,
+      "measured": 154.02303608558847
+    },
+    "source_of_estimate": "D1 ai_assets.meta.estimated_neurons of this run"
+  },
+  "free_allocation": {
+    "neurons_per_day": 10000,
+    "this_run_neurons": 3238.9642063140873,
+    "this_run_share": 0.3238964206314087,
+    "clean_outputs_per_free_day": {
+      "cover 1200x630 (Tool 1)": 70.32495170398741,
+      "bulk header 1200x400 / signed cover (Tool 2)": 76.49840441936003,
+      "QR 2048x2048 or 600x600 preview (Tool 3)": 64.92535307798464
+    },
+    "note": "the allocation is per Cloudflare account per day, shared by staging, production and anything else on the account"
+  },
+  "cpu_ms_per_invocation_tail": {
+    "POST /v1/ai/covers (new background, 1200x630)": [
+      1287,
+      1754,
+      1483,
+      879,
+      703
+    ],
+    "POST /v1/ai/covers (reused preview background)": [
+      713
+    ],
+    "POST /api/tools/ai/cover-preview (600x315)": [
+      312
+    ],
+    "queue consumer: 1 invocation, 5 bulk headers 1200x400 (max_batch_size 5)": [
+      3900
+    ],
+    "GET signed cover (first view, generated)": [
+      1336
+    ],
+    "GET signed cover (second view, from R2)": [
+      11
+    ],
+    "GET signed cover (422 unclean_output, 2 generations)": [
+      100,
+      55
+    ],
+    "POST /v1/ai/qr (paid 2048x2048 + SVG)": [
+      2972,
+      3398,
+      3173,
+      2572,
+      3297
+    ],
+    "POST /api/tools/ai/qr-preview (600x600)": [
+      1464
+    ],
+    "POST /v1/ai/qr refused URL (422 url_refused)": [
+      6,
+      3,
+      2
+    ]
+  },
+  "cpu_limit_ms": 10000,
+  "cpu_analytics_per_minute": [
+    {
+      "minute": "2026-11-28T13:10:00Z",
+      "requests": 6,
+      "errors": 0,
+      "cpu_p50_ms": 8.277,
+      "cpu_p99_ms": 1754.612,
+      "cpu_max_ms": 1754.612,
+      "wall_max_ms": 10832.403
+    },
+    {
+      "minute": "2026-11-28T13:11:00Z",
+      "requests": 7,
+      "errors": 0,
+      "cpu_p50_ms": 11.091,
+      "cpu_p99_ms": 879.991,
+      "cpu_max_ms": 879.991,
+      "wall_max_ms": 11992.321
+    },
+    {
+      "minute": "2026-11-28T13:12:00Z",
+      "requests": 7,
+      "errors": 0,
+      "cpu_p50_ms": 12.439,
+      "cpu_p99_ms": 3900.362,
+      "cpu_max_ms": 3900.362,
+      "wall_max_ms": 53325.673
+    },
+    {
+      "minute": "2026-11-28T13:13:00Z",
+      "requests": 7,
+      "errors": 0,
+      "cpu_p50_ms": 15.031,
+      "cpu_p99_ms": 117.4,
+      "cpu_max_ms": 117.4,
+      "wall_max_ms": 16919.771
+    },
+    {
+      "minute": "2026-11-28T13:14:00Z",
+      "requests": 3,
+      "errors": 0,
+      "cpu_p50_ms": 9.811,
+      "cpu_p99_ms": 1336.742,
+      "cpu_max_ms": 1336.742,
+      "wall_max_ms": 9018.477
+    },
+    {
+      "minute": "2026-11-28T13:15:00Z",
+      "requests": 7,
+      "errors": 0,
+      "cpu_p50_ms": 7.294,
+      "cpu_p99_ms": 3398.484,
+      "cpu_max_ms": 3398.484,
+      "wall_max_ms": 15557.623
+    },
+    {
+      "minute": "2026-11-28T13:16:00Z",
+      "requests": 11,
+      "errors": 0,
+      "cpu_p50_ms": 5.549,
+      "cpu_p99_ms": 3297.338,
+      "cpu_max_ms": 3297.338,
+      "wall_max_ms": 21296.953
+    },
+    {
+      "minute": "2026-11-28T13:17:00Z",
+      "requests": 5,
+      "errors": 0,
+      "cpu_p50_ms": 2.244,
+      "cpu_p99_ms": 6.873,
+      "cpu_max_ms": 6.873,
+      "wall_max_ms": 143.995
+    }
+  ],
+  "excluded": "Workers requests and CPU, R2 storage and operations, D1, Queues, email, Paddle fees: not in these numbers"
+}

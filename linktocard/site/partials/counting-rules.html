@@ -1,0 +1,74 @@
+<dl class="rules">
+<div>
+<dt>One image is one rendered size <span class="rule-tag">counts 1</span></dt>
+<dd>The same card rendered in two sizes is two images.</dd>
+</div>
+<div>
+<dt>Failed renders never count <span class="rule-tag">counts 0</span></dt>
+<dd>If a render ends in an error, nothing is taken from your quota.</dd>
+</div>
+<div>
+<dt>Cache hits never count <span class="rule-tag">counts 0</span></dt>
+<dd>A rendered image is kept for [[plan.free.cacheDays]] days on [[plan.free.name]], [[plan.starter.cacheDays]] on [[plan.starter.name]] and [[plan.pro.cacheDays]] on [[plan.pro.name]]. Requests for it in that time are served from cache and are not counted again.</dd>
+</div>
+<div>
+<dt>Unused quota does not roll over</dt>
+<dd>The monthly allowance resets at the start of each billing period.</dd>
+</div>
+<div>
+<dt>The limit is a hard stop</dt>
+<dd>When the allowance and any top-up images are used up, new renders answer HTTP 402 until the next period. There is no overage billing on any plan.</dd>
+</div>
+<div>
+<dt>Top-ups are manual</dt>
+<dd>On [[topup.plans]], you can buy [[topup.images]] extra images for [[topup.price]] whenever you choose. A top-up is never bought or billed automatically. [[topup.keepsPlanShort]] [[> topup-closed-note]]</dd>
+</div>
+<!-- feature:pdf -->
+<div class="rule-wide" id="pdf-counting">
+<dt>A PDF counts by its pages <span class="rule-tag">counts [[pdf.baseUnits]]&ndash;[[pdf.maxUnits]]</span></dt>
+<dd>A PDF of 1 to [[pdf.basePages]] pages counts as [[pdf.baseUnits]] images, and each further [[pdf.extraPagesPerUnit]] pages started add one more, up to [[pdf.maxUnits]] images for the longest PDF of [[pdf.maxPages]] pages. It is taken as one block, from the monthly allowance or from one top-up, never split between them. Failed renders and stored PDFs served again count nothing, as for images. <a href="/docs/pdf#what-counts">How PDFs are counted</a></dd>
+</div>
+<!-- /feature:pdf -->
+<!-- feature:batch -->
+<div class="rule-wide" id="batch-counting">
+<dt>Bulk documents count document by document <span class="rule-tag">per document</span></dt>
+<dd>A batch makes one PDF per row, and each is counted like a PDF of its own pages when it is made. A batch starts only when at least [[pdf.baseUnits]] images per row are left. Documents that fail or are cancelled before they start count nothing. <a href="/docs/bulk#what-counts">How batches are counted</a></dd>
+</div>
+<!-- /feature:batch -->
+<!-- feature:toolkit -->
+<div class="rule-wide" id="toolkit-counting">
+<dt>The PDF toolkit counts by the pages it delivers <span class="rule-tag">counts 1 per [[toolkit.pagesPerUnit]] pages</span></dt>
+<dd>A merge, split, stamp, fill, image-to-PDF or protect request counts one image for each started block of [[toolkit.pagesPerUnit]] pages of its result, at least one, taken as one block; a split counts each new file on its own pages. Reading a form's fields counts nothing. Every request that succeeds counts, also the same request again. <a href="/docs/pdf-tools#what-counts">How the toolkit is counted</a></dd>
+</div>
+<!-- /feature:toolkit -->
+<!-- feature:linkcards -->
+<div>
+<dt>A card from a link is a card <span class="rule-tag">counts 1</span></dt>
+<dd>A card made from a page's own title and description counts one image, and the same card again counts nothing while it is stored. Reading the page never counts as an image. <a href="/docs/link-cards#what-counts">Details</a></dd>
+</div>
+<!-- /feature:linkcards -->
+<!-- feature:email -->
+<div>
+<dt>Email images count once per distinct value <span class="rule-tag">counts 1</span></dt>
+<dd>Each distinct reader value, such as a first name, is one card: rendered and counted once, then served from storage to everyone with that value. When its stored copy expires, it is rendered again without being counted again, for [[email.chargeMemoryDays]] days from its count. <a href="/docs/email-images#caching-and-what-counts">Details</a></dd>
+</div>
+<!-- /feature:email -->
+<!-- feature:charts -->
+<div>
+<dt>A chart image counts once <span class="rule-tag">counts 1</span></dt>
+<dd>A new chart counts one image the first time it is drawn, and repeat views count nothing. When its stored copy expires, it is drawn again without being counted again, for [[charts.chargeMemoryDays]] days from its count. The free chart maker counts nothing. <a href="/docs/charts#what-counts">Details</a></dd>
+</div>
+<!-- /feature:charts -->
+<!-- feature:ai -->
+<div class="rule-wide" id="ai-counting">
+<dt>An AI image counts [[ai.creditsPerImageImages]], a game thumbnail [[ai.thumbnailCreditsImages]] <span class="rule-tag">counts [[ai.creditsPerImage]] or [[ai.raw.thumbnailCredits]]</span></dt>
+<dd>A cover, a newsletter header or a QR code made by the AI image tools counts [[ai.creditsPerImageImages]], and so does a new background for the same text. A game icon counts [[ai.iconCreditsImages]] and a [[ai.thumbnailWidth]] &times; [[ai.thumbnailHeight]] game thumbnail [[ai.thumbnailCreditsImages]], taken together from the monthly images or from one top-up. [[ai.paidByText]] Refused and failed images count nothing. <a href="/docs/ai-images#what-counts">How AI images are counted</a></dd>
+</div>
+<!-- /feature:ai -->
+<!-- feature:office -->
+<div class="rule-wide" id="office-counting">
+<dt>An office file converted to PDF counts [[office.creditsImages]] <span class="rule-tag">counts [[office.credits]]</span></dt>
+<dd>A Word, Excel or PowerPoint file converted to PDF on our tool pages counts [[office.creditsImages]], whatever its number of pages, from the monthly allowance or a top-up, and only once its PDF is made. Files that cannot be converted, or whose PDF would have more than [[office.maxPages]] pages, count nothing. The PDF is not stored, so one whose download does not reach you still counts.</dd>
+</div>
+<!-- /feature:office -->
+</dl>

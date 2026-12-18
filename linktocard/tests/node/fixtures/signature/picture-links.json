@@ -1,0 +1,517 @@
+[
+ {
+  "form": "D1 Drive, Share > Copy link",
+  "typed": "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view?usp=sharing",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D2 Drive, usp=drive_link",
+  "typed": "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view?usp=drive_link",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D3 Drive, /edit",
+  "typed": "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/edit",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D4 Drive, /preview",
+  "typed": "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/preview",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D5 Drive, no last segment",
+  "typed": "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D6 Drive, /file/u/N/d/",
+  "typed": "https://drive.google.com/file/u/0/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D7 Drive, /u/N/file/d/",
+  "typed": "https://drive.google.com/u/1/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D8 Drive, older Workspace /a/domain/",
+  "typed": "https://drive.google.com/a/example.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view?usp=sharing",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D9 Drive, open?id=",
+  "typed": "https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWxYz0123456",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D10 Drive, open?id= with an older 28-character id",
+  "typed": "https://drive.google.com/open?id=0BxAbCdEfGhIjKlMnOpQrStUvWxY",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/0BxAbCdEfGhIjKlMnOpQrStUvWxY"
+ },
+ {
+  "form": "D11 Drive, uc?id=&export=download",
+  "typed": "https://drive.google.com/uc?id=1AbCdEfGhIjKlMnOpQrStUvWxYz0123456&export=download",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D12 Drive, uc?export=view&id=",
+  "typed": "https://drive.google.com/uc?export=view&id=1AbCdEfGhIjKlMnOpQrStUvWxYz0123456",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D13 Drive, /u/N/uc",
+  "typed": "https://drive.google.com/u/0/uc?id=1AbCdEfGhIjKlMnOpQrStUvWxYz0123456&export=download",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D14 docs.google.com/uc?id=",
+  "typed": "https://docs.google.com/uc?id=1AbCdEfGhIjKlMnOpQrStUvWxYz0123456",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D15 docs.google.com/file/d/",
+  "typed": "https://docs.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/edit",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D16 drive.usercontent.google.com/download?id=",
+  "typed": "https://drive.usercontent.google.com/download?id=1AbCdEfGhIjKlMnOpQrStUvWxYz0123456&export=view",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D17 drive.usercontent.google.com/u/N/uc?id=",
+  "typed": "https://drive.usercontent.google.com/u/0/uc?id=1AbCdEfGhIjKlMnOpQrStUvWxYz0123456&export=download",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D18 already converted, thumbnail",
+  "typed": "https://drive.google.com/thumbnail?id=1AbCdEfGhIjKlMnOpQrStUvWxYz0123456&sz=w1000",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D19 already converted, lh3",
+  "typed": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D20 already converted, lh3 with a size",
+  "typed": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456=w600-h200",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D21 resourcekey on a file link",
+  "typed": "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view?usp=sharing&resourcekey=0-AbCdEfGhIjKlMnOpQrStUv",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456?resourcekey=0-AbCdEfGhIjKlMnOpQrStUv"
+ },
+ {
+  "form": "D22 resourcekey on open?id=",
+  "typed": "https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWxYz0123456&resourcekey=0-AbCdEfGhIjKlMnOpQrStUv",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456?resourcekey=0-AbCdEfGhIjKlMnOpQrStUv"
+ },
+ {
+  "form": "D23 resourcekey on lh3",
+  "typed": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456?resourcekey=0-AbCdEfGhIjKlMnOpQrStUv",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456?resourcekey=0-AbCdEfGhIjKlMnOpQrStUv"
+ },
+ {
+  "form": "D24 a resourcekey that is not one is left out",
+  "typed": "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view?resourcekey=bad%20key",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "D25 a fragment is dropped",
+  "typed": "https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view#heading",
+  "kind": "drive",
+  "direct": "https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456"
+ },
+ {
+  "form": "X1 Dropbox, /scl/fi/ with rlkey, st, dl=0",
+  "typed": "https://www.dropbox.com/scl/fi/abc123def456ghi789jkl/logo-small.png?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m&st=abcd1234&dl=0",
+  "kind": "dropbox",
+  "direct": "https://www.dropbox.com/scl/fi/abc123def456ghi789jkl/logo-small.png?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m&st=abcd1234&raw=1"
+ },
+ {
+  "form": "X2 Dropbox, dl=1",
+  "typed": "https://www.dropbox.com/scl/fi/abc123def456ghi789jkl/logo-small.png?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m&dl=1",
+  "kind": "dropbox",
+  "direct": "https://www.dropbox.com/scl/fi/abc123def456ghi789jkl/logo-small.png?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m&raw=1"
+ },
+ {
+  "form": "X3 Dropbox, without www, e=1",
+  "typed": "https://dropbox.com/scl/fi/abc123def456ghi789jkl/logo-small.png?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m&e=1&dl=0",
+  "kind": "dropbox",
+  "direct": "https://www.dropbox.com/scl/fi/abc123def456ghi789jkl/logo-small.png?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m&e=1&raw=1"
+ },
+ {
+  "form": "X4 Dropbox, old /s/ link",
+  "typed": "https://www.dropbox.com/s/a1b2c3d4e5f6g7h/logo-small.png?dl=0",
+  "kind": "dropbox",
+  "direct": "https://www.dropbox.com/s/a1b2c3d4e5f6g7h/logo-small.png?raw=1"
+ },
+ {
+  "form": "X5 Dropbox, old /s/ link without a query",
+  "typed": "https://www.dropbox.com/s/a1b2c3d4e5f6g7h/logo-small.png",
+  "kind": "dropbox",
+  "direct": "https://www.dropbox.com/s/a1b2c3d4e5f6g7h/logo-small.png?raw=1"
+ },
+ {
+  "form": "X6 Dropbox, raw=1 already, first",
+  "typed": "https://www.dropbox.com/scl/fi/abc123def456ghi789jkl/logo-small.png?raw=1&rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m",
+  "kind": "dropbox",
+  "direct": "https://www.dropbox.com/scl/fi/abc123def456ghi789jkl/logo-small.png?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m&raw=1"
+ },
+ {
+  "form": "X7 Dropbox, a space in the name, a fragment",
+  "typed": "https://www.dropbox.com/scl/fi/abc123def456ghi789jkl/Example%20logo.png?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m&dl=0#x",
+  "kind": "dropbox",
+  "direct": "https://www.dropbox.com/scl/fi/abc123def456ghi789jkl/Example%20logo.png?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m&raw=1"
+ },
+ {
+  "form": "X8 Dropbox, an .svg name (W-B76 note too)",
+  "typed": "https://www.dropbox.com/scl/fi/abc123def456ghi789jkl/logo.svg?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m&dl=0",
+  "kind": "dropbox",
+  "direct": "https://www.dropbox.com/scl/fi/abc123def456ghi789jkl/logo.svg?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m&raw=1"
+ },
+ {
+  "form": "R1 Drive folder",
+  "typed": "https://drive.google.com/drive/folders/1ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543?usp=sharing",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "folder"
+ },
+ {
+  "form": "R2 Drive folder, /drive/u/N/",
+  "typed": "https://drive.google.com/drive/u/0/folders/1ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "folder"
+ },
+ {
+  "form": "R3 Drive folder, folderview",
+  "typed": "https://drive.google.com/folderview?id=1ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "folder"
+ },
+ {
+  "form": "R4 Drive folder, embeddedfolderview",
+  "typed": "https://drive.google.com/embeddedfolderview?id=1ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "folder"
+ },
+ {
+  "form": "R5 Google Docs",
+  "typed": "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/edit?usp=sharing",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "not-file"
+ },
+ {
+  "form": "R6 Google Sheets",
+  "typed": "https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/edit#gid=0",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "not-file"
+ },
+ {
+  "form": "R7 Google Slides",
+  "typed": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/edit",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "not-file"
+ },
+ {
+  "form": "R8 Google Forms",
+  "typed": "https://docs.google.com/forms/d/e/1FAIpQLSAbCdEfGhIjKlMnOpQrStUvWxYz/viewform",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "not-file"
+ },
+ {
+  "form": "R9 Drive, no file (My Drive)",
+  "typed": "https://drive.google.com/drive/my-drive",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "not-file"
+ },
+ {
+  "form": "R10 Drive, home",
+  "typed": "https://drive.google.com/",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "not-file"
+ },
+ {
+  "form": "R11 Drive, an id too short",
+  "typed": "https://drive.google.com/open?id=abc",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "not-file"
+ },
+ {
+  "form": "R12 Drive, uc without id",
+  "typed": "https://drive.google.com/uc?export=view",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "not-file"
+ },
+ {
+  "form": "R13 drive.usercontent without id",
+  "typed": "https://drive.usercontent.google.com/download?export=view",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "not-file"
+ },
+ {
+  "form": "R14 lh3 /d/ without id",
+  "typed": "https://lh3.googleusercontent.com/d/",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "not-file"
+ },
+ {
+  "form": "R15 Dropbox folder, /scl/fo/",
+  "typed": "https://www.dropbox.com/scl/fo/abc123def456ghi789jkl/AbCdEfGhIjKlMnOp?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m&dl=0",
+  "kind": "refused",
+  "service": "dropbox",
+  "reason": "folder"
+ },
+ {
+  "form": "R16 Dropbox folder, old /sh/",
+  "typed": "https://www.dropbox.com/sh/a1b2c3d4e5f6g7h/AAAbCdEfGhIjKlMnOp?dl=0",
+  "kind": "refused",
+  "service": "dropbox",
+  "reason": "folder"
+ },
+ {
+  "form": "R17 OneDrive short link (2024 form)",
+  "typed": "https://1drv.ms/i/c/0123456789abcdef/EaBcDeFgHiJkLmNoPqRsTuV",
+  "kind": "refused",
+  "service": "onedrive",
+  "reason": "unusable"
+ },
+ {
+  "form": "R18 OneDrive short link (older form)",
+  "typed": "https://1drv.ms/i/s!AbCdEfGhIjKlMnOp",
+  "kind": "refused",
+  "service": "onedrive",
+  "reason": "unusable"
+ },
+ {
+  "form": "R19 onedrive.live.com",
+  "typed": "https://onedrive.live.com/?cid=0123456789ABCDEF&id=0123456789ABCDEF%21101",
+  "kind": "refused",
+  "service": "onedrive",
+  "reason": "unusable"
+ },
+ {
+  "form": "R20 onedrive.live.com embed",
+  "typed": "https://onedrive.live.com/embed?resid=0123456789ABCDEF%21101&authkey=%21AbCdEf",
+  "kind": "refused",
+  "service": "onedrive",
+  "reason": "unusable"
+ },
+ {
+  "form": "R21 onedrive.com",
+  "typed": "https://www.onedrive.com/share/AbCdEf",
+  "kind": "refused",
+  "service": "onedrive",
+  "reason": "unusable"
+ },
+ {
+  "form": "R22 SharePoint",
+  "typed": "https://example.sharepoint.com/:i:/s/Marketing/EaBcDeFgHiJkLmNo?e=AbC123",
+  "kind": "refused",
+  "service": "sharepoint",
+  "reason": "unusable"
+ },
+ {
+  "form": "R23 OneDrive for work (SharePoint)",
+  "typed": "https://example-my.sharepoint.com/:i:/g/personal/alex_example_com/EaBcDeFgHiJk?e=AbC123",
+  "kind": "refused",
+  "service": "sharepoint",
+  "reason": "unusable"
+ },
+ {
+  "form": "R24 Google Photos short link",
+  "typed": "https://photos.app.goo.gl/AbCdEfGhIjKlMnOp1",
+  "kind": "refused",
+  "service": "photos",
+  "reason": "unusable"
+ },
+ {
+  "form": "R25 Google Photos album",
+  "typed": "https://photos.google.com/share/AbCdEfGhIjKlMnOp?key=AbCdEf",
+  "kind": "refused",
+  "service": "photos",
+  "reason": "unusable"
+ },
+ {
+  "form": "R26 Google Photos, old goo.gl link",
+  "typed": "https://goo.gl/photos/AbCdEfGhIjKlMnOp1",
+  "kind": "refused",
+  "service": "photos",
+  "reason": "unusable"
+ },
+ {
+  "form": "R27 iCloud Drive",
+  "typed": "https://www.icloud.com/iclouddrive/0aBcDeFgHiJkLmNoPqRsTuVwX#logo",
+  "kind": "refused",
+  "service": "icloud",
+  "reason": "unusable"
+ },
+ {
+  "form": "R28 Box",
+  "typed": "https://app.box.com/s/abcdefghijklmnopqrstuvwxyz012345",
+  "kind": "refused",
+  "service": "box",
+  "reason": "unusable"
+ },
+ {
+  "form": "R29 Box, company subdomain",
+  "typed": "https://example.app.box.com/s/abcdefghijklmnopqrstuvwxyz012345",
+  "kind": "refused",
+  "service": "box",
+  "reason": "unusable"
+ },
+ {
+  "form": "R30 Google Slides, exported as a PDF",
+  "typed": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/pdf",
+  "kind": "refused",
+  "service": "drive",
+  "reason": "not-file"
+ },
+ {
+  "form": "R31 Dropbox, not a share link: a folder page of the website (/home/; kept as O5 until decision 5)",
+  "typed": "https://www.dropbox.com/home/Logos?preview=logo-small.png",
+  "kind": "refused",
+  "service": "dropbox",
+  "reason": "not-share"
+ },
+ {
+  "form": "R32 Dropbox, not a share link: a file's preview page (/preview/)",
+  "typed": "https://www.dropbox.com/preview/Logos/logo-small.png?role=personal",
+  "kind": "refused",
+  "service": "dropbox",
+  "reason": "not-share"
+ },
+ {
+  "form": "R33 Dropbox, not a share link: a team folder page (/work/), without www",
+  "typed": "https://dropbox.com/work/Example%20Co/Logos?preview=logo-small.png",
+  "kind": "refused",
+  "service": "dropbox",
+  "reason": "not-share"
+ },
+ {
+  "form": "R34 Dropbox, the short-lived address a raw=1 link redirects to (/cd/0/inline/)",
+  "typed": "https://uc0a1b2c3d4e5f6a7b8c9d0e1f2a3.dl.dropboxusercontent.com/cd/0/inline/AbCdEfGhIjKlMnOpQrStUvWxYz012345/file",
+  "kind": "refused",
+  "service": "dropbox",
+  "reason": "not-share"
+ },
+ {
+  "form": "R35 Dropbox, the short-lived download address (/cd/0/get/)",
+  "typed": "https://uc0a1b2c3d4e5f6a7b8c9d0e1f2a3.dl.dropboxusercontent.com/cd/0/get/AbCdEfGhIjKlMnOpQrStUvWxYz012345/file?dl=1",
+  "kind": "refused",
+  "service": "dropbox",
+  "reason": "not-share"
+ },
+ {
+  "form": "O1 any other address",
+  "typed": "https://example.com/logo-128.png",
+  "kind": "other",
+  "direct": "https://example.com/logo-128.png"
+ },
+ {
+  "form": "O2 a Google Sheets chart published as a picture",
+  "typed": "https://docs.google.com/spreadsheets/d/e/2PACX-1vAbCdEf/pubchart?oid=123456789&format=image",
+  "kind": "other",
+  "direct": "https://docs.google.com/spreadsheets/d/e/2PACX-1vAbCdEf/pubchart?oid=123456789&format=image"
+ },
+ {
+  "form": "O3 a Google Drawing published as a picture",
+  "typed": "https://docs.google.com/drawings/d/e/2PACX-1vAbCdEf/pub?w=480&h=160",
+  "kind": "other",
+  "direct": "https://docs.google.com/drawings/d/e/2PACX-1vAbCdEf/pub?w=480&h=160"
+ },
+ {
+  "form": "O4 a Google Photos picture address (not a share link)",
+  "typed": "https://lh3.googleusercontent.com/pw/AP1GczAbCdEf=w600-h315-no",
+  "kind": "other",
+  "direct": "https://lh3.googleusercontent.com/pw/AP1GczAbCdEf=w600-h315-no"
+ },
+ {
+  "form": "O6 Dropbox, the content host",
+  "typed": "https://dl.dropboxusercontent.com/scl/fi/abc123def456ghi789jkl/logo-small.png?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m",
+  "kind": "other",
+  "direct": "https://dl.dropboxusercontent.com/scl/fi/abc123def456ghi789jkl/logo-small.png?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m"
+ },
+ {
+  "form": "O7 Box direct link",
+  "typed": "https://app.box.com/shared/static/abcdefghijklmnopqrstuvwxyz012345.png",
+  "kind": "other",
+  "direct": "https://app.box.com/shared/static/abcdefghijklmnopqrstuvwxyz012345.png"
+ },
+ {
+  "form": "O8 a Drive address in the path of another host",
+  "typed": "https://www.example.com/drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view",
+  "kind": "other",
+  "direct": "https://www.example.com/drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view"
+ },
+ {
+  "form": "O9 a host that only starts like Drive",
+  "typed": "https://drive.google.com.example.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view",
+  "kind": "other",
+  "direct": "https://drive.google.com.example.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view"
+ },
+ {
+  "form": "O10 a Google Slides slide exported as a PNG picture",
+  "typed": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/png?id=1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG&pageid=p",
+  "kind": "other",
+  "direct": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/png?id=1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG&pageid=p"
+ },
+ {
+  "form": "O11 a Google Slides slide exported as a JPEG picture",
+  "typed": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/jpeg?pageid=g1",
+  "kind": "other",
+  "direct": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/jpeg?pageid=g1"
+ },
+ {
+  "form": "O12 a Google Slides slide exported as an SVG picture",
+  "typed": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/svg?pageid=p",
+  "kind": "other",
+  "direct": "https://docs.google.com/presentation/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCdEfG/export/svg?pageid=p"
+ },
+ {
+  "form": "O13 Dropbox, the content host, an old /s/ link",
+  "typed": "https://dl.dropboxusercontent.com/s/a1b2c3d4e5f6g7h/logo-small.png",
+  "kind": "other",
+  "direct": "https://dl.dropboxusercontent.com/s/a1b2c3d4e5f6g7h/logo-small.png"
+ }
+]

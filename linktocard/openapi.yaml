@@ -1,0 +1,4661 @@
+openapi: 3.1.0
+info:
+  title: Link To Card API
+  version: "1.0.0"
+  summary: Social-card images from HTML and CSS templates.
+  description: |
+    Renders Open Graph / social-card images from HTML and CSS templates.
+
+    Two ways to get an image:
+    - a signed URL (GET /v1/og/...) that you put in <meta property="og:image">;
+    - POST /v1/images with an API key.
+
+    One image is one rendered size. Cache hits and failed renders are never counted.
+
+    GET /v1/inspect checks one page's link-preview tags and its og:image, like the
+    free checker at https://linktocard.com/tools/og-checker. It never counts as an image.
+    Human documentation: https://linktocard.com/docs/api
+servers:
+  - url: https://linktocard.com
+tags:
+  - name: Images
+  - name: Account
+  - name: Tools
+  # feature:pdf
+  - name: PDF
+    description: |
+      PDF documents from HTML templates: POST /v1/pdf, signed PDF links and stored PDFs.
+      Rendered by Cloudflare Browser Run with JavaScript off and no network access. Card
+      images are still rendered without a browser. Human documentation:
+      https://linktocard.com/docs/pdf
+
+  # /feature:pdf
+  # feature:batch
+  - name: Bulk documents
+    description: |
+      One PDF for every row of your data (POST /v1/batches), made in the background through a queue
+      and counted like POST /v1/pdf, with a zip download and optional certificate verification
+      records (GET /v/{id}). Human documentation: https://linktocard.com/docs/bulk
+  # /feature:batch
+  # feature:toolkit
+  - name: PDF toolkit
+    description: |
+      Operations on existing PDFs without a browser: merge, split, stamp, fill, fields, from-images
+      and protect. The body is JSON, or multipart/form-data with the files as uploads. Every
+      request that succeeds counts (results are not served again from storage); fields counts
+      nothing. Human documentation: https://linktocard.com/docs/pdf-tools
+  # /feature:toolkit
+  # feature:linkcards
+  - name: Link cards
+    description: |
+      Cards made from a page's own metadata: POST /v1/cards/from-url and signed /v1/link/... URLs.
+      Human documentation: https://linktocard.com/docs/link-cards
+  # /feature:linkcards
+  # feature:charts
+  - name: Charts
+    description: |
+      Chart images: a chart described as JSON, drawn as a PNG, JPEG or WebP image, through a signed
+      /v1/chart/... URL or POST /v1/charts. A chart counts one image the first time it is drawn;
+      repeat views are free. Human documentation: https://linktocard.com/docs/charts
+  # /feature:charts
+  # feature:ai
+  - name: AI images
+    description: |
+      Covers, newsletter headers and QR codes on a background drawn by an AI model (Black Forest Labs'
+      FLUX.2 [klein], run by Cloudflare Workers AI). The model draws the background only, from a prompt
+      written by the server from enums and colours; no text of the request reaches it. Each full-size
+      image costs 1 credit; refused, flagged and failed requests are never charged. A request does not
+      stop when its client disconnects or times out: if its image is made, it is stored and charged.
+      Allow up to 3 minutes for an answer. Human documentation: https://linktocard.com/docs/ai-images
+  # /feature:ai
+paths:
+  /v1/images:
+    post:
+      tags: [Images]
+      operationId: createImage
+      summary: Render one card, or return it from cache.
+      description: |
+        Renders the card and stores it for the plan's cache period, or returns the stored
+        image when the same card (account, template, data, size, format) was rendered before.
+        A cached response is not counted against the monthly allowance.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImageRequest"
+            examples:
+              starter:
+                summary: A starter template
+                value:
+                  template: blog
+                  data:
+                    title: How we cut our build time in half
+                    author: Maya Chen
+              inline:
+                summary: Inline HTML and CSS
+                value:
+                  html: '<div class="card"><h1>{{title}}</h1></div>'
+                  css: ".card { display: flex; width: 100%; height: 100%; padding: 80px } h1 { font-size: 80px }"
+                  data:
+                    title: Hello from my own template
+                  format: jpeg
+      responses:
+        "200":
+          description: |
+            The image. JSON by default; the image bytes when the request has "response": "binary".
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            X-LTC-Cache:
+              description: Binary responses only. miss when this request rendered (and counted) the image, hit when it was served from cache; in JSON responses see "cached".
+              schema:
+                type: string
+                enum: [hit, miss]
+            X-LTC-Image-Url:
+              description: Binary responses only. The public URL of the stored image.
+              schema:
+                type: string
+                format: uri
+            X-LTC-Warnings:
+              description: Binary responses only. The render warnings as a URI-encoded JSON array of strings.
+              schema:
+                type: string
+            ETag:
+              description: Binary responses only. The image id in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Image"
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/QuotaExceeded"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "504":
+          $ref: "#/components/responses/RenderTimeout"
+  /v1/usage:
+    get:
+      tags: [Account]
+      operationId: getUsage
+      summary: The allowance for the current period.
+      security:
+        - apiKey: []
+      responses:
+        "200":
+          description: Usage for the current period.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Usage"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /v1/templates:
+    get:
+      tags: [Account]
+      operationId: listTemplates
+      summary: The starter templates and the account's own templates.
+      security:
+        - apiKey: []
+      responses:
+        "200":
+          description: Templates that can be used as "template".
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateList"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /v1/inspect:
+    get:
+      tags: [Tools]
+      operationId: inspectPage
+      summary: Check one page's Open Graph and Twitter tags and its og:image.
+      description: |
+        Fetches the one page given in `url` as "LinkToCardBot/1.0 (+https://linktocard.com/bot)":
+        https only, at most 3 redirects (each address checked), 5 seconds and 2 MB for the page.
+        Measures the og:image (or twitter:image) with a HEAD then a GET, and reads robots.txt
+        once (a block is a warning only). Never runs JavaScript, never crawls, never returns
+        the page's HTML.
+
+        A result is stored for 10 minutes; the same url within that time returns it with
+        cached: true and is not counted. Uncached checks count against a daily allowance per
+        API key (UTC day): Free 100, Starter 1000, Pro 5000. Counts no images.
+      security:
+        - apiKey: []
+      parameters:
+        - name: url
+          in: query
+          required: true
+          description: Absolute https:// URL of the page, default port, no username or password. A fragment is dropped.
+          schema:
+            type: string
+            format: uri
+            maxLength: 2048
+          example: https://example.com/blog/launch-week
+      responses:
+        "200":
+          description: The check result.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CheckResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "403":
+          description: forbidden (the address or a redirect target is not on the public internet) or account_suspended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/PageFetchFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /v1/og/{site_id}/{template}.{ext}:
+    get:
+      tags: [Images]
+      operationId: getSignedCard
+      summary: A signed card URL, for og:image.
+      description: |
+        Public. Authenticated by the "sig" query parameter: the lowercase hexadecimal
+        HMAC-SHA256, keyed with the site secret, of these lines joined with "\n":
+
+          1. the path, e.g. /v1/og/s_4k2j9x0q1m7c8d5e/blog.png
+          2. the parameter names (without "sig"), sorted, joined with ","
+          3. one "name=value" line per parameter in that order, with decoded values
+
+        Every other query parameter is template data. Names match ^[a-z][a-z0-9_]{0,31}$,
+        each may appear once, at most 24 of them (plus "size"), values at most 1000 characters
+        and without control characters. Path and query together are at most 4096 characters.
+
+        The first request renders, stores and counts the image; later requests are served
+        from cache and are not counted. HEAD never renders and never counts.
+      security: []
+      parameters:
+        - name: site_id
+          in: path
+          required: true
+          description: Site id from the dashboard.
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
+          example: s_4k2j9x0q1m7c8d5e
+        - name: template
+          in: path
+          required: true
+          description: A starter template id (blog, dark, quote, launch, docs) or the id of a template owned by the site's account.
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
+          example: blog
+        - name: ext
+          in: path
+          required: true
+          description: File extension; chooses the output format. jpg and jpeg both give JPEG.
+          schema:
+            type: string
+            enum: [png, jpg, jpeg, webp]
+        - name: sig
+          in: query
+          required: true
+          description: The signature, 64 hexadecimal characters.
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+        - name: size
+          in: query
+          required: false
+          description: Output size. Signed like any other parameter.
+          schema:
+            $ref: "#/components/schemas/Size"
+        # feature:email
+        - name: open
+          in: query
+          required: false
+          description: |
+            Email images (https://linktocard.com/docs/email-images): a signed, comma-separated list
+            of at most 3 template fields whose values are not signed, so that an email platform can
+            fill them in for each reader. The open fields are left out of the signed message and
+            appended after sig. Each unique email image (the template, for your own templates its
+            version, the signed parameters, the normalized open values, size, format and watermark,
+            on the site's account) is counted once: its first render counts 1 image and is stored,
+            later opens are served from cache at no cost while it is stored, and once the stored
+            copy has expired it is rendered again without being counted again, for 400 days from
+            that count, also when the allowance is used up. Responses to URLs with open fields carry
+            X-LTC-Cache (hit or miss) and X-LTC-Credits-Used: 1 for the request that was counted, 0
+            otherwise (a free render after expiry says miss and 0).
+          schema:
+            type: string
+          example: name
+        # /feature:email
+        - name: data
+          in: query
+          required: false
+          description: Template data, one query parameter per key (for example title=Hello&author=Zo%C3%AB).
+          style: form
+          explode: true
+          schema:
+            type: object
+            additionalProperties:
+              type: string
+              maxLength: 1000
+            example:
+              title: Hello world
+              author: Zoë Müller
+        - name: If-None-Match
+          in: header
+          required: false
+          description: An ETag from an earlier response; a match answers 304.
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/ImageFile"
+        "304":
+          description: Not modified (If-None-Match matched).
+        "400":
+          description: |
+            unsupported_size, or invalid_request with details.reason size_not_supported: a
+            starter template (blog, dark, quote, launch, docs) signed with size=email. Answered
+            after the signature is verified.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "402":
+          $ref: "#/components/responses/QuotaExceeded"
+        "403":
+          description: |
+            invalid_signature (details.reason is one of missing_sig, malformed_sig, bad_param_name,
+            duplicate_param, bad_value, too_many_params, url_too_long, signature_mismatch),
+            or account_suspended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "504":
+          $ref: "#/components/responses/RenderTimeout"
+  # feature:pdf
+  /v1/pdf:
+    post:
+      tags: [PDF]
+      operationId: createPdf
+      summary: Render one PDF document, or return it from storage.
+      description: |
+        Renders an HTML template (a PDF starter template, one of your own templates, or inline
+        HTML and CSS) to a PDF and stores it for the plan's cache period. The same request again
+        (account, template, data, page setup, header, footer, file name) returns the stored PDF
+        and is not counted.
+
+        PDFs are rendered by Cloudflare Browser Run with JavaScript turned off and no network
+        access: remote images are downloaded first, through the same guarded fetcher as card
+        images, and embedded in the document.
+
+        A PDF of 1 to 10 pages counts as 2 images, plus 1 more for each further 10 pages
+        started (11-20 pages: 3, 41-50 pages: 6). It is charged as one block: from the monthly
+        allowance when it fits there, otherwise from one top-up with enough left, otherwise the
+        answer is 402. A PDF may have at most 50 pages and at most 20 MB; a longer or larger one
+        answers 422 and is not charged. On the Free plan every page carries the footer line
+        "Made with Link To Card", and the header and footer are printed as plain text.
+
+        Renders that reach the browser and fail because of the document (more than 50 pages, a
+        PDF over 20 MB, a timeout, a document the browser cannot render, an unreadable page
+        count), and PDFs that need more images than are left (402 after rendering), are capped
+        at 20 per UTC day on every plan, per account for this endpoint and per site for signed
+        PDF links; past the cap the answer is 429 until 00:00 UTC. Failures of Browser Run itself
+        never count. The signed links of all of an account's sites together are capped at 40 per
+        UTC day on every plan as well. A render takes its
+        place under a cap before it starts and gives it back when it ends with a PDF; while
+        renders still running hold the last places, the answer is 429 with a Retry-After of a
+        few seconds. A render cut off before it ends counts as a failure. Such a failure is remembered for 10 minutes: the
+        identical request gets the same answer without being rendered or counted again (a
+        remembered 402 is checked again against what is left now). Of identical requests sent
+        at the same time only one renders; the others wait up to 90 seconds for its result.
+
+        Browser time per UTC day: every render that reaches the browser uses it, whatever its
+        result (a PDF, a failure caused by the document, or a failure of the renderer itself).
+        Each account has 15 minutes a day on Free (also with top-up images), 60 on Starter and
+        180 on Pro for this endpoint; the signed links of all of an account's sites together have
+        15 minutes on Free, 60 on Starter and 60 on Pro.
+        # /feature:pdf
+        # feature:batch
+        Bulk documents (POST /v1/batches) share this endpoint's browser time.
+        # /feature:batch
+        # feature:pdf
+        A render that is still running holds 75 seconds of it until it ends and then keeps
+        only the time it took; one cut off before it ends keeps the 75 seconds. Once less than 75
+        seconds of it are left, new PDFs in that scope answer 429 until 00:00 UTC; stored PDFs
+        keep working.
+
+        An account can have at most 3 PDF renders running at the same time on the Free plan
+        (also while it holds top-up images) and 10 on Starter and Pro, for this endpoint and its
+        signed PDF links together; more answer 429 for a few seconds. Identical requests render
+        once and do not use extra places.
+        # /feature:pdf
+        # feature:batch
+        Bulk documents (POST /v1/batches) share the same limit; a row over it waits in the queue
+        and is tried again a few seconds later.
+        # /feature:batch
+        # feature:pdf
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PdfRequest"
+            examples:
+              starter:
+                summary: The invoice starter template
+                value:
+                  template: invoice
+                  data:
+                    seller_name: Fernhill Studio
+                    buyer_name: Okafor & Lund Architects
+                    invoice_number: INV-2026-0142
+                    issue_date: Nov 25, 2026
+                    currency: USD
+                    items:
+                      - description: Brand strategy workshop
+                        quantity: "2"
+                        unit_price: "1,200.00"
+                        amount: "2,400.00"
+                    total: "2,400.00"
+                  filename: invoice-INV-2026-0142.pdf
+              inline:
+                summary: Inline HTML and CSS with a page-numbered footer
+                value:
+                  html: "<h1>{{title}}</h1>{{#items}}<p>{{body}}</p>{{/items}}"
+                  css: "h1 { font-family: 'Source Serif 4', serif }"
+                  data:
+                    title: Release notes
+                    items:
+                      - body: Faster exports.
+                  pdf:
+                    format: letter
+                    margin: { top: 20mm, bottom: 20mm }
+                    footer: '<div style="width:100%;font-size:9px;text-align:center">Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>'
+                  response: binary
+      responses:
+        "200":
+          description: |
+            JSON by default; the PDF itself when the request has "response": "binary".
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+            Content-Disposition:
+              description: Binary responses only. inline; filename="<the sanitised file name>".
+              schema:
+                type: string
+            X-LTC-Pages:
+              description: Binary responses only. Pages in the PDF.
+              schema:
+                type: integer
+            X-LTC-Credits-Used:
+              description: Binary responses only. Images this request charged; 0 when the PDF was already stored.
+              schema:
+                type: integer
+            X-LTC-Cache:
+              description: Binary responses only. miss when this request rendered (and counted) the PDF, hit when it was served from storage.
+              schema:
+                type: string
+                enum: [hit, miss]
+            X-LTC-Pdf-Url:
+              description: Binary responses only. The public URL of the stored PDF.
+              schema:
+                type: string
+                format: uri
+            X-LTC-Warnings:
+              description: Binary responses only. The render warnings as a URI-encoded JSON array of strings.
+              schema:
+                type: string
+            ETag:
+              description: Binary responses only. The PDF id in double quotes.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pdf"
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/PdfQuotaExceeded"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PdfPayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/PdfUnprocessable"
+        "429":
+          $ref: "#/components/responses/PdfRateLimited"
+        "500":
+          $ref: "#/components/responses/PdfServerError"
+        "503":
+          $ref: "#/components/responses/PdfNotConfigured"
+        "504":
+          $ref: "#/components/responses/PdfRenderTimeout"
+  /v1/pdf/{site_id}/{template}.pdf:
+    get:
+      tags: [PDF]
+      operationId: getSignedPdf
+      summary: A signed PDF link.
+      description: |
+        Public. Signed exactly like a card URL: "sig" is the lowercase hexadecimal HMAC-SHA256,
+        keyed with the site secret, of the path (e.g. /v1/pdf/s_4k2j9x0q1m7c8d5e/invoice.pdf),
+        the sorted parameter names joined with ",", and one "name=value" line per parameter,
+        joined with "\n". The signature is checked before anything is rendered.
+
+        format, landscape, filename and items are reserved; every other parameter is template
+        data. items is the list for {{#items}} sections, as a JSON-encoded array of flat objects.
+        The parameter rules of card URLs apply: names match ^[a-z][a-z0-9_]{0,31}$, at most 24
+        parameters, each value (items included) at most 1000 characters without control
+        characters, path and query together at most 4096 characters. Longer documents need
+        POST /v1/pdf.
+
+        The first request renders, stores and counts the PDF; later requests are served from
+        storage and are not counted. Failed renders of a site's signed links count toward a
+        daily cap per site and one for all of the account's sites together (see POST /v1/pdf),
+        whoever opens them; reaching the site's cap stops only that site's new signed PDFs.
+
+        HEAD never renders and never counts. It answers what the GET would answer before
+        rendering: 402 when not enough images are left, 429 when the site's daily cap on failed
+        renders is reached, when the signed links of the account's sites have less than 75
+        seconds of their browser time for the day left or, for a Free account that holds no
+        top-up images, the free brake is on, and the status of a remembered failure (for example
+        422). It does not check the limit on PDF renders at once (see POST /v1/pdf), which lasts
+        only a few seconds.
+      security: []
+      parameters:
+        - name: site_id
+          in: path
+          required: true
+          description: Site id from the dashboard.
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
+          example: s_4k2j9x0q1m7c8d5e
+        - name: template
+          in: path
+          required: true
+          description: A PDF starter template id or the id of a template owned by the site's account.
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
+          example: invoice
+        - name: sig
+          in: query
+          required: true
+          description: The signature, 64 hexadecimal characters.
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+        - name: format
+          in: query
+          required: false
+          description: Paper format. Signed like any other parameter.
+          schema:
+            $ref: "#/components/schemas/PdfFormat"
+        - name: landscape
+          in: query
+          required: false
+          description: true or false (1 or 0). Signed like any other parameter.
+          schema:
+            type: string
+            enum: ["true", "false", "1", "0"]
+        - name: filename
+          in: query
+          required: false
+          description: Download name; sanitised, at most 120 characters, always ending in .pdf. Default "<template>.pdf".
+          schema:
+            type: string
+        - name: items
+          in: query
+          required: false
+          description: The list for {{#items}} sections, JSON-encoded.
+          schema:
+            type: string
+          example: '[{"description":"Design","amount":"1,200.00"}]'
+        - name: data
+          in: query
+          required: false
+          description: Template data, one query parameter per key.
+          style: form
+          explode: true
+          schema:
+            type: object
+            additionalProperties:
+              type: string
+              maxLength: 1000
+        - name: If-None-Match
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/PdfFile"
+        "304":
+          description: Not modified (If-None-Match matched).
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "402":
+          $ref: "#/components/responses/PdfQuotaExceeded"
+        "403":
+          description: invalid_signature (details.reason as for card URLs) or account_suspended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/PdfUnprocessable"
+        "429":
+          $ref: "#/components/responses/PdfRateLimited"
+        "500":
+          $ref: "#/components/responses/PdfServerError"
+        "503":
+          $ref: "#/components/responses/PdfNotConfigured"
+        "504":
+          $ref: "#/components/responses/PdfRenderTimeout"
+  # /feature:pdf
+  /i/{account_id}/{id}.{ext}:
+    get:
+      tags: [Images]
+      operationId: getStoredImage
+      summary: A stored image, as returned in "url" by POST /v1/images.
+      description: Public. Serves the stored image until its cache period ends. Never renders.
+      security: []
+      parameters:
+        - name: account_id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: u_hkr8wty4jftnyum3
+        - name: id
+          in: path
+          required: true
+          description: The image id.
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+        - name: ext
+          in: path
+          required: true
+          schema:
+            type: string
+            enum: [png, jpg, jpeg, webp]
+        - name: If-None-Match
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/ImageFile"
+        "304":
+          description: Not modified (If-None-Match matched).
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  # feature:pdf
+  /i/{account_id}/{id}.pdf:
+    get:
+      tags: [PDF]
+      operationId: getStoredPdf
+      summary: A stored PDF, as returned in "url" by POST /v1/pdf.
+      description: Public. Serves the stored PDF until its cache period ends, with the file name it was rendered with. Never renders.
+      security: []
+      parameters:
+        - name: account_id
+          in: path
+          required: true
+          schema:
+            type: string
+          example: u_hkr8wty4jftnyum3
+        - name: id
+          in: path
+          required: true
+          description: The PDF id.
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+        - name: If-None-Match
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/PdfFile"
+        "304":
+          description: Not modified (If-None-Match matched).
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/PdfNotConfigured"
+  # /feature:pdf
+  # feature:batch
+  /v1/batches:
+    post:
+      tags: [Bulk documents]
+      operationId: createBatch
+      summary: Start a batch, one PDF per row.
+      description: |
+        Checks the whole request, then accepts it (202) and makes one PDF per row in the background.
+        Each row is rendered and counted exactly like a POST /v1/pdf request with that row as data.
+
+        Before a batch is accepted, the monthly allowance and top-ups together must have at least
+        2 images for every row (the least a PDF counts), and the account may have at most 2
+        batches queued or running. Rows per batch by plan: Free 25, Starter 500, Pro 2000. More
+        rows than the plan takes answer 403 plan_required while a higher plan takes that many, and
+        400 above every plan. An unknown template answers 404, like POST /v1/pdf.
+
+        Without "filename", the documents are named "<template>-{{n}}.pdf" after a starter
+        template (certificate-1.pdf, certificate-2.pdf, ...) and "document-{{n}}.pdf" after one of
+        your own templates. Names are unique within a batch, ignoring case: a repeated name gets
+        " (2)", " (3)" and so on.
+
+        A document whose render fails because the renderer was busy or failed is tried again, at most
+        3 times in all. When the images run out during the batch, the remaining rows fail with
+        quota_exceeded and the batch ends as "partial". Rows share the account's PDF renders at
+        once with POST /v1/pdf and signed PDF links: a row that meets that limit waits in the queue
+        and is tried again a few seconds later, without using one of its tries.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BatchRequest"
+            examples:
+              certificates:
+                summary: Certificates with verification records
+                value:
+                  template: certificate
+                  rows:
+                    - title: Certificate of Completion
+                      recipient_name: Amara Nwosu
+                      achievement: for completing the Advanced TypeScript workshop.
+                      issuer_name: Lanternworks Training
+                      date: November 25, 2026
+                  filename: "certificate-{{recipient_name}}.pdf"
+                  verify: true
+      responses:
+        "202":
+          description: Accepted. The batch without rows, every row "queued"; zip_parts is empty.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Batch"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/BatchQuotaExceeded"
+        "403":
+          $ref: "#/components/responses/BatchForbidden"
+        "404":
+          $ref: "#/components/responses/BatchTemplateNotFound"
+        "409":
+          $ref: "#/components/responses/BatchConflict"
+        "413":
+          $ref: "#/components/responses/BatchPayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/BatchNotConfigured"
+    get:
+      tags: [Bulk documents]
+      operationId: listBatches
+      summary: The account's batches, newest first.
+      description: |
+        One page of batches, each as POST /v1/batches answers it but without zip_parts. When more
+        follow, next_before is the id to send as "before" for the next page; on the last page it is
+        null. A batch is listed until it has finished and the storage time of its last PDF has
+        ended; the daily clean-up then deletes it (its certificate records stay).
+      security:
+        - apiKey: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Batches per page, from 1 to 100 (default 20).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: before
+          in: query
+          required: false
+          description: The next_before of the previous page, the id of one of your batches.
+          schema:
+            type: string
+            pattern: "^bat_[a-z0-9]+$"
+      responses:
+        "200":
+          description: One page of batches.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BatchList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/BatchNotConfigured"
+  /v1/batches/{batch_id}:
+    get:
+      tags: [Bulk documents]
+      operationId: getBatch
+      summary: A batch's progress and its documents.
+      security:
+        - apiKey: []
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          description: The batch id that POST /v1/batches answered with.
+          schema:
+            type: string
+            pattern: "^bat_[A-Za-z0-9]+$"
+          example: bat_m4q8x2k7v1c9d3e6
+      responses:
+        "200":
+          description: The batch, with one entry per row and its ZIP parts.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Batch"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/BatchNotConfigured"
+  /v1/batches/{batch_id}/zip:
+    get:
+      tags: [Bulk documents]
+      operationId: getBatchZip
+      summary: One part of the documents made so far, as a ZIP.
+      description: |
+        The documents that are made and still stored are packed into parts in row order, each part
+        at most 500 files and 2 GB; the batch's zip_parts lists them, with the exact size of each.
+        This streams one part: each PDF under its row's file name (unique across all parts), stored,
+        not compressed again, with data descriptors. While a batch runs, or as its PDFs expire, the
+        parts can change: read zip_parts again before downloading. A batch with no stored document
+        has no part.
+      security:
+        - apiKey: []
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          description: The batch id that POST /v1/batches answered with.
+          schema:
+            type: string
+            pattern: "^bat_[A-Za-z0-9]+$"
+          example: bat_m4q8x2k7v1c9d3e6
+        - name: part
+          in: query
+          required: false
+          description: The part, from 1, as zip_parts lists it. Without it, part 1.
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+      responses:
+        "200":
+          description: The ZIP of that part.
+          headers:
+            Content-Disposition:
+              description: attachment; filename="<batch id>.zip", or "<batch id>-part-<n>-of-<parts>.zip" when there are several parts.
+              schema:
+                type: string
+            Content-Length:
+              description: The exact size, the bytes of the part in zip_parts.
+              schema:
+                type: integer
+            X-LTC-Zip-Part:
+              description: The part sent.
+              schema:
+                type: integer
+            X-LTC-Zip-Parts:
+              description: How many parts the batch has now.
+              schema:
+                type: integer
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "404":
+          $ref: "#/components/responses/BatchZipNotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/BatchNotConfigured"
+  /v1/batches/{batch_id}/cancel:
+    post:
+      tags: [Bulk documents]
+      operationId: cancelBatch
+      summary: Cancel the rows that have not started.
+      description: Rows still queued are cancelled and count nothing. A document being made at that moment is finished, counted and kept, like the documents already made. Cancelling a finished batch changes nothing.
+      security:
+        - apiKey: []
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          description: The batch id that POST /v1/batches answered with.
+          schema:
+            type: string
+            pattern: "^bat_[A-Za-z0-9]+$"
+          example: bat_m4q8x2k7v1c9d3e6
+      responses:
+        "200":
+          description: The batch after cancelling, with its rows and ZIP parts.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Batch"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/BatchNotConfigured"
+  /v1/certificates/{certificate_id}/revoke:
+    post:
+      tags: [Bulk documents]
+      operationId: revokeCertificate
+      summary: Revoke one of the account's certificates.
+      description: |
+        From then on the verification page shows the certificate as revoked. Revoking again changes
+        nothing, and a revocation cannot be undone. A revoked record is kept for 90 days after the
+        revocation, then deleted. An id of another account answers 404, like an unknown one.
+      security:
+        - apiKey: []
+      parameters:
+        - name: certificate_id
+          in: path
+          required: true
+          description: '"crt_" and 20 characters of lower-case base32 (Crockford: no i, l, o or u). Upper case, and i or l for 1 and o for 0, are read too.'
+          schema:
+            type: string
+          example: crt_8w3k5q0m2r7t9v4x6z1b
+      responses:
+        "200":
+          description: The record, with status "revoked".
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Certificate"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/BatchNotConfigured"
+  /v/{certificate_id}:
+    get:
+      tags: [Bulk documents]
+      operationId: getCertificatePage
+      summary: The public verification page of a certificate.
+      description: |
+        Public HTML page: Valid or Revoked, the facts as the issuer entered them, the issuing account
+        as the domain of its sign-in email address ("an account with a personal email address" for
+        public email providers), and a fixed disclaimer. Never cached; noindex.
+      security: []
+      parameters:
+        - name: certificate_id
+          in: path
+          required: true
+          description: '"crt_" and 20 characters of lower-case base32 (Crockford: no i, l, o or u). Upper case, and i or l for 1 and o for 0, are read too.'
+          schema:
+            type: string
+          example: crt_8w3k5q0m2r7t9v4x6z1b
+      responses:
+        "200":
+          $ref: "#/components/responses/CertificatePage"
+        "404":
+          description: No record to show (unknown id, revoked more than 90 days ago, or the account is suspended or being deleted). An HTML page.
+          content:
+            text/html:
+              schema:
+                type: string
+        "503":
+          description: Verification is switched off on this deployment. An HTML page.
+          content:
+            text/html:
+              schema:
+                type: string
+  /v/{certificate_id}.json:
+    get:
+      tags: [Bulk documents]
+      operationId: getCertificate
+      summary: The same record as JSON.
+      description: Public, never cached, readable from any website (Access-Control-Allow-Origin is *).
+      security: []
+      parameters:
+        - name: certificate_id
+          in: path
+          required: true
+          description: '"crt_" and 20 characters of lower-case base32 (Crockford: no i, l, o or u). Upper case, and i or l for 1 and o for 0, are read too.'
+          schema:
+            type: string
+          example: crt_8w3k5q0m2r7t9v4x6z1b
+      responses:
+        "200":
+          description: The record.
+          headers:
+            Access-Control-Allow-Origin:
+              schema:
+                type: string
+                enum: ["*"]
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Certificate"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/BatchNotConfigured"
+  # /feature:batch
+  # feature:toolkit
+  /v1/pdf-tools/merge:
+    post:
+      tags: [PDF toolkit]
+      operationId: mergePdfs
+      summary: Several PDFs, or chosen pages of each, into one.
+      description: |
+        Files are joined in the order given; "pages" on a file takes those pages in the order
+        written. Bookmarks, attachments, metadata and the form's field list are not carried over.
+        The result counts 1 image for each started block of 10 pages, at least 1.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MergeRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ToolkitMultipart"
+      responses:
+        "200":
+          $ref: "#/components/responses/ToolkitResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/QuotaExceeded"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "404":
+          $ref: "#/components/responses/ToolkitNotFound"
+        "413":
+          $ref: "#/components/responses/ToolkitPayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/ToolkitUnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ToolkitFetchFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/ToolkitNotConfigured"
+  /v1/pdf-tools/split:
+    post:
+      tags: [PDF toolkit]
+      operationId: splitPdf
+      summary: One PDF into several.
+      description: |
+        "ranges" makes one file per range (ranges may overlap); "every" a new file every n pages.
+        At most 20 files, and at most 500 pages in all of them together. Each file counts on its own
+        pages; credits_used is the sum. Always answers JSON.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SplitRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ToolkitMultipart"
+      responses:
+        "200":
+          description: The files made.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ToolkitSplitResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/QuotaExceeded"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "404":
+          $ref: "#/components/responses/ToolkitNotFound"
+        "413":
+          $ref: "#/components/responses/ToolkitPayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/ToolkitUnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ToolkitFetchFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/ToolkitNotConfigured"
+  /v1/pdf-tools/stamp:
+    post:
+      tags: [PDF toolkit]
+      operationId: stampPdf
+      summary: A text or image watermark on chosen pages.
+      description: |
+        Send "text" or "image", not both. Text uses the standard PDF fonts (Latin characters only,
+        Windows-1252), one line of at most 2000 characters.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: "#/components/schemas/StampTextRequest"
+                - $ref: "#/components/schemas/StampImageRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ToolkitMultipart"
+      responses:
+        "200":
+          $ref: "#/components/responses/ToolkitResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/QuotaExceeded"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "404":
+          $ref: "#/components/responses/ToolkitNotFound"
+        "413":
+          $ref: "#/components/responses/ToolkitPayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/ToolkitUnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ToolkitFetchFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/ToolkitNotConfigured"
+  /v1/pdf-tools/fill:
+    post:
+      tags: [PDF toolkit]
+      operationId: fillPdfForm
+      summary: Fill a PDF form's fields by name.
+      description: |
+        Every name and value is checked before anything changes; one wrong entry fails the whole
+        request and names it (details.valid_fields lists the form's names). "flatten" turns the form
+        into ordinary page content. XFA forms are refused.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FillRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ToolkitMultipart"
+      responses:
+        "200":
+          $ref: "#/components/responses/ToolkitResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/QuotaExceeded"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "404":
+          $ref: "#/components/responses/ToolkitNotFound"
+        "413":
+          $ref: "#/components/responses/ToolkitPayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/ToolkitUnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ToolkitFetchFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/ToolkitNotConfigured"
+  /v1/pdf-tools/fields:
+    post:
+      tags: [PDF toolkit]
+      operationId: listPdfFormFields
+      summary: List a PDF form's fields.
+      description: Writes no file and counts nothing (credits_used is 0). Always answers JSON.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FieldsRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ToolkitMultipart"
+      responses:
+        "200":
+          description: The form's fields.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PdfFormFields"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "404":
+          $ref: "#/components/responses/ToolkitNotFound"
+        "413":
+          $ref: "#/components/responses/ToolkitPayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/ToolkitUnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ToolkitFetchFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/ToolkitNotConfigured"
+  /v1/pdf-tools/from-images:
+    post:
+      tags: [PDF toolkit]
+      operationId: imagesToPdf
+      summary: PNG and JPEG images to a PDF, one image per page.
+      description: JPEG photos are drawn upright, following their EXIF orientation. "pdf_id" is not accepted here.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FromImagesRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ToolkitMultipart"
+      responses:
+        "200":
+          $ref: "#/components/responses/ToolkitResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/QuotaExceeded"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "413":
+          $ref: "#/components/responses/ToolkitPayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/ToolkitUnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ToolkitFetchFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/ToolkitNotConfigured"
+  /v1/pdf-tools/protect:
+    post:
+      tags: [PDF toolkit]
+      operationId: protectPdf
+      summary: Password protection with AES-256.
+      description: |
+        user_password is needed to open the file. Restricted permissions need an owner_password that
+        differs from user_password. Permissions are honoured by PDF readers, not enforced by the
+        encryption. Passwords are 1 to 127 printable ASCII characters.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProtectRequest"
+          multipart/form-data:
+            schema:
+              $ref: "#/components/schemas/ToolkitMultipart"
+      responses:
+        "200":
+          $ref: "#/components/responses/ToolkitResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/QuotaExceeded"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "404":
+          $ref: "#/components/responses/ToolkitNotFound"
+        "413":
+          $ref: "#/components/responses/ToolkitPayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/ToolkitUnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/ToolkitFetchFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/ToolkitNotConfigured"
+  # /feature:toolkit
+  # feature:linkcards
+  /v1/cards/from-url:
+    post:
+      tags: [Link cards]
+      operationId: createCardFromUrl
+      summary: A card made from a page's own metadata.
+      description: |
+        Reads the page with the OG checker's rules (https only, 5 seconds, 2 MB, at most 3
+        redirects; a result is reused for 10 minutes), puts its title, description, site name, icon
+        and theme colour into the template's fields, and renders the card like POST /v1/images: 1
+        image for a new card, nothing for a stored one. An uncached page read counts against the API
+        key's daily page checks (the GET /v1/inspect allowance, UTC day): Free 100, Starter 1000,
+        Pro 5000. "data" wins over the page's values.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CardFromUrlRequest"
+            examples:
+              blog:
+                summary: The blog template with a fixed tag
+                value:
+                  url: https://example.com/blog/launch-week
+                  template: blog
+                  data:
+                    tag: Launch week
+      responses:
+        "200":
+          description: JSON by default; the image bytes with "response" "binary" (headers as for POST /v1/images).
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LinkCard"
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/QuotaExceeded"
+        "403":
+          $ref: "#/components/responses/LinkForbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/LinkUnprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/LinkCardsNotConfigured"
+        "504":
+          $ref: "#/components/responses/RenderTimeout"
+  /v1/link/{site_id}/{template}.{ext}:
+    get:
+      tags: [Link cards]
+      operationId: getSignedLinkCard
+      summary: A signed link card URL, for og:image.
+      description: |
+        Public. Signed exactly like a card URL, over the path (e.g. /v1/link/s_4k2j9x0q1m7c8d5e/blog.png),
+        the sorted parameter names joined with ",", and one "name=value" line per parameter with
+        decoded values, joined with "\n". "url" (the page) is required and signed like every other
+        parameter; "size" chooses the size; "open" is refused; every other parameter is template
+        data that wins over the page's values. The page address, like any value, is at most 1000
+        characters, and path and query together at most 4096 characters.
+
+        The first request reads the page and makes the card (1 image). Later requests are served from
+        storage until the card is due for a refresh; then the page is read again, and a new card is
+        made and counted only when the page has changed. When the page cannot be read at a refresh,
+        the last card is served with X-LTC-Cache "stale". Page reads behind one site's links count
+        against a daily allowance per site, by plan: Free 100, Starter 1000, Pro 5000. HEAD never
+        reads the page, never renders and never counts.
+      security: []
+      parameters:
+        - name: site_id
+          in: path
+          required: true
+          description: Site id from the dashboard.
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
+          example: s_4k2j9x0q1m7c8d5e
+        - name: template
+          in: path
+          required: true
+          description: A starter template id (blog, dark, quote, launch, docs) or the id of a template owned by the site's account.
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
+          example: blog
+        - name: ext
+          in: path
+          required: true
+          description: File extension; chooses the output format. jpg and jpeg both give JPEG.
+          schema:
+            type: string
+            enum: [png, jpg, jpeg, webp]
+        - name: url
+          in: query
+          required: true
+          description: The page, a public https:// URL. Signed like every other parameter.
+          schema:
+            type: string
+            format: uri
+            maxLength: 1000
+          example: https://example.com/blog/launch-week
+        - name: sig
+          in: query
+          required: true
+          description: The signature, 64 hexadecimal characters.
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+        - name: size
+          in: query
+          required: false
+          description: Output size. Signed like any other parameter.
+          schema:
+            $ref: "#/components/schemas/Size"
+        - name: data
+          in: query
+          required: false
+          description: Template data that wins over the page's values, one query parameter per key (for example tag=Launch+week).
+          style: form
+          explode: true
+          schema:
+            type: object
+            additionalProperties:
+              type: string
+              maxLength: 1000
+        - name: If-None-Match
+          in: header
+          required: false
+          description: An ETag from an earlier response; a match answers 304.
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/LinkImageFile"
+        "304":
+          description: Not modified (If-None-Match matched).
+        "400":
+          description: |
+            invalid_request (the page address is not a public https:// URL on the default port, or
+            details.reason size_not_supported: a starter template signed with size=email, refused
+            before the page is read) or unsupported_size.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "402":
+          $ref: "#/components/responses/QuotaExceeded"
+        "403":
+          description: |
+            invalid_signature (details.reason is one of missing_sig, malformed_sig, bad_param_name,
+            duplicate_param, bad_value, too_many_params, url_too_long, signature_mismatch, missing_url,
+            open_not_supported), forbidden (the page is not on the public internet) or
+            account_suspended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/LinkUnprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/LinkCardsNotConfigured"
+        "504":
+          $ref: "#/components/responses/RenderTimeout"
+  # /feature:linkcards
+  # feature:charts
+  /v1/charts:
+    post:
+      tags: [Charts]
+      operationId: createChart
+      summary: Draw one chart image, or return it from storage.
+      description: |
+        Draws the chart and stores it for the plan's cache period, or returns the stored image when
+        the same chart (account, chart JSON in canonical form, format) was drawn before. A chart counts
+        one image the first time it is drawn. When its stored copy has expired, it is drawn and stored
+        again without counting, for as long as the count is remembered (see /docs/charts#what-counts).
+        A chart counted through a signed URL is not counted again here, and the other way round. Same
+        rate limits as POST /v1/images.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChartRequest"
+            examples:
+              line:
+                summary: A line chart for an email
+                value:
+                  type: line
+                  title: Visitors per month
+                  labels: [Jan, Feb, Mar, Apr]
+                  series:
+                    - name: Website
+                      data: [1200, 1350, 1280, 1610]
+                  width: 600
+                  height: 300
+                  scale: 2
+                  format: png
+      responses:
+        "200":
+          description: The stored chart image.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/X-Request-Id"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChartImage"
+        "400":
+          description: invalid_request (the chart JSON is refused; the message names the field and details.field holds its path) or unsupported_format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/QuotaExceeded"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/ChartsNotConfigured"
+        "504":
+          $ref: "#/components/responses/RenderTimeout"
+  /v1/chart/{site_id}.{ext}:
+    get:
+      tags: [Charts]
+      operationId: getSignedChart
+      summary: A signed chart URL, for an <img>.
+      description: |
+        Public. Authenticated by the "sig" query parameter: the lowercase hexadecimal
+        HMAC-SHA256, keyed with the site secret, of these lines joined with "\n":
+
+          1. the path, e.g. /v1/chart/s_4k2j9x0q1m7c8d5e.png
+          2. c
+          3. "c=" followed by the chart JSON as it is in the URL, decoded (not URL-encoded)
+
+        The URL takes "c" and "sig" and nothing else. The signature is checked before the chart
+        is read. The first request draws, stores and counts the chart; later requests are served
+        from storage and are not counted, and a request after the stored copy expired draws it
+        again without counting while the count is remembered. HEAD never draws and never counts.
+      security: []
+      parameters:
+        - name: site_id
+          in: path
+          required: true
+          description: Site id from the dashboard.
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
+          example: s_4k2j9x0q1m7c8d5e
+        - name: ext
+          in: path
+          required: true
+          description: File extension; chooses the output format. jpg and jpeg both give JPEG.
+          schema:
+            type: string
+            enum: [png, jpg, jpeg, webp]
+        - name: c
+          in: query
+          required: true
+          description: The chart JSON (ChartRequest without "format") as text on one line, as JSON.stringify writes it, URL-encoded.
+          schema:
+            type: string
+          example: '{"type":"bar","labels":["Q1","Q2"],"series":[{"data":[120,145]}]}'
+        - name: sig
+          in: query
+          required: true
+          description: The signature, 64 hexadecimal characters.
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+        - name: If-None-Match
+          in: header
+          required: false
+          description: An ETag from an earlier response; a match answers 304.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The image.
+          headers:
+            Cache-Control:
+              description: public, max-age=N, up to 30 days and never past the stored copy's expiry, so mail apps and image proxies can keep it.
+              schema:
+                type: string
+            ETag:
+              $ref: "#/components/headers/ETag"
+            X-LTC-Cache:
+              $ref: "#/components/headers/X-LTC-Cache"
+            X-LTC-Credits-Used:
+              description: 1 for the request that counted the chart, 0 otherwise.
+              schema:
+                type: string
+                enum: ["0", "1"]
+            Cross-Origin-Resource-Policy:
+              description: cross-origin, so any site may embed the image.
+              schema:
+                type: string
+                enum: [cross-origin]
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        "304":
+          description: Not modified (If-None-Match matched).
+        "400":
+          description: invalid_request (the chart JSON is refused; the message names the field and details.field holds its path). Answered after the signature is verified.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "402":
+          $ref: "#/components/responses/QuotaExceeded"
+        "403":
+          description: |
+            invalid_signature (details.reason is one of missing_sig, malformed_sig, duplicate_param,
+            unknown_param, missing_chart, bad_value, url_too_long, signature_mismatch), or
+            account_suspended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/ServerError"
+        "503":
+          $ref: "#/components/responses/ChartsNotConfigured"
+        "504":
+          $ref: "#/components/responses/RenderTimeout"
+  # /feature:charts
+  # feature:ai
+  /v1/ai/covers:
+    post:
+      tags: [AI images]
+      operationId: createAiCover
+      summary: Make one AI cover or newsletter header, with its meta tags.
+      description: |
+        Draws a background from style, palette, motif and layout (or reuses an earlier background
+        named by background_id), checks it, sets the text on it with the card renderer, stores
+        the PNG until it is deleted, and answers with its URL and the meta tags to paste. Costs 1
+        credit: from the monthly images of Starter and Pro, or from top-up images on any plan; the
+        monthly images of the Free plan do not pay for AI images (402 ai_credits_required). On the
+        Free plan the image carries the corner mark. Refused, flagged and failed requests are never
+        charged.
+
+        An answer can take up to 3 minutes: a background that fails the check is drawn once more,
+        and each drawing and each check may take up to 30 seconds (a longer call answers 504
+        ai_timeout, not charged). A request does not stop when its client disconnects or times out:
+        if the cover is made, it is stored and charged although the answer never arrived. It is then
+        listed in the AI images tab of the dashboard (no endpoint with an API key lists AI images),
+        and sending the request again makes and charges another cover. A request that could not
+        finish in the 30 seconds after its client left charges nothing, but holds its credit until at
+        most 5 minutes after it started (503 ai_busy, details.reason credits_held).
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiCoverRequest"
+      responses:
+        "200":
+          description: The stored cover.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiCover"
+        "400":
+          description: invalid_request (an unknown field, style or motif, a colour that is not #rrggbb, too many colours).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/AiPaymentRequired"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "422":
+          $ref: "#/components/responses/AiUnprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "502":
+          $ref: "#/components/responses/AiUnavailable"
+        "503":
+          $ref: "#/components/responses/AiNotAvailable"
+        "504":
+          $ref: "#/components/responses/AiTimeout"
+  /v1/ai/qr:
+    post:
+      tags: [AI images]
+      operationId: createAiQr
+      summary: Make a QR code for one link on an AI background, read back before it is returned.
+      description: |
+        A real QR code (error correction Q) on a solid light plate with a quiet zone of 4 modules,
+        dark modules at a contrast of at least 7:1, at least 42% of the image width, over a square AI
+        background. The image is rendered and decoded at full size and at one third of the size; the
+        decoded text must equal the URL exactly, otherwise the code is made larger, then black on
+        white. A code that does not read back is never returned or charged. Static: the URL itself is
+        in the code. Costs 1 credit, like a cover. With background_id (a QR background of the account
+        from the last 24 hours, named by the background_id of an earlier answer), the code is set on
+        exactly that picture, which is not drawn again; it costs 1 credit all the same.
+
+        As for a cover, an answer can take up to 3 minutes, and a request does not stop when its
+        client disconnects or times out: if the code is made, it is stored and charged, and listed in
+        the AI images tab of the dashboard. Sending the request again makes and charges another code.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiQrRequest"
+      responses:
+        "200":
+          description: The stored QR image and the QR layer as SVG.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiQr"
+        "400":
+          description: invalid_request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/AiPaymentRequired"
+        "403":
+          $ref: "#/components/responses/AccountSuspended"
+        "422":
+          $ref: "#/components/responses/AiUnprocessable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "502":
+          $ref: "#/components/responses/AiUnavailable"
+        "503":
+          $ref: "#/components/responses/AiNotAvailable"
+        "504":
+          $ref: "#/components/responses/AiTimeout"
+  /v1/ai/presets:
+    get:
+      tags: [AI images]
+      operationId: listAiPresets
+      summary: The account's brand presets.
+      security:
+        - apiKey: []
+      responses:
+        "200":
+          description: Every preset of the account, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiPresetList"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+    post:
+      tags: [AI images]
+      operationId: createAiPreset
+      summary: Save a brand preset.
+      description: |
+        A logo named by logo_id must be an upload of the account (made while signed in to the
+        website); saved in a preset, it is kept until no preset of the account uses it.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiPresetRequest"
+      responses:
+        "201":
+          description: The preset.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiPreset"
+        "400":
+          description: invalid_request (a missing name, an unknown style or motif, a colour that is not #rrggbb, too many presets).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AiNotAvailable"
+  /v1/ai/presets/{preset_id}:
+    parameters:
+      - name: preset_id
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      tags: [AI images]
+      operationId: getAiPreset
+      summary: One brand preset.
+      security:
+        - apiKey: []
+      responses:
+        "200":
+          description: The preset.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiPreset"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [AI images]
+      operationId: updateAiPreset
+      summary: Change a brand preset; the fields left out keep their values.
+      description: Covers already made from the preset do not change. logo_id null removes the logo.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiPresetRequest"
+      responses:
+        "200":
+          description: The preset.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiPreset"
+        "400":
+          description: invalid_request.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AiNotAvailable"
+    delete:
+      tags: [AI images]
+      operationId: deleteAiPreset
+      summary: Delete a brand preset. Covers already made from it are kept.
+      security:
+        - apiKey: []
+      responses:
+        "204":
+          description: Deleted.
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/ai/batches:
+    post:
+      tags: [AI images]
+      operationId: createAiBatch
+      summary: Make a cover for every item of a feed, a CSV text or a list, in the background.
+      description: |
+        One cover per item, made one by one through the queue. Each finished cover costs 1 credit,
+        taken when it is stored. When the credits run out the batch pauses (status
+        paused_no_credits, with paused.reason, paused.message and paused.resume_url); POST .../resume
+        runs it again. When the account has the credits but they are held by its other AI image
+        requests (503 ai_busy, details.reason credits_held), no cover fails for it: the cover waits
+        without using an attempt, is tried again after Retry-After (at least 30 seconds later), and
+        when those tries run out is queued again for the time the hold ends at the latest. A cover
+        that has waited this way for longer than about 10 minutes pauses the batch instead
+        (paused_no_credits, paused.reason credits_held, resumable; a held credit is free again at the
+        latest 5 minutes after the request that holds it started). A cover that an earlier try stored
+        but could not charge (an error on our side) is charged by the next try, once, without being
+        drawn again; the credit that try held stays held for that cover until then, at most 5
+        minutes after that try started. Unless a try charges it first, the daily clean-up deletes it
+        after it is 7 days old (a batch left paused that long, for example), and it is never
+        charged; a later try of that item then makes a new cover and charges it once. A cover that a try charged does not fail, also when that
+        try then failed on our side: it ends done, charged once. The same holds when the batch is
+        then paused, resumed or cancelled, or new AI images are paused: a cover that was charged is
+        never failed or cancelled, and once done it is counted in credits_used and included in the
+        ZIP; a cover that failed or was cancelled was not charged. A cover that another try is
+        still making, or has just failed to (503 ai_busy,
+        details.reason cover_in_progress), does not fail either: it waits in the same way, and after
+        about 10 minutes pauses the batch (paused_no_credits, paused.reason cover_in_progress,
+        resumable: that cover is then made, or charged once if it was made already). A feed is
+        fetched once by the server (first 100 items); a CSV text or a list takes up to 100 items.
+      security:
+        - apiKey: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiBatchRequest"
+      responses:
+        "202":
+          description: The batch, accepted, with its items, as GET /v1/ai/batches/{batch_id} describes it.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiBatch"
+        "400":
+          description: invalid_request (no preset, no source or more than one, too many items).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/AiPaymentRequired"
+        "422":
+          $ref: "#/components/responses/PageFetchFailed"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/AiNotAvailable"
+    get:
+      tags: [AI images]
+      operationId: listAiBatches
+      summary: The account's AI batches, without their items.
+      security:
+        - apiKey: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: How many batches to list, newest first.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        "200":
+          description: The batches, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiBatchList"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+  /v1/ai/batches/{batch_id}:
+    get:
+      tags: [AI images]
+      operationId: getAiBatch
+      summary: The progress of one AI batch, with every item.
+      security:
+        - apiKey: []
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The batch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiBatch"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/ai/batches/{batch_id}/zip:
+    get:
+      tags: [AI images]
+      operationId: getAiBatchZip
+      summary: The finished covers of a batch in one ZIP file.
+      security:
+        - apiKey: []
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A ZIP archive of the finished covers.
+          content:
+            application/zip:
+              schema:
+                type: string
+                format: binary
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/ai/batches/{batch_id}/resume:
+    post:
+      tags: [AI images]
+      operationId: resumeAiBatch
+      summary: Run a batch paused for credits again.
+      security:
+        - apiKey: []
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "202":
+          description: The batch, queued again.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiBatch"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "402":
+          $ref: "#/components/responses/AiPaymentRequired"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/AiNotAvailable"
+  /v1/ai/batches/{batch_id}/cancel:
+    post:
+      tags: [AI images]
+      operationId: cancelAiBatch
+      summary: Cancel the items of a batch that have not started. Finished covers are kept.
+      description: Items still queued are cancelled and nothing is charged for them. The covers already made are kept, and a cover that was already charged is done, not cancelled. A cover being made at that moment is charged and kept if it is made. If it is not, it is cancelled or failed, uncharged, and the batch then finishes. When that try stopped on our side without an answer, that is once the try has timed out; in the rare case that no try of that cover is left by then, cancelling the batch again after that time ends it, or the daily clean-up does after some days without activity. Cancelling a finished batch changes nothing.
+      security:
+        - apiKey: []
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The batch.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiBatch"
+        "401":
+          $ref: "#/components/responses/InvalidApiKey"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /v1/ai/cover/{site_id}.png:
+    get:
+      tags: [AI images]
+      operationId: getSignedAiCover
+      summary: A signed AI cover URL, for <meta property="og:image">.
+      description: |
+        Public. Authenticated by the "sig" query parameter, made with the site secret exactly as for
+        a card URL (/docs/signed-urls#the-signed-message): the path, the sorted parameter names joined
+        with ",", then one "name=value" line per parameter, joined with "\n". The first request makes
+        the cover from the preset and charges 1 credit once; later requests are served from storage
+        and are not charged. HEAD answers the headers and never makes or charges a cover; for a cover
+        that is stored but not paid for yet, it answers as for one not made yet (X-LTC-Cache miss).
+        While the AI image tools are switched off, a cover already made and paid for is still served
+        (GET and HEAD); any other answers 503 not_configured, and nothing is made or charged.
+
+        Requests that come while the cover is being made call no model: they wait for it (up to 130
+        seconds) and get it at no charge. If the request that makes it ends without a cover, the
+        waiting ones do not make it themselves: a refused cover is answered with the same 422, an
+        account that cannot pay gets 402, and any other gets 503 ai_busy (details.reason
+        cover_in_progress, Retry-After of 10 seconds), all uncharged; so does one still waiting when
+        the cover may no longer be under way. The next request after that makes the cover, charged
+        once. A request that gives up while the cover is made does not stop it: making it goes on for
+        up to 30 seconds after that request has gone, and a cover ready by then is stored and charged,
+        and served to the next request. If the request that makes it is stopped before it has stored
+        the cover (while it draws or checks the background, for example), requests get that 503 until
+        at most 5 minutes after it started, and the credit it held stays held until then; the next one
+        after that makes the cover, charged once. If the request that made it was stopped after
+        storing it but before charging it, the next request charges it; if it was stopped while
+        charging it, or its charge failed on our side, requests get that 503 for up to 5 minutes
+        after it started, and the credit it held stays held until then; then the next one charges
+        the cover once. A cover is served, here and at
+        its /i/ai/ address, only once it is paid for: until then its /i/ai/ address answers 404 and
+        the dashboard does not list it.
+      security: []
+      parameters:
+        - name: site_id
+          in: path
+          required: true
+          description: Site id from the dashboard.
+          schema:
+            type: string
+            pattern: "^[A-Za-z0-9_-]{1,64}$"
+        - name: preset
+          in: query
+          required: true
+          description: A brand preset id of the site's account.
+          schema:
+            type: string
+        - name: title
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: description
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: sig
+          in: query
+          required: true
+          description: The signature, 64 hexadecimal characters.
+          schema:
+            type: string
+            pattern: "^[0-9a-f]{64}$"
+      responses:
+        "200":
+          description: The cover.
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "402":
+          $ref: "#/components/responses/AiPaymentRequired"
+        "403":
+          description: invalid_signature or account_suspended.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/AiUnprocessable"
+        "502":
+          $ref: "#/components/responses/AiUnavailable"
+        "503":
+          $ref: "#/components/responses/AiNotAvailable"
+        "504":
+          $ref: "#/components/responses/AiTimeout"
+  # /feature:ai
+components:
+  securitySchemes:
+    apiKey:
+      type: http
+      scheme: bearer
+      description: 'An API key from the dashboard, sent as "Authorization: Bearer ltc_...".'
+  headers:
+    X-Request-Id:
+      description: Identifier of this request. Quote it in support requests.
+      schema:
+        type: string
+    X-LTC-Cache:
+      description: miss when this request rendered (and counted) the image, hit when it was served from cache.
+      schema:
+        type: string
+        enum: [hit, miss]
+    ETag:
+      description: The image id in double quotes.
+      schema:
+        type: string
+    Retry-After:
+      description: Seconds to wait before the next request.
+      schema:
+        type: integer
+  schemas:
+    Size:
+      type: string
+      description: |
+        og is 1200x630, square is 1080x1080, portrait is 1080x1350, email is 1200x400.
+        The five starter templates (blog, dark, quote, launch, docs) take og, square and
+        portrait. The email size is for your own templates and inline HTML, which take every
+        size. A starter template at the email size (size email, or width 1200 and height 400)
+        answers 400 invalid_request with details.reason size_not_supported and
+        details.supported_sizes.
+      enum: [og, square, portrait, email]
+      default: og
+    Format:
+      type: string
+      enum: [png, jpeg, webp]
+      default: png
+    Data:
+      type: object
+      description: |
+        Values for the template's placeholders. At most 24 keys; keys match
+        ^[a-z][a-z0-9_]{0,31}$; values are strings of at most 1000 characters.
+      maxProperties: 24
+      propertyNames:
+        pattern: "^[a-z][a-z0-9_]{0,31}$"
+      additionalProperties:
+        type: string
+        maxLength: 1000
+    ImageRequest:
+      type: object
+      description: Send exactly one of "template" and "html". Unknown fields are refused.
+      additionalProperties: false
+      properties:
+        template:
+          type: string
+          description: A starter template id (blog, dark, quote, launch, docs) or the id of one of your own templates (t_...).
+        html:
+          type: string
+          description: Inline template HTML, at most 32 KB.
+        css:
+          type: string
+          description: Inline template CSS, at most 32 KB. Only together with "html".
+        data:
+          $ref: "#/components/schemas/Data"
+        size:
+          $ref: "#/components/schemas/Size"
+        width:
+          type: integer
+          description: Instead of "size", together with "height". Must equal one of the four sizes.
+          enum: [1200, 1080]
+        height:
+          type: integer
+          enum: [630, 1080, 1350]
+        format:
+          type: string
+          description: jpg is accepted for jpeg.
+          enum: [png, jpeg, jpg, webp]
+          default: png
+        response:
+          type: string
+          enum: [json, binary]
+          default: json
+      oneOf:
+        - required: [template]
+        - required: [html]
+    Image:
+      type: object
+      required: [id, url, width, height, format, bytes, cached, template, created_at, expires_at, warnings, usage]
+      properties:
+        id:
+          type: string
+          description: 64 hexadecimal characters. The same card on the same account always has the same id.
+        url:
+          type: string
+          format: uri
+          description: Public URL of the image. Works until expires_at.
+        width:
+          type: integer
+        height:
+          type: integer
+        format:
+          $ref: "#/components/schemas/Format"
+        bytes:
+          type: integer
+        cached:
+          type: boolean
+          description: false when this request rendered and counted the image, true when it was already stored.
+        template:
+          type: string
+          description: The template id, or "inline" for an html request.
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          description: Things in the template that were removed or ignored. Empty when cached is true.
+          items:
+            type: string
+        usage:
+          $ref: "#/components/schemas/Usage"
+    Usage:
+      type: object
+      required: [plan, period_start, period_end, limit, used, remaining, topup_remaining, total_remaining, cache_days, watermark]
+      properties:
+        plan:
+          type: string
+          enum: [free, starter, pro]
+        period_start:
+          type: string
+          format: date-time
+        period_end:
+          type: string
+          format: date-time
+          description: When "used" starts again at 0.
+        limit:
+          type: integer
+          description: Images included per period.
+        used:
+          type: integer
+        remaining:
+          type: integer
+        topup_remaining:
+          type: integer
+          description: Images left from purchased top-ups.
+        total_remaining:
+          type: integer
+          description: remaining plus topup_remaining. New renders stop at 0.
+        cache_days:
+          type: integer
+        watermark:
+          type: boolean
+    TemplateField:
+      type: object
+      required: [name, description, example, required]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        example:
+          type: string
+        required:
+          type: boolean
+          description: Marks the field the design is built around. The API does not reject a request without it.
+    StarterTemplate:
+      type: object
+      required: [id, name, description, fields]
+      properties:
+        id:
+          type: string
+          enum: [blog, dark, quote, launch, docs]
+        name:
+          type: string
+        description:
+          type: string
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateField"
+    CustomTemplate:
+      type: object
+      required: [id, name, version, updated_at]
+      properties:
+        id:
+          type: string
+          example: t_mnd7x9sk3v8bwbmc
+        name:
+          type: string
+        version:
+          type: integer
+          description: Goes up each time the template's HTML or CSS changes.
+        updated_at:
+          type: string
+          format: date-time
+    TemplateList:
+      type: object
+      required: [starter, custom]
+      properties:
+        starter:
+          type: array
+          items:
+            $ref: "#/components/schemas/StarterTemplate"
+        custom:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomTemplate"
+    CheckResult:
+      type: object
+      description: The result of GET /v1/inspect. Tag values are exactly as the page states them; null when missing.
+      required: [id, url, final_url, status, fetched_at, response_ms, cached, expires_at, page, og, twitter, image, robots, checks, preview]
+      properties:
+        id:
+          type: string
+          pattern: "^chk_[0-9a-z]{16}$"
+        url:
+          type: string
+          format: uri
+          description: The normalised input URL.
+        final_url:
+          type: string
+          format: uri
+          description: The address after redirects; relative URLs are resolved against it.
+        status:
+          type: integer
+        fetched_at:
+          type: string
+          format: date-time
+        response_ms:
+          type: integer
+        cached:
+          type: boolean
+          description: true when the result came from the 10-minute store (not counted).
+        expires_at:
+          type: string
+          format: date-time
+        page:
+          type: object
+          required: [title, description, canonical, favicon, theme_color]
+          properties:
+            title: { type: [string, "null"] }
+            description: { type: [string, "null"] }
+            canonical: { type: [string, "null"] }
+            favicon: { type: [string, "null"] }
+            theme_color: { type: [string, "null"] }
+        og:
+          type: object
+          required: [title, description, image, image_alt, image_width, image_height, url, type, site_name]
+          properties:
+            title: { type: [string, "null"] }
+            description: { type: [string, "null"] }
+            image: { type: [string, "null"] }
+            image_alt: { type: [string, "null"] }
+            image_width: { type: [string, "null"] }
+            image_height: { type: [string, "null"] }
+            url: { type: [string, "null"] }
+            type: { type: [string, "null"] }
+            site_name: { type: [string, "null"] }
+        twitter:
+          type: object
+          required: [card, title, description, image, site]
+          properties:
+            card: { type: [string, "null"] }
+            title: { type: [string, "null"] }
+            description: { type: [string, "null"] }
+            image: { type: [string, "null"] }
+            site: { type: [string, "null"] }
+        image:
+          description: The measured og:image (or twitter:image); null when the page has neither.
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [url, status, content_type, bytes, width, height, aspect_ratio, response_ms]
+              properties:
+                url: { type: string }
+                status: { type: [integer, "null"] }
+                content_type: { type: [string, "null"] }
+                bytes: { type: [integer, "null"] }
+                width: { type: [integer, "null"] }
+                height: { type: [integer, "null"] }
+                aspect_ratio: { type: [number, "null"] }
+                response_ms: { type: [integer, "null"] }
+        robots:
+          type: object
+          required: [checked, allowed, note]
+          properties:
+            checked: { type: boolean }
+            allowed: { type: [boolean, "null"] }
+            note: { type: [string, "null"] }
+        checks:
+          type: array
+          description: All twelve checks, always in this order of id.
+          items:
+            $ref: "#/components/schemas/CheckItem"
+        preview:
+          type: object
+          required: [title, description, domain, site_name, image, favicon]
+          properties:
+            title: { type: [string, "null"] }
+            description: { type: [string, "null"] }
+            domain: { type: string }
+            site_name: { type: [string, "null"] }
+            image:
+              type: [string, "null"]
+              description: Path on linktocard.com that shows the image while the result is stored.
+            favicon:
+              type: [string, "null"]
+              description: Path on linktocard.com that shows the favicon while the result is stored.
+    CheckItem:
+      type: object
+      required: [id, status, title, detail, fix]
+      properties:
+        id:
+          type: string
+          enum: [og_image, og_image_absolute, og_image_https, og_image_reachable, og_image_size, og_image_dimensions, og_image_ratio, twitter_card, og_title, og_description, robots, response_time]
+        status:
+          type: string
+          enum: [pass, warn, fail]
+        title:
+          type: string
+        detail:
+          type: string
+        fix:
+          type: [string, "null"]
+          description: What to change; null when the check passes.
+    # feature:pdf
+    PdfFormat:
+      type: string
+      enum: [a4, letter, a5]
+      default: a4
+    PdfData:
+      type: object
+      description: |
+        Values for a PDF template's placeholders. At most 40 keys; keys match
+        ^[a-z][a-z0-9_]{0,31}$; values are strings or numbers of at most 2000 characters.
+        "items" is the one list: {{#items}} ... {{/items}} repeats once per entry. It has at
+        most 200 entries of at most 16 fields, each field at most 500 characters. Templates
+        never compute: send totals as display text.
+      maxProperties: 40
+      propertyNames:
+        pattern: "^[a-z][a-z0-9_]{0,31}$"
+      properties:
+        items:
+          type: array
+          maxItems: 200
+          items:
+            type: object
+            maxProperties: 16
+            propertyNames:
+              pattern: "^[a-z][a-z0-9_]{0,31}$"
+            additionalProperties:
+              type: [string, number]
+              maxLength: 500
+      additionalProperties:
+        type: [string, number]
+        maxLength: 2000
+    PdfMargin:
+      type: object
+      description: CSS lengths (a number with mm, cm, in or px, or 0), each at most 60mm. A side that is not given keeps the template's margin, or 15mm.
+      additionalProperties: false
+      properties:
+        top:
+          type: string
+          example: 20mm
+        right:
+          type: string
+        bottom:
+          type: string
+        left:
+          type: string
+    PdfPage:
+      type: object
+      description: Page setup. Unknown fields are refused. Starter templates bring their own defaults.
+      additionalProperties: false
+      properties:
+        format:
+          $ref: "#/components/schemas/PdfFormat"
+        landscape:
+          type: boolean
+          default: false
+        margin:
+          $ref: "#/components/schemas/PdfMargin"
+        header:
+          type: string
+          description: HTML printed at the top of every page, at most 32 KB, sanitised and filled in like the document. It does not use the document's CSS; on Starter and Pro, style it inline or with a <style> element of its own. <span class="pageNumber"></span> and <span class="totalPages"></span> print the page numbers (the class names are case-sensitive).
+        footer:
+          type: string
+          description: HTML printed at the bottom of every page, with the same rules as header. On the Free plan the "Made with Link To Card" line is printed below it, and the header and footer are printed as plain text in a fixed style (their text, line breaks and the pageNumber, totalPages, date and title classes; no markup, styles or images, with a warning), cut off after the last whole line that fits in their margin.
+    PdfRequest:
+      type: object
+      description: Send exactly one of "template" and "html". Unknown fields are refused.
+      additionalProperties: false
+      properties:
+        template:
+          type: string
+          description: A PDF starter template (invoice, receipt, quote, certificate, report) or the id of one of your own templates (t_...).
+        html:
+          type: string
+          description: Inline template HTML, at most 1 MB once placeholders are filled in.
+        css:
+          type: string
+          description: Inline template CSS, at most 256 KB. Only together with "html".
+        data:
+          $ref: "#/components/schemas/PdfData"
+        pdf:
+          $ref: "#/components/schemas/PdfPage"
+        filename:
+          type: string
+          description: Download name, sanitised to letters, digits, space, ".", "_", "-", "(" and ")", at most 120 characters, always ending in .pdf. Default "<template>.pdf", or "document.pdf" for inline HTML.
+        response:
+          type: string
+          enum: [url, binary]
+          default: url
+      oneOf:
+        - required: [template]
+        - required: [html]
+    Pdf:
+      type: object
+      required: [id, url, pages, bytes, credits_used, cached, template, filename, created_at, expires_at, warnings, usage]
+      properties:
+        id:
+          type: string
+          description: 64 hexadecimal characters. The same PDF request on the same account always has the same id.
+        url:
+          type: string
+          format: uri
+          description: Public URL of the stored PDF. Works until expires_at.
+        pages:
+          type: integer
+        bytes:
+          type: integer
+        credits_used:
+          type: integer
+          description: Images this request charged; 0 when the PDF was already stored.
+        cached:
+          type: boolean
+          description: false when this request rendered and counted the PDF, true when it was already stored.
+        template:
+          type: string
+          description: The template id, or "inline" for an html request.
+        filename:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          description: Things in the template that were removed or ignored. Empty when cached is true.
+          items:
+            type: string
+        usage:
+          $ref: "#/components/schemas/Usage"
+    # /feature:pdf
+    # feature:batch
+    BatchRequest:
+      type: object
+      description: Unknown fields are refused.
+      additionalProperties: false
+      required: [template, rows]
+      properties:
+        template:
+          type: string
+          description: A PDF starter template (invoice, receipt, quote, certificate, report) or the id of one of your own templates (t_...).
+        rows:
+          type: array
+          description: One data object per document, with the rules of PdfData. At most Free 25, Starter 500, Pro 2000 rows.
+          minItems: 1
+          maxItems: 2000
+          items:
+            $ref: "#/components/schemas/PdfData"
+        pdf:
+          type: object
+          description: Page setup for every document. Default the template's own.
+          additionalProperties: false
+          properties:
+            format:
+              $ref: "#/components/schemas/PdfFormat"
+            landscape:
+              type: boolean
+        filename:
+          type: string
+          description: 'File name pattern; {{key}} is the row''s value, {{n}} the row''s number from 1. Cleaned like the filename of POST /v1/pdf. Default "<template>-{{n}}.pdf" for a starter template (certificate-1.pdf), "document-{{n}}.pdf" for one of your own.'
+          example: "certificate-{{recipient_name}}.pdf"
+        verify:
+          type: boolean
+          description: Make a verification record per document; each row gains certificate_id, verify_url and verify_qr after its data was checked (so the data value limits do not apply to them), and may not bring its own. Default true for the certificate template, false for the others.
+    BatchStatus:
+      type: string
+      description: queued and running change; done, partial (some failed), failed (none made) and cancelled are final.
+      enum: [queued, running, done, partial, failed, cancelled]
+    BatchRowStatus:
+      type: string
+      enum: [queued, running, done, failed, cancelled]
+    BatchCounts:
+      type: object
+      description: Rows per status.
+      required: [queued, running, done, failed, cancelled]
+      properties:
+        queued:
+          type: integer
+        running:
+          type: integer
+        done:
+          type: integer
+        failed:
+          type: integer
+        cancelled:
+          type: integer
+    BatchRow:
+      type: object
+      required: [index, status, filename, pages, credits_used, url, error, certificate_id, verify_url]
+      properties:
+        index:
+          type: integer
+          description: Position in "rows", from 0.
+        status:
+          $ref: "#/components/schemas/BatchRowStatus"
+        filename:
+          type: string
+          description: The document's file name, unique within the batch.
+        pages:
+          type: [integer, "null"]
+        credits_used:
+          type: [integer, "null"]
+          description: Images this document counted (0 when it was already stored); null while it is not made, and for a document that failed. The rare exception is a document that was made and counted but could not be recorded in the batch (internal_error, whose message says so); it shows what it counted, also while it waits to be recorded again.
+        url:
+          type: [string, "null"]
+          format: uri
+          description: The stored PDF, public until the plan's cache period ends; null before and after.
+        error:
+          description: Why the document failed (an error code and message as in Error), why its last attempt failed while it is queued again, or null.
+          oneOf:
+            - type: "null"
+            - type: object
+              required: [code, message]
+              properties:
+                code:
+                  $ref: "#/components/schemas/ErrorCode"
+                message:
+                  type: string
+        certificate_id:
+          type: [string, "null"]
+          description: Null unless the document is done (a record is written only when its document is made).
+        verify_url:
+          type: [string, "null"]
+          format: uri
+    BatchZipPart:
+      type: object
+      required: [part, entries, bytes, url]
+      properties:
+        part:
+          type: integer
+          description: From 1.
+        entries:
+          type: integer
+          description: PDFs in this part, at most 500.
+        bytes:
+          type: integer
+          description: The exact size of the download, at most 2 GB.
+        url:
+          type: string
+          format: uri
+          description: GET /v1/batches/{batch_id}/zip?part=N.
+    Batch:
+      type: object
+      required: [id, status, template, verify, total, counts, pages, credits_used, created_at, started_at, finished_at, cancelled_at, zip_url]
+      properties:
+        id:
+          type: string
+          example: bat_m4q8x2k7v1c9d3e6
+        status:
+          $ref: "#/components/schemas/BatchStatus"
+        template:
+          type: string
+        verify:
+          type: boolean
+        total:
+          type: integer
+        counts:
+          $ref: "#/components/schemas/BatchCounts"
+        pages:
+          type: integer
+          description: Pages of every document made so far.
+        credits_used:
+          type: integer
+          description: Images the documents made so far used together.
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: [string, "null"]
+          format: date-time
+          description: When the first document started.
+        finished_at:
+          type: [string, "null"]
+          format: date-time
+        cancelled_at:
+          type: [string, "null"]
+          format: date-time
+        zip_url:
+          type: string
+          format: uri
+          description: GET /v1/batches/{batch_id}/zip, part 1. It answers 404 while the batch has no stored document.
+        rows:
+          type: array
+          description: One entry per row, in the order of the request. Present in GET /v1/batches/{batch_id} and after cancelling.
+          items:
+            $ref: "#/components/schemas/BatchRow"
+        zip_parts:
+          type: array
+          description: The ZIP downloads, in row order. Present in every answer about one batch (empty until a document is made), not in the listing.
+          items:
+            $ref: "#/components/schemas/BatchZipPart"
+    BatchList:
+      type: object
+      required: [batches, next_before]
+      properties:
+        batches:
+          type: array
+          items:
+            $ref: "#/components/schemas/Batch"
+        next_before:
+          type: [string, "null"]
+          description: The "before" of the next page; null on the last page.
+    Certificate:
+      type: object
+      required: [id, status, verify_url, recipient_name, title, achievement, issuer_name, date, issued_at, revoked_at, issued_by, disclaimer]
+      properties:
+        id:
+          type: string
+          example: crt_8w3k5q0m2r7t9v4x6z1b
+        status:
+          type: string
+          enum: [valid, revoked]
+        verify_url:
+          type: string
+          format: uri
+        recipient_name:
+          type: [string, "null"]
+          description: As the issuer entered it in the row.
+        title:
+          type: [string, "null"]
+        achievement:
+          type: [string, "null"]
+        issuer_name:
+          type: [string, "null"]
+          description: As the issuer entered it; not checked by anyone.
+        date:
+          type: [string, "null"]
+          description: The row's "date", as written on the document.
+        issued_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: [string, "null"]
+          format: date-time
+        issued_by:
+          type: object
+          required: [kind, email_domain, statement]
+          properties:
+            kind:
+              type: string
+              description: domain (an organisation's own email domain), personal (a public email provider) or unknown.
+              enum: [domain, personal, unknown]
+            email_domain:
+              type: [string, "null"]
+              description: The domain of the issuing account's sign-in email, in ASCII (punycode) form; null unless kind is domain.
+            statement:
+              type: string
+        disclaimer:
+          type: string
+          description: Link To Card confirms that this record was created by that account. It does not verify the issuer's identity, accreditation or the facts stated.
+    # /feature:batch
+    # feature:toolkit
+    ToolkitFile:
+      type: object
+      description: 'Exactly one of url (a public http or https address, fetched like card images), base64 (a data: prefix is allowed) or pdf_id (the id of a PDF stored on your account).'
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          format: uri
+        base64:
+          type: string
+        pdf_id:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+      oneOf:
+        - required: [url]
+        - required: [base64]
+        - required: [pdf_id]
+    ToolkitImageFile:
+      type: object
+      description: A PNG or JPEG image, at most 10 MB (a PNG at most 4 megapixels). Exactly one of url and base64.
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          format: uri
+        base64:
+          type: string
+      oneOf:
+        - required: [url]
+        - required: [base64]
+    MergeFile:
+      type: object
+      description: A file as in ToolkitFile, with the pages to take from it (default every page, in order).
+      additionalProperties: false
+      properties:
+        url:
+          type: string
+          format: uri
+        base64:
+          type: string
+        pdf_id:
+          type: string
+          pattern: "^[0-9a-f]{64}$"
+        pages:
+          $ref: "#/components/schemas/PageRanges"
+      oneOf:
+        - required: [url]
+        - required: [base64]
+        - required: [pdf_id]
+    PageRanges:
+      type: string
+      description: 'Pages from 1: "5", "1-3", "8-" (to the last page), comma separated, or "all". A page the document does not have is an error.'
+      example: "1-3,5,8-"
+    ToolkitResponse:
+      type: string
+      description: url (default) answers JSON with the stored result; binary answers the PDF.
+      enum: [url, binary]
+      default: url
+    ToolkitFilename:
+      type: string
+      description: Download name, cleaned like the filename of POST /v1/pdf. Default "<operation>.pdf".
+    MergeRequest:
+      type: object
+      description: 'All files together at most 20 MB and the result at most 500 pages. Unknown fields are refused.'
+      additionalProperties: false
+      required: [files]
+      properties:
+        files:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/MergeFile"
+        filename:
+          $ref: "#/components/schemas/ToolkitFilename"
+        response:
+          $ref: "#/components/schemas/ToolkitResponse"
+    SplitRequest:
+      type: object
+      description: Exactly one of ranges and every. Unknown fields are refused.
+      additionalProperties: false
+      required: [files]
+      properties:
+        files:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: "#/components/schemas/ToolkitFile"
+        ranges:
+          $ref: "#/components/schemas/PageRanges"
+        every:
+          type: integer
+          minimum: 1
+          description: A new file every this many pages.
+        filename:
+          $ref: "#/components/schemas/ToolkitFilename"
+      oneOf:
+        - required: [ranges]
+        - required: [every]
+    StampLayout:
+      type: object
+      properties:
+        opacity:
+          type: number
+          minimum: 0
+          maximum: 1
+          default: 0.35
+        rotation:
+          type: number
+          description: Degrees, counter-clockwise.
+          minimum: -360
+          maximum: 360
+          default: 0
+        position:
+          type: string
+          enum: [center, top, bottom, left, right, top-left, top-right, bottom-left, bottom-right]
+          default: center
+        margin:
+          type: number
+          description: Points (1/72 inch) from the page edges.
+          minimum: 0
+          default: 36
+        pages:
+          $ref: "#/components/schemas/PageRanges"
+    StampTextRequest:
+      type: object
+      description: Unknown fields are refused.
+      unevaluatedProperties: false
+      required: [files, text]
+      allOf:
+        - $ref: "#/components/schemas/StampLayout"
+      properties:
+        files:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: "#/components/schemas/ToolkitFile"
+        text:
+          type: string
+          description: One line, at most 2000 characters, Latin characters only (Windows-1252).
+          maxLength: 2000
+        font:
+          type: string
+          enum: [helvetica, helvetica-bold, times, times-bold, courier, courier-bold]
+          default: helvetica-bold
+        font_size:
+          type: number
+          description: Points.
+          exclusiveMinimum: 0
+          default: 48
+        color:
+          type: string
+          pattern: "^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+          default: "#6b7280"
+        filename:
+          $ref: "#/components/schemas/ToolkitFilename"
+        response:
+          $ref: "#/components/schemas/ToolkitResponse"
+    StampImageRequest:
+      type: object
+      description: Unknown fields are refused.
+      unevaluatedProperties: false
+      required: [files, image]
+      allOf:
+        - $ref: "#/components/schemas/StampLayout"
+      properties:
+        files:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: "#/components/schemas/ToolkitFile"
+        image:
+          $ref: "#/components/schemas/ToolkitImageFile"
+        width:
+          type: number
+          description: Points; the height follows the image. Default the image at one point per pixel, made smaller to fit inside the margins.
+          exclusiveMinimum: 0
+        filename:
+          $ref: "#/components/schemas/ToolkitFilename"
+        response:
+          $ref: "#/components/schemas/ToolkitResponse"
+    FillRequest:
+      type: object
+      description: Unknown fields are refused.
+      additionalProperties: false
+      required: [files, values]
+      properties:
+        files:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: "#/components/schemas/ToolkitFile"
+        values:
+          type: object
+          description: |
+            Field full names and values: text for text fields (null empties), true or false for
+            checkboxes ("true", "false", "yes", "no", "on", "off" too), one option for radio groups
+            and dropdowns, a list of options for multi-select fields. Text values at most 2000
+            characters and within the field's own maximum length.
+          additionalProperties:
+            type: [string, boolean, array, "null"]
+            items:
+              type: string
+        flatten:
+          type: boolean
+          default: false
+          description: Turn the form into ordinary page content that can no longer be edited.
+        filename:
+          $ref: "#/components/schemas/ToolkitFilename"
+        response:
+          $ref: "#/components/schemas/ToolkitResponse"
+    FieldsRequest:
+      type: object
+      description: Unknown fields are refused.
+      additionalProperties: false
+      required: [files]
+      properties:
+        files:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: "#/components/schemas/ToolkitFile"
+    FromImagesRequest:
+      type: object
+      description: All images together at most 20 MB. Unknown fields are refused.
+      additionalProperties: false
+      required: [files]
+      properties:
+        files:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/ToolkitImageFile"
+        page_size:
+          type: string
+          description: A paper size, or auto (the page is the image, one point per pixel).
+          enum: [a4, letter, a5, auto]
+          default: a4
+        fit:
+          type: string
+          description: fit shows the whole image inside the margins; fill covers the page and crops the image.
+          enum: [fit, fill]
+          default: fit
+        orientation:
+          type: string
+          enum: [auto, portrait, landscape]
+          default: auto
+        margin:
+          type: number
+          description: Points around a "fit" image.
+          minimum: 0
+          default: 0
+        filename:
+          $ref: "#/components/schemas/ToolkitFilename"
+        response:
+          $ref: "#/components/schemas/ToolkitResponse"
+    ProtectRequest:
+      type: object
+      description: Set user_password, or restrict a permission (which needs owner_password), or both. Unknown fields are refused.
+      additionalProperties: false
+      required: [files]
+      properties:
+        files:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: "#/components/schemas/ToolkitFile"
+        user_password:
+          type: string
+          pattern: "^[\\x20-\\x7e]{1,127}$"
+        owner_password:
+          type: string
+          pattern: "^[\\x20-\\x7e]{1,127}$"
+        permissions:
+          type: object
+          additionalProperties: false
+          properties:
+            printing:
+              type: string
+              enum: [high, low, none]
+              default: high
+            modifying:
+              type: boolean
+              default: true
+            copying:
+              type: boolean
+              default: true
+            annotating:
+              type: boolean
+              default: true
+            filling_forms:
+              type: boolean
+              default: true
+            content_accessibility:
+              type: boolean
+              default: true
+            document_assembly:
+              type: boolean
+              default: true
+        filename:
+          $ref: "#/components/schemas/ToolkitFilename"
+        response:
+          $ref: "#/components/schemas/ToolkitResponse"
+    ToolkitMultipart:
+      type: object
+      description: |
+        The same request with the files as uploads: one "files" part per input file, in order, an
+        "image" part for a stamp image, and one "options" text part holding the operation's other
+        fields as a JSON object (without uploads it may hold "files" as url or pdf_id entries;
+        pages per merge file need those). The limits of a JSON body apply. Any other part name is
+        refused.
+      properties:
+        files:
+          type: array
+          items:
+            type: string
+            format: binary
+        image:
+          type: string
+          format: binary
+        options:
+          type: string
+          description: 'A JSON object, for example {"ranges": "1-3"}.'
+    ToolkitPdf:
+      type: object
+      description: One result. It counts 1 image for each started block of 10 pages, at least 1.
+      required: [op, id, url, pages, bytes, credits_used, filename, created_at, expires_at, usage]
+      properties:
+        op:
+          type: string
+          enum: [merge, stamp, fill, from-images, protect]
+        id:
+          type: string
+          description: 64 hexadecimal characters; usable as pdf_id in a later toolkit request while the result is stored.
+        url:
+          type: string
+          format: uri
+          description: Public URL of the stored result. Works until expires_at.
+        pages:
+          type: integer
+        bytes:
+          type: integer
+        credits_used:
+          type: integer
+        filename:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        usage:
+          $ref: "#/components/schemas/Usage"
+    ToolkitSplitResult:
+      type: object
+      required: [op, files, pages, credits_used, created_at, expires_at, usage]
+      properties:
+        op:
+          type: string
+          enum: [split]
+        files:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [range, id, url, pages, bytes, credits_used, filename]
+            properties:
+              range:
+                type: string
+                description: The pages of the input this file holds, e.g. "1-4".
+              id:
+                type: string
+              url:
+                type: string
+                format: uri
+              pages:
+                type: integer
+              bytes:
+                type: integer
+              credits_used:
+                type: integer
+              filename:
+                type: string
+        pages:
+          type: integer
+        credits_used:
+          type: integer
+          description: The sum of the files' credits_used.
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+          description: Every file is stored until then.
+        usage:
+          $ref: "#/components/schemas/Usage"
+    PdfFormField:
+      type: object
+      required: [name, type, value, required, read_only, pages]
+      properties:
+        name:
+          type: string
+          description: The field's full name, as fill takes it.
+        type:
+          type: string
+          enum: [text, checkbox, radio, dropdown, option_list, button, signature, unknown]
+        value:
+          description: text a string, checkbox a boolean, radio and single dropdown a string or null, multi-select and option list a list.
+          type: [string, boolean, array, "null"]
+          items:
+            type: string
+        options:
+          type: array
+          items:
+            type: string
+        required:
+          type: boolean
+        read_only:
+          type: boolean
+        pages:
+          type: array
+          description: Pages, from 1, that the field appears on.
+          items:
+            type: integer
+        max_length:
+          type: integer
+        multiline:
+          type: boolean
+        multiselect:
+          type: boolean
+        editable:
+          type: boolean
+    PdfFormFields:
+      type: object
+      required: [op, fields, pages, credits_used]
+      properties:
+        op:
+          type: string
+          enum: [fields]
+        fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/PdfFormField"
+        pages:
+          type: integer
+        credits_used:
+          type: integer
+          enum: [0]
+    # /feature:toolkit
+    # feature:linkcards
+    CardFromUrlRequest:
+      type: object
+      description: No html or css; a link card uses a starter template or one of your own. Unknown fields are refused.
+      additionalProperties: false
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: The page, a public https:// URL of at most 2048 characters.
+          maxLength: 2048
+        template:
+          type: string
+          description: A starter template id (blog, dark, quote, launch, docs) or the id of one of your own templates (t_...). Default blog.
+          default: blog
+        data:
+          $ref: "#/components/schemas/Data"
+        size:
+          $ref: "#/components/schemas/Size"
+        width:
+          type: integer
+          description: Instead of "size", together with "height". Must equal one of the sizes.
+        height:
+          type: integer
+        format:
+          type: string
+          description: jpg is accepted for jpeg.
+          enum: [png, jpeg, jpg, webp]
+          default: png
+        response:
+          type: string
+          enum: [json, binary]
+          default: json
+    LinkCard:
+      description: The card, as POST /v1/images answers it, plus "link".
+      allOf:
+        - $ref: "#/components/schemas/Image"
+        - type: object
+          required: [link]
+          properties:
+            link:
+              type: object
+              required: [url, final_url, check_id, check_cached, data]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                final_url:
+                  type: string
+                  format: uri
+                  description: The page after redirects.
+                check_id:
+                  type: string
+                  description: The page check's id (chk_...).
+                check_cached:
+                  type: boolean
+                  description: true when a stored check was used and no page check was counted.
+                data:
+                  type: object
+                  description: The data the card was made from, the page's values with "data" on top.
+                  additionalProperties:
+                    type: string
+    # /feature:linkcards
+    ErrorCode:
+      type: string
+      description: |
+        Stable error code. HTTP status per code:
+        invalid_request 400, unsupported_size 400, unsupported_format 400,
+        unauthorized 401, invalid_api_key 401, quota_exceeded 402,
+        invalid_signature 403, account_suspended 403, plan_required 403, forbidden 403,
+        verification_required 403, not_found 404, conflict 409, gone 410,
+        payload_too_large 413, unsupported_media_type 415, template_error 422,
+        image_fetch_failed 422, page_fetch_failed 422, rate_limited 429,
+        render_failed 500, internal_error 500, not_configured 503, render_timeout 504.
+        # feature:ai
+        AI images: ai_credits_required 402, turnstile_failed 403, content_flagged 422,
+        unclean_output 422, upload_refused 422, url_refused 422, ai_unavailable 502,
+        ai_busy 503, ai_timeout 504. turnstile_failed is never returned by these endpoints.
+        # /feature:ai
+        unauthorized is returned only by the dashboard's own endpoints, verification_required
+        only by the free tools on the website, and gone is reserved.
+      enum:
+        - invalid_request
+        - unsupported_size
+        - unsupported_format
+        - unauthorized
+        - invalid_api_key
+        - quota_exceeded
+        # feature:ai
+        - ai_credits_required
+        # /feature:ai
+        - invalid_signature
+        - account_suspended
+        - plan_required
+        - forbidden
+        - verification_required
+        # feature:ai
+        - turnstile_failed
+        # /feature:ai
+        - not_found
+        - conflict
+        - gone
+        - payload_too_large
+        - unsupported_media_type
+        - template_error
+        - image_fetch_failed
+        - page_fetch_failed
+        # feature:ai
+        - content_flagged
+        - unclean_output
+        - upload_refused
+        - url_refused
+        # /feature:ai
+        - rate_limited
+        - render_failed
+        - internal_error
+        # feature:ai
+        - ai_unavailable
+        # /feature:ai
+        - not_configured
+        # feature:ai
+        - ai_busy
+        # /feature:ai
+        - render_timeout
+        # feature:ai
+        - ai_timeout
+        # /feature:ai
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, docs]
+          properties:
+            code:
+              $ref: "#/components/schemas/ErrorCode"
+            message:
+              type: string
+              description: Written for a developer; says what to change. The wording may change.
+            docs:
+              type: string
+              format: uri
+              example: https://linktocard.com/docs/api#errors
+            details:
+              type: object
+              description: Present for some errors, for example reason, usage, unknown_fields, limit.
+              additionalProperties: true
+    # feature:charts
+    ChartRequest:
+      type: object
+      required: [type, labels, series]
+      additionalProperties: false
+      description: |
+        The chart JSON (https://linktocard.com/docs/charts#the-chart-json). Unknown fields are refused
+        at every level. Text is one line; colours are "#rgb" or "#rrggbb"; no field is read as an
+        address. The "c" parameter of a signed chart URL is the same object without "format".
+      properties:
+        type:
+          type: string
+          enum: [bar, line, area, pie, doughnut]
+        title:
+          type: string
+        subtitle:
+          type: string
+        labels:
+          type: array
+          minItems: 1
+          maxItems: 200
+          description: One per bar, point or slice, in order. At most 24 for pie and doughnut.
+          items:
+            oneOf:
+              - type: string
+              - type: number
+        series:
+          type: array
+          minItems: 1
+          maxItems: 12
+          description: Exactly one for pie and doughnut.
+          items:
+            $ref: "#/components/schemas/ChartSeries"
+        options:
+          $ref: "#/components/schemas/ChartOptions"
+        width:
+          type: integer
+          minimum: 200
+          maximum: 1200
+          default: 600
+        height:
+          type: integer
+          minimum: 200
+          maximum: 1200
+          default: 400
+        scale:
+          type: integer
+          enum: [1, 2]
+          default: 1
+          description: The image is width x scale by height x scale pixels.
+        format:
+          type: string
+          enum: [png, jpeg, jpg, webp]
+          default: png
+          description: POST /v1/charts only; a signed chart URL takes the format from its extension.
+    ChartSeries:
+      type: object
+      required: [data]
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          description: Defaults to "Series 1", "Series 2", ...
+        data:
+          type: array
+          description: One number per label. Pie and doughnut charts refuse negative numbers.
+          items:
+            type: number
+        color:
+          type: string
+          pattern: "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$"
+    ChartOptions:
+      type: object
+      additionalProperties: false
+      properties:
+        horizontal:
+          type: boolean
+          default: false
+          description: Bar charts only; other types ignore it.
+        stacked:
+          type: boolean
+          default: false
+          description: Bar and area charts only; other types ignore it.
+        legend:
+          type: boolean
+          description: Defaults to true for pie, doughnut and charts with more than one series, else false.
+        values:
+          type: boolean
+          default: false
+        x_title:
+          type: string
+        y_title:
+          type: string
+        prefix:
+          type: string
+        suffix:
+          type: string
+        decimals:
+          type: integer
+          minimum: 0
+          maximum: 4
+        min:
+          type: number
+        max:
+          type: number
+        theme:
+          type: string
+          enum: [light, dark]
+          default: light
+        background:
+          type: string
+          description: '"#rgb", "#rrggbb", or "transparent" (PNG only).'
+    ChartImage:
+      type: object
+      required: [id, url, width, height, format, bytes, cached, credits_used, created_at, expires_at, warnings, usage]
+      properties:
+        id:
+          type: string
+          description: 64 hexadecimal characters. The same chart on the same account always has the same id.
+        url:
+          type: string
+          format: uri
+          description: Public URL of the image. Works until expires_at.
+        width:
+          type: integer
+          description: Pixels, the chart's width times scale.
+        height:
+          type: integer
+          description: Pixels, the chart's height times scale.
+        format:
+          $ref: "#/components/schemas/Format"
+        bytes:
+          type: integer
+        cached:
+          type: boolean
+          description: false when this request drew the chart, true when it was already stored.
+        credits_used:
+          type: integer
+          enum: [0, 1]
+          description: 1 for the request that counted the chart, 0 otherwise.
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        warnings:
+          type: array
+          description: Things that could not be drawn as given, such as text no font covers.
+          items:
+            type: string
+        usage:
+          $ref: "#/components/schemas/Usage"
+    # /feature:charts
+    # feature:ai
+    AiStyle:
+      type: string
+      enum: [soft-gradient, geometric, paper-cut, watercolor, neon-night, bold-flat, grain-minimal, photo-texture]
+    AiPalette:
+      type: array
+      maxItems: 3
+      description: Colours as #rrggbb, sent to the model as colour words and hex codes.
+      items:
+        type: string
+        pattern: "^#[0-9a-fA-F]{6}$"
+    AiCoverRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+          description: Set on the cover by the card renderer. Never sent to the model.
+        description:
+          type: string
+        site_name:
+          type: string
+        style:
+          $ref: "#/components/schemas/AiStyle"
+        palette:
+          $ref: "#/components/schemas/AiPalette"
+        motif:
+          type: string
+          description: auto (a fixed keyword table picks a motif from words of the title, on the server) or one motif of /docs/ai-images.
+          default: auto
+        layout:
+          type: string
+          enum: [left, center]
+          default: left
+        preset_id:
+          type: string
+          description: A brand preset whose settings are used; the request's fields override them.
+        logo_id:
+          type: string
+          description: A logo uploaded in the dashboard, drawn on top. Never sent to the model.
+        background_id:
+          type: string
+          description: A background of the last 24 hours, named by the background_id of an earlier answer, reused as it is.
+        size:
+          type: string
+          enum: [cover, header]
+          default: cover
+          description: cover is 1200x630, header 1200x400.
+    AiCover:
+      type: object
+      required: [id, url, width, height, credits_used, meta_tags, usage]
+      properties:
+        id:
+          type: string
+        url:
+          type: string
+          format: uri
+          description: The PNG, kept until it is deleted.
+        width:
+          type: integer
+        height:
+          type: integer
+        credits_used:
+          type: integer
+          enum: [1]
+        size:
+          type: string
+          enum: [cover, header]
+        background_id:
+          type: string
+          description: The background the cover shows. Send it as background_id until 24 hours after that background was first drawn; a background that is reused keeps the expiry it was drawn with.
+        meta_tags:
+          type: string
+          description: og:image, og:image:width, og:image:height, og:image:alt, twitter:card and twitter:image, as HTML.
+        created_at:
+          type: string
+          format: date-time
+        usage:
+          $ref: "#/components/schemas/Usage"
+    AiQrRequest:
+      type: object
+      additionalProperties: false
+      required: [url, style]
+      properties:
+        url:
+          type: string
+          format: uri
+          maxLength: 512
+          description: http or https; no user:password@, no IP-address host, not a known URL shortener.
+        style:
+          $ref: "#/components/schemas/AiStyle"
+        palette:
+          $ref: "#/components/schemas/AiPalette"
+        motif:
+          type: string
+          description: auto (the default) or one motif of /docs/ai-images, drawn around the plate.
+          default: auto
+        background_id:
+          type: string
+          description: A QR background of the account from the last 24 hours, named by the background_id of an earlier answer of this endpoint. The code is set on exactly that picture, which is not drawn again; it costs 1 credit all the same.
+    AiQr:
+      type: object
+      required: [id, png_url, svg_url, verified, credits_used]
+      properties:
+        id:
+          type: string
+        png_url:
+          type: string
+          format: uri
+          description: 2048x2048 PNG.
+        svg_url:
+          type: string
+          format: uri
+          description: The QR code and its plate alone, as SVG.
+        width:
+          type: integer
+        height:
+          type: integer
+        verified:
+          type: boolean
+          enum: [true]
+        attempt:
+          type: integer
+          description: Which drawing passed the read-back check (1 is the first; later ones are larger, then plain black on white).
+        encoded_url:
+          type: string
+          description: The text the code holds and was read back as (the normalised URL).
+        background_id:
+          type: string
+          description: The picture the code is set on. Send it as background_id until 24 hours after that picture was first drawn to set another code on it; a picture that is reused keeps the expiry it was drawn with.
+        credits_used:
+          type: integer
+          enum: [1]
+        created_at:
+          type: string
+          format: date-time
+        usage:
+          $ref: "#/components/schemas/Usage"
+    AiPreset:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        style:
+          $ref: "#/components/schemas/AiStyle"
+        palette:
+          $ref: "#/components/schemas/AiPalette"
+        motif:
+          type: string
+        layout:
+          type: string
+          enum: [left, center]
+        size:
+          type: string
+          enum: [cover, header]
+        width:
+          type: integer
+        height:
+          type: integer
+        logo_id:
+          type: string
+          nullable: true
+        reference_ids:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    AiPresetRequest:
+      type: object
+      additionalProperties: false
+      description: name and style are required to create a preset; a change sends only the fields that change.
+      properties:
+        name:
+          type: string
+        style:
+          $ref: "#/components/schemas/AiStyle"
+        palette:
+          $ref: "#/components/schemas/AiPalette"
+        motif:
+          type: string
+          default: auto
+        layout:
+          type: string
+          enum: [left, center]
+          default: left
+        size:
+          type: string
+          enum: [cover, header]
+          default: cover
+        logo_id:
+          type: string
+          nullable: true
+          description: An upload of the account, drawn on top. Never sent to the model.
+        reference_ids:
+          type: array
+          description: Reference images; refused while they are switched off for the service.
+          items:
+            type: string
+    AiPresetList:
+      type: object
+      required: [presets]
+      properties:
+        presets:
+          type: array
+          maxItems: 20
+          items:
+            $ref: "#/components/schemas/AiPreset"
+    AiBatchItem:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+        description:
+          type: string
+        url:
+          type: string
+    AiBatchRequest:
+      type: object
+      additionalProperties: false
+      required: [preset_id, source]
+      properties:
+        preset_id:
+          type: string
+        site_name:
+          type: string
+          description: Shown on every cover; a feed's own title when left out.
+        source:
+          description: Exactly one of rss_url, csv or items.
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [rss_url]
+              properties:
+                rss_url:
+                  type: string
+                  format: uri
+                  description: An RSS or Atom feed, fetched once; its first 100 items are used.
+            - type: object
+              additionalProperties: false
+              required: [csv]
+              properties:
+                csv:
+                  type: string
+                  description: CSV text with the columns title, then optionally description and url. Up to 100 rows.
+            - type: object
+              additionalProperties: false
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  maxItems: 100
+                  items:
+                    $ref: "#/components/schemas/AiBatchItem"
+    AiBatch:
+      type: object
+      description: The batch and its progress. GET /v1/ai/batches/{batch_id} and POST /v1/ai/batches add items.
+      required: [id, status, total, counts]
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          enum: [queued, running, paused_no_credits, done, partial, failed, cancelled]
+        paused:
+          type: object
+          nullable: true
+          description: Set while the status is paused_no_credits.
+          properties:
+            reason:
+              type: string
+              enum: [quota_exceeded, ai_credits_required, credits_held, cover_in_progress]
+              description: The 402 code, quota_exceeded or ai_credits_required (no credit left that pays for the covers), or credits_held (the account's credits stayed held by its other AI image requests for longer than the batch waits for them; resume it), or cover_in_progress (one of its covers was still being made by an earlier try, or that try had just failed, for longer than the batch waits for it; resume it, and that cover is made, or charged once if it was made already).
+            message:
+              type: string
+            resume_url:
+              type: string
+              format: uri
+        preset_id:
+          type: string
+          nullable: true
+          description: null once the preset is deleted; the batch keeps its own copy in preset.
+        preset:
+          type: object
+          description: The preset as it was when the batch was accepted (name, style, palette, motif, layout, size, width, height, logo).
+        site_name:
+          type: string
+          nullable: true
+        source:
+          type: string
+          enum: [rss, csv, items]
+        source_url:
+          type: string
+          nullable: true
+        total:
+          type: integer
+        counts:
+          type: object
+          description: Items per state.
+          properties:
+            queued:
+              type: integer
+            running:
+              type: integer
+            done:
+              type: integer
+            failed:
+              type: integer
+            cancelled:
+              type: integer
+        credits_used:
+          type: integer
+          description: The credits of the batch's done items, the only ones charged. A cover that was charged is never a failed or cancelled item, also in a paused or cancelled batch. Rarely, when our side could not record a charge at once, its item shows running and is not counted here until it is settled, by a later try, a resume, a cancel, the deletion of its cover or the daily clean-up.
+        created_at:
+          type: string
+          format: date-time
+        started_at:
+          type: string
+          format: date-time
+          nullable: true
+        finished_at:
+          type: string
+          format: date-time
+          nullable: true
+        zip_url:
+          type: string
+          format: uri
+          nullable: true
+          description: Set once at least one cover is finished.
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              index:
+                type: integer
+              status:
+                type: string
+                enum: [queued, running, done, failed, cancelled]
+              title:
+                type: string
+              description:
+                type: string
+                nullable: true
+              url:
+                type: string
+                nullable: true
+              cover:
+                type: object
+                nullable: true
+                properties:
+                  id:
+                    type: string
+                  url:
+                    type: string
+                    format: uri
+                  width:
+                    type: integer
+                  height:
+                    type: integer
+              credits_used:
+                type: integer
+              attempts:
+                type: integer
+              error:
+                type: object
+                nullable: true
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+    AiBatchList:
+      type: object
+      required: [batches]
+      properties:
+        batches:
+          type: array
+          items:
+            $ref: "#/components/schemas/AiBatch"
+    # /feature:ai
+  responses:
+    ImageFile:
+      description: The image.
+      headers:
+        Cache-Control:
+          description: public, max-age=86400, or fewer seconds when the stored image expires sooner.
+          schema:
+            type: string
+        ETag:
+          $ref: "#/components/headers/ETag"
+        X-LTC-Cache:
+          $ref: "#/components/headers/X-LTC-Cache"
+        Cross-Origin-Resource-Policy:
+          description: cross-origin, so any site may embed the image.
+          schema:
+            type: string
+            enum: [cross-origin]
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        image/png:
+          schema:
+            type: string
+            format: binary
+        image/jpeg:
+          schema:
+            type: string
+            format: binary
+        image/webp:
+          schema:
+            type: string
+            format: binary
+    BadRequest:
+      description: |
+        invalid_request, unsupported_size or unsupported_format. invalid_request with
+        details.reason size_not_supported (and details.template, details.size,
+        details.supported_sizes) means a starter template was asked for a size it does not
+        take: the five starter templates take og, square and portrait, not email.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            error:
+              code: invalid_request
+              message: 'Unknown field "tempalte". Allowed fields: template, html, css, data, size, width, height, format, response.'
+              docs: https://linktocard.com/docs/api#errors
+              details:
+                unknown_fields: [tempalte]
+    InvalidApiKey:
+      description: invalid_api_key. The Authorization header is missing, or the key is wrong or revoked.
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    QuotaExceeded:
+      description: quota_exceeded. The allowance is used up and the card is not cached. details.usage is the Usage object.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AccountSuspended:
+      description: account_suspended.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: not_found. Unknown path, site, template or image, or an image whose cache period has ended.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PayloadTooLarge:
+      description: payload_too_large. The body is over 96 KB, or the template HTML or CSS is over 32 KB.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unprocessable:
+      description: template_error or image_fetch_failed. Nothing is stored or counted.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PageFetchFailed:
+      description: page_fetch_failed. The page could not be read. details.reason is dns_failed, connect_failed, timeout, too_many_redirects, insecure_redirect, bad_redirect, http_error (details.status is the site's status) or not_html.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    RateLimited:
+      description: rate_limited.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ServerError:
+      description: render_failed or internal_error. Nothing is counted.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    RenderTimeout:
+      description: render_timeout. The render took longer than 10 seconds. Nothing is counted.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    # feature:pdf
+    PdfFile:
+      description: The PDF.
+      headers:
+        Content-Disposition:
+          description: inline; filename="<the file name it was rendered with>".
+          schema:
+            type: string
+        Cache-Control:
+          description: public, max-age=86400, or fewer seconds when the stored PDF expires sooner.
+          schema:
+            type: string
+        ETag:
+          description: The PDF id in double quotes.
+          schema:
+            type: string
+        X-LTC-Cache:
+          description: miss when this request rendered (and counted) the PDF, hit when it was served from storage.
+          schema:
+            type: string
+            enum: [hit, miss]
+        X-LTC-Pages:
+          description: Pages in the PDF.
+          schema:
+            type: integer
+        Cross-Origin-Resource-Policy:
+          description: cross-origin, so any site may link or embed the PDF.
+          schema:
+            type: string
+            enum: [cross-origin]
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        application/pdf:
+          schema:
+            type: string
+            format: binary
+    PdfQuotaExceeded:
+      description: |
+        quota_exceeded. Not enough is left in one place for this PDF: it is charged as one block,
+        from the monthly allowance or from one top-up, and is never split. Checked before rendering
+        (a PDF needs at least 2 images) and again with its real page count. details.usage is the
+        Usage object, details.units_needed the images the PDF needs. Nothing is charged. A 402
+        after rendering counts toward the daily cap on failed renders and is remembered for 10
+        minutes: the identical request is checked against what is left then, without rendering.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PdfPayloadTooLarge:
+      description: payload_too_large. The request body is over 1.5 MB.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PdfUnprocessable:
+      description: |
+        template_error (the template cannot be used as written: more than 50 pages, HTML over 1 MB,
+        CSS over 256 KB, images over 10 MB together, a PDF over 20 MB (details.max_bytes), @import,
+        an external @font-face, a document the browser could not render, ...) or
+        image_fetch_failed (a remote image could not be downloaded). Nothing is stored or charged.
+        When the browser was reached (more than 50 pages, a PDF over 20 MB, a document it could
+        not render), it counts toward the daily cap on failed renders, and the identical request
+        gets the same answer for 10 minutes without being rendered again.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PdfNotConfigured:
+      description: 'not_configured. PDF rendering is not enabled on this deployment ("PDF rendering is not enabled yet.").'
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PdfRenderTimeout:
+      description: render_timeout. Loading or printing the document took longer than 30 seconds. Nothing is charged; it counts toward the daily cap on failed renders, and the identical request gets the same answer for 10 minutes without being rendered again.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PdfRateLimited:
+      description: |
+        rate_limited. Nothing is charged. One of: a rate limit; the daily cap on failed renders
+        (20 per UTC day on every plan, per account for POST /v1/pdf and per site for signed
+        links; Retry-After is the time until 00:00 UTC, details { limit, scope: account, site or
+        sites, period_seconds, retry_after_seconds }; sites: 40 for the signed links of all of an
+        account's sites together); renders still running that hold the last places
+        under such a cap (Retry-After of a few seconds, details { limit, scope, running,
+        retry_after_seconds }); the day's browser time used up (less than 75 seconds of it left;
+        15 minutes on Free, 60 on Starter and 180 on Pro per account for POST /v1/pdf; 15 on Free,
+        60 on Starter and 60 on Pro for the signed links of all of an account's sites together; Retry-After is the time
+        until 00:00 UTC, details { limit_ms, scope: account or sites, period_seconds,
+        retry_after_seconds }), or renders still running that hold the rest of it (Retry-After of
+        a few seconds, details { limit_ms, scope, running, retry_after_seconds }); the brake on the
+        free tools and on Free accounts that hold no
+        top-up images, once the free tools and the Free-plan PDFs made while their accounts held
+        no top-up images have together used their daily allowance of browser time in the last 24
+        hours (Retry-After 3600; it lifts as that use ages out of the 24-hour window); an identical
+        request still making this PDF after 90 seconds (Retry-After until its place can be
+        taken over); the account's PDF renders at once, when as many are running as its plan
+        allows (3 on Free, also with top-up images, and 10 on Starter and Pro; Retry-After of a
+        few seconds, details { limit, retry_after_seconds }); or the renderer busy for a moment.
+        # /feature:pdf
+        # feature:batch
+        Bulk documents (POST /v1/batches) share the browser time of POST /v1/pdf.
+        # /feature:batch
+        # feature:pdf
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/Retry-After"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PdfServerError:
+      description: |
+        render_failed or internal_error. Nothing is charged. render_failed: the renderer failed,
+        could not be reached or did not finish sending the PDF; these failures of Browser Run do
+        not count toward the daily cap on failed renders and are not remembered. It is also the
+        answer for a PDF whose page count cannot be read, which does count.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    # /feature:pdf
+    # feature:batch
+    BatchQuotaExceeded:
+      description: quota_exceeded. The monthly allowance and top-ups together do not have 2 images for every row. Nothing was started. details.usage is the Usage object.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BatchForbidden:
+      description: account_suspended, or plan_required (details rows, max_rows and plan) when the batch has more rows than the plan takes and a higher plan takes that many.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BatchTemplateNotFound:
+      description: not_found. The template does not exist on this account.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BatchZipNotFound:
+      description: not_found. No batch with this id on your account, or no such part (details.parts says how many there are; 0 while no document is stored).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BatchConflict:
+      description: conflict. The account already has 2 batches queued or running.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BatchPayloadTooLarge:
+      description: payload_too_large. The request body is over 4 MB.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    BatchNotConfigured:
+      description: 'not_configured. Bulk documents are not enabled on this deployment ("Bulk documents are not enabled yet."), or PDF rendering is off ("PDF rendering is not enabled yet.").'
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    CertificatePage:
+      description: The verification page.
+      headers:
+        Cache-Control:
+          schema:
+            type: string
+            enum: [no-store]
+        X-Robots-Tag:
+          schema:
+            type: string
+            enum: [noindex]
+        Content-Security-Policy:
+          description: No script, no form, no frame; styles, images and fonts from the same origin only.
+          schema:
+            type: string
+      content:
+        text/html:
+          schema:
+            type: string
+    # /feature:batch
+    # feature:toolkit
+    ToolkitResult:
+      description: JSON by default; the PDF itself when the request has "response" "binary".
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+        Content-Disposition:
+          description: Binary responses only. inline; filename="<the cleaned file name>".
+          schema:
+            type: string
+        X-LTC-Pages:
+          description: Binary responses only. Pages in the result.
+          schema:
+            type: integer
+        X-LTC-Credits-Used:
+          description: Binary responses only. Images this request counted.
+          schema:
+            type: integer
+        X-LTC-Pdf-Url:
+          description: Binary responses only. The public URL of the stored result.
+          schema:
+            type: string
+            format: uri
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ToolkitPdf"
+        application/pdf:
+          schema:
+            type: string
+            format: binary
+    ToolkitNotFound:
+      description: not_found. A pdf_id is not one of your stored PDFs, or its storage time has ended.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ToolkitPayloadTooLarge:
+      description: |
+        payload_too_large. The body is over 28 MB, the files together over 20 MB, an image over
+        10 MB, a PNG over 4 megapixels, a file or the result over 500 pages, or a file too complex
+        to open (details.reason too_complex). details names the limit.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ToolkitUnsupportedMediaType:
+      description: unsupported_media_type. A file is not a PDF (details.reason not_pdf), or an image is not a PNG or JPEG (not_image).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ToolkitFetchFailed:
+      description: image_fetch_failed. A url file could not be downloaded. details.url and details.reason say which and why.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    ToolkitNotConfigured:
+      description: 'not_configured. The PDF toolkit is not enabled on this deployment ("The PDF toolkit is not enabled yet.").'
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    # /feature:toolkit
+    # feature:linkcards
+    LinkImageFile:
+      description: The card.
+      headers:
+        Cache-Control:
+          description: public, with a max-age that ends when the card is due for a refresh or leaves storage, whichever is first.
+          schema:
+            type: string
+        ETag:
+          $ref: "#/components/headers/ETag"
+        X-LTC-Cache:
+          description: miss when this request made (and counted) the card, hit when it was served from storage, stale when the page could not be read at a refresh and the last card was served.
+          schema:
+            type: string
+            enum: [hit, miss, stale]
+        X-Request-Id:
+          $ref: "#/components/headers/X-Request-Id"
+      content:
+        image/png:
+          schema:
+            type: string
+            format: binary
+        image/jpeg:
+          schema:
+            type: string
+            format: binary
+        image/webp:
+          schema:
+            type: string
+            format: binary
+    LinkForbidden:
+      description: forbidden (the page, or an address it redirects to, is not on the public internet) or account_suspended.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    LinkUnprocessable:
+      description: page_fetch_failed (the page could not be read; details.reason as for GET /v1/inspect), template_error or image_fetch_failed. Nothing is counted.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    LinkCardsNotConfigured:
+      description: 'not_configured. Cards from links are not enabled on this deployment ("Cards from links are not enabled yet.").'
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    # /feature:linkcards
+    # feature:charts
+    ChartsNotConfigured:
+      description: 'not_configured. Chart images are not enabled on this deployment ("Chart images are not enabled yet.").'
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    # /feature:charts
+    # feature:ai
+    AiPaymentRequired:
+      description: quota_exceeded (no credits left), or ai_credits_required (only the Free plan's monthly images are left, and they do not pay for AI images). Nothing was made or charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AiUnprocessable:
+      description: content_flagged (Cloudflare Workers AI refused the picture), unclean_output (the background failed the check twice), url_refused (details.reason, for example blocked_domain, shortener or not_http) or upload_refused. Never charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AiUnavailable:
+      description: ai_unavailable. The model answered with an error. Never charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AiNotAvailable:
+      description: |
+        not_configured (the AI image tools are switched off on this deployment), or ai_busy: try again
+        after the Retry-After header (seconds). Without details.reason, the daily spending limit for AI
+        images is reached, until 00:00 UTC. details.reason credits_held: the account has the credits,
+        but they are held by its other AI image requests (details.usage, details.retry_after_seconds
+        equal to Retry-After, and details.held_until, when the first of those holds ends at the
+        latest); usually images being made right now, with a Retry-After of 10 seconds, or a
+        request that stopped before it finished, which holds its credit until at most 5 minutes after
+        it started (the message names the time, and Retry-After lasts until it). details.reason
+        cover_in_progress: another request is making the same cover (a signed cover URL or a batch
+        item), or has just failed to; Retry-After of 10 seconds. Never charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    AiTimeout:
+      description: ai_timeout. A call to the model (a drawing or a check) took longer than 30 seconds. Never charged.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    # /feature:ai

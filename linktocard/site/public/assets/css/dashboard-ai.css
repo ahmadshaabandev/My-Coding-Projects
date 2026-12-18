@@ -1,0 +1,30 @@
+/*
+ * The dashboard's AI images tab (site/public/assets/js/dashboard/ai.js, site feature "ai"). Linked from
+ * site/pages/dashboard.html inside a feature:ai block, together with ai-tools.css for the colour picker.
+ */
+.ai-dash { display: grid; gap: var(--space-4); }
+.ai-dash h3 { margin: var(--space-4) 0 0; }
+.ai-dash-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); }
+.ai-dash-head h3 { margin: 0; }
+.ai-dash-editor { display: grid; gap: var(--space-4); }
+.ai-dash-editor fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.ai-dash-editor legend.label { display: block; margin-bottom: var(--space-2); padding: 0; }
+.ai-dash-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4) var(--space-5); align-items: start; }
+.ai-dash-wide { grid-column: 1 / -1; }
+.ai-dash-swatches { display: inline-flex; gap: 0.3rem; }
+.ai-dash-swatch { display: inline-block; width: 1.25rem; height: 1.25rem; border: 2px solid var(--ink); border-radius: 0.3rem; }
+.ai-dash-progress { display: grid; gap: var(--space-2); min-width: 0; }
+.ai-dash-progress .meter { width: 100%; }
+.ai-dash-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr)); align-items: start; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
+.ai-dash-image { display: grid; gap: var(--space-2); align-content: start; padding: var(--space-3); border: 2px solid var(--ink); border-radius: 0.75rem; background: var(--surface); }
+.ai-dash-image p { margin: 0; overflow-wrap: anywhere; }
+.ai-dash-thumb { display: block; overflow: hidden; border-radius: 0.5rem; background: var(--paper-2); }
+.ai-dash-thumb img { display: block; width: 100%; height: auto; }
+.ai-dash-nothumb { display: grid; place-items: center; aspect-ratio: 1200 / 630; color: var(--text-muted); }
+@media (min-width: 40.01rem) {
+  .ai-dash-progress { min-width: 12rem; }
+}
+@media (max-width: 40rem) {
+  .ai-dash-fields { grid-template-columns: minmax(0, 1fr); }
+}
+.ai-dash-editor h3 { margin: 0; }

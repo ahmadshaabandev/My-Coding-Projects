@@ -1,0 +1,64 @@
+/*
+ * The email signature tool (/tools/email-signature-generator), loaded by that page only (front matter
+ * `styles: signature`), so a build without the feature "signature" carries none of it. Layout only, with the tokens
+ * of site.css; every component is an existing class (build spec section 6).
+ *
+ * Wide screens (60rem and wider): the form's fieldsets on the left, the preview, the meter's headline and bar and
+ * the buttons on the right, sticky (the same few rules as .chart-form, which belongs to another feature's
+ * stylesheet). The meter's long parts (#sig-meter-more: facts, Over a year, size guide, limits) come after the
+ * fieldsets in the left column, so the sticky column stays short enough to stay on screen. Phones: one column in
+ * source order: mail app and details, then the preview and the buttons, then the other fieldsets, then the meter's
+ * long parts.
+ * The preview paper is the one place with literal colours: it stands for a mail window, not for the site.
+ */
+.sig-form { display: grid; gap: var(--space-6); }
+.sig-form fieldset { min-width: 0; }
+.sig-form > .stack > * + * { margin-top: var(--space-6); }
+.sig-form h2 { font-size: var(--text-xl); line-height: 1.2; }
+/* Long choices (five layouts, two link styles) wrap instead of widening the page on a phone. */
+.sig-form .segmented { flex-wrap: wrap; max-width: 100%; }
+
+.sig-side { display: grid; gap: var(--space-4); align-content: start; min-width: 0; }
+
+@media (min-width: 60rem) {
+  .sig-form {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    gap: var(--space-6) var(--space-7);
+    align-items: start;
+  }
+  .sig-form > * { grid-column: 1; }
+  .sig-form > .sig-side { grid-column: 2; grid-row: 1 / 4; position: sticky; top: var(--space-5); }
+}
+
+/* The "paper" of the preview: white or dark like a mail window; a signature wider than the box scrolls inside it. */
+.sig-preview {
+  min-height: 4rem;
+  padding: var(--space-3);
+  overflow-x: auto;
+  background: #ffffff;
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+}
+.sig-preview[data-bg='dark'] { background: #121212; }
+.sig-preview-frame { display: block; width: 100%; min-width: 0; border: 0; }
+
+.sig-swatches { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); }
+
+.sig-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
+@media (max-width: 47.99rem) {
+  .sig-compare { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 30rem) {
+  .sig-actions > .btn { width: 100%; }
+  /* The two tabs share a phone's width and wrap their words, instead of the second one running off the screen. */
+  .sig-tabs > .tab { flex: 0 1 auto; min-width: 0; }
+}
+
+/* The logo size slider is the browser's own control (the site has no slider style): it only takes the field's width.
+ * A preview wider than its box is drawn smaller inside a wrapper that clips it (spec-round3.md 1.4); the script sets
+ * the sizes and the scale through the CSSOM. */
+#sig-f-social_icon_px { width: 100%; }
+.sig-preview-fit { overflow: hidden; }
+.sig-preview-fit > .sig-preview-frame { transform-origin: 0 0; }

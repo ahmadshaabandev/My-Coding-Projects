@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<style>
+.shadow { fill: #ff5a26; }
+.card { fill: #fffdf8; stroke: #18150f; }
+.ink { fill: #18150f; }
+.line { stroke: #18150f; }
+@media (prefers-color-scheme: dark) {
+.card { fill: #211e17; stroke: #f4ecda; }
+.ink { fill: #f4ecda; }
+.line { stroke: #f4ecda; }
+}
+</style>
+<rect class="shadow" x="7" y="9" width="23" height="18" rx="4.5"/>
+<rect class="card" x="2" y="4" width="23" height="18" rx="4.5" stroke-width="2"/>
+<rect class="ink" x="6.5" y="8.5" width="14" height="5" rx="1.5"/>
+<path class="line" d="M7.5 17.5h8" fill="none" stroke-width="2" stroke-linecap="round"/>
+</svg>

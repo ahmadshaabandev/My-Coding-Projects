@@ -1,0 +1,55 @@
+{
+  "id": "msg_xxxxxxxxxxxxxxxxxxxxxxxx",
+  "type": "dispute.updated",
+  "api_version": "v1",
+  "api_version_date": "2026-11-13-1",
+  "timestamp": "2026-08-10T17:03:24.291Z",
+  "account_id": "biz_xxxxxxxxxxxxxx",
+  "data": {
+    "id": "dspt_xxxxxxxxxxxxxx",
+    "account_id": "biz_xxxxxxxxxxxxxx",
+    "acceptable": false,
+    "amount": 8,
+    "currency": "usd",
+    "created_at": "2026-01-01T12:00:00.000Z",
+    "buyer": {
+      "email": "tanya@example.com",
+      "member_id": "mber_xxxxxxxxxxxxxx",
+      "name": null,
+      "user_id": "user_xxxxxxxxxxxxxx",
+      "username": "tanyacole"
+    },
+    "evidence_due_at": null,
+    "evidence_editable": false,
+    "evidence_locked_reason": "response_window_closed",
+    "evidence_submitted_at": null,
+    "fee": {
+      "amount": "15.00",
+      "currency": "usd",
+      "decimals": 2,
+      "display_decimals": 2
+    },
+    "fee_charged": true,
+    "inquiry": false,
+    "issuer_comments": [],
+    "line_items": [],
+    "payment": {
+      "id": "pay_xxxxxxxxxxxxxx",
+      "amount": 8,
+      "card_brand": null,
+      "card_last4": null,
+      "created_at": "2026-01-01T12:00:00.000Z",
+      "currency": "usd",
+      "payment_instrument": null,
+      "payment_method_type": "card",
+      "payment_processor": null
+    },
+    "product_id": "prod_xxxxxxxxxxxxxx",
+    "reason": "fraudulent",
+    "reason_code": null,
+    "status": "lost",
+    "submission_failure_reason": null,
+    "updated_at": "2026-01-01T12:00:00.000Z",
+    "variant_id": "plan_xxxxxxxxxxxxx"
+  }
+}
