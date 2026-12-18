@@ -2252,9 +2252,11 @@ describe('round 6: picture links (spec-round6.md 2.4)', () => {
 /* ================================================================== the release of 2026-12-18 (spec-round6.md 2.14) */
 
 /** The sentences added or changed at release on 2026-12-18, on the owner's go-ahead "Ok add it as you said" (wording.md,
- * "Release, 2026-12-18: the "Made with Link To Card" line"), verbatim. */
+ * "Release, 2026-12-18: the featured tool and the "Made with Link To Card" line"), verbatim. W-A7 says where the box
+ * is (the last item of the Look group); W-A7b names the shrink step, since BUILD now adds the line. */
 const RELEASE_LINE = {
-  'W-A7': 'The signature ends with a small "Made with Link To Card" line that links to our website; untick it to leave it out. It has no tracking picture. Icons, logos and flags you add are small pictures on our server: the same file for everyone who picks the same icon, colour and size, or the same flag.',
+  'W-A7': 'The signature ends with a small "Made with Link To Card" line that links to our website; to leave it out, untick the last box under Look. It has no tracking picture. Icons, logos and flags you add are small pictures on our server: the same file for everyone who picks the same icon, colour and size, or the same flag.',
+  'W-A7b': 'Shrinking adds no link to us, no "made with" line and no tracking picture. What your signature already had stays.',
   'W-F11': "Only the \"Made with Link To Card\" line links to our website, and you can untick it. There is no tracker. A signature you build here holds what you typed, that line if you keep it, and, if you add icons, logos or flags, the addresses of those small pictures on our server. Readers' mail apps, or their providers' servers, load them from there (Apple Mail may do so when an email arrives, before it is opened); the addresses name only the icon, its colour and size, or a flag's country, and our code does not record these requests. A signature you shrink keeps what was in it; the page lists the tracking pictures it finds.",
   'W-B98': 'Add a "Made with Link To Card" line',
 } as const;
@@ -2299,13 +2301,22 @@ describe('the release of 2026-12-18: the "Made with Link To Card" line (spec-rou
     expect(readFileSync(join(ROOT, 'site/public/assets/css/signature.css'), 'utf8')).not.toMatch(/made.?with/i);
   });
 
-  it('the wording: W-A7 and W-F11 changed, W-B98 new, each verbatim; W-A7b (SHRINK) unchanged and the old promises gone', () => {
+  it('the wording: W-A7, W-A7b and W-F11 changed, W-B98 new, each verbatim, and the old promises gone', () => {
     const text = pageText(PAGE_SOURCE);
     expect(PAGE_SOURCE).toContain(`<p class="hint">${RELEASE_LINE['W-A7']}</p>`);
     expect(PAGE_SOURCE).toContain(`<summary>Does the signature contain a link to you or a tracker?</summary><div><p>${RELEASE_LINE['W-F11']}</p></div>`);
     expect(text).not.toContain('The signature has no link to our website, no "made with" line');
     expect(text).not.toContain('No link to our website and no tracker.');
-    expect(PAGE_SOURCE).toContain('<p class="hint">This page adds no link to us, no "made with" line and no tracking picture. What your signature already had stays.</p>');
+    // W-A7b, in the SHRINK panel: the step adds nothing of ours (the page as a whole now does, in BUILD).
+    const shrinkPanel = PAGE_SOURCE.slice(PAGE_SOURCE.indexOf('<div id="sig-panel-shrink"'));
+    expect(shrinkPanel).toContain(`<p class="hint">${RELEASE_LINE['W-A7b']}</p>`);
+    expect(PAGE_SOURCE.split(RELEASE_LINE['W-A7b'])).toHaveLength(2);
+    expect(text).not.toContain('This page adds no link to us');
+    // W-A7 says where the box is: the last item of the Look group ("under Look", as W-I2 names the group).
+    expect(RELEASE_LINE['W-A7']).toContain('untick the last box under Look');
+    const look = PAGE_SOURCE.split('<fieldset class="pdf-group">').find((part) => /^\s*<legend>Look<\/legend>/.test(part))!;
+    expect(look.slice(look.lastIndexOf('<label class="check">')).replace(/<\/label>[\s\S]*$/, '</label>')).toBe(BOX);
+    expect(look.slice(look.indexOf(BOX) + BOX.length)).toMatch(/^\n<\/div>\n<\/fieldset>/);
     // The tile, the meta description and "Is it free?" say nothing of a line, a link or branding, before or after.
     expect(PAGE_SOURCE).toMatch(/^description: Make an HTML email signature for free, without an account\. See its size in characters and bytes, and shrink a signature you already use\. It runs in your browser: your name, numbers and links are not sent to us\.$/m);
     expect(PAGE_SOURCE).toContain('<summary>Is it free?</summary><div><p>Yes. No account, no payment, no limit on how often you use it.</p></div>');

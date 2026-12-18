@@ -1582,7 +1582,8 @@ it if it is wrong.
     writes every other one); without it the tool's own signature pasted into SHRINK would not come back byte for byte.
     A tick box at the end of the Look group, "Add a "Made with Link To Card" line" (W-B98), ticked by default, takes it
     out of the preview, both copy buttons, the .htm file, the plain text and the meter at once. "Clear the form" ticks it
-    again; the page keeps no form state, so every visit starts ticked. SHRINK adds no line (W-A7b unchanged and true).
+    again; the page keeps no form state, so every visit starts ticked. SHRINK adds no line (W-A7b, which now names the
+    shrink step: "Shrinking adds no link to us, ...").
     `site/public/assets/js/signature-core.js` (`MADE_WITH`, the option `madeWith`, the field `made_with`),
     `signature.js` (the tick box; with a disclaimer, the meter's held paragraph is the disclaimer above the line,
     `signature-look.js` `cellAboveMadeWith`), the page file. No CSS, no `src/` change.
@@ -1590,23 +1591,35 @@ it if it is wrong.
     bytes of HTML to a layout of one column and to any layout with a disclaimer, 643 to a layout of several columns
     without a disclaimer (the one-column wrapper that keeps it out of the layout's columns), and 49 bytes of plain text;
     the tool's example (side) goes from 1,551 to 1,975 bytes of HTML and from about 1.7 KB to 2.2 KB in each email. It
-    does not change the signature's width: in Chromium the meter's natural width and the .htm file's width were the same
-    with and without it for 32 signatures of the existing tests; only the height grew (23 to 27 px). A signature
-    narrower than the line (a short name and nothing else) becomes as wide as it, 115 px. No size figure of the wording
-    rests on the default signature's size (`wording.md`, the release section); the recorded browser run of 2026-12-16
-    below is a record of that day's output, before rounds 2 to 6 and before the line.
+    does not change the width of a signature at least as wide as the line (115 px at Arial): in Chromium the meter's
+    natural width and the .htm file's width were the same with and without it for 32 signatures of the existing tests;
+    only the height grew (23 to 27 px). A narrower signature becomes 115 px wide: in the release review's 50 cases, all
+    18 narrower than 115 px grew to 115 px, among them a short name with a phone number or a title (side: 73 and 36 px
+    to 115), not only a name alone. The meter and the .htm file agree, and the review saw no visual change. No mail-safe
+    markup keeps the line from setting the width (`spec-round6.md` 2.14), so this is open for the owner. No size figure
+    of the wording rests on the default signature's size (`wording.md`, the release section); the recorded browser run
+    of 2026-12-16 below is a record of that day's output, before rounds 2 to 6 and before the line.
   - **Wording** (`reports/email-signature-tool/wording.md`, "Release, 2026-12-18: the featured tool and the "Made with
-    Link To Card" line"): W-A7 (changed), W-F11 (changed) and W-B98 were added at release on 2026-12-18 on the owner's
-    go-ahead "Ok add it as you said"; their text was not shown to the owner before release. W-B99 is the proposal's own
-    words. W-A7 now starts: "The signature ends with a small "Made with Link To Card" line that links to our website;
-    untick it to leave it out. It has no tracking picture." W-F11 now starts: "Only the "Made with Link To Card" line
-    links to our website, and you can untick it. There is no tracker. A signature you build here holds what you typed,
-    that line if you keep it, and, ...". The meta description, "Is it free?", the tile, the hub block and the Terms and
-    Privacy drafts claim nothing about a line or a link and are unchanged.
+    Link To Card" line"): W-A7 (changed), W-A7b (changed), W-F11 (changed) and W-B98 were added at release on
+    2026-12-18 on the owner's go-ahead "Ok add it as you said"; their text was not shown to the owner before release.
+    W-B99 is the proposal's own words; its plain-text form and the address were not shown to the owner before release.
+    W-A7 now starts: "The signature ends with a small "Made with Link To Card" line that links to our website; to leave
+    it out, untick the last box under Look. It has no tracking picture." W-A7b, in SHRINK, now reads: "Shrinking adds
+    no link to us, no "made with" line and no tracking picture. What your signature already had stays." W-F11 now
+    starts: "Only the "Made with Link To Card" line links to our website, and you can untick it. There is no tracker. A
+    signature you build here holds what you typed, that line if you keep it, and, ...". The meta description, "Is it
+    free?", the tile, the hub block and the Terms and Privacy drafts claim nothing about a line or a link and are
+    unchanged.
   - **Tests:** the stored fixtures of the builder are unchanged (their inputs pass the line off); new tests in
     `signature-core`, `signature-alignment` (the checker knows the line), `signature-page`, `signature-shrink`,
     `signature-look` and `signature-meter`; the featured tool pinned in `home-tools`, `signature-site` and
     `production-site` (all in `tests/node/`).
+  - **Release review fixes (same day, before the deploy; `spec-round6.md` 2.14, "Release review").** W-A7 says where the
+    box is; W-A7b names the shrink step instead of the page; `wording.md` marks W-B99's plain-text form and address as
+    not shown to the owner; GO-LIVE.md section 22, step 5, says the plain build's note about the featured tool is
+    expected; the width is described as measured (above). New tests in `signature-page` and `signature-site`, each
+    failed before. No code change. Before the commit, `npm run typecheck` and the Node tests (71 files, 2,080 tests)
+    passed.
   - Checks run on 2026-12-18: `npm run typecheck` passed; the signature Node tests, `page-scripts-safari15` and the
     moved pins (21 files, 742 tests) passed; `npm test` once passed (Workers: 125 files, 3,462 tests passed and 1
     skipped; Node: 71 files, 2,079 tests); `npm run check:golive` passed; `npm run build:dry` passed (27 pages with the

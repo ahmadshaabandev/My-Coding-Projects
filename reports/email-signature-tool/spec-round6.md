@@ -1134,8 +1134,8 @@ line at the bottom, no logo or banner, linking to linktocard.com; both copy butt
 plain-text version follow the tick box; the wording that says signatures carry no branding is updated. Shrink is left
 out. This replaces the owner's decision of 2026-12-16 (no line, no link of ours; `owner-decisions.md` 1 and 2) and
 spec.md's decision 15. The sentences are in `wording.md`, "Release, 2026-12-18: the featured tool and the "Made with
-Link To Card" line" (W-A7 and W-F11 changed, W-B98 and W-B99 new); W-A7, W-F11 and W-B98 were not shown to the owner
-before release.
+Link To Card" line" (W-A7, W-A7b and W-F11 changed, W-B98 and W-B99 new); W-A7, W-A7b, W-F11 and W-B98, and W-B99's
+plain-text form and address, were not shown to the owner before release.
 
 **The featured tool.** `featuredTool` in `site/site.config.json` is `email-signature` (the catalogue id of
 `site/tools.catalog.ts`). `DEFAULT_FEATURED_TOOL` in `scripts/tools-site.ts` stays `card-builder`: a build without the
@@ -1169,26 +1169,36 @@ the one of `bae000c` outside the "Featured" column (33 tiles in both).
 - The plain text's last line, after an empty line (as the disclaimer), in the form of the plain text's other links
   ("Name: address"): `Made with Link To Card: https://linktocard.com/`.
 - Not changed: SHRINK (`signature-shrink.js` and the HTML engine add no line; a pasted signature that has the line keeps
-  it; W-A7b stays true), the picture code, the icons, the CSS (the tick box uses the page's `label.check`), storage (the
-  page keeps no form state, so every visit starts ticked), `src/`, `wrangler.toml`, `package.json`. The tool has no
-  other export of the whole signature: its copies, the plain text and the .htm file all follow the tick box.
+  it; W-A7b now names the step, "Shrinking adds no link to us, no "made with" line and no tracking picture.", since
+  BUILD on the same page adds the line), the picture code, the icons, the CSS (the tick box uses the page's
+  `label.check`), storage (the page keeps no form state, so every visit starts ticked), `src/`, `wrangler.toml`,
+  `package.json`. The tool has no other export of the whole signature: its copies, the plain text and the .htm file all
+  follow the tick box.
 
 **The page** (`site/pages/tools/email-signature-generator.html`, `signature.js`): the tick box
 `<label class="check"><input type="checkbox" name="made_with" checked> Add a "Made with Link To Card" line</label>`
 (W-B98), the last item of the Look group, the form's last group. It is one of `CHECK_FIELDS` (sent as `'on'` or
 `'off'`); a change rebuilds the HTML and plain-text blocks, the meter and the copy buttons' and the download's strings at
 once, and the preview after its pause. "Clear the form" ticks it again (its `checked` attribute); "Fill in an example"
-leaves it as it is. W-A7 and W-F11 say what the signature now holds.
+leaves it as it is. W-A7 and W-F11 say what the signature now holds; W-A7 says where the box is ("to leave it out,
+untick the last box under Look": it is far below W-A7, which sits under the copy buttons).
 
 **The width (1.2).** The line is not held: it is short (115 px at Arial in Chromium) and counts with the rest of the
 signature. With a disclaimer, BUILD's held paragraph is then the only cell of the third row from the end of the
 signature's table (`look.cellAboveMadeWith`; the line's spacer and row follow the disclaimer), and `look.lastRowCell`
-when the line is off. R/feat (`/tmp/claude-0/-home-user-My-Coding-Projects/70f133a4-117f-556d-9972-d1c5365e2e92/scratchpad/feat/widths.cjs`,
-output `widths.txt`, outside the repository, on the built site in Chromium, every request to another origin aborted):
-for 32 signatures of the existing tests (the example, the core tests' SMALL and FULL, round 4's examples, two alignment
-sets, each in the five layouts, and the round 6 width case), the meter's natural width and the .htm file's width in a
-1,400 px window are the same with and without the line; only the height grows (23 to 27 px). A signature narrower than
-the line (a name of two letters and nothing else) becomes as wide as the line, 115 px.
+when the line is off. Measured on the built site in Chromium (scratch scripts outside the repository, not kept; every
+request to another origin aborted): for 32 signatures of the existing tests (the example, the core tests' SMALL and
+FULL, round 4's examples, two alignment sets, each in the five layouts, and the round 6 width case), the meter's natural
+width and the .htm file's width in a 1,400 px window are the same with and without the line; only the height grows (23
+to 27 px). **The line widens every signature narrower than itself** to its own width, 115 px at Arial (110 px at
+Georgia): of the release review's 50 cases (ten signatures in each of the five layouts, line on and off), all 18 that
+are narrower than 115 px grew to 115 px, and every one 115 px or wider kept its width. Not only a name alone ("Al": 74
+to 100 px wider): "Jo Li" with the phone "+1 555 0100" (side, stacked and compact 73 to 115 px, bar 89 to 115) and "Jo
+Li" with the title "CEO" (side 36 to 115, divider 62 to 115). The meter and the .htm file agree (115 = 115), and the
+review saw no visual change (the outer table is left-aligned and has no background). No mail-safe markup keeps the
+line from setting the width: `width:1px` on its cell, tried in the review, collapses a one-column signature to its
+longest word (29 px) and breaks the line over five lines. Open for the owner: while the line is on, a signature
+narrower than about 115 px becomes 115 px wide.
 
 **Size.** The meter measures what the buttons copy, so it counts the line while it is on. The line adds, at Arial: 424
 bytes of HTML to a layout of one column (side without its picture, stacked, compact) and to every layout with a
@@ -1213,3 +1223,15 @@ state; no other export); `signature-shrink.test.ts` (the line comes back from ev
 `signature-look.test.ts` (`cellAboveMadeWith`); `signature-meter.test.ts` (the meter's difference). The featured tool:
 `home-tools.test.ts` (both deploy builds feature the tool, the page otherwise unchanged; the plain build shows
 `card-builder` with its note), `signature-site.test.ts` and `production-site.test.ts`.
+
+**Release review (2026-12-18, before the deploy).** Five findings; no code change. (1) The width, left as it is and open
+for the owner: the line widens a signature narrower than itself (above). The README and this section said it changed no
+width but for a name alone, and the line's commit message that it added no width; they now say what was measured. (2)
+W-A7b said "This page adds no link to us, no "made with" line ...", untrue once BUILD adds the line; it now names the
+step, "Shrinking adds ...". (3) W-A7 said "untick it to leave it out" without saying where: it now says "to leave it
+out, untick the last box under Look". (4) `wording.md` marks W-B99's plain-text form and address as not shown to the
+owner before release. (5) GO-LIVE.md section 22, step 5, says the plain build's note about the featured tool (printed by
+`check:golive`, `npm test`, `build:dry` and the `check:golive` of `deploy:production`) is expected. Tests, each failed
+before: `signature-page.test.ts` ("the wording: W-A7, W-A7b and W-F11 changed ...": both sentences verbatim, W-A7b in
+the SHRINK panel and the old text gone, the box the last item under Look) and `signature-site.test.ts` ("GO-LIVE.md
+section 22, step 5 ..."). The width has no test: it needs a layout engine, and no headless browser may be added.

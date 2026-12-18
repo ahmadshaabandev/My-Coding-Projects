@@ -380,6 +380,22 @@ describe('the email signature tool: the site feature', () => {
     }
   });
 
+  it('GO-LIVE.md section 22, step 5: the featured tool\'s note of the plain build (check:golive, npm test, build:dry) is named as expected, with what the production build does', () => {
+    const golive = read('GO-LIVE.md');
+    const start = golive.indexOf('\n## 22. Email signature tool');
+    const end = golive.indexOf('\n## ', start + 1);
+    const section = golive.slice(start, end === -1 ? undefined : end);
+    const step5 = section.slice(section.indexOf('\n5. `npm run typecheck`'), section.indexOf('\n6. Check on production'));
+    expect(step5.length).toBeGreaterThan(0);
+    const flat = step5.replace(/\s+/g, ' ');
+    // The note scripts/tools-site.ts prints for the plain build (pinned verbatim in home-tools.test.ts).
+    expect(flat).toContain('Note: site/site.config.json: "featuredTool" is "email-signature", a tool this build does not list.');
+    for (const command of ['`npm run check:golive`', '`npm test`', '`npm run build:dry`', '`npm run deploy:production`']) expect(flat, command).toContain(command);
+    expect(flat).toContain('This note is expected');
+    expect(flat).toContain('features `email-signature`');
+    expect(flat).toContain('would stop if it did not list it');
+  });
+
   it('the page\'s title and description are its own: no other page of staging has them', () => {
     const head = (html: string): { title: string; description: string } => ({
       title: /<title>(.*?)<\/title>/.exec(html)?.[1] ?? '',

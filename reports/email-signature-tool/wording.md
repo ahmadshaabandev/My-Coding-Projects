@@ -12,10 +12,11 @@ eleven decisions, at their defaults but decision 5 (section "Production release,
 APPROVED: the Terms and Privacy drafts W-X1 and W-X2 (redrafted in round 6; the owner has not seen them on any page,
 and they are not on the site), and the drafts that no page showed (W-G1 to W-G11, W-V1 to W-V6, and seven rows of
 "Added during the build"). W-B97, added at release to carry out decision 5, was not shown to the owner. W-A7 (changed),
-W-F11 (changed) and W-B98 were added at release on 2026-12-18 on the owner's go-ahead "Ok add it as you said" (the
-"Made with Link To Card" line); their text was not shown to the owner before release. W-B99, the line's own words, is
-the owner-approved proposal's (section "Release, 2026-12-18: the featured tool and the "Made with Link To Card" line" at
-the end).** The NOT
+W-A7b (changed), W-F11 (changed) and W-B98 were added at release on 2026-12-18 on the owner's go-ahead "Ok add it as
+you said" (the "Made with Link To Card" line); their text was not shown to the owner before release. W-B99, the line's
+own words, is the owner-approved proposal's; its plain-text form and the address were added at release on the same
+go-ahead and not shown to the owner before release (section "Release, 2026-12-18: the featured tool and the "Made with
+Link To Card" line" at the end).** The NOT
 APPROVED ones are drafts for the owner to approve, change or reject; approval is of the wording, and the **VERIFY AT
 SOURCE** marks stay. The ids
 (W-...) are the ones the build spec refers to
@@ -1168,30 +1169,36 @@ result is not tested in Outlook for Windows (classic); the four `SIGNATURE` list
 
 ### Release, 2026-12-18: the featured tool and the "Made with Link To Card" line
 
-**Added at release on 2026-12-18 on the owner's go-ahead "Ok add it as you said". The text of W-A7 (changed), W-F11
-(changed) and W-B98 was not shown to the owner before release.** The owner's words, verbatim: "Make the signature the
-featured tool", and "Ok add it as you said", the answer to this proposal: a small "Made with Link To Card" line,
-switched on by default, easy to untick, one short grey line at the bottom, no logo or banner, linking to
-linktocard.com; both copy buttons, the .htm download and the plain-text version follow the tick box; the wording that
-says signatures carry no branding is updated. Shrink is left out (`spec-round6.md` 2.14).
+**Added at release on 2026-12-18 on the owner's go-ahead "Ok add it as you said". The text of W-A7 (changed), W-A7b
+(changed), W-F11 (changed) and W-B98, and W-B99's plain-text form and address, was not shown to the owner before
+release.** The owner's words, verbatim: "Make the signature the featured tool", and "Ok add it as you said", the answer
+to this proposal: a small "Made with Link To Card" line, switched on by default, easy to untick, one short grey line at
+the bottom, no logo or banner, linking to linktocard.com; both copy buttons, the .htm download and the plain-text
+version follow the tick box; the wording that says signatures carry no branding is updated. Shrink is left out
+(`spec-round6.md` 2.14).
 
 - **The featured tool** changes no sentence: the home page's "Featured" column shows the tool's tile, the same tile as
   in its own column (W-C1, W-C2 and W-C3, unchanged, approved on 2026-12-18 on the approval page, step 1).
 - **The line** adds one tick box (W-B98) and the line itself (W-B99), and changes the two sentences that said the
   signature has no link to us and no "made with" line (W-A7, its first sentence only; W-F11, its first sentence, with
   "that line if you keep it" where the next sentence joins). Each "(changed)" row replaces the text approved before.
+- **Release review (2026-12-18, before the deploy).** W-A7 now says where the box is ("to leave it out, untick the last
+  box under Look", in place of "untick it to leave it out": the box is the Look group's last item, far below the copy
+  buttons; "under Look" as in W-I2). W-A7b, in SHRINK, said "This page adds no link to us, no "made with" line ...",
+  untrue once BUILD on the same page adds the line; it now names the step: "Shrinking adds ...". SHRINK still adds no
+  line.
 
 | id | Where | Draft | Added by | In the code |
 |---|---|---|---|---|
-| W-A7 (changed) | output promise, BUILD only, under the copy buttons (the first sentence replaces "The signature has no link to our website, no "made with" line and no tracking picture."; the rest is unchanged) | The signature ends with a small "Made with Link To Card" line that links to our website; untick it to leave it out. It has no tracking picture. Icons, logos and flags you add are small pictures on our server: the same file for everyone who picks the same icon, colour and size, or the same flag. | added at release on 2026-12-18 on the owner's go-ahead "Ok add it as you said"; text not shown to the owner before release | yes (the page file) |
+| W-A7 (changed) | output promise, BUILD only, under the copy buttons (the first sentence replaces "The signature has no link to our website, no "made with" line and no tracking picture."; the rest is unchanged) | The signature ends with a small "Made with Link To Card" line that links to our website; to leave it out, untick the last box under Look. It has no tracking picture. Icons, logos and flags you add are small pictures on our server: the same file for everyone who picks the same icon, colour and size, or the same flag. | added at release on 2026-12-18 on the owner's go-ahead "Ok add it as you said"; text not shown to the owner before release (the release review replaced "untick it to leave it out", also never shown to the owner) | yes (the page file) |
+| W-A7b (changed) | the same place in SHRINK (replaces "This page adds no link to us, no "made with" line and no tracking picture. What your signature already had stays.") | Shrinking adds no link to us, no "made with" line and no tracking picture. What your signature already had stays. | added at release on 2026-12-18 on the owner's go-ahead "Ok add it as you said"; text not shown to the owner before release | yes (the page file) |
 | W-F11 (changed) | Does the signature contain a link to you or a tracker? (the answer's start replaces "No link to our website and no tracker. A signature you build here holds what you typed and, ..."; the rest is unchanged) | Only the "Made with Link To Card" line links to our website, and you can untick it. There is no tracker. A signature you build here holds what you typed, that line if you keep it, and, if you add icons, logos or flags, the addresses of those small pictures on our server. Readers' mail apps, or their providers' servers, load them from there (Apple Mail may do so when an email arrives, before it is opened); the addresses name only the icon, its colour and size, or a flag's country, and our code does not record these requests. A signature you shrink keeps what was in it; the page lists the tracking pictures it finds. **VERIFY AT SOURCE** (as W-P2b; the mark of the earlier text stays) | added at release on 2026-12-18 on the owner's go-ahead "Ok add it as you said"; text not shown to the owner before release | yes (the page file) |
 | W-B98 | label of the tick box at the end of the Look group (BUILD), ticked by default | Add a "Made with Link To Card" line | added at release on 2026-12-18 on the owner's go-ahead "Ok add it as you said"; text not shown to the owner before release | yes (the page file) |
-| W-B99 | the signature's last row, below the disclaimer, in every layout, while W-B98 is ticked: a link to https://linktocard.com/ in grey `#666666`, 11 px; the plain text's last line is "Made with Link To Card: https://linktocard.com/" | Made with Link To Card | added at release on 2026-12-18 on the owner's go-ahead "Ok add it as you said"; its words are those of the proposal the owner approved | yes (`site/public/assets/js/signature-core.js` MADE_WITH) |
+| W-B99 | the signature's last row, below the disclaimer, in every layout, while W-B98 is ticked: a link to https://linktocard.com/ in grey `#666666`, 11 px; the plain text's last line is "Made with Link To Card: https://linktocard.com/" | Made with Link To Card | added at release on 2026-12-18 on the owner's go-ahead "Ok add it as you said"; its words are those of the proposal the owner approved; its plain-text form "Made with Link To Card: https://linktocard.com/" and the address were added at release on 2026-12-18 on the owner's go-ahead "Ok add it as you said"; text not shown to the owner before release | yes (`site/public/assets/js/signature-core.js` MADE_WITH) |
 
-Checked and unchanged, each still true with the line on by default: W-A7b (SHRINK adds no line: "This page adds no
-link to us, no "made with" line and no tracking picture. What your signature already had stays."), W-T2 (the meta
-description), W-F12 ("Is it free?": "Yes. No account, no payment, no limit on how often you use it."), the tile and the
-hub block (W-C1 to W-C3, W-H1 to W-H3), W-D2 ("Copies the signature exactly as built"), W-P2, W-P2b, W-D5 and W-F1.
+Checked and unchanged, each still true with the line on by default: W-T2 (the meta description), W-F12 ("Is it
+free?": "Yes. No account, no payment, no limit on how often you use it."), the tile and the hub block (W-C1 to W-C3,
+W-H1 to W-H3), W-D2 ("Copies the signature exactly as built"), W-P2, W-P2b, W-D5 and W-F1.
 The size figures of the wording do not rest on the default signature's size: W-B33 (a link's characters, measured with
 and without the links, both with the line), W-M42 (the 38% and 51% of two hand copies tested in Chrome), W-F3, W-F5 and
 W-D7 (pictures and Word files); every number the meter shows is measured on the output, the line included. The Terms

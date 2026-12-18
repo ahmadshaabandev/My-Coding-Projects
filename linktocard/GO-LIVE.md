@@ -2395,10 +2395,13 @@ the featured tool" and, to the proposal of a small default-on line, "Ok add it a
 (`featuredTool` in `site/site.config.json`; the rest of the home page is unchanged; a build without the tool, such as
 the plain build, shows `card-builder` with a note), and every signature the tool builds ends with a small grey "Made with
 Link To Card" line that links to `https://linktocard.com/`, on by default and left out when the visitor unticks the box
-W-B98 (both copy buttons, the .htm file and the plain text follow it; SHRINK adds no line, W-A7b). W-A7 and W-F11 say so
-now; W-A7, W-F11 and W-B98 were not shown to the owner before release (`reports/email-signature-tool/wording.md`,
-"Release, 2026-12-18: the featured tool and the "Made with Link To Card" line"). No route, variable, binding, secret,
-migration or Content-Security-Policy change. None of this is live: production gets it with the deploy of steps 5 and 6.
+W-B98 (both copy buttons, the .htm file and the plain text follow it; SHRINK adds no line, W-A7b). W-A7, W-A7b and W-F11
+say so now; W-A7, W-A7b, W-F11 and W-B98, and W-B99's plain-text form and address, were not shown to the owner before
+release (`reports/email-signature-tool/wording.md`, "Release, 2026-12-18: the featured tool and the "Made with Link To
+Card" line"). While the line is on, a signature narrower than it (115 px at Arial) becomes 115 px wide; wider ones keep
+their width (open for the owner; `reports/email-signature-tool/spec-round6.md` 2.14). No route, variable, binding,
+secret, migration or Content-Security-Policy change. None of this is live: production gets it with the deploy of steps
+5 and 6.
 
 **The owner's approvals and decisions of 2026-12-18 (the approval page).** Between 04:19 and 04:26 UTC the owner
 approved, with no change asked, every item of steps 1 and 3 to 16 of their approval page (built from staging
@@ -2640,7 +2643,12 @@ lead's:
    changes only after its check passes, by a commit through steps 5 and 6.
 5. `npm run typecheck`, `npm test`, `npm run check:golive`, `npm run build:dry`; staging first; then
    `npm run deploy:production` from a clean checkout of that commit. (Staging's `d7e595e0` is from `8d20761`: it does
-   not have decision 5's refusal or W-B97.)
+   not have decision 5's refusal or W-B97.) `npm run check:golive`, `npm test` and `npm run build:dry` use the plain
+   build, which has no `signature` feature, so each prints "Note: site/site.config.json: "featuredTool" is
+   "email-signature", a tool this build does not list. ...", ending with its "Featured" slot showing "card-builder";
+   `npm run deploy:production` prints it too, from the `check:golive` it runs first. This note is expected: the
+   production build that follows features `email-signature` (step 6 checks the tile), and would stop if it did not
+   list it.
 6. Check on production: `/tools/email-signature-generator` answers 200, the tile (in its column and in the home page's
    "Featured" column) and the `/tools` block are there, a signature built there ends with the "Made with Link To Card"
    line linking to `https://linktocard.com/` and loses it when the box is unticked, both bundles answer 200, the icon and

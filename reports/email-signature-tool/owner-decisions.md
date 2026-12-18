@@ -9,7 +9,8 @@
    or banner, linking to linktocard.com, followed by both copy buttons, the .htm download and the plain-text version,
    with the wording that says signatures carry no branding updated, and Shrink left out, the owner answered, verbatim:
    "Ok add it as you said". Built at release (`spec-round6.md` 2.14); the sentences added or changed are in
-   `wording.md`, "Release, 2026-12-18: the featured tool and the "Made with Link To Card" line" (W-A7, W-F11, W-B98,
-   W-B99). SHRINK adds no line (W-A7b unchanged).
+   `wording.md`, "Release, 2026-12-18: the featured tool and the "Made with Link To Card" line" (W-A7, W-A7b, W-F11,
+   W-B98, W-B99). SHRINK adds no line (W-A7b, changed in the release review to name the shrink step instead of the
+   page: "Shrinking adds no link to us, ...").
 3. **2026-12-18: the featured tool.** The owner's words: "Make the signature the featured tool". The home page's
    "Featured" column shows the email signature maker in the deploy builds (`featuredTool` in `site/site.config.json`).
