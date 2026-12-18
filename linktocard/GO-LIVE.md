@@ -2675,7 +2675,7 @@ lead's, done on 2026-12-18 ("Done on 2026-12-18", after step 6):
 **Done on 2026-12-18** (the owner's go-ahead of 12:54 UTC, "Everything looks ok, deploy it"; checked live by the lead):
 
 - Staging first: version `ec1b8747-edeb-4e34-afb2-47b789946203`, deployed at 16:13:51 UTC from `22d05f6`. The home
-  page, the tool page and the 14 signature scripts served by staging are byte-identical to the build; the home page's
+  page, the tool page and the 13 signature scripts (11 `assets/js/signature*.js`, 2 vendor bundles) served by staging are byte-identical to the build; the home page's
   "Featured" column holds `email-signature`; 22 sampled icon and flag pins match; invalid icon addresses answer 404
   with `no-store`. In Chromium at 1280 and 390 px: the "Made with Link To Card" line is on by default; unticking the
   box removes it from the code and the plain text (the meter: 1,975 to 1,551 characters for the example); ticking it
@@ -2692,7 +2692,8 @@ lead's, done on 2026-12-18 ("Done on 2026-12-18", after step 6):
     19 files in all, are byte-identical to the worktree's `site/dist`; the sitemap lists the tool.
   - 22 sampled icon and flag pins match, served with the immutable cache rule; invalid icon addresses answer 404 with
     `no-store`. An unknown flag (`/assets/signature-flags/v1/zz-20.png`) answers 404 with the flags' immutable cache
-    rule (harmless: the `v1` set is fixed).
+    rule (harmless in practice: the tool writes only addresses of flags that exist, so only a hand-typed address can
+    leave such a 404 cached; if a flag is ever added to `v1`, check that its address was never requested before).
   - The Content-Security-Policy header of `/`, `/tools`, `/pricing`, `/terms` and `/privacy` is the one production
     sent before the deploy.
   - Chromium against production at 1280 and 390 px: the same results as on staging, 0 console errors, 0

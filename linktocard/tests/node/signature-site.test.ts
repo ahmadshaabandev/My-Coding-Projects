@@ -431,7 +431,7 @@ describe('the email signature tool: the site feature', () => {
       `Worker version \`${PRODUCTION}\`, created at 16:17:40 UTC; the container reported no changes; the cron stayed \`17 * * * *\``,
       `\`${BEFORE}\` (2026-12-12 12:08:57 UTC`,
       '19 files in all, are byte-identical to the worktree\'s `site/dist`; the sitemap lists the tool',
-      'An unknown flag (`/assets/signature-flags/v1/zz-20.png`) answers 404 with the flags\' immutable cache rule (harmless: the `v1` set is fixed)',
+      'An unknown flag (`/assets/signature-flags/v1/zz-20.png`) answers 404 with the flags\' immutable cache rule (harmless in practice: the tool writes only addresses of flags that exist',
       'the only request to another origin is the site-wide cookieless Cloudflare Web Analytics beacon (owner decision of 2026-11-27, README.md)',
       '`npm run check:deploy -- https://linktocard.com --checkout open --office on`: OK',
       'the owner\'s tests in Gmail, Outlook, Apple Mail and on an iPhone, so none of the manual checks below has passed',

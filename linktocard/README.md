@@ -1572,7 +1572,7 @@ it if it is wrong.
   `c6ad2286-6bd4-45fd-99ce-5bb5d278c6cc`, from a clean git worktree at `22d05f6`; records only in this entry: docs and
   the test that pins them, no code).
   - **Staging first:** version `ec1b8747-edeb-4e34-afb2-47b789946203`, deployed 2026-12-18 at 16:13:51 UTC from
-    `22d05f6`. The home page, the tool page and the 14 signature scripts byte-identical to the build; the "Featured"
+    `22d05f6`. The home page, the tool page and the 13 signature scripts byte-identical to the build; the "Featured"
     column holds `email-signature`; 22 sampled icon and flag pins match; invalid icon addresses answer 404 with
     `no-store`; in Chromium at 1280 and 390 px the "Made with Link To Card" line is on by default, unticking it removes
     it from the code and the plain text (the meter: 1,975 to 1,551 characters for the example), ticking it again gives
@@ -1589,7 +1589,7 @@ it if it is wrong.
     `/terms`, `/privacy`, `/pricing` and the signature scripts (19 files in all) byte-identical to the worktree's
     `site/dist`; the sitemap lists the tool; 22 sampled icon and flag pins match, with the immutable cache rule; invalid
     icon addresses answer 404 with `no-store`; an unknown flag (`v1/zz-20.png`) answers 404 with the flags' immutable
-    cache rule (harmless: the `v1` set is fixed); the Content-Security-Policy header of `/`, `/tools`, `/pricing`,
+    cache rule (harmless in practice: the tool writes only addresses of flags that exist); the Content-Security-Policy header of `/`, `/tools`, `/pricing`,
     `/terms` and `/privacy` unchanged from before the deploy; Chromium against production at 1280 and 390 px, the same
     results as on staging, with 0 console errors and 0 policy violations, the only request to another origin being the
     site-wide cookieless Cloudflare Web Analytics beacon (owner decision of 2026-11-27);
