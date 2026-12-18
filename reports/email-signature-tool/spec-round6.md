@@ -477,4 +477,567 @@ narrower for W (602 against 604) and 28 to 29 px wider for the others (311 again
 picture) reports g.width 0 and every other target 0 apart from the info items, in the full run on the fixed code (R6
 `fix/full-hosted/`: info.position 300, info.baselines 34) and in the quick width run (R6 `fix/width-quick-hosted/`).
 
-## 2. Picture links (to follow)
+## 2. Picture links (Google Drive and Dropbox)
+
+The owner's request is quoted at the top: "the tool doesn't host photos, but the user should be able to add logo on it,
+find a way. I remember that some tools allow google drive links gor logos". The research is
+`reports/email-signature-tool/research/picture-links.md` (2026-12-18); the lead adopted its conclusions, and this section
+turns them into one build. In short: the "It is on a website" choice also takes a Google Drive or Dropbox share link and
+rewrites its **text** into the picture's own address; links that can never show a picture (OneDrive, SharePoint, Google
+Photos share links, iCloud Drive, Box, folders, Google Docs) are refused with a sentence that says what to do; every
+other https address is kept exactly as today. "R6/links" is the scratch folder `R6` + `links/`; it holds this section's
+prototype (`proto.mjs`, the converter of 2.2 as plain JavaScript; `run.mjs` prints every example and checks idempotence),
+`before.mjs` (2.1, through the real core) and `fixture.mjs`, which wrote `picture-links.json`, the table of 2.2 as test
+data (71 rows: 25 Drive, 8 Dropbox, 29 refused, 9 kept; every typed address is already in `safeUrl`'s form and every
+converted one converts to itself). Test data is example data only: made-up Drive ids, `example.com`, `alex_example_com`.
+
+What does not change in section 2: the site's CSP (`site/public/_headers`: `img-src 'self' data: blob:
+https://*.paddle.com`, unchanged); `src/` (no route, no proxy: the tool never hosts a picture); `src/config.ts` (no new
+limit: the id lengths and link shapes are the providers' patterns and live in the converter); the page never fetches the
+visitor's address and never draws it in an `img` (the preview keeps using the local picture the visitor chose, as
+today: hosted mode already requires choosing the same file for the width and height); the signature HTML (the same
+`IMG` with another `src`; email-safe as before); `pictureKind`, the meter, the look check, SHRINK; every class and CSS
+rule; the field's typed value (the page never writes into it); every approved sentence (W-D3 item 5, W-F7, W-I71,
+W-I96).
+
+### 2.1 Before
+
+R6/links `before.mjs`, the current `normalizeFields` and `buildSignature`, Gmail, hosted, example links:
+
+| typed in "Address of the picture" | errors / notes | `src` in the copied signature |
+|---|---|---|
+| `https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456/view?usp=sharing` | none / none | the share link as typed: Drive's viewer page, not a picture |
+| `https://www.dropbox.com/scl/fi/abc123def456ghi789jkl/logo-small.png?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m&st=abcd1234&dl=0` | none / none | as typed (`&amp;` in the attribute): Dropbox's preview page |
+| `https://1drv.ms/i/c/0123456789abcdef/EaBcDeFgHiJkLmNoPqRsTuV` | none / none | as typed: a OneDrive page |
+| `https://drive.google.com/drive/folders/1ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543?usp=sharing` | none / none | as typed: a folder page |
+
+`normalizeFields` (`signature-core.js` lines 882 to 889) passes any https address through `safeUrl` and uses
+`url.href` as the picture's `src`; nothing looks at what the address is. Every such signature copies, the meter counts
+it, and every reader sees a broken picture (or an empty box) because the address is a web page, not a picture.
+
+### 2.2 The converter: `pictureLink`
+
+A new pure export of `site/public/assets/js/signature-core.js`, placed after `ourPicture` under a new heading comment
+"Picture links (spec-round6.md 2.2)". No DOM, no network, no storage; only `URL`, `URLSearchParams` and regular
+expressions without lookbehind (Safari 15: `tests/node/page-scripts-safari15.test.ts`; esbuild's `safari15` target leaves
+this code unchanged). R6/links `proto.mjs` is this code block, extracted verbatim, and `run.mjs` and `fixture.mjs` run it;
+it is the behaviour, so build it as written:
+
+```js
+/** A Google Drive file id: Drive's characters, 20 to 100 of them (older ids have 28 characters, current ones 33, Docs 44). */
+const DRIVE_ID = /^[A-Za-z0-9_-]{20,100}$/;
+/** A resource key (Drive's 2021 link security update): the same characters, 1 to 100 of them. */
+const DRIVE_KEY = /^[A-Za-z0-9_-]{1,100}$/;
+
+/**
+ * THE address a Google Drive file becomes in a signature (spec-round6.md 2.2, 2.7). This is the one place to change it
+ * after the lead's live tests (research/picture-links.md section 8, T1 to T10): for example to
+ * 'https://drive.google.com/thumbnail?id=' + id + '&sz=w1000' (+ '&resourcekey=' + key), or with a size suffix
+ * ('=w1000' after the id). Every such form is one pictureLink reads back, so the output stays idempotent; then update
+ * the "direct" values of tests/node/fixtures/signature/picture-links.json. Never 'uc?export=view' (broken since 2024).
+ * The resource key is kept: PENDING THE LEAD'S LIVE TEST T7.
+ */
+function driveAddress(id, resourceKey) {
+  return 'https://lh3.googleusercontent.com/d/' + id + (resourceKey ? '?resourcekey=' + resourceKey : '');
+}
+
+const hostIs = (url, ...names) => names.indexOf(url.hostname) !== -1;
+/** The host is `domain` or one of its subdomains. */
+const hostUnder = (url, domain) => url.hostname === domain || url.hostname.endsWith('.' + domain);
+const refusedLink = (service, reason) => ({ kind: 'refused', service, reason });
+/** A Drive file from its id (null when there is none) and the link's resourcekey parameter. */
+function driveFile(id, params) {
+  if (typeof id !== 'string' || !DRIVE_ID.test(id)) return refusedLink('drive', 'not-file');
+  const key = params.get('resourcekey');
+  return { kind: 'drive', direct: driveAddress(id, key && DRIVE_KEY.test(key) ? key : '') };
+}
+
+/**
+ * A picture's https address as safeUrl returns it, read by its text only (spec-round6.md 2.2):
+ * - { kind: 'drive', direct }: a Google Drive file link, as driveAddress gives it;
+ * - { kind: 'dropbox', direct }: a Dropbox file link, on www.dropbox.com with raw=1, dl removed, every other parameter
+ *   kept in its order, no fragment;
+ * - { kind: 'refused', service, reason }: a link no mail app can show as a picture. service: 'drive', 'dropbox',
+ *   'onedrive', 'sharepoint', 'photos', 'icloud' or 'box'; reason: 'unusable' (the service's share links are pages),
+ *   'folder' (a Drive or Dropbox folder) or 'not-file' (a Drive address that names no picture file);
+ * - { kind: 'other', direct }: any other address, `direct` the same string, unchanged.
+ * Idempotent: pictureLink(r.direct) gives r again for every kind but 'refused'. Nothing is requested.
+ */
+export function pictureLink(href) {
+  const text = href == null ? '' : String(href);
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    return { kind: 'other', direct: text };
+  }
+  if (url.protocol !== 'https:') return { kind: 'other', direct: text };
+  const path = url.pathname;
+  const params = url.searchParams;
+  // Services whose share links open a page, never the picture (research 3 and 5; iCloud Drive and Box: 2.7).
+  if (hostIs(url, '1drv.ms', 'onedrive.live.com') || hostUnder(url, 'onedrive.com')) return refusedLink('onedrive', 'unusable');
+  if (hostUnder(url, 'sharepoint.com')) return refusedLink('sharepoint', 'unusable');
+  if (hostIs(url, 'photos.app.goo.gl', 'photos.google.com') || (hostIs(url, 'goo.gl') && /^\/photos\//.test(path))) return refusedLink('photos', 'unusable');
+  if (hostIs(url, 'www.icloud.com', 'icloud.com') && /^\/iclouddrive\//.test(path)) return refusedLink('icloud', 'unusable');
+  if (hostUnder(url, 'box.com') && /^\/s\//.test(path)) return refusedLink('box', 'unusable');
+  // Google Drive (research 2.1): an older Workspace prefix /a/<domain> and an account prefix /u/<n> are skipped.
+  if (hostIs(url, 'drive.google.com', 'docs.google.com')) {
+    const rest = /^(?:\/a\/[^/]+)?(?:\/u\/\d+)?(\/.*)$/.exec(path)[1];
+    const docs = url.hostname === 'docs.google.com';
+    if (docs && /^\/(?:document|spreadsheets|presentation|forms)(?:\/|$)/.test(rest)) {
+      // A Docs, Sheets, Slides or Forms file is not a picture; a chart published as a picture is one (kept).
+      return /\/pubchart$/.test(rest) ? { kind: 'other', direct: text } : refusedLink('drive', 'not-file');
+    }
+    if (/\/folders(?:\/|$)/.test(rest) || /^\/(?:folderview|embeddedfolderview)\/?$/.test(rest)) return refusedLink('drive', 'folder');
+    const file = /^\/file\/(?:u\/\d+\/)?d\/([^/]+)/.exec(rest);
+    if (file) return driveFile(file[1], params);
+    if (/^\/(?:open|uc|thumbnail)\/?$/.test(rest)) return driveFile(params.get('id'), params);
+    // Any other page of drive.google.com names no file; docs.google.com's other addresses (a published drawing ...) are kept.
+    return docs ? { kind: 'other', direct: text } : refusedLink('drive', 'not-file');
+  }
+  if (hostIs(url, 'drive.usercontent.google.com')) return driveFile(params.get('id'), params);
+  if (hostIs(url, 'lh3.googleusercontent.com') && /^\/d\//.test(path)) {
+    // Already converted, with or without a size suffix (=w600, =w600-h200, =s200); other lh3 paths are kept.
+    const found = /^\/d\/([^/=]+)(?:=[^/]*)?\/?$/.exec(path);
+    return driveFile(found ? found[1] : null, params);
+  }
+  // Dropbox (research 4): file links /s/<key>/<name> and /scl/fi/<id>/<name>; folder links /scl/fo/ and /sh/.
+  if (hostIs(url, 'www.dropbox.com', 'dropbox.com')) {
+    if (/^\/(?:scl\/fo|sh)(?:\/|$)/.test(path)) return refusedLink('dropbox', 'folder');
+    if (/^\/(?:s|scl\/fi)\/[^/]+\/[^/]+$/.test(path)) {
+      const kept = url.search.slice(1).split('&').filter((pair) => {
+        const name = pair.split('=')[0];
+        return pair !== '' && name !== 'dl' && name !== 'raw';
+      });
+      kept.push('raw=1');
+      return { kind: 'dropbox', direct: 'https://www.dropbox.com' + path + '?' + kept.join('&') };
+    }
+  }
+  return { kind: 'other', direct: text };
+}
+```
+
+Hosts are compared with `url.hostname` (the parser lowercases it), exactly or as a subdomain where `hostUnder` says so,
+so `drive.google.com.example.com` and a path that contains "drive.google.com" are other addresses (O8, O9). The query of
+a Dropbox link is rebuilt from `url.search` as the parser gives it, pair by pair, so `rlkey`, `st`, `e` and anything else
+keep their exact text and order; only `dl` and `raw` are taken out, then `raw=1` is added at the end. `driveAddress`
+is not exported; `pictureLink` is.
+
+**Every form, one example each** (the ids are those of `picture-links.json`; `ID` = `1AbCdEfGhIjKlMnOpQrStUvWxYz0123456`,
+`KEY` = `0-AbCdEfGhIjKlMnOpQrStUv`, `FI` = `https://www.dropbox.com/scl/fi/abc123def456ghi789jkl`, `RL` =
+`a1b2c3d4e5f6g7h8i9j0k1l2m`, `LH3` = `https://lh3.googleusercontent.com/d/`):
+
+Google Drive, converted (`kind: 'drive'`):
+
+| ids | typed (one example) | direct |
+|---|---|---|
+| D1 to D5 | `https://drive.google.com/file/d/ID/view?usp=sharing` (also `usp=drive_link`, `/edit`, `/preview`, nothing after the id) | `LH3` + `ID`, that is `https://lh3.googleusercontent.com/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456` |
+| D6 | `https://drive.google.com/file/u/0/d/ID/view` | `LH3` + `ID` |
+| D7 | `https://drive.google.com/u/1/file/d/ID/view` | `LH3` + `ID` |
+| D8 | `https://drive.google.com/a/example.com/file/d/ID/view?usp=sharing` (older Workspace links) | `LH3` + `ID` |
+| D9, D10 | `https://drive.google.com/open?id=ID` (D10: an older 28-character id `0BxAbCdEfGhIjKlMnOpQrStUvWxY`) | `LH3` + the id |
+| D11, D12 | `https://drive.google.com/uc?export=view&id=ID` (also `uc?id=ID&export=download`) | `LH3` + `ID` |
+| D13 | `https://drive.google.com/u/0/uc?id=ID&export=download` | `LH3` + `ID` |
+| D14 | `https://docs.google.com/uc?id=ID` | `LH3` + `ID` |
+| D15 | `https://docs.google.com/file/d/ID/edit` | `LH3` + `ID` |
+| D16, D17 | `https://drive.usercontent.google.com/download?id=ID&export=view` (also `/u/0/uc?id=ID`) | `LH3` + `ID` |
+| D18 | `https://drive.google.com/thumbnail?id=ID&sz=w1000` | `LH3` + `ID` (the `sz` is dropped) |
+| D19, D20 | `https://lh3.googleusercontent.com/d/ID=w600-h200` (D19 without the suffix) | `LH3` + `ID` (the suffix is dropped) |
+| D21 to D23 | `https://drive.google.com/file/d/ID/view?usp=sharing&resourcekey=KEY` (also on `open?id=`, on `LH3`) | `LH3` + `ID` + `?resourcekey=KEY` |
+| D24 | `https://drive.google.com/file/d/ID/view?resourcekey=bad%20key` | `LH3` + `ID` (a key that is not one is left out) |
+| D25 | `https://drive.google.com/file/d/ID/view#heading` | `LH3` + `ID` |
+
+Dropbox, converted (`kind: 'dropbox'`):
+
+| id | typed | direct |
+|---|---|---|
+| X1 | `FI/logo-small.png?rlkey=RL&st=abcd1234&dl=0` | `FI/logo-small.png?rlkey=RL&st=abcd1234&raw=1` |
+| X2 | `FI/logo-small.png?rlkey=RL&dl=1` | `FI/logo-small.png?rlkey=RL&raw=1` |
+| X3 | `https://dropbox.com/scl/fi/abc123def456ghi789jkl/logo-small.png?rlkey=RL&e=1&dl=0` | `FI/logo-small.png?rlkey=RL&e=1&raw=1` (on `www.`) |
+| X4 | `https://www.dropbox.com/s/a1b2c3d4e5f6g7h/logo-small.png?dl=0` | `https://www.dropbox.com/s/a1b2c3d4e5f6g7h/logo-small.png?raw=1` |
+| X5 | the same without a query | the same, `?raw=1` |
+| X6 | `FI/logo-small.png?raw=1&rlkey=RL` | `FI/logo-small.png?rlkey=RL&raw=1` (raw moves to the end once; stable after) |
+| X7 | `FI/Example%20logo.png?rlkey=RL&dl=0#x` | `FI/Example%20logo.png?rlkey=RL&raw=1` (no fragment) |
+| X8 | `FI/logo.svg?rlkey=RL&dl=0` | `FI/logo.svg?rlkey=RL&raw=1`, and the W-B76 note as today (its path ends in `.svg`) |
+
+Refused (`kind: 'refused'`; the error and its sentence are in 2.3 and 2.4):
+
+| ids | typed (one example) | service, reason |
+|---|---|---|
+| R1 to R4 | `https://drive.google.com/drive/folders/1ZyXwVuTsRqPoNmLkJiHgFeDcBa9876543?usp=sharing` (also `/drive/u/0/folders/...`, `folderview?id=`, `embeddedfolderview?id=`) | drive, folder |
+| R5 to R8 | `https://docs.google.com/document/d/<44-character id>/edit?usp=sharing` (also `/spreadsheets/`, `/presentation/`, `/forms/`) | drive, not-file |
+| R9, R10 | `https://drive.google.com/drive/my-drive`, `https://drive.google.com/` | drive, not-file |
+| R11 to R14 | `https://drive.google.com/open?id=abc` (id too short), `uc?export=view` without an id, `drive.usercontent.google.com/download?export=view`, `https://lh3.googleusercontent.com/d/` | drive, not-file |
+| R15, R16 | `https://www.dropbox.com/scl/fo/abc123def456ghi789jkl/AbCdEfGhIjKlMnOp?rlkey=RL&dl=0`, `https://www.dropbox.com/sh/a1b2c3d4e5f6g7h/AAAbCdEfGhIjKlMnOp?dl=0` | dropbox, folder |
+| R17 to R21 | `https://1drv.ms/i/c/0123456789abcdef/EaBcDeFgHiJkLmNoPqRsTuV` (also `1drv.ms/i/s!...`, `onedrive.live.com/?cid=...`, `onedrive.live.com/embed?...`, `www.onedrive.com/...`) | onedrive, unusable |
+| R22, R23 | `https://example.sharepoint.com/:i:/s/Marketing/EaBcDeFgHiJkLmNo?e=AbC123` (also `example-my.sharepoint.com`) | sharepoint, unusable |
+| R24 to R26 | `https://photos.app.goo.gl/AbCdEfGhIjKlMnOp1` (also `photos.google.com/share/...`, `goo.gl/photos/...`) | photos, unusable |
+| R27 | `https://www.icloud.com/iclouddrive/0aBcDeFgHiJkLmNoPqRsTuVwX#logo` | icloud, unusable |
+| R28, R29 | `https://app.box.com/s/abcdefghijklmnopqrstuvwxyz012345` (also `example.app.box.com/s/...`) | box, unusable |
+
+Kept exactly as today (`kind: 'other'`, `direct` is the typed address):
+
+| id | typed | why it is kept |
+|---|---|---|
+| O1 | `https://example.com/logo-128.png` | any other address (the lead's rule) |
+| O2 | `https://docs.google.com/spreadsheets/d/e/2PACX-1vAbCdEf/pubchart?oid=123456789&format=image` | a Sheets chart published as a picture is a picture |
+| O3 | `https://docs.google.com/drawings/d/e/2PACX-1vAbCdEf/pub?w=480&h=160` | a published Google Drawing is a picture |
+| O4 | `https://lh3.googleusercontent.com/pw/AP1GczAbCdEf=w600-h315-no` | a Google Photos picture's own address (research 3), not a share link |
+| O5 | `https://www.dropbox.com/home/Logos?preview=logo-small.png` | not a share link; kept by the lead's rule (open question 5) |
+| O6 | `https://dl.dropboxusercontent.com/scl/fi/abc123def456ghi789jkl/logo-small.png?rlkey=RL` | Dropbox's content host, already direct (research 4, forum-report) |
+| O7 | `https://app.box.com/shared/static/abcdefghijklmnopqrstuvwxyz012345.png` | Box's direct link form |
+| O8, O9 | `https://www.example.com/drive.google.com/file/d/ID/view`, `https://drive.google.com.example.com/file/d/ID/view` | not Google's hosts |
+
+**Idempotence.** For every row of kind drive, dropbox or other, `pictureLink(r.direct)` equals `r` (checked by `run.mjs`
+and `fixture.mjs` on all 42 such rows, and by `run.mjs` again with `driveAddress` switched to the thumbnail form and
+to the lh3 form with `=w1000`: still 0 failures). Why it holds: `LH3` + id (+ `?resourcekey=`) is form D19/D23, which
+gives the same id and key; a thumbnail address is D18 with `resourcekey` read from the query; a Dropbox output is on
+`www.dropbox.com` with the same file path, its kept pairs in the same order and `raw=1` last, which the rule rebuilds
+unchanged; an other address is returned as it came.
+
+### 2.3 `normalizeFields`
+
+The hosted branch (lines 882 to 889, from `if (delivery === 'hosted') {` to the line before `} else if (delivery ===
+'inline'`, which stays) becomes:
+
+```js
+    if (delivery === 'hosted') {
+      const url = cleanText(picture.url);
+      if (url === '') fail('image_url', 'required');
+      else {
+        const href = safeUrl(url, { https: true }, limits);
+        if (!href) fail('image_url', safeUrl(url, { https: false }, limits) ? 'needs-https' : 'bad-url');
+        else {
+          // A Google Drive or Dropbox share link becomes the picture's own address; a link that can never show a picture
+          // is refused; any other address is used as it is (spec-round6.md 2.2, 2.3).
+          const link = pictureLink(href);
+          if (link.kind === 'refused') errors.push({ field: 'image_url', code: `link-${link.reason}`, service: link.service });
+          else if (link.direct.length > limits.maxUrlChars) fail('image_url', 'too-long');
+          else {
+            src = link.direct;
+            if (/\.(?:svg|webp|avif)$/i.test(new URL(src).pathname)) notes.push({ field: 'image_url', code: 'image-address-type' });
+          }
+        }
+      }
+    } else if (delivery === 'inline' /* ... unchanged */
+```
+
+So: an http Drive link still gets `needs-https` (W-B14) and a link without `https://` still gets `bad-url`, as today
+(`withScheme` is still not applied); a refused link gets one of three new error codes, `link-unusable`, `link-folder`,
+`link-not-file`, with the `service` beside the code; its `src` stays null, so the signature holds the marker as it
+does today for a refused address, and the copy and download buttons stay off (`renderActions`' `hostedMissing`,
+W-B70 in the status line, unchanged). For kind other, `src` is `href`, byte for byte today's value. The `too-long`
+branch can only be reached by a Dropbox link within 10 characters of `maxUrlChars` (2,000): the rewrite adds at most
+`www.` and `?raw=1`. `data.image` keeps its shape (`{ src, width, height, alt, linkHref }`): the page reads the service
+back from `src` (2.4), so no stored expectation of `data.image` changes.
+
+The file's header comment gets one sentence for round 6 part 2 (`pictureLink`: a Drive or Dropbox share link becomes the
+picture's own address, by its text only; nothing is requested), and line 18 ("every link address has passed safeUrl,
+emailAddress or telHref first") adds "and a picture's address pictureLink".
+
+### 2.4 The page
+
+**Page file** (`site/pages/tools/email-signature-generator.html`), text only plus one empty container, no class or
+style added:
+
+- Option `hosted` (line 204): the `span` holds W-B61 (changed).
+- The hosted explanation (line 214): W-B62 (changed).
+- The field (line 215): the hint `#sig-h-image_url` holds W-B62b (changed); the input's `aria-describedby` becomes
+  `"sig-h-image_url sig-image-link"`.
+- Right after that field's `</div>`, still inside `<div class="stack" data-delivery="hosted" hidden>`, a new empty
+  container, the same element and class as `#sig-colour-note`: `<div class="stack" id="sig-image-link" hidden></div>`.
+  The field's error and note slots stay inside `.field` (they are appended there by `slot()`), so the order under the
+  input is: hint, error, W-B76 note, then this container.
+- "What it does not do", first item: W-D3 (changed), item 1. The privacy text: W-D5 (changed), one sentence. The
+  trademark line after the list: W-D8 (changed).
+
+**`site/public/assets/js/signature.js`:**
+
+- Constants next to `DELIVERY_WORD`:
+
+```js
+/** The service names of W-B96, by the service pictureLink names (spec-round6.md 2.4). */
+const SERVICE_WORD = { drive: 0, dropbox: 1, onedrive: 2, sharepoint: 3, photos: 4, icloud: 5, box: 6 };
+/** The warnings under a converted picture link, in order: sharing, (Drive) not documented, deleting, the small picture. */
+const LINK_WARNINGS = { drive: ['W-B86', 'W-B88', 'W-B89', 'W-B90'], dropbox: ['W-B87', 'W-B89', 'W-B90'] };
+```
+
+- `ui.imageLink: $('sig-image-link')`; `state` gains `linkNote: ''`; in `start`, `const serviceName = (service) =>
+  part('W-B96', SERVICE_WORD[service]);`.
+- `errorText` gains three cases: `case 'link-unusable': return message('W-B93', { service: serviceName(error.service) });`,
+  `case 'link-folder': return message('W-B94', { service: serviceName(error.service) });`, `case 'link-not-file': return
+  message('W-B95');`. They show like every field error (`p.field-error` in the field, after blur or change).
+- A new `renderPictureLink(norm)`, called in `update` right after `renderFieldMessages(norm, kind)`:
+
+```js
+  /**
+   * The note under the picture's address (spec-round6.md 2.4): which service was recognised, the address that goes into
+   * the signature, short warnings and a link to open that address. Only for a converted Google Drive or Dropbox address,
+   * read back from the picture's src (pictureLink is idempotent); built again only when that address changes. The page
+   * never loads the address: only the visitor opens it, in a new tab.
+   */
+  function renderPictureLink(norm) {
+    const image = norm.data.image;
+    const src = image && radio(form, 'image_delivery') === 'hosted' && typeof image.src === 'string' && /^https:\/\//.test(image.src) ? image.src : '';
+    const link = src ? d.core.pictureLink(src) : null;
+    const service = link && (link.kind === 'drive' || link.kind === 'dropbox') && link.direct === src ? link.kind : '';
+    const key = service ? `${service} ${src}` : '';
+    if (key === state.linkNote) return;
+    state.linkNote = key;
+    if (!service) {
+      ui.imageLink.replaceChildren();
+      ui.imageLink.hidden = true;
+      return;
+    }
+    const what = para(`${message('W-B85', { service: serviceName(service) })} `, 'hint');
+    what.append(el('code', '', src));
+    const open = el('a', '', message('W-B91'));
+    open.setAttribute('href', src);
+    open.setAttribute('target', '_blank');
+    open.setAttribute('rel', 'noopener noreferrer');
+    const check = el('p', 'hint');
+    check.append(open, ` ${message('W-B92')}`);
+    ui.imageLink.replaceChildren(what, para(LINK_WARNINGS[service].map((id) => message(id)).join(' '), 'hint'), check);
+    ui.imageLink.hidden = false;
+  }
+```
+
+- The header comment: after "there is no request in this file", one sentence: the one link the page writes from what was
+  typed is "Open the picture address" under a converted Google Drive or Dropbox address (spec-round6.md 2.4); the visitor
+  opens it, in a new tab, with `rel="noopener noreferrer"`; the page itself never loads it.
+
+**What shows when** (BUILD, a picture chosen, "It is on a website ..." chosen):
+
+| the address typed | under the field | `#sig-image-link` | copy and download buttons |
+|---|---|---|---|
+| empty | as today (W-B70 in the status line) | hidden, empty | off |
+| a Drive file link (D1 to D25) | hint only | shown: (1) W-B85 with "Google Drive" and the converted address in a `code`; (2) W-B86 W-B88 W-B89 W-B90 as one paragraph; (3) the link W-B91 then W-B92 | on |
+| a Dropbox file link (X1 to X8) | hint; X8 also the W-B76 note | shown: W-B85 with "Dropbox"; W-B87 W-B89 W-B90; the link | on |
+| a refused link (R1 to R29) | after blur or change: W-B93 (unusable), W-B94 (folder) or W-B95 (not-file) as the field's error | hidden, empty | off, W-B70 in the status line |
+| any other https address | as today | hidden, empty | on, as today |
+| http, or no scheme | W-B14 for both (as today) | hidden, empty | off |
+| the choice changed to "I add it in my mail app" | the hosted block is hidden (as today) | emptied and hidden (no `src`) | as today |
+
+The note's three paragraphs are `p.hint` in a `div.stack`, like `#sig-colour-note`; the address is a `code` element, so
+it is selectable and wraps on a phone (site.css already gives inline `code` `overflow-wrap: anywhere`, line 248); the
+link is a plain `a` (the site's link style). The link's `href` is always the converted https address, never the typed
+one. Nothing is announced (the note is in reading order after the field and is part of the field's description).
+
+### 2.5 Which outputs use the converted address
+
+All of them come from `state.html = buildSignature(norm.data, ...)`, whose `image.src` is the converted address:
+
+| output | address |
+|---|---|
+| Copy (rendered), Copy the HTML, the .htm download, the HTML in `#sig-source-code` | the converted address; in the HTML attribute `&` is `&amp;` (`escapeAttr`, as today), for example `src="https://www.dropbox.com/scl/fi/abc123def456ghi789jkl/logo-small.png?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m&amp;st=abcd1234&amp;raw=1"` |
+| the note's `code` and the link's `href` | the converted address, plain text |
+| the plain-text version | no picture, as today |
+| the preview | the local picture (`blob:`), as today |
+| the meter | unchanged: `pictureKind('hosted', ...)`, W-M7b ("This page cannot check which file is at your address") |
+| the field | the typed text, never rewritten |
+
+### 2.6 Wording
+
+Drafted in `wording.md`, "Round 6", sub-part "Round 6 part 2: picture links", **NOT APPROVED**, with **VERIFY AT
+SOURCE** on every claim about Google, Dropbox or Microsoft (the full table, with sources, is there):
+
+| id | where | draft |
+|---|---|---|
+| W-B61 (changed) | option "hosted" | It is on a website, in Google Drive or in Dropbox |
+| W-B62 (changed) | hosted explanation, first sentence (the rest unchanged) | Put the small picture on a website you control, in Google Drive or in Dropbox, and paste its address here. |
+| W-B62b (changed) | field hint, one sentence added before the last | For a picture in Google Drive or Dropbox, paste its share link. |
+| W-B85 | note, line 1, then the address in `code` | Recognised as a {service} link. The signature uses this address for the picture: |
+| W-B86 | note, Drive | In Google Drive, share the file with "Anyone with the link". |
+| W-B87 | note, Dropbox | In Dropbox, set the link so that anyone who has it can see the file. |
+| W-B88 | note, Drive | Google does not document this address for pictures in emails, so it may stop working without notice. |
+| W-B89 | note, both | If you delete the file or stop sharing it, the picture stops showing, also in emails you have already sent. |
+| W-B90 | note, both | Upload the small picture from "Download the small picture" above, not your original file. |
+| W-B91 | note, the link's words | Open the picture address |
+| W-B92 | note, after the link (one sentence with W-B91) | and check it in a private window: if you see the picture there, anyone with the address can see it. |
+| W-B93 | error, OneDrive, SharePoint, Google Photos, iCloud Drive, Box | Mail apps cannot show pictures from {service} share links. Put the picture on your website, in Google Drive or in Dropbox, and paste its address here. |
+| W-B94 | error, a Drive or Dropbox folder | This is a {service} folder link. Open the picture itself in {service} and copy its link. |
+| W-B95 | error, a Drive address that names no picture file | This link does not lead to a picture file in Google Drive. Open the picture itself in Google Drive and copy its link. |
+| W-B96 | {service} names, by SERVICE_WORD | Google Drive / Dropbox / OneDrive / SharePoint / Google Photos / iCloud Drive / Box |
+| W-D3 (changed), item 1 | "What it does not do" | It does not host your picture. You add it in your mail app, or you give the address of a picture on your own website, in Google Drive or in Dropbox. |
+| W-D5 (changed), one sentence | privacy text | It leaves the page only when you copy or download it yourself, or open the picture address the page shows you. |
+| W-D8 (changed) | trademark line | adds Google Drive, Google Photos, Dropbox, OneDrive, SharePoint, iCloud Drive and Box |
+
+The ids W-B85 to W-B96 are new (W-B84 was the last one used; none of these was used or retired before). Unchanged and still
+true: W-B63 (the label: share links start with https://), W-B14, W-B70 (also for a refused link: the error under the
+field says why), W-B76, W-M7b, W-M12, W-M12b and W-G13 ("a picture from a website": Google's and Dropbox's servers are
+websites), W-F1 (the page sends nothing; only the visitor opens the link), W-P2.
+
+### 2.7 Decisions and what is pending
+
+- **The Drive output form: `https://lh3.googleusercontent.com/d/ID`, PENDING THE LEAD'S LIVE TEST** (research section 8,
+  T1 to T10; neither lh3 nor thumbnail is documented by Google). A switch to the thumbnail form, or a size suffix, is the
+  one line of `driveAddress` plus the `direct` values of the fixture (2.8); idempotence holds for both (2.2). Never
+  `uc?export=view`.
+- **The resource key: kept, as `?resourcekey=KEY` after the lh3 address, PENDING THE LEAD'S LIVE TEST T7.** Why this is
+  the least surprising: the visitor's link carries the key because Drive asks for it for that file (the 2021 link
+  security update), so dropping it could break exactly those files, while a key the server ignores costs nothing. A key
+  that is not 1 to 100 of Drive's characters is left out rather than refusing the link.
+- **No check that loads the address** (owner decision, recorded here as the proposal): the page cannot tell whether the
+  file is shared without a request, and a request from the visitor's browser would carry their Google or Dropbox cookies
+  and could show a private file as working (research 9). The proposal is the manual check of W-B91 and W-B92: open the
+  address in a private window. The CSP stays as it is.
+- **iCloud Drive and Box are refused, by the form of their links** (not in the research; inferred, VERIFY AT SOURCE in
+  W-B93): an iCloud Drive share link `www.icloud.com/iclouddrive/<token>#<name>` carries the file's name in the fragment,
+  which a browser never sends to a server, so the address is the iCloud web page that reads it, not a file; Box's
+  `/s/<token>` links open Box's preview page, and Box's own direct form is a different path (`/shared/static/`, kept as
+  O7). Without them, those links would be kept and every reader would see a broken picture.
+- **Kept on purpose (other):** a published Sheets chart or Drawing (O2, O3: pictures); a Google Photos picture address
+  (O4); `dl.dropboxusercontent.com` (O6); Dropbox pages that are not share links (O5, open question 5); Box's direct
+  links (O7).
+- **Not in this part:** SHRINK does not rewrite the picture addresses of a pasted signature (a Drive `uc?export=view`
+  picture there stays as it is); no size suffix; no note for a Drive file whose type the page cannot see (a Drive
+  address has no file name, so W-B76 cannot fire for an SVG or WebP in Drive).
+- **Before production:** GO-LIVE.md section 22, the manual checks table, gets check 18 (2.10, step 4): the research's
+  tests T1 to T19 decide the output form, the resource key and the VERIFY AT SOURCE marks of W-B62, W-B62b, W-B86 to
+  W-B89, W-B92 to W-B95.
+
+### 2.8 Tests
+
+Add (each fails on the current code: no `pictureLink` export, no conversion, no note, no new message):
+
+- `tests/node/fixtures/signature/picture-links.json`: a copy of R6/links `picture-links.json` (71 rows `{ form, typed,
+  kind, direct }` or `{ form, typed, kind: 'refused', service, reason }`), checked row by row against the tables of 2.2
+  before it is committed.
+- `tests/node/signature-core.test.ts`, new `describe('round 6: picture links (spec-round6.md 2)')`:
+  - every fixture row: `core.pictureLink(typed)` equals `{ kind, direct }` or `{ kind: 'refused', service, reason }`;
+    every row of kind other has `direct === typed`;
+  - idempotence: for every row that is not refused, `core.pictureLink(direct)` deep-equals the row's result;
+  - the function is total and pure: `null`, `undefined`, `''`, `'not an address'`, `'http://drive.google.com/file/d/' +
+    ID + '/view'`, `'data:image/png;base64,AAAA'` give `{ kind: 'other', direct: <the input as a string, '' for null and
+    undefined> }`; the same input twice gives equal results; `globalThis.fetch` (a `vi.fn`) is never called;
+  - every converted `direct` passes `core.safeUrl(direct, { https: true }, limits)` unchanged;
+  - `normalizeFields` (hosted, Gmail, website example.com): D1 gives `data.image.src` = `LH3` + `ID`, no error, no note;
+    X1 gives X1's `direct`; X8 gives its `direct` and the `image-address-type` note; R17 gives errors `[{ field:
+    'image_url', code: 'link-unusable', service: 'onedrive' }]` and `src` null; R1 `link-folder` with `drive`; R15
+    `link-folder` with `dropbox`; R5 and R9 `link-not-file` with `drive`; R27 and R28 `link-unusable` with `icloud` and
+    `box`; O1 gives exactly today's `src`; D1 with `http://` instead of `https://` still gives `needs-https`, and D1
+    without its scheme `bad-url`; `https://dropbox.com/s/a1b2c3d4e5f6g7h/` + a name padded to 1,995 characters in all (no
+    `www.`, no query) gives `too-long` (its converted form has 2,005);
+  - `buildSignature` and `htmDocument` of D1's and X1's normalized data: the `img` `src` is the converted address (`&`
+    as `&amp;`), and neither holds `drive.google.com/file`, `dl=0` or `usp=sharing`; for R17 the signature holds the
+    marker and no `img` from 1drv.ms; `buildPlainText` is the same as with O1's address;
+  - the stored fixtures of `tests/node/fixtures/signature/core/` stay byte for byte (none has a Drive or Dropbox address).
+- `tests/node/signature-page.test.ts`, new `describe('round 6: picture links (spec-round6.md 2.4)')`:
+  - a Drive link (D1): after `pickPicture`, `choose('image_delivery', 'hosted')` and `set('image_url', D1)`,
+    `#sig-image-link` is shown with three `p.hint`; the first's text is `say('W-B85', { service: 'Google Drive' }) + ' '
+    + direct` and its `code`'s text is `direct`; the second's is W-B86, W-B88, W-B89, W-B90 joined with spaces; the
+    third's is W-B91 + ' ' + W-B92 and its `a` has `href` = `direct`, `target` `_blank`, `rel` `noopener noreferrer`;
+    `#sig-source-code` holds `src="` + `direct` + `"` and not the typed link; the copy buttons are on; the field's value is
+    still D1; Copy the HTML hands the fake clipboard that HTML; the .htm download holds it;
+  - a Dropbox link (X1): "Dropbox" in the first line, `code` = X1's `direct`; the second paragraph is W-B87, W-B89,
+    W-B90 (no W-B86, no W-B88); the source code holds X1's `direct` with `&amp;`;
+  - refused: R17, after blur, `#sig-error-image_url` is W-B93 with "OneDrive"; R1 W-B94 with "Google Drive"; R15 W-B94
+    with "Dropbox"; R5 W-B95; each time `#sig-image-link` is hidden and empty, the copy buttons are off and the status
+    line is W-B70;
+  - O1: `#sig-image-link` hidden and empty, the source code as today;
+  - back to "I add it in my mail app": `#sig-image-link` hidden and empty;
+  - typing in another field leaves the note's nodes as they were (the same first `p`): it is not built again while the
+    address is the same;
+  - the page loads nothing from the address: no `img` in the page document has an `http(s)` `src` outside this site, and
+    the fake page's stubbed fetch is not called;
+  - the page file: W-B61, W-B62, W-B62b, W-D3 item 1, the changed W-D5 sentence and W-D8 verbatim (as the round 3 to 5
+    checks do), `<div class="stack" id="sig-image-link" hidden></div>` right after the image_url field, and the input's
+    `aria-describedby="sig-h-image_url sig-image-link"`;
+  - a `ROUND6B` table (beside `ROUND6`): W-B85 to W-B96 verbatim from `wording.md`, equal to `messages.MESSAGES`.
+- `tests/node/signature-messages.test.ts`: W-B93 and W-B94 filled with each of the seven names of W-B96 read as
+  sentences ("Mail apps cannot show pictures from iCloud Drive share links."); W-B96 has exactly seven parts. Its other
+  tests (no literal numbers, no boasting, every id used) run unchanged and must pass: none of the drafts holds a digit or
+  "best".
+- `tests/node/page-scripts-safari15.test.ts`: no change; it must pass (the converter uses nothing newer than Safari 15).
+
+Change: wherever an existing page or core test sets `image_url` it uses example.com addresses (O1's kind), which keep
+their behaviour; no existing expectation changes. If the builder finds one that does, it is reported, not edited to fit.
+
+### 2.9 Scratch checks (R6/links, outside the repository)
+
+Chromium and Playwright are global (`NODE_PATH=$(npm root -g)`); nothing is added to the repository. The dev server:
+`SITE_FEATURES=previews,signature npm run build:site`, then `NODE_USE_ENV_PROXY=1 WRANGLER_SEND_METRICS=false npm run
+dev` in the background (port 8787), stopped by its own pid at the end. A new `links.cjs`, writing `links-results.json`
+and screenshots in `R6/links/shots/`:
+
+1. For D1, D21, X1, X4, X8, R1, R5, R15, R17, R27 and O1 (from `picture-links.json`): BUILD, Gmail, the picture
+   `R6/test-picture.png`, "It is on a website ...", type the address, blur. Record the error text, the note's three
+   paragraphs, the `code` text, the link's `href`, `target` and `rel`, the buttons' `disabled`, the image tag in
+   `#sig-source-code`, and the field's value. Expected: as 2.4 and 2.5.
+2. Network: every request the page makes from load to the end (`page.on('request')`) goes to the dev server; none to
+   `*.google.com`, `*.googleusercontent.com`, `*.dropbox.com`, `*.dropboxusercontent.com`, `1drv.ms`, `*.live.com`,
+   `*.sharepoint.com`, `*.icloud.com`, `*.box.com`; no CSP violation in the console. **The check never clicks "Open the
+   picture address"** (that would load Google's or Dropbox's page).
+3. CSP: the page's `Content-Security-Policy` header holds `img-src 'self' data: blob: https://*.paddle.com`, and `git
+   diff d5701b7 -- site/public/_headers src/` is empty.
+4. Copy and download: with clipboard permissions, "Copy the HTML" for D1 and X1; `navigator.clipboard.readText()` holds
+   the converted `src` (`&amp;` for X1); the .htm download (Playwright's download event) holds the same.
+5. Layout: desktop 1280 and iPhone 13 (390 px): with X7's link (the longest example) the page does not scroll sideways
+   (`documentElement.scrollWidth <= innerWidth`) and the `code` stays inside the field's column; Tab from the field reaches
+   the link. Screenshots of the hosted block for D1, X1 and R17, light, desktop and phone, for the lead.
+6. Regression of "any other address", in R6: `NODE_PATH=$(npm root -g) OUT=<R6>/links/hosted-quick WIDTHONLY=1 QUICK=1
+   node measure-hosted.cjs` (it types `https://example.com/me.png`) reports g.width 0, as in 1.7.
+
+### 2.10 Work order (one builder)
+
+Read first: this section; `research/picture-links.md` sections 1, 2.1, 4, 5 and 9; `signature-core.js` lines 300 to 345
+and 556 to 640 and 860 to 900; `signature.js` lines 380 to 480, 540 to 560, 690 to 710, 850 to 1010; the page file lines
+195 to 225 and 548 to 600; the tests named in 2.8.
+
+1. `export TMPDIR=/tmp/claude-0/-home-user-My-Coding-Projects/70f133a4-117f-556d-9972-d1c5365e2e92/scratchpad/t/r6b-build`
+   (mkdir -p) in every shell; work in `linktocard/`.
+2. Core: `pictureLink` (2.2) and the hosted branch (2.3) in `signature-core.js`; the fixture and the core tests of 2.8.
+   Run `npx vitest run -c vitest.node.config.ts tests/node/signature-core.test.ts tests/node/signature-alignment.test.ts
+   tests/node/signature-invariants.test.ts tests/node/page-scripts-safari15.test.ts`. Commit: "Email signature tool,
+   round 6 part 2, core: Google Drive and Dropbox share links become picture addresses, links that cannot show a picture
+   are refused (spec-round6.md 2.2, 2.3)".
+3. Page: the page file (2.4), MESSAGES W-B85 to W-B96 in `signature-messages.js`, verbatim from `wording.md` "Round 6
+   part 2" (BUILD's field messages group; W-B96 with the other " / " lists), `signature.js` (2.4); the page and message
+   tests of 2.8. Run `npx vitest run -c vitest.node.config.ts tests/node/signature-page.test.ts
+   tests/node/signature-messages.test.ts tests/node/page-scripts-safari15.test.ts`, then `npm run typecheck`.
+4. GO-LIVE.md section 22, the manual checks table: add row 18, "18. Picture links (Google Drive, Dropbox) | the Drive
+   output form and the resource key (`driveAddress`), W-B62, W-B62b, W-B86 to W-B89, W-B92 to W-B95; research
+   `reports/email-signature-tool/research/picture-links.md` section 8, tests T1 to T19 | none (`driveAddress` in
+   `signature-core.js`)". Nothing else in GO-LIVE.md or README.md changes (the lead records staging).
+5. Chromium: the checks of 2.9 (dev server as there; stop it by its pid).
+6. Full suite once: `npm test`. Commit: "Email signature tool, round 6 part 2, page: the note under a converted picture
+   link, the three refusals, the changed hosted sentences (spec-round6.md 2.4 to 2.6)".
+7. Leave `site/dist` with the production build: `rm -rf site/dist`, then `SITE_FEATURES=previews,localpdf,apidocs,whop,
+   linkcards,charts,integrations,pdf,batch,toolkit,email,ai,office SITE_PDF=on SITE_AI_INDEX=on SITE_WEB_RISK=off
+   SITE_AI_FREE_PREVIEWS=off npm run build:site` (64 pages).
+
+Owner rules that bind the builder are those of 1.6, and: the page never fetches or draws the visitor's address (no
+`fetch`, no `img`, no server route, no proxy); no CSP change; no hosting; new text only from `wording.md` by id; no new
+class, colour, font or layout style; no new npm dependency and no headless-browser package in the repository; test data
+example only (made-up Drive ids, `example.com`, 555 numbers). Report: the commits, the tests run and their results, the
+`links-results.json` summary, the screenshots' paths, and anything in this section that turned out wrong.
+
+### 2.11 Open questions for the lead
+
+1. The Drive output form (`LH3` + id) and the resource key (kept as `?resourcekey=`) wait for the live tests (research
+   section 8, T1 to T10 and T7). A switch is the one line of `driveAddress` plus the fixture's `direct` values.
+2. W-B92 says "anyone with the address can see it" instead of the brief's "your recipients will too": readers' mail apps
+   and mail services that fetch pictures through their own servers were not tested with these addresses, and one forum
+   reports a service that cannot load Drive pictures (research 2.3). Accept, or take the brief's wording?
+3. W-B89 names deleting and unsharing but not moving: moving a Drive file to another folder keeps its address (inferred),
+   and deleting covers the bin. Add "move" anyway?
+4. Besides the option label and the field hint, four page sentences change so the page stays true: W-B62 (its first
+   sentence said "a website you control"), W-D3 item 1 ("a picture on your own website"), W-D5 (the privacy text said
+   what you type leaves the page only when you copy or download it; the new link opens the converted address) and W-D8
+   (seven more product names). Keep all four?
+5. Dropbox addresses that are not share links (`/home/...`, `/preview/...`, O5) and Dropbox's temporary redirect target
+   (`uc....dl.dropboxusercontent.com/cd/0/inline/...`) stay as typed, by the rule that every other https address keeps
+   today's behaviour, so they still give a broken picture. Refuse them (W-B95 would then take `{service}`)?
+6. iCloud Drive and Box links are refused on the form of their links, without a source (2.7). Keep, or leave them as
+   other addresses?
+7. `open?id=`, `uc?id=` and `drive.usercontent.google.com` links cannot tell a file from a folder by their text; a folder
+   id there is converted, and only the private-window check shows that it fails. Acceptable?
+8. For a refused link the status line under the buttons stays W-B70 ("Paste the picture's https address to switch on
+   the copy buttons, or choose another way to add the picture."), with the reason in the field's error. Enough, or a
+   sentence of its own?
+9. A Drive address carries no file name, so W-B76 (SVG, WebP or AVIF) cannot warn for a Drive file, and whether lh3
+   re-encodes a PNG (T3) is unknown. A sentence for Drive pictures, after T3?
+10. SHRINK keeps a pasted signature's Drive or Dropbox picture addresses as they are (for example the broken
+    `uc?export=view`). A later round could flag or convert them with `pictureLink`.
+11. The builder adds check 18 to GO-LIVE.md section 22 (2.10, step 4). Edit GO-LIVE in this round, or leave it to the
+    lead's staging record?

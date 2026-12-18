@@ -836,3 +836,67 @@ Unchanged and still true after round 6 (no new draft): W-M35 (its {px} is now th
 the signature's width in a window wider than it; its second sentence is the guide), W-P14 (now also shown when a
 signature whose text could wrap is wider than its box, as round 3 intended), the "Approximate preview." paragraph.
 Round 6 approves nothing: W-M35b is a draft, and these three keep the status they had.
+
+#### Round 6 part 2: picture links (2026-12-18)
+
+Drafts of the round 6 addendum, section 2 (`reports/email-signature-tool/spec-round6.md`, "Picture links"). **NOT
+APPROVED.** "(changed)" replaces the latest draft of the same id above, which stays there for comparison. `{service}` is
+one name of W-B96. **VERIFY AT SOURCE** marks a claim about Google, Dropbox, Microsoft, Apple or Box that rests on a
+search summary or on our reading of a link's form (`research/picture-links.md`, evidence grades in its section 0): no
+page of Google, Dropbox, Apple or Box could be opened, and nothing was requested from their file hosts. "In the code" is
+filled in by the order that writes it (spec-round6.md 2.10, step 3).
+
+The owner's words (2026-12-18, verbatim): "And i understand that the tool doesn't host photos, but the user should be
+able to add logo on it, find a way. I remember that some tools allow google drive links gor logos". The "It is on a
+website" choice now also takes a Google Drive or Dropbox share link and turns its text into the picture's own address;
+links that can never show a picture are refused with a sentence that says what to do. The tool still hosts nothing and
+loads nothing from the address.
+
+| id | Where | Draft | Added by | In the code |
+|---|---|---|---|---|
+| W-B61 (changed) | option "hosted" of "How the picture gets into your emails" | It is on a website, in Google Drive or in Dropbox **VERIFY AT SOURCE** (that a converted Google Drive or Dropbox address shows in mail apps: research/picture-links.md 2.2 and 4; the live tests T1 to T19 of its section 8) | round 6 spec, part 2 | to be built: the page file, the `span` of `label[data-delivery="hosted"]`; checked by `tests/node/signature-page.test.ts` |
+| W-B62 (changed) | explanation under the hosted choice; only the first sentence changes | Put the small picture on a website you control, in Google Drive or in Dropbox, and paste its address here. The signature then points to it. In mail apps that keep the link, the picture is not inside your emails and adds only its address. Some mail apps copy the picture into each email when you paste the signature; the meter shows both cases. Readers see a linked picture only if their mail app loads pictures from the web, and only while the file stays at that address. **VERIFY AT SOURCE** (as W-B61; the rest as before, section 13) | round 6 spec, part 2 | to be built: the page file, the first `p.hint` of the hosted block; checked by `signature-page.test.ts` |
+| W-B62b (changed) | hint under the address field (`#sig-h-image_url`); one sentence added before the last | Is your logo already on your own website? Open the site, right-click the logo, choose the entry that copies the picture's address, and paste it here. For a picture in Google Drive or Dropbox, paste its share link. Choose the same picture above too, so the signature gets the right width and height. **VERIFY AT SOURCE** (as W-B61) | round 6 spec, part 2 | to be built: the page file; checked by `signature-page.test.ts` |
+| W-B85 | note under the address field (`#sig-image-link`), first line, when the address that goes into the signature is a converted Google Drive or Dropbox address; the converted address follows in a `code` element | Recognised as a {service} link. The signature uses this address for the picture: | round 6 spec, part 2 | to be built: `signature-messages.js` MESSAGES['W-B85'], verbatim; shown by `signature.js` (renderPictureLink) |
+| W-B86 | the same note, Google Drive: second paragraph, first sentence | In Google Drive, share the file with "Anyone with the link". **VERIFY AT SOURCE** (Drive's sharing option "Anyone with the link"; Gmail help support.google.com/mail/answer/11468381: the image's sharing "must be set to public"; research 2.3, search summary) | round 6 spec, part 2 | to be built: MESSAGES['W-B86']; renderPictureLink |
+| W-B87 | the same note, Dropbox: second paragraph, first sentence | In Dropbox, set the link so that anyone who has it can see the file. **VERIFY AT SOURCE** (Dropbox's link settings; help.dropbox.com/share/force-download: a raw=1 link "should be available to anyone with no restrictions"; research 4, search summary) | round 6 spec, part 2 | to be built: MESSAGES['W-B87']; renderPictureLink |
+| W-B88 | the same paragraph, Google Drive only | Google does not document this address for pictures in emails, so it may stop working without notice. **VERIFY AT SOURCE** (research 2.2: neither the lh3 nor the thumbnail address is documented by Google; Exclaimer's help: it "may become ineffective without warning", research 2.4; search summaries) | round 6 spec, part 2 | to be built: MESSAGES['W-B88']; renderPictureLink |
+| W-B89 | the same paragraph, both services | If you delete the file or stop sharing it, the picture stops showing, also in emails you have already sent. **VERIFY AT SOURCE** (Gmail help 11468381: a deleted Drive image no longer shows in the signature, search summary; unsharing and Dropbox: inferred; a mail app that keeps its own copy of the picture may still show it) | round 6 spec, part 2 | to be built: MESSAGES['W-B89']; renderPictureLink |
+| W-B90 | the same paragraph, both services, last | Upload the small picture from "Download the small picture" above, not your original file. | round 6 spec, part 2 | to be built: MESSAGES['W-B90']; renderPictureLink |
+| W-B91 | the same note, third paragraph: the words of the link to the converted address (it opens in a new tab) | Open the picture address | round 6 spec, part 2 | to be built: MESSAGES['W-B91']; renderPictureLink (`a`, `href` the converted address, `target="_blank"`, `rel="noopener noreferrer"`) |
+| W-B92 | the same paragraph, after the link; W-B91 and W-B92 read as one sentence | and check it in a private window: if you see the picture there, anyone with the address can see it. **VERIFY AT SOURCE** (that a signed-out request gets what readers' mail apps get: research section 8, T8, T9, T15, T18) | round 6 spec, part 2 | to be built: MESSAGES['W-B92']; renderPictureLink |
+| W-B93 | error under the address field, a link of OneDrive, SharePoint, Google Photos, iCloud Drive or Box (`link-unusable`) | Mail apps cannot show pictures from {service} share links. Put the picture on your website, in Google Drive or in Dropbox, and paste its address here. **VERIFY AT SOURCE** (OneDrive and SharePoint: research 5, Microsoft's Q&A and Graph pages read at the source; Google Photos: research 3, inferred from the link's form; iCloud Drive and Box: inferred from the link's form, spec-round6.md 2.7, not in the research) | round 6 spec, part 2 | to be built: MESSAGES['W-B93']; `signature.js` errorText |
+| W-B94 | error, a Google Drive or Dropbox folder link (`link-folder`) | This is a {service} folder link. Open the picture itself in {service} and copy its link. **VERIFY AT SOURCE** (the folder links' forms: research 2.1 and 4) | round 6 spec, part 2 | to be built: MESSAGES['W-B94']; errorText |
+| W-B95 | error, a Google Drive address that names no picture file: a Docs, Sheets, Slides or Forms file, My Drive, an address without a file id (`link-not-file`) | This link does not lead to a picture file in Google Drive. Open the picture itself in Google Drive and copy its link. **VERIFY AT SOURCE** (the links' forms: research 2.1) | round 6 spec, part 2 | to be built: MESSAGES['W-B95']; errorText |
+| W-B96 | {service} in W-B85, W-B93 and W-B94, by the service the converter names (drive, dropbox, onedrive, sharepoint, photos, icloud, box) | Google Drive / Dropbox / OneDrive / SharePoint / Google Photos / iCloud Drive / Box | round 6 spec, part 2 | to be built: MESSAGES['W-B96']; `part('W-B96', SERVICE_WORD[service])` |
+| W-D3 (changed), item 1 | "What it does not do", first item (item 5, approved, is unchanged) | It does not host your picture. You add it in your mail app, or you give the address of a picture on your own website, in Google Drive or in Dropbox. **VERIFY AT SOURCE** (as W-B61) | round 6 spec, part 2 | to be built: the page file; checked by `signature-page.test.ts` |
+| W-D5 (changed) | privacy text: one sentence changes [the new link sends the converted address to Google or Dropbox when the visitor opens it] | (other sentences unchanged) It leaves the page only when you copy or download it yourself, or open the picture address the page shows you. | round 6 spec, part 2 | to be built: the page file; checked by `signature-page.test.ts` |
+| W-D8 (changed) | trademark line under "What it does not do" [the page now names seven more products] | LinkedIn, X, Facebook, Instagram, YouTube, GitHub, TikTok, WhatsApp, Telegram, Pinterest, Snapchat, Threads, Discord, Gmail, Outlook, Apple Mail, Thunderbird, Google Drive, Google Photos, Dropbox, OneDrive, SharePoint, iCloud Drive and Box are trademarks of their respective owners. Link To Card is not affiliated with them. | round 6 spec, part 2 | to be built: the page file; checked by `signature-page.test.ts` |
+
+Unchanged and still true after part 2 (no new draft): W-B63 (share links start with https://), W-B14, W-B70 (also shown
+in the status line for a refused link; the error under the field says why), W-B76, W-M7b ("This page cannot check which
+file is at your address"), W-M12, W-M12b and W-G13 (Google's and Dropbox's servers are websites), W-F1 (the page sends
+nothing; only the visitor opens the link), W-P2, W-B42 (the button W-B90 names). Approved and untouched: W-D3 item 5,
+W-F7, W-I71, W-I96.
+
+VERIFY AT SOURCE in this part, in one list:
+
+| Fact the wording depends on | Sentences | Source to open or check to do |
+|---|---|---|
+| A converted Google Drive address (`https://lh3.googleusercontent.com/d/ID`) and a Dropbox `raw=1` address show the picture in mail apps, signed out | W-B61, W-B62, W-B62b, W-D3 item 1, W-B92 | research/picture-links.md section 8, T1 to T19 (the lead's live tests) |
+| Drive's sharing option is "Anyone with the link"; the picture must be shared publicly | W-B86 | support.google.com/mail/answer/11468381; support.google.com/drive (sharing) |
+| A Dropbox link must be open to anyone who has it | W-B87 | help.dropbox.com/share/force-download; Dropbox's link settings |
+| Google does not document the lh3 or thumbnail address for email | W-B88 | research 2.2 and 2.4 (Exclaimer, Google Workspace Updates) |
+| Deleting or unsharing the file breaks the picture in emails already sent | W-B89 | support.google.com/mail/answer/11468381; a test: unshare a test file and reopen a sent test email |
+| OneDrive, SharePoint, Google Photos, iCloud Drive and Box share links are pages, not pictures | W-B93 | research 3 and 5; iCloud Drive and Box: one test link each, opened signed out |
+| The Drive and Dropbox folder and file link forms | W-B94, W-B95 | research 2.1 and 4 |
+
+Notes for the owner (not drafts):
+- The page does not check that the picture loads: W-B91 and W-B92 ask the visitor to open the address in a private
+  window. A check by the page would need Google's and Dropbox's hosts in the site's security policy, and in a browser
+  signed in to Google or Dropbox it could show a private file as working (research section 9).
+- W-B92 says "anyone with the address can see it", not "your recipients will see it too": readers' mail apps, and mail
+  services that load pictures through their own servers, were not tested with these addresses, and one forum reports
+  that one service cannot load Drive pictures (research 2.3, Front).
+- W-B89 says "delete ... or stop sharing", not "move": moving a Drive file to another folder keeps its address (inferred);
+  deleting includes moving it to the bin.
