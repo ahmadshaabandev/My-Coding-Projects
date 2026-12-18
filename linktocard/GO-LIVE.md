@@ -2589,7 +2589,11 @@ Then do the manual checks below on staging.
    README changelog. If the owner approves the Terms and Privacy drafts W-X1 and W-X2 (decision 9; since 2026-12-18
    their round 6 redraft in `wording.md`, NOT APPROVED until then), add them inside `feature:signature` blocks with
    `updated.signature` set to the ship day: W-X1 as a paragraph in section 2 of the Terms, W-X2 as a row of the table
-   in section 2 of the Privacy Policy.
+   in section 2 of the Privacy Policy. W-X2 says our code records no icon request; that holds only while the
+   production Worker keeps no logs of its own: on 2026-12-18 the read-only script-settings call for
+   `linktocard-production` showed no observability (Workers Logs) setting, `logpush` false and no tail consumers. Read
+   it again just before the deploy; if Workers Logs is on, add to W-X2 that Cloudflare's logs of our Worker keep these
+   requests for their retention period, and send that change to the owner.
 4. Set the four `SIGNATURE` lists from the manual checks that passed (table below).
 5. `npm run typecheck`, `npm test`, `npm run check:golive`, `npm run build:dry`; staging first; then
    `npm run deploy:production` from a clean checkout of that commit.
