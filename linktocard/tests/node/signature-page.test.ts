@@ -246,7 +246,7 @@ function open(overrides: Partial<Fakes> = {}): Opened {
       // Round 3 (spec-round3.md 1.4): the signature's own width, the preview box's inner width, the real fitScale.
       signatureWidth: vi.fn(() => 412),
       // Round 6 (spec-round6.md 1.2): the page measures the natural width, its paragraphs found by these two.
-      naturalWidth: vi.fn((_frame: unknown, _paragraphsOf: unknown) => ({ width: 412, held: false })),
+      naturalWidth: vi.fn((_frame: unknown, _paragraphsOf: unknown, _keepLinesPx?: number) => ({ width: 412, held: false })),
       lastRowCell: vi.fn((_doc: unknown) => []),
       wideTextBlocks: vi.fn((_doc: unknown, _minPx: number) => []),
       innerWidth: vi.fn(() => 600),
@@ -1875,7 +1875,7 @@ describe('round 6: the natural width (spec-round6.md 1.2)', () => {
     o.fakes.look.innerWidth.mockReturnValue(600);
     const frame = o.frames.at(-1)!;
     await frame.fire('load');
-    expect(o.fakes.look.naturalWidth).toHaveBeenLastCalledWith(frame, null);
+    expect(o.fakes.look.naturalWidth).toHaveBeenLastCalledWith(frame, null, 0);
     expect(frame.style).toMatchObject({ width: '714px', transform: `scale(${600 / 714})` });
     expect(o.$('sig-preview-fit-note').textContent).toBe(say('W-P14', { percent: '84%' }));
     expect(shown(o, 'sig-preview-fit-note')).toBe(true);
@@ -1884,17 +1884,17 @@ describe('round 6: the natural width (spec-round6.md 1.2)', () => {
     expect(o.fakes.look.signatureWidth).not.toHaveBeenCalled();
   });
 
-  it('BUILD holds the disclaimer (look.lastRowCell) only when there is one; SHRINK holds text wider than maxWidthPx', async () => {
+  it('BUILD holds the disclaimer (look.lastRowCell) whole, only when there is one; SHRINK holds text wider than maxWidthPx and keeps the other lines of its block (R6-W2)', async () => {
     const o = open();
     await o.set('name', 'Ada Lovelace');
     await o.flush();
     await o.frames.at(-1)!.fire('load');
-    expect(o.fakes.look.naturalWidth.mock.calls.at(-1)![1]).toBeNull();
+    expect(o.fakes.look.naturalWidth.mock.calls.at(-1)!.slice(1)).toEqual([null, 0]);
     await o.set('disclaimer', 'This email is for the person it is addressed to.');
     await o.flush();
     const frame = o.frames.at(-1)!;
     await frame.fire('load');
-    expect(o.fakes.look.naturalWidth).toHaveBeenLastCalledWith(frame, o.fakes.look.lastRowCell);
+    expect(o.fakes.look.naturalWidth).toHaveBeenLastCalledWith(frame, o.fakes.look.lastRowCell, 0);
 
     const s = open();
     await paste(s);
@@ -1908,6 +1908,8 @@ describe('round 6: the natural width (spec-round6.md 1.2)', () => {
       s.fakes.look.wideTextBlocks.mockReturnValueOnce(['found']);
       expect(paragraphsOf(doc)).toEqual(['found']);
       expect(s.fakes.look.wideTextBlocks).toHaveBeenLastCalledWith(doc, SIGNATURE.maxWidthPx);
+      // keepLinesPx: the lines of a held block no wider than the guide count with the rest.
+      expect(call[2]).toBe(SIGNATURE.maxWidthPx);
     }
   });
 

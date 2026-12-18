@@ -1033,9 +1033,10 @@ export function start(deps = {}) {
   /**
    * Mounts a preview frame in `container`, inside a wrapper that clips it, and fits it once it has loaded. `note` is the
    * W-P14 line under that box; `onSize` receives the signature's natural width and whether a paragraph is held
-   * (look.naturalWidth, spec-round6.md 1.2), for the meter; `paragraphsOf` finds the paragraphs (null: none).
+   * (look.naturalWidth, spec-round6.md 1.2), for the meter; `paragraphsOf` finds the paragraphs (null: none);
+   * `keepLinesPx` is naturalWidth's (the lines of a paragraph no wider than this count with the rest; 0: none).
    */
-  function mountFrame(container, previewHtml, background, note, onSize, paragraphsOf) {
+  function mountFrame(container, previewHtml, background, note, onSize, paragraphsOf, keepLinesPx = 0) {
     const page = d.look.previewDocument(previewHtml, background);
     const wrapper = el('div', 'sig-preview-fit');
     container.replaceChildren(wrapper);
@@ -1043,7 +1044,7 @@ export function start(deps = {}) {
     if (!frame) return;
     frame.className = 'sig-preview-frame';
     frame.setAttribute('tabindex', '-1');
-    const entry = { container, wrapper, frame, note, onSize, paragraphsOf, loaded: false };
+    const entry = { container, wrapper, frame, note, onSize, paragraphsOf, keepLinesPx, loaded: false };
     mounted.set(container, entry);
     // The note of the frame this one replaces stays until this one has loaded and been fitted: no flicker while typing.
     frame.addEventListener('load', () => {
@@ -1061,7 +1062,8 @@ export function start(deps = {}) {
     note.textContent = text;
     note.hidden = !text;
   }
-  /** The frame's height: what it shows, at most maxPreviewHeightPx. */
+  /** The frame's height: what it shows, at most maxPreviewHeightPx (look.frameContentSize measures it without the
+   * frame's scrollbars, review finding R6-W1). */
   function frameHeight(frame) {
     return Math.min(Math.ceil(d.look.frameContentSize(frame).height), limits.maxPreviewHeightPx);
   }
@@ -1080,7 +1082,7 @@ export function start(deps = {}) {
       wrapper.style.width = '';
       wrapper.style.height = '';
       // The natural width (spec-round6.md 1.2): the signature's width when nothing forces it narrower, its paragraphs held.
-      const { width, held } = d.look.naturalWidth(frame, entry.paragraphsOf);
+      const { width, held } = d.look.naturalWidth(frame, entry.paragraphsOf, entry.keepLinesPx);
       const need = width + 2 * d.look.PREVIEW_MARGIN_PX;
       const available = d.look.innerWidth(container);
       const fit = d.look.fitScale(need, available);
@@ -1722,15 +1724,15 @@ export function start(deps = {}) {
     su.steps.replaceChildren(...stepLines.map((line) => el('li', '', line)));
     renderPictures(analysis, result);
     try {
-      // A pasted signature does not say which text is a disclaimer: text wider than the guide on one line is held
-      // (spec-round6.md 1.2).
+      // A pasted signature does not say which text is a disclaimer: text wider than the guide on one line is held, the
+      // other lines of its block count (spec-round6.md 1.2).
       const paragraphsOf = (doc) => d.look.wideTextBlocks(doc, limits.maxWidthPx);
-      mountFrame(su.before, analysis.baselinePreview, 'light', su.beforeFitNote, () => undefined, paragraphsOf);
+      mountFrame(su.before, analysis.baselinePreview, 'light', su.beforeFitNote, () => undefined, paragraphsOf, limits.maxWidthPx);
       mountFrame(su.after, result.previewHtml, 'light', su.afterFitNote, (width, held) => {
         ss.widthPx = width;
         ss.widthHeld = held;
         renderShrinkMeter();
-      }, paragraphsOf);
+      }, paragraphsOf, limits.maxWidthPx);
     } catch {
       unmount(su.before, su.beforeFitNote);
       unmount(su.after, su.afterFitNote);

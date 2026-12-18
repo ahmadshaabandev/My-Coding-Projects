@@ -190,12 +190,23 @@ export function mountPreview(container, srcdoc, title) {
 /**
  * The size of what a frame shows: the width the document scrolls to and the height of its root element (the body
  * with its margins), which, unlike scrollHeight, does not grow with the frame. { width: 0, height: 0 } before load.
+ * Measured with the root's overflow hidden for the moment (put back before it returns): in a frame shorter than its
+ * content, a scrollbar that takes room (desktop Chrome and Edge on Windows, Chrome on Linux, Safari with a mouse) would
+ * lay the signature out narrower, and so taller, than the frame shows it once it is as tall as its content (review
+ * finding R6-W1, spec-round6.md 1.2).
  */
 export function frameContentSize(frame) {
   const doc = frame && frame.contentDocument;
   const root = doc && doc.documentElement;
   if (!root) return { width: 0, height: 0 };
-  return { width: Math.ceil(root.scrollWidth), height: Math.ceil(root.getBoundingClientRect().height) };
+  const style = root.style && typeof root.style.setProperty === 'function' ? root.style : null;
+  const overflow = style ? savedProperty(style, 'overflow') : null;
+  try {
+    if (style) style.setProperty('overflow', 'hidden', 'important');
+    return { width: Math.ceil(root.scrollWidth), height: Math.ceil(root.getBoundingClientRect().height) };
+  } finally {
+    if (style) restoreProperty(style, 'overflow', overflow);
+  }
 }
 
 /** Block-level boxes: as wide as their container whatever they hold, so their own edge says nothing of the content. */
@@ -260,53 +271,118 @@ function restoreProperty(style, name, saved) {
 }
 
 /**
+ * The widths of the lines of `el` as laid out now: its text between line breaks (<br>), each from its leftmost to its
+ * rightmost text. Inside naturalWidth the body is at max-content, so each is the line's width on one line.
+ */
+function lineWidths(doc, el) {
+  const range = doc.createRange();
+  const widths = [];
+  let left = Number.POSITIVE_INFINITY;
+  let right = Number.NEGATIVE_INFINITY;
+  const endLine = () => {
+    if (right > left) widths.push(right - left);
+    left = Number.POSITIVE_INFINITY;
+    right = Number.NEGATIVE_INFINITY;
+  };
+  const walk = (parent) => {
+    for (const node of Array.from(parent.childNodes || [])) {
+      if (node.nodeType === 3) {
+        if (!/\S/.test(node.nodeValue || '')) continue;
+        range.selectNodeContents(node);
+        for (const r of Array.from(range.getClientRects())) {
+          if (r.width <= 0) continue;
+          left = Math.min(left, r.left);
+          right = Math.max(right, r.right);
+        }
+      } else if (node.nodeType === 1) {
+        if (/^br$/i.test(String(node.tagName || ''))) endLine();
+        else walk(node);
+      }
+    }
+  };
+  walk(el);
+  endLine();
+  return widths;
+}
+
+/**
  * The signature's natural width in a loaded frame (spec-round6.md 1.2): its width when nothing forces it narrower, as
  * in a mail window wider than the signature, with its paragraphs (text made to wrap: what `paragraphsOf(doc)` returns)
- * held to the width of the rest. It does not depend on the frame's own width, the window or the device.
+ * held to the width of the rest. It does not depend on the frame's own width or height, the window or the device.
+ * `keepLinesPx` (SHRINK: maxWidthPx; BUILD: 0, its disclaimer is held whole): the lines of a held paragraph (its text
+ * between line breaks) that are not wider than this on one line are not paragraphs: they count with the rest.
  *
+ * 0. The root's overflow is hidden while it measures: no scrollbar takes room from the layout (review finding R6-W1).
  * 1. The body is laid out at max-content (every line on one line) and the frame made as wide as that body and its
  *    margins: `all` = signatureWidth.
- * 2. Without paragraphs the width is `all`. Otherwise they are hidden (display none, important) and `rest` =
- *    signatureWidth; when that is 0 (the paragraphs are all there is) the width is `all`.
- * 3. The paragraphs and the body are put back and the frame laid out `rest` and its margins wide: the width is
- *    signatureWidth there (`rest`, or more when a paragraph holds a word longer than `rest`).
+ * 2. Without paragraphs the width is `all`. Otherwise each paragraph's widest kept line is measured (on one line), the
+ *    paragraphs are hidden (display none, important) and `rest` = signatureWidth. A paragraph with a kept line is then
+ *    shown again as wide as that line (width and content-box sizing, important; its other lines wrap there) and `rest`
+ *    = the larger of that and signatureWidth then (review findings R6-W2 and R6-W3).
+ * 3. The paragraphs are put back as they were and the body laid out `rest` wide (the frame stays wider): the width is
+ *    signatureWidth there (`rest`, or more when a paragraph holds a word longer than `rest`). When `rest` is 0 (the
+ *    paragraphs are all there is) that is their longest word: text made to wrap never sets the width on one line.
  *
  * Returns { width, held }: `held` says a paragraph is wider than the signature on one line. Only CSSOM changes, each
- * undone before it returns (also when it throws): the body's width, each paragraph's display (its own value and
- * priority) and the frame's style.width are what they were. { width: 0, held: false } before load or without a frame.
+ * undone before it returns (also when it throws): the root's overflow, the body's width, each paragraph's display, width
+ * and box-sizing (their own value and priority) and the frame's style.width are what they were. { width: 0, held: false }
+ * before load or without a frame.
  */
-export function naturalWidth(frame, paragraphsOf) {
+export function naturalWidth(frame, paragraphsOf, keepLinesPx = 0) {
   const doc = frame && frame.contentDocument;
   const body = doc && doc.body;
   if (!body) return { width: 0, held: false };
+  const root = doc.documentElement;
+  const rootStyle = root && root.style && typeof root.style.setProperty === 'function' ? root.style : null;
+  const rootOverflow = rootStyle ? savedProperty(rootStyle, 'overflow') : null;
   const frameWidth = frame.style.width;
   const bodyWidth = savedProperty(body.style, 'width');
-  let hidden = [];
-  const showParagraphs = () => {
-    for (const item of hidden) restoreProperty(item.el.style, 'display', item.display);
-    hidden = [];
+  /** Each paragraph's own properties that are changed, to put back: { el, saved: { name: { value, priority } } }. */
+  let changed = [];
+  const putBack = () => {
+    for (const item of changed) for (const name of Object.keys(item.saved)) restoreProperty(item.el.style, name, item.saved[name]);
+    changed = [];
+  };
+  const set = (item, name, value) => {
+    if (!item.saved[name]) item.saved[name] = savedProperty(item.el.style, name);
+    item.el.style.setProperty(name, value, 'important');
   };
   try {
+    if (rootStyle) rootStyle.setProperty('overflow', 'hidden', 'important');
     body.style.setProperty('width', 'max-content');
-    frame.style.width = `${Math.ceil(body.getBoundingClientRect().width) + 2 * PREVIEW_MARGIN_PX}px`;
+    const wide = Math.ceil(body.getBoundingClientRect().width) + 2 * PREVIEW_MARGIN_PX;
+    frame.style.width = `${wide}px`;
     const all = signatureWidth(frame);
     const paragraphs = paragraphsOf ? Array.from(paragraphsOf(doc) || []) : [];
     if (paragraphs.length === 0) return { width: all, held: false };
-    for (const el of paragraphs) {
-      hidden.push({ el, display: savedProperty(el.style, 'display') });
-      el.style.setProperty('display', 'none', 'important');
+    const keep = keepLinesPx > 0 && typeof doc.createRange === 'function' ? keepLinesPx : 0;
+    const items = paragraphs.map((el) => ({
+      el,
+      saved: {},
+      kept: keep ? Math.max(0, ...lineWidths(doc, el).filter((width) => width <= keep)) : 0,
+    }));
+    changed = items;
+    for (const item of items) set(item, 'display', 'none');
+    let rest = signatureWidth(frame);
+    const keeping = items.filter((item) => item.kept > 0);
+    if (keeping.length > 0) {
+      for (const item of keeping) {
+        restoreProperty(item.el.style, 'display', item.saved.display);
+        set(item, 'box-sizing', 'content-box');
+        set(item, 'width', `${Math.ceil(item.kept)}px`);
+      }
+      rest = Math.max(rest, signatureWidth(frame));
     }
-    const rest = signatureWidth(frame);
-    if (rest === 0) return { width: all, held: false };
-    showParagraphs();
-    restoreProperty(body.style, 'width', bodyWidth);
-    frame.style.width = `${rest + 2 * PREVIEW_MARGIN_PX}px`;
+    putBack();
+    body.style.setProperty('width', `${rest}px`);
+    if (rest + 2 * PREVIEW_MARGIN_PX > wide) frame.style.width = `${rest + 2 * PREVIEW_MARGIN_PX}px`;
     const width = signatureWidth(frame);
     return { width, held: all > width };
   } finally {
-    showParagraphs();
+    putBack();
     restoreProperty(body.style, 'width', bodyWidth);
     frame.style.width = frameWidth;
+    if (rootStyle) restoreProperty(rootStyle, 'overflow', rootOverflow);
   }
 }
 
@@ -339,7 +415,9 @@ function inSharedRow(el, body) {
  * SHRINK's paragraphs (spec-round6.md 1.2), for a pasted signature that does not say which text is a disclaimer: every
  * leaf block (LEAF, holding no other one and no picture), not in a cell that shares its row with another cell, whose
  * text reaches more than `minPx` right of its own left edge (as laid out: at max-content inside naturalWidth, so the
- * text on one line).
+ * text on one line). Such a block can also hold ordinary lines (a name and a phone line before the disclaimer, split by
+ * <br>): SHRINK passes the same `minPx` to naturalWidth as `keepLinesPx`, so those lines count with the rest and only
+ * the lines wider than `minPx` are held (review findings R6-W2, R6-W3).
  */
 export function wideTextBlocks(doc, minPx) {
   const body = doc && doc.body;

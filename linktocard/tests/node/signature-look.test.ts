@@ -250,6 +250,23 @@ describe('frameContentSize', () => {
     const root = { scrollWidth: 412.2, getBoundingClientRect: () => ({ height: 96.4 }) };
     expect(look.frameContentSize({ contentDocument: { documentElement: root } })).toEqual({ width: 413, height: 97 });
   });
+
+  it('measures with the root\'s overflow hidden (no scrollbar narrows the layout it measures), then puts the root\'s own value back (R6-W1)', () => {
+    const props = new Map<string, [string, string]>([['overflow', ['scroll', 'important']]]);
+    const style = {
+      getPropertyValue: (name: string) => props.get(name)?.[0] ?? '',
+      getPropertyPriority: (name: string) => props.get(name)?.[1] ?? '',
+      setProperty: (name: string, value: string, priority = '') => void props.set(name, [value, priority]),
+      removeProperty: (name: string) => void props.delete(name),
+    };
+    // A frame 150 px high showing a taller signature: with a scrollbar the layout is 15 px narrower and wraps a line more.
+    const root = { style, get scrollWidth() { return 400; }, getBoundingClientRect: () => ({ height: props.get('overflow')?.[0] === 'hidden' ? 180 : 198 }) };
+    expect(look.frameContentSize({ contentDocument: { documentElement: root } })).toEqual({ width: 400, height: 180 });
+    expect(props.get('overflow')).toEqual(['scroll', 'important']);
+    props.delete('overflow');
+    expect(look.frameContentSize({ contentDocument: { documentElement: root } }).height).toBe(180);
+    expect(props.has('overflow')).toBe(false);
+  });
 });
 
 describe('renderSnapshot: the frame handling (the snapshot itself needs a browser)', () => {
@@ -412,54 +429,69 @@ describe('round 6: the natural width (spec-round6.md 1.2)', () => {
       return this.getPropertyValue('width');
     }
   }
-  type Part = { pref: number; word: number; style: FakeStyle; paragraph: boolean };
+  type Part = { lines: number[]; word: number; style: FakeStyle; paragraph: boolean };
   /**
    * A loaded frame whose layout follows its state: the body's content edge at 12; its room is unlimited when its width is
-   * max-content, else the frame's style.width (or 324) less 24. The signature is one table as wide as its widest shown
-   * part, within the room but never below a part's longest word; a part (the rest, a paragraph) is `pref` wide on one
-   * line and wraps at the table's width; a part whose display is none drops out.
+   * max-content, else the body's own width in px, else the frame's style.width (or 324) less 24 and less `scrollbar`
+   * while the root's overflow is not hidden (a frame shorter than its content, in a browser whose scrollbars take room).
+   * The signature is one table as wide as its widest shown part, within the room but never below a part's longest word;
+   * a part (the rest, a paragraph) is as wide as its widest line on one line, or as its own style width in px, and its
+   * lines (text split by <br>) wrap at the table's width; a part whose display is none drops out.
    */
-  const fakeFrame = (opts: { rest: number; paragraph?: { pref: number; word: number; display?: [string, string] }; frameWidth?: string }) => {
+  const fakeFrame = (opts: { rest: number; paragraph?: { pref: number; word: number; display?: [string, string]; lines?: number[]; own?: Record<string, [string, string]> }; frameWidth?: string; scrollbar?: number; rootOverflow?: [string, string] }) => {
     const frame = { style: { width: opts.frameWidth ?? '' }, contentDocument: null as unknown };
     const bodyStyle = new FakeStyle();
+    const rootStyle = new FakeStyle(opts.rootOverflow ? { overflow: opts.rootOverflow } : {});
     const parts: Part[] = [];
-    if (opts.rest > 0) parts.push({ pref: opts.rest, word: 80, style: new FakeStyle(), paragraph: false });
-    if (opts.paragraph) parts.push({ pref: opts.paragraph.pref, word: opts.paragraph.word, style: new FakeStyle(opts.paragraph.display ? { display: opts.paragraph.display } : {}), paragraph: true });
+    if (opts.rest > 0) parts.push({ lines: [opts.rest], word: 80, style: new FakeStyle(), paragraph: false });
+    if (opts.paragraph) {
+      const own = { ...(opts.paragraph.own ?? {}), ...(opts.paragraph.display ? { display: opts.paragraph.display } : {}) };
+      parts.push({ lines: opts.paragraph.lines ?? [opts.paragraph.pref], word: opts.paragraph.word, style: new FakeStyle(own), paragraph: true });
+    }
     const maxContent = (): boolean => bodyStyle.getPropertyValue('width') === 'max-content';
+    const bodyPx = (): number | null => (/^[\d.]+px$/.test(bodyStyle.getPropertyValue('width')) ? parseFloat(bodyStyle.getPropertyValue('width')) : null);
     const frameWidth = (): number => parseFloat(frame.style.width) || 324;
-    const room = (): number => (maxContent() ? Number.POSITIVE_INFINITY : frameWidth() - 24);
+    const bar = (): number => (rootStyle.getPropertyValue('overflow') === 'hidden' ? 0 : opts.scrollbar ?? 0);
+    const room = (): number => (maxContent() ? Number.POSITIVE_INFINITY : bodyPx() ?? frameWidth() - 24 - bar());
     const shown = (): Part[] => parts.filter((part) => part.style.getPropertyValue('display') !== 'none');
+    const own = (part: Part): number => (/^[\d.]+px$/.test(part.style.getPropertyValue('width')) ? parseFloat(part.style.getPropertyValue('width')) : Math.max(...part.lines));
     const tableWidth = (): number => {
       const list = shown();
       if (list.length === 0) return 0;
-      return Math.max(Math.min(Math.max(...list.map((part) => part.pref)), room()), Math.max(...list.map((part) => part.word)));
+      return Math.max(Math.min(Math.max(...list.map(own)), room()), Math.max(...list.map((part) => part.word)));
     };
     const styles = new Map<unknown, Record<string, string>>();
     const plain = { overflowX: 'visible', paddingLeft: '0px', borderLeftWidth: '0px' };
+    type Text = { nodeType: 3; nodeValue: string; right: () => number };
     const cells = parts.map((part) => {
-      const text = { nodeType: 3, nodeValue: 'words', right: () => 12 + Math.min(part.pref, tableWidth()) };
-      const cell = { nodeType: 1, tagName: 'TD', style: part.style, childNodes: [text], getAttribute: () => null, getBoundingClientRect: () => ({ right: 12 + tableWidth() }) };
+      const childNodes: Array<Text | { nodeType: 1; tagName: string; style: Record<string, never>; childNodes: never[]; getAttribute: () => null; getBoundingClientRect: () => { right: number } }> = [];
+      part.lines.forEach((width, index) => {
+        if (index > 0) childNodes.push({ nodeType: 1, tagName: 'BR', style: {}, childNodes: [], getAttribute: () => null, getBoundingClientRect: () => ({ right: 12 }) });
+        childNodes.push({ nodeType: 3, nodeValue: 'words', right: () => 12 + Math.min(width, tableWidth()) });
+      });
+      const cell = { nodeType: 1, tagName: 'TD', style: part.style, childNodes, getAttribute: () => null, getBoundingClientRect: () => ({ right: 12 + tableWidth() }) };
       styles.set(cell, plain);
       return { part, cell };
     });
     const table = { nodeType: 1, tagName: 'TABLE', style: {}, childNodes: cells.map((c) => c.cell), getAttribute: () => null, getBoundingClientRect: () => ({ left: 12, right: 12 + tableWidth() }) };
     const body = { nodeType: 1, tagName: 'BODY', style: bodyStyle, childNodes: [table], getBoundingClientRect: () => ({ left: 12, width: maxContent() ? tableWidth() : room() }) };
     let selected: { right: () => number } | null = null;
-    const range = { selectNodeContents: (node: { right: () => number }) => { selected = node; }, getClientRects: () => [{ width: 10, right: selected!.right() }] };
+    const range = { selectNodeContents: (node: { right: () => number }) => { selected = node; }, getClientRects: () => [{ width: 10, left: 12, right: selected!.right() }] };
     const computed = (el: unknown): Record<string, string> => {
       if (el === body) return { ...plain, display: 'block' };
       if (el === table) return { ...plain, display: 'table' };
-      const found = cells.find((c) => c.cell === el)!;
+      const found = cells.find((c) => c.cell === el);
+      if (!found) return { ...plain, display: 'inline' };
       return { ...plain, display: found.part.style.getPropertyValue('display') || 'table-cell' };
     };
     const doc = {
       body, createRange: () => range,
-      documentElement: { get scrollWidth() { return Math.max(frameWidth(), Math.ceil(12 + tableWidth())); }, get clientWidth() { return frameWidth(); } },
+      documentElement: { style: rootStyle, get scrollWidth() { return Math.max(frameWidth(), Math.ceil(12 + tableWidth())); }, get clientWidth() { return frameWidth(); } },
       defaultView: { scrollX: 0, getComputedStyle: computed },
     };
     frame.contentDocument = doc;
     const paragraphs = cells.filter((c) => c.part.paragraph).map((c) => c.cell);
-    return { frame, doc, body, bodyStyle, paragraphs, paragraphStyle: parts.find((part) => part.paragraph)?.style };
+    return { frame, doc, body, bodyStyle, rootStyle, paragraphs, paragraphStyle: parts.find((part) => part.paragraph)?.style };
   };
 
   it('without paragraphs: the width the signature takes when nothing forces it narrower, not the squeezed one', () => {
@@ -477,9 +509,65 @@ describe('round 6: the natural width (spec-round6.md 1.2)', () => {
     expect(look.naturalWidth(word.frame, () => word.paragraphs)).toEqual({ width: 260, held: true });
     const short = fakeFrame({ rest: 500, paragraph: { pref: 400, word: 60 } });
     expect(look.naturalWidth(short.frame, () => short.paragraphs)).toEqual({ width: 500, held: false });
-    // The paragraph is all there is: its own width on one line.
+    // The paragraph is all there is: held to the rest, which is nothing, so its longest word (review finding R6-W3: text
+    // made to wrap never sets the width on one line; it was { width: 700, held: false }).
     const only = fakeFrame({ rest: 0, paragraph: { pref: 700, word: 90 } });
-    expect(look.naturalWidth(only.frame, () => only.paragraphs)).toEqual({ width: 700, held: false });
+    expect(look.naturalWidth(only.frame, () => only.paragraphs)).toEqual({ width: 90, held: true });
+  });
+
+  it('a scrollbar that takes room in a frame shorter than its content changes nothing: the root\'s overflow is hidden while it measures (R6-W1)', () => {
+    for (const [label, make] of [
+      ['no paragraph', () => fakeFrame({ rest: 500, scrollbar: 15 })],
+      ['a paragraph', () => fakeFrame({ rest: 500, paragraph: { pref: 1500, word: 120 }, scrollbar: 15 })],
+      ['a paragraph, the frame as wide as the box', () => fakeFrame({ rest: 191, paragraph: { pref: 1500, word: 120 }, scrollbar: 15, frameWidth: '482px' })],
+    ] as const) {
+      const f = make();
+      const want = label === 'no paragraph' ? { width: 500, held: false } : label === 'a paragraph' ? { width: 500, held: true } : { width: 191, held: true };
+      const seen: string[] = [];
+      expect(look.naturalWidth(f.frame, (doc: unknown) => {
+        expect(doc).toBe(f.doc);
+        seen.push(`${f.rootStyle.getPropertyValue('overflow')} ${f.rootStyle.getPropertyPriority('overflow')}`);
+        return f.paragraphs;
+      }), label).toEqual(want);
+      expect(seen, label).toEqual(['hidden important']);
+      // Measured again (a resize), the same.
+      expect(look.naturalWidth(f.frame, () => f.paragraphs), label).toEqual(want);
+      expect(f.rootStyle.getPropertyValue('overflow'), label).toBe('');
+    }
+    // The root's own overflow is put back, also when paragraphsOf throws.
+    const g = fakeFrame({ rest: 500, paragraph: { pref: 1500, word: 120 }, scrollbar: 15, rootOverflow: ['auto', 'important'] });
+    expect(look.naturalWidth(g.frame, () => g.paragraphs)).toEqual({ width: 500, held: true });
+    expect([g.rootStyle.getPropertyValue('overflow'), g.rootStyle.getPropertyPriority('overflow')]).toEqual(['auto', 'important']);
+    expect(() => look.naturalWidth(g.frame, () => {
+      throw new Error('no');
+    })).toThrow('no');
+    expect([g.rootStyle.getPropertyValue('overflow'), g.rootStyle.getPropertyPriority('overflow')]).toEqual(['auto', 'important']);
+  });
+
+  it('keepLinesPx: the lines of a held paragraph no wider than it on one line count with the rest; only the wider ones are held (R6-W2, R6-W3)', () => {
+    // A cell with a name line (378), a contact line (375) and a disclaimer (1,483) split by <br>, below a logo (150).
+    const mixed = fakeFrame({ rest: 150, paragraph: { pref: 0, word: 90, lines: [378, 375, 1483] } });
+    expect(look.naturalWidth(mixed.frame, () => mixed.paragraphs, 600)).toEqual({ width: 378, held: true });
+    // Without keepLinesPx (BUILD's disclaimer) the block is held whole, as before.
+    expect(look.naturalWidth(mixed.frame, () => mixed.paragraphs)).toEqual({ width: 150, held: true });
+    expect(look.naturalWidth(mixed.frame, () => mixed.paragraphs, 0)).toEqual({ width: 150, held: true });
+    // One div with <br> lines and the disclaimer, nothing else: the widest ordinary line, not the disclaimer on one line.
+    const oneDiv = fakeFrame({ rest: 0, paragraph: { pref: 0, word: 90, lines: [128, 297, 109, 1483] } });
+    expect(look.naturalWidth(oneDiv.frame, () => oneDiv.paragraphs, 600)).toEqual({ width: 297, held: true });
+    // A line exactly keepLinesPx wide is kept; one a pixel wider is held.
+    const edge = fakeFrame({ rest: 100, paragraph: { pref: 0, word: 90, lines: [600, 1483] } });
+    expect(look.naturalWidth(edge.frame, () => edge.paragraphs, 600)).toEqual({ width: 600, held: true });
+    const over = fakeFrame({ rest: 100, paragraph: { pref: 0, word: 90, lines: [601, 1483] } });
+    expect(look.naturalWidth(over.frame, () => over.paragraphs, 600)).toEqual({ width: 100, held: true });
+    // The rest wider than the kept lines: the rest.
+    const wideRest = fakeFrame({ rest: 450, paragraph: { pref: 0, word: 90, lines: [300, 1483] } });
+    expect(look.naturalWidth(wideRest.frame, () => wideRest.paragraphs, 600)).toEqual({ width: 450, held: true });
+    // The paragraph's own width and box-sizing (value and priority) are put back.
+    const ownStyle = fakeFrame({ rest: 150, paragraph: { pref: 0, word: 90, lines: [378, 1483], own: { width: ['50%', 'important'], 'box-sizing': ['border-box', ''] } } });
+    look.naturalWidth(ownStyle.frame, () => ownStyle.paragraphs, 600);
+    const ps = ownStyle.paragraphStyle!;
+    expect([ps.getPropertyValue('width'), ps.getPropertyPriority('width'), ps.getPropertyValue('box-sizing'), ps.getPropertyPriority('box-sizing'), ps.getPropertyValue('display')]).toEqual(['50%', 'important', 'border-box', '', '']);
+    expect([ownStyle.bodyStyle.getPropertyValue('width'), ownStyle.frame.style.width]).toEqual(['', '']);
   });
 
   it('puts back the body\'s width, the frame\'s style.width and each paragraph\'s display (its own value and priority), also when paragraphsOf throws', () => {

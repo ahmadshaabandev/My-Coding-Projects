@@ -155,12 +155,22 @@ screen.
 > The width the meter reports, and the width a preview frame needs, is the signature's **natural width**: its width
 > when nothing forces it narrower, as in a mail window wider than the signature, with its **paragraphs** (text made to
 > wrap) held to the width of the rest. In BUILD the only paragraph is the disclaimer. In SHRINK, which cannot know what
-> a pasted signature's disclaimer is, a paragraph is a text block that alone is wider than `maxWidthPx` (600) on one
-> line and spans the signature. The width does not depend on the preview box, the window or the device.
+> a pasted signature's disclaimer is, a paragraph is a line of text (the text between two line breaks of a block) that
+> alone is wider than `maxWidthPx` (600) on one line, in a block that spans the signature; the other lines of that
+> block count with the rest. Text made to wrap never sets the width on one line: when the paragraphs are all there is,
+> the rest is nothing and they are held to their longest word. The width does not depend on the preview box, the
+> window, the device or the browser's scrollbars.
 
-Measured in the loaded preview frame by `naturalWidth(frame, paragraphsOf)` (new, `signature-look.js`), with CSSOM
-changes only, all undone before it returns (in a `finally`), nothing changed in the signature or the copied code:
+Measured in the loaded preview frame by `naturalWidth(frame, paragraphsOf, keepLinesPx = 0)` (new,
+`signature-look.js`), with CSSOM changes only, all undone before it returns (in a `finally`), nothing changed in the
+signature or the copied code. `keepLinesPx`: the lines of a paragraph's block (its text between `<br>`s) that are not
+wider than this on one line are not paragraphs and count with the rest; BUILD passes 0 (the disclaimer is held whole),
+SHRINK `maxWidthPx`.
 
+0. Hide the root's overflow while measuring (`documentElement.style.setProperty('overflow', 'hidden', 'important')`,
+   after saving its own value and priority): in a frame shorter than its content (the iframe's default 150 px on first
+   load, or a frame whose content grew) a browser whose scrollbars take room (desktop Chrome and Edge on Windows, Chrome
+   on Linux, Safari with a mouse) would otherwise lay the signature out 15 to 17 px narrower (review finding R6-W1).
 1. Lay the frame's body out at `width: max-content` (`body.style.setProperty('width', 'max-content')`): every line of
    the signature on one line, as in an unlimited window, whatever the frame's own width. Then make the frame as wide as
    that body plus its margins (`frame.style.width = Math.ceil(body.getBoundingClientRect().width) + 2 *
@@ -168,14 +178,22 @@ changes only, all undone before it returns (in a `finally`), nothing changed in 
    part (Chromium gave the same numbers without this in `rule.cjs`; an engine that counts the body's right margin in an
    overflowing document's scroll width would add 12 px). `all = signatureWidth(frame)`.
 2. `paragraphs = paragraphsOf ? paragraphsOf(doc) : []`, found in that layout. If there are none, the result is
-   `{ width: all, held: false }` (after restoring the body and the frame). Otherwise hide them
-   (`el.style.setProperty('display', 'none', 'important')`, after saving each one's own `display` value and priority)
-   and `rest = signatureWidth(frame)` (the body, still at max-content, shrinks to the rest; the frame stays wider). If
-   `rest` is 0 (the paragraphs are all there is), restore everything and return `{ width: all, held: false }`.
-3. Restore the paragraphs (their saved value and priority, or `removeProperty('display')`) and the body's width (saved
-   value and priority, or `removeProperty('width')`); lay the frame out `rest + 2 * PREVIEW_MARGIN_PX` px wide
-   (`frame.style.width`), `width = signatureWidth(frame)`: `rest`, or more when a paragraph holds a word longer than
-   `rest` (it cannot wrap and widens its table); then put back the frame's own `style.width`.
+   `{ width: all, held: false }` (after restoring everything). Otherwise measure each paragraph's `kept` width, the
+   widest of its lines not wider than `keepLinesPx` on one line (0 when `keepLinesPx` is 0 or no line is that narrow);
+   hide the paragraphs (`el.style.setProperty('display', 'none', 'important')`, after saving each one's own `display`
+   value and priority) and `rest = signatureWidth(frame)` (the body, still at max-content, shrinks to the rest; the
+   frame stays wider). If a paragraph has a `kept` width, show it again as wide as that (`width: <kept, rounded up>px`
+   and `box-sizing: content-box`, important, each saved first: its ordinary lines fit on one line, its wider lines wrap
+   there, its padding and its cells' padding are laid out as they are) and `rest = max(rest, signatureWidth(frame))`
+   (review findings R6-W2 and R6-W3: a block that holds a name and a contact line before the disclaimer is no longer
+   held whole).
+3. Restore the paragraphs (their saved values and priorities, or `removeProperty`) and lay the body out `rest` px wide
+   (`body.style.setProperty('width', rest + 'px')`; the frame stays as wide as step 1 made it, or `rest + 2 *
+   PREVIEW_MARGIN_PX` when that is wider), `width = signatureWidth(frame)`: `rest`, or more when a paragraph holds a
+   word longer than `rest` (it cannot wrap and widens its table). Laying out the body rather than narrowing the frame
+   gives the same layout and needs no viewport width (R6-W1). `rest` 0 (the paragraphs are all there is) is laid out
+   too: the width is their longest word (R6-W3; it used to be their width on one line, 1,483 px for the test
+   disclaimer).
 4. Return `{ width, held: all > width }`: `held` says some paragraph would be wider than the signature on one line.
 
 Paragraph finders (new, `signature-look.js`, both pure DOM reads):
@@ -189,7 +207,8 @@ Paragraph finders (new, `signature-look.js`, both pure DOM reads):
   of `snapshot`) that holds no such element and no `img`, that is not inside a `td` or `th` sharing its row with another
   `td` or `th` (its own cell included: holding text in a column would squeeze the columns beside it), and whose text's
   right edge (`range.selectNodeContents(el)`, client rects of width > 0) is more than `minPx` right of the element's own
-  left edge. SHRINK passes `(doc) => look.wideTextBlocks(doc, limits.maxWidthPx)` for both of its frames.
+  left edge. SHRINK passes `(doc) => look.wideTextBlocks(doc, limits.maxWidthPx)` for both of its frames, and
+  `limits.maxWidthPx` as `keepLinesPx`: only the lines of such a block that are wider than that on one line are held.
 
 Why SHRINK's rule differs: a pasted signature does not say which text is a disclaimer. Text that alone is wider than the
 600 px guide on one line wraps in any window the guide speaks of, whatever the layout, so holding it is true; shorter
@@ -220,8 +239,9 @@ address), all with contact icons and three logos at 24 px: 160 signatures.
 
 **The page** (`site/public/assets/js/signature.js`):
 
-- `mountFrame(container, previewHtml, background, note, onSize, paragraphsOf)`: one more parameter, kept in the
-  entry (`{ container, wrapper, frame, note, onSize, paragraphsOf, loaded }`).
+- `mountFrame(container, previewHtml, background, note, onSize, paragraphsOf, keepLinesPx = 0)`: two more
+  parameters, kept in the entry (`{ container, wrapper, frame, note, onSize, paragraphsOf, keepLinesPx, loaded }`);
+  `fitFrame` calls `d.look.naturalWidth(frame, entry.paragraphsOf, entry.keepLinesPx)`.
 - `fitFrame(entry)`, in place of the current body (keep the `try`/`catch`):
 
 ```js
@@ -258,7 +278,8 @@ entry.onSize(width, held);
   d.look.lastRowCell : null)` with `onSize = (width, held) => { if (width !== state.widthPx || held !== state.widthHeld)
   { state.widthPx = width; state.widthHeld = held; renderBuildMeter(); } }`. `state` gains `widthHeld: false`; where
   `state.widthPx = null` is set (line 879), `state.widthHeld = false` too.
-- SHRINK (`renderResult`, lines 1718 to 1722): both frames get `(doc) => d.look.wideTextBlocks(doc, limits.maxWidthPx)`;
+- SHRINK (`renderResult`, lines 1718 to 1722): both frames get `(doc) => d.look.wideTextBlocks(doc, limits.maxWidthPx)`
+  and `keepLinesPx` `limits.maxWidthPx`;
   the after-frame's `onSize = (width, held) => { ss.widthPx = width; ss.widthHeld = held; renderShrinkMeter(); }`; `ss`
   gains `widthHeld: false`, reset wherever `ss.widthPx` is.
 - `renderBuildMeter` (line 982) and `renderShrinkMeter` (line 1780) pass `widthHeld: state.widthHeld` /
@@ -268,7 +289,8 @@ entry.onSize(width, held);
 - The page no longer calls `look.signatureWidth` itself (only `naturalWidth` does).
 
 **`signature-look.js`**: add `naturalWidth`, `lastRowCell`, `wideTextBlocks` (exports), with doc comments citing this
-section; update the file's header comment (which functions need a page) and `signatureWidth`'s comment ("the
+section; `frameContentSize` (whose height `fitFrame` sets on the frame) measures with the root's overflow hidden too,
+saved and put back, so that the height is the one the frame shows once it is that tall (R6-W1); update the file's header comment (which functions need a page) and `signatureWidth`'s comment ("the
 signature's own width in a loaded frame, as laid out there; `naturalWidth` lays it out first"). `signatureWidth`,
 `fitScale`, `innerWidth`, `PREVIEW_MARGIN_PX`, `previewDocument` and `renderSnapshot` do not change. Page scripts must
 still pass `tests/node/page-scripts-safari15.test.ts` (no syntax newer than Safari 15; `max-content` is CSS, supported
@@ -322,7 +344,14 @@ Add (each fails on the current code; checked by reading the code paths above, an
   - rest 500, a paragraph 1,500 px on one line with words up to 120 px: `{ width: 500, held: true }`;
   - rest 200, a paragraph 900 px with a word of 260 px: `{ width: 260, held: true }`;
   - rest 500, a paragraph 400 px: `{ width: 500, held: false }`;
-  - only a paragraph (rest 0): `{ width: <its one-line width>, held: false }`;
+  - only a paragraph (rest 0): `{ width: <its longest word>, held: true }` (R6-W3; was its one-line width);
+  - a frame shorter than its content whose scrollbar takes 15 px while the root's overflow is not hidden: the same
+    results, the root's overflow `hidden !important` while `paragraphsOf` runs and its own value put back after, also
+    when `paragraphsOf` throws (R6-W1); `frameContentSize` measures its height with the root's overflow hidden and puts
+    the root's own value back;
+  - `keepLinesPx` 600: a block with lines 378, 375 and 1,483 px below a 150 px rest gives `{ width: 378, held: true }`
+    (150 without `keepLinesPx`); lines 128, 297, 109 and 1,483 with no rest give 297; a 600 px line is kept, a 601 px
+    one held; the paragraph's own `width` and `box-sizing` are put back (R6-W2, R6-W3);
   - afterwards the body's width, the frame's `style.width` and the paragraph's `display` are what they were, including
     a paragraph that had `display: block !important` of its own; a `paragraphsOf` that throws leaves them restored too;
   - `naturalWidth(null)` and a frame without a body: `{ width: 0, held: false }`.
@@ -337,7 +366,8 @@ Add (each fails on the current code; checked by reading the code paths above, an
     transform `scale(0.8403...)` (600/714), the note is W-P14 with "84%", the meter's budget holds W-M35 with "690
     pixels". (Fails today: the page measures 412, no scale, no note, "412 pixels".)
   - with a disclaimer the BUILD frame's `naturalWidth` gets `look.lastRowCell` as its second argument, without one
-    `null`; both SHRINK frames get a function that calls `look.wideTextBlocks(doc, SIGNATURE.maxWidthPx)`.
+    `null`, and 0 as its third; both SHRINK frames get a function that calls `look.wideTextBlocks(doc,
+    SIGNATURE.maxWidthPx)` and `SIGNATURE.maxWidthPx` as the third.
   - `held: true` gives W-M35b in BUILD's and in SHRINK's budget; `held: false` W-M35.
   - a resize measures again (`naturalWidth` called once more) and fits again.
   - W-M35b in the "Round 6" drafts table of the file (as the round 3 to 5 tables), verbatim from `wording.md`.
@@ -413,5 +443,35 @@ option); no headless-browser package or other payment processor in the repositor
 limits only in `src/config.ts` (none added); test data example only; no model identifiers, secrets or personal email
 addresses in files. Report: the commits, the tests run and their results, the audit's issue counts before and after,
 and anything in this section that turned out wrong.
+
+### 1.7 Review fixes (after the build commit `a49afc6`)
+
+A review of the build found five defects, each reproduced by the reviewer and again by the fixer before the fix (R6
+`review/` holds the reviewer's scripts; the fixer's extra check is R6 `fix/check-shrink.cjs`). The rules above are
+updated in place; what each fix changed:
+
+| id | what was wrong (before) | after |
+|---|---|---|
+| R6-C1 | A line ending with a comma and a no-break, thin or ideographic space gave ",&nbsp;, " (1.1). | `joinParts` counts that space with the separator: "Floor, Exampleton". |
+| R6-C2 | The ideographic comma "、" was not a separator: "東京都、, 丸の内". | U+3001, U+FF64, U+FE50, U+FE51, U+FE54 are separators: "東京都、 丸の内". |
+| R6-W1 | With scrollbars that take room (Chromium launched without `--hide-scrollbars`, 15 px), step 3 laid the body out 15 px narrower in a frame shorter than its content: side with the 311-character disclaimer 176 instead of 191; the owner's kind of signature in divider 631 instead of 646, its name wrapped in the scaled preview, and 646 after a resize. | Step 0 and step 3 above (no viewport width in the measure), `frameContentSize` without scrollbars: 191, 646 (W-P14 at 71%, nothing wrapped), the same after a resize (R6 `review/scrollbar.cjs`, classic scrollbars). |
+| R6-W2 | SHRINK held a whole cell that held a name line, a contact line and the disclaimer: "Width: 148 pixels" where those lines are 378 and 375 px on one line; on a phone they wrapped with no W-P14. | `keepLinesPx`: 378 (W-M35b); on a 390 px phone the after-preview is 402 px at 82% with W-P14 and the lines on one line (R6 `review/shrink.cjs`, `shrink-phone.cjs`, `shrink-classic.cjs`). |
+| R6-W3 | A pasted signature written as one div or one cell with `<br>` lines and a disclaimer gave the disclaimer's one-line width: "Width: 1,483 pixels" (W-M35, too wide), the after-preview at 34% (21% on a phone). | The widest other line: 258 px (one div), 257 px (one cell), W-M35b; a paste that is only a long paragraph gives its longest word (66 px for the test disclaimer). |
+
+Measured by the fixer, not fixed (outside the five findings; said so that nobody reads them as fixed): (1)
+`signatureWidth` does not count the right padding of a block element without a width of its own (round 3, OUT-1), so a
+pasted `<div style="padding:0 15px">` reads 15 px short (393 for 408 in `fix/check-shrink.cjs`, case centred); (2) a pasted table whose disclaimer row is
+one cell with `colspan` across a picture column and a text column: Chromium's table layout spreads the disclaimer's
+one-line width over both columns, so at the reported width (205 px in `fix/check-shrink.cjs`, case twoCols) the name
+and phone lines wrap; BUILD's own disclaimer is in a one-column wrapper (spec-round4.md 1.6) and is not affected; (3) a
+preview taller than `maxPreviewHeightPx` (1,200) keeps a vertical scrollbar, which in such browsers takes 15 px from the
+frame's layout (as before round 6).
+
+The audit: `measure.cjs` reports 12 g.width cases on the page width cases W and LD in both the build commit and this
+fix: it fills the picture by upload, so the copied code holds the mail-app marker "[Put your picture here]" where the
+preview shows the picture, and the .htm it measures is 2 px narrower (W: 602 against 604) or 29 px wider (LD: 325
+against 296) than the signature the preview and the meter measure. `measure-hosted.cjs` (the builder's copy that gives the picture as a web
+address, so that the copied code holds the picture) reports g.width 0 on the same cases. The fixer's results are in
+the round's report.
 
 ## 2. Picture links (to follow)
