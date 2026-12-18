@@ -7,6 +7,9 @@ through the session's egress proxy). Reader: the lead, before settling `driveAdd
 file**. No code was changed. Every request was a GET with no cookies sent; nothing was logged in to; only the picture
 files themselves were requested.
 
+Third-party file ids, Dropbox paths and keys are replaced by placeholders (`<id A>`, `<L1 key>` and so on); the full
+addresses are kept outside the repository, in the session scratchpad.
+
 ## 0. Short answer
 
 1. **Keep `https://lh3.googleusercontent.com/d/ID` with no size suffix.** On four public Drive files it answered
@@ -49,14 +52,14 @@ files themselves were requested.
 
 | Key | Service and address as used | What it is (measured) | Where it was found (site only) |
 |---|---|---|---|
-| A | Drive `1C0eGcZ22GC-obKGVAA2K3HwjGsSdSGP9` | PNG 200x50, RGBA, alpha channel fully opaque, 3,469 B, Drive name `logo-black.png` | signaturky.com (signature help guide's example) |
-| B | Drive `1SDbKsxMh7KNYpbWsSZrrZHt1nMJE-03t` | PNG 79x172, RGBA, **60.4 % transparent pixels, 669 partly transparent edge pixels**, 5,469 B, `23.png` | support.exclaimer.com (help article's sample share link) |
-| C | Drive `1rGbQStiBK9Q16rCcn-lGMMcLo8u_3Y1l` | PNG 270x480, RGB, 29,727 B, `logged_out.png` | a how-to page in a web-search result (the search summary did not name the site) |
-| D | Drive `10YD7sJI_HHDXmQM4h96alvyGIU53nGYZ` | JPEG 1300x1300, progressive, ICC profile, 61,024 B, `yes.jpeg` | daily-dev-tips.com (also syndicated on dev.to) |
+| A | Drive `<id A>` | PNG 200x50, RGBA, alpha channel fully opaque, 3,469 B | signaturky.com (signature help guide's example) |
+| B | Drive `<id B>` | PNG 79x172, RGBA, **60.4 % transparent pixels, 669 partly transparent edge pixels**, 5,469 B | support.exclaimer.com (help article's sample share link) |
+| C | Drive `<id C>` | PNG 270x480, RGB, 29,727 B | a how-to page in a web-search result (the search summary did not name the site) |
+| D | Drive `<id D>` | JPEG 1300x1300, progressive, ICC profile, 61,024 B | daily-dev-tips.com (also syndicated on dev.to) |
 | Z | Drive `1AbCdEfGhIjKlMnOpQrStUvWxYz0123456` | made-up id (the `ID` of `picture-links.json`): no such file | test fixture |
-| L1 | Dropbox `https://www.dropbox.com/scl/fi/1wioght916m5cw9z100f1/ShareX_OMYOuWSZE4.png?rlkey=31afzyyz0m5a6mtsa8yu3wxc2&dl=0` | live; PNG 943x509 RGBA (opaque alpha), 29,246 B (via the host swap) | github.com (an issue) |
-| L2 | Dropbox `https://www.dropbox.com/s/72qkqwv4wra3gfk/Screenshot%202016-11-30%2012.02.14.png?dl=0` (old `/s/` form) | live; PNG 768x383 RGB, 53,052 B (via the host swap) | github.com (an issue) |
-| L3 | Dropbox `https://www.dropbox.com/scl/fi/tqf0i88vqjkqh9vcww6oj/Paulmann-50394-LED-E27-7W.png?rlkey=po5is2sao92a1zy90n7legmml&dl=0` | **deleted file** | github.com (an issue) |
+| L1 | Dropbox `https://www.dropbox.com/scl/fi/<L1 path>/<name>.png?rlkey=<L1 key>&dl=0` | live; PNG 943x509 RGBA (opaque alpha), 29,246 B (via the host swap) | github.com (an issue) |
+| L2 | Dropbox `https://www.dropbox.com/s/<L2 path>/<name>.png?dl=0` (old `/s/` form) | live; PNG 768x383 RGB, 53,052 B (via the host swap) | github.com (an issue) |
+| L3 | Dropbox `https://www.dropbox.com/scl/fi/<L3 path>/<name>.png?rlkey=<L3 key>&dl=0` | **deleted file** | github.com (an issue) |
 
 The "best full-size copy" of each Drive file is `drive.usercontent.google.com/download?id=ID&export=download` (no
 browser headers): `Content-Disposition: attachment; filename="..."`, the original bytes. Every lh3 answer below is
@@ -151,15 +154,15 @@ around; `dl.dropboxusercontent.com` itself (no prefix) is allowed and was used f
 | Link and form | UA | Chain | Final (as far as reachable) |
 |---|---|---|---|
 | L1 `...&dl=0` (as typed) | curl | 302 → `uc....dl.dropboxusercontent.com/cd/0/inline/<token>/file#` | proxy refused |
-| L1 `...&dl=0` | chrome, gimg, outlook | **200 text/html**, `no-cache, no-store` | the **preview page** ("Dropbox - ShareX_OMYOuWSZE4.png"), ~250 KB of HTML: not a picture |
+| L1 `...&dl=0` | chrome, gimg, outlook | **200 text/html**, `no-cache, no-store` | the **preview page** ("Dropbox - <name>.png"), ~250 KB of HTML: not a picture |
 | L1 `...&raw=1` (the tool's output) | curl, gimg, outlook, chrome (also with cross-site `Sec-Fetch-*`) | 302 (`text/html`, 256 B, `no-cache, no-store`, `x-robots-tag: noindex, nofollow, noimageindex`) → `uc....dl.dropboxusercontent.com/cd/0/inline/<token>/file#` | proxy refused; **a new uc host and token on every request** |
 | L1 `...&dl=1` | curl | 302 → `uc.../cd/0/inline/<token>/file?dl=1#` | proxy refused |
 | L1 `...&dl=1` | chrome | 302 → `uc.../cd/0/get/<token>/file?dl=1#` (the download path) | proxy refused |
 | L1 `/scl/fi/ID/name?raw=1` **without `rlkey`** | curl | 200 text/html | **"Log in to Dropbox"** page |
 | L1 host swap `dl.dropboxusercontent.com/scl/fi/ID/name?rlkey=KEY` | curl, gimg, outlook, chrome + cross-site `Sec-Fetch-*` | **200 image/png, no redirect** | `Content-Disposition: inline; filename=...`, `Cache-Control: max-age=60`, `nosniff`; original PNG 943x509 RGBA (same SHA-256 for every UA) |
 | L1 host swap with `&raw=1` / `&dl=1` | curl | 200 image/png | `inline` / **`attachment`** |
-| L2 `/s/...png?raw=1` (old form; also `dl=0`, `dl=1`) | curl, gimg, outlook, chrome | **302 → `www.dropbox.com/scl/fi/h0u7xh3i9gf3rwgolk9oa/Screenshot-2016-11-30-12.02.14.png?rlkey=ul9u7lun6olkq633304b7r3bx&raw=1`** → 302 → `uc.../cd/0/inline/...` | proxy refused |
-| L2 host swap `dl.dropboxusercontent.com/s/72qkqwv4wra3gfk/Screenshot%202016-11-30%2012.02.14.png` | curl | 200 image/png | PNG 768x383 RGB, `inline`, `max-age=60` |
+| L2 `/s/...png?raw=1` (old form; also `dl=0`, `dl=1`) | curl, gimg, outlook, chrome | **302 → `www.dropbox.com/scl/fi/<L2 new path>/<name>.png?rlkey=<L2 key>&raw=1`** → 302 → `uc.../cd/0/inline/...` | proxy refused |
+| L2 host swap `dl.dropboxusercontent.com/s/<L2 path>/<name>.png` | curl | 200 image/png | PNG 768x383 RGB, `inline`, `max-age=60` |
 | L3 (deleted) `dl=0`, `raw=1`, `dl=1` | every UA | **200 text/html**, `no-cache, no-store` | "Dropbox - File Deleted" page |
 | L3 host swap | curl | 404 text/html | "Dropbox - 404" |
 
