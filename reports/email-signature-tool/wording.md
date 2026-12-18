@@ -1,6 +1,9 @@
 # Email signature tool: every sentence a visitor can see (drafts, final spec version)
 
-Written 2026-12-16. **Approved by the owner: the eleven round 5 items (2026-12-17: the changed W-D3 item 5, W-F7,
+Written 2026-12-16. **Live in production since 2026-12-18 (Worker version `c6ad2286`, from commit `22d05f6`; staging
+`ec1b8747` first; `linktocard/GO-LIVE.md` section 22, "Done on 2026-12-18"): the approved sentences and the sentences
+added at release are on the production site. W-X1 and W-X2 are still NOT APPROVED and not on the site.** **Approved by
+the owner: the eleven round 5 items (2026-12-17: the changed W-D3 item 5, W-F7,
 W-I71 and W-I96, and the retirement of W-I81, W-I81s, W-I82, W-I83, W-I84, W-I85 and W-I85s; section "Round 5"),
 on 2026-12-18 on the owner's approval page every sentence of its steps 1 and 3 to 16 (343 items with an id, at the
 text the page showed; section "Approval page, 2026-12-18"), and on 2026-12-18 at 12:54 UTC, by the owner's go-ahead
@@ -1132,6 +1135,10 @@ hold, and says the page does not contact Google or Dropbox. The legal-test pins 
 (proposal decision 9).
 
 ### Production release, 2026-12-18
+
+**Deployed on 2026-12-18:** live in production since then as Worker version `c6ad2286` from `22d05f6` (staging
+`ec1b8747` first; `linktocard/GO-LIVE.md` section 22, "Done on 2026-12-18"), with the approved sentences and the
+sentences added at release; W-X1 and W-X2 are not on the site.
 
 **The owner's go-ahead.** On 2026-12-18 at 12:54 UTC, after looking at the tool on staging (version `d7e595e0`, built
 from `8d20761`), the owner wrote, verbatim: "Everything looks ok, deploy it". Before that, the owner's main chat had

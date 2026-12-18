@@ -2358,9 +2358,17 @@ from a checkout of a production commit without it.
 On staging the same holds: to switch it off there, set `OFFICE_ENABLED = "false"` in `[env.staging.vars]`, take
 `office` out of `deploy:staging` and run `npm run deploy:staging`.
 
-## 22. Email signature tool (approved for production by the owner on 2026-12-18)
+## 22. Email signature tool (in production since 2026-12-18)
 
-**State: going to production; the lead deploys it and adds the production version here.** On 2026-12-18 at 12:54 UTC,
+**State: live in production since 2026-12-18: Worker version `c6ad2286-6bd4-45fd-99ce-5bb5d278c6cc`, created at
+16:17:40 UTC, deployed with `npm run deploy:production` from a clean git worktree at commit `22d05f6` (after
+`npm ci --prefer-offline`), which staging ran first (version `ec1b8747-edeb-4e34-afb2-47b789946203`, deployed at
+16:13:51 UTC from the same commit); the container reported no changes and the cron stayed `17 * * * *`. Steps 1 to 3,
+5 and 6 done, step 4 left unchanged, the checks as expected ("Done on 2026-12-18" after step 6; README.md changelog,
+2026-12-18 "The email signature tool live in production"). The version before it, the one a `wrangler rollback`
+reaches, is `af044845-434d-428d-bdf9-8329beab335d` (2026-12-12 12:08:57 UTC); it is from before the tool and serves
+neither the `/i/s3/` icons nor the flag files, so a rollback to it would take them offline, and from now on the icons
+and flags must stay online ("The way back", below).** Before that: going to production. On 2026-12-18 at 12:54 UTC,
 after looking at the tool on staging (version `d7e595e0`), the owner wrote: "Everything looks ok, deploy it". Before
 that, the owner's main chat had told the owner it would take the defaults of round 6's decisions except decision 5
 (Dropbox addresses that are not share links are refused: done at release, `reports/email-signature-tool/spec-round6.md`
@@ -2371,17 +2379,19 @@ and W-X2, which the owner has not seen on any page: they stay NOT APPROVED and o
 (step 3 below). `deploy:production` builds the tool and `SIGNATURE_ICONS_ENABLED` is `"true"` in production since the
 release commit on branch `signature-1216` (steps 1 and 2 below). **Not done before production:** the owner's own tests
 in Gmail, Outlook, Apple Mail and on an iPhone (on 2026-12-17 the owner had said production waits for them; the go-ahead
-came without them), so none of the manual checks below has passed: the four `SIGNATURE` lists stay as they are (step 4
-below), every mail app but Thunderbird keeps the general install steps (decision 7) and the careful wording ("we have
-not confirmed", "some mail apps": W-B62, W-M12), and Gmail's limit ("is reported to", W-M40) and the other sentences
-marked VERIFY AT SOURCE go live as worded (decisions 6 and 12, although decision 12 had them wait for those tests). The
+came without them), and the owner's test of Google Drive and Dropbox share links (check 18), so none of the manual
+checks below has passed: the four `SIGNATURE` lists stay as they are (step 4 below), every mail app but Thunderbird
+keeps the general install steps (decision 7) and the careful wording ("we have not confirmed", "some mail apps":
+W-B62, W-M12), and Gmail's limit ("is reported to", W-M40) and the other sentences marked VERIFY AT SOURCE go live as
+worded (decisions 6 and 12, although decision 12 had them wait for those tests). The
 grey `#666666` goes live without the dark-mode test (decision 8, check 14), and the clean-up without the Outlook test
 that decision 9 asked for before production (check 8; W-S32 says the result is untested). LinkedIn's clear space is
 applied as found by search, not confirmed on LinkedIn's brand page ("Round 3: LinkedIn's logo", below). W-B97, the one
 sentence added at release, was not shown to the owner. Built on branch
 `signature-1216` (2026-12-16; spec `reports/email-signature-tool/spec.md` at the repository root; proposal
 `docs/proposals/2026-12-email-signature-tool.md`; README changelog, 2026-12-16 "The email signature tool", with the
-recorded browser run, and 2026-12-18 "The email signature tool in production"). Approved before: round 5's four changed
+recorded browser run, 2026-12-18 "The email signature tool in production", and 2026-12-18 "The email signature tool
+live in production"). Approved before: round 5's four changed
 sentences and seven retirements (2026-12-17), and on 2026-12-18 the steps 1 and 3 to 16 of the owner's approval page
 (next paragraph). Still NOT APPROVED: W-X1 and W-X2, W-G1 to W-G11 (not shown while no mail app is verified) and W-V1
 to W-V6 (not built) (`reports/email-signature-tool/wording.md`, top, "Approval page, 2026-12-18" and "Production
@@ -2400,8 +2410,11 @@ say so now; W-A7, W-A7b, W-F11 and W-B98, and W-B99's plain-text form and addres
 release (`reports/email-signature-tool/wording.md`, "Release, 2026-12-18: the featured tool and the "Made with Link To
 Card" line"). While the line is on, a signature narrower than it (115 px at Arial) becomes 115 px wide; wider ones keep
 their width (open for the owner; `reports/email-signature-tool/spec-round6.md` 2.14). No route, variable, binding,
-secret, migration or Content-Security-Policy change. None of this is live: production gets it with the deploy of steps
-5 and 6.
+secret, migration or Content-Security-Policy change. Live in production since 2026-12-18 with the release
+(`c6ad2286`, from `22d05f6`; staging `ec1b8747` first): in Chromium on staging and on production, at 1280 and 390 px,
+the line is on by default, unticking the box removes it from the code and the plain text (the meter: 1,975 to 1,551
+characters for the example), ticking it again gives byte-identical output, and the preview shows the line ("Done on
+2026-12-18", below).
 
 **The owner's approvals and decisions of 2026-12-18 (the approval page).** Between 04:19 and 04:26 UTC the owner
 approved, with no change asked, every item of steps 1 and 3 to 16 of their approval page (built from staging
@@ -2426,7 +2439,10 @@ what each leaves to do:
 | 11 | Shrink ships with the clean-up and seven optional steps; five more wait | 19 | none |
 | 12 | Sentences marked VERIFY AT SOURCE go live as worded | (spec 11.1, risk 2) | They go live after the owner's mail tests have checked what they can; the marks stay in `wording.md` until each fact is checked at its source. Not done before the production release of 2026-12-18 (the go-ahead came without the owner's tests): the sentences go live as worded, their marks kept |
 
-**Round 6 on staging since 2026-12-18 about 08:39 UTC:** version `d7e595e0-8786-4838-ad47-ef31503acca1`, built from
+**The release on staging since 2026-12-18 16:13:51 UTC:** version `ec1b8747-edeb-4e34-afb2-47b789946203`, from
+`22d05f6`, the commit production then got (16:17:40 UTC); its checks are in "Done on 2026-12-18", below.
+
+**Round 6 on staging from 2026-12-18 about 08:39 UTC:** version `d7e595e0-8786-4838-ad47-ef31503acca1`, built from
 `8d20761` with deploy:production's SITE_* values plus `signature` (65 pages), `SIGNATURE_ICONS_ENABLED` "true" on
 staging. It holds the two round 6 fixes (no doubled comma in the address and role lines; the meter's width is the
 signature's natural width, spec-round6.md section 1) and the picture links (Google Drive and Dropbox share links become
@@ -2548,13 +2564,13 @@ What it adds:
 - **Staging signatures break when staging changes.** A signature copied on staging points at the staging host; it
   stops showing its icons and flags when staging is redeployed without them or taken down. That is acceptable for
   testing only; nobody should send real mail with a staging signature.
-- **After each deploy that carries the route** (staging, and production once it is on there), check one icon and one
+- **After each deploy that carries the route** (staging, and production since 2026-12-18), check one icon and one
   flag with curl:
   `curl -sI https://<host>/i/s3/phone-0f766e-16.png` (200, `content-type: image/png`, `cache-control: public,
   max-age=31536000, immutable`, an `etag` of `"s3-phone-0f766e-16"`) and
   `curl -sI https://<host>/assets/signature-flags/v1/lb-16.png` (200, `image/png`, the same cache rule). In production
-  while the switch is `"false"`, the icon answers 404 like any unknown image, and the flag answers 404 while the
-  feature is not in `SITE_FEATURES`.
+  before the release of 2026-12-18, while the switch was `"false"`, the icon answered 404 like any unknown image, and
+  the flag answered 404 while the feature was not in `SITE_FEATURES`.
 - **Round 3: LinkedIn's logo and its switch** (`reports/email-signature-tool/spec-round3.md` 1.1). While
   `SIGNATURE.linkedinLogo` in `src/config.ts` is `true` (since 2026-12-17), LinkedIn is a logo drawn from LinkedIn's
   own files in `scripts/signature-icons/linkedin/` (`LI-In-Bug.png`, `InBug-Black.png`, `InBug-White.png`: the owner's
@@ -2610,7 +2626,7 @@ Then do the manual checks below on staging.
 
 **How production gets it** (the owner's OK of 2026-12-18; the model is commit `4446539`, which turned Office on). Steps
 1 to 4 are done on branch `signature-1216` (the release commit, after `d476641`, decision 5); steps 5 and 6 are the
-lead's:
+lead's, done on 2026-12-18 ("Done on 2026-12-18", after step 6):
 
 1. **Done.** Add `signature` to `SITE_FEATURES` of `deploy:production` in `package.json`; the rest of the script is unchanged.
    In the same commit set `SIGNATURE_ICONS_ENABLED = "true"` in `[env.production.vars]` of `wrangler.toml` and in
@@ -2641,7 +2657,8 @@ lead's:
    so `mailAppPictureApps`, `inlinePictureApps`, `keepsLinkedPictures` and `verifiedGuides` stay as they are on
    staging (`inlinePictureApps`, `keepsLinkedPictures` and `verifiedGuides`: Thunderbird only, read in its code). A list
    changes only after its check passes, by a commit through steps 5 and 6.
-5. `npm run typecheck`, `npm test`, `npm run check:golive`, `npm run build:dry`; staging first; then
+5. **Done on 2026-12-18** (below: staging `ec1b8747` first, then `npm run deploy:production` from a clean git worktree
+   at `22d05f6`). `npm run typecheck`, `npm test`, `npm run check:golive`, `npm run build:dry`; staging first; then
    `npm run deploy:production` from a clean checkout of that commit. (Staging's `d7e595e0` is from `8d20761`: it does
    not have decision 5's refusal or W-B97.) `npm run check:golive`, `npm test` and `npm run build:dry` use the plain
    build, which has no `signature` feature, so each prints "Note: site/site.config.json: "featuredTool" is
@@ -2649,16 +2666,53 @@ lead's:
    `npm run deploy:production` prints it too, from the `check:golive` it runs first. This note is expected: the
    production build that follows features `email-signature` (step 6 checks the tile), and would stop if it did not
    list it.
-6. Check on production: `/tools/email-signature-generator` answers 200, the tile (in its column and in the home page's
+6. **Done on 2026-12-18** (below). Check on production: `/tools/email-signature-generator`
+   answers 200, the tile (in its column and in the home page's
    "Featured" column) and the `/tools` block are there, a signature built there ends with the "Made with Link To Card"
    line linking to `https://linktocard.com/` and loses it when the box is unticked, both bundles answer 200, the icon and
    flag curl checks above pass, and the Content-Security-Policy is the one production sent before.
 
+**Done on 2026-12-18** (the owner's go-ahead of 12:54 UTC, "Everything looks ok, deploy it"; checked live by the lead):
+
+- Staging first: version `ec1b8747-edeb-4e34-afb2-47b789946203`, deployed at 16:13:51 UTC from `22d05f6`. The home
+  page, the tool page and the 14 signature scripts served by staging are byte-identical to the build; the home page's
+  "Featured" column holds `email-signature`; 22 sampled icon and flag pins match; invalid icon addresses answer 404
+  with `no-store`. In Chromium at 1280 and 390 px: the "Made with Link To Card" line is on by default; unticking the
+  box removes it from the code and the plain text (the meter: 1,975 to 1,551 characters for the example); ticking it
+  again gives byte-identical output; the preview shows the line; 0 console errors, 0 Content-Security-Policy
+  violations, 0 requests to other origins, nothing overflows.
+- The development branch `claude/link-to-card-mvp-a5yy3s` was fast-forwarded `54a87c3..22d05f6` and pushed (no force,
+  no rebase).
+- Step 5: `npm run deploy:production` (which runs `check:golive` first) from a clean git worktree at `22d05f6`, after
+  `npm ci --prefer-offline`. Worker version `c6ad2286-6bd4-45fd-99ce-5bb5d278c6cc`, created at 16:17:40 UTC; the
+  container reported no changes; the cron stayed `17 * * * *`. The version before it, the one a `wrangler rollback`
+  reaches: `af044845-434d-428d-bdf9-8329beab335d` (2026-12-12 12:08:57 UTC; "The way back", below).
+- Step 6, all as expected:
+  - `/`, `/tools`, `/tools/email-signature-generator`, `/terms`, `/privacy`, `/pricing` and the signature scripts,
+    19 files in all, are byte-identical to the worktree's `site/dist`; the sitemap lists the tool.
+  - 22 sampled icon and flag pins match, served with the immutable cache rule; invalid icon addresses answer 404 with
+    `no-store`. An unknown flag (`/assets/signature-flags/v1/zz-20.png`) answers 404 with the flags' immutable cache
+    rule (harmless: the `v1` set is fixed).
+  - The Content-Security-Policy header of `/`, `/tools`, `/pricing`, `/terms` and `/privacy` is the one production
+    sent before the deploy.
+  - Chromium against production at 1280 and 390 px: the same results as on staging, 0 console errors, 0
+    Content-Security-Policy violations; the only request to another origin is the site-wide cookieless Cloudflare Web
+    Analytics beacon (owner decision of 2026-11-27, README.md).
+  - `npm run check:deploy -- https://linktocard.com --checkout open --office on`: OK.
+- Not done before the release (as said above, and still to do): the owner's test of Google Drive and Dropbox share
+  links (check 18) and the owner's tests in Gmail, Outlook, Apple Mail and on an iPhone (the other manual checks);
+  W-X1 and W-X2 left out of the Terms and the Privacy Policy, NOT APPROVED; the four `SIGNATURE` lists unchanged (step
+  4); LinkedIn's clear space not confirmed on LinkedIn's brand page ("Round 3: LinkedIn's logo", above). From now on the
+  icons and flags must stay online (next paragraph).
+
 **The way back.** The tool adds no Durable Object class and stores nothing, so a `wrangler rollback` to the version
-deployed just before it works on both environments (that version keeps the Office class). Without a rollback: take
+deployed just before it works on both environments (that version keeps the Office class). In production that version
+is `af044845-434d-428d-bdf9-8329beab335d`, from before the tool: it serves neither the `/i/s3/` icons nor the flag
+files, so a rollback to it would take them offline. Without a rollback: take
 `signature` out of `SITE_FEATURES` of the deploy script and redeploy; the page, its files, the tile, the `/tools` block
-and the sitemap entry are no longer published. There is nothing to clean up. **Once production signatures with icons or
-flags exist, neither way back may take the icons or flags offline:** a rollback must go to a version whose
+and the sitemap entry are no longer published. There is nothing to clean up. **Since the production release of
+2026-12-18 the icons and flags must stay online** (signatures made in production may exist from then on), **so neither
+way back may take the icons or flags offline:** a rollback must go to a version whose
 `SIGNATURE_ICONS_ENABLED` is `"true"` and that still serves the `/i/s3/` route, and taking the tool off production
 means hiding its page, tile, `/tools` block and sitemap entry while keeping `SIGNATURE_ICONS_ENABLED = "true"` and the
 flag files under `/assets/signature-flags/v1/` published (today the flag files are published only with the site

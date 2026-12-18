@@ -21,17 +21,23 @@ on 2026-11-30 (step 1 (a)).
 
 ## Status, stated plainly
 
-- **Going to production (the owner's OK of 2026-12-18): the free email signature tool** (branch `signature-1216`,
-  finished 2026-12-16; round 6 on staging since 2026-12-18 as `d7e595e0`; changelog, 2026-12-18 "The email signature
-  tool in production" and 2026-12-16 "The email signature tool"; GO-LIVE.md section 22;
-  `docs/proposals/2026-12-email-signature-tool.md`). One page, `/tools/email-signature-generator`, behind the site
-  feature `signature`: build a signature, measure it, and shrink one the visitor already has, all in the visitor's
-  browser. On 2026-12-18 at 12:54 UTC, after looking at it on staging, the owner wrote: "Everything looks ok, deploy
-  it". `deploy:staging` builds it, and `deploy:production` too since that day's release commit; the lead deploys it
-  (staging first: `d7e595e0` lacks the release's Dropbox refusal) and records the production version in GO-LIVE.md
-  section 22. Not done before production: the owner's tests in Gmail, Outlook, Apple Mail and on an iPhone, so no
-  manual check of GO-LIVE.md section 22 has passed and the four `SIGNATURE` lists are unchanged; the Terms and Privacy
-  drafts W-X1 and W-X2 are NOT APPROVED and not on the site. Since round 2
+- **Live in production since 2026-12-18: the free email signature tool** (Worker version
+  `c6ad2286-6bd4-45fd-99ce-5bb5d278c6cc`, created 2026-12-18 at 16:17:40 UTC by `npm run deploy:production` from a clean
+  git worktree at commit `22d05f6`, on staging first as `ec1b8747-edeb-4e34-afb2-47b789946203`; the version before it,
+  `af044845`, is from before the tool, so a rollback to it would take the icons and flags offline, and from now on they
+  must stay online; branch `signature-1216`, finished 2026-12-16; changelog, 2026-12-18 "The email signature tool live
+  in production", "The email signature tool in production" and 2026-12-16 "The email signature tool"; GO-LIVE.md
+  section 22; `docs/proposals/2026-12-email-signature-tool.md`). One page, `/tools/email-signature-generator`, behind
+  the site feature `signature`: build a signature, measure it, and shrink one the visitor already has, all in the
+  visitor's browser. On 2026-12-18 at 12:54 UTC, after looking at it on staging, the owner wrote: "Everything looks ok,
+  deploy it". `deploy:staging` builds it, and `deploy:production` too since that day's release commit; the lead
+  deployed it the same day and GO-LIVE.md section 22 ("Done on 2026-12-18") records the versions and the checks (the
+  pages and scripts byte-identical to the build, the icon and flag pins, the Content-Security-Policy unchanged, a
+  Chromium run, `check:deploy --checkout open --office on` OK; the container reported no changes and the cron is still
+  `17 * * * *`). Not done before production: the owner's test of Google Drive and Dropbox share links and the owner's
+  tests in Gmail, Outlook, Apple Mail and on an iPhone, so no manual check of GO-LIVE.md section 22 has passed and the
+  four `SIGNATURE` lists are unchanged; the Terms and Privacy drafts W-X1 and W-X2 are NOT APPROVED and not on the
+  site; LinkedIn's clear space is not confirmed. Since round 2
   (`reports/email-signature-tool/spec-round2.md`) one Worker route serves its icons and logos, `GET /i/s3/...` (since
   round 4's polish 3; `/i/s1/` and `/i/s2/` were retired before production, `reports/email-signature-tool/spec-round4.md`
   1.5), behind the variable `SIGNATURE_ICONS_ENABLED` (`"true"` locally, on staging and, since the release of
@@ -39,12 +45,13 @@ on 2026-11-30 (step 1 (a)).
   Content-Security-Policy change. Later on 2026-12-18 (changelog, "The featured tool and the "Made with Link To Card"
   line") the owner asked for the tool as the home page's featured tool ("Make the signature the featured tool") and
   approved a default-on "Made with Link To Card" line at the end of every signature ("Ok add it as you said"); both are
-  in the release, not yet deployed.
-- **Live in production since 2026-12-12: the Roblox pants tile** (version `af044845-434d-428d-bdf9-8329beab335d` at
-  100%, deployed 2026-12-12 with `npm run deploy:production` from a clean checkout of commit `338537e`, on staging first
-  as `2ea282f9-87fe-4a42-8aac-19f01aa992b8`; way back: `wrangler rollback` to `bfb62c43`): a "Roblox pants" tile next to
-  "Roblox shirt", opening the same template page at its pants (changelog, 2026-12-12 "Home page tiles").
-  `check:deploy --checkout open --office on`: 40 OK; Office stays ON; the cron is still `17 * * * *`.
+  in the release and live in production with it.
+- **Live in production from 2026-12-12: the Roblox pants tile** (version `af044845-434d-428d-bdf9-8329beab335d` at
+  100% until the signature release of 2026-12-18, deployed 2026-12-12 with `npm run deploy:production` from a clean
+  checkout of commit `338537e`, on staging first as `2ea282f9-87fe-4a42-8aac-19f01aa992b8`; way back:
+  `wrangler rollback` to `bfb62c43`): a "Roblox pants" tile next to "Roblox shirt", opening the same template page at
+  its pants (changelog, 2026-12-12 "Home page tiles"). `check:deploy --checkout open --office on`: 40 OK; Office stays
+  ON; the cron is still `17 * * * *`.
 - **Live in production from 2026-12-12: the home tiles change** (version `bfb62c43-51db-4453-83e9-1f9bab6eeef6` at
   100%, deployed 2026-12-12 with `npm run deploy:production` from a clean checkout of commit `b2d1c09`, on staging first
   as `25e6e0cf-534c-4bfc-ac71-55ff4506f042`; way back: `wrangler rollback` to `d3843dde`, which has the Office class):
@@ -484,7 +491,7 @@ on 2026-11-30 (step 1 (a)).
   - **Connectors** in `integrations/` (Zapier, Make, n8n): not published; `integrations/README.md`.
   - **Free pages** (site features only): `/tools` (the tool hub), five one-app link preview
     checkers, and `/tools/merge-pdf` and `/tools/image-to-pdf`, which work entirely in the browser.
-- Email signature icons (built; on staging, and in production from the release of 2026-12-18; `SIGNATURE_ICONS_ENABLED`, `src/signature/route.ts`):
+- Email signature icons (built; on staging, and in production since the release of 2026-12-18, `c6ad2286`; `SIGNATURE_ICONS_ENABLED`, `src/signature/route.ts`):
   `GET /i/s3/{glyph}-{rrggbb}-{px}.png` (and HEAD), a contact icon or network logo of the email signature tool, drawn
   from a stored recipe in the requested colour at 2x of a CSS size, for the signatures the tool copies and its preview.
   Glyph, colour and size are checked against `src/signature/icon-catalog.ts` and `SIGNATURE` in `src/config.ts`; a
@@ -1561,8 +1568,44 @@ it if it is wrong.
 
 ## Changelog
 
+- **2026-12-18: The email signature tool live in production** (Worker `linktocard-production`, version
+  `c6ad2286-6bd4-45fd-99ce-5bb5d278c6cc`, from a clean git worktree at `22d05f6`; records only in this entry: docs and
+  the test that pins them, no code).
+  - **Staging first:** version `ec1b8747-edeb-4e34-afb2-47b789946203`, deployed 2026-12-18 at 16:13:51 UTC from
+    `22d05f6`. The home page, the tool page and the 14 signature scripts byte-identical to the build; the "Featured"
+    column holds `email-signature`; 22 sampled icon and flag pins match; invalid icon addresses answer 404 with
+    `no-store`; in Chromium at 1280 and 390 px the "Made with Link To Card" line is on by default, unticking it removes
+    it from the code and the plain text (the meter: 1,975 to 1,551 characters for the example), ticking it again gives
+    byte-identical output, the preview shows the line, with 0 console errors, 0 Content-Security-Policy violations, 0
+    requests to other origins and no overflow.
+  - **The branch:** `claude/link-to-card-mvp-a5yy3s` fast-forwarded `54a87c3..22d05f6` and pushed (no force, no
+    rebase).
+  - **Deployed** with `npm run deploy:production` from a clean git worktree at `22d05f6`, after
+    `npm ci --prefer-offline`; the version was created at 16:17:40 UTC; the container reported no changes; the cron is
+    still `17 * * * *`. The version before it is `af044845-434d-428d-bdf9-8329beab335d` (2026-12-12 12:08:57 UTC), from
+    before the tool: a rollback to it would take the icons and flags offline, and from now on they must stay online
+    (GO-LIVE.md section 22, "The way back").
+  - **Checks** (GO-LIVE.md section 22, "Done on 2026-12-18"): `/`, `/tools`, `/tools/email-signature-generator`,
+    `/terms`, `/privacy`, `/pricing` and the signature scripts (19 files in all) byte-identical to the worktree's
+    `site/dist`; the sitemap lists the tool; 22 sampled icon and flag pins match, with the immutable cache rule; invalid
+    icon addresses answer 404 with `no-store`; an unknown flag (`v1/zz-20.png`) answers 404 with the flags' immutable
+    cache rule (harmless: the `v1` set is fixed); the Content-Security-Policy header of `/`, `/tools`, `/pricing`,
+    `/terms` and `/privacy` unchanged from before the deploy; Chromium against production at 1280 and 390 px, the same
+    results as on staging, with 0 console errors and 0 policy violations, the only request to another origin being the
+    site-wide cookieless Cloudflare Web Analytics beacon (owner decision of 2026-11-27);
+    `npm run check:deploy -- https://linktocard.com --checkout open --office on`: OK.
+  - **Not done before the release:** the owner's test of Google Drive and Dropbox share links and the owner's tests in
+    Gmail, Outlook, Apple Mail and on an iPhone; W-X1 and W-X2 left out, NOT APPROVED; the four `SIGNATURE` lists
+    unchanged; LinkedIn's clear space not confirmed.
+  - The docs say so: GO-LIVE.md section 22 (state line, steps 5 and 6, "Done on 2026-12-18", "The way back"), the
+    status above and `reports/email-signature-tool/wording.md` (top); `tests/node/signature-site.test.ts` pins this
+    production record in all three, and that none of them still says the tool is going to production. Before the
+    commit: `npm run typecheck` passed; the 22 Node test files that read README.md, GO-LIVE.md or `wording.md` (963
+    tests) passed, and so did the whole Node suite (71 files, 2,082 tests).
+
 - **2026-12-18: The featured tool and the "Made with Link To Card" line (branch `signature-1216`, after the release
-  commits up to `bae000c`; not deployed: production gets it with the release, GO-LIVE.md section 22, steps 5 and 6).** Two
+  commits up to `bae000c`; not deployed by those commits: production got it with the release, live since 2026-12-18 as
+  `c6ad2286` from `22d05f6`, GO-LIVE.md section 22, steps 5 and 6).** Two
   owner decisions of 2026-12-18, both carried out before the release is deployed. The owner wrote, verbatim: "Make the
   signature the featured tool". To the proposal of a small "Made with Link To Card" line, switched on by default, easy
   to untick, one short grey line at the bottom, no logo or banner, linking to linktocard.com, followed by both copy
@@ -1626,8 +1669,9 @@ it if it is wrong.
     default features; Total Upload 9,693.69 KiB, gzip 3,568.54 KiB); the site built with `deploy:production`'s SITE_*
     values has 65 pages, and its home page's "Featured" column holds the email signature maker's tile and nothing else.
 
-- **2026-12-18: The email signature tool in production (branch `signature-1216`; not deployed by this commit: the lead
-  deploys it, staging first, and adds the production version to GO-LIVE.md section 22).** On 2026-12-18 at 12:54 UTC,
+- **2026-12-18: The email signature tool in production (branch `signature-1216`; not deployed by this commit: live in
+  production since 2026-12-18 as `c6ad2286` from `22d05f6`, on staging first as `ec1b8747`; GO-LIVE.md section 22).**
+  On 2026-12-18 at 12:54 UTC,
   after looking at the tool on staging (version `d7e595e0`), the owner wrote, verbatim: "Everything looks ok, deploy
   it". Before that, the owner's main chat had told the owner it would take the defaults of round 6's decisions except
   decision 5, where it would refuse Dropbox addresses that are not share links, and keep the grey `#666666` (the

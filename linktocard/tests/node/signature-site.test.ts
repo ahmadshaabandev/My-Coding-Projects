@@ -385,15 +385,80 @@ describe('the email signature tool: the site feature', () => {
     const start = golive.indexOf('\n## 22. Email signature tool');
     const end = golive.indexOf('\n## ', start + 1);
     const section = golive.slice(start, end === -1 ? undefined : end);
-    const step5 = section.slice(section.indexOf('\n5. `npm run typecheck`'), section.indexOf('\n6. Check on production'));
-    expect(step5.length).toBeGreaterThan(0);
+    // Steps 5 and 6 start with "**Done on 2026-12-18**" since the production deploy of that day.
+    const step5Start = section.indexOf('\n5. **Done on 2026-12-18**');
+    const step6Start = section.indexOf('\n6. **Done on 2026-12-18**');
+    expect(step5Start).toBeGreaterThan(-1);
+    expect(step6Start).toBeGreaterThan(step5Start);
+    const step5 = section.slice(step5Start, step6Start);
     const flat = step5.replace(/\s+/g, ' ');
+    expect(flat).toContain('`npm run typecheck`, `npm test`, `npm run check:golive`, `npm run build:dry`; staging first');
     // The note scripts/tools-site.ts prints for the plain build (pinned verbatim in home-tools.test.ts).
     expect(flat).toContain('Note: site/site.config.json: "featuredTool" is "email-signature", a tool this build does not list.');
     for (const command of ['`npm run check:golive`', '`npm test`', '`npm run build:dry`', '`npm run deploy:production`']) expect(flat, command).toContain(command);
     expect(flat).toContain('This note is expected');
     expect(flat).toContain('features `email-signature`');
     expect(flat).toContain('would stop if it did not list it');
+  });
+
+  it('the production record of 2026-12-18: GO-LIVE.md section 22, the README status and wording.md say the tool is live in production, with its versions, and none still says it is going to production', () => {
+    const flat = (text: string): string => text.replace(/\s+/g, ' ');
+    const PRODUCTION = 'c6ad2286-6bd4-45fd-99ce-5bb5d278c6cc';
+    const STAGING = 'ec1b8747-edeb-4e34-afb2-47b789946203';
+    const BEFORE = 'af044845-434d-428d-bdf9-8329beab335d';
+    // GO-LIVE.md section 22: the heading, the state line, steps 5 and 6 done, the record, and the way back.
+    const golive = read('GO-LIVE.md');
+    const start = golive.indexOf('\n## 22. Email signature tool (in production since 2026-12-18)\n');
+    expect(start).toBeGreaterThan(-1);
+    const end = golive.indexOf('\n## ', start + 1);
+    const section = flat(golive.slice(start, end === -1 ? undefined : end));
+    const state = section.slice(section.indexOf('**State:'), section.indexOf('** Before that: going to production.'));
+    expect(state).toMatch(/^\*\*State: live in production since 2026-12-18: Worker version `c6ad2286-6bd4-45fd-99ce-5bb5d278c6cc`, created at 16:17:40 UTC, deployed with `npm run deploy:production` from a clean git worktree at commit `22d05f6`/);
+    for (const words of [
+      `staging ran first (version \`${STAGING}\`, deployed at 16:13:51 UTC from the same commit)`,
+      'the container reported no changes and the cron stayed `17 * * * *`',
+      'Steps 1 to 3, 5 and 6 done, step 4 left unchanged',
+      `The version before it, the one a \`wrangler rollback\` reaches, is \`${BEFORE}\` (2026-12-12 12:08:57 UTC)`,
+      'from now on the icons and flags must stay online',
+    ]) expect(state, words).toContain(words);
+    expect(section).not.toContain('**State: going to production');
+    expect(section).not.toContain('None of this is live');
+    expect(section).toContain('the owner\'s test of Google Drive and Dropbox share links (check 18)');
+    const record = section.slice(section.indexOf('**Done on 2026-12-18** (the owner\'s go-ahead'), section.indexOf('**The way back.**'));
+    for (const words of [
+      `Staging first: version \`${STAGING}\`, deployed at 16:13:51 UTC from \`22d05f6\``,
+      'The development branch `claude/link-to-card-mvp-a5yy3s` was fast-forwarded `54a87c3..22d05f6` and pushed (no force, no rebase)',
+      `Worker version \`${PRODUCTION}\`, created at 16:17:40 UTC; the container reported no changes; the cron stayed \`17 * * * *\``,
+      `\`${BEFORE}\` (2026-12-12 12:08:57 UTC`,
+      '19 files in all, are byte-identical to the worktree\'s `site/dist`; the sitemap lists the tool',
+      'An unknown flag (`/assets/signature-flags/v1/zz-20.png`) answers 404 with the flags\' immutable cache rule (harmless: the `v1` set is fixed)',
+      'the only request to another origin is the site-wide cookieless Cloudflare Web Analytics beacon (owner decision of 2026-11-27, README.md)',
+      '`npm run check:deploy -- https://linktocard.com --checkout open --office on`: OK',
+      'W-X1 and W-X2 left out of the Terms and the Privacy Policy, NOT APPROVED',
+      'the four `SIGNATURE` lists unchanged',
+      'LinkedIn\'s clear space not confirmed',
+      'From now on the icons and flags must stay online',
+    ]) expect(record, words).toContain(words);
+    expect(section).toContain('**Since the production release of 2026-12-18 the icons and flags must stay online**');
+    // The README's status names the tool live, with both versions and the commit, and no longer as going to production.
+    const readme = read('README.md');
+    const statusStart = readme.indexOf('## Status, stated plainly');
+    const status = flat(readme.slice(statusStart, readme.indexOf('\n## ', statusStart + 1)));
+    const bullets = status.split(' - **').filter((bullet) => bullet.includes('the free email signature tool**'));
+    expect(bullets).toHaveLength(1);
+    expect(bullets[0]).toMatch(/^Live in production since 2026-12-18: the free email signature tool\*\* \(Worker version `c6ad2286-6bd4-45fd-99ce-5bb5d278c6cc`, created 2026-12-18 at 16:17:40 UTC by `npm run deploy:production` from a clean git worktree at commit `22d05f6`, on staging first as `ec1b8747-edeb-4e34-afb2-47b789946203`;/);
+    expect(bullets[0]).toContain('W-X1 and W-X2 are NOT APPROVED and not on the site');
+    expect(status).not.toContain('Going to production (the owner\'s OK of 2026-12-18)');
+    expect(status).not.toContain('not yet deployed');
+    expect(flat(readme)).toContain(`- **2026-12-18: The email signature tool live in production** (Worker \`linktocard-production\`, version \`${PRODUCTION}\`, from a clean git worktree at \`22d05f6\`;`);
+  });
+
+  const WORDING = join(ROOT, '..', 'reports', 'email-signature-tool', 'wording.md');
+  it.runIf(existsSync(WORDING))('the production record of 2026-12-18 in wording.md: live since then, W-X1 and W-X2 still NOT APPROVED and not on the site', () => {
+    const top = readFileSync(WORDING, 'utf8').split('\n---\n')[0]!.replace(/\s+/g, ' ');
+    expect(top).toContain(
+      'Written 2026-12-16. **Live in production since 2026-12-18 (Worker version `c6ad2286`, from commit `22d05f6`; staging `ec1b8747` first; `linktocard/GO-LIVE.md` section 22, "Done on 2026-12-18"): the approved sentences and the sentences added at release are on the production site. W-X1 and W-X2 are still NOT APPROVED and not on the site.**',
+    );
   });
 
   it('the page\'s title and description are its own: no other page of staging has them', () => {
