@@ -2369,7 +2369,25 @@ a draft, NOT APPROVED, except round 5's four changed sentences and seven retirem
 after their own tests in Gmail, Outlook and Apple Mail, with no further staging round unless those tests find
 something. Production's build has no trace of it today.
 
-**Round 5 on staging since 2026-12-17 about 22:40 UTC:** version `c41d9d20-0684-4e30-a4b1-ac441355c610`, built from
+**Round 6 on staging since 2026-12-18 about 08:39 UTC:** version `d7e595e0-8786-4838-ad47-ef31503acca1`, built from
+`8d20761` with deploy:production's SITE_* values plus `signature` (65 pages), `SIGNATURE_ICONS_ENABLED` "true" on
+staging. It holds the two round 6 fixes (no doubled comma in the address and role lines; the meter's width is the
+signature's natural width, spec-round6.md section 1) and the picture links (Google Drive and Dropbox share links become
+picture addresses in the browser, OneDrive, SharePoint, Google Photos, iCloud Drive, Box and folder links are refused,
+section 2). Every new sentence is a NOT APPROVED draft (wording.md, "Round 6"). The page and all 11 signature scripts
+served by staging are byte-identical to that build. 16 sampled `/i/s3/` icons answer 200 with
+`public, max-age=31536000, immutable` and match their pinned sha256; size 15, X at 41, a white Threads, LinkedIn's
+`li` at 15 and the `/i/s1/` address answer 404 with `no-store`. A Chromium run against staging (1280 and 390 px, the
+picture "on a website") with a Drive link, a Dropbox link, a OneDrive link, a Drive folder link and an ordinary address
+(all made-up) showed the note with the converted address and a check link (`target=_blank`, `rel=noopener noreferrer`)
+for Drive and Dropbox, the refusal as the field error with the copy buttons off for OneDrive and the folder, the
+ordinary address unchanged, and the converted address in the downloaded .htm; the page made no request to any host
+but staging, with no console error and no policy violation, and nothing overflowed. The owner's kind of signature
+measured 614 px (three address lines) and 701 px (two lines) on the meter, where round 5 showed 458. The Drive address
+form (`lh3.googleusercontent.com/d/ID`) is not yet tested with a real shared file or in a mail app (spec-round6.md 2.7,
+check 18). The staging container reported no changes; the cron stayed `17 * * * *`.
+
+**Round 5 on staging from 2026-12-17 about 22:40 UTC:** version `c41d9d20-0684-4e30-a4b1-ac441355c610`, built from
 `8c3779a` with deploy:production's SITE_* values plus `signature` (65 pages), `SIGNATURE_ICONS_ENABLED` "true" on
 staging. Page, home page and the changed signature scripts and licence file served by staging are byte-identical to
 that build. 16 sampled `/i/s3/` icons, among them nine new ones (LinkedIn's blue square at 16 and 20 px, black at 16,

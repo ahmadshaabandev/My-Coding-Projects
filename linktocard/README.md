@@ -22,7 +22,7 @@ on 2026-11-30 (step 1 (a)).
 ## Status, stated plainly
 
 - **On staging only, not in production: the free email signature tool** (branch `signature-1216`, finished
-  2026-12-16; round 5 on staging since 2026-12-17 as `c41d9d20`; changelog, 2026-12-16 "The email signature tool";
+  2026-12-16; round 6 on staging since 2026-12-18 as `d7e595e0`; changelog, 2026-12-16 "The email signature tool";
   GO-LIVE.md section 22; `docs/proposals/2026-12-email-signature-tool.md`). One
   page, `/tools/email-signature-generator`, behind the site feature `signature`: build a signature, measure it, and
   shrink one the visitor already has, all in the visitor's browser. `deploy:staging` builds it and `deploy:production`
