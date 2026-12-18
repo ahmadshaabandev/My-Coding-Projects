@@ -10,12 +10,15 @@
 // icon, logo and flag sizes come from ICON_DATA (signature-icon-data.js, generated from the same config); no limit is
 // written here. The output has no line or link of Link To Card (owner decision of 2026-12-16): what the visitor typed
 // is all it holds, plus, when the visitor adds them, the addresses of icon, logo and flag pictures on our domain
-// (spec-round2.md 1.1), which name only the icon, its colour and size, or a country.
+// (spec-round2.md 1.1), which name only the icon, its colour and size, or a country. Round 6 part 2 (spec-round6.md
+// 2.2): pictureLink turns a Google Drive or Dropbox share link into the picture's own address, by its text only;
+// nothing is requested.
 //
 // What the builder writes is fixed by this file: tag names, attribute names and style values come from the
 // fragments below, colours are checked against #rrggbb, fonts and sizes are chosen by id from fixed tables, and
 // picture sizes are positive integers. Visitor text goes through escapeText, visitor values in attributes
-// through escapeAttr, and every link address has passed safeUrl, emailAddress or telHref first.
+// through escapeAttr, and every link address has passed safeUrl, emailAddress or telHref first, and a picture's
+// address pictureLink.
 
 import { ICON_DATA } from './signature-icon-data.js';
 
@@ -586,6 +589,101 @@ export function ourPicture(src, hosts) {
   return null;
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Picture links (spec-round6.md 2.2)
+
+/** A Google Drive file id: Drive's characters, 20 to 100 of them (older ids have 28 characters, current ones 33, Docs 44). */
+const DRIVE_ID = /^[A-Za-z0-9_-]{20,100}$/;
+/** A resource key (Drive's 2021 link security update): the same characters, 1 to 100 of them. */
+const DRIVE_KEY = /^[A-Za-z0-9_-]{1,100}$/;
+
+/**
+ * THE address a Google Drive file becomes in a signature (spec-round6.md 2.2, 2.7). This is the one place to change it
+ * after the lead's live tests (research/picture-links.md section 8, T1 to T10): for example to
+ * 'https://drive.google.com/thumbnail?id=' + id + '&sz=w1000' (+ '&resourcekey=' + key), or with a size suffix
+ * ('=w1000' after the id). Every such form is one pictureLink reads back, so the output stays idempotent; then update
+ * the "direct" values of tests/node/fixtures/signature/picture-links.json. Never 'uc?export=view' (broken since 2024).
+ * The resource key is kept: PENDING THE LEAD'S LIVE TEST T7.
+ */
+function driveAddress(id, resourceKey) {
+  return 'https://lh3.googleusercontent.com/d/' + id + (resourceKey ? '?resourcekey=' + resourceKey : '');
+}
+
+const hostIs = (url, ...names) => names.indexOf(url.hostname) !== -1;
+/** The host is `domain` or one of its subdomains. */
+const hostUnder = (url, domain) => url.hostname === domain || url.hostname.endsWith('.' + domain);
+const refusedLink = (service, reason) => ({ kind: 'refused', service, reason });
+/** A Drive file from its id (null when there is none) and the link's resourcekey parameter. */
+function driveFile(id, params) {
+  if (typeof id !== 'string' || !DRIVE_ID.test(id)) return refusedLink('drive', 'not-file');
+  const key = params.get('resourcekey');
+  return { kind: 'drive', direct: driveAddress(id, key && DRIVE_KEY.test(key) ? key : '') };
+}
+
+/**
+ * A picture's https address as safeUrl returns it, read by its text only (spec-round6.md 2.2):
+ * - { kind: 'drive', direct }: a Google Drive file link, as driveAddress gives it;
+ * - { kind: 'dropbox', direct }: a Dropbox file link, on www.dropbox.com with raw=1, dl removed, every other parameter
+ *   kept in its order, no fragment;
+ * - { kind: 'refused', service, reason }: a link no mail app can show as a picture. service: 'drive', 'dropbox',
+ *   'onedrive', 'sharepoint', 'photos', 'icloud' or 'box'; reason: 'unusable' (the service's share links are pages),
+ *   'folder' (a Drive or Dropbox folder) or 'not-file' (a Drive address that names no picture file);
+ * - { kind: 'other', direct }: any other address, `direct` the same string, unchanged.
+ * Idempotent: pictureLink(r.direct) gives r again for every kind but 'refused'. Nothing is requested.
+ */
+export function pictureLink(href) {
+  const text = href == null ? '' : String(href);
+  let url;
+  try {
+    url = new URL(text);
+  } catch {
+    return { kind: 'other', direct: text };
+  }
+  if (url.protocol !== 'https:') return { kind: 'other', direct: text };
+  const path = url.pathname;
+  const params = url.searchParams;
+  // Services whose share links open a page, never the picture (research 3 and 5; iCloud Drive and Box: 2.7).
+  if (hostIs(url, '1drv.ms', 'onedrive.live.com') || hostUnder(url, 'onedrive.com')) return refusedLink('onedrive', 'unusable');
+  if (hostUnder(url, 'sharepoint.com')) return refusedLink('sharepoint', 'unusable');
+  if (hostIs(url, 'photos.app.goo.gl', 'photos.google.com') || (hostIs(url, 'goo.gl') && /^\/photos\//.test(path))) return refusedLink('photos', 'unusable');
+  if (hostIs(url, 'www.icloud.com', 'icloud.com') && /^\/iclouddrive\//.test(path)) return refusedLink('icloud', 'unusable');
+  if (hostUnder(url, 'box.com') && /^\/s\//.test(path)) return refusedLink('box', 'unusable');
+  // Google Drive (research 2.1): an older Workspace prefix /a/<domain> and an account prefix /u/<n> are skipped.
+  if (hostIs(url, 'drive.google.com', 'docs.google.com')) {
+    const rest = /^(?:\/a\/[^/]+)?(?:\/u\/\d+)?(\/.*)$/.exec(path)[1];
+    const docs = url.hostname === 'docs.google.com';
+    if (docs && /^\/(?:document|spreadsheets|presentation|forms)(?:\/|$)/.test(rest)) {
+      // A Docs, Sheets, Slides or Forms file is not a picture; a chart published as a picture is one (kept).
+      return /\/pubchart$/.test(rest) ? { kind: 'other', direct: text } : refusedLink('drive', 'not-file');
+    }
+    if (/\/folders(?:\/|$)/.test(rest) || /^\/(?:folderview|embeddedfolderview)\/?$/.test(rest)) return refusedLink('drive', 'folder');
+    const file = /^\/file\/(?:u\/\d+\/)?d\/([^/]+)/.exec(rest);
+    if (file) return driveFile(file[1], params);
+    if (/^\/(?:open|uc|thumbnail)\/?$/.test(rest)) return driveFile(params.get('id'), params);
+    // Any other page of drive.google.com names no file; docs.google.com's other addresses (a published drawing ...) are kept.
+    return docs ? { kind: 'other', direct: text } : refusedLink('drive', 'not-file');
+  }
+  if (hostIs(url, 'drive.usercontent.google.com')) return driveFile(params.get('id'), params);
+  if (hostIs(url, 'lh3.googleusercontent.com') && /^\/d\//.test(path)) {
+    // Already converted, with or without a size suffix (=w600, =w600-h200, =s200); other lh3 paths are kept.
+    const found = /^\/d\/([^/=]+)(?:=[^/]*)?\/?$/.exec(path);
+    return driveFile(found ? found[1] : null, params);
+  }
+  // Dropbox (research 4): file links /s/<key>/<name> and /scl/fi/<id>/<name>; folder links /scl/fo/ and /sh/.
+  if (hostIs(url, 'www.dropbox.com', 'dropbox.com')) {
+    if (/^\/(?:scl\/fo|sh)(?:\/|$)/.test(path)) return refusedLink('dropbox', 'folder');
+    if (/^\/(?:s|scl\/fi)\/[^/]+\/[^/]+$/.test(path)) {
+      const kept = url.search.slice(1).split('&').filter((pair) => {
+        const name = pair.split('=')[0];
+        return pair !== '' && name !== 'dl' && name !== 'raw';
+      });
+      kept.push('raw=1');
+      return { kind: 'dropbox', direct: 'https://www.dropbox.com' + path + '?' + kept.join('&') };
+    }
+  }
+  return { kind: 'other', direct: text };
+}
+
 /**
  * The country of a phone number from its calling code (spec-round2.md 1.8): the digits after a leading "+" or "00";
  * the longest prefix of 1 to 3 digits that is a calling code wins (the codes are prefix-free). `countries` has more
@@ -883,9 +981,19 @@ export function normalizeFields(fields, limits) {
       const url = cleanText(picture.url);
       if (url === '') fail('image_url', 'required');
       else {
-        src = safeUrl(url, { https: true }, limits);
-        if (!src) fail('image_url', safeUrl(url, { https: false }, limits) ? 'needs-https' : 'bad-url');
-        else if (/\.(?:svg|webp|avif)$/i.test(new URL(src).pathname)) notes.push({ field: 'image_url', code: 'image-address-type' });
+        const href = safeUrl(url, { https: true }, limits);
+        if (!href) fail('image_url', safeUrl(url, { https: false }, limits) ? 'needs-https' : 'bad-url');
+        else {
+          // A Google Drive or Dropbox share link becomes the picture's own address; a link that can never show a picture
+          // is refused; any other address is used as it is (spec-round6.md 2.2, 2.3).
+          const link = pictureLink(href);
+          if (link.kind === 'refused') errors.push({ field: 'image_url', code: `link-${link.reason}`, service: link.service });
+          else if (link.direct.length > limits.maxUrlChars) fail('image_url', 'too-long');
+          else {
+            src = link.direct;
+            if (/\.(?:svg|webp|avif)$/i.test(new URL(src).pathname)) notes.push({ field: 'image_url', code: 'image-address-type' });
+          }
+        }
       }
     } else if (delivery === 'inline' && typeof picture.dataUri === 'string' && INLINE_URI.test(picture.dataUri)) {
       src = picture.dataUri;

@@ -6,7 +6,7 @@
 // slider's size since round 5, no network minimum); the structure rules hold on every layout and option combination; hostile field values never reach the output as markup; and the
 // checks of what was typed, the picture choices, the preview, the plain text and the colour checks behave as 3.1 to 3.10
 // say. Limits come from SIGNATURE (src/config.ts), or from a limits object the test writes where a list must decide.
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { domainToUnicode, fileURLToPath } from 'node:url';
 import { type ChildNode, Element, isTag } from 'domhandler';
@@ -2041,5 +2041,122 @@ describe('round 6: no doubled comma or semicolon (spec-round6.md 1.1)', () => {
         }
       }
     }
+  });
+});
+
+describe('round 6: picture links (spec-round6.md 2)', () => {
+  // The table of spec-round6.md 2.2 as test data (made-up ids and example.com only): every form a visitor may paste,
+  // what it becomes, or why it is refused.
+  type LinkRow = { form: string; typed: string; kind: 'drive' | 'dropbox' | 'other'; direct: string } | { form: string; typed: string; kind: 'refused'; service: string; reason: string };
+  const ROWS = JSON.parse(readFileSync(join(ROOT, 'tests/node/fixtures/signature/picture-links.json'), 'utf8')) as LinkRow[];
+  const row = (id: string): LinkRow => ROWS.find((item) => item.form.split(' ')[0] === id)!;
+  const want = (item: LinkRow): Record<string, string> => (item.kind === 'refused' ? { kind: 'refused', service: item.service, reason: item.reason } : { kind: item.kind, direct: item.direct });
+  const direct = (id: string): string => (row(id) as { direct: string }).direct;
+  const ID = '1AbCdEfGhIjKlMnOpQrStUvWxYz0123456';
+  const LH3 = 'https://lh3.googleusercontent.com/d/';
+  const hosted = (url: string): Record<string, unknown> => ({ name: 'Alex Example', mail_app: 'gmail', website: 'example.com', image: { delivery: 'hosted', url, dataUri: '', width: 64, height: 32, alt: 'Example Co' } });
+
+  it('the fixture holds the 71 rows of spec-round6.md 2.2: 25 Drive, 8 Dropbox, 29 refused, 9 kept, each typed address in safeUrl\'s form', () => {
+    expect(ROWS).toHaveLength(71);
+    const count = (kind: string): number => ROWS.filter((item) => item.kind === kind).length;
+    expect([count('drive'), count('dropbox'), count('refused'), count('other')]).toEqual([25, 8, 29, 9]);
+    for (const item of ROWS) expect(core.safeUrl(item.typed, { https: true }, limits), item.form).toBe(item.typed);
+  });
+
+  it('pictureLink gives every row its kind and address, or its service and reason; an address it keeps is the typed one', () => {
+    for (const item of ROWS) {
+      expect(core.pictureLink(item.typed), item.form).toEqual(want(item));
+      if (item.kind === 'other') expect(item.direct, item.form).toBe(item.typed);
+    }
+    expect(direct('D1')).toBe(LH3 + ID);
+  });
+
+  it('is idempotent: the address it gives reads back as the same result', () => {
+    for (const item of ROWS) if (item.kind !== 'refused') expect(core.pictureLink(item.direct), item.form).toEqual(want(item));
+  });
+
+  it('is total and pure, and requests nothing', () => {
+    const fetchSpy = vi.fn();
+    const saved = globalThis.fetch;
+    globalThis.fetch = fetchSpy as unknown as typeof fetch;
+    try {
+      const inputs: Array<[unknown, string]> = [
+        [null, ''], [undefined, ''], ['', ''], ['not an address', 'not an address'], [`http://drive.google.com/file/d/${ID}/view`, `http://drive.google.com/file/d/${ID}/view`],
+        ['data:image/png;base64,AAAA', 'data:image/png;base64,AAAA'],
+      ];
+      for (const [input, text] of inputs) {
+        expect(core.pictureLink(input), String(input)).toEqual({ kind: 'other', direct: text });
+        expect(core.pictureLink(input)).toEqual(core.pictureLink(input));
+      }
+      for (const item of ROWS) expect(core.pictureLink(item.typed)).toEqual(core.pictureLink(item.typed));
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      globalThis.fetch = saved;
+    }
+  });
+
+  it('every converted address passes safeUrl unchanged', () => {
+    for (const item of ROWS) if (item.kind === 'drive' || item.kind === 'dropbox') expect(core.safeUrl(item.direct, { https: true }, limits), item.form).toBe(item.direct);
+  });
+
+  it('normalizeFields: a Drive or Dropbox link becomes the picture\'s address, a link that cannot show a picture is refused with its service, any other address is kept', () => {
+    const norm = (url: string) => core.normalizeFields(hosted(url), limits);
+    const d1 = norm(row('D1').typed);
+    expect(d1.data.image.src).toBe(LH3 + ID);
+    expect(d1.errors).toEqual([]);
+    expect(d1.notes).toEqual([]);
+    const x1 = norm(row('X1').typed);
+    expect(x1.data.image.src).toBe(direct('X1'));
+    expect(x1.errors).toEqual([]);
+    const x8 = norm(row('X8').typed);
+    expect(x8.data.image.src).toBe(direct('X8'));
+    expect(x8.notes).toEqual([{ field: 'image_url', code: 'image-address-type' }]);
+    const refused: Array<[string, string, string]> = [
+      ['R17', 'link-unusable', 'onedrive'], ['R1', 'link-folder', 'drive'], ['R15', 'link-folder', 'dropbox'], ['R5', 'link-not-file', 'drive'],
+      ['R9', 'link-not-file', 'drive'], ['R27', 'link-unusable', 'icloud'], ['R28', 'link-unusable', 'box'],
+    ];
+    for (const [id, code, service] of refused) {
+      const result = norm(row(id).typed);
+      expect(result.errors, id).toEqual([{ field: 'image_url', code, service }]);
+      expect(result.data.image.src, id).toBeNull();
+    }
+    // Any other address: exactly today's src.
+    expect(norm(row('O1').typed).data.image.src).toBe('https://example.com/logo-128.png');
+    // http and no scheme keep today's errors.
+    expect(norm(row('D1').typed.replace('https://', 'http://')).errors).toEqual([{ field: 'image_url', code: 'needs-https' }]);
+    expect(norm(row('D1').typed.replace('https://', '')).errors).toEqual([{ field: 'image_url', code: 'bad-url' }]);
+    // A Dropbox link within 10 characters of the limit: "www." and "?raw=1" take its converted form over the limit.
+    const start = 'https://dropbox.com/s/a1b2c3d4e5f6g7h/';
+    const long = `${start}${'x'.repeat(1995 - start.length - 4)}.png`;
+    expect(long).toHaveLength(1995);
+    expect(core.safeUrl(long, { https: true }, limits)).toBe(long);
+    expect((core.pictureLink(long) as { direct: string }).direct).toHaveLength(2005);
+    const tooLong = norm(long);
+    expect(tooLong.errors).toEqual([{ field: 'image_url', code: 'too-long' }]);
+    expect(tooLong.data.image.src).toBeNull();
+  });
+
+  it('the signature, the .htm file and the plain text use the converted address; a refused link leaves the marker', () => {
+    for (const id of ['D1', 'X1']) {
+      const { data, options } = core.normalizeFields(hosted(row(id).typed), limits);
+      const html = core.buildSignature(data, options);
+      const attribute = `src="${core.escapeAttr(direct(id))}"`;
+      for (const out of [html, core.htmDocument(html)]) {
+        expect(out, id).toContain(attribute);
+        for (const typedPart of ['drive.google.com/file', 'dl=0', 'usp=sharing']) expect(out, id).not.toContain(typedPart);
+      }
+      if (id === 'X1') expect(html).toContain('src="https://www.dropbox.com/scl/fi/abc123def456ghi789jkl/logo-small.png?rlkey=a1b2c3d4e5f6g7h8i9j0k1l2m&amp;st=abcd1234&amp;raw=1"');
+      const other = core.normalizeFields(hosted(row('O1').typed), limits);
+      expect(core.buildPlainText(data, options), id).toBe(core.buildPlainText(other.data, other.options));
+    }
+    const r17 = core.normalizeFields(hosted(row('R17').typed), limits);
+    const html = core.buildSignature(r17.data, r17.options);
+    expect(html).toContain(core.PICTURE_MARKER);
+    expect(html).not.toContain('1drv.ms');
+    expect(html).not.toMatch(/<img\b[^>]*1drv/);
+  });
+
+  it('no stored fixture of the builder holds a Drive or Dropbox address (they stay byte for byte)', () => {
+    for (const name of readdirSync(FIXTURES)) expect(fixture(name), name).not.toMatch(/drive\.google|googleusercontent|dropbox/);
   });
 });
